@@ -18,6 +18,7 @@ extension SettingsWindowController {
             SettingsPage("Library", symbol: "externaldrive", controller: LibraryPage(coordinator: coordinator)),
             SettingsPage("Automation", symbol: "gearshape.2", controller: AutomationPage(coordinator: coordinator)),
             SettingsPage("Remote Access", symbol: "network", controller: remoteAccess),
+            SettingsPage("Theater", symbol: "popcorn", controller: TheaterSettingsPage(coordinator: coordinator)),
             SettingsPage("Apple TV", symbol: "appletv", controller: AppleTVPage(coordinator: coordinator)),
             SettingsPage("General", symbol: "gearshape", controller: GeneralPage(
                 launchAtLogin: (
@@ -940,6 +941,178 @@ final class AutomationPage: CargoPage {
         let settings = coordinator.state.settings
         for (control, keyPath) in switches {
             control.state = settings[keyPath: keyPath] ? .on : .off
+        }
+    }
+}
+
+// MARK: - Theater
+
+final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
+    private var enabledSwitch: NSSwitch?
+    private var bindAllSwitch: NSSwitch?
+    private var funnelSwitch: NSSwitch?
+    private var allowDownloadSwitch: NSSwitch?
+    private let portField = SettingsForm.textField(placeholder: "39818", width: 90)
+    private let customURLField = SettingsForm.textField(placeholder: "https://watch.example.com (optional)", width: 280)
+    private let expiryField = SettingsForm.textField(placeholder: "30", width: 70)
+    private let maxViewsField = SettingsForm.textField(placeholder: "10", width: 70)
+    private let maxViewersField = SettingsForm.textField(placeholder: "5", width: 70)
+    private let exposureLabel = SettingsForm.caption("")
+    private let ffmpegLabel = SettingsForm.caption("")
+    private lazy var enableFunnelButton = SettingsForm.button("Enable Funnel", target: self, action: #selector(enableFunnel))
+    private lazy var disableFunnelButton = SettingsForm.button("Disable Funnel", target: self, action: #selector(disableFunnel))
+    private lazy var refreshStatusButton = SettingsForm.button("Check", target: self, action: #selector(refreshExposure))
+
+    override func build() {
+        section("Theater Server")
+        enabledSwitch = toggle("Run isolated Theater streaming server", isOn: coordinator.state.settings.theaterEnabled) { [weak self] value in
+            self?.save { $0.theaterEnabled = value }
+        }
+        portField.delegate = self
+        row("Port", portField)
+        bindAllSwitch = toggle("Listen on all network interfaces (LAN)", isOn: coordinator.state.settings.theaterBindAllInterfaces) { [weak self] value in
+            self?.save { $0.theaterBindAllInterfaces = value }
+        }
+        note("Theater runs on its own HTTP port separate from Cargo's Control API (39817). Keep LAN off when using Tailscale Funnel or a local reverse proxy.")
+
+        section("Public Links")
+        funnelSwitch = toggle("Use Tailscale Funnel HTTPS when no custom URL is set", isOn: coordinator.state.settings.theaterUseTailscaleFunnel) { [weak self] value in
+            self?.save { $0.theaterUseTailscaleFunnel = value }
+            Task { @MainActor [weak self] in await self?.coordinator.refreshTheaterExposureStatus() }
+        }
+        row("Tailscale Funnel", [enableFunnelButton, disableFunnelButton, refreshStatusButton])
+        customURLField.delegate = self
+        row("Custom public URL", customURLField)
+        row("Active endpoint", exposureLabel)
+        note("Tailscale Funnel exposes only /watch on port 443 without exposing Cargo's Control API. Set a custom URL if you front Theater with Caddy, Nginx, or Cloudflare Tunnel.")
+
+        section("Defaults for New Links")
+        expiryField.delegate = self
+        maxViewsField.delegate = self
+        maxViewersField.delegate = self
+        row("Expire after (days)", expiryField)
+        row("Max full views", maxViewsField)
+        row("Max unique viewers", maxViewersField)
+        allowDownloadSwitch = toggle("Allow viewer to download file and subtitles", isOn: coordinator.state.settings.theaterDefaultAllowDownload) { [weak self] value in
+            self?.save { $0.theaterDefaultAllowDownload = value }
+        }
+        note("Use 0 for unlimited days, views, or viewers. Full views count once playback reaches 80%. Viewer caps store only a per-share salted hash, never raw IP addresses.")
+
+        section("Streaming Engine")
+        row("ffmpeg", ffmpegLabel)
+        row(nil, statusLabel)
+
+        Task { @MainActor [weak self] in
+            await self?.coordinator.refreshTheaterExposureStatus()
+        }
+    }
+
+    override func refresh() {
+        let settings = coordinator.state.settings
+        enabledSwitch?.state = settings.theaterEnabled ? .on : .off
+        bindAllSwitch?.state = settings.theaterBindAllInterfaces ? .on : .off
+        funnelSwitch?.state = settings.theaterUseTailscaleFunnel ? .on : .off
+        allowDownloadSwitch?.state = settings.theaterDefaultAllowDownload ? .on : .off
+
+        if !isEditing(portField) { portField.stringValue = String(settings.theaterPort) }
+        if !isEditing(customURLField) { customURLField.stringValue = settings.theaterPublicBaseURL }
+        if !isEditing(expiryField) { expiryField.stringValue = String(settings.theaterDefaultExpiryDays) }
+        if !isEditing(maxViewsField) { maxViewsField.stringValue = String(settings.theaterDefaultMaxViews) }
+        if !isEditing(maxViewersField) { maxViewersField.stringValue = String(settings.theaterDefaultMaxUniqueViewers) }
+
+        if let exposure = coordinator.theaterExposureStatus {
+            exposureLabel.stringValue = exposure.detail
+            exposureLabel.textColor = exposure.mode == .localOnly ? .secondaryLabelColor : .systemGreen
+            disableFunnelButton.isEnabled = exposure.funnelActive
+        } else {
+            exposureLabel.stringValue = "Checking Tailscale Funnel…"
+            exposureLabel.textColor = .secondaryLabelColor
+            disableFunnelButton.isEnabled = false
+        }
+
+        if let ffmpeg = TheaterMediaEngine.ffmpegPath() {
+            ffmpegLabel.stringValue = "Ready · \(ffmpeg)"
+            ffmpegLabel.textColor = .systemGreen
+        } else {
+            ffmpegLabel.stringValue = "Not found · install ffmpeg (brew install ffmpeg) to stream MKV files in browsers"
+            ffmpegLabel.textColor = .secondaryLabelColor
+        }
+    }
+
+    @objc private func enableFunnel() {
+        enableFunnelButton.isEnabled = false
+        statusLabel.stringValue = "Enabling Tailscale Funnel…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { enableFunnelButton.isEnabled = true }
+            do {
+                let status = try await coordinator.enableTheaterFunnel()
+                statusLabel.stringValue = status.detail
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+            refresh()
+        }
+    }
+
+    @objc private func disableFunnel() {
+        disableFunnelButton.isEnabled = false
+        statusLabel.stringValue = "Disabling Tailscale Funnel…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let status = try await coordinator.disableTheaterFunnel()
+                statusLabel.stringValue = status.detail
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+            refresh()
+        }
+    }
+
+    @objc private func refreshExposure() {
+        statusLabel.stringValue = "Checking…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await coordinator.refreshTheaterExposureStatus()
+            statusLabel.stringValue = coordinator.theaterExposureStatus?.detail ?? ""
+            refresh()
+        }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        if field === portField {
+            guard let port = Int(portField.stringValue.trimmingCharacters(in: .whitespaces)),
+                  (1024...65535).contains(port) else {
+                statusLabel.stringValue = TheaterError.invalidPort.localizedDescription
+                refresh()
+                return
+            }
+            save { $0.theaterPort = port }
+        } else if field === customURLField {
+            let trimmed = TheaterFunnelService.normalizedBaseURL(customURLField.stringValue)
+            if !trimmed.isEmpty {
+                guard let url = URL(string: trimmed),
+                      let scheme = url.scheme?.lowercased(),
+                      ["http", "https"].contains(scheme),
+                      url.host != nil else {
+                    statusLabel.stringValue = TheaterError.invalidBaseURL.localizedDescription
+                    refresh()
+                    return
+                }
+            }
+            save { $0.theaterPublicBaseURL = trimmed }
+            Task { @MainActor [weak self] in await self?.coordinator.refreshTheaterExposureStatus() }
+        } else if field === expiryField {
+            let value = max(0, Int(expiryField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 30)
+            save { $0.theaterDefaultExpiryDays = value }
+        } else if field === maxViewsField {
+            let value = max(0, Int(maxViewsField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 10)
+            save { $0.theaterDefaultMaxViews = value }
+        } else if field === maxViewersField {
+            let value = max(0, Int(maxViewersField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 5)
+            save { $0.theaterDefaultMaxUniqueViewers = value }
         }
     }
 }

@@ -9,6 +9,7 @@ private extension CargoStartPage {
         case .files: .files
         case .inbox: .inbox
         case .library: .library
+        case .theater: .theater
         case .watchlist: .watchlist
         case .history: .history
         }

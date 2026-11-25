@@ -25,6 +25,8 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var remoteAPIServer: CargoHTTPServer?
     private var remoteAPIToken: String?
     private var remoteAPIScope: CargoRemoteNetworkScope?
+    private var theaterServer: TheaterHTTPServer?
+    private var theaterServerConfig: TheaterHTTPServer.Configuration?
 
     static func main() {
         if CargoCLI.isInvocation { CargoCLI.runAndExit() }
@@ -60,6 +62,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         startRemoteAPI()
+        startTheaterServer()
         startRemoteClientIfConfigured()
         if !coordinator.isChillConnected, coordinator.chillStatus.hasPrefix("Token saved") {
             Task { await coordinator.verifyChillConnection() }
@@ -107,7 +110,11 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         refreshTask?.cancel()
         remoteAPIServer?.stop()
-        Task { await coordinator.remoteClientSession.disconnect() }
+        theaterServer?.stop()
+        Task {
+            await TheaterMediaEngine.shared.stopAll()
+            await coordinator.remoteClientSession.disconnect()
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -209,6 +216,55 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func startTheaterServer() {
+        theaterServer?.stop()
+        theaterServer = nil
+        theaterServerConfig = nil
+
+        let settings = coordinator.state.settings
+        guard settings.theaterEnabled else { return }
+        let host = settings.theaterBindAllInterfaces ? "0.0.0.0" : "127.0.0.1"
+        let port = (1024...65535).contains(settings.theaterPort)
+            ? settings.theaterPort
+            : TheaterHTTPServer.Configuration.defaultPort
+        let configuration = TheaterHTTPServer.Configuration(host: host, port: port)
+        let router = TheaterRouter(store: coordinator)
+        let server = TheaterHTTPServer(configuration: configuration) { request in
+            await router.handle(request)
+        }
+        do {
+            try server.start()
+            theaterServer = server
+            theaterServerConfig = configuration
+            Task { @MainActor [weak self] in
+                await self?.coordinator.refreshTheaterExposureStatus()
+            }
+        } catch {
+            NSLog("Cargo Theater server could not start: %@", error.localizedDescription)
+        }
+    }
+
+    private func restartTheaterServerIfNeeded() {
+        let settings = coordinator.state.settings
+        if !settings.theaterEnabled {
+            if theaterServer != nil {
+                theaterServer?.stop()
+                theaterServer = nil
+                theaterServerConfig = nil
+            }
+            return
+        }
+        let host = settings.theaterBindAllInterfaces ? "0.0.0.0" : "127.0.0.1"
+        let port = (1024...65535).contains(settings.theaterPort)
+            ? settings.theaterPort
+            : TheaterHTTPServer.Configuration.defaultPort
+        let desired = TheaterHTTPServer.Configuration(host: host, port: port)
+        guard theaterServerConfig == desired, theaterServer != nil else {
+            startTheaterServer()
+            return
+        }
+    }
+
     private func startBackgroundCycle() {
         refreshTask?.cancel()
         coordinator.refreshInboxListing()
@@ -226,6 +282,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func coordinatorDidChange() {
         remoteAPIEventFeed.publish()
         restartRemoteAPIIfNeeded()
+        restartTheaterServerIfNeeded()
         updateStatusMenu()
     }
 

@@ -20,6 +20,7 @@ struct TMDBMetadata: Codable, Sendable, Equatable {
     var fetchedAt: Date
 
     var posterURL: URL? { posterPath.map { URL(string: "https://image.tmdb.org/t/p/w185\($0)")! } }
+    var largePosterURL: URL? { posterPath.map { URL(string: "https://image.tmdb.org/t/p/w500\($0)")! } }
     var pageURL: URL { URL(string: "https://www.themoviedb.org/\(mediaType.rawValue)/\(tmdbID)")! }
     var isStale: Bool { Date().timeIntervalSince(fetchedAt) > 7 * 86_400 }
 }

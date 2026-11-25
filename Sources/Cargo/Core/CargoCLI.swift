@@ -21,8 +21,16 @@ enum CargoCLI {
     cargoctl: inspect and drive the running Cargo resident. Output is JSON.
 
       status                   build, Put.io state, disk, counts
-      transfers | files | media | jobs | history | library | watchlist | subscriptions | ledger
+      transfers | files | media | jobs | history | library | watchlist | subscriptions | ledger | theater
                                one list from the resident's snapshot
+      theater share <path-or-library-id> [--title <text>] [--days <n>] [--views <n>] [--viewers <n>] [--no-download] [--season <n> --episode <n>]
+                               create a private expiring Theater screening link
+      theater update <id-or-token> [--days <n>] [--views <n>] [--viewers <n>] [--allow-download|--no-download]
+                               update expiry, view limit, viewer cap, or download setting on an existing link
+      theater revoke | remove <id-or-token>
+                               revoke or delete a Theater link
+      theater funnel status | enable | disable
+                               inspect or control Tailscale Funnel for Theater
       subscriptions add-series <imdb-id> <tmdb-id> <title> [--year <n>] [--backfill newOnly|currentSeason|all]
                                add a series subscription
       subscriptions add-feed <url> <title> [--keyword <text>] [--unwanted <text>] [--backfill newOnly|currentSeason|all]
@@ -54,7 +62,8 @@ enum CargoCLI {
         "library": "library",
         "watchlist": "watchlist",
         "subscriptions": "subscriptions",
-        "ledger": "episodeLedger"
+        "ledger": "episodeLedger",
+        "theater": "theaterShares"
     ]
 
     private struct Failure: Error {
@@ -118,6 +127,9 @@ enum CargoCLI {
         if command == "ledger", arguments.count > 1 {
             let remoteCommand = try parseLedgerCommand(Array(arguments.dropFirst()))
             return try await sendCommand(remoteCommand)
+        }
+        if command == "theater", arguments.count > 1 {
+            return try await handleTheater(Array(arguments.dropFirst()))
         }
         if let key = snapshotLists[command] {
             let snapshot = try await residentSnapshot()
@@ -335,6 +347,188 @@ enum CargoCLI {
             throw Failure(message: "Invalid ledger state \(rest[3]). Valid states: \(valid).")
         }
         return .setEpisodeLedgerState(imdbID: rest[0], season: season, episode: episode, state: state)
+    }
+
+    // MARK: - Theater commands
+
+    private static func handleTheater(_ arguments: [String]) async throws -> Any {
+        guard let action = arguments.first else {
+            throw Failure(message: "theater needs share, revoke, remove, or funnel.")
+        }
+        let rest = Array(arguments.dropFirst())
+        if action == "funnel" {
+            let sub = rest.first ?? "status"
+            let port = CargoStore().snapshot().settings.theaterPort
+            switch sub {
+            case "status":
+                let settings = CargoStore().snapshot().settings
+                let status = await TheaterFunnelService.exposureStatus(settings: settings)
+                return [
+                    "baseURL": status.baseURL,
+                    "funnelActive": status.funnelActive,
+                    "detail": status.detail
+                ]
+            case "enable":
+                let base = try await TheaterFunnelService.enableFunnel(port: port)
+                _ = try? await sendCommand(.refreshTheaterExposure)
+                return ["ok": true, "baseURL": base]
+            case "disable":
+                try await TheaterFunnelService.disableFunnel()
+                _ = try? await sendCommand(.refreshTheaterExposure)
+                return ["ok": true]
+            default:
+                throw Failure(message: "theater funnel needs status, enable, or disable.")
+            }
+        }
+        let remoteCommand = try parseTheaterCommand(arguments)
+        let snapshotData = try await residentData(
+            path: "/v1/commands",
+            method: "POST",
+            body: JSONEncoder().encode(remoteCommand)
+        )
+        if action == "share",
+           let snapshot = snapshotData as? [String: Any],
+           let shares = snapshot["theaterShares"] as? [[String: Any]],
+           let newest = shares.first {
+            return newest
+        }
+        if action == "update",
+           let target = rest.first,
+           let snapshot = snapshotData as? [String: Any],
+           let shares = snapshot["theaterShares"] as? [[String: Any]],
+           let updated = shares.first(where: {
+               ($0["token"] as? String)?.caseInsensitiveCompare(target) == .orderedSame
+                   || ($0["id"] as? String)?.caseInsensitiveCompare(target) == .orderedSame
+           }) {
+            return updated
+        }
+        return ["ok": true]
+    }
+
+    static func parseTheaterCommand(_ arguments: [String]) throws -> CargoRemoteCommand {
+        guard let action = arguments.first else {
+            throw Failure(message: "theater needs share, revoke, or remove.")
+        }
+        let rest = Array(arguments.dropFirst())
+        switch action {
+        case "share":
+            var positional: [String] = []
+            var title: String?
+            var days: Int?
+            var views: Int?
+            var viewers: Int?
+            var season: Int?
+            var episode: Int?
+            var allowDownload: Bool?
+            var remaining = rest[...]
+            while let token = remaining.popFirst() {
+                switch token {
+                case "--title":
+                    guard let value = remaining.popFirst() else { throw Failure(message: "--title needs a value.") }
+                    title = value
+                case "--days":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed >= 0 else {
+                        throw Failure(message: "--days needs a non-negative integer.")
+                    }
+                    days = parsed
+                case "--views":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed >= 0 else {
+                        throw Failure(message: "--views needs a non-negative integer.")
+                    }
+                    views = parsed
+                case "--viewers":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed >= 0 else {
+                        throw Failure(message: "--viewers needs a non-negative integer.")
+                    }
+                    viewers = parsed
+                case "--season":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed > 0 else {
+                        throw Failure(message: "--season needs a positive integer.")
+                    }
+                    season = parsed
+                case "--episode":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed > 0 else {
+                        throw Failure(message: "--episode needs a positive integer.")
+                    }
+                    episode = parsed
+                case "--no-download":
+                    allowDownload = false
+                case "--allow-download":
+                    allowDownload = true
+                default:
+                    positional.append(token)
+                }
+            }
+            guard let target = positional.first, !target.isEmpty else {
+                throw Failure(message: "theater share needs a local file path or library item id.")
+            }
+            let isLibraryID = target.hasPrefix("movie:") || target.hasPrefix("show:")
+            return .createTheaterShare(
+                filePath: isLibraryID ? nil : target,
+                libraryItemID: isLibraryID ? target : nil,
+                season: season,
+                episode: episode,
+                title: title,
+                expiresAfterDays: days,
+                maxFullViews: views,
+                maxUniqueViewers: viewers,
+                allowDownload: allowDownload
+            )
+        case "update":
+            var positional: [String] = []
+            var days: Int?
+            var views: Int?
+            var viewers: Int?
+            var allowDownload: Bool?
+            var remaining = rest[...]
+            while let token = remaining.popFirst() {
+                switch token {
+                case "--days":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed >= 0 else {
+                        throw Failure(message: "--days needs a non-negative integer.")
+                    }
+                    days = parsed
+                case "--views":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed >= 0 else {
+                        throw Failure(message: "--views needs a non-negative integer.")
+                    }
+                    views = parsed
+                case "--viewers":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed >= 0 else {
+                        throw Failure(message: "--viewers needs a non-negative integer.")
+                    }
+                    viewers = parsed
+                case "--no-download":
+                    allowDownload = false
+                case "--allow-download":
+                    allowDownload = true
+                default:
+                    positional.append(token)
+                }
+            }
+            guard let target = positional.first, !target.isEmpty else {
+                throw Failure(message: "theater update needs a share UUID or token.")
+            }
+            return .updateTheaterShare(
+                idOrToken: target,
+                expiresAfterDays: days,
+                maxFullViews: views,
+                maxUniqueViewers: viewers,
+                allowDownload: allowDownload
+            )
+        case "revoke":
+            guard let target = rest.first, !target.isEmpty else {
+                throw Failure(message: "theater revoke needs a share UUID or token.")
+            }
+            return .revokeTheaterShare(idOrToken: target)
+        case "remove":
+            guard let target = rest.first, !target.isEmpty else {
+                throw Failure(message: "theater remove needs a share UUID or token.")
+            }
+            return .deleteTheaterShare(idOrToken: target)
+        default:
+            throw Failure(message: "Unknown theater action \(action). Use share, revoke, remove, or funnel.")
+        }
     }
 
     // MARK: - Local state

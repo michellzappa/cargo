@@ -1,0 +1,708 @@
+import Foundation
+import os
+
+/// Converts SubRip (`.srt`) subtitles into browser-ready WebVTT (`.vtt`).
+enum TheaterSubtitleConverter {
+    static func srtToWebVTT(_ data: Data) -> Data {
+        let text = decodeText(data)
+        let normalized = text
+            .replacingOccurrences(of: "\u{FEFF}", with: "")
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        if normalized.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("WEBVTT") {
+            return Data(normalized.utf8)
+        }
+
+        var lines: [String] = ["WEBVTT", ""]
+        let blocks = normalized.components(separatedBy: "\n\n")
+        for block in blocks {
+            let rawLines = block
+                .split(separator: "\n", omittingEmptySubsequences: false)
+                .map(String.init)
+                .drop(while: { $0.trimmingCharacters(in: .whitespaces).isEmpty })
+            guard !rawLines.isEmpty else { continue }
+            var remaining = Array(rawLines)
+            // Drop numeric SRT cue index if present.
+            if remaining.count >= 2,
+               remaining[0].trimmingCharacters(in: .whitespaces).allSatisfy(\.isNumber),
+               remaining[1].contains("-->") {
+                remaining.removeFirst()
+            }
+            guard let timing = remaining.first, timing.contains("-->") else { continue }
+            lines.append(convertTimingLine(timing))
+            for cueLine in remaining.dropFirst() {
+                lines.append(cueLine)
+            }
+            lines.append("")
+        }
+        return Data(lines.joined(separator: "\n").utf8)
+    }
+
+    private static func convertTimingLine(_ line: String) -> String {
+        // SRT uses commas for milliseconds: 00:01:23,456 --> 00:01:25,789
+        // WebVTT requires periods: 00:01:23.456 --> 00:01:25.789
+        let parts = line.components(separatedBy: "-->")
+        guard parts.count == 2 else { return line }
+        let start = normalizeTimestamp(parts[0])
+        let end = normalizeTimestamp(parts[1])
+        return "\(start) --> \(end)"
+    }
+
+    private static func normalizeTimestamp(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        // Preserve any trailing cue settings on the end timestamp.
+        let tokens = trimmed.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+        guard let timeToken = tokens.first else { return trimmed }
+        var time = String(timeToken).replacingOccurrences(of: ",", with: ".")
+        // Ensure HH:MM:SS.mmm has two-digit components where needed.
+        if time.split(separator: ":").count == 2 {
+            time = "00:" + time
+        }
+        if tokens.count == 2 {
+            return "\(time) \(tokens[1])"
+        }
+        return time
+    }
+
+    private static func decodeText(_ data: Data) -> String {
+        if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
+        if let utf16 = String(data: data, encoding: .utf16) { return utf16 }
+        if let cp1252 = String(data: data, encoding: .windowsCP1252) { return cp1252 }
+        if let latin1 = String(data: data, encoding: .isoLatin1) { return latin1 }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Probes media files, discovers sidecar/embedded subtitles, and runs on-demand
+/// `ffmpeg` HLS remuxing/transcoding for MKV and non-web codecs.
+actor TheaterMediaEngine {
+    static let shared = TheaterMediaEngine()
+
+    private let logger = Logger(subsystem: "app.cargo.Cargo", category: "theater-media")
+
+    private struct CachedProbe {
+        let mtime: Date
+        let size: Int64
+        let probe: TheaterMediaProbe
+    }
+
+    private final class ActiveHLSSession: @unchecked Sendable {
+        let token: String
+        let directory: URL
+        let process: Process
+        var lastTouched: Date
+        var finished: Bool = false
+
+        init(token: String, directory: URL, process: Process) {
+            self.token = token
+            self.directory = directory
+            self.process = process
+            self.lastTouched = Date()
+        }
+    }
+
+    private var probeCache: [String: CachedProbe] = [:]
+    private var hlsSessions: [String: ActiveHLSSession] = [:]
+    private let cacheRoot: URL
+
+    init(cacheRoot: URL? = nil) {
+        if let cacheRoot {
+            self.cacheRoot = cacheRoot
+        } else {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            self.cacheRoot = caches.appendingPathComponent("Cargo/theater", isDirectory: true)
+        }
+    }
+
+    // MARK: - Video item discovery (single file or series/folder)
+
+    private nonisolated static let videoExtensions: Set<String> = [
+        "avi", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "ts", "webm", "wmv"
+    ]
+
+    nonisolated static func discoverPlayableItems(at rootURL: URL) -> [TheaterPlayableItem] {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: rootURL.path, isDirectory: &isDirectory) else {
+            return []
+        }
+
+        if !isDirectory.boolValue {
+            let size = Int64((try? rootURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            let ep = LibraryIndex.seasonEpisode(from: rootURL.lastPathComponent)
+            return [TheaterPlayableItem(
+                index: 0,
+                title: rootURL.deletingPathExtension().lastPathComponent,
+                season: ep?.0,
+                episode: ep?.1,
+                fileName: rootURL.lastPathComponent,
+                fileURL: rootURL,
+                fileSizeBytes: size
+            )]
+        }
+
+        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        struct Candidate {
+            let url: URL
+            let size: Int64
+            let season: Int?
+            let episode: Int?
+        }
+
+        var candidates: [Candidate] = []
+        for case let url as URL in enumerator {
+            guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true,
+                  videoExtensions.contains(url.pathExtension.lowercased()) else {
+                continue
+            }
+            let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            let ep = LibraryIndex.seasonEpisode(from: url.lastPathComponent)
+            candidates.append(Candidate(url: url, size: size, season: ep?.0, episode: ep?.1))
+        }
+
+        candidates.sort { lhs, rhs in
+            switch (lhs.season, lhs.episode, rhs.season, rhs.episode) {
+            case (let ls?, let le?, let rs?, let re?):
+                if ls != rs { return ls < rs }
+                if le != re { return le < re }
+                return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
+            case (_?, _?, nil, _):
+                return true
+            case (nil, _, _?, _?):
+                return false
+            default:
+                return lhs.url.path.localizedStandardCompare(rhs.url.path) == .orderedAscending
+            }
+        }
+
+        return candidates.enumerated().map { idx, item in
+            let title: String
+            if let s = item.season, let e = item.episode {
+                title = String(format: "Season %d · Episode %d", s, e)
+            } else {
+                title = item.url.deletingPathExtension().lastPathComponent
+            }
+            return TheaterPlayableItem(
+                index: idx,
+                title: title,
+                season: item.season,
+                episode: item.episode,
+                fileName: item.url.lastPathComponent,
+                fileURL: item.url,
+                fileSizeBytes: item.size
+            )
+        }
+    }
+
+    // MARK: - Tool discovery
+
+    nonisolated static func ffmpegPath() -> String? {
+        executablePath(named: "ffmpeg")
+    }
+
+    nonisolated static func ffprobePath() -> String? {
+        executablePath(named: "ffprobe")
+    }
+
+    private nonisolated static func executablePath(named name: String) -> String? {
+        let candidates = [
+            "/opt/homebrew/bin/\(name)",
+            "/usr/local/bin/\(name)",
+            "/usr/bin/\(name)"
+        ]
+        if let hit = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            return hit
+        }
+        let envPaths = (ProcessInfo.processInfo.environment["PATH"] ?? "")
+            .split(separator: ":")
+            .map(String.init)
+        for dir in envPaths {
+            let candidate = URL(fileURLWithPath: dir).appendingPathComponent(name).path
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Probing
+
+    func probe(fileURL: URL) async -> TheaterMediaProbe {
+        let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = Int64(values?.fileSize ?? 0)
+        let mtime = values?.contentModificationDate ?? .distantPast
+        let key = fileURL.path
+
+        if let cached = probeCache[key], cached.mtime == mtime, cached.size == size {
+            return cached.probe
+        }
+
+        let ext = fileURL.pathExtension.lowercased()
+        let fallback = TheaterMediaProbe(
+            durationSeconds: nil,
+            fileSizeBytes: size,
+            containerFormat: ext,
+            videoCodec: nil,
+            audioCodec: nil,
+            audioChannels: nil,
+            width: nil,
+            height: nil,
+            embeddedSubtitles: []
+        )
+
+        guard let ffprobe = Self.ffprobePath() else {
+            probeCache[key] = CachedProbe(mtime: mtime, size: size, probe: fallback)
+            return fallback
+        }
+
+        let probed = await Task.detached(priority: .utility) {
+            Self.runFFProbe(executable: ffprobe, fileURL: fileURL, fileSize: size) ?? fallback
+        }.value
+
+        probeCache[key] = CachedProbe(mtime: mtime, size: size, probe: probed)
+        return probed
+    }
+
+    private nonisolated static func runFFProbe(
+        executable: String,
+        fileURL: URL,
+        fileSize: Int64
+    ) -> TheaterMediaProbe? {
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = [
+            "-v", "quiet",
+            "-print_format", "json",
+            "-show_format",
+            "-show_streams",
+            fileURL.path
+        ]
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+
+        do {
+            try process.run()
+            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0,
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            let format = root["format"] as? [String: Any]
+            let duration = (format?["duration"] as? String).flatMap(Double.init)
+            let streams = root["streams"] as? [[String: Any]] ?? []
+
+            var videoCodec: String?
+            var width: Int?
+            var height: Int?
+            var audioCodec: String?
+            var audioChannels: Int?
+            var embeddedSubs: [TheaterSubtitleTrack] = []
+
+            let textSubCodecs: Set<String> = ["subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"]
+
+            for stream in streams {
+                guard let codecType = stream["codec_type"] as? String else { continue }
+                let codecName = (stream["codec_name"] as? String)?.lowercased()
+                switch codecType {
+                case "video":
+                    // Skip attached cover-art MJPEG/PNG pictures.
+                    let disposition = stream["disposition"] as? [String: Any]
+                    if (disposition?["attached_pic"] as? Int) == 1 { continue }
+                    if videoCodec == nil {
+                        videoCodec = codecName
+                        width = stream["width"] as? Int
+                        height = stream["height"] as? Int
+                    }
+                case "audio":
+                    if audioCodec == nil {
+                        audioCodec = codecName
+                        audioChannels = stream["channels"] as? Int
+                    }
+                case "subtitle":
+                    guard let codecName, textSubCodecs.contains(codecName),
+                          let index = stream["index"] as? Int else { continue }
+                    let tags = stream["tags"] as? [String: Any]
+                    let lang = (tags?["language"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "und"
+                    let title = (tags?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let label = Self.subtitleLabel(language: lang, title: title, fallback: "Embedded #\(embeddedSubs.count + 1)")
+                    embeddedSubs.append(TheaterSubtitleTrack(
+                        id: "emb-\(index)",
+                        label: label,
+                        language: Self.isoLanguage(from: lang),
+                        source: .embedded,
+                        localPath: nil,
+                        streamIndex: index,
+                        originalExtension: "vtt"
+                    ))
+                default:
+                    break
+                }
+            }
+
+            return TheaterMediaProbe(
+                durationSeconds: duration,
+                fileSizeBytes: fileSize,
+                containerFormat: fileURL.pathExtension.lowercased(),
+                videoCodec: videoCodec,
+                audioCodec: audioCodec,
+                audioChannels: audioChannels,
+                width: width,
+                height: height,
+                embeddedSubtitles: embeddedSubs
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Subtitle discovery and serving
+
+    func subtitleTracks(for fileURL: URL) async -> [TheaterSubtitleTrack] {
+        var tracks = Self.discoverSidecarSubtitles(for: fileURL)
+        let probed = await probe(fileURL: fileURL)
+        tracks.append(contentsOf: probed.embeddedSubtitles)
+        return tracks
+    }
+
+    nonisolated static func discoverSidecarSubtitles(for videoURL: URL) -> [TheaterSubtitleTrack] {
+        let directory = videoURL.deletingLastPathComponent()
+        let stem = videoURL.deletingPathExtension().lastPathComponent
+        let siblings = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        let supportedExts: Set<String> = ["srt", "vtt"]
+        let matching = siblings.filter { url in
+            let ext = url.pathExtension.lowercased()
+            guard supportedExts.contains(ext) else { return false }
+            let name = url.deletingPathExtension().lastPathComponent
+            return name == stem || name.hasPrefix(stem + ".")
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+
+        return matching.enumerated().map { index, url in
+            let name = url.deletingPathExtension().lastPathComponent
+            let suffix = name.count > stem.count ? String(name.dropFirst(stem.count + 1)) : ""
+            let lang = isoLanguage(from: suffix.isEmpty ? "en" : suffix)
+            let label = suffix.isEmpty ? "Subtitles" : subtitleLabel(language: suffix, title: nil, fallback: suffix.uppercased())
+            return TheaterSubtitleTrack(
+                id: "side-\(index)",
+                label: label,
+                language: lang,
+                source: .sidecar,
+                localPath: url.path,
+                streamIndex: nil,
+                originalExtension: url.pathExtension.lowercased()
+            )
+        }
+    }
+
+    func webVTTData(for track: TheaterSubtitleTrack, videoURL: URL, token: String, itemIndex: Int = 0) async -> Data? {
+        switch track.source {
+        case .sidecar:
+            guard let path = track.localPath,
+                  let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
+            if track.originalExtension == "vtt" {
+                return data
+            }
+            return TheaterSubtitleConverter.srtToWebVTT(data)
+
+        case .embedded:
+            guard let streamIndex = track.streamIndex, let ffmpeg = Self.ffmpegPath() else { return nil }
+            let shareDir = cacheDirectory(for: token)
+            let cached = shareDir.appendingPathComponent("sub-\(itemIndex)-\(streamIndex).vtt")
+            if let existing = try? Data(contentsOf: cached), !existing.isEmpty {
+                return existing
+            }
+            try? FileManager.default.createDirectory(at: shareDir, withIntermediateDirectories: true)
+            let extracted = await Task.detached(priority: .utility) {
+                Self.extractEmbeddedVTT(ffmpeg: ffmpeg, videoURL: videoURL, streamIndex: streamIndex)
+            }.value
+            if let extracted, !extracted.isEmpty {
+                try? extracted.write(to: cached, options: .atomic)
+                return extracted
+            }
+            return nil
+        }
+    }
+
+    private nonisolated static func extractEmbeddedVTT(
+        ffmpeg: String,
+        videoURL: URL,
+        streamIndex: Int
+    ) -> Data? {
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: ffmpeg)
+        process.arguments = [
+            "-v", "error",
+            "-i", videoURL.path,
+            "-map", "0:\(streamIndex)",
+            "-f", "webvtt",
+            "pipe:1"
+        ]
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return process.terminationStatus == 0 ? data : nil
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - On-demand HLS transcoding / remuxing
+
+    func ensureHLSSession(token: String, itemIndex: Int = 0, videoURL: URL) async -> URL? {
+        pruneIdleSessions()
+        guard let ffmpeg = Self.ffmpegPath() else { return nil }
+
+        let sessionKey = "\(token):\(itemIndex)"
+        let dir = cacheDirectory(for: token)
+            .appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
+        let playlist = dir.appendingPathComponent("playlist.m3u8")
+
+        if let existing = hlsSessions[sessionKey] {
+            existing.lastTouched = Date()
+            if FileManager.default.fileExists(atPath: playlist.path) {
+                return dir
+            }
+        } else if FileManager.default.fileExists(atPath: playlist.path) {
+            return dir
+        }
+
+        let probed = await probe(fileURL: videoURL)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        if hlsSessions[sessionKey] == nil {
+            let started = startFFmpegHLS(
+                ffmpeg: ffmpeg,
+                sessionKey: sessionKey,
+                token: token,
+                videoURL: videoURL,
+                outputDir: dir,
+                probe: probed,
+                useHardwareEncoder: true
+            )
+            if !started {
+                return nil
+            }
+        }
+
+        // Wait up to 12 seconds for the playlist and first segment to appear.
+        for _ in 0..<60 {
+            if let data = try? Data(contentsOf: playlist),
+               let text = String(data: data, encoding: .utf8),
+               text.contains(".ts") {
+                return dir
+            }
+            if let session = hlsSessions[sessionKey], !session.process.isRunning {
+                // Hardware encoder failed? Retry once with software x264.
+                if !probed.canCopyVideoIntoHLS && !session.finished {
+                    hlsSessions.removeValue(forKey: sessionKey)
+                    let retried = startFFmpegHLS(
+                        ffmpeg: ffmpeg,
+                        sessionKey: sessionKey,
+                        token: token,
+                        videoURL: videoURL,
+                        outputDir: dir,
+                        probe: probed,
+                        useHardwareEncoder: false
+                    )
+                    if !retried { return nil }
+                } else {
+                    break
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+
+        return FileManager.default.fileExists(atPath: playlist.path) ? dir : nil
+    }
+
+    func hlsFileURL(token: String, itemIndex: Int = 0, name: String) -> URL? {
+        // Strict filename check: prevent path traversal.
+        guard !name.isEmpty,
+              !name.contains("/"),
+              !name.contains("\\"),
+              !name.contains(".."),
+              name == "playlist.m3u8" || (name.hasPrefix("seg_") && name.hasSuffix(".ts")) else {
+            return nil
+        }
+        let sessionKey = "\(token):\(itemIndex)"
+        if let session = hlsSessions[sessionKey] {
+            session.lastTouched = Date()
+        }
+        let fileURL = cacheDirectory(for: token)
+            .appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
+            .appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: fileURL.path) ? fileURL : nil
+    }
+
+    func cleanupSession(token: String) {
+        let prefix = "\(token):"
+        for key in Array(hlsSessions.keys) where key == token || key.hasPrefix(prefix) {
+            if let session = hlsSessions.removeValue(forKey: key), session.process.isRunning {
+                session.process.terminate()
+            }
+        }
+        let dir = cacheDirectory(for: token)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func stopAll() {
+        for (_, session) in hlsSessions {
+            if session.process.isRunning {
+                session.process.terminate()
+            }
+        }
+        hlsSessions.removeAll()
+        try? FileManager.default.removeItem(at: cacheRoot)
+    }
+
+    private func pruneIdleSessions() {
+        let cutoff = Date().addingTimeInterval(-30 * 60)
+        for (token, session) in hlsSessions where session.lastTouched < cutoff {
+            if session.process.isRunning {
+                session.process.terminate()
+            }
+            hlsSessions.removeValue(forKey: token)
+        }
+    }
+
+    private func startFFmpegHLS(
+        ffmpeg: String,
+        sessionKey: String,
+        token: String,
+        videoURL: URL,
+        outputDir: URL,
+        probe: TheaterMediaProbe,
+        useHardwareEncoder: Bool
+    ) -> Bool {
+        var args: [String] = [
+            "-hide_banner",
+            "-loglevel", "error",
+            "-y",
+            "-i", videoURL.path,
+            "-map", "0:v:0?",
+            "-map", "0:a:0?"
+        ]
+
+        if probe.canCopyVideoIntoHLS {
+            args += ["-c:v", "copy"]
+        } else if useHardwareEncoder {
+            args += [
+                "-c:v", "h264_videotoolbox",
+                "-b:v", "6000k",
+                "-pix_fmt", "yuv420p",
+                "-g", "96"
+            ]
+        } else {
+            args += [
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "21",
+                "-pix_fmt", "yuv420p",
+                "-g", "96"
+            ]
+        }
+
+        if probe.canCopyAudioIntoHLS {
+            args += ["-c:a", "copy"]
+        } else {
+            args += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
+        }
+
+        let segmentPattern = outputDir.appendingPathComponent("seg_%05d.ts").path
+        let playlistPath = outputDir.appendingPathComponent("playlist.m3u8").path
+        args += [
+            "-sn",
+            "-f", "hls",
+            "-hls_time", "4",
+            "-hls_list_size", "0",
+            "-hls_playlist_type", "event",
+            "-hls_flags", "independent_segments+temp_file",
+            "-hls_segment_filename", segmentPattern,
+            playlistPath
+        ]
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: ffmpeg)
+        process.arguments = args
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+
+        let session = ActiveHLSSession(token: token, directory: outputDir, process: process)
+        process.terminationHandler = { _ in
+            session.finished = true
+        }
+
+        do {
+            try process.run()
+            hlsSessions[sessionKey] = session
+            logger.info("started HLS ffmpeg for token \(token.prefix(6), privacy: .public) (copyVideo=\(probe.canCopyVideoIntoHLS, privacy: .public))")
+            return true
+        } catch {
+            logger.error("failed to start HLS ffmpeg: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    private func cacheDirectory(for token: String) -> URL {
+        cacheRoot.appendingPathComponent(token, isDirectory: true)
+    }
+
+    // MARK: - Language helpers
+
+    private nonisolated static func isoLanguage(from raw: String) -> String {
+        let lower = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstPart = lower.split(whereSeparator: { $0 == "." || $0 == "_" || $0 == "-" || $0 == " " }).first.map(String.init) ?? lower
+        let map: [String: String] = [
+            "eng": "en", "english": "en", "en": "en",
+            "por": "pt", "portuguese": "pt", "pt": "pt", "ptbr": "pt",
+            "spa": "es", "spanish": "es", "es": "es",
+            "fre": "fr", "fra": "fr", "french": "fr", "fr": "fr",
+            "ger": "de", "deu": "de", "german": "de", "de": "de",
+            "ita": "it", "italian": "it", "it": "it",
+            "jpn": "ja", "japanese": "ja", "ja": "ja",
+            "kor": "ko", "korean": "ko", "ko": "ko",
+            "chi": "zh", "zho": "zh", "chinese": "zh", "zh": "zh",
+            "dut": "nl", "nld": "nl", "dutch": "nl", "nl": "nl",
+            "swe": "sv", "swedish": "sv", "sv": "sv",
+            "rus": "ru", "russian": "ru", "ru": "ru"
+        ]
+        if let mapped = map[firstPart] { return mapped }
+        if firstPart.count == 2 { return firstPart }
+        return "en"
+    }
+
+    private nonisolated static func subtitleLabel(language: String, title: String?, fallback: String) -> String {
+        let code = isoLanguage(from: language)
+        let localeName = Locale(identifier: "en").localizedString(forLanguageCode: code)?.capitalized
+        let base = localeName ?? fallback
+        if let title, !title.isEmpty, title.lowercased() != base.lowercased() {
+            return "\(base) (\(title))"
+        }
+        if language.lowercased().contains("forced") {
+            return "\(base) (Forced)"
+        }
+        if language.lowercased().contains("sdh") || language.lowercased().contains("hi") {
+            return "\(base) (SDH)"
+        }
+        return base
+    }
+}

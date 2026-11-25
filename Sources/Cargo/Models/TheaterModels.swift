@@ -1,0 +1,381 @@
+import CryptoKit
+import Foundation
+import Security
+
+enum TheaterShareStatus: String, Codable, Equatable, Sendable {
+    case active
+    case expired
+    case viewLimitReached
+    case revoked
+    case fileMissing
+
+    var displayName: String {
+        switch self {
+        case .active: "Active"
+        case .expired: "Expired"
+        case .viewLimitReached: "Views used"
+        case .revoked: "Revoked"
+        case .fileMissing: "File missing"
+        }
+    }
+}
+
+/// Configuration options when creating a new Theater share link.
+struct TheaterCreateOptions: Codable, Equatable, Sendable {
+    var expiresAfterDays: Int?
+    var maxFullViews: Int?
+    var maxUniqueViewers: Int?
+    var allowDownload: Bool
+
+    static let `default` = TheaterCreateOptions(
+        expiresAfterDays: 30,
+        maxFullViews: 10,
+        maxUniqueViewers: 5,
+        allowDownload: true
+    )
+}
+
+/// One playable video entry inside a single-file or folder/series Theater share.
+struct TheaterPlayableItem: Equatable, Identifiable, Sendable {
+    let index: Int
+    let title: String
+    let season: Int?
+    let episode: Int?
+    let fileName: String
+    let fileURL: URL
+    let fileSizeBytes: Int64
+
+    var id: Int { index }
+
+    var episodeCode: String? {
+        guard let season, let episode else { return nil }
+        return String(format: "S%02dE%02d", season, episode)
+    }
+}
+
+/// A private, expiring streaming link for a single local media file or a
+/// folder/series of video files.
+///
+/// Tracking is deliberately minimal: Cargo keeps a completion count, a download
+/// count, and salted one-way hashes of viewer addresses to cap misuse if a link
+/// leaks. Raw IP addresses are never stored on disk.
+struct TheaterShare: Codable, Identifiable, Equatable, Sendable {
+    let id: UUID
+    /// 20-character Crockford Base32 capability token (~100 bits of entropy).
+    let token: String
+    var title: String
+    var subtitle: String?
+    /// Absolute local path (single video file OR series/folder) on the resident Mac.
+    /// Never exposed to remote clients or viewers.
+    var filePath: String
+    /// True when `filePath` points to a folder of video files (such as a TV series or season).
+    var isCollection: Bool
+    /// Optional security-scoped bookmark when sharing outside the library root.
+    var fileBookmark: Data?
+    /// Optional library item id for poster/metadata lookups.
+    var libraryItemID: String?
+    /// Optional TMDB metadata snippet shown in dark mode on the Theater page.
+    var posterURL: String?
+    var year: Int?
+    var overview: String?
+    var rating: Double?
+    let createdAt: Date
+    var expiresAt: Date?
+    var maxFullViews: Int?
+    var fullViews: Int
+    /// Per-item full view counts for folder/series shares (keyed by item index string).
+    var itemFullViews: [String: Int]
+    /// Opaque per-playback session IDs already counted as a full view.
+    var completedSessionIDs: [String]
+    var allowDownload: Bool
+    var downloads: Int
+    /// Maximum number of distinct viewer addresses allowed before new viewers are blocked.
+    var maxUniqueViewers: Int?
+    /// Random per-share salt used when hashing viewer addresses. Never exported.
+    let viewerSalt: String
+    /// Salted, truncated SHA-256 hashes of distinct viewer addresses.
+    var uniqueViewerHashes: [String]
+    /// Number of requests blocked after hitting the unique viewer cap.
+    var blockedViewerAttempts: Int
+    var revokedAt: Date?
+    var lastAccessedAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        token: String = TheaterToken.generate(),
+        title: String,
+        subtitle: String? = nil,
+        filePath: String,
+        isCollection: Bool = false,
+        fileBookmark: Data? = nil,
+        libraryItemID: String? = nil,
+        posterURL: String? = nil,
+        year: Int? = nil,
+        overview: String? = nil,
+        rating: Double? = nil,
+        createdAt: Date = Date(),
+        expiresAt: Date? = nil,
+        maxFullViews: Int? = 10,
+        fullViews: Int = 0,
+        itemFullViews: [String: Int] = [:],
+        completedSessionIDs: [String] = [],
+        allowDownload: Bool = true,
+        downloads: Int = 0,
+        maxUniqueViewers: Int? = 5,
+        viewerSalt: String = TheaterToken.generateHex(byteCount: 16),
+        uniqueViewerHashes: [String] = [],
+        blockedViewerAttempts: Int = 0,
+        revokedAt: Date? = nil,
+        lastAccessedAt: Date? = nil
+    ) {
+        self.id = id
+        self.token = token
+        self.title = title
+        self.subtitle = subtitle
+        self.filePath = filePath
+        self.isCollection = isCollection
+        self.fileBookmark = fileBookmark
+        self.libraryItemID = libraryItemID
+        self.posterURL = posterURL
+        self.year = year
+        self.overview = overview
+        self.rating = rating
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+        self.maxFullViews = maxFullViews
+        self.fullViews = fullViews
+        self.itemFullViews = itemFullViews
+        self.completedSessionIDs = completedSessionIDs
+        self.allowDownload = allowDownload
+        self.downloads = downloads
+        self.maxUniqueViewers = maxUniqueViewers
+        self.viewerSalt = viewerSalt
+        self.uniqueViewerHashes = uniqueViewerHashes
+        self.blockedViewerAttempts = blockedViewerAttempts
+        self.revokedAt = revokedAt
+        self.lastAccessedAt = lastAccessedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, token, title, subtitle, filePath, isCollection, fileBookmark
+        case libraryItemID, posterURL, year, overview, rating
+        case createdAt, expiresAt, maxFullViews, fullViews, itemFullViews
+        case completedSessionIDs, allowDownload, downloads
+        case maxUniqueViewers, viewerSalt, uniqueViewerHashes, blockedViewerAttempts
+        case revokedAt, lastAccessedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        token = try c.decode(String.self, forKey: .token)
+        title = try c.decode(String.self, forKey: .title)
+        subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle)
+        filePath = try c.decode(String.self, forKey: .filePath)
+        isCollection = try c.decodeIfPresent(Bool.self, forKey: .isCollection) ?? false
+        fileBookmark = try c.decodeIfPresent(Data.self, forKey: .fileBookmark)
+        libraryItemID = try c.decodeIfPresent(String.self, forKey: .libraryItemID)
+        posterURL = try c.decodeIfPresent(String.self, forKey: .posterURL)
+        year = try c.decodeIfPresent(Int.self, forKey: .year)
+        overview = try c.decodeIfPresent(String.self, forKey: .overview)
+        rating = try c.decodeIfPresent(Double.self, forKey: .rating)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        expiresAt = try c.decodeIfPresent(Date.self, forKey: .expiresAt)
+        maxFullViews = try c.decodeIfPresent(Int.self, forKey: .maxFullViews)
+        fullViews = try c.decodeIfPresent(Int.self, forKey: .fullViews) ?? 0
+        itemFullViews = try c.decodeIfPresent([String: Int].self, forKey: .itemFullViews) ?? [:]
+        completedSessionIDs = try c.decodeIfPresent([String].self, forKey: .completedSessionIDs) ?? []
+        allowDownload = try c.decodeIfPresent(Bool.self, forKey: .allowDownload) ?? true
+        downloads = try c.decodeIfPresent(Int.self, forKey: .downloads) ?? 0
+        maxUniqueViewers = try c.decodeIfPresent(Int.self, forKey: .maxUniqueViewers)
+        viewerSalt = try c.decode(String.self, forKey: .viewerSalt)
+        uniqueViewerHashes = try c.decodeIfPresent([String].self, forKey: .uniqueViewerHashes) ?? []
+        blockedViewerAttempts = try c.decodeIfPresent(Int.self, forKey: .blockedViewerAttempts) ?? 0
+        revokedAt = try c.decodeIfPresent(Date.self, forKey: .revokedAt)
+        lastAccessedAt = try c.decodeIfPresent(Date.self, forKey: .lastAccessedAt)
+    }
+
+    func status(at now: Date = Date(), fileExists: Bool = true) -> TheaterShareStatus {
+        if revokedAt != nil { return .revoked }
+        if let expiresAt, now >= expiresAt { return .expired }
+        if let maxFullViews, maxFullViews > 0, fullViews >= maxFullViews { return .viewLimitReached }
+        if !fileExists { return .fileMissing }
+        return .active
+    }
+
+    var remainingViews: Int? {
+        guard let maxFullViews, maxFullViews > 0 else { return nil }
+        return max(0, maxFullViews - fullViews)
+    }
+
+    var fileName: String {
+        URL(fileURLWithPath: filePath).lastPathComponent
+    }
+}
+
+/// Cryptographically random token and salted viewer-address hashing helpers.
+enum TheaterToken {
+    /// Crockford Base32 alphabet (omits I, L, O, U for readability).
+    private static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+
+    static func generate(length: Int = 20) -> String {
+        var bytes = [UInt8](repeating: 0, count: length)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            for index in bytes.indices {
+                bytes[index] = UInt8.random(in: 0...255)
+            }
+        }
+        return String(bytes.map { alphabet[Int($0) & 31] })
+    }
+
+    static func generateHex(byteCount: Int = 16) -> String {
+        var bytes = [UInt8](repeating: 0, count: byteCount)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            for index in bytes.indices {
+                bytes[index] = UInt8.random(in: 0...255)
+            }
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Returns a 16-character hex digest scoped to one share's salt.
+    /// Raw addresses are never stored and cannot be correlated across shares.
+    static func hashViewer(address: String, salt: String) -> String {
+        let normalized = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let digest = SHA256.hash(data: Data("\(salt):\(normalized)".utf8))
+        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Known link-preview crawlers (iMessage, WhatsApp, Slack, Discord, Telegram, etc.)
+    /// that fetch a URL when shared in chat. Skipping these avoids wasting viewer slots.
+    static func isLinkPreviewBot(userAgent: String?) -> Bool {
+        guard let ua = userAgent?.lowercased(), !ua.isEmpty else { return false }
+        let markers = [
+            "whatsapp",
+            "slackbot",
+            "discordbot",
+            "telegrambot",
+            "twitterbot",
+            "facebookexternalhit",
+            "facebot",
+            "linkedinbot",
+            "skypeuripreview",
+            "applebot",
+            "embedly",
+            "curl/",
+            "wget/"
+        ]
+        if markers.contains(where: { ua.contains($0) }) { return true }
+        // Apple's iMessage / LinkPresentation crawler uses CFNetwork without Safari.
+        if ua.contains("cfnetwork") && !ua.contains("safari") { return true }
+        return false
+    }
+}
+
+struct TheaterSubtitleTrack: Codable, Equatable, Identifiable, Sendable {
+    enum Source: String, Codable, Equatable, Sendable {
+        case sidecar
+        case embedded
+    }
+
+    let id: String
+    let label: String
+    let language: String
+    let source: Source
+    /// Local path for sidecar files (never sent to viewers).
+    let localPath: String?
+    /// Stream index inside the video container for embedded text tracks.
+    let streamIndex: Int?
+    let originalExtension: String
+}
+
+struct TheaterMediaProbe: Equatable, Sendable {
+    let durationSeconds: Double?
+    let fileSizeBytes: Int64
+    let containerFormat: String
+    let videoCodec: String?
+    let audioCodec: String?
+    let audioChannels: Int?
+    let width: Int?
+    let height: Int?
+    let embeddedSubtitles: [TheaterSubtitleTrack]
+
+    /// Whether modern desktop and mobile browsers can play this file directly via HTTP Range.
+    var isDirectPlayCompatible: Bool {
+        let ext = containerFormat.lowercased()
+        if ext == "mp4" || ext == "m4v" || ext == "mov" {
+            let videoOK = videoCodec == nil || videoCodec == "h264"
+            let audioOK = audioCodec == nil || audioCodec == "aac" || audioCodec == "mp3"
+            return videoOK && audioOK
+        }
+        if ext == "webm" {
+            let videoOK = videoCodec == nil || ["vp8", "vp9", "av1"].contains(videoCodec!)
+            let audioOK = audioCodec == nil || ["opus", "vorbis"].contains(audioCodec!)
+            return videoOK && audioOK
+        }
+        return false
+    }
+
+    /// Whether video can be stream-copied (`-c:v copy`) into HLS MPEG-TS without re-encoding.
+    var canCopyVideoIntoHLS: Bool {
+        videoCodec == "h264"
+    }
+
+    /// Whether audio can be stream-copied into HLS without re-encoding.
+    var canCopyAudioIntoHLS: Bool {
+        audioCodec == "aac" && (audioChannels ?? 2) <= 2
+    }
+
+    var resolutionLabel: String? {
+        guard let height else { return nil }
+        if height >= 2000 { return "4K" }
+        if height >= 1000 { return "1080p" }
+        if height >= 700 { return "720p" }
+        return "\(height)p"
+    }
+}
+
+struct TheaterExposureStatus: Equatable, Sendable {
+    enum Mode: Equatable, Sendable {
+        case customDomain
+        case tailscaleFunnel
+        case localOnly
+    }
+
+    let mode: Mode
+    let baseURL: String
+    let funnelActive: Bool
+    let tailscaleDNSName: String?
+    let detail: String
+}
+
+enum TheaterError: LocalizedError, Equatable, Sendable {
+    case fileNotFound(String)
+    case emptyFolder(String)
+    case shareNotFound(String)
+    case invalidBaseURL
+    case invalidPort
+    case episodeNotFound(String)
+    case funnelUnavailable(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .fileNotFound(let path):
+            "Cargo could not find \(path)."
+        case .emptyFolder(let path):
+            "Cargo found no video files inside \(path)."
+        case .shareNotFound(let id):
+            "Cargo could not find Theater share \(id)."
+        case .invalidBaseURL:
+            "Enter a valid http:// or https:// public URL."
+        case .invalidPort:
+            "Theater port must be between 1024 and 65535."
+        case .episodeNotFound(let label):
+            "Cargo could not find episode \(label) on disk."
+        case .funnelUnavailable(let message):
+            "Tailscale Funnel failed: \(message)"
+        }
+    }
+}

@@ -551,6 +551,49 @@ struct CargoRemoteEpisodeLedgerEntry: Codable, Equatable, Identifiable, Sendable
     }
 }
 
+struct CargoRemoteTheaterShare: Codable, Equatable, Identifiable, Sendable {
+    let id: UUID
+    let token: String
+    let shareURL: String
+    let title: String
+    let subtitle: String?
+    let posterURL: String?
+    let status: TheaterShareStatus
+    let statusLabel: String
+    let createdAt: Date
+    let expiresAt: Date?
+    let maxFullViews: Int?
+    let fullViews: Int
+    let allowDownload: Bool
+    let downloads: Int
+    let maxUniqueViewers: Int?
+    let uniqueViewerCount: Int
+    let blockedViewerAttempts: Int
+    let lastAccessedAt: Date?
+
+    init(_ share: TheaterShare, shareURL: String, fileExists: Bool = true) {
+        let currentStatus = share.status(fileExists: fileExists)
+        id = share.id
+        token = share.token
+        self.shareURL = shareURL
+        title = share.title
+        subtitle = share.subtitle
+        posterURL = share.posterURL
+        status = currentStatus
+        statusLabel = currentStatus.displayName
+        createdAt = share.createdAt
+        expiresAt = share.expiresAt
+        maxFullViews = share.maxFullViews
+        fullViews = share.fullViews
+        allowDownload = share.allowDownload
+        downloads = share.downloads
+        maxUniqueViewers = share.maxUniqueViewers
+        uniqueViewerCount = share.uniqueViewerHashes.count
+        blockedViewerAttempts = share.blockedViewerAttempts
+        lastAccessedAt = share.lastAccessedAt
+    }
+}
+
 struct CargoRemoteSeries: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let imdbID: String
@@ -620,6 +663,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let watchlistURL: String?
     let subscriptions: [CargoRemoteSubscription]
     let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
+    let theaterShares: [CargoRemoteTheaterShare]
     let qualityProfile: QualityProfile?
 
     init(
@@ -645,6 +689,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         watchlistURL: String?,
         subscriptions: [CargoRemoteSubscription] = [],
         episodeLedger: [CargoRemoteEpisodeLedgerEntry] = [],
+        theaterShares: [CargoRemoteTheaterShare] = [],
         qualityProfile: QualityProfile? = nil
     ) {
         self.generatedAt = generatedAt
@@ -669,6 +714,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         self.watchlistURL = watchlistURL
         self.subscriptions = subscriptions
         self.episodeLedger = episodeLedger
+        self.theaterShares = theaterShares
         self.qualityProfile = qualityProfile
     }
 
@@ -677,7 +723,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
-        case subscriptions, episodeLedger, qualityProfile
+        case subscriptions, episodeLedger, theaterShares, qualityProfile
     }
 
     init(from decoder: Decoder) throws {
@@ -704,6 +750,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         watchlistURL = try c.decodeIfPresent(String.self, forKey: .watchlistURL)
         subscriptions = try c.decodeIfPresent([CargoRemoteSubscription].self, forKey: .subscriptions) ?? []
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
+        theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
         qualityProfile = try c.decodeIfPresent(QualityProfile.self, forKey: .qualityProfile)
     }
 }
@@ -923,6 +970,11 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case removeSubscription(id: UUID)
     case setSubscriptionPaused(id: UUID, paused: Bool)
     case setEpisodeLedgerState(imdbID: String, season: Int, episode: Int, state: EpisodeLedgerState)
+    case createTheaterShare(filePath: String?, libraryItemID: String?, season: Int?, episode: Int?, title: String?, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
+    case updateTheaterShare(idOrToken: String, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
+    case revokeTheaterShare(idOrToken: String)
+    case deleteTheaterShare(idOrToken: String)
+    case refreshTheaterExposure
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -941,6 +993,13 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case backfill
         case paused
         case state
+        case filePath
+        case libraryItemID
+        case expiresAfterDays
+        case maxFullViews
+        case maxUniqueViewers
+        case allowDownload
+        case idOrToken
     }
 
     private enum Kind: String, Codable {
@@ -971,6 +1030,11 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case removeSubscription
         case setSubscriptionPaused
         case setEpisodeLedgerState
+        case createTheaterShare
+        case updateTheaterShare
+        case revokeTheaterShare
+        case deleteTheaterShare
+        case refreshTheaterExposure
     }
 
     init(from decoder: Decoder) throws {
@@ -1057,6 +1121,32 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
                 episode: try values.decode(Int.self, forKey: .episode),
                 state: try values.decode(EpisodeLedgerState.self, forKey: .state)
             )
+        case .createTheaterShare:
+            self = .createTheaterShare(
+                filePath: try values.decodeIfPresent(String.self, forKey: .filePath),
+                libraryItemID: try values.decodeIfPresent(String.self, forKey: .libraryItemID),
+                season: try values.decodeIfPresent(Int.self, forKey: .season),
+                episode: try values.decodeIfPresent(Int.self, forKey: .episode),
+                title: try values.decodeIfPresent(String.self, forKey: .title),
+                expiresAfterDays: try values.decodeIfPresent(Int.self, forKey: .expiresAfterDays),
+                maxFullViews: try values.decodeIfPresent(Int.self, forKey: .maxFullViews),
+                maxUniqueViewers: try values.decodeIfPresent(Int.self, forKey: .maxUniqueViewers),
+                allowDownload: try values.decodeIfPresent(Bool.self, forKey: .allowDownload)
+            )
+        case .revokeTheaterShare:
+            self = .revokeTheaterShare(idOrToken: try values.decode(String.self, forKey: .idOrToken))
+        case .updateTheaterShare:
+            self = .updateTheaterShare(
+                idOrToken: try values.decode(String.self, forKey: .idOrToken),
+                expiresAfterDays: try values.decodeIfPresent(Int.self, forKey: .expiresAfterDays),
+                maxFullViews: try values.decodeIfPresent(Int.self, forKey: .maxFullViews),
+                maxUniqueViewers: try values.decodeIfPresent(Int.self, forKey: .maxUniqueViewers),
+                allowDownload: try values.decodeIfPresent(Bool.self, forKey: .allowDownload)
+            )
+        case .deleteTheaterShare:
+            self = .deleteTheaterShare(idOrToken: try values.decode(String.self, forKey: .idOrToken))
+        case .refreshTheaterExposure:
+            self = .refreshTheaterExposure
         }
     }
 
@@ -1152,6 +1242,32 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(season, forKey: .season)
             try values.encode(episode, forKey: .episode)
             try values.encode(state, forKey: .state)
+        case .createTheaterShare(let filePath, let libraryItemID, let season, let episode, let title, let expiresAfterDays, let maxFullViews, let maxUniqueViewers, let allowDownload):
+            try values.encode(Kind.createTheaterShare, forKey: .type)
+            try values.encodeIfPresent(filePath, forKey: .filePath)
+            try values.encodeIfPresent(libraryItemID, forKey: .libraryItemID)
+            try values.encodeIfPresent(season, forKey: .season)
+            try values.encodeIfPresent(episode, forKey: .episode)
+            try values.encodeIfPresent(title, forKey: .title)
+            try values.encodeIfPresent(expiresAfterDays, forKey: .expiresAfterDays)
+            try values.encodeIfPresent(maxFullViews, forKey: .maxFullViews)
+            try values.encodeIfPresent(maxUniqueViewers, forKey: .maxUniqueViewers)
+            try values.encodeIfPresent(allowDownload, forKey: .allowDownload)
+        case .revokeTheaterShare(let idOrToken):
+            try values.encode(Kind.revokeTheaterShare, forKey: .type)
+            try values.encode(idOrToken, forKey: .idOrToken)
+        case .updateTheaterShare(let idOrToken, let expiresAfterDays, let maxFullViews, let maxUniqueViewers, let allowDownload):
+            try values.encode(Kind.updateTheaterShare, forKey: .type)
+            try values.encode(idOrToken, forKey: .idOrToken)
+            try values.encodeIfPresent(expiresAfterDays, forKey: .expiresAfterDays)
+            try values.encodeIfPresent(maxFullViews, forKey: .maxFullViews)
+            try values.encodeIfPresent(maxUniqueViewers, forKey: .maxUniqueViewers)
+            try values.encodeIfPresent(allowDownload, forKey: .allowDownload)
+        case .deleteTheaterShare(let idOrToken):
+            try values.encode(Kind.deleteTheaterShare, forKey: .type)
+            try values.encode(idOrToken, forKey: .idOrToken)
+        case .refreshTheaterExposure:
+            try values.encode(Kind.refreshTheaterExposure, forKey: .type)
         }
     }
 }
@@ -1242,6 +1358,14 @@ final class CargoRemoteController: CargoRemoteControlling {
             watchlistURL: clientWatchlist?.url ?? state.settings.imdbWatchlistURL,
             subscriptions: state.subscriptions.map(CargoRemoteSubscription.init),
             episodeLedger: state.episodeLedger.map(CargoRemoteEpisodeLedgerEntry.init),
+            theaterShares: state.theaterShares.map { share in
+                let exists = coordinator.resolveFileURL(for: share).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+                return CargoRemoteTheaterShare(
+                    share,
+                    shareURL: coordinator.theaterURLString(for: share),
+                    fileExists: exists
+                )
+            },
             qualityProfile: state.settings.qualityProfile
         )
     }
@@ -1386,6 +1510,48 @@ final class CargoRemoteController: CargoRemoteControlling {
                 episode: episode,
                 state: state
             )
+        case .createTheaterShare(let filePath, let libraryItemID, let season, let episode, let title, let expiresAfterDays, let maxFullViews, let maxUniqueViewers, let allowDownload):
+            let defaults = coordinator.state.settings.defaultTheaterOptions
+            let options = TheaterCreateOptions(
+                expiresAfterDays: expiresAfterDays ?? defaults.expiresAfterDays,
+                maxFullViews: maxFullViews ?? defaults.maxFullViews,
+                maxUniqueViewers: maxUniqueViewers ?? defaults.maxUniqueViewers,
+                allowDownload: allowDownload ?? defaults.allowDownload
+            )
+            if let libraryItemID, !libraryItemID.isEmpty {
+                guard let item = coordinator.state.libraryItems.first(where: { $0.id == libraryItemID }) else {
+                    throw CargoRemoteControlError.targetNotFound("library item \(libraryItemID)")
+                }
+                _ = try coordinator.createTheaterShare(forLibraryItem: item, season: season, episode: episode, options: options)
+            } else if let filePath, !filePath.isEmpty {
+                _ = try coordinator.createTheaterShare(
+                    fileURL: URL(fileURLWithPath: filePath),
+                    title: title,
+                    options: options
+                )
+            } else {
+                throw CargoRemoteControlError.targetNotFound("file path or library item id")
+            }
+            if coordinator.theaterExposureStatus?.funnelActive != true {
+                await coordinator.refreshTheaterExposureStatus()
+            }
+        case .updateTheaterShare(let idOrToken, let expiresAfterDays, let maxFullViews, let maxUniqueViewers, let allowDownload):
+            _ = try coordinator.updateTheaterShare(
+                idOrToken: idOrToken,
+                expiresAfterDays: expiresAfterDays,
+                maxFullViews: maxFullViews,
+                maxUniqueViewers: maxUniqueViewers,
+                allowDownload: allowDownload
+            )
+            if coordinator.theaterExposureStatus?.funnelActive != true {
+                await coordinator.refreshTheaterExposureStatus()
+            }
+        case .revokeTheaterShare(let idOrToken):
+            try coordinator.revokeTheaterShare(idOrToken: idOrToken)
+        case .deleteTheaterShare(let idOrToken):
+            try coordinator.deleteTheaterShare(idOrToken: idOrToken)
+        case .refreshTheaterExposure:
+            await coordinator.refreshTheaterExposureStatus()
         }
         return snapshot(clientID: clientID)
     }

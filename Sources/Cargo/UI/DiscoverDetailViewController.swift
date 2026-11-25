@@ -34,6 +34,8 @@ final class DiscoverDetailViewController: NSViewController {
     private let seed: DiscoverTitle
     private let onBack: () -> Void
     private let onSend: (() -> Void)?
+    private let onShareInTheater: (() -> Void)?
+    private let onShareEpisodeInTheater: (() -> Void)?
     private let backButtonTitle: String
 
     private let scrollView = NSScrollView()
@@ -48,6 +50,8 @@ final class DiscoverDetailViewController: NSViewController {
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let actionStack = NSStackView()
     private let sectionsStack = NSStackView()
+    private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
+    private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
     private let tmdbLinkButton = NSButton(title: "Open on TMDB", target: nil, action: nil)
     private let imdbLinkButton = NSButton(title: "Open on IMDb", target: nil, action: nil)
     private let searchButton = NSButton(title: "Search Releases", target: nil, action: nil)
@@ -64,12 +68,16 @@ final class DiscoverDetailViewController: NSViewController {
         coordinator: CargoCoordinator,
         onBack: @escaping () -> Void,
         onSend: (() -> Void)? = nil,
+        onShareInTheater: (() -> Void)? = nil,
+        onShareEpisodeInTheater: (() -> Void)? = nil,
         backButtonTitle: String = "Back to Discover"
     ) {
         self.seed = seed
         self.coordinator = coordinator
         self.onBack = onBack
         self.onSend = onSend
+        self.onShareInTheater = onShareInTheater
+        self.onShareEpisodeInTheater = onShareEpisodeInTheater
         self.backButtonTitle = backButtonTitle
         super.init(nibName: nil, bundle: nil)
         title = seed.title
@@ -230,10 +238,16 @@ final class DiscoverDetailViewController: NSViewController {
         actionStack.spacing = 6
         actionStack.translatesAutoresizingMaskIntoConstraints = false
 
-        for button in [searchButton, sendButton, subscribeButton, tmdbLinkButton, imdbLinkButton] {
+        for button in [shareTheaterButton, shareEpisodeTheaterButton, searchButton, sendButton, subscribeButton, tmdbLinkButton, imdbLinkButton] {
             button.bezelStyle = .rounded
             button.controlSize = .small
         }
+        shareTheaterButton.image = Theme.symbol("popcorn", pointSize: 12, weight: .medium)
+        shareTheaterButton.imagePosition = .imageLeading
+        shareTheaterButton.target = self
+        shareTheaterButton.action = #selector(shareInTheater)
+        shareEpisodeTheaterButton.target = self
+        shareEpisodeTheaterButton.action = #selector(shareEpisodeInTheater)
         searchButton.target = self
         searchButton.action = #selector(searchReleases)
         sendButton.target = self
@@ -244,6 +258,8 @@ final class DiscoverDetailViewController: NSViewController {
         tmdbLinkButton.action = #selector(openMetadataPage)
         imdbLinkButton.target = self
         imdbLinkButton.action = #selector(openIMDb)
+        actionStack.addArrangedSubview(shareTheaterButton)
+        actionStack.addArrangedSubview(shareEpisodeTheaterButton)
         actionStack.addArrangedSubview(searchButton)
         actionStack.addArrangedSubview(sendButton)
         actionStack.addArrangedSubview(subscribeButton)
@@ -319,6 +335,9 @@ final class DiscoverDetailViewController: NSViewController {
         loadPoster(metadata?.posterURL ?? seed.posterURL, into: posterView)
         loadPoster(metadata?.posterURL ?? seed.posterURL, into: backdropView)
 
+        shareTheaterButton.title = seed.kind == .series ? "Share Series in Theater…" : "Share in Theater…"
+        shareTheaterButton.isHidden = onShareInTheater == nil
+        shareEpisodeTheaterButton.isHidden = onShareEpisodeInTheater == nil
         sendButton.isHidden = onSend == nil
         refreshSubscribeButton()
         tmdbLinkButton.title = "Open on TMDB"
@@ -427,6 +446,10 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     @objc private func sendToPutIO() { onSend?() }
+
+    @objc private func shareInTheater() { onShareInTheater?() }
+
+    @objc private func shareEpisodeInTheater() { onShareEpisodeInTheater?() }
 
     /// Series only. A subscription needs TMDB's ID, so the button waits for the TMDB lookup.
     private func refreshSubscribeButton() {

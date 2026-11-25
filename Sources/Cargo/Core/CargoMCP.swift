@@ -50,7 +50,7 @@ enum CargoMCP {
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([
-                "list": ["type": "string", "enum": ["transfers", "files", "media", "jobs", "history", "library", "watchlist", "subscriptions", "ledger"]]
+                "list": ["type": "string", "enum": ["transfers", "files", "media", "jobs", "history", "library", "watchlist", "subscriptions", "ledger", "theater"]]
             ]) { $1 },
             required: ["list"],
             arguments: { input in
@@ -143,6 +143,71 @@ enum CargoMCP {
                     return ["ledger", "set", imdbID, String(season), String(episode), state]
                 default:
                     throw InvalidArguments(message: "Unknown ledger action \(action).")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_theater",
+            description: "List, create, revoke, or remove private expiring Theater screening links, or check/toggle Tailscale Funnel.",
+            properties: listOptions.merging([
+                "action": ["type": "string", "enum": ["list", "share", "update", "revoke", "remove", "funnel_status", "funnel_enable", "funnel_disable"]],
+                "target": ["type": "string", "description": "Local file path or library item id (movie:... / show:...) for share, or share UUID/token for revoke/remove."],
+                "title": ["type": "string", "description": "Optional display title for share."],
+                "days": ["type": "integer", "minimum": 0, "description": "Days until link expires (0 for no expiry)."],
+                "views": ["type": "integer", "minimum": 0, "description": "Maximum full views allowed (0 for unlimited)."],
+                "viewers": ["type": "integer", "minimum": 0, "description": "Maximum unique viewers allowed (0 for unlimited)."],
+                "allow_download": ["type": "boolean", "description": "Whether the viewer can download the file."],
+                "season": ["type": "integer", "minimum": 1, "description": "Season number when sharing a show library item."],
+                "episode": ["type": "integer", "minimum": 1, "description": "Episode number when sharing a show library item."]
+            ]) { $1 },
+            required: ["action"],
+            arguments: { input in
+                guard let action = input["action"] as? String else {
+                    throw InvalidArguments(message: "action is required.")
+                }
+                switch action {
+                case "list":
+                    return ["theater"] + options(input)
+                case "share":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "share requires target.")
+                    }
+                    var args = ["theater", "share", target]
+                    if let title = input["title"] as? String { args += ["--title", title] }
+                    if let days = input["days"] as? Int { args += ["--days", String(days)] }
+                    if let views = input["views"] as? Int { args += ["--views", String(views)] }
+                    if let viewers = input["viewers"] as? Int { args += ["--viewers", String(viewers)] }
+                    if let allow = input["allow_download"] as? Bool {
+                        args.append(allow ? "--allow-download" : "--no-download")
+                    }
+                    if let season = input["season"] as? Int { args += ["--season", String(season)] }
+                    if let episode = input["episode"] as? Int { args += ["--episode", String(episode)] }
+                    return args
+                case "update":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "update requires target.")
+                    }
+                    var args = ["theater", "update", target]
+                    if let days = input["days"] as? Int { args += ["--days", String(days)] }
+                    if let views = input["views"] as? Int { args += ["--views", String(views)] }
+                    if let viewers = input["viewers"] as? Int { args += ["--viewers", String(viewers)] }
+                    if let allow = input["allow_download"] as? Bool {
+                        args.append(allow ? "--allow-download" : "--no-download")
+                    }
+                    return args
+                case "revoke", "remove":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "\(action) requires target.")
+                    }
+                    return ["theater", action, target]
+                case "funnel_status":
+                    return ["theater", "funnel", "status"]
+                case "funnel_enable":
+                    return ["theater", "funnel", "enable"]
+                case "funnel_disable":
+                    return ["theater", "funnel", "disable"]
+                default:
+                    throw InvalidArguments(message: "Unknown theater action \(action).")
                 }
             }
         ),

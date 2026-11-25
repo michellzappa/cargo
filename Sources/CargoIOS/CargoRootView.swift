@@ -160,6 +160,7 @@ struct CargoDashboardView: View {
         case .discover: CargoDiscoverView()
         case .watchlist: CargoWatchlistView()
         case .subscriptions: CargoSubscriptionsView()
+        case .theater: EmptyView()
         case .files: CargoFilesView()
         case .inbox: CargoInboxView()
         case .history: CargoHistoryView()

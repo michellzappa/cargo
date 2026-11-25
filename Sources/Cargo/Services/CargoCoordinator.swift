@@ -126,6 +126,10 @@ final class CargoCoordinator {
     var trashSummary: PutIOTrashSummary? {
         didSet { scheduleChangeNotification() }
     }
+    /// Cached public exposure status for Theater links (Custom URL, Tailscale Funnel, or local).
+    var theaterExposureStatus: TheaterExposureStatus? {
+        didSet { scheduleChangeNotification() }
+    }
     var remoteFolderID = 0
     var remoteFolderName = "Put.io root"
     private var libraryRootResolutionAttempted = false
@@ -791,6 +795,7 @@ final class CargoCoordinator {
         await removeLeftoverRemoteCopies()
         pruneHistory()
         pruneDeletedMarkers()
+        cleanupEndedTheaterCaches()
         summary.watchlistAdded = await refreshIMDbWatchlist(force: false)
         await scanLibrary()
         await enrichMetadata()

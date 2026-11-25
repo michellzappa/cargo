@@ -12,6 +12,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     case discover
     case watchlist
     case subscriptions
+    case theater
     case files
     case inbox
     case history
@@ -26,6 +27,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         case .discover: "Discover"
         case .watchlist: "Watchlist"
         case .subscriptions: "Subscriptions"
+        case .theater: "Theater"
         case .files: "Files"
         case .inbox: "Inbox"
         case .history: "History"
@@ -40,6 +42,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         case .discover: "sparkles"
         case .watchlist: "star"
         case .subscriptions: "dot.radiowaves.up.forward"
+        case .theater: "popcorn"
         case .files: "folder"
         case .inbox: "tray"
         case .history: "clock"
@@ -55,6 +58,6 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
 
     static var compactTabOrder: [Self] { compactPrimary + compactMore }
 
-    /// macOS shows all main destinations in the same order as the iOS model.
-    static let macSidebarOrder: [Self] = compactPrimary + [.subscriptions, .files, .inbox, .history]
+    /// macOS shows all main destinations in the same order as the iOS model, plus Theater.
+    static let macSidebarOrder: [Self] = compactPrimary + [.subscriptions, .theater, .files, .inbox, .history]
 }

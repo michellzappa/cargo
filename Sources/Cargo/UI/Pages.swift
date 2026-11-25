@@ -13,6 +13,12 @@ extension CargoNavigationDestination {
         case .discover: coordinator.dashboardChillSearchResults.count
         case .watchlist: coordinator.dashboardState.imdbWatchlistItems.count
         case .subscriptions: coordinator.dashboardState.subscriptions.count
+        case .theater:
+            if coordinator.isRemoteClientMode {
+                coordinator.remoteClientSession.snapshot?.theaterShares.filter { $0.status == .active }.count ?? 0
+            } else {
+                coordinator.state.theaterShares.filter { $0.status(fileExists: true) == .active }.count
+            }
         case .files: coordinator.dashboardState.remoteMediaFiles.count
         case .inbox: coordinator.isRemoteClientMode
             ? coordinator.dashboardState.localJobs.filter { $0.status != .completed }.count
@@ -30,6 +36,7 @@ extension CargoNavigationDestination {
         case .discover: DiscoverPageViewController(page: self, coordinator: coordinator)
         case .watchlist: WatchlistPageViewController(page: self, coordinator: coordinator)
         case .subscriptions: SubscriptionsPageViewController(page: self, coordinator: coordinator)
+        case .theater: TheaterPageViewController(page: self, coordinator: coordinator)
         case .files: FilesPageViewController(page: self, coordinator: coordinator)
         case .inbox: InboxPageViewController(page: self, coordinator: coordinator)
         case .history: HistoryPageViewController(page: self, coordinator: coordinator)
@@ -1875,6 +1882,12 @@ final class LibraryPageViewController: PageViewController {
             seed: title,
             coordinator: coordinator,
             onBack: { [weak self] in self?.hideDetail() },
+            onShareInTheater: { [weak self] in
+                self?.shareLibraryItemInTheater(item, singleEpisode: false)
+            },
+            onShareEpisodeInTheater: (item.kind == .show && !coordinator.isRemoteClientMode) ? { [weak self] in
+                self?.shareLibraryItemInTheater(item, singleEpisode: true)
+            } : nil,
             backButtonTitle: "Back to Library"
         )
         detailController = detail
@@ -1977,6 +1990,18 @@ final class LibraryPageViewController: PageViewController {
                 self?.showDetail(for: item, metadata: meta)
             }
             var menu = [reveal, playOnAppleTV, playLocally]
+            if item.kind == .movie {
+                menu.append(RowAction(title: "Share in Theater…") { [weak self] in
+                    self?.shareLibraryItemInTheater(item, singleEpisode: false)
+                })
+            } else {
+                menu.append(RowAction(title: "Share Series in Theater…") { [weak self] in
+                    self?.shareLibraryItemInTheater(item, singleEpisode: false)
+                })
+                menu.append(RowAction(title: "Share Episode in Theater…") { [weak self] in
+                    self?.shareLibraryItemInTheater(item, singleEpisode: true)
+                })
+            }
             menu.insert(openDetail, at: 0)
             if item.kind == .show {
                 menu.insert(subscriptionAction(for: meta), at: 1)
@@ -2052,16 +2077,24 @@ final class LibraryPageViewController: PageViewController {
             }
         }
         let rows = sorted(visible).map { item in
+            let meta = state.metadata[item.id]
             let detail = item.kind == .movie
                 ? "Movie · \(Formatters.bytes(item.sizeBytes)) · \(item.relativePath)"
                 : "TV show · \(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(item.relativePath)"
+            let openDetail = RowAction(title: "View Details") { [weak self] in
+                self?.showDetail(for: item, metadata: meta)
+            }
+            let shareInTheater = RowAction(title: item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
+                self?.shareLibraryItemInTheater(item, singleEpisode: false)
+            }
             return ListRow(
                 id: item.id,
                 title: item.displayTitle,
                 details: [detail],
                 badge: item.kind == .show ? .neutral("Resident library") : nil,
-                primaryAction: copyAction("Copy Relative Path", item.relativePath),
-                menuActions: [copyAction("Copy Relative Path", item.relativePath)]
+                thumbnail: meta?.posterURL,
+                primaryAction: openDetail,
+                menuActions: [openDetail, shareInTheater, copyAction("Copy Relative Path", item.relativePath)]
             )
         }
         return [ListSection(rows: rows)]
@@ -2093,6 +2126,122 @@ final class LibraryPageViewController: PageViewController {
         return RowAction(title: "Subscribe", isEnabled: meta?.imdbID?.isEmpty == false) { [weak self] in
             guard let self, let meta else { return }
             run { try await self.coordinator.subscribeSeries(metadata: meta) }
+        }
+    }
+
+    private func shareLibraryItemInTheater(_ item: LibraryItem, singleEpisode: Bool) {
+        let defaults = coordinator.state.settings.defaultTheaterOptions
+
+        if coordinator.isRemoteClientMode {
+            guard let prompt = TheaterSharePrompt.present(defaultTitle: item.displayTitle, defaults: defaults) else { return }
+            run { [weak self] in
+                guard let self else { return }
+                let snapshot = try await self.coordinator.remoteClientSession.execute(
+                    .createTheaterShare(
+                        filePath: nil,
+                        libraryItemID: item.id,
+                        season: nil,
+                        episode: nil,
+                        title: prompt.title,
+                        expiresAfterDays: prompt.options.expiresAfterDays ?? 0,
+                        maxFullViews: prompt.options.maxFullViews ?? 0,
+                        maxUniqueViewers: prompt.options.maxUniqueViewers ?? 0,
+                        allowDownload: prompt.options.allowDownload
+                    )
+                )
+                if let created = snapshot.theaterShares.first {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(created.shareURL, forType: .string)
+                    TheaterSharePrompt.showLinkCreatedAlert(
+                        title: created.title,
+                        urlString: created.shareURL,
+                        exposure: nil
+                    )
+                }
+            }
+            return
+        }
+
+        switch item.kind {
+        case .movie:
+            guard let prompt = TheaterSharePrompt.present(defaultTitle: item.displayTitle, defaults: defaults) else { return }
+            do {
+                var share = try coordinator.createTheaterShare(forLibraryItem: item, options: prompt.options)
+                if prompt.title != share.title, let idx = coordinator.state.theaterShares.firstIndex(where: { $0.id == share.id }) {
+                    coordinator.state.theaterShares[idx].title = prompt.title
+                    share.title = prompt.title
+                    try coordinator.persist()
+                }
+                let urlString = coordinator.theaterURLString(for: share)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(urlString, forType: .string)
+                TheaterSharePrompt.showLinkCreatedAlert(
+                    title: share.title,
+                    urlString: urlString,
+                    exposure: coordinator.theaterExposureStatus
+                )
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+
+        case .show:
+            if !singleEpisode {
+                guard let prompt = TheaterSharePrompt.present(defaultTitle: item.displayTitle, defaults: defaults) else { return }
+                do {
+                    var share = try coordinator.createTheaterShare(forLibraryItem: item, options: prompt.options)
+                    if prompt.title != share.title, let idx = coordinator.state.theaterShares.firstIndex(where: { $0.id == share.id }) {
+                        coordinator.state.theaterShares[idx].title = prompt.title
+                        share.title = prompt.title
+                        try coordinator.persist()
+                    }
+                    let urlString = coordinator.theaterURLString(for: share)
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(urlString, forType: .string)
+                    TheaterSharePrompt.showLinkCreatedAlert(
+                        title: share.title,
+                        urlString: urlString,
+                        exposure: coordinator.theaterExposureStatus
+                    )
+                } catch {
+                    NSAlert(error: error).runModal()
+                }
+                return
+            }
+
+            let episodes = coordinator.episodeFiles(for: item)
+            guard !episodes.isEmpty else {
+                let alert = NSAlert()
+                alert.messageText = "No episode files found"
+                alert.informativeText = "Cargo could not find any video files on disk for \(item.displayTitle)."
+                alert.runModal()
+                return
+            }
+            guard let chosen = TheaterSharePrompt.pickEpisode(for: item, files: episodes) else { return }
+            let defaultTitle = String(format: "%@ · S%02dE%02d", item.title, chosen.season, chosen.episode)
+            guard let prompt = TheaterSharePrompt.present(defaultTitle: defaultTitle, defaults: defaults) else { return }
+            do {
+                var share = try coordinator.createTheaterShare(
+                    forLibraryItem: item,
+                    season: chosen.season,
+                    episode: chosen.episode,
+                    options: prompt.options
+                )
+                if prompt.title != share.title, let idx = coordinator.state.theaterShares.firstIndex(where: { $0.id == share.id }) {
+                    coordinator.state.theaterShares[idx].title = prompt.title
+                    share.title = prompt.title
+                    try coordinator.persist()
+                }
+                let urlString = coordinator.theaterURLString(for: share)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(urlString, forType: .string)
+                TheaterSharePrompt.showLinkCreatedAlert(
+                    title: share.title,
+                    urlString: urlString,
+                    exposure: coordinator.theaterExposureStatus
+                )
+            } catch {
+                NSAlert(error: error).runModal()
+            }
         }
     }
 

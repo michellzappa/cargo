@@ -14,7 +14,7 @@ final class CargoTests: XCTestCase {
         )
         XCTAssertEqual(
             CargoNavigationDestination.macSidebarOrder,
-            [.transfers, .library, .discover, .watchlist, .subscriptions, .files, .inbox, .history]
+            [.transfers, .library, .discover, .watchlist, .subscriptions, .theater, .files, .inbox, .history]
         )
         XCTAssertFalse(CargoNavigationDestination.compactPrimary.contains(.files))
         XCTAssertTrue(CargoNavigationDestination.compactMore.contains(.files))

@@ -7,6 +7,14 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- Added **Theater**, a private expiring streaming mode for single local video
+  files or full TV series and folders. Share from Library (poster detail view
+  or context menu), the new Theater sidebar page, `cargoctl theater`, or
+  `cargo_theater` in MCP. Serves an isolated dark-mode web player with
+  on-demand `ffmpeg` HLS streaming for MKV files, sidecar and embedded WebVTT
+  subtitles, optional file downloads, TMDB metadata and generated `og:image`
+  preview cards, Tailscale Funnel HTTPS links, time and full-view expiry, and
+  salted viewer-hash misuse caps.
 - Added a Subscriptions page on macOS and iOS. Subscribe to a series by name,
   from a show in Library, or from a series in Discover, or add an RSS or
   Atom feed. Pause, resume and unsubscribe from the page. Cargo does not

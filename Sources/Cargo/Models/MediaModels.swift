@@ -278,6 +278,7 @@ enum CargoStartPage: String, Codable, CaseIterable, Equatable, Sendable {
     case files
     case inbox
     case library
+    case theater
     case watchlist
     case history
 
@@ -288,6 +289,7 @@ enum CargoStartPage: String, Codable, CaseIterable, Equatable, Sendable {
         case .files: "Files"
         case .inbox: "Inbox"
         case .library: "Library"
+        case .theater: "Theater"
         case .watchlist: "Watchlist"
         case .history: "History"
         }
@@ -328,6 +330,24 @@ struct CargoSettings: Codable, Equatable, Sendable {
     var startPage: CargoStartPage
     /// Global quality profile for automatic episode downloads.
     var qualityProfile: QualityProfile
+    /// Whether the isolated Theater streaming server runs on this Mac.
+    var theaterEnabled: Bool
+    /// Dedicated port for Theater screening links (isolated from the Control API).
+    var theaterPort: Int
+    /// Listen on all interfaces instead of loopback (leave off when using Tailscale Funnel or a local reverse proxy).
+    var theaterBindAllInterfaces: Bool
+    /// Use Tailscale Funnel HTTPS links when no custom public base URL is set.
+    var theaterUseTailscaleFunnel: Bool
+    /// Optional custom public base URL (for example https://watch.example.com) that overrides Funnel.
+    var theaterPublicBaseURL: String
+    /// Default link expiry in days (0 means no time expiry).
+    var theaterDefaultExpiryDays: Int
+    /// Default maximum full views per link (0 means unlimited).
+    var theaterDefaultMaxViews: Int
+    /// Default unique viewer cap per link to stop link leaks (0 means unlimited).
+    var theaterDefaultMaxUniqueViewers: Int
+    /// Whether new Theater links allow downloading the file by default.
+    var theaterDefaultAllowDownload: Bool
 
     static let refreshIntervalChoices = [1, 5, 10, 30]
 
@@ -355,7 +375,16 @@ struct CargoSettings: Codable, Equatable, Sendable {
         remoteClientEnabled: Bool = false,
         remoteServerURL: String = "",
         startPage: CargoStartPage = .transfers,
-        qualityProfile: QualityProfile = .default
+        qualityProfile: QualityProfile = .default,
+        theaterEnabled: Bool = true,
+        theaterPort: Int = TheaterHTTPServer.Configuration.defaultPort,
+        theaterBindAllInterfaces: Bool = false,
+        theaterUseTailscaleFunnel: Bool = true,
+        theaterPublicBaseURL: String = "",
+        theaterDefaultExpiryDays: Int = 30,
+        theaterDefaultMaxViews: Int = 10,
+        theaterDefaultMaxUniqueViewers: Int = 5,
+        theaterDefaultAllowDownload: Bool = true
     ) {
         self.libraryRootBookmark = libraryRootBookmark
         self.libraryRootPath = libraryRootPath
@@ -381,6 +410,15 @@ struct CargoSettings: Codable, Equatable, Sendable {
         self.remoteServerURL = remoteServerURL
         self.startPage = startPage
         self.qualityProfile = qualityProfile
+        self.theaterEnabled = theaterEnabled
+        self.theaterPort = theaterPort
+        self.theaterBindAllInterfaces = theaterBindAllInterfaces
+        self.theaterUseTailscaleFunnel = theaterUseTailscaleFunnel
+        self.theaterPublicBaseURL = theaterPublicBaseURL
+        self.theaterDefaultExpiryDays = theaterDefaultExpiryDays
+        self.theaterDefaultMaxViews = theaterDefaultMaxViews
+        self.theaterDefaultMaxUniqueViewers = theaterDefaultMaxUniqueViewers
+        self.theaterDefaultAllowDownload = theaterDefaultAllowDownload
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -408,6 +446,15 @@ struct CargoSettings: Codable, Equatable, Sendable {
         case remoteServerURL
         case startPage
         case qualityProfile
+        case theaterEnabled
+        case theaterPort
+        case theaterBindAllInterfaces
+        case theaterUseTailscaleFunnel
+        case theaterPublicBaseURL
+        case theaterDefaultExpiryDays
+        case theaterDefaultMaxViews
+        case theaterDefaultMaxUniqueViewers
+        case theaterDefaultAllowDownload
     }
 
     init(from decoder: Decoder) throws {
@@ -438,6 +485,24 @@ struct CargoSettings: Codable, Equatable, Sendable {
         remoteServerURL = try container.decodeIfPresent(String.self, forKey: .remoteServerURL) ?? ""
         startPage = try container.decodeIfPresent(CargoStartPage.self, forKey: .startPage) ?? .transfers
         qualityProfile = try container.decodeIfPresent(QualityProfile.self, forKey: .qualityProfile) ?? .default
+        theaterEnabled = try container.decodeIfPresent(Bool.self, forKey: .theaterEnabled) ?? true
+        theaterPort = try container.decodeIfPresent(Int.self, forKey: .theaterPort) ?? TheaterHTTPServer.Configuration.defaultPort
+        theaterBindAllInterfaces = try container.decodeIfPresent(Bool.self, forKey: .theaterBindAllInterfaces) ?? false
+        theaterUseTailscaleFunnel = try container.decodeIfPresent(Bool.self, forKey: .theaterUseTailscaleFunnel) ?? true
+        theaterPublicBaseURL = try container.decodeIfPresent(String.self, forKey: .theaterPublicBaseURL) ?? ""
+        theaterDefaultExpiryDays = try container.decodeIfPresent(Int.self, forKey: .theaterDefaultExpiryDays) ?? 30
+        theaterDefaultMaxViews = try container.decodeIfPresent(Int.self, forKey: .theaterDefaultMaxViews) ?? 10
+        theaterDefaultMaxUniqueViewers = try container.decodeIfPresent(Int.self, forKey: .theaterDefaultMaxUniqueViewers) ?? 5
+        theaterDefaultAllowDownload = try container.decodeIfPresent(Bool.self, forKey: .theaterDefaultAllowDownload) ?? true
+    }
+
+    var defaultTheaterOptions: TheaterCreateOptions {
+        TheaterCreateOptions(
+            expiresAfterDays: theaterDefaultExpiryDays > 0 ? theaterDefaultExpiryDays : nil,
+            maxFullViews: theaterDefaultMaxViews > 0 ? theaterDefaultMaxViews : nil,
+            maxUniqueViewers: theaterDefaultMaxUniqueViewers > 0 ? theaterDefaultMaxUniqueViewers : nil,
+            allowDownload: theaterDefaultAllowDownload
+        )
     }
 
     static let `default` = CargoSettings()
@@ -481,6 +546,8 @@ struct CargoState: Codable, Sendable {
     var subscriptions: [Subscription]
     /// Shared episode ledger across all subscription sources.
     var episodeLedger: [EpisodeLedgerEntry]
+    /// Private expiring Theater screening links owned by this Mac.
+    var theaterShares: [TheaterShare]
     var settings: CargoSettings
     var lastUpdated: Date
 
@@ -507,6 +574,7 @@ struct CargoState: Codable, Sendable {
         noticeKeys: [String] = [],
         subscriptions: [Subscription] = [],
         episodeLedger: [EpisodeLedgerEntry] = [],
+        theaterShares: [TheaterShare] = [],
         settings: CargoSettings = .default,
         lastUpdated: Date
     ) {
@@ -532,6 +600,7 @@ struct CargoState: Codable, Sendable {
         self.noticeKeys = noticeKeys
         self.subscriptions = subscriptions
         self.episodeLedger = episodeLedger
+        self.theaterShares = theaterShares
         self.settings = settings
         self.lastUpdated = lastUpdated
     }
@@ -563,6 +632,7 @@ struct CargoState: Codable, Sendable {
         noticeKeys = try container.decodeIfPresent([String].self, forKey: .noticeKeys) ?? []
         subscriptions = try container.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? []
         episodeLedger = try container.decodeIfPresent([EpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
+        theaterShares = try container.decodeIfPresent([TheaterShare].self, forKey: .theaterShares) ?? []
         settings = try container.decodeIfPresent(CargoSettings.self, forKey: .settings) ?? .default
         lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
     }
@@ -590,6 +660,7 @@ struct CargoState: Codable, Sendable {
         case noticeKeys
         case subscriptions
         case episodeLedger
+        case theaterShares
         case settings
         case lastUpdated
     }
