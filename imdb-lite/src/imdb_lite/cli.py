@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .cache import SQLiteCache
+from .integration import CargoCtlClient, CargoIntegrationError, cached_title_from_cargo, integrate_title_v1
 from .tmdb import ProviderError, ProviderResult, TMDBClient
 
 
@@ -36,6 +37,13 @@ def _parser() -> argparse.ArgumentParser:
     discover.add_argument("--min-rating", type=float, default=os.getenv("IMDB_LITE_RECENT_MIN_RATING", "6.0"))
     discover.add_argument("--json", action="store_true", dest="as_json")
     discover.add_argument("--refresh", action="store_true", help="Refresh the provider cache")
+
+    cargo = subparsers.add_parser("cargo", help="Read Cargo status alongside IMDb Lite metadata")
+    cargo_subparsers = cargo.add_subparsers(dest="cargo_command", required=True)
+    cargo_info = cargo_subparsers.add_parser("info", help="Show title details and read-only Cargo status")
+    cargo_info.add_argument("identifier")
+    cargo_info.add_argument("--json", action="store_true", dest="as_json")
+    cargo_info.add_argument("--refresh", action="store_true", help="Refresh the provider cache")
     return parser
 
 
@@ -48,6 +56,27 @@ def main(argv: list[str] | None = None) -> int:
             result = client.search(args.query, args.type, args.refresh)
         elif args.command == "info":
             result = client.info(args.identifier, args.refresh)
+        elif args.command == "cargo":
+            try:
+                snapshot = CargoCtlClient().snapshot()
+            except CargoIntegrationError:
+                # Metadata remains useful when Cargo is closed or unavailable.
+                # The versioned DTO reports this as unknown without exposing
+                # subprocess output or any resident snapshot fields.
+                snapshot = None
+            try:
+                provider_result = client.info(args.identifier, args.refresh)
+            except ProviderError:
+                cached_title = cached_title_from_cargo(args.identifier, snapshot)
+                if cached_title is None:
+                    raise
+                provider_result = ProviderResult(cached_title, "Cargo TMDB cache", snapshot.get("generatedAt"), True)
+            result = ProviderResult(
+                integrate_title_v1(provider_result.data, snapshot),
+                provider_result.source,
+                provider_result.retrieved_at,
+                provider_result.stale,
+            )
         else:
             result = client.discover(args.feed, args.refresh, args.days, args.min_votes, args.min_rating)
     except (ProviderError, OSError, ValueError, sqlite3.Error) as error:
@@ -60,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
         "retrievedAt": result.retrieved_at,
         "stale": result.stale,
     }
+    if args.command == "cargo":
+        envelope["apiVersion"] = "v1"
     if args.as_json:
         print(json.dumps(envelope, ensure_ascii=False, indent=2))
     else:
@@ -68,8 +99,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _print_human(command: str, result: ProviderResult) -> None:
-    if command == "info":
-        item = result.data
+    if command in ("info", "cargo"):
+        item = result.data["title"] if command == "cargo" else result.data
         type_label = "Series" if item["mediaType"] == "tv" else "Movie"
         year = f" ({item['year']})" if item.get("year") else ""
         print(f"{type_label}: {item['title']}{year}")
@@ -84,6 +115,12 @@ def _print_human(command: str, result: ProviderResult) -> None:
             if names:
                 print(f"Available in {providers['region']}: {', '.join(dict.fromkeys(names))}")
             print("Streaming availability source: JustWatch.")
+        if command == "cargo":
+            status = result.data["cargoStatus"]
+            state = status["state"].replace("_", " ").capitalize()
+            print(f"Cargo: {state}")
+            for name, enrichment in item.get("imdbEnrichment", {}).items():
+                print(f"IMDb {name}: {enrichment['url']}")
     else:
         items = result.data if command == "search" else result.data["results"]
         for index, item in enumerate(items, start=1):
@@ -93,7 +130,7 @@ def _print_human(command: str, result: ProviderResult) -> None:
         if not items:
             print("No titles found.")
     if result.stale:
-        print("Showing cached data because TMDB could not be reached.")
+        print("Showing cached title metadata.")
 
 
 if __name__ == "__main__":

@@ -94,6 +94,14 @@ Use the existing Swift 6 client and pairing for the first workflow. Reuse its ti
 
 Treat trivia and connections as a provider task that can run alongside the three passes. Verify access, supported fields, attribution, and caching terms before choosing a provider. IMDb offers a licensed GraphQL product through AWS Data Exchange, with schema access after subscription. Its listed non-commercial datasets offer a documented subset, including ratings, and do not list trivia or connections. If no suitable provider is available, return an explicit enrichment status and link to the corresponding IMDb pages. An enabled provider returns `{ text, isSpoiler }` trivia and categorized connections with stable linked-title IDs. Keep the core flows usable during provider failure. See [IMDb API access](https://data.imdb.com/documentation/api-documentation/getting-access/), [schema access](https://data.imdb.com/documentation/api-documentation/key-concepts/), and [IMDb non-commercial datasets](https://data.imdb.com/non-commercial-datasets/).
 
+IMDb's licensed bulk data dictionary lists `movieConnections` under Essential
+v2 and documents `isSpoiler` for trivia and goofs. The separate Trivia and
+Goofs sample can validate those fields. Production display and caching need
+the corresponding entitlement. Public GraphQL documentation leaves field
+availability open until subscription, so leave the IMDb links in place until
+the entitled schema and license are confirmed. See [IMDb title fields](https://data.imdb.com/documentation/bulk-data-documentation/data-dictionary/titles/)
+and the [Trivia and Goofs sample](https://aws.amazon.com/marketplace/pp/prodview-z74mxddtzkszc).
+
 ## End-to-end acceptance
 
 1. On a paired iPhone, find a known movie by title and a series by IMDb ID. Verify a known movie and partially owned series against the Cargo library, including after disconnect and reconnect.

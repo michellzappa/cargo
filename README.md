@@ -247,6 +247,8 @@ and iPhone app together to use the tracked watchlist handoff.
 
 [IMDb Lite](imdb-lite/README.md) is a standalone tool for movie and TV search,
 title details, and ranked discovery through TMDB.
+On the resident Mac, `imdb-lite cargo info <id>` adds read-only Library and
+Watchlist status through `cargoctl`.
 
 ## License
 

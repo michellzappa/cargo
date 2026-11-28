@@ -139,6 +139,7 @@ class TMDBClientTests(unittest.TestCase):
 
     def test_memory_cache_keeps_data_between_operations(self) -> None:
         cache = SQLiteCache(":memory:")
+        self.addCleanup(cache.close)
         cache.put("one", {"title": "The Matrix"}, "TMDB", 60)
         self.assertEqual(cache.get("one").data["title"], "The Matrix")
 

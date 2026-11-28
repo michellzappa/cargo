@@ -1,8 +1,8 @@
 # IMDb Lite
 
 IMDb Lite is an independent Python CLI for title search, details, and ranked
-TMDB discovery. It does not read or change Cargo's library, watchlist, queue,
-or resident state.
+TMDB discovery. It can read Cargo's resident snapshot for title status, but it
+does not change Cargo's library, watchlist, queue, or resident state.
 
 ## Install
 
@@ -25,6 +25,7 @@ imdb-lite search "The Matrix"
 imdb-lite search "Breaking Bad" --type tv --json
 imdb-lite info tt0133093
 imdb-lite info tmdb:tv:1396 --json
+imdb-lite cargo info tt0133093 --json
 imdb-lite discover --feed trending
 imdb-lite discover --feed recent --days 90 --min-votes 10 --min-rating 6.0
 imdb-lite discover --feed top --json
@@ -36,6 +37,28 @@ date, vote count, and rating, then ranks results by a vote-weighted rating.
 feeds. Info includes credits and TMDB provider availability for the configured
 region. When availability is available, the details response labels JustWatch
 as the source and the human-readable output displays that attribution.
+
+`cargo info` adds read-only Cargo status to title details. It calls the
+existing `cargoctl state` command, so Cargo retains ownership of local
+credential handling. It does not invoke a Cargo command or endpoint that
+changes state. Set `IMDB_LITE_CARGOCTL` to the executable path when `cargoctl`
+is not on `PATH`. If Cargo is closed or unavailable, the response keeps the
+TMDB details and reports `cargoStatus.state` as `unknown`.
+If live TMDB details are unavailable and Cargo already knows the title, the
+command can return its cached synopsis, rating, and poster without a separate
+TMDB credential. It labels that response `Cargo TMDB cache` and marks it stale.
+
+The local integration API is available as
+`imdb_lite.integrate_title_v1(title, snapshot)`. It returns a versioned object
+with `apiVersion: "v1"`, the title details, and `cargoStatus`. The status is
+`in_library`, `queued`, `watchlisted`, `not_saved`, or `unknown`; it includes
+`isWatchlisted` independently, a `watchlistKnown` flag for freshness, and a
+`watchlistSource` value (`resident` by default; callers may pass `personal`).
+It uses TMDB identity before a unique title and year match. The DTO omits
+Cargo's library paths and does not cache resident state. This is a local
+Python integration contract, not an HTTP service.
+When the IMDb ID is known, the DTO includes links to the title's trivia and
+connections pages alongside the unavailable enrichment status.
 
 The SQLite cache defaults to `~/.imdb-lite/cache.db`. Discovery responses live
 for 12 hours. Search and title details live for seven days. `--refresh` asks
@@ -59,5 +82,5 @@ TMDB or need credentials:
 PYTHONPATH=src python3 -B -m unittest discover -s tests -v
 ```
 
-This slice does not include an HTTP service, Cargo adapter, OMDb ratings,
-trivia, or title connections.
+This slice does not include an HTTP service, acquisition commands, OMDb
+ratings, trivia, or title connections.

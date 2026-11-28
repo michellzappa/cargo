@@ -1,0 +1,31 @@
+{
+  "generatedAt": "2026-11-28T12:00:00Z",
+  "watchlistStatus": "Updated 28 Nov · 1 title",
+  "library": [
+    {
+      "id": "movie:The Matrix (1999)",
+      "kind": "movie",
+      "title": "The Matrix",
+      "year": 1999,
+      "relativePath": "Movies/The Matrix (1999)/The Matrix.mkv",
+      "metadata": {
+        "tmdbID": 603,
+        "mediaType": "movie"
+      }
+    }
+  ],
+  "watchlist": [
+    {
+      "id": "tt0133093",
+      "title": "The Matrix",
+      "year": 1999,
+      "titleType": "movie",
+      "metadata": {
+        "tmdbID": 603,
+        "mediaType": "movie"
+      }
+    }
+  ],
+  "syncJobs": [],
+  "transfers": []
+}
