@@ -668,6 +668,8 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
     let theaterShares: [CargoRemoteTheaterShare]
     let qualityProfile: QualityProfile?
+    var theaterSharingEnabled: Bool?
+    var createdTheaterLink: CargoRemoteTheaterLink?
 
     init(
         generatedAt: Date,
@@ -693,7 +695,8 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         subscriptions: [CargoRemoteSubscription] = [],
         episodeLedger: [CargoRemoteEpisodeLedgerEntry] = [],
         theaterShares: [CargoRemoteTheaterShare] = [],
-        qualityProfile: QualityProfile? = nil
+        qualityProfile: QualityProfile? = nil,
+        theaterSharingEnabled: Bool? = nil
     ) {
         self.generatedAt = generatedAt
         self.lastUpdated = lastUpdated
@@ -719,6 +722,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         self.episodeLedger = episodeLedger
         self.theaterShares = theaterShares
         self.qualityProfile = qualityProfile
+        self.theaterSharingEnabled = theaterSharingEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -727,6 +731,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
         case subscriptions, episodeLedger, theaterShares, qualityProfile
+        case theaterSharingEnabled, createdTheaterLink
     }
 
     init(from decoder: Decoder) throws {
@@ -755,6 +760,8 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
         qualityProfile = try c.decodeIfPresent(QualityProfile.self, forKey: .qualityProfile)
+        theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
+        createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
     }
 }
 
@@ -1387,7 +1394,8 @@ final class CargoRemoteController: CargoRemoteControlling {
                     fileExists: exists
                 )
             },
-            qualityProfile: state.settings.qualityProfile
+            qualityProfile: state.settings.qualityProfile,
+            theaterSharingEnabled: state.settings.theaterEnabled
         )
     }
 
@@ -1410,6 +1418,7 @@ final class CargoRemoteController: CargoRemoteControlling {
     }
 
     func execute(_ command: CargoRemoteCommand, clientID: UUID? = nil) async throws -> CargoRemoteSnapshot {
+        var createdTheaterLink: CargoRemoteTheaterLink?
         switch command {
         case .refresh:
             await coordinator.refreshFromPutIO(force: true)
@@ -1546,13 +1555,14 @@ final class CargoRemoteController: CargoRemoteControlling {
                 maxUniqueViewers: maxUniqueViewers ?? defaults.maxUniqueViewers,
                 allowDownload: allowDownload ?? defaults.allowDownload
             )
+            let share: TheaterShare
             if let libraryItemID, !libraryItemID.isEmpty {
                 guard let item = coordinator.state.libraryItems.first(where: { $0.id == libraryItemID }) else {
                     throw CargoRemoteControlError.targetNotFound("library item \(libraryItemID)")
                 }
-                _ = try coordinator.createTheaterShare(forLibraryItem: item, season: season, episode: episode, options: options)
+                share = try coordinator.createTheaterShare(forLibraryItem: item, season: season, episode: episode, title: title, options: options)
             } else if let filePath, !filePath.isEmpty {
-                _ = try coordinator.createTheaterShare(
+                share = try coordinator.createTheaterShare(
                     fileURL: URL(fileURLWithPath: filePath),
                     title: title,
                     options: options
@@ -1562,6 +1572,9 @@ final class CargoRemoteController: CargoRemoteControlling {
             }
             if coordinator.theaterExposureStatus?.funnelActive != true {
                 await coordinator.refreshTheaterExposureStatus()
+            }
+            if let url = URL(string: coordinator.theaterURLString(for: share)) {
+                createdTheaterLink = CargoRemoteTheaterLink(title: share.title, url: url)
             }
         case .updateTheaterShare(let idOrToken, let expiresAfterDays, let maxFullViews, let maxUniqueViewers, let allowDownload):
             _ = try coordinator.updateTheaterShare(
@@ -1581,6 +1594,8 @@ final class CargoRemoteController: CargoRemoteControlling {
         case .refreshTheaterExposure:
             await coordinator.refreshTheaterExposureStatus()
         }
-        return snapshot(clientID: clientID)
+        var response = snapshot(clientID: clientID)
+        response.createdTheaterLink = createdTheaterLink
+        return response
     }
 }

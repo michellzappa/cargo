@@ -227,6 +227,12 @@ foregrounded and shows the last cached snapshot after a relaunch. Its
 iPhone. Leave it blank to see the resident's IMDb watchlist. Both lists are
 read-only imports.
 
+Long-press a row or poster for its actions. The Library menu can start
+Apple TV playback or create a Theater link when the resident supports it.
+Library, Watchlist, Transfers, Files, Inbox, Subscriptions, and History start
+with the newest entries and remember their sort order. Discover shows up to
+24 ranked titles per catalog or filter. Release search stays separate.
+
 To get a movie, open its watchlist details and tap **Search Releases**. Pick
 a Chill result and tap **Send to Put.io**. Cargo links the confirmed transfer
 to that watchlist title and shows its progress on the Mac and iPhone. Watch

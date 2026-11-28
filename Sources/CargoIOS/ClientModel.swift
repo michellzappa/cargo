@@ -24,6 +24,7 @@ final class CargoClientModel {
 
     var snapshot: CargoRemoteSnapshot?
     var searchState: CargoRemoteSearchState?
+    var requestedLibraryItem: CargoRemoteLibraryItem?
     var connectionState: ConnectionState = .disconnected
     var residentAddress = ""
     var watchlistURL = ""
@@ -75,6 +76,15 @@ final class CargoClientModel {
             let candidate = [item.title, item.year.map(String.init)].compactMap { $0 }.joined(separator: " ")
             return CargoTitleMatch.matches(candidate, wanted) ? poster : nil
         }.first
+    }
+
+    func libraryMatch(for name: String) -> CargoRemoteLibraryItem? {
+        let wanted = CargoTitleMatch.normalize(displayTitle(for: name).components(separatedBy: " · ").first ?? name)
+        let matches = snapshot?.library.filter { item in
+            let title = item.year.map { "\(item.title) \($0)" } ?? item.title
+            return CargoTitleMatch.normalize(title) == wanted || CargoTitleMatch.normalize(item.title) == wanted
+        } ?? []
+        return matches.count == 1 ? matches.first : nil
     }
 
     func setStartTab(_ tab: CargoNavigationDestination) {
@@ -223,6 +233,13 @@ final class CargoClientModel {
             imdbID: imdbID, url: release.link, title: release.title, requestID: requestID
         ))
         updateSnapshot(updated)
+    }
+
+    func createTheaterLink(_ command: CargoRemoteCommand) async throws -> CargoRemoteTheaterLink {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let response = try await api.execute(command)
+        guard let link = response.createdTheaterLink else { throw CargoRemoteAPIClient.ClientError.malformedResponse }
+        return link
     }
 
     private enum WatchlistConnectionError: LocalizedError {

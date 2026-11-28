@@ -15,6 +15,8 @@ final class CargoRemoteKitTests: XCTestCase {
             .refreshPersonalWatchlist(url: "https://www.imdb.com/user/ur123/watchlist/"),
             .playLibraryItem(id: "movie-1"),
             .playLibraryEpisode(id: "show-1", season: 2, episode: 7),
+            .createTheaterShare(libraryItemID: "show-1", season: 2, episode: 7, title: "Screening",
+                expiresAfterDays: 7, maxFullViews: 10, maxUniqueViewers: 0, allowDownload: false),
             .addSeriesSubscription(imdbID: "tt11280740", tmdbID: 95396, title: "Severance", year: 2022, backfill: .newOnly),
             .addFeedSubscription(url: "https://showrss.info/user/42.rss", title: "showRSS", keywords: ["1080p"], unwantedKeywords: ["cam"], backfill: nil),
             .removeSubscription(id: UUID()),

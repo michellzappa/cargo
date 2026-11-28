@@ -1,0 +1,106 @@
+import CargoRemoteKit
+import SwiftUI
+
+struct CargoTheaterShareSelection: Identifiable {
+    let item: CargoRemoteLibraryItem
+    let singleEpisode: Bool
+
+    var id: String { "\(item.id):\(singleEpisode)" }
+}
+
+struct CargoTheaterShareSheet: View {
+    @Environment(CargoClientModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var episode: Episode?
+    @State private var days = -1
+    @State private var fullViews = -1
+    @State private var viewers = -1
+    @State private var download = -1
+    @State private var submitting = false
+    @State private var createdLink: CargoRemoteTheaterLink?
+    @State private var error: String?
+
+    let selection: CargoTheaterShareSelection
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let link = createdLink {
+                    Section(link.title) {
+                        ShareLink(item: link.url)
+                        CargoCopyAction(title: "Copy Link", value: link.url.absoluteString)
+                        CargoOpenAction(title: "Open in Browser", url: link.url)
+                    }
+                } else {
+                    Section {
+                        TextField("Screening title", text: $title, prompt: Text(selection.item.title))
+                        if selection.singleEpisode {
+                            Picker("Episode", selection: $episode) {
+                                Text("Select an episode").tag(nil as Episode?)
+                                ForEach(episodes, id: \.self) { episode in Text(episode.label).tag(Optional(episode)) }
+                            }
+                        }
+                        limitPicker("Expires After", unit: "days", zero: "Never", options: [1, 3, 7, 14, 30], selection: $days)
+                        limitPicker("Full Views", unit: "", zero: "Unlimited", options: [1, 2, 3, 5, 10, 20], selection: $fullViews)
+                        limitPicker("Unique Viewers", unit: "", zero: "Unlimited", options: [2, 5, 10, 20], selection: $viewers)
+                        Picker("Downloads", selection: $download) {
+                            Text("Resident Default").tag(-1)
+                            Text("Allow").tag(1)
+                            Text("Disable").tag(0)
+                        }
+                    }
+                    .disabled(submitting)
+                    if let error { Text(error).foregroundStyle(.secondary) }
+                    Button(submitting ? "Creating Link…" : "Create Link") { Task { await create() } }
+                        .disabled(submitting || (selection.singleEpisode && episode == nil) || !model.isConnected)
+                }
+            }
+            .navigationTitle("Share in Theater")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(submitting) }
+            }
+            .interactiveDismissDisabled(submitting)
+        }
+    }
+
+    private var episodes: [Episode] {
+        selection.item.episodes.keys.sorted().flatMap { season in
+            selection.item.episodes[season, default: []].sorted().map { Episode(season: season, number: $0) }
+        }
+    }
+
+    private func limitPicker(_ title: String, unit: String, zero: String, options: [Int], selection: Binding<Int>) -> some View {
+        Picker(title, selection: selection) {
+            Text("Resident Default").tag(-1)
+            ForEach(options, id: \.self) { value in
+                Text(unit.isEmpty ? "\(value)" : "\(value) \(value == 1 ? "day" : unit)").tag(value)
+            }
+            Text(zero).tag(0)
+        }
+    }
+
+    private func create() async {
+        guard !submitting else { return }
+        submitting = true
+        defer { submitting = false }
+        let customTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            createdLink = try await model.createTheaterLink(.createTheaterShare(
+                libraryItemID: selection.item.id, season: episode?.season, episode: episode?.number,
+                title: customTitle.isEmpty ? nil : customTitle, expiresAfterDays: days < 0 ? nil : days,
+                maxFullViews: fullViews < 0 ? nil : fullViews, maxUniqueViewers: viewers < 0 ? nil : viewers,
+                allowDownload: download < 0 ? nil : download == 1
+            ))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private struct Episode: Hashable {
+        let season: Int
+        let number: Int
+        var label: String { String(format: "S%02dE%02d", season, number) }
+    }
+}

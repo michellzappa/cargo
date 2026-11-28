@@ -131,6 +131,7 @@ extension CargoCoordinator: TheaterShareStore {
         forLibraryItem item: LibraryItem,
         season: Int? = nil,
         episode: Int? = nil,
+        title: String? = nil,
         options: TheaterCreateOptions? = nil
     ) throws -> TheaterShare {
         guard let root = libraryRootURL() else {
@@ -142,7 +143,7 @@ extension CargoCoordinator: TheaterShareStore {
             let url = root.appendingPathComponent(item.relativePath)
             return try createTheaterShare(
                 fileURL: url,
-                title: item.displayTitle,
+                title: title ?? item.displayTitle,
                 subtitle: nil,
                 libraryItemID: item.id,
                 metadata: meta,
@@ -158,7 +159,7 @@ extension CargoCoordinator: TheaterShareStore {
                 }
                 return try createTheaterShare(
                     fileURL: episodeURL,
-                    title: "\(item.title) · \(label)",
+                    title: title ?? "\(item.title) · \(label)",
                     subtitle: "Season \(season) · Episode \(episode)",
                     libraryItemID: item.id,
                     metadata: meta,
@@ -169,7 +170,7 @@ extension CargoCoordinator: TheaterShareStore {
             let showURL = root.appendingPathComponent(item.relativePath)
             return try createTheaterShare(
                 fileURL: showURL,
-                title: item.displayTitle,
+                title: title ?? item.displayTitle,
                 subtitle: nil,
                 libraryItemID: item.id,
                 metadata: meta,

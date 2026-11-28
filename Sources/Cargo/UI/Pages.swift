@@ -851,7 +851,7 @@ final class DiscoverPageViewController: PageViewController, NSSearchFieldDelegat
         let rows = coordinator.dashboardChillCatalogMovies.filter { movie in
             let values = [movie.source?.displayName].compactMap { $0 } + movie.genres
             return matchesCatalogFilter(values)
-        }.map { movie -> ListRow in
+        }.prefix(CargoDiscoverRanking.titleLimit).map { movie -> ListRow in
             let query = movie.year > 0 ? "\(movie.displayTitle) \(movie.year)" : movie.displayTitle
             let search = RowAction(title: "Search Releases") { [weak self] in
                 self?.coordinator.requestChillSearch(query: query)
@@ -895,7 +895,7 @@ final class DiscoverPageViewController: PageViewController, NSSearchFieldDelegat
         let rows = coordinator.dashboardChillCatalogShows.filter { show in
             let values = [show.source?.displayName].compactMap { $0 } + show.networks
             return matchesCatalogFilter(values)
-        }.map { show -> ListRow in
+        }.prefix(CargoDiscoverRanking.titleLimit).map { show -> ListRow in
             let query = show.year > 0 ? "\(show.title) \(show.year)" : show.title
             let search = RowAction(title: "Search Releases") { [weak self] in
                 self?.coordinator.requestChillSearch(query: query)

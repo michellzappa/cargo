@@ -147,6 +147,9 @@ struct CargoDashboardView: View {
         }
         .onAppear { selectedTab = model.startTab }
         .onChange(of: model.startTab) { _, tab in selectedTab = tab }
+        .onChange(of: model.requestedLibraryItem?.id) { _, id in
+            if id != nil { selectedTab = .library }
+        }
         .onChange(of: scenePhase) { _, phase in
             model.setActive(phase == .active)
         }
@@ -208,7 +211,9 @@ private struct CargoToastView: View {
 
 struct CargoTransfersView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage("cargo.sort.transfers") private var sort: CargoListSort = .newest
     @State private var showingAddTransfer = false
+    @State private var confirmation: CargoRowConfirmation?
 
     var body: some View {
         NavigationStack {
@@ -216,23 +221,12 @@ struct CargoTransfersView: View {
                 if let snapshot = model.snapshot, snapshot.transfers.isEmpty {
                     ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
                 }
-                ForEach(model.snapshot?.transfers ?? []) { transfer in
+                ForEach(sort.ordered(model.snapshot?.transfers ?? [], date: { $0.updatedAt }, title: { name(for: $0) })) { transfer in
                     CargoTransferRow(transfer: transfer)
+                        .contextMenu { transferMenu(transfer) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if transfer.status == .downloading || transfer.status == .waiting || transfer.status == .seeding {
-                                Button(role: .destructive) {
-                                    Task { await model.execute(.cancelTransfer(id: transfer.id)) }
-                                } label: {
-                                    Label("Cancel", systemImage: "xmark")
-                                }
-                            }
-                            if transfer.status == .failed || transfer.status == .cancelled {
-                                Button {
-                                    Task { await model.execute(.retryTransfer(id: transfer.id)) }
-                                } label: {
-                                    Label("Retry", systemImage: "arrow.clockwise")
-                                }
-                            }
+                            removeAction(transfer)
+                            retryAction(transfer)
                         }
                 }
             }
@@ -244,7 +238,8 @@ struct CargoTransfersView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    CargoSortMenu(selection: $sort)
                     Button { showingAddTransfer = true } label: {
                         Image(systemName: "plus")
                     }
@@ -255,7 +250,43 @@ struct CargoTransfersView: View {
                     Task { await model.execute(.addTransfer(url: url)) }
                 }
             }
+            .cargoConfirm($confirmation)
         }
+    }
+
+    private func name(for transfer: CargoRemoteTransfer) -> String {
+        transfer.displayName ?? model.displayTitle(for: transfer.name)
+    }
+
+    @ViewBuilder private func transferMenu(_ transfer: CargoRemoteTransfer) -> some View {
+        retryAction(transfer)
+        removeAction(transfer)
+        if let item = model.libraryMatch(for: transfer.name) {
+            Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = item }
+        }
+        CargoCopyAction(title: "Copy Name", value: name(for: transfer))
+    }
+
+    @ViewBuilder private func retryAction(_ transfer: CargoRemoteTransfer) -> some View {
+        if transfer.status == .failed {
+            Button("Retry", systemImage: "arrow.clockwise") {
+                Task { await model.execute(.retryTransfer(id: transfer.id)) }
+            }
+            .disabled(!model.isConnected)
+        }
+    }
+
+    private func removeAction(_ transfer: CargoRemoteTransfer) -> some View {
+        let active = [.downloading, .waiting].contains(transfer.status)
+        let title = active ? "Cancel Transfer" : "Remove Transfer"
+        return Button(title, systemImage: active ? "xmark.circle" : "trash", role: .destructive) {
+            confirmation = CargoRowConfirmation(
+                title: "\(active ? "Cancel" : "Remove") “\(name(for: transfer))”?",
+                detail: active ? "The download stops and is removed from Put.io." : "Files already in Put.io are kept.",
+                button: active ? "Cancel Transfer" : "Remove"
+            ) { Task { await model.execute(.cancelTransfer(id: transfer.id)) } }
+        }
+        .disabled(!model.isConnected)
     }
 }
 
@@ -325,12 +356,15 @@ private enum CargoLibraryFilter: String, CaseIterable, Identifiable {
 
 struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
     @State private var filter: CargoLibraryFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
+    @State private var isVisible = false
+    @State private var theaterSelection: CargoTheaterShareSelection?
 
     private var visibleItems: [CargoRemoteLibraryItem] {
-        (model.snapshot?.library ?? []).filter { item in
+        let items = (model.snapshot?.library ?? []).filter { item in
             switch filter {
             case .all: true
             case .movies: item.kind == .movie
@@ -339,6 +373,7 @@ struct CargoLibraryView: View {
             case .unmatched: item.metadata == nil
             }
         }
+        return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
     }
 
     var body: some View {
@@ -361,6 +396,7 @@ struct CargoLibraryView: View {
                     .accessibilityValue(filter.title)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    CargoSortMenu(selection: $sort)
                     CargoMediaViewModeMenu(selection: $viewMode)
                     Button {
                         Task { await model.refresh() }
@@ -368,6 +404,14 @@ struct CargoLibraryView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
+            }
+            .onAppear {
+                isVisible = true
+                revealRequestedItem()
+            }
+            .onDisappear { isVisible = false }
+            .onChange(of: model.requestedLibraryItem?.id) { _, _ in
+                if isVisible { revealRequestedItem() }
             }
             .sheet(item: $selectedDetail) { detail in
                 CargoTitleDetailView(detail: detail) { action in
@@ -378,6 +422,7 @@ struct CargoLibraryView: View {
                     }
                 }
             }
+            .sheet(item: $theaterSelection) { selection in CargoTheaterShareSheet(selection: selection) }
         }
     }
 
@@ -401,6 +446,7 @@ struct CargoLibraryView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .contextMenu { libraryMenu(item) }
                         }
                     }
                 }
@@ -423,10 +469,46 @@ struct CargoLibraryView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .contextMenu { libraryMenu(item) }
                     }
                 }
             }
         }
+    }
+
+    private func revealRequestedItem() {
+        guard let item = model.requestedLibraryItem else { return }
+        selectedDetail = detail(for: item)
+        model.requestedLibraryItem = nil
+    }
+
+    @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
+        Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
+        if item.kind == .movie, item.metadata != nil {
+            Button("Play in Infuse on Apple TV", systemImage: "appletv") {
+                Task { await model.execute(.playLibraryItem(id: item.id)) }
+            }
+            .disabled(!model.isConnected || model.snapshot?.appleTV?.connected != true)
+        }
+        if model.snapshot?.theaterSharingEnabled == true {
+            Button(item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…", systemImage: "play.rectangle") {
+                theaterSelection = CargoTheaterShareSelection(item: item, singleEpisode: false)
+            }
+            .disabled(!model.isConnected)
+            if item.kind == .show, item.episodeCount > 0 {
+                Button("Share Episode in Theater…", systemImage: "play.rectangle") {
+                    theaterSelection = CargoTheaterShareSelection(item: item, singleEpisode: true)
+                }
+                .disabled(!model.isConnected)
+            }
+        }
+        if let url = item.metadata.flatMap({ URL(string: $0.externalURL) }) {
+            CargoOpenAction(title: "Open on TMDB", url: url)
+        }
+        if let url = imdbSearchURL(for: item.year.map { "\(item.title) \($0)" } ?? item.title) {
+            CargoOpenAction(title: "Search on IMDb", url: url)
+        }
+        CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
     }
 
     private var libraryEmptyState: some View {
@@ -494,10 +576,12 @@ struct CargoLibraryView: View {
 
 struct CargoFilesView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage("cargo.sort.files") private var sort: CargoListSort = .newest
     @State private var fileToDelete: CargoRemoteFile?
 
     private var files: [CargoRemoteFile] {
-        (model.snapshot?.files ?? []).filter { [.folder, .video, .archive].contains($0.type) }
+        let items = (model.snapshot?.files ?? []).filter { [.folder, .video, .archive].contains($0.type) }
+        return sort.ordered(items, date: { $0.createdAt }, title: { $0.name })
     }
 
     var body: some View {
@@ -527,7 +611,8 @@ struct CargoFilesView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    CargoSortMenu(selection: $sort)
                     Button { Task { await model.refresh() } } label: {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -571,6 +656,13 @@ struct CargoFilesView: View {
                 }
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                Button("Open Folder", systemImage: "folder") {
+                    Task { await model.execute(.openRemoteFolder(remoteFolderID: file.id)) }
+                }
+                .disabled(!model.isConnected)
+                fileCommonActions(file)
+            }
         case .video:
             mediaRow(file, icon: "film")
         case .archive:
@@ -593,6 +685,13 @@ struct CargoFilesView: View {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(.borderless)
+            }
+            .contextMenu {
+                Button("Extract on Put.io", systemImage: "archivebox") {
+                    Task { await model.execute(.requestExtraction(remoteFileID: file.id)) }
+                }
+                .disabled(!model.isConnected)
+                fileCommonActions(file)
             }
         default:
             EmptyView()
@@ -632,6 +731,22 @@ struct CargoFilesView: View {
             }
             .buttonStyle(.borderless)
         }
+        .contextMenu {
+            Button(actionTitle, systemImage: "arrow.down.circle") {
+                Task { await model.execute(.enqueueLocalSync(remoteFileID: file.id)) }
+            }
+            .disabled(!model.isConnected || (job.map { $0.status != .failed } ?? false))
+            if let item = model.libraryMatch(for: file.name) {
+                Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = item }
+            }
+            fileCommonActions(file)
+        }
+    }
+
+    @ViewBuilder private func fileCommonActions(_ file: CargoRemoteFile) -> some View {
+        CargoCopyAction(title: "Copy Name", value: file.name)
+        Button("Delete from Put.io…", systemImage: "trash", role: .destructive) { fileToDelete = file }
+            .disabled(!model.isConnected)
     }
 }
 
@@ -685,6 +800,7 @@ struct CargoDiscoverView: View {
     @State private var selectedFilter = ""
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
+    @State private var confirmation: CargoRowConfirmation?
 
     private var showingSearchResults: Bool {
         guard model.searchState != nil else { return false }
@@ -714,16 +830,16 @@ struct CargoDiscoverView: View {
 
     private var visibleMovies: [CargoRemoteMovie] {
         guard let movies = model.snapshot?.chillCatalog.movies else { return [] }
-        return movies.filter { movie in
+        return Array(movies.lazy.filter { movie in
             matchesFilter([movie.source].compactMap { $0 } + movie.genres)
-        }
+        }.prefix(CargoDiscoverRanking.titleLimit))
     }
 
     private var visibleSeries: [CargoRemoteSeries] {
         guard let series = model.snapshot?.chillCatalog.series else { return [] }
-        return series.filter { show in
+        return Array(series.lazy.filter { show in
             matchesFilter([show.source].compactMap { $0 } + show.networks)
-        }
+        }.prefix(CargoDiscoverRanking.titleLimit))
     }
 
     var body: some View {
@@ -780,6 +896,7 @@ struct CargoDiscoverView: View {
                     }
                 }
             }
+            .cargoConfirm($confirmation)
         }
     }
 
@@ -886,6 +1003,7 @@ struct CargoDiscoverView: View {
             )
         }
         .buttonStyle(.plain)
+        .contextMenu { movieMenu(movie) }
     }
 
     private func movieCard(_ movie: CargoRemoteMovie) -> some View {
@@ -899,6 +1017,7 @@ struct CargoDiscoverView: View {
             )
         }
         .buttonStyle(.plain)
+        .contextMenu { movieMenu(movie) }
     }
 
     private func seriesRow(_ series: CargoRemoteSeries) -> some View {
@@ -913,6 +1032,7 @@ struct CargoDiscoverView: View {
             )
         }
         .buttonStyle(.plain)
+        .contextMenu { seriesMenu(series) }
     }
 
     private func seriesCard(_ series: CargoRemoteSeries) -> some View {
@@ -927,6 +1047,7 @@ struct CargoDiscoverView: View {
             )
         }
         .buttonStyle(.plain)
+        .contextMenu { seriesMenu(series) }
     }
 
     @ViewBuilder
@@ -944,16 +1065,68 @@ struct CargoDiscoverView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Button("Send to Put.io") {
-                            Task {
-                                await model.execute(.sendChillRelease(url: result.link, title: result.title))
-                            }
+                            confirmSend(.sendChillRelease(url: result.link, title: result.title), title: result.title)
                         }
-                        .disabled(result.link.isEmpty)
+                        .disabled(!canSend(result.link))
                     }
                     .padding(.vertical, 4)
+                    .contextMenu { releaseMenu(result) }
                     Divider()
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func movieMenu(_ movie: CargoRemoteMovie) -> some View {
+        Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: movie) }
+        Button("Search Releases", systemImage: "magnifyingglass") { search(movie.displayTitle, year: movie.year) }
+            .disabled(!model.isConnected)
+        Button("Send to Put.io", systemImage: "arrow.up.to.line") {
+            confirmSend(.sendChillMovie(id: movie.id), title: movie.displayTitle)
+        }
+        .disabled(!canSend(movie.link))
+        if let url = URL(string: movie.externalURL), url.scheme != nil {
+            CargoOpenAction(title: "Open Movie Details", url: url)
+        }
+        CargoCopyAction(title: "Copy Title", value: movie.displayTitle)
+    }
+
+    @ViewBuilder private func seriesMenu(_ series: CargoRemoteSeries) -> some View {
+        Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: series) }
+        Button("Search Releases", systemImage: "magnifyingglass") { search(series.title, year: series.year) }
+            .disabled(!model.isConnected)
+        if let url = URL(string: series.externalURL), url.scheme != nil {
+            CargoOpenAction(title: "Open Series Details", url: url)
+        }
+        CargoCopyAction(title: "Copy Title", value: series.title)
+    }
+
+    @ViewBuilder private func releaseMenu(_ release: CargoRemoteSearchResult) -> some View {
+        Button("View Details", systemImage: "info.circle") { selectedDetail = releaseDetails(release) }
+        Button("Send to Put.io", systemImage: "arrow.up.to.line") {
+            confirmSend(.sendChillRelease(url: release.link, title: release.title), title: release.title)
+        }
+        .disabled(!canSend(release.link))
+        if !release.link.isEmpty, let url = URL(string: release.link) {
+            CargoOpenAction(title: "Open Release Link", url: url)
+        }
+        CargoCopyAction(title: "Copy Link", value: release.link)
+    }
+
+    private func search(_ title: String, year: Int) {
+        let searchQuery = year > 0 ? "\(title) \(year)" : title
+        query = searchQuery
+        Task { await model.search(query: searchQuery) }
+    }
+
+    private func canSend(_ link: String) -> Bool {
+        model.isConnected && model.snapshot?.chill.connected == true && model.snapshot?.putIO.connected == true && !link.isEmpty
+    }
+
+    private func confirmSend(_ command: CargoRemoteCommand, title: String) {
+        confirmation = CargoRowConfirmation(title: "Send “\(title)” to Put.io?",
+            detail: "Cargo will use its normal Put.io and library workflow.", button: "Send", destructive: false) {
+            Task { await model.execute(command) }
         }
     }
 
@@ -1052,13 +1225,15 @@ private enum CargoWatchlistFilter: String, CaseIterable, Identifiable {
 
 struct CargoWatchlistView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage("cargo.sort.watchlist") private var sort: CargoListSort = .newest
     @State private var filter: CargoWatchlistFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedItem: CargoRemoteWatchlistItem?
     @State private var showsReleases = false
+    @State private var directReleaseItem: CargoRemoteWatchlistItem?
 
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
-        (model.snapshot?.watchlist ?? []).compactMap { item in
+        sort.ordered(model.snapshot?.watchlist ?? [], date: { $0.addedAt }, title: { $0.title }).compactMap { item in
             let status = status(for: item)
             let matches: Bool
             switch filter {
@@ -1092,6 +1267,7 @@ struct CargoWatchlistView: View {
                     .accessibilityValue(filter.title)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    CargoSortMenu(selection: $sort)
                     CargoMediaViewModeMenu(selection: $viewMode)
                     Button {
                         Task { await model.refreshWatchlist() }
@@ -1108,6 +1284,9 @@ struct CargoWatchlistView: View {
                 .sheet(isPresented: $showsReleases) {
                     CargoWatchlistReleaseView(item: item, query: releaseQuery(for: item))
                 }
+            }
+            .sheet(item: $directReleaseItem) { item in
+                CargoWatchlistReleaseView(item: item, query: releaseQuery(for: item))
             }
         }
     }
@@ -1132,6 +1311,7 @@ struct CargoWatchlistView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .contextMenu { watchlistMenu(entry.item) }
                         }
                     }
                 }
@@ -1154,6 +1334,7 @@ struct CargoWatchlistView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .contextMenu { watchlistMenu(entry.item) }
                     }
                 }
             }
@@ -1221,6 +1402,25 @@ struct CargoWatchlistView: View {
     private func releaseQuery(for item: CargoRemoteWatchlistItem) -> String {
         item.year.map { "\(item.title) \($0)" } ?? item.title
     }
+
+    @ViewBuilder private func watchlistMenu(_ item: CargoRemoteWatchlistItem) -> some View {
+        Button("View Details", systemImage: "info.circle") { selectedItem = item }
+        Button("Search in Cargo", systemImage: "magnifyingglass") { directReleaseItem = item }
+            .disabled(!model.isConnected)
+        if let url = chillSearchURL(for: releaseQuery(for: item)) {
+            CargoOpenAction(title: "Open Chill in Browser", url: url)
+        }
+        if item.id.hasPrefix("tt"), let url = URL(string: "https://www.imdb.com/title/\(item.id)/") {
+            CargoOpenAction(title: "Open on IMDb", url: url)
+        }
+        if let url = item.metadata.flatMap({ URL(string: $0.externalURL) }) {
+            CargoOpenAction(title: "Open on TMDB", url: url)
+        }
+        if let library = model.libraryMatch(for: releaseQuery(for: item)) {
+            Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = library }
+        }
+        CargoCopyAction(title: "Copy Title", value: item.title)
+    }
 }
 
 private struct CargoWatchlistReleaseView: View {
@@ -1230,6 +1430,8 @@ private struct CargoWatchlistReleaseView: View {
     @State private var error: String?
     @State private var submission: (releaseID: String, requestID: UUID)?
     @State private var isSubmitting = false
+    @State private var selectedDetail: CargoTitleDetail?
+    @State private var confirmation: CargoRowConfirmation?
 
     let item: CargoRemoteWatchlistItem
     let query: String
@@ -1250,11 +1452,20 @@ private struct CargoWatchlistReleaseView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            Button("Send to Put.io") { Task { await submit(release) } }
+                            Button("Send to Put.io") { confirmSend(release) }
                                 .buttonStyle(.bordered)
-                                .disabled(isSubmitting || release.link.isEmpty || (submission?.releaseID != nil && submission?.releaseID != release.id))
+                                .disabled(!canSend(release))
                         }
                         .padding(.vertical, 4)
+                        .contextMenu {
+                            Button("View Details", systemImage: "info.circle") { selectedDetail = releaseDetails(release) }
+                            Button("Send to Put.io", systemImage: "arrow.up.to.line") { confirmSend(release) }
+                                .disabled(!canSend(release))
+                            if !release.link.isEmpty, let url = URL(string: release.link) {
+                                CargoOpenAction(title: "Open Release Link", url: url)
+                            }
+                            CargoCopyAction(title: "Copy Link", value: release.link)
+                        }
                     }
                 } else {
                     ProgressView("Searching Chill…")
@@ -1270,6 +1481,20 @@ private struct CargoWatchlistReleaseView: View {
             .interactiveDismissDisabled(isSubmitting)
             .refreshable { await search() }
             .task { await search() }
+            .cargoConfirm($confirmation)
+            .sheet(item: $selectedDetail) { detail in CargoTitleDetailView(detail: detail) { _ in } }
+        }
+    }
+
+    private func canSend(_ release: CargoRemoteSearchResult) -> Bool {
+        model.isConnected && !isSubmitting && !release.link.isEmpty
+            && (submission == nil || submission?.releaseID == release.id)
+    }
+
+    private func confirmSend(_ release: CargoRemoteSearchResult) {
+        confirmation = CargoRowConfirmation(title: "Send “\(release.title)” to Put.io?",
+            detail: "Cargo will track this release under \(item.title).", button: "Send", destructive: false) {
+            Task { await submit(release) }
         }
     }
 
@@ -1303,10 +1528,11 @@ private struct CargoWatchlistReleaseView: View {
 
 struct CargoInboxView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage("cargo.sort.inbox") private var sort: CargoListSort = .newest
 
     var body: some View {
         NavigationStack {
-            List(model.snapshot?.syncJobs ?? []) { job in
+            List(sort.ordered(model.snapshot?.syncJobs ?? [], date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
                 VStack(alignment: .leading, spacing: 4) {
                     CargoMediaLine(
                         title: job.displayName ?? model.displayTitle(for: job.name),
@@ -1323,9 +1549,22 @@ struct CargoInboxView: View {
                         .buttonStyle(.bordered)
                     }
                 }
+                .contextMenu {
+                    if job.status == .needsReview {
+                        Button("Organize", systemImage: "folder") {
+                            Task { await model.execute(.organizeLocalJob(id: job.id)) }
+                        }
+                        .disabled(!model.isConnected)
+                    }
+                    if let item = model.libraryMatch(for: job.name) {
+                        Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = item }
+                    }
+                    CargoCopyAction(title: "Copy Name", value: job.displayName ?? model.displayTitle(for: job.name))
+                }
             }
             .refreshable { await model.refresh() }
             .navigationTitle("Inbox")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
         }
     }
 }
@@ -1401,6 +1640,8 @@ struct CargoSettingsView: View {
 
 struct CargoSubscriptionsView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest
+    @State private var confirmation: CargoRowConfirmation?
 
     var body: some View {
         NavigationStack {
@@ -1412,24 +1653,57 @@ struct CargoSubscriptionsView: View {
                         description: Text("Subscribe to a series on the Mac.")
                     )
                 }
-                ForEach(model.snapshot?.subscriptions ?? []) { subscription in
+                ForEach(sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })) { subscription in
                     CargoSubscriptionRow(subscription: subscription)
+                        .contextMenu { subscriptionMenu(subscription) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                Task { await model.execute(.removeSubscription(id: subscription.id)) }
-                            } label: {
-                                Label("Unsubscribe", systemImage: "minus.circle")
-                            }
-                            Button {
-                                Task { await model.execute(.setSubscriptionPaused(id: subscription.id, paused: !subscription.paused)) }
-                            } label: {
-                                Label(subscription.paused ? "Resume" : "Pause", systemImage: subscription.paused ? "play" : "pause")
-                            }
+                            unsubscribe(subscription)
+                            pauseOrResume(subscription)
                         }
                 }
             }
             .refreshable { await model.refresh() }
             .navigationTitle("Subscriptions")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+            .cargoConfirm($confirmation)
+        }
+    }
+
+    @ViewBuilder private func subscriptionMenu(_ subscription: CargoRemoteSubscription) -> some View {
+        pauseOrResume(subscription)
+        switch subscription.kind {
+        case .series(let imdbID, let tmdbID, _, _):
+            if let url = URL(string: "https://www.themoviedb.org/tv/\(tmdbID)") { CargoOpenAction(title: "Open on TMDB", url: url) }
+            if let url = URL(string: "https://www.imdb.com/title/\(imdbID)/") { CargoOpenAction(title: "Open on IMDb", url: url) }
+        case .feed(let url, _, _, _):
+            CargoCopyAction(title: "Copy Feed URL", value: url)
+        }
+        unsubscribe(subscription)
+    }
+
+    private func pauseOrResume(_ subscription: CargoRemoteSubscription) -> some View {
+        Button(subscription.paused ? "Resume" : "Pause", systemImage: subscription.paused ? "play" : "pause") {
+            Task { await model.execute(.setSubscriptionPaused(id: subscription.id, paused: !subscription.paused)) }
+        }
+        .disabled(!model.isConnected)
+    }
+
+    private func unsubscribe(_ subscription: CargoRemoteSubscription) -> some View {
+        Button("Unsubscribe", systemImage: "minus.circle", role: .destructive) {
+            confirmation = CargoRowConfirmation(title: "Unsubscribe from \(subscription.title)?",
+                detail: "Cargo stops following it. Files you already have stay where they are.", button: "Unsubscribe") {
+                Task { await model.execute(.removeSubscription(id: subscription.id)) }
+            }
+        }
+        .disabled(!model.isConnected)
+    }
+}
+
+private extension CargoRemoteSubscription {
+    var title: String {
+        switch kind {
+        case .series(_, _, let title, let year): year.map { "\(title) (\($0))" } ?? title
+        case .feed(_, let title, _, _): title
         }
     }
 }
@@ -1440,7 +1714,7 @@ private struct CargoSubscriptionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title)
+                Text(subscription.title)
                     .font(.headline)
                 Spacer()
                 Text(subscription.paused ? "Paused" : "Active")
@@ -1460,13 +1734,6 @@ private struct CargoSubscriptionRow: View {
         .padding(.vertical, 3)
     }
 
-    private var title: String {
-        switch subscription.kind {
-        case .series(_, _, let title, let year): year.map { "\(title) (\($0))" } ?? title
-        case .feed(_, let title, _, _): title
-        }
-    }
-
     private var detail: String {
         let kind = if case .series = subscription.kind { "Series" } else { "Feed" }
         let checked = subscription.lastCheckedAt.map { "checked \($0.formatted(.relative(presentation: .named)))" } ?? "not checked yet"
@@ -1476,10 +1743,11 @@ private struct CargoSubscriptionRow: View {
 
 struct CargoHistoryView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage("cargo.sort.history") private var sort: CargoListSort = .newest
 
     var body: some View {
         NavigationStack {
-            List(model.snapshot?.history ?? []) { entry in
+            List(sort.ordered(model.snapshot?.history ?? [], date: { $0.date }, title: { $0.title })) { entry in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(entry.title)
@@ -1495,9 +1763,11 @@ struct CargoHistoryView: View {
                         .lineLimit(3)
                 }
                 .padding(.vertical, 3)
+                .contextMenu { CargoCopyAction(title: "Copy Entry", value: "\(entry.title) — \(entry.detail)") }
             }
             .refreshable { await model.refresh() }
             .navigationTitle("History")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
         }
     }
 }
