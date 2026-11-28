@@ -37,8 +37,6 @@ struct RenderIcons {
         try iconutil.run()
         iconutil.waitUntilExit()
         guard iconutil.terminationStatus == 0 else { throw RenderError.iconutilFailed }
-
-        try render(pixels: 256, style: .template, to: preview.appendingPathComponent("MenuBar.png"))
     }
 
     private static func render(pixels: Int, style: Style, to file: URL) throws {
@@ -64,8 +62,6 @@ struct RenderIcons {
             context.setFillColor(plate)
             context.fill(canvas)
             CargoBrand.drawPlayMark(in: context, rect: canvas.insetBy(dx: size * 0.185, dy: size * 0.185), color: CargoBrand.yellow)
-        case .template:
-            CargoBrand.drawPlayMark(in: context, rect: canvas, color: CGColor(gray: 0, alpha: 1))
         }
 
         guard let image = context.makeImage(),
@@ -75,7 +71,7 @@ struct RenderIcons {
         guard CGImageDestinationFinalize(destination) else { throw RenderError.cannotRender(file.lastPathComponent) }
     }
 
-    private enum Style { case ios, mac, template }
+    private enum Style { case ios, mac }
     private enum RenderError: Error { case cannotRender(String), iconutilFailed }
 
     private struct AssetCatalog: Decodable {

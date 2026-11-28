@@ -12,13 +12,8 @@ enum CargoBrand {
         context.translateBy(x: rect.midX, y: rect.midY)
         context.scaleBy(x: size, y: size)
 
-        let ringRadius: CGFloat = 0.459
-        context.setStrokeColor(color)
-        context.setLineWidth(0.068)
-        context.strokeEllipse(in: CGRect(x: -ringRadius, y: -ringRadius, width: 2 * ringRadius, height: 2 * ringRadius))
-
         // A right-pointing equilateral triangle with three equal corner radii.
-        let radius: CGFloat = 0.348
+        let radius: CGFloat = 0.39
         let height = radius * 3.squareRoot() / 2
         let vertices = [
             CGPoint(x: radius, y: 0),
@@ -31,8 +26,11 @@ enum CargoBrand {
             triangle.addArc(tangent1End: vertex, tangent2End: vertices[(index + 1) % vertices.count], radius: 0.032)
         }
         triangle.closeSubpath()
+
         context.setFillColor(color)
+        let discRadius: CGFloat = 0.493
+        context.addEllipse(in: CGRect(x: -discRadius, y: -discRadius, width: 2 * discRadius, height: 2 * discRadius))
         context.addPath(triangle)
-        context.fillPath()
+        context.drawPath(using: .eoFill)
     }
 }

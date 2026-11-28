@@ -41,9 +41,9 @@ the CLI first, then expose it as a tool in `CargoMCP.swift`.
 
 ## Shared package
 
-HouseKit (`michellzappa/housekit`) supplies the status menu tail, the settings
-window, launch at login and the changelog parser. `project.yml` pins a HouseKit
-release tag by URL (`exactVersion`), so
+HouseKit (`michellzappa/housekit`) supplies the menu bar plate, the status menu
+tail, the settings window, launch at login and the changelog parser. `project.yml`
+pins a HouseKit release tag by URL (`exactVersion`), so
 CI, mz-mini and the laptop build the same code.
 
 - To change HouseKit: merge in its repo, tag a new release, then move the pin

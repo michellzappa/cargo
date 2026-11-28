@@ -55,13 +55,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            let image = NSImage(size: NSSize(width: 17, height: 17), flipped: false) { bounds in
-                guard let context = NSGraphicsContext.current?.cgContext else { return false }
-                CargoBrand.drawPlayMark(in: context, rect: bounds, color: CGColor(gray: 0, alpha: 1))
-                return true
+            button.image = MenuBarPlate.image { context in
+                CargoBrand.drawPlayMark(in: context, rect: MenuBarPlate.field, color: CGColor(gray: 1, alpha: 0.94))
             }
-            image.isTemplate = true
-            button.image = image
             button.imagePosition = .imageOnly
             button.setAccessibilityLabel("Cargo menu")
             button.toolTip = "Cargo"
