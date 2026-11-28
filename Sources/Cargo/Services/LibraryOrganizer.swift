@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 enum LibraryMediaKind: String, Equatable, Sendable {
@@ -72,7 +73,7 @@ enum LibraryOrganizer {
         // either, so a name with neither stays in review instead of landing
         // in Movies.
         let stem = URL(fileURLWithPath: safeName).deletingPathExtension().lastPathComponent
-        guard year(in: removeReleaseMetadata(from: stem)) != nil else {
+        guard yearRange(in: removeReleaseMetadata(from: stem)) != nil else {
             return LibrarySortPreview(
                 kind: .review,
                 relativePath: nil,
@@ -139,8 +140,7 @@ enum LibraryOrganizer {
             if !showName.isEmpty { return "\(showName) · \(episode.marker)" }
         }
 
-        let cleaned = cleanedMovieFilename(safeName)
-        return URL(fileURLWithPath: cleaned).deletingPathExtension().lastPathComponent
+        return movieTitle(from: CargoRemoteMediaTitle.releaseStem(safeName))
     }
 
     static func posterURL(
@@ -180,32 +180,26 @@ enum LibraryOrganizer {
 
     private static func normalizedShowTitle(_ value: String) -> String {
         let cleaned = removeReleaseMetadata(from: value)
-        guard let year = year(in: cleaned) else {
+        guard let year = yearRange(in: cleaned) else {
             return normalizedTitle(cleaned)
         }
-        let titleEnd = cleaned.range(of: year)
-        let title = titleEnd.map { String(cleaned[..<$0.lowerBound]) } ?? cleaned
-        let normalized = normalizedTitle(title)
-        return normalized.isEmpty ? "" : "\(normalized) (\(year))"
+        let title = normalizedTitle(String(cleaned[..<year.lowerBound]))
+        return "\(title) (\(cleaned[year]))"
     }
 
     private static func cleanedMovieFilename(_ fileName: String) -> String {
         let stem = URL(fileURLWithPath: fileName).deletingPathExtension().lastPathComponent
-        let cleaned = removeReleaseMetadata(from: stem)
-        let title: String
-        let yearText: String?
-        if let year = year(in: cleaned), let yearRange = cleaned.range(of: year) {
-            title = String(cleaned[..<yearRange.lowerBound])
-            yearText = year
-        } else {
-            title = cleaned
-            yearText = nil
-        }
+        return movieTitle(from: stem) + fileExtension(of: fileName)
+    }
 
-        let normalized = normalizedTitle(title)
-        let finalTitle = normalized.isEmpty ? normalizedTitle(stem) : normalized
-        let baseName = yearText.map { "\(finalTitle) (\($0))" } ?? finalTitle
-        return baseName + fileExtension(of: fileName)
+    private static func movieTitle(from stem: String) -> String {
+        let cleaned = removeReleaseMetadata(from: stem)
+        if let year = yearRange(in: cleaned) {
+            let title = normalizedTitle(String(cleaned[..<year.lowerBound]))
+            return "\(title) (\(cleaned[year]))"
+        }
+        let title = normalizedTitle(cleaned)
+        return title.isEmpty ? normalizedTitle(stem) : title
     }
 
     private static func normalizedTitle(_ value: String) -> String {
@@ -235,12 +229,16 @@ enum LibraryOrganizer {
         return cleaned
     }
 
-    private static func year(in value: String) -> String? {
-        let expression = #"(?<!\d)(?:19|20)\d{2}(?!\d)"#
-        guard let range = value.range(of: expression, options: .regularExpression) else {
-            return nil
+    private static let releaseYearPattern = try! NSRegularExpression(pattern: #"(?<!\d)(?:19|20)\d{2}(?!\d)"#)
+
+    private static func yearRange(in value: String) -> Range<String.Index>? {
+        let nextYear = Calendar(identifier: .gregorian).component(.year, from: Date()) + 1
+        for match in releaseYearPattern.matches(in: value, range: NSRange(value.startIndex..., in: value)).reversed() {
+            guard let range = Range(match.range, in: value), let year = Int(value[range]), year <= nextYear,
+                  !normalizedTitle(String(value[..<range.lowerBound])).isEmpty else { continue }
+            return range
         }
-        return String(value[range])
+        return nil
     }
 
     private static func fileExtension(of fileName: String) -> String {
@@ -254,6 +252,7 @@ enum LibraryOrganizer {
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "untitled-download" : cleaned
+        let unbranded = CargoRemoteMediaTitle.removingIndexerPrefix(from: cleaned)
+        return unbranded.isEmpty ? "untitled-download" : unbranded
     }
 }

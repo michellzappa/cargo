@@ -781,6 +781,19 @@ final class CargoTests: XCTestCase {
         XCTAssertNil(subtitle.relativePath)
     }
 
+    func testLibraryOrganizerCleansIndexerPrefixesAndReleaseLabels() {
+        let movie = "www.UIndex.org    -    Close-Up 1990 Criterion 1080p BluRay x264-OFT"
+        XCTAssertEqual(LibraryOrganizer.displayTitle(for: movie), "Close-Up (1990)")
+        XCTAssertEqual(LibraryOrganizer.preview(for: movie + ".mkv", settings: .default).relativePath, "Movies/Close-Up (1990).mkv")
+        XCTAssertEqual(LibraryOrganizer.displayTitle(for: "Close.Up.1990.1080p"), "Close Up (1990)")
+        XCTAssertEqual(LibraryOrganizer.displayTitle(for: "Blade.Runner.2049.2017.1080p.mkv"), "Blade Runner 2049 (2017)")
+
+        let episode = "www.UIndex.org - Blade Runner 2099 S01E01 Hades 2160p WEB-DL"
+        XCTAssertEqual(LibraryOrganizer.displayTitle(for: episode), "Blade Runner 2099 · S01E01")
+        XCTAssertEqual(LibraryOrganizer.parsedEpisode(from: episode)?.showTitle, "Blade Runner 2099")
+        XCTAssertNil(LibraryOrganizer.parsedEpisode(from: episode)?.year)
+    }
+
     @MainActor
     func testOnlyVideoRemoteFilesCanBeQueued() throws {
         let directory = FileManager.default.temporaryDirectory

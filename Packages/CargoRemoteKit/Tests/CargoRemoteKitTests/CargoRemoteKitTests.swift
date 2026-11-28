@@ -2,6 +2,11 @@ import XCTest
 @testable import CargoRemoteKit
 
 final class CargoRemoteKitTests: XCTestCase {
+    func testDisplayTitleKeepsExtensionlessReleaseNames() {
+        XCTAssertEqual(CargoRemoteMediaTitle.clean("www.UIndex.org    -    Close-Up 1990 Criterion 1080p BluRay x264-OFT"), "Close-Up 1990 Criterion")
+        XCTAssertEqual(CargoRemoteMediaTitle.clean("Close.Up.1990.1080p"), "Close Up 1990")
+    }
+
     func testCommandsUseResidentWireFormat() throws {
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()

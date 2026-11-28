@@ -9,6 +9,7 @@ Use the existing `CargoIOS` SwiftUI app and Cargo resident to deliver the first 
 - [ ] Step 1c · Complete the flow in the existing Cargo iOS app ([#24](https://github.com/michellzappa/cargo/issues/24))
 - [ ] Step 2 · IMDb Lite CLI, richer metadata, and API ([#21](https://github.com/michellzappa/cargo/issues/21))
 - [ ] Optional · Trivia and connections provider ([#25](https://github.com/michellzappa/cargo/issues/25))
+- [ ] Follow-up · iPhone TV subscriptions and upcoming episode schedule ([#26](https://github.com/michellzappa/cargo/issues/26))
 
 ## Ownership and integration
 

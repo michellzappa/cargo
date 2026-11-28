@@ -69,11 +69,28 @@ public enum CargoRemoteFileType: String, Codable, Sendable {
 }
 
 public enum CargoRemoteMediaTitle {
+    private static let mediaExtensions: Set<String> = [
+        "avi", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "ts", "webm", "wmv",
+        "ass", "srt", "ssa", "sub", "vtt", "rar", "zip", "torrent"
+    ]
+
+    public static func removingIndexerPrefix(from name: String) -> String {
+        name.replacingOccurrences(of: #"(?i)^www\.[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\s+-\s+"#,
+                                  with: "", options: .regularExpression)
+    }
+
+    /// Put.io transfer labels use release names and do not always have a file extension.
+    public static func releaseStem(_ value: String) -> String {
+        let name = removingIndexerPrefix(from: URL(fileURLWithPath: value).lastPathComponent)
+        let file = URL(fileURLWithPath: name)
+        return mediaExtensions.contains(file.pathExtension.lowercased()) ? file.deletingPathExtension().lastPathComponent : name
+    }
+
     /// Best-effort display title for a release filename. The resident also
     /// sends this value when it can resolve it; this fallback keeps older
     /// residents pleasant to use while they are being upgraded.
     public static func clean(_ value: String) -> String {
-        var name = URL(fileURLWithPath: value).deletingPathExtension().lastPathComponent
+        var name = releaseStem(value)
         name = name.replacingOccurrences(of: "\\[[^\\]]*\\]", with: " ", options: .regularExpression)
         name = name.replacingOccurrences(of: "(?i)[ ._-](2160p|1080p|720p|480p|4k|8k|bluray|blu-ray|bdrip|brrip|webrip|web[- ]dl|webdl|h\\.?264|h\\.?265|x264|x265|hevc|avc|aac|eac3|ac3|dts|hdr|remux|proper|repack|yts|eztv|ethel|timesuck)(?:$|[ ._\\[-]).*", with: "", options: .regularExpression)
         name = name.replacingOccurrences(of: "[._]+", with: " ", options: .regularExpression)
