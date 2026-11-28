@@ -3,27 +3,6 @@ import Foundation
 import Observation
 import Security
 
-enum CargoStartTab: String, CaseIterable, Identifiable {
-    case transfers
-    case files
-    case library
-    case discover
-    case watchlist
-    case inbox
-    case history
-    case settings
-
-    static var allCases: [Self] {
-        CargoNavigationDestination.compactTabOrder.compactMap { Self(rawValue: $0.rawValue) }
-    }
-
-    var id: String { rawValue }
-
-    var title: String {
-        CargoNavigationDestination(rawValue: rawValue)?.title ?? rawValue.capitalized
-    }
-}
-
 @MainActor
 @Observable
 final class CargoClientModel {
@@ -48,7 +27,7 @@ final class CargoClientModel {
     var connectionState: ConnectionState = .disconnected
     var residentAddress = ""
     var watchlistURL = ""
-    var startTab: CargoStartTab
+    var startTab: CargoNavigationDestination
     var lastError: String?
     var actionError: String?
 
@@ -66,7 +45,8 @@ final class CargoClientModel {
     init() {
         residentAddress = UserDefaults.standard.string(forKey: "residentAddress") ?? ""
         watchlistURL = UserDefaults.standard.string(forKey: "watchlistURL") ?? ""
-        startTab = CargoStartTab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? .transfers
+        let savedTab = UserDefaults.standard.string(forKey: "startTab")
+        startTab = CargoNavigationDestination.compactTabOrder.first { $0.rawValue == savedTab } ?? .transfers
         clientID = UserDefaults.standard.string(forKey: "clientID").flatMap(UUID.init) ?? UUID()
         UserDefaults.standard.set(clientID.uuidString, forKey: "clientID")
         hasSavedToken = credentials.readToken() != nil
@@ -97,7 +77,7 @@ final class CargoClientModel {
         }.first
     }
 
-    func setStartTab(_ tab: CargoStartTab) {
+    func setStartTab(_ tab: CargoNavigationDestination) {
         startTab = tab
         UserDefaults.standard.set(tab.rawValue, forKey: "startTab")
     }

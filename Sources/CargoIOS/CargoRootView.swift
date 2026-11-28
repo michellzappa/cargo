@@ -133,7 +133,7 @@ struct CargoConnectView: View {
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab: CargoStartTab = .transfers
+    @State private var selectedTab: CargoNavigationDestination = .transfers
 
     var body: some View {
         VStack(spacing: 0) {
@@ -141,7 +141,7 @@ struct CargoDashboardView: View {
                 ForEach(CargoNavigationDestination.compactTabOrder) { destination in
                     cargoTab(destination)
                         .tabItem { Label(destination.title, systemImage: destination.symbolName) }
-                        .tag(CargoStartTab(rawValue: destination.rawValue)!)
+                        .tag(destination)
                 }
             }
         }
@@ -1419,7 +1419,7 @@ struct CargoSettingsView: View {
                             set: { model.setStartTab($0) }
                         )
                     ) {
-                        ForEach(CargoStartTab.allCases) { tab in
+                        ForEach(CargoNavigationDestination.compactTabOrder) { tab in
                             Text(tab.title).tag(tab)
                         }
                     }
