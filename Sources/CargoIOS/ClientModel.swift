@@ -221,6 +221,32 @@ final class CargoClientModel {
         }
     }
 
+    func seriesSubscribeAction(imdbID: String?, tmdbID: Int?, title: String, year: Int?) -> CargoTitleDetailAction? {
+        guard isConnected else { return nil }
+        let normalizedIMDbID = imdbID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let hasIMDbID = normalizedIMDbID.map { $0.hasPrefix("tt") && $0.count > 2 } ?? false
+        let hasTMDBID = tmdbID.map { $0 > 0 } ?? false
+        guard hasIMDbID || hasTMDBID else { return nil }
+        let alreadySubscribed = snapshot?.subscriptions.contains { subscription in
+            guard case .series(let currentIMDbID, let currentTMDBID, _, _) = subscription.kind else { return false }
+            let imdbMatches = hasIMDbID && currentIMDbID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedIMDbID
+            let tmdbMatches = hasTMDBID && currentTMDBID == tmdbID
+            return imdbMatches || tmdbMatches
+        } ?? false
+        guard !alreadySubscribed else { return nil }
+        return .subscribeSeries(imdbID: hasIMDbID ? normalizedIMDbID : nil, tmdbID: hasTMDBID ? tmdbID : nil, title: title, year: year)
+    }
+
+    func subscribeSeries(imdbID: String?, tmdbID: Int?, title: String, year: Int?) async {
+        await execute(.addSeriesSubscription(
+            imdbID: imdbID,
+            tmdbID: tmdbID,
+            title: title,
+            year: year,
+            backfill: .newOnly
+        ))
+    }
+
     func search(query: String) async {
         guard let api else { return }
         do {

@@ -441,6 +441,8 @@ struct CargoLibraryView: View {
                         Task { await model.execute(.playLibraryItem(id: id)) }
                     } else if case .playLibraryEpisode(let id, let season, let episode) = action {
                         Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
+                    } else if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
+                        Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
                     }
                 }
             }
@@ -506,6 +508,17 @@ struct CargoLibraryView: View {
 
     @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
+        if item.kind == .show,
+           let action = model.seriesSubscribeAction(
+               imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
+               tmdbID: item.metadata?.tmdbID,
+               title: item.title,
+               year: item.year
+           ), case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
+            Button("Subscribe · New episodes only", systemImage: "dot.radiowaves.up.forward") {
+                Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+            }
+        }
         if item.kind == .movie, item.metadata != nil {
             Button("Play in Infuse on Apple TV", systemImage: "appletv") {
                 Task { await model.execute(.playLibraryItem(id: item.id)) }
@@ -584,6 +597,14 @@ struct CargoLibraryView: View {
             externalLabel: metadata == nil ? nil : "Open on TMDB",
             action: item.kind == .movie && model.snapshot?.appleTV?.connected == true && metadata != nil
                 ? .playLibraryItem(id: item.id)
+                : nil,
+            subscribeSeries: item.kind == .show && metadata?.mediaType == "tv"
+                ? model.seriesSubscribeAction(
+                    imdbID: metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
+                    tmdbID: metadata?.tmdbID,
+                    title: item.title,
+                    year: item.year
+                )
                 : nil,
             episodes: item.kind == .show && model.snapshot?.appleTV?.connected == true && metadata?.mediaType == "tv"
                 ? item.episodes.keys.sorted().flatMap { season in
@@ -915,6 +936,8 @@ struct CargoDiscoverView: View {
                         Task { await model.execute(.playLibraryItem(id: id)) }
                     case .playLibraryEpisode(let id, let season, let episode):
                         Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
+                    case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
+                        Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
                     }
                 }
             }
@@ -1115,6 +1138,16 @@ struct CargoDiscoverView: View {
 
     @ViewBuilder private func seriesMenu(_ series: CargoRemoteSeries) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: series) }
+        if let action = model.seriesSubscribeAction(
+            imdbID: series.imdbID,
+            tmdbID: series.tmdbID,
+            title: series.title,
+            year: series.year
+        ), case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
+            Button("Subscribe · New episodes only", systemImage: "dot.radiowaves.up.forward") {
+                Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+            }
+        }
         Button("Search Releases", systemImage: "magnifyingglass") { search(series.title, year: series.year) }
             .disabled(!model.isConnected)
         if let url = URL(string: series.externalURL), url.scheme != nil {
@@ -1190,6 +1223,7 @@ struct CargoDiscoverView: View {
             externalURL: URL(string: movie.externalURL),
             externalLabel: movie.externalURL.isEmpty ? nil : "Open on TMDB",
             action: .sendMovie(id: movie.id),
+            subscribeSeries: nil,
             episodes: []
         )
     }
@@ -1208,6 +1242,12 @@ struct CargoDiscoverView: View {
             externalURL: URL(string: series.externalURL),
             externalLabel: series.externalURL.isEmpty ? nil : "Open on TMDB",
             action: .searchReleases(query: "\(series.title) \(series.year)"),
+            subscribeSeries: model.seriesSubscribeAction(
+                imdbID: series.imdbID,
+                tmdbID: series.tmdbID,
+                title: series.title,
+                year: series.year
+            ),
             episodes: []
         )
     }
@@ -1301,7 +1341,11 @@ struct CargoWatchlistView: View {
             .sheet(item: $selectedItem) { selected in
                 let item = model.snapshot?.watchlist.first { $0.id == selected.id } ?? selected
                 CargoTitleDetailView(detail: detail(for: item, status: status(for: item))) { action in
-                    if case .searchReleases = action { showsReleases = true }
+                    if case .searchReleases = action {
+                        showsReleases = true
+                    } else if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
+                        Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+                    }
                 }
                 .sheet(isPresented: $showsReleases) {
                     CargoWatchlistReleaseView(item: item, query: releaseQuery(for: item))
@@ -1404,6 +1448,8 @@ struct CargoWatchlistView: View {
 
     private func detail(for item: CargoRemoteWatchlistItem, status: String) -> CargoTitleDetail {
         let canSearch = item.progress == nil || item.progress == .wanted || item.progress == .failed
+        let type = item.titleType?.lowercased() ?? ""
+        let isSeries = item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series")
         return CargoTitleDetail(
             id: "watchlist-\(item.id)",
             title: item.title,
@@ -1417,6 +1463,9 @@ struct CargoWatchlistView: View {
             externalURL: URL(string: "https://www.imdb.com/title/\(item.id)/"),
             externalLabel: item.id.hasPrefix("tt") ? "Open on IMDb" : nil,
             action: model.isConnected && canSearch ? .searchReleases(query: releaseQuery(for: item)) : nil,
+            subscribeSeries: isSeries
+                ? model.seriesSubscribeAction(imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year)
+                : nil,
             episodes: []
         )
     }
@@ -1427,6 +1476,15 @@ struct CargoWatchlistView: View {
 
     @ViewBuilder private func watchlistMenu(_ item: CargoRemoteWatchlistItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedItem = item }
+        let type = item.titleType?.lowercased() ?? ""
+        let isSeries = item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series")
+        if isSeries,
+           let action = model.seriesSubscribeAction(imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year),
+           case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
+            Button("Subscribe · New episodes only", systemImage: "dot.radiowaves.up.forward") {
+                Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+            }
+        }
         Button("Search in Cargo", systemImage: "magnifyingglass") { directReleaseItem = item }
             .disabled(!model.isConnected)
         if let url = chillSearchURL(for: releaseQuery(for: item)) {
@@ -1664,15 +1722,33 @@ struct CargoSubscriptionsView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest
     @State private var confirmation: CargoRowConfirmation?
+    @State private var refreshingSchedule = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section("Upcoming") {
+                    if let entries = model.snapshot?.subscriptionSchedule, !entries.isEmpty {
+                        ForEach(entries) { entry in
+                            CargoSubscriptionScheduleRow(entry: entry, isConnected: model.isConnected)
+                        }
+                    } else {
+                        ContentUnavailableView(
+                            model.snapshot?.subscriptions.contains(where: { if case .series = $0.kind { true } else { false } }) == true
+                                ? "Schedule unavailable"
+                                : "No series subscriptions",
+                            systemImage: "calendar",
+                            description: Text(model.isConnected
+                                ? "Refresh the schedule on the resident to load the next episode."
+                                : "The resident has no cached schedule for a followed series.")
+                        )
+                    }
+                }
                 if let snapshot = model.snapshot, snapshot.subscriptions.isEmpty {
                     ContentUnavailableView(
                         "No subscriptions",
                         systemImage: "dot.radiowaves.up.forward",
-                        description: Text("Subscribe to a series on the Mac.")
+                        description: Text("Open a show in Discover, Watchlist, or Library and subscribe to new episodes.")
                     )
                 }
                 ForEach(sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })) { subscription in
@@ -1684,11 +1760,29 @@ struct CargoSubscriptionsView: View {
                         }
                 }
             }
-            .refreshable { await model.refresh() }
+            .refreshable { await refreshSchedule() }
             .navigationTitle("Subscriptions")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    CargoSortMenu(selection: $sort)
+                    Button {
+                        Task { await refreshSchedule() }
+                    } label: {
+                        if refreshingSchedule { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .disabled(!model.isConnected || refreshingSchedule)
+                    .accessibilityLabel("Refresh upcoming schedule")
+                }
+            }
             .cargoConfirm($confirmation)
         }
+    }
+
+    private func refreshSchedule() async {
+        guard model.isConnected, !refreshingSchedule else { return }
+        refreshingSchedule = true
+        defer { refreshingSchedule = false }
+        await model.execute(.refreshSubscriptionSchedule)
     }
 
     @ViewBuilder private func subscriptionMenu(_ subscription: CargoRemoteSubscription) -> some View {
@@ -1718,6 +1812,78 @@ struct CargoSubscriptionsView: View {
             }
         }
         .disabled(!model.isConnected)
+    }
+}
+
+private struct CargoSubscriptionScheduleRow: View {
+    let entry: CargoRemoteSubscriptionSchedule
+    let isConnected: Bool
+
+    private var episodeLabel: String? {
+        guard let season = entry.season, let episode = entry.episode else { return nil }
+        return String(format: "S%02dE%02d", season, episode)
+    }
+
+    private var freshness: String {
+        guard let updatedAt = entry.scheduleUpdatedAt else {
+            return isConnected ? "No schedule cached" : "Offline · no cached schedule"
+        }
+        let relative = updatedAt.formatted(.relative(presentation: .named))
+        let stale = Date().timeIntervalSince(updatedAt) > 6 * 60 * 60
+        return "\(isConnected ? "Updated" : "Offline · cached") \(relative)\(stale ? " · stale" : "")"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            CargoPosterImage(urlString: entry.posterURL)
+                .frame(width: 54)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(entry.title)
+                        .font(.headline)
+                    Spacer(minLength: 8)
+                    if entry.paused {
+                        Text("Paused")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let episodeLabel {
+                    Text([episodeLabel, entry.episodeTitle].compactMap { $0 }.joined(separator: " · "))
+                        .font(.subheadline)
+                } else if entry.showStatus?.localizedCaseInsensitiveContains("ended") == true {
+                    Text("No upcoming episode · Ended")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No upcoming episode reported")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 6) {
+                    Text(entry.status.label)
+                    Text("·")
+                    Text(formattedAirDate(entry.airDate))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                Text(freshness)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func formattedAirDate(_ value: String?) -> String {
+        guard let value else { return "Air date not announced" }
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: value) else { return value }
+        return date.formatted(date: .abbreviated, time: .omitted)
     }
 }
 

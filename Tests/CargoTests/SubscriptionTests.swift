@@ -707,6 +707,177 @@ final class SubscriptionTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testRemoteSubscribeWithKnownIdsIsNewOnlyIdempotentAndOffline() async throws {
+        let (coordinator, cleanup) = try makeCoordinator()
+        defer { cleanup() }
+
+        for _ in 0..<2 {
+            try await coordinator.subscribeSeriesFromRemote(
+                imdbID: "tt90000111",
+                tmdbID: 90011,
+                title: "Fixture Offline Series",
+                year: 2024
+            )
+        }
+
+        XCTAssertEqual(coordinator.state.subscriptions.count, 1)
+        XCTAssertEqual(coordinator.state.subscriptions.first?.backfill, .newOnly)
+        XCTAssertTrue(coordinator.state.episodeLedger.isEmpty)
+    }
+
+    func testTMDBScheduleFixtureDecodesAndOldMetadataCacheRemainsValid() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let oldMetadata = #"""
+        {
+          "tmdbID": 321,
+          "mediaType": "tv",
+          "title": "Fixture Cached Series",
+          "year": 2024,
+          "episodeCounts": {"1": 8},
+          "fetchedAt": "2026-11-28T12:00:00Z"
+        }
+        """#.data(using: .utf8)!
+        let cached = try decoder.decode(TMDBMetadata.self, from: oldMetadata)
+        XCTAssertNil(cached.nextEpisodeToAir)
+        XCTAssertNil(cached.showStatus)
+
+        let episode = #"""
+        {
+          "season_number": 2,
+          "episode_number": 3,
+          "name": "Fixture Episode",
+          "air_date": "2026-12-01"
+        }
+        """#.data(using: .utf8)!
+        let schedule = try decoder.decode(TMDBEpisodeSchedule.self, from: episode)
+        XCTAssertEqual(schedule.seasonNumber, 2)
+        XCTAssertEqual(schedule.episodeNumber, 3)
+        XCTAssertEqual(schedule.name, "Fixture Episode")
+        XCTAssertEqual(schedule.airDate, "2026-12-01")
+    }
+
+    @MainActor
+    func testSubscriptionScheduleUsesDateOnlyTMDBStateLedgerAndLibrary() throws {
+        let (coordinator, cleanup) = try makeCoordinator()
+        defer { cleanup() }
+        let formatter = ISO8601DateFormatter()
+        let now = try XCTUnwrap(formatter.date(from: "2026-11-28T12:00:00Z"))
+
+        struct Fixture {
+            let imdbID: String
+            let tmdbID: Int
+            let title: String
+            let airDate: String?
+            let expected: CargoRemoteScheduleStatus
+            var ledgerState: EpisodeLedgerState?
+            var inLibrary = false
+            var paused = false
+        }
+
+        let fixtures = [
+            Fixture(imdbID: "tt90000001", tmdbID: 90001, title: "Fixture Same Day", airDate: "2026-11-28", expected: .scheduled),
+            Fixture(imdbID: "tt90000002", tmdbID: 90002, title: "Fixture Missing Date", airDate: nil, expected: .dateUnknown),
+            Fixture(imdbID: "tt90000003", tmdbID: 90003, title: "Fixture Waiting", airDate: "2026-11-27", expected: .waitingForRelease),
+            Fixture(imdbID: "tt90000004", tmdbID: 90004, title: "Fixture Queued", airDate: "2026-11-27", expected: .queued, ledgerState: .sent),
+            Fixture(imdbID: "tt90000005", tmdbID: 90005, title: "Fixture Partial Season", airDate: "2026-11-29", expected: .scheduled),
+            Fixture(imdbID: "tt90000006", tmdbID: 90006, title: "Fixture In Library", airDate: "2026-11-27", expected: .inLibrary, inLibrary: true),
+            Fixture(imdbID: "tt90000007", tmdbID: 90007, title: "Fixture Downloaded Marker", airDate: "2026-11-27", expected: .downloaded, ledgerState: .downloaded),
+            Fixture(imdbID: "tt90000008", tmdbID: 90008, title: "Fixture Paused", airDate: "2026-11-29", expected: .scheduled, paused: true),
+            Fixture(imdbID: "tt90000009", tmdbID: 90009, title: "Fixture No Cache", airDate: nil, expected: .unavailable),
+            Fixture(imdbID: "tt90000010", tmdbID: 90010, title: "Fixture Ended", airDate: "2026-11-27", expected: .ended)
+        ]
+
+        for fixture in fixtures {
+            let subscription = try coordinator.addSeriesSubscription(
+                imdbID: fixture.imdbID,
+                tmdbID: fixture.tmdbID,
+                title: fixture.title,
+                year: 2024,
+                now: now
+            )
+            if fixture.paused,
+               let index = coordinator.state.subscriptions.firstIndex(where: { $0.id == subscription.id }) {
+                coordinator.state.subscriptions[index].paused = true
+            }
+            guard fixture.title != "Fixture No Cache" else { continue }
+
+            let metadata = TMDBMetadata(
+                tmdbID: fixture.tmdbID,
+                mediaType: .tv,
+                title: fixture.title,
+                year: 2024,
+                posterPath: nil,
+                overview: nil,
+                voteAverage: nil,
+                voteCount: nil,
+                imdbID: fixture.imdbID,
+                episodeCounts: [1: 3],
+                showStatus: fixture.title == "Fixture Ended" ? "Ended" : "Returning Series",
+                nextEpisodeToAir: fixture.title == "Fixture Ended" ? nil : TMDBEpisodeSchedule(
+                    seasonNumber: 1,
+                    episodeNumber: 2,
+                    name: "Fixture Episode",
+                    airDate: fixture.airDate
+                ),
+                lastEpisodeToAir: fixture.title == "Fixture Ended"
+                    ? TMDBEpisodeSchedule(seasonNumber: 1, episodeNumber: 1, name: "Last Fixture Episode", airDate: fixture.airDate)
+                    : nil,
+                fetchedAt: now
+            )
+            coordinator.state.metadata["subscription:tmdb:\(fixture.tmdbID)"] = metadata
+
+            if let ledgerState = fixture.ledgerState {
+                coordinator.state.episodeLedger.append(EpisodeLedgerEntry(
+                    imdbID: fixture.imdbID,
+                    season: 1,
+                    episode: 2,
+                    state: ledgerState,
+                    subscriptionID: subscription.id,
+                    updatedAt: now
+                ))
+            }
+            if fixture.inLibrary {
+                let item = LibraryItem(
+                    id: "show:\(fixture.title) (2024)",
+                    kind: .show,
+                    title: fixture.title,
+                    year: 2024,
+                    relativePath: "TV Shows/\(fixture.title) (2024)",
+                    sizeBytes: 100,
+                    addedAt: now,
+                    episodes: [1: [2]]
+                )
+                coordinator.state.libraryItems.append(item)
+                coordinator.state.metadata[item.id] = metadata
+            } else if fixture.title == "Fixture Partial Season" {
+                let item = LibraryItem(
+                    id: "show:\(fixture.title) (2024)",
+                    kind: .show,
+                    title: fixture.title,
+                    year: 2024,
+                    relativePath: "TV Shows/\(fixture.title) (2024)",
+                    sizeBytes: 100,
+                    addedAt: now,
+                    episodes: [1: [1]]
+                )
+                coordinator.state.libraryItems.append(item)
+                coordinator.state.metadata[item.id] = metadata
+            }
+        }
+
+        let schedule = Dictionary(uniqueKeysWithValues: coordinator.subscriptionSchedule(now: now).map { ($0.imdbID, $0) })
+        for fixture in fixtures {
+            let entry = try XCTUnwrap(schedule[fixture.imdbID], fixture.title)
+            XCTAssertEqual(entry.status, fixture.expected, fixture.title)
+            if fixture.title == "Fixture Same Day" {
+                XCTAssertEqual(entry.airDate, "2026-11-28")
+            }
+            if fixture.paused { XCTAssertTrue(entry.paused) }
+        }
+    }
+
     // MARK: - Helpers
 
     @MainActor

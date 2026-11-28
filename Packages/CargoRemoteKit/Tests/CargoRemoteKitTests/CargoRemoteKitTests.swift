@@ -23,6 +23,8 @@ final class CargoRemoteKitTests: XCTestCase {
             .createTheaterShare(libraryItemID: "show-1", season: 2, episode: 7, title: "Screening",
                 expiresAfterDays: 7, maxFullViews: 10, maxUniqueViewers: 0, allowDownload: false),
             .addSeriesSubscription(imdbID: "tt11280740", tmdbID: 95396, title: "Severance", year: 2022, backfill: .newOnly),
+            .addSeriesSubscription(imdbID: "tt0000001", tmdbID: nil, title: "Fixture Series", year: nil, backfill: .newOnly),
+            .refreshSubscriptionSchedule,
             .addFeedSubscription(url: "https://showrss.info/user/42.rss", title: "showRSS", keywords: ["1080p"], unwantedKeywords: ["cam"], backfill: nil),
             .removeSubscription(id: UUID()),
             .setSubscriptionPaused(id: UUID(), paused: true),
@@ -72,6 +74,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertTrue(snapshot.putIO.connected)
         XCTAssertNil(snapshot.disk)
         XCTAssertTrue(snapshot.subscriptions.isEmpty)
+        XCTAssertTrue(snapshot.subscriptionSchedule.isEmpty)
         XCTAssertTrue(snapshot.episodeLedger.isEmpty)
         XCTAssertNil(snapshot.qualityProfile)
     }
@@ -153,5 +156,31 @@ final class CargoRemoteKitTests: XCTestCase {
         }
         """#.data(using: .utf8)!
         XCTAssertNil(try decoder.decode(CargoRemoteLibraryItem.self, from: legacy).metadata)
+    }
+
+    func testSubscriptionScheduleRoundTripsMissingAirDate() throws {
+        let schedule = CargoRemoteSubscriptionSchedule(
+            subscriptionID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
+            imdbID: "tt0000002",
+            tmdbID: 42,
+            title: "Fixture Series",
+            year: 2024,
+            posterURL: nil,
+            showStatus: "Returning Series",
+            season: 2,
+            episode: 3,
+            episodeTitle: "Fixture Episode",
+            airDate: nil,
+            status: .dateUnknown,
+            paused: true,
+            scheduleUpdatedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(CargoRemoteSubscriptionSchedule.self, from: encoder.encode(schedule))
+        XCTAssertEqual(decoded, schedule)
+        XCTAssertEqual(decoded.status.label, "Air date not announced")
     }
 }

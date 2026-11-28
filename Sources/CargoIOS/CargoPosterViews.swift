@@ -246,6 +246,7 @@ enum CargoTitleDetailAction: Equatable {
     case searchReleases(query: String)
     case playLibraryItem(id: String)
     case playLibraryEpisode(id: String, season: Int, episode: Int)
+    case subscribeSeries(imdbID: String?, tmdbID: Int?, title: String, year: Int?)
 }
 
 struct CargoTitleDetailEpisode: Identifiable, Equatable {
@@ -268,6 +269,7 @@ struct CargoTitleDetail: Identifiable {
     let externalURL: URL?
     let externalLabel: String?
     let action: CargoTitleDetailAction?
+    let subscribeSeries: CargoTitleDetailAction?
     let episodes: [CargoTitleDetailEpisode]
 }
 
@@ -341,6 +343,15 @@ struct CargoTitleDetailView: View {
                             .frame(maxWidth: .infinity)
                         }
 
+                        if let subscribeSeries = detail.subscribeSeries {
+                            Button("Subscribe · New episodes only") {
+                                onAction(subscribeSeries)
+                                dismiss()
+                            }
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity)
+                        }
+
                         if let externalURL = detail.externalURL,
                            let externalLabel = detail.externalLabel {
                             Link(externalLabel, destination: externalURL)
@@ -370,6 +381,8 @@ struct CargoTitleDetailView: View {
             "Play in Infuse on Apple TV"
         case .playLibraryEpisode:
             "Play episode in Infuse on Apple TV"
+        case .subscribeSeries:
+            "Subscribe · New episodes only"
         }
     }
 }

@@ -17,12 +17,33 @@ struct TMDBMetadata: Codable, Sendable, Equatable {
     var imdbID: String?
     /// Season number → episode count, for shows.
     var episodeCounts: [Int: Int]
+    /// TMDB's lifecycle label, such as "Returning Series" or "Ended".
+    var showStatus: String? = nil
+    /// The next episode TMDB has scheduled, when one is known.
+    var nextEpisodeToAir: TMDBEpisodeSchedule? = nil
+    /// The latest episode that has aired, used when no next episode is scheduled.
+    var lastEpisodeToAir: TMDBEpisodeSchedule? = nil
     var fetchedAt: Date
 
     var posterURL: URL? { posterPath.map { URL(string: "https://image.tmdb.org/t/p/w185\($0)")! } }
     var largePosterURL: URL? { posterPath.map { URL(string: "https://image.tmdb.org/t/p/w500\($0)")! } }
     var pageURL: URL { URL(string: "https://www.themoviedb.org/\(mediaType.rawValue)/\(tmdbID)")! }
     var isStale: Bool { Date().timeIntervalSince(fetchedAt) > 7 * 86_400 }
+}
+
+struct TMDBEpisodeSchedule: Codable, Sendable, Equatable {
+    let seasonNumber: Int?
+    let episodeNumber: Int?
+    let name: String?
+    /// TMDB returns calendar dates in YYYY-MM-DD form.
+    let airDate: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case seasonNumber = "season_number"
+        case episodeNumber = "episode_number"
+        case name
+        case airDate = "air_date"
+    }
 }
 
 struct TMDBClient: Sendable {
@@ -46,6 +67,33 @@ struct TMDBClient: Sendable {
         if let movie = envelope.movieResults.first { return try await metadata(for: movie, type: .movie) }
         if let show = envelope.tvResults.first { return try await metadata(for: show, type: .tv) }
         throw ClientError.notFound
+    }
+
+    /// Reads one TV record by its canonical TMDB ID. This also exposes the
+    /// next and last episode fields used by the resident's read-only schedule.
+    func tv(tmdbID: Int) async throws -> TMDBMetadata {
+        guard tmdbID > 0 else { throw ClientError.notFound }
+        let show: ShowDetails = try await get("tv/\(tmdbID)", [:])
+        let externalIDs: ExternalIDs? = try? await get("tv/\(tmdbID)/external_ids", [:])
+        return TMDBMetadata(
+            tmdbID: tmdbID,
+            mediaType: .tv,
+            title: show.name ?? "",
+            year: show.firstAirDate.flatMap { Int($0.prefix(4)) },
+            posterPath: show.posterPath,
+            overview: show.overview,
+            voteAverage: show.voteAverage,
+            voteCount: show.voteCount,
+            imdbID: externalIDs?.imdbID,
+            episodeCounts: Dictionary(uniqueKeysWithValues: show.seasons.compactMap { season in
+                guard season.seasonNumber > 0 else { return nil }
+                return (season.seasonNumber, season.episodeCount)
+            }),
+            showStatus: show.status,
+            nextEpisodeToAir: show.nextEpisodeToAir,
+            lastEpisodeToAir: show.lastEpisodeToAir,
+            fetchedAt: Date()
+        )
     }
 
     /// Search with the year first; if that finds nothing, without it. Among the
@@ -89,12 +137,9 @@ struct TMDBClient: Sendable {
     }
 
     private func metadata(for result: Result, type: TMDBMetadata.MediaType) async throws -> TMDBMetadata {
-        var counts: [Int: Int] = [:]
+        var show: ShowDetails?
         if type == .tv {
-            let show: ShowDetails = try await get("tv/\(result.id)", [:])
-            for season in show.seasons where season.seasonNumber > 0 {
-                counts[season.seasonNumber] = season.episodeCount
-            }
+            show = try await get("tv/\(result.id)", [:])
         }
         let externalIDs: ExternalIDs? = try? await get("\(type.rawValue)/\(result.id)/external_ids", [:])
         let date = result.releaseDate ?? result.firstAirDate
@@ -108,7 +153,13 @@ struct TMDBClient: Sendable {
             voteAverage: result.voteAverage,
             voteCount: result.voteCount,
             imdbID: externalIDs?.imdbID,
-            episodeCounts: counts,
+            episodeCounts: Dictionary(uniqueKeysWithValues: (show?.seasons ?? []).compactMap { season in
+                guard season.seasonNumber > 0 else { return nil }
+                return (season.seasonNumber, season.episodeCount)
+            }),
+            showStatus: show?.status,
+            nextEpisodeToAir: show?.nextEpisodeToAir,
+            lastEpisodeToAir: show?.lastEpisodeToAir,
             fetchedAt: Date()
         )
     }
@@ -162,7 +213,25 @@ struct TMDBClient: Sendable {
         enum CodingKeys: String, CodingKey { case imdbID = "imdb_id" }
     }
     private struct ShowDetails: Decodable {
+        let name: String?
+        let firstAirDate: String?
+        let posterPath: String?
+        let overview: String?
+        let voteAverage: Double?
+        let voteCount: Int?
+        let status: String?
         let seasons: [Season]
+        let nextEpisodeToAir: TMDBEpisodeSchedule?
+        let lastEpisodeToAir: TMDBEpisodeSchedule?
+        enum CodingKeys: String, CodingKey {
+            case name, overview, status, seasons
+            case firstAirDate = "first_air_date"
+            case posterPath = "poster_path"
+            case voteAverage = "vote_average"
+            case voteCount = "vote_count"
+            case nextEpisodeToAir = "next_episode_to_air"
+            case lastEpisodeToAir = "last_episode_to_air"
+        }
         struct Season: Decodable {
             let seasonNumber: Int
             let episodeCount: Int

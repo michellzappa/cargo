@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 
 /// Series and feeds Cargo follows. Subscribing stores the subscription and its
 /// episode ledger; fetching new episodes is the background cycle's job.
@@ -17,6 +18,7 @@ final class SubscriptionsPageViewController: PageViewController {
 
     private lazy var addSeriesButton = barButton("Add Series…", action: #selector(addSeries))
     private lazy var addFeedButton = barButton("Add Feed…", action: #selector(addFeed))
+    private lazy var refreshScheduleButton = barButton("Refresh Schedule", action: #selector(refreshSchedule))
 
     override var emptyState: EmptyState {
         EmptyState(
@@ -29,7 +31,7 @@ final class SubscriptionsPageViewController: PageViewController {
     override func leadingAccessoryView() -> NSView? { filterControl }
 
     override func accessoryView() -> NSView? {
-        let stack = NSStackView(views: [addSeriesButton, addFeedButton])
+        let stack = NSStackView(views: [refreshScheduleButton, addSeriesButton, addFeedButton])
         stack.orientation = .horizontal
         stack.spacing = 8
         return stack
@@ -53,6 +55,10 @@ final class SubscriptionsPageViewController: PageViewController {
         let series = subscriptions.filter { $0.imdbID != nil }
         let feeds = subscriptions.filter { $0.feedURL != nil }
         var result: [ListSection] = []
+        let schedule = coordinator.dashboardSubscriptionSchedule
+        if filter != .feeds, !schedule.isEmpty {
+            result.append(ListSection(title: "Upcoming", rows: schedule.map(scheduleRow)))
+        }
         if filter != .feeds, !series.isEmpty {
             result.append(ListSection(title: "Series", rows: series.map(row)))
         }
@@ -60,6 +66,60 @@ final class SubscriptionsPageViewController: PageViewController {
             result.append(ListSection(title: "Feeds", rows: feeds.map(row)))
         }
         return result
+    }
+
+    private func scheduleRow(_ entry: CargoRemoteSubscriptionSchedule) -> ListRow {
+        var title = entry.title
+        if let year = entry.year { title += " (\(year))" }
+        var episode = "No upcoming episode reported"
+        if let season = entry.season, let number = entry.episode {
+            episode = String(format: "S%02dE%02d", season, number)
+            if let episodeTitle = entry.episodeTitle, !episodeTitle.isEmpty { episode += " · \(episodeTitle)" }
+        } else if entry.showStatus?.localizedCaseInsensitiveContains("ended") == true {
+            episode = "No upcoming episode · Ended"
+        }
+        let airDate = entry.airDate ?? "Air date not announced"
+        var details = [episode, "\(entry.status.label) · \(airDate)"]
+        if let updatedAt = entry.scheduleUpdatedAt {
+            let stale = Date().timeIntervalSince(updatedAt) > 6 * 60 * 60
+            details.append("\(stale ? "Stale schedule" : "Updated") \(Formatters.dateTime.string(from: updatedAt))")
+        } else {
+            details.append("Schedule unavailable")
+        }
+        let badge: StatusBadge = if entry.paused {
+            .neutral("Paused")
+        } else {
+            switch entry.status {
+            case .scheduled: .info("Scheduled")
+            case .waitingForRelease: .warning("Waiting")
+            case .queued: .success("Queued")
+            case .downloaded: .info("Downloaded")
+            case .inLibrary: .success("In Library")
+            case .skipped: .neutral("Skipped")
+            case .dateUnknown: .neutral("Date TBA")
+            case .ended: .neutral("Ended")
+            case .unavailable: .neutral("Unavailable")
+            }
+        }
+        var actions: [RowAction] = []
+        if let url = URL(string: "https://www.themoviedb.org/tv/\(entry.tmdbID)") {
+            actions.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(url) })
+        }
+        if let url = URL(string: "https://www.imdb.com/title/\(entry.imdbID)/") {
+            actions.append(RowAction(title: "Open on IMDb") { NSWorkspace.shared.open(url) })
+        }
+        return ListRow(
+            id: "schedule-\(entry.subscriptionID.uuidString)",
+            title: title,
+            details: details,
+            badge: badge,
+            thumbnail: entry.posterURL.flatMap { URL(string: $0) },
+            menuActions: actions
+        )
+    }
+
+    @objc private func refreshSchedule() {
+        run { try await self.coordinator.refreshSubscriptionSchedulesFromDashboard() }
     }
 
     private func row(for subscription: Subscription) -> ListRow {

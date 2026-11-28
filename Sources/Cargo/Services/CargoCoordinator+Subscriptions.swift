@@ -1,4 +1,5 @@
 import Foundation
+import CargoRemoteKit
 
 /// Validation and storage errors for subscriptions and the episode ledger.
 enum SubscriptionError: LocalizedError, Equatable, Sendable {
@@ -37,6 +38,239 @@ enum SubscriptionError: LocalizedError, Equatable, Sendable {
 // Stored state lives in CargoCoordinator.swift; this file holds the behaviour
 // for one concern so the core file stays readable.
 extension CargoCoordinator {
+    private func seriesMetadataCacheKey(tmdbID: Int) -> String {
+        "subscription:tmdb:\(tmdbID)"
+    }
+
+    /// Adds a series from a remote UI. Resolve one missing identity on the
+    /// resident, then store a new-only subscription. Repeated requests for an
+    /// already followed IMDb or TMDB identity are safe no-ops.
+    func subscribeSeriesFromRemote(
+        imdbID: String?,
+        tmdbID: Int?,
+        title: String,
+        year: Int?,
+        backfill: SubscriptionBackfillPolicy = .newOnly
+    ) async throws {
+        let requestedIMDbID = imdbID.map(EpisodeLedgerEntry.normalizeIMDbID)
+        let requestedTMDBID = tmdbID.flatMap { $0 > 0 ? $0 : nil }
+
+        if isSeriesSubscribed(imdbID: requestedIMDbID, tmdbID: requestedTMDBID) { return }
+
+        let metadata: TMDBMetadata?
+        if let requestedIMDbID, let requestedTMDBID {
+            let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let subscription = try addSeriesSubscription(
+                imdbID: requestedIMDbID,
+                tmdbID: requestedTMDBID,
+                title: cleanedTitle,
+                year: year,
+                backfill: backfill
+            )
+            let detail = backfill == .newOnly ? "New episodes only" : backfill.displayName
+            recordHistory(kind: .info, title: "Subscribed to \(subscription.title)", detail: detail)
+            return
+        } else if let requestedTMDBID {
+            guard let key = keychain.readTMDBKey(), !key.isEmpty else {
+                throw TMDBClient.ClientError.missingKey
+            }
+            metadata = try await TMDBClient(apiKey: key).tv(tmdbID: requestedTMDBID)
+        } else if let requestedIMDbID {
+            metadata = try await fetchDiscoverMetadata(
+                title: title,
+                year: year,
+                type: .tv,
+                imdbID: requestedIMDbID
+            )
+        } else {
+            throw SubscriptionError.invalidIMDbID
+        }
+
+        guard let metadata, metadata.mediaType == .tv else { throw TMDBClient.ClientError.notFound }
+        if let requestedIMDbID,
+           let resolvedIMDb = metadata.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID),
+           resolvedIMDb != requestedIMDbID {
+            throw TMDBClient.ClientError.notFound
+        }
+        let resolvedIMDbID = EpisodeLedgerEntry.normalizeIMDbID(metadata.imdbID ?? requestedIMDbID ?? "")
+        let resolvedTMDBID = metadata.tmdbID > 0 ? metadata.tmdbID : requestedTMDBID
+        guard let resolvedTMDBID else { throw SubscriptionError.invalidTMDBID }
+        guard resolvedIMDbID.hasPrefix("tt"), resolvedIMDbID.count > 2 else {
+            throw SubscriptionError.invalidIMDbID
+        }
+        if isSeriesSubscribed(imdbID: resolvedIMDbID, tmdbID: resolvedTMDBID) { return }
+
+        let resolvedTitle = metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? title
+            : metadata.title
+        let resolvedYear = metadata.year ?? year
+        let subscription = try addSeriesSubscription(
+            imdbID: resolvedIMDbID,
+            tmdbID: resolvedTMDBID,
+            title: resolvedTitle,
+            year: resolvedYear,
+            backfill: backfill
+        )
+        state.metadata[seriesMetadataCacheKey(tmdbID: resolvedTMDBID)] = metadata
+        persistQuietly()
+        let detail = backfill == .newOnly ? "New episodes only" : backfill.displayName
+        recordHistory(kind: .info, title: "Subscribed to \(subscription.title)", detail: detail)
+    }
+
+    private func isSeriesSubscribed(imdbID: String?, tmdbID: Int?) -> Bool {
+        state.subscriptions.contains { subscription in
+            guard case .series(let existingIMDbID, let existingTMDBID, _, _) = subscription.kind else { return false }
+            let imdbMatches = imdbID.map(EpisodeLedgerEntry.normalizeIMDbID) == EpisodeLedgerEntry.normalizeIMDbID(existingIMDbID)
+            let tmdbMatches = tmdbID == existingTMDBID
+            return imdbMatches || tmdbMatches
+        }
+    }
+
+    /// Refreshes only TMDB schedule metadata for current series subscriptions.
+    /// It does not inspect releases, touch the episode ledger, or queue transfers.
+    func refreshSubscriptionSchedules() async throws {
+        let series = state.subscriptions.compactMap { subscription -> (imdbID: String, tmdbID: Int)? in
+            guard case .series(let imdbID, let tmdbID, _, _) = subscription.kind else { return nil }
+            return (imdbID, tmdbID)
+        }
+        guard !series.isEmpty else { return }
+        guard let key = keychain.readTMDBKey(), !key.isEmpty else {
+            throw TMDBClient.ClientError.missingKey
+        }
+
+        var refreshed = false
+        var seen = Set<Int>()
+        let client = TMDBClient(apiKey: key)
+        for identity in series where seen.insert(identity.tmdbID).inserted {
+            let metadata = try await client.tv(tmdbID: identity.tmdbID)
+            guard metadata.mediaType == .tv else { continue }
+            if let metadataIMDbID = metadata.imdbID,
+               EpisodeLedgerEntry.normalizeIMDbID(metadataIMDbID) != EpisodeLedgerEntry.normalizeIMDbID(identity.imdbID) {
+                continue
+            }
+            state.metadata[seriesMetadataCacheKey(tmdbID: identity.tmdbID)] = metadata
+            refreshed = true
+            persistQuietly()
+            scheduleChangeNotification()
+        }
+        if !refreshed { scheduleChangeNotification() }
+    }
+
+    /// A read-only schedule projection shared by the Mac and remote snapshot.
+    /// It joins TMDB's next/last episode, the existing ledger, and the local
+    /// library. A missing cache stays visible so the iPhone can explain how to
+    /// refresh it while offline.
+    func subscriptionSchedule(now: Date = Date()) -> [CargoRemoteKit.CargoRemoteSubscriptionSchedule] {
+        let metadataByTMDBID = Dictionary(
+            state.metadata.values.filter { $0.mediaType == .tv }.map { ($0.tmdbID, $0) },
+            uniquingKeysWith: { current, cached in
+                current.fetchedAt >= cached.fetchedAt ? current : cached
+            }
+        )
+
+        return state.subscriptions.compactMap { subscription in
+            guard case .series(let imdbID, let tmdbID, let title, let year) = subscription.kind else { return nil }
+            let metadata = metadataByTMDBID[tmdbID]
+            let episode = metadata?.nextEpisodeToAir ?? metadata?.lastEpisodeToAir
+            let season = episode?.seasonNumber
+            let number = episode?.episodeNumber
+            let ledger = state.episodeLedger.first {
+                EpisodeLedgerEntry.normalizeIMDbID($0.imdbID) == EpisodeLedgerEntry.normalizeIMDbID(imdbID)
+                    && $0.season == season
+                    && $0.episode == number
+            }
+            let inLibrary: Bool
+            if let season, let number {
+                let (_, libraryIDs) = showIdentities(for: EpisodeLedgerEntry.normalizeIMDbID(imdbID))
+                inLibrary = state.libraryItems.contains {
+                    $0.kind == .show && libraryIDs.contains($0.id) && $0.episodes[season, default: []].contains(number)
+                }
+            } else {
+                inLibrary = false
+            }
+            let hasAired = episode?.airDate.map { Self.tmdbAirDateHasPassed($0, now: now) } ?? false
+            let showHasEnded = metadata?.nextEpisodeToAir == nil
+                && (metadata?.showStatus?.localizedCaseInsensitiveContains("ended") == true
+                    || metadata?.showStatus?.localizedCaseInsensitiveContains("canceled") == true)
+            let status: CargoRemoteKit.CargoRemoteScheduleStatus
+            if inLibrary {
+                status = .inLibrary
+            } else if let ledger {
+                switch ledger.state {
+                case .sent, .onPutIO: status = .queued
+                case .wanted, .searching, .noRelease: status = .waitingForRelease
+                case .downloaded: status = .downloaded
+                case .skipped: status = .skipped
+                }
+            } else if episode == nil {
+                status = .unavailable
+            } else if showHasEnded {
+                status = .ended
+            } else if episode?.airDate.map(Self.isValidTMDBAirDate) != true {
+                status = .dateUnknown
+            } else if hasAired {
+                status = .waitingForRelease
+            } else {
+                status = .scheduled
+            }
+
+            return CargoRemoteKit.CargoRemoteSubscriptionSchedule(
+                subscriptionID: subscription.id,
+                imdbID: imdbID,
+                tmdbID: tmdbID,
+                title: title,
+                year: year,
+                posterURL: metadata?.posterURL?.absoluteString,
+                showStatus: metadata?.showStatus,
+                season: season,
+                episode: number,
+                episodeTitle: episode?.name,
+                airDate: episode?.airDate,
+                status: status,
+                paused: subscription.paused,
+                scheduleUpdatedAt: metadata?.fetchedAt
+            )
+        }
+        .sorted { lhs, rhs in
+            switch (lhs.airDate, rhs.airDate) {
+            case let (left?, right?): left == right ? lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending : left < right
+            case (_?, nil): true
+            case (nil, _?): false
+            case (nil, nil): lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+        }
+    }
+
+    var dashboardSubscriptionSchedule: [CargoRemoteKit.CargoRemoteSubscriptionSchedule] {
+        remoteClientSession.snapshot?.subscriptionSchedule ?? subscriptionSchedule()
+    }
+
+    func refreshSubscriptionSchedulesFromDashboard() async throws {
+        if try await executeRemoteIfNeeded(.refreshSubscriptionSchedule) { return }
+        try await refreshSubscriptionSchedules()
+    }
+
+    private static func tmdbAirDateHasPassed(_ value: String, now: Date) -> Bool {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard isValidTMDBAirDate(value) else { return false }
+        // TMDB air dates do not include airtime. Keep the episode scheduled for
+        // the full air-date calendar day instead of treating midnight as air time.
+        return value < formatter.string(from: now)
+    }
+
+    private static func isValidTMDBAirDate(_ value: String) -> Bool {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: value) != nil
+    }
+
     @discardableResult
     func addSeriesSubscription(
         imdbID: String,
@@ -62,7 +296,7 @@ extension CargoCoordinator {
             try Self.validateQualityProfile(quality)
         }
         if state.subscriptions.contains(where: {
-            $0.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID) == normalizedIMDbID
+            $0.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID) == normalizedIMDbID || $0.tmdbID == tmdbID
         }) {
             throw SubscriptionError.duplicateSubscription
         }

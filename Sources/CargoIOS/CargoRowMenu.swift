@@ -24,7 +24,7 @@ func releaseDetails(_ release: CargoRemoteSearchResult) -> CargoTitleDetail {
     return CargoTitleDetail(
         id: "release-\(release.id)", title: release.title, subtitle: traits, posterURL: nil, rating: nil, overview: nil,
         metadataLine: "\(release.seeders) seeders · \(ByteCountFormatter.string(fromByteCount: release.size, countStyle: .file))",
-        externalURL: imdbURL, externalLabel: imdbURL == nil ? nil : "Open on IMDb", action: nil, episodes: []
+        externalURL: imdbURL, externalLabel: imdbURL == nil ? nil : "Open on IMDb", action: nil, subscribeSeries: nil, episodes: []
     )
 }
 

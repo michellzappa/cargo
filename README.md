@@ -200,7 +200,8 @@ Commands: `refresh`, `refreshChillCatalog`, `sendChillRelease`, `sendWatchlistRe
 `sendChillMovie`, `addTransfer`, `cancelTransfer`, `retryTransfer`,
 `cleanFinishedTransfers`, `requestExtraction`, `deleteRemoteFile`,
 `enqueueLocalSync`, `organizeLocalJob`, `refreshWatchlist`,
-`refreshPersonalWatchlist`, `clearFailedJobs`, `clearHistory`. Client-scoped
+`refreshPersonalWatchlist`, `clearFailedJobs`, `clearHistory`, and
+`refreshSubscriptionSchedule`. Client-scoped
 requests carry `X-Cargo-Client-ID`; the resident uses it to select the
 personal watchlist snapshot and persisted URL.
 
@@ -233,6 +234,12 @@ Apple TV playback or create a Theater link when the resident supports it.
 Library, Watchlist, Transfers, Files, Inbox, Subscriptions, and History start
 with the newest entries and remember their sort order. Discover shows up to
 24 ranked titles per catalog or filter. Release search stays separate.
+
+On iPhone, open a TV title in Library or Discover and choose
+**Subscribe · New episodes only**. In **Subscriptions → Upcoming**, refresh
+the schedule to ask the resident for TMDB air dates. Cargo shows the next
+episode TMDB lists or the latest known episode when no next episode is listed.
+Subscribing and refreshing the schedule leave the transfer queue alone.
 
 To get a movie, open its watchlist details and tap **Search Releases**. Pick
 a Chill result and tap **Send to Put.io**. Cargo links the confirmed transfer

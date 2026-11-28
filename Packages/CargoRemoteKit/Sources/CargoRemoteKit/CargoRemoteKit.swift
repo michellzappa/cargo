@@ -285,6 +285,7 @@ public struct CargoRemoteDiskUsage: Codable, Equatable, Sendable {
 
 public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
     public let tmdbID: Int
+    public let imdbID: String?
     public let mediaType: String
     public let posterURL: String?
     public let overview: String?
@@ -294,6 +295,7 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
 
     public init(
         tmdbID: Int,
+        imdbID: String? = nil,
         mediaType: String,
         posterURL: String?,
         overview: String?,
@@ -302,6 +304,7 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
         episodeCounts: [Int: Int]
     ) {
         self.tmdbID = tmdbID
+        self.imdbID = imdbID
         self.mediaType = mediaType
         self.posterURL = posterURL
         self.overview = overview
@@ -450,6 +453,7 @@ public struct CargoRemoteMovie: Codable, Equatable, Identifiable, Sendable {
 public struct CargoRemoteSeries: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let imdbID: String
+    public let tmdbID: Int?
     public let title: String
     public let year: Int
     public let source: String?
@@ -461,6 +465,85 @@ public struct CargoRemoteSeries: Codable, Equatable, Identifiable, Sendable {
     public let status: Int
     public let statusLabel: String
     public let networks: [String]
+}
+
+public enum CargoRemoteScheduleStatus: String, Codable, Equatable, Sendable {
+    case scheduled
+    case waitingForRelease
+    case queued
+    case downloaded
+    case inLibrary
+    case skipped
+    case dateUnknown
+    case ended
+    case unavailable
+
+    public var label: String {
+        switch self {
+        case .scheduled: "Scheduled"
+        case .waitingForRelease: "Waiting for release"
+        case .queued: "Queued"
+        case .downloaded: "Downloaded"
+        case .inLibrary: "In library"
+        case .skipped: "Skipped"
+        case .dateUnknown: "Air date not announced"
+        case .ended: "Ended"
+        case .unavailable: "Schedule unavailable"
+        }
+    }
+}
+
+/// Read-only resident projection of a followed series' current TMDB episode.
+public struct CargoRemoteSubscriptionSchedule: Codable, Equatable, Identifiable, Sendable {
+    public let subscriptionID: UUID
+    public let imdbID: String
+    public let tmdbID: Int
+    public let title: String
+    public let year: Int?
+    public let posterURL: String?
+    public let showStatus: String?
+    public let season: Int?
+    public let episode: Int?
+    public let episodeTitle: String?
+    /// TMDB calendar date in YYYY-MM-DD form.
+    public let airDate: String?
+    public let status: CargoRemoteScheduleStatus
+    public let paused: Bool
+    public let scheduleUpdatedAt: Date?
+
+    public var id: UUID { subscriptionID }
+
+    public init(
+        subscriptionID: UUID,
+        imdbID: String,
+        tmdbID: Int,
+        title: String,
+        year: Int?,
+        posterURL: String?,
+        showStatus: String?,
+        season: Int?,
+        episode: Int?,
+        episodeTitle: String?,
+        airDate: String?,
+        status: CargoRemoteScheduleStatus,
+        paused: Bool,
+        scheduleUpdatedAt: Date?
+    ) {
+        self.subscriptionID = subscriptionID
+        self.imdbID = imdbID
+        self.tmdbID = tmdbID
+        self.title = title
+        self.year = year
+        self.posterURL = posterURL
+        self.showStatus = showStatus
+        self.season = season
+        self.episode = episode
+        self.episodeTitle = episodeTitle
+        self.airDate = airDate
+        self.status = status
+        self.paused = paused
+        self.scheduleUpdatedAt = scheduleUpdatedAt
+    }
 }
 
 public struct CargoRemoteSearchState: Codable, Equatable, Sendable {
@@ -685,6 +768,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Present on residents that support subscriptions and the episode ledger.
     /// Defaults to empty when decoding snapshots from older residents.
     public let subscriptions: [CargoRemoteSubscription]
+    /// Optional on older residents; they decode as an empty schedule.
+    public let subscriptionSchedule: [CargoRemoteSubscriptionSchedule]
     public let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
     public let qualityProfile: CargoRemoteQualityProfile?
     public let theaterSharingEnabled: Bool?
@@ -695,7 +780,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
-        case subscriptions, episodeLedger, qualityProfile
+        case subscriptions, subscriptionSchedule, episodeLedger, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
 
@@ -722,6 +807,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         watchlistStatus = try c.decode(String.self, forKey: .watchlistStatus)
         watchlistURL = try c.decodeIfPresent(String.self, forKey: .watchlistURL)
         subscriptions = try c.decodeIfPresent([CargoRemoteSubscription].self, forKey: .subscriptions) ?? []
+        subscriptionSchedule = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         qualityProfile = try c.decodeIfPresent(CargoRemoteQualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
@@ -824,7 +910,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case playLibraryItem(id: String)
     case playLibraryEpisode(id: String, season: Int, episode: Int)
     case createTheaterShare(libraryItemID: String, season: Int?, episode: Int?, title: String?, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
-    case addSeriesSubscription(imdbID: String, tmdbID: Int, title: String, year: Int?, backfill: CargoRemoteSubscriptionBackfillPolicy?)
+    case addSeriesSubscription(imdbID: String?, tmdbID: Int?, title: String, year: Int?, backfill: CargoRemoteSubscriptionBackfillPolicy?)
+    case refreshSubscriptionSchedule
     case addFeedSubscription(url: String, title: String, keywords: [String], unwantedKeywords: [String], backfill: CargoRemoteSubscriptionBackfillPolicy?)
     case removeSubscription(id: UUID)
     case setSubscriptionPaused(id: UUID, paused: Bool)
@@ -839,7 +926,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case refresh, refreshChillCatalog, searchChill, sendChillResult, sendChillRelease, sendChillMovie, sendWatchlistRelease
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory, playLibraryItem, playLibraryEpisode
-        case addSeriesSubscription, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
+        case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
         case createTheaterShare
     }
 
@@ -893,12 +980,14 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             )
         case .addSeriesSubscription:
             self = .addSeriesSubscription(
-                imdbID: try values.decode(String.self, forKey: .imdbID),
-                tmdbID: try values.decode(Int.self, forKey: .tmdbID),
+                imdbID: try values.decodeIfPresent(String.self, forKey: .imdbID),
+                tmdbID: try values.decodeIfPresent(Int.self, forKey: .tmdbID),
                 title: try values.decode(String.self, forKey: .title),
                 year: try values.decodeIfPresent(Int.self, forKey: .year),
                 backfill: try values.decodeIfPresent(CargoRemoteSubscriptionBackfillPolicy.self, forKey: .backfill)
             )
+        case .refreshSubscriptionSchedule:
+            self = .refreshSubscriptionSchedule
         case .addFeedSubscription:
             self = .addFeedSubscription(
                 url: try values.decode(String.self, forKey: .url),
@@ -972,11 +1061,13 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encodeIfPresent(download, forKey: .allowDownload)
         case .addSeriesSubscription(let imdbID, let tmdbID, let title, let year, let backfill):
             try type(.addSeriesSubscription)
-            try values.encode(imdbID, forKey: .imdbID)
-            try values.encode(tmdbID, forKey: .tmdbID)
+            try values.encodeIfPresent(imdbID, forKey: .imdbID)
+            try values.encodeIfPresent(tmdbID, forKey: .tmdbID)
             try values.encode(title, forKey: .title)
             try values.encodeIfPresent(year, forKey: .year)
             try values.encodeIfPresent(backfill, forKey: .backfill)
+        case .refreshSubscriptionSchedule:
+            try type(.refreshSubscriptionSchedule)
         case .addFeedSubscription(let url, let title, let keywords, let unwantedKeywords, let backfill):
             try type(.addFeedSubscription)
             try values.encode(url, forKey: .url)
