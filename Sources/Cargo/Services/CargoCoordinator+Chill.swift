@@ -210,7 +210,8 @@ extension CargoCoordinator {
         try await sendChillTransfer(url: download.link, title: download.title)
     }
 
-    func sendChillTransfer(url: String, title: String?) async throws {
+    @discardableResult
+    func sendChillTransfer(url: String, title: String?, refresh: Bool = true) async throws -> ChillTransferResponse {
         guard isConnected else {
             throw UnconfiguredPutIOClient.ClientError.notConfigured
         }
@@ -221,6 +222,7 @@ extension CargoCoordinator {
         let response = try await chillClient.addTransfer(url: trimmedURL)
         let name = title ?? response.transfer?.name ?? trimmedURL
         recordHistory(kind: .info, title: "Added via Chill", detail: name)
-        await refreshFromPutIO(force: false)
+        if refresh { await refreshFromPutIO(force: false) }
+        return response
     }
 }

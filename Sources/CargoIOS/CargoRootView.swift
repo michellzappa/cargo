@@ -1054,7 +1054,8 @@ struct CargoWatchlistView: View {
     @Environment(CargoClientModel.self) private var model
     @State private var filter: CargoWatchlistFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
-    @State private var selectedDetail: CargoTitleDetail?
+    @State private var selectedItem: CargoRemoteWatchlistItem?
+    @State private var showsReleases = false
 
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
         (model.snapshot?.watchlist ?? []).compactMap { item in
@@ -1063,9 +1064,9 @@ struct CargoWatchlistView: View {
             switch filter {
             case .all: matches = true
             case .wanted: matches = status == "Wanted"
-            case .onPutIO: matches = ["Available", "Queued"].contains(status)
+            case .onPutIO: matches = ["Transferring", "Available", "Queued"].contains(status)
             case .inInbox: matches = status == "In Inbox"
-            case .inLibrary: matches = status == "Organized"
+            case .inLibrary: matches = status == "In Library"
             }
             return matches ? (item, status) : nil
         }
@@ -1099,11 +1100,13 @@ struct CargoWatchlistView: View {
                     }
                 }
             }
-            .sheet(item: $selectedDetail) { detail in
-                CargoTitleDetailView(detail: detail) { action in
-                    if case .searchReleases(let query) = action {
-                        Task { await model.search(query: query) }
-                    }
+            .sheet(item: $selectedItem) { selected in
+                let item = model.snapshot?.watchlist.first { $0.id == selected.id } ?? selected
+                CargoTitleDetailView(detail: detail(for: item, status: status(for: item))) { action in
+                    if case .searchReleases = action { showsReleases = true }
+                }
+                .sheet(isPresented: $showsReleases) {
+                    CargoWatchlistReleaseView(item: item, query: releaseQuery(for: item))
                 }
             }
         }
@@ -1119,7 +1122,7 @@ struct CargoWatchlistView: View {
                     CargoPosterGrid {
                         ForEach(visibleItems, id: \.item.id) { entry in
                             Button {
-                                selectedDetail = detail(for: entry.item, status: entry.status)
+                                selectedItem = entry.item
                             } label: {
                                 CargoPosterCard(
                                     title: entry.item.title,
@@ -1141,7 +1144,7 @@ struct CargoWatchlistView: View {
                 } else {
                     ForEach(visibleItems, id: \.item.id) { entry in
                         Button {
-                            selectedDetail = detail(for: entry.item, status: entry.status)
+                            selectedItem = entry.item
                         } label: {
                             CargoMediaLine(
                                 title: entry.item.title,
@@ -1173,9 +1176,10 @@ struct CargoWatchlistView: View {
     }
 
     private func status(for item: CargoRemoteWatchlistItem) -> String {
+        if let progress = item.progress { return progress.label }
         guard let snapshot = model.snapshot else { return "Wanted" }
         if snapshot.library.contains(where: { matches(item, title: $0.title, year: $0.year) }) {
-            return "Organized"
+            return "In Library"
         }
         let matchingJobs = snapshot.syncJobs.filter { normalized($0.name).contains(normalized(item.title)) }
         if matchingJobs.contains(where: { $0.status == .needsReview }) { return "In Inbox" }
@@ -1196,11 +1200,11 @@ struct CargoWatchlistView: View {
     }
 
     private func detail(for item: CargoRemoteWatchlistItem, status: String) -> CargoTitleDetail {
-        let query = item.year.map { "\(item.title) \($0)" } ?? item.title
+        let canSearch = item.progress == nil || item.progress == .wanted || item.progress == .failed
         return CargoTitleDetail(
             id: "watchlist-\(item.id)",
             title: item.title,
-            subtitle: [item.year.map(String.init), item.titleType, status]
+            subtitle: [item.year.map(String.init), item.titleType, model.isConnected ? status : "Last known: \(status)"]
                 .compactMap { $0 }
                 .joined(separator: " · "),
             posterURL: item.metadata?.posterURL,
@@ -1209,9 +1213,91 @@ struct CargoWatchlistView: View {
             metadataLine: item.metadata?.episodeCounts.isEmpty == false ? "TMDB metadata available" : nil,
             externalURL: URL(string: "https://www.imdb.com/title/\(item.id)/"),
             externalLabel: item.id.hasPrefix("tt") ? "Open on IMDb" : nil,
-            action: .searchReleases(query: query),
+            action: model.isConnected && canSearch ? .searchReleases(query: releaseQuery(for: item)) : nil,
             episodes: []
         )
+    }
+
+    private func releaseQuery(for item: CargoRemoteWatchlistItem) -> String {
+        item.year.map { "\(item.title) \($0)" } ?? item.title
+    }
+}
+
+private struct CargoWatchlistReleaseView: View {
+    @Environment(CargoClientModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var results: [CargoRemoteSearchResult]?
+    @State private var error: String?
+    @State private var submission: (releaseID: String, requestID: UUID)?
+    @State private var isSubmitting = false
+
+    let item: CargoRemoteWatchlistItem
+    let query: String
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error { Text(error).foregroundStyle(.secondary) }
+                if let results {
+                    if results.isEmpty && error == nil {
+                        ContentUnavailableView("No releases found", systemImage: "magnifyingglass")
+                    }
+                    ForEach(results) { release in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(release.title).font(.headline)
+                            if let info = release.releaseInfo {
+                                Text([info.resolution, info.quality, info.source].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Button("Send to Put.io") { Task { await submit(release) } }
+                                .buttonStyle(.bordered)
+                                .disabled(isSubmitting || release.link.isEmpty || (submission?.releaseID != nil && submission?.releaseID != release.id))
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } else {
+                    ProgressView("Searching Chill…")
+                }
+            }
+            .navigationTitle(item.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.disabled(isSubmitting)
+                }
+            }
+            .interactiveDismissDisabled(isSubmitting)
+            .refreshable { await search() }
+            .task { await search() }
+        }
+    }
+
+    private func search() async {
+        guard !isSubmitting else { return }
+        do {
+            let search = try await model.watchlistReleaseSearch(query: query)
+            results = search.results.filter { $0.imdbID == nil || $0.imdbID == "" || $0.imdbID == item.id }
+            error = nil
+        } catch {
+            if results == nil { results = [] }
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func submit(_ release: CargoRemoteSearchResult) async {
+        guard !isSubmitting else { return }
+        let requestID = submission?.requestID ?? UUID()
+        submission = (release.id, requestID)
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            try await model.submitWatchlistRelease(release, imdbID: item.id, requestID: requestID)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+            await model.refresh()
+        }
     }
 }
 
@@ -1309,9 +1395,9 @@ struct CargoSettingsView: View {
                         .keyboardType(.URL)
                     Button("Save and refresh") {
                         model.setWatchlistURL(watchlistURL)
-                        Task { await model.refreshWatchlist() }
+                        Task { await model.updatePersonalWatchlist() }
                     }
-                    Text("Personal to this client. It does not change the resident watchlist or trigger automatic downloads.")
+                    Text("Leave blank to use the resident watchlist. A personal IMDb list applies only to this device.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let snapshot = model.snapshot, !snapshot.watchlistStatus.isEmpty {

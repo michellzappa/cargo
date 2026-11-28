@@ -196,7 +196,7 @@ POST /v1/discover/search           {"query":"The Bear 2024"}   (stateless)
 POST /v1/commands                  {"type":"refresh"}
 ```
 
-Commands: `refresh`, `refreshChillCatalog`, `sendChillRelease`,
+Commands: `refresh`, `refreshChillCatalog`, `sendChillRelease`, `sendWatchlistRelease`,
 `sendChillMovie`, `addTransfer`, `cancelTransfer`, `retryTransfer`,
 `cleanFinishedTransfers`, `requestExtraction`, `deleteRemoteFile`,
 `enqueueLocalSync`, `organizeLocalJob`, `refreshWatchlist`,
@@ -223,7 +223,18 @@ subtitle, or SSD credentials; it stores only the resident address and bearer
 token in the iOS Keychain. Pair it by opening or pasting the resident's
 `cargo://pair` link. The app uses the revisioned `/v1/events` feed while
 foregrounded and shows the last cached snapshot after a relaunch. Its
-**Settings → My Watchlist** URL is personal to that iPhone.
+**Settings → My Watchlist** optionally sets a personal IMDb list for that
+iPhone. Leave it blank to see the resident's IMDb watchlist. Both lists are
+read-only imports.
+
+To get a movie, open its watchlist details and tap **Search Releases**. Pick
+a Chill result and tap **Send to Put.io**. Cargo links the confirmed transfer
+to that watchlist title and shows its progress on the Mac and iPhone. Watch
+for **In Inbox** if Cargo needs you to organize the file. If automatic sync
+is disabled, use **Files** to queue the Put.io video for local sync. Once
+Cargo indexes the organized file on the SSD, the title shows **In Library**
+and is available through the existing Infuse library. Update the resident
+and iPhone app together to use the tracked watchlist handoff.
 
 ## License
 

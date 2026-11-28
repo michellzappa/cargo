@@ -240,6 +240,7 @@ final class CargoTests: XCTestCase {
             .searchChill(query: "The Bear 2024"),
             .sendChillResult(id: "release-1"),
             .sendChillRelease(url: "magnet:?xt=urn:btih:release", title: "Release 1"),
+            .sendWatchlistRelease(imdbID: "tt2543164", url: "magnet:?xt=urn:btih:release", title: "Arrival", requestID: UUID()),
             .sendChillMovie(id: "movie-1"),
             .addTransfer(url: "magnet:?xt=urn:btih:release"),
             .cancelTransfer(id: 42),
@@ -340,6 +341,94 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(personal.watchlist.map(\.id), ["tt-personal"])
         XCTAssertEqual(personal.watchlistURL, "https://www.imdb.com/user/ur123/watchlist/")
         XCTAssertEqual(resident.watchlist.map(\.id), ["tt-shared"])
+        let unconfigured = controller.snapshot(clientID: UUID())
+        XCTAssertEqual(unconfigured.watchlist.map(\.id), ["tt-shared"])
+        XCTAssertNil(unconfigured.watchlistURL)
+    }
+
+    @MainActor
+    func testWatchlistReleaseTracksTransferAndSkipsDuplicateRequests() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoWatchlistAcquisitionTests-\(UUID().uuidString)", isDirectory: true)
+        let store = CargoStore(stateURL: directory.appendingPathComponent("state.json"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = IMDbWatchlistItem(id: "tt2543164", title: "Arrival", year: 2016, titleType: "movie")
+        let release = "Arrival.2016.1080p"
+        let recorder = WatchlistHandoffRecorder()
+        let coordinator = CargoCoordinator(
+            store: store,
+            client: StubPutIOClient(transfers: [RemoteTransfer(
+                id: 42, name: release, status: .downloading, progress: 0, sizeBytes: 9, updatedAt: Date()
+            )]),
+            chillClient: StubChillClient(handoff: { try await recorder.addTransfer() })
+        )
+        coordinator.putIOStatus = "Connected as test"
+        coordinator.state.imdbWatchlistItems = [item]
+        let controller = CargoRemoteController(coordinator: coordinator)
+        let command = CargoRemoteCommand.sendWatchlistRelease(
+            imdbID: item.id, url: "magnet:?xt=urn:btih:release", title: release, requestID: UUID()
+        )
+        let snapshot = try await controller.execute(command)
+        XCTAssertEqual(snapshot.watchlist.first?.progress, .transferring)
+        _ = try await controller.execute(command)
+        let count = await recorder.count
+        XCTAssertEqual(count, 1)
+        let reloaded = CargoStore(stateURL: store.stateURL).snapshot()
+        XCTAssertEqual(reloaded.watchlistAcquisitions.values.first?.transferID, 42)
+
+        let fileID = 111
+        coordinator.state.transfers[0].fileID = fileID
+        coordinator.reconcileWatchlistAcquisitions()
+        coordinator.state.localJobs = [LocalSyncJob(
+            id: UUID(), remoteFileID: fileID, name: "alternate-release.mkv", status: .needsReview,
+            progress: 1, destination: nil, errorMessage: nil, updatedAt: Date()
+        )]
+        XCTAssertEqual(controller.snapshot().watchlist.first?.progress, .inInbox)
+        let relativePath = "Movies/Alternate Title (2016).mkv"
+        coordinator.state.settings.libraryRootPath = directory.path
+        coordinator.state.localJobs[0].status = .completed
+        coordinator.state.localJobs[0].destination = directory.appendingPathComponent(relativePath).path
+        coordinator.state.libraryItems = [LibraryItem(
+            id: "movie:Alternate Title (2016)", kind: .movie, title: "Alternate Title", year: 2016,
+            relativePath: relativePath, sizeBytes: 9, addedAt: Date(), episodes: [:]
+        )]
+        coordinator.watchlistLibraryAvailable = true
+        XCTAssertEqual(controller.snapshot().watchlist.first?.progress, .inLibrary)
+        coordinator.watchlistLibraryAvailable = false
+        XCTAssertEqual(controller.snapshot().watchlist.first?.progress, .libraryOffline)
+    }
+
+    @MainActor
+    func testWatchlistReleaseReconcilesALostResponseBeforeRetrying() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoWatchlistRetryTests-\(UUID().uuidString)", isDirectory: true)
+        let store = CargoStore(stateURL: directory.appendingPathComponent("state.json"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recorder = WatchlistHandoffRecorder(losesResponse: true)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient(),
+            chillClient: StubChillClient(handoff: { try await recorder.addTransfer() }))
+        coordinator.putIOStatus = "Connected as test"
+        let item = IMDbWatchlistItem(id: "tt2543164", title: "Arrival", year: 2016, titleType: "movie")
+        let release = "Arrival.2016.1080p"
+        let requestID = UUID()
+        let url = "magnet:?xt=urn:btih:release"
+        for id in [requestID, requestID, UUID()] {
+            do {
+                try await coordinator.sendWatchlistRelease(for: item, url: url, title: release, requestID: id)
+                XCTFail("An unconfirmed transfer must not report success")
+            } catch {
+                XCTAssertEqual(coordinator.watchlistProgress(for: item), .submissionUncertain)
+            }
+        }
+
+        coordinator.state.transfers = [RemoteTransfer(
+            id: 42, name: release, status: .downloading, progress: 0, sizeBytes: 9, updatedAt: Date(), createdAt: Date()
+        )]
+        coordinator.reconcileWatchlistAcquisitions()
+        try await coordinator.sendWatchlistRelease(for: item, url: url, title: release, requestID: requestID)
+        XCTAssertEqual(coordinator.watchlistProgress(for: item), .transferring)
+        let count = await recorder.count
+        XCTAssertEqual(count, 1)
     }
 
     @MainActor
@@ -1187,12 +1276,33 @@ extension CargoTests {
 }
 
 private struct StubChillClient: ChillClient {
+    var handoff: (@Sendable () async throws -> ChillTransferResponse)? = nil
+
     func fetchProfile() async throws -> ChillProfile {
         try JSONDecoder().decode(ChillProfile.self, from: Data(#"{"userId":"1","username":"test"}"#.utf8))
     }
     func search(query: String) async throws -> [ChillSearchResult] { [] }
     func fetchMovies() async throws -> [ChillMovie] { [] }
     func fetchTVShows() async throws -> [ChillTVShow] { [] }
+    func addTransfer(url: String) async throws -> ChillTransferResponse {
+        guard let handoff else { throw UnconfiguredChillClient.ClientError.notConfigured }
+        return try await handoff()
+    }
+}
+
+private actor WatchlistHandoffRecorder {
+    let losesResponse: Bool
+    private(set) var count = 0
+
+    init(losesResponse: Bool = false) {
+        self.losesResponse = losesResponse
+    }
+
+    func addTransfer() throws -> ChillTransferResponse {
+        count += 1
+        if losesResponse { throw URLError(.timedOut) }
+        return try JSONDecoder().decode(ChillTransferResponse.self, from: Data(#"{"status":"OK","transfer":{"id":42}}"#.utf8))
+    }
 }
 
 private struct StubPutIOClient: PutIOClient {

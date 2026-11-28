@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 /// A deliberately small, Codable view of Cargo's local state.
@@ -303,14 +304,16 @@ struct CargoRemoteWatchlistItem: Codable, Equatable, Sendable {
     let titleType: String?
     let addedAt: Date?
     let metadata: CargoRemoteTitleMetadata?
+    let progress: CargoWatchlistProgress?
 
-    init(_ item: IMDbWatchlistItem, metadata: TMDBMetadata? = nil) {
+    init(_ item: IMDbWatchlistItem, metadata: TMDBMetadata? = nil, progress: CargoWatchlistProgress? = nil) {
         id = item.id
         title = item.title
         year = item.year
         titleType = item.titleType
         addedAt = item.addedAt
         self.metadata = metadata.map(CargoRemoteTitleMetadata.init)
+        self.progress = progress
     }
 }
 
@@ -948,6 +951,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     /// A release the client found through its own per-client search; the
     /// resident never held it, so the link travels with the command.
     case sendChillRelease(url: String, title: String?)
+    case sendWatchlistRelease(imdbID: String, url: String, title: String, requestID: UUID)
     case sendChillMovie(id: String)
     case addTransfer(url: String)
     case cancelTransfer(id: Int)
@@ -1000,6 +1004,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case maxUniqueViewers
         case allowDownload
         case idOrToken
+        case requestID
     }
 
     private enum Kind: String, Codable {
@@ -1008,6 +1013,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case searchChill
         case sendChillResult
         case sendChillRelease
+        case sendWatchlistRelease
         case sendChillMovie
         case addTransfer
         case cancelTransfer
@@ -1052,6 +1058,13 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             self = .sendChillRelease(
                 url: try values.decode(String.self, forKey: .url),
                 title: try values.decodeIfPresent(String.self, forKey: .title)
+            )
+        case .sendWatchlistRelease:
+            self = .sendWatchlistRelease(
+                imdbID: try values.decode(String.self, forKey: .imdbID),
+                url: try values.decode(String.self, forKey: .url),
+                title: try values.decode(String.self, forKey: .title),
+                requestID: try values.decode(UUID.self, forKey: .requestID)
             )
         case .sendChillMovie:
             self = .sendChillMovie(id: try values.decode(String.self, forKey: .id))
@@ -1167,6 +1180,12 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(Kind.sendChillRelease, forKey: .type)
             try values.encode(url, forKey: .url)
             try values.encodeIfPresent(title, forKey: .title)
+        case .sendWatchlistRelease(let imdbID, let url, let title, let requestID):
+            try values.encode(Kind.sendWatchlistRelease, forKey: .type)
+            try values.encode(imdbID, forKey: .imdbID)
+            try values.encode(url, forKey: .url)
+            try values.encode(title, forKey: .title)
+            try values.encode(requestID, forKey: .requestID)
         case .sendChillMovie(let id):
             try values.encode(Kind.sendChillMovie, forKey: .type)
             try values.encode(id, forKey: .id)
@@ -1307,8 +1326,8 @@ final class CargoRemoteController: CargoRemoteControlling {
         // session even when the Mac Settings page has not been opened.
         coordinator.appleTVPlayback.start()
         let state = coordinator.state
-        let clientWatchlist = clientID.map { coordinator.clientWatchlist(for: $0) ?? CargoClientWatchlist() }
-        let watchlistItems = clientWatchlist?.items ?? state.imdbWatchlistItems
+        let clientWatchlist = coordinator.activePersonalWatchlist(for: clientID)
+        let watchlistItems = coordinator.watchlistItems(for: clientID)
         return CargoRemoteSnapshot(
             generatedAt: Date(),
             lastUpdated: state.lastUpdated,
@@ -1342,7 +1361,9 @@ final class CargoRemoteController: CargoRemoteControlling {
                 )
             },
             library: state.libraryItems.map { CargoRemoteLibraryItem($0, metadata: state.metadata[$0.id]) },
-            watchlist: watchlistItems.map { CargoRemoteWatchlistItem($0, metadata: state.metadata[$0.id]) },
+            watchlist: watchlistItems.map { item in
+                CargoRemoteWatchlistItem(item, metadata: state.metadata[item.id], progress: coordinator.watchlistProgress(for: item))
+            },
             history: state.history.map(CargoRemoteHistoryEntry.init),
             chillSearch: CargoRemoteSearchState(
                 query: coordinator.chillSearchQuery,
@@ -1355,7 +1376,7 @@ final class CargoRemoteController: CargoRemoteControlling {
                 series: coordinator.chillCatalogShows.map(CargoRemoteSeries.init)
             ),
             watchlistStatus: clientWatchlist?.status ?? coordinator.imdbWatchlistStatus,
-            watchlistURL: clientWatchlist?.url ?? state.settings.imdbWatchlistURL,
+            watchlistURL: clientID == nil ? state.settings.imdbWatchlistURL : clientWatchlist?.url,
             subscriptions: state.subscriptions.map(CargoRemoteSubscription.init),
             episodeLedger: state.episodeLedger.map(CargoRemoteEpisodeLedgerEntry.init),
             theaterShares: state.theaterShares.map { share in
@@ -1403,6 +1424,11 @@ final class CargoRemoteController: CargoRemoteControlling {
             try await coordinator.sendChillResult(result)
         case .sendChillRelease(let url, let title):
             try await coordinator.sendChillRelease(url: url, title: title)
+        case .sendWatchlistRelease(let imdbID, let url, let title, let requestID):
+            guard let item = coordinator.watchlistItems(for: clientID).first(where: { $0.id == imdbID }) else {
+                throw CargoRemoteControlError.targetNotFound("watchlist title \(imdbID)")
+            }
+            try await coordinator.sendWatchlistRelease(for: item, url: url, title: title, requestID: requestID)
         case .sendChillMovie(let id):
             guard let movie = coordinator.chillCatalogMovies.first(where: { $0.id == id }) else {
                 throw CargoRemoteControlError.targetNotFound("Chill movie \(id)")
@@ -1431,9 +1457,11 @@ final class CargoRemoteController: CargoRemoteControlling {
             // revisioned snapshot feed instead of holding an HTTP request open.
             Task { @MainActor in
                 await coordinator.processLocalSync(remoteFileID: remoteFileID)
+                await coordinator.scanLibrary()
             }
         case .organizeLocalJob(let id):
             _ = try coordinator.organizeLocalJob(jobID: id)
+            await coordinator.scanLibrary()
         case .refreshWatchlist:
             _ = await coordinator.refreshIMDbWatchlist(force: true)
         case .refreshPersonalWatchlist(let url):

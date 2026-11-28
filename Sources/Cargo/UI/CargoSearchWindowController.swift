@@ -242,7 +242,10 @@ private final class CargoSearchViewController: NSViewController, NSSearchFieldDe
     private func updateResults() {
         guard isViewLoaded else { return }
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        results = CargoSearchIndex.results(for: query, state: coordinator.state)
+        let state = coordinator.dashboardState
+        results = CargoSearchIndex.results(for: query, state: state) { item in
+            coordinator.dashboardWatchlistProgress(for: item, state: state).label
+        }
         tableView.reloadData()
         tableView.deselectAll(nil)
         let movieCount = coordinator.state.libraryItems.filter { $0.kind == .movie }.count
@@ -346,7 +349,7 @@ private final class CargoSearchResultCell: NSTableCellView {
 
 @MainActor
 private enum CargoSearchIndex {
-    static func results(for query: String, state: CargoState) -> [CargoSearchResult] {
+    static func results(for query: String, state: CargoState, watchlistStatus: (IMDbWatchlistItem) -> String) -> [CargoSearchResult] {
         let normalizedQuery = normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
         let tokens = normalizedQuery.split(separator: " ").map(String.init)
@@ -377,7 +380,7 @@ private enum CargoSearchIndex {
         results += state.imdbWatchlistItems.filter { item in
             matches([item.title, item.id, item.year.map(String.init) ?? "", item.titleType ?? ""])
         }.map { item in
-            let status = WatchlistPageViewController.status(for: item, state: state).text
+            let status = watchlistStatus(item)
             return CargoSearchResult(
                 title: item.year.map { "\(item.title) (\($0))" } ?? item.title,
                 detail: "Watchlist · \(status)",

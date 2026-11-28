@@ -8,6 +8,8 @@ The core promise is: **make it obvious what is happening in Put.io, and make bri
 
 ## Milestones
 
+See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlist and acquisition workflow, followed by metadata discovery and CLI work.
+
 ### 0. Native shell
 
 - [x] Create a macOS Swift Package executable.

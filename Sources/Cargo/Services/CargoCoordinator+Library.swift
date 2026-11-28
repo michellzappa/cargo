@@ -59,13 +59,21 @@ extension CargoCoordinator {
     /// Rescans the SSD every cycle. Directory listings only, but off the main
     /// actor: a volume that blocks `open()` must not freeze the app.
     func scanLibrary() async {
-        guard let root = libraryRootURL() else { return }
+        guard let root = libraryRootURL() else {
+            watchlistLibraryAvailable = false
+            return
+        }
         let settings = state.settings
-        let items = await Task.detached(priority: .utility) {
+        let items = await Task.detached(priority: .utility) { () -> [LibraryItem]? in
             let accessing = root.startAccessingSecurityScopedResource()
             defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+            guard (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil else { return nil }
             return LibraryIndex.scan(root: root, settings: settings)
         }.value
+        guard state.settings.libraryRootPath == settings.libraryRootPath,
+              state.settings.libraryRootBookmark == settings.libraryRootBookmark else { return }
+        watchlistLibraryAvailable = items != nil
+        guard let items else { return }
         guard items != state.libraryItems else { return }
         state.libraryItems = items
         persistQuietly()
@@ -74,13 +82,7 @@ extension CargoCoordinator {
     /// Library item for a watchlist entry: by TMDB id when both sides have
     /// metadata, else by title and year.
     func libraryItem(for watchlistItem: IMDbWatchlistItem) -> LibraryItem? {
-        if let meta = state.metadata[watchlistItem.id] {
-            if let hit = state.libraryItems.first(where: { state.metadata[$0.id]?.tmdbID == meta.tmdbID }) { return hit }
-        }
-        let wanted = Self.normalizedTitle(watchlistItem.title)
-        return state.libraryItems.first {
-            Self.normalizedTitle($0.title) == wanted && (watchlistItem.year == nil || $0.year == nil || $0.year == watchlistItem.year)
-        }
+        state.libraryItem(matching: watchlistItem)
     }
 
     static func normalizedTitle(_ value: String) -> String {
@@ -123,7 +125,8 @@ extension CargoCoordinator {
             let kind: TMDBMetadata.MediaType = item.kind == .movie ? .movie : .tv
             changed = await store(item.id) { try await client.search(title: item.title, year: item.year, type: kind) } || changed
         }
-        for item in state.imdbWatchlistItems where budget > 0 && item.id.hasPrefix("tt") && needsLookup(item.id) {
+        let watchlistItems = state.imdbWatchlistItems + state.clientWatchlists.values.flatMap(\.items)
+        for item in watchlistItems where budget > 0 && item.id.hasPrefix("tt") && needsLookup(item.id) {
             changed = await store(item.id) { try await client.find(imdbID: item.id) } || changed
         }
         if changed { persistQuietly() }

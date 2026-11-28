@@ -113,6 +113,9 @@ final class CargoCoordinator {
     var imdbWatchlistStatus = "Not synced yet" {
         didSet { scheduleChangeNotification() }
     }
+    var watchlistLibraryAvailable: Bool? {
+        didSet { if watchlistLibraryAvailable != oldValue { scheduleChangeNotification() } }
+    }
     private var changeNotificationScheduled = false
     var tmdbStatus: String? {
         didSet { scheduleChangeNotification() }
@@ -220,6 +223,7 @@ final class CargoCoordinator {
 
     func refresh() {
         state = store.snapshot()
+        watchlistLibraryAvailable = nil
         libraryRootResolutionAttempted = false
         resolvedLibraryRootURL = nil
         libraryRootBookmarkNeedsRepair = false
@@ -403,6 +407,7 @@ final class CargoCoordinator {
         )
         state.settings.libraryRootBookmark = bookmark
         state.settings.libraryRootPath = url.path
+        watchlistLibraryAvailable = nil
         libraryRootResolutionAttempted = true
         resolvedLibraryRootURL = url
         libraryRootBookmarkNeedsRepair = false
@@ -420,6 +425,7 @@ final class CargoCoordinator {
         state.settings.stagingDirectoryName = values[0]
         state.settings.moviesDirectoryName = values[1]
         state.settings.tvShowsDirectoryName = values[2]
+        watchlistLibraryAvailable = nil
         try persist()
     }
 
@@ -454,6 +460,7 @@ final class CargoCoordinator {
     func clearLibraryRoot() throws {
         state.settings.libraryRootBookmark = nil
         state.settings.libraryRootPath = nil
+        watchlistLibraryAvailable = false
         libraryRootResolutionAttempted = true
         resolvedLibraryRootURL = nil
         libraryRootBookmarkNeedsRepair = false
@@ -608,6 +615,7 @@ final class CargoCoordinator {
                 state.remoteArchiveFiles = inventory.archives
                 Self.cycleLogger.info("inventory walk: \(inventory.mediaFiles.count, privacy: .public) media, \(inventory.folders.count, privacy: .public) folders, \(inventory.archives.count, privacy: .public) archives")
             }
+            reconcileWatchlistAcquisitions()
             assessTransfers()
             remoteFolderStack.removeAll()
             remoteFolderID = 0

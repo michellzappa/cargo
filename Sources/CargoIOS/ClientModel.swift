@@ -108,6 +108,10 @@ final class CargoClientModel {
     }
 
     func refreshWatchlist() async {
+        await execute(watchlistURL.isEmpty ? .refreshWatchlist : .refreshPersonalWatchlist(url: watchlistURL))
+    }
+
+    func updatePersonalWatchlist() async {
         await execute(.refreshPersonalWatchlist(url: watchlistURL))
     }
 
@@ -226,6 +230,25 @@ final class CargoClientModel {
         } catch {
             actionError = error.localizedDescription
         }
+    }
+
+    func watchlistReleaseSearch(query: String) async throws -> CargoRemoteSearchState {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.search(query: query)
+    }
+
+    func submitWatchlistRelease(_ release: CargoRemoteSearchResult, imdbID: String, requestID: UUID) async throws {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let updated = try await api.execute(.sendWatchlistRelease(
+            imdbID: imdbID, url: release.link, title: release.title, requestID: requestID
+        ))
+        updateSnapshot(updated)
+    }
+
+    private enum WatchlistConnectionError: LocalizedError {
+        case offline
+
+        var errorDescription: String? { "Connect to the Cargo resident and try again." }
     }
 
     func setActive(_ active: Bool) {

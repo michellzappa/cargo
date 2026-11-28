@@ -1518,10 +1518,10 @@ final class WatchlistPageViewController: PageViewController {
         case .title:
             return items.sorted(by: byTitle)
         case .status:
-            let rank = ["Wanted": 0, "Available": 1, "Queued": 2, "In Inbox": 3, "Organized": 4]
+            let rank = ["Wanted": 0, "Transferring": 1, "Available": 2, "Queued": 3, "In Inbox": 4, "In Library": 5]
             return items.sorted {
-                let a = rank[Self.status(for: $0, state: state).text] ?? 9
-                let b = rank[Self.status(for: $1, state: state).text] ?? 9
+                let a = rank[status(for: $0, state: state).text] ?? 9
+                let b = rank[status(for: $1, state: state).text] ?? 9
                 return a == b ? byTitle($0, $1) : a < b
             }
         }
@@ -1531,9 +1531,9 @@ final class WatchlistPageViewController: PageViewController {
         let state = coordinator.dashboardState
         guard !state.imdbWatchlistItems.isEmpty else { return coordinator.dashboardWatchlistStatus }
         let counts = state.imdbWatchlistItems.reduce(into: [String: Int]()) { counts, item in
-            counts[Self.status(for: item, state: state).text, default: 0] += 1
+            counts[status(for: item, state: state).text, default: 0] += 1
         }
-        let parts = ["Organized", "In Inbox", "Available", "Wanted"].compactMap { key -> String? in
+        let parts = ["In Library", "In Inbox", "Queued", "Available", "Transferring", "Wanted", "Failed", "Submission unconfirmed", "Library offline"].compactMap { key -> String? in
             guard let count = counts[key], count > 0 else { return nil }
             return "\(count) \(key.lowercased())"
         }
@@ -1561,12 +1561,12 @@ final class WatchlistPageViewController: PageViewController {
         let state = coordinator.dashboardState
         let visible = state.imdbWatchlistItems.filter { item in
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
-            let status = Self.status(for: item, state: state).text
+            let status = status(for: item, state: state).text
             switch filter {
             case .all: return matchesSearch
             case .wanted: return matchesSearch && status == "Wanted"
-            case .onPutIO: return matchesSearch && ["Available", "Queued", "In Inbox"].contains(status)
-            case .inLibrary: return matchesSearch && status == "Organized"
+            case .onPutIO: return matchesSearch && ["Transferring", "Available", "Queued", "In Inbox"].contains(status)
+            case .inLibrary: return matchesSearch && status == "In Library"
             }
         }
         let rows = sorted(visible, state: state).map { item -> ListRow in
@@ -1588,7 +1588,7 @@ final class WatchlistPageViewController: PageViewController {
             if let meta {
                 menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
             }
-            if let library = Self.libraryItem(for: item, state: state), let root = coordinator.libraryRootURL() {
+            if let library = state.libraryItem(matching: item), let root = coordinator.libraryRootURL() {
                 menu.append(RowAction(title: "Reveal in Library") {
                     NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(library.relativePath)])
                 })
@@ -1598,7 +1598,7 @@ final class WatchlistPageViewController: PageViewController {
                 id: item.id,
                 title: item.year.map { "\(item.title) (\($0))" } ?? item.title,
                 details: [[item.titleType, added].compactMap { $0 }.joined(separator: " · ")],
-                badge: Self.status(for: item, state: state),
+                badge: status(for: item, state: state),
                 thumbnail: meta?.posterURL,
                 primaryAction: search,
                 menuActions: menu
@@ -1607,30 +1607,18 @@ final class WatchlistPageViewController: PageViewController {
         return [ListSection(rows: rows)]
     }
 
-    static func status(for item: IMDbWatchlistItem, state: CargoState) -> StatusBadge {
-        if libraryItem(for: item, state: state) != nil { return .success("Organized") }
-        let matching = state.localJobs.filter { matches(item.title, filename: $0.name) }
-        if matching.contains(where: { $0.status == .completed }) { return .success("Organized") }
-        if matching.contains(where: { $0.status == .needsReview }) { return .highlight("In Inbox") }
-        if matching.contains(where: { [.queued, .downloading, .importing].contains($0.status) }) { return .info("Queued") }
-        if state.remoteMediaFiles.contains(where: { matches(item.title, filename: $0.displayPath) }) { return .info("Available") }
-        return .warning("Wanted")
+    private func status(for item: IMDbWatchlistItem, state: CargoState) -> StatusBadge {
+        Self.badge(for: coordinator.dashboardWatchlistProgress(for: item, state: state))
     }
 
-    /// Same rule as `CargoCoordinator.libraryItem(for:)`, usable without an instance.
-    static func libraryItem(for item: IMDbWatchlistItem, state: CargoState) -> LibraryItem? {
-        if let meta = state.metadata[item.id],
-           let hit = state.libraryItems.first(where: { state.metadata[$0.id]?.tmdbID == meta.tmdbID }) {
-            return hit
+    static func badge(for progress: CargoWatchlistProgress) -> StatusBadge {
+        switch progress {
+        case .inLibrary: .success(progress.label)
+        case .inInbox: .highlight(progress.label)
+        case .transferring, .available, .syncing: .info(progress.label)
+        case .wanted, .submissionUncertain, .libraryOffline: .warning(progress.label)
+        case .failed: .failure(progress.label)
         }
-        let wanted = CargoCoordinator.normalizedTitle(item.title)
-        return state.libraryItems.first {
-            CargoCoordinator.normalizedTitle($0.title) == wanted && (item.year == nil || $0.year == nil || $0.year == item.year)
-        }
-    }
-
-    private static func matches(_ title: String, filename: String) -> Bool {
-        CargoTitleMatch.contains(filename, title: title)
     }
 
     private static func normalize(_ value: String) -> String {

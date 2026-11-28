@@ -156,6 +156,15 @@ struct IMDbWatchlistItem: Codable, Identifiable, Sendable, Equatable {
     }
 }
 
+struct CargoWatchlistAcquisition: Codable, Sendable {
+    let imdbID: String
+    let releaseTitle: String
+    let requestedAt: Date
+    var transferID: Int?
+    var hasSeenTransfer = false
+    var fileIDs: Set<Int> = []
+}
+
 /// A client-owned watchlist. Unlike the resident IMDb watchlist, this list is
 /// display-only: it never drives the resident's automatic download cycle.
 struct CargoClientWatchlist: Codable, Sendable, Equatable {
@@ -526,6 +535,7 @@ struct CargoState: Codable, Sendable {
     /// Watchlists owned by connected clients, keyed by stable client UUID.
     /// These lists are display-only and never enter the resident automation.
     var clientWatchlists: [String: CargoClientWatchlist]
+    var watchlistAcquisitions: [UUID: CargoWatchlistAcquisition] = [:]
     var deletedRemoteFileIDs: [Int]
     var deletedRemoteFolderIDs: [Int]
     /// Archives seen in Put.io (rar'd releases) and the ones we asked it to unpack.
@@ -621,6 +631,7 @@ struct CargoState: Codable, Sendable {
         imdbWatchlistItems = try container.decodeIfPresent([IMDbWatchlistItem].self, forKey: .imdbWatchlistItems) ?? []
         imdbWatchlistLastUpdated = try container.decodeIfPresent(Date.self, forKey: .imdbWatchlistLastUpdated)
         clientWatchlists = try container.decodeIfPresent([String: CargoClientWatchlist].self, forKey: .clientWatchlists) ?? [:]
+        watchlistAcquisitions = try container.decodeIfPresent([UUID: CargoWatchlistAcquisition].self, forKey: .watchlistAcquisitions) ?? [:]
         deletedRemoteFileIDs = try container.decodeIfPresent([Int].self, forKey: .deletedRemoteFileIDs) ?? []
         deletedRemoteFolderIDs = try container.decodeIfPresent([Int].self, forKey: .deletedRemoteFolderIDs) ?? []
         remoteArchiveFiles = try container.decodeIfPresent([RemoteFile].self, forKey: .remoteArchiveFiles) ?? []
@@ -649,6 +660,7 @@ struct CargoState: Codable, Sendable {
         case imdbWatchlistItems
         case imdbWatchlistLastUpdated
         case clientWatchlists
+        case watchlistAcquisitions
         case deletedRemoteFileIDs
         case deletedRemoteFolderIDs
         case remoteArchiveFiles
