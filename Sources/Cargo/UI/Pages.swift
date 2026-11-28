@@ -59,27 +59,6 @@ final class ModernPillControl: NSSegmentedControl {
         didSet { needsDisplay = true }
     }
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(accentDidChange),
-            name: CargoAccentTheme.didChange,
-            object: nil
-        )
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    @objc private func accentDidChange() {
-        needsDisplay = true
-    }
-
     override var intrinsicContentSize: NSSize {
         NSSize(width: segmentWidths.reduce(0, +) + CGFloat(max(segmentCount - 1, 0)) * segmentGap,
                height: controlHeight)
@@ -150,27 +129,6 @@ final class ModernPillControl: NSSegmentedControl {
 @MainActor
 final class ModernPillPopupButton: NSPopUpButton {
     private let controlHeight: CGFloat = 36
-
-    override init(frame frameRect: NSRect, pullsDown flag: Bool) {
-        super.init(frame: frameRect, pullsDown: flag)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(accentDidChange),
-            name: CargoAccentTheme.didChange,
-            object: nil
-        )
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    @objc private func accentDidChange() {
-        needsDisplay = true
-    }
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: 180, height: controlHeight)
@@ -279,22 +237,11 @@ class PageViewController: NSViewController {
             name: CargoCoordinator.didChange,
             object: coordinator
         )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(accentDidChange),
-            name: CargoAccentTheme.didChange,
-            object: nil
-        )
         reload()
     }
 
     @objc private func coordinatorDidChange() {
         reload()
-    }
-
-    @objc private func accentDidChange() {
-        reload()
-        view.needsDisplay = true
     }
 
     func reload() {

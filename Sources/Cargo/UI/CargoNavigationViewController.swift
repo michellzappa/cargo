@@ -1,5 +1,4 @@
 import AppKit
-import CargoRemoteKit
 
 private extension CargoStartPage {
     var page: Page {
@@ -89,12 +88,6 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             name: CargoCoordinator.didRequestChillSearch,
             object: coordinator
         )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(accentDidChange),
-            name: CargoAccentTheme.didChange,
-            object: nil
-        )
         select(coordinator.state.settings.startPage.page)
         updateFooter()
     }
@@ -137,12 +130,6 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         if let controller = pages[selectedPage] {
             onSelectionChange?(selectedPage, controller.subtitle)
         }
-    }
-
-    @objc private func accentDidChange() {
-        sidebarTableView.reloadData(forRowIndexes: IndexSet(0..<Page.macSidebarOrder.count), columnIndexes: IndexSet(integer: 0))
-        view.needsDisplay = true
-        pages.values.forEach { $0.view.needsDisplay = true }
     }
 
     @objc private func chillSearchRequested() {

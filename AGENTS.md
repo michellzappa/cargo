@@ -41,16 +41,22 @@ the CLI first, then expose it as a tool in `CargoMCP.swift`.
 
 ## Shared package
 
-HouseKit (`michellzappa/housekit`) supplies the menu bar plate, the app icon,
-the status menu tail, the settings window, launch at login and the changelog
-parser. `project.yml` pins a HouseKit release tag by URL (`exactVersion`), so
+HouseKit (`michellzappa/housekit`) supplies the status menu tail, the settings
+window, launch at login and the changelog parser. `project.yml` pins a HouseKit
+release tag by URL (`exactVersion`), so
 CI, mz-mini and the laptop build the same code.
 
 - To change HouseKit: merge in its repo, tag a new release, then move the pin
   here on purpose. Never go back to `path: ../housekit`.
-- `scripts/build-app.sh` builds `housekit-icon` from the resolved package
-  checkout in `build/DerivedData`. Set `HOUSEKIT_PATH` to try a local
-  HouseKit clone.
+- `Sources/CargoShared/CargoBrand.swift` defines the play mark and gold tint.
+  After editing the mark, regenerate the checked-in Mac and iOS icons on
+  mz-mini from the repository root.
+
+  ```bash
+  mkdir -p build/icons
+  swiftc -swift-version 6 Sources/CargoShared/CargoBrand.swift scripts/render-icons.swift -o build/icons/render-icons
+  build/icons/render-icons
+  ```
 - EasySubsKit (`michellzappa/easysubs`) is still a path dependency
   (`../easysubs`). Clone it next to this repo. CI checks it out as a sibling.
 - SwiftNIO is pinned by version in `project.yml` (the remote API server).

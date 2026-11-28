@@ -1,10 +1,10 @@
 import AppKit
-import CargoRemoteKit
 
 /// Shared label styles, badge view and formatters so pages don't hand-roll fonts and colors.
 enum Theme {
-    static var accentColor: NSColor {
-        CargoMacAccentColor.color
+    static let accentColor = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return NSColor(cgColor: isDark ? CargoBrand.yellow : CargoBrand.yellowOnLight) ?? .systemYellow
     }
 
     enum LabelStyle {

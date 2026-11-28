@@ -1332,55 +1332,11 @@ struct CargoInboxView: View {
 
 struct CargoSettingsView: View {
     @Environment(CargoClientModel.self) private var model
-    @AppStorage(CargoAccentTheme.selectionKey) private var accentRawValue = CargoAccentColor.default.rawValue
     @State private var watchlistURL = ""
-
-    private var accentSelection: Binding<String> {
-        Binding(
-            get: { accentRawValue },
-            set: { rawValue in
-                accentRawValue = rawValue
-                if let selection = CargoAccentColor(rawValue: rawValue) { CargoAccentTheme.save(selection) }
-            }
-        )
-    }
-
-    private var selectedAccent: CargoAccentColor {
-        CargoAccentColor(rawValue: accentRawValue) ?? .default
-    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Appearance") {
-                    Picker(selection: accentSelection) {
-                        ForEach(CargoAccentColor.allCases) { option in
-                            Label {
-                                Text(option.displayName)
-                            } icon: {
-                                Circle()
-                                    .fill(CargoIOSAccentColor.swatchColor(for: option))
-                                    .frame(width: 14, height: 14)
-                            }
-                            .tag(option.rawValue)
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("Accent color")
-                            Spacer(minLength: 8)
-                            Circle()
-                                .fill(CargoIOSAccentColor.swatchColor(for: selectedAccent))
-                                .frame(width: 14, height: 14)
-                            Text(selectedAccent.displayName)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .pickerStyle(.menu)
-
-                    Text("Saved only on this iPhone and not synced to your account or other Cargo devices.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
                 Section("Connection") {
                     Label(model.connectionState.label, systemImage: "network")
                     LabeledContent("Resident", value: model.residentAddress)

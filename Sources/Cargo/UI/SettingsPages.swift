@@ -26,12 +26,7 @@ extension SettingsWindowController {
                     set: { value in try? coordinator.updateSettings { $0.launchAtLoginEnabled = value } }
                 ),
                 permissions: [.notifications],
-                extras: { form in
-                    startPageControl.add(to: form)
-                    form.section("Appearance")
-                    form.row("Accent color", CargoMacAccentColorControl())
-                    form.note("This choice is saved only on this Mac and is not synced to your account or other Cargo devices.")
-                }
+                extras: { form in startPageControl.add(to: form) }
             )),
             SettingsPage("About", symbol: "info.circle", controller: AboutPage(
                 appName: "Cargo",

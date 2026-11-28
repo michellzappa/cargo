@@ -1,5 +1,4 @@
 import AppKit
-import CargoRemoteKit
 
 struct DiscoverTitle: Equatable, Sendable {
     enum Kind: String, Sendable {
@@ -587,24 +586,10 @@ private final class EpisodeCompletenessCell: NSView {
         ])
         toolTip = state == .notApplicable ? nil : "Season \(season), episode \(episode) — \(state == .owned ? "On disk" : "Missing")"
         setAccessibilityLabel(toolTip ?? "Not applicable")
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(accentDidChange),
-            name: CargoAccentTheme.didChange,
-            object: nil
-        )
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    @objc private func accentDidChange() {
-        needsDisplay = true
-    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard state != .notApplicable else { return }

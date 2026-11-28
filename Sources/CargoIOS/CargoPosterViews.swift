@@ -215,7 +215,7 @@ struct CargoMediaLine: View {
 
                 if let progress {
                     ProgressView(value: progress)
-                        .tint(.accentColor)
+                        .tint(.cargoAccent)
                 }
 
                 if let error, !error.isEmpty {
@@ -234,9 +234,9 @@ struct CargoMediaLine: View {
 
     private var badgeColor: Color {
         let lower = badge?.lowercased() ?? ""
-        if lower.contains("fail") || lower.contains("error") { return .accentColor }
-        if lower.contains("complete") || lower.contains("organized") { return .accentColor }
-        if lower.contains("download") || lower.contains("queued") || lower.contains("inbox") { return .accentColor }
+        if lower.contains("fail") || lower.contains("error") { return .cargoAccent }
+        if lower.contains("complete") || lower.contains("organized") { return .cargoAccent }
+        if lower.contains("download") || lower.contains("queued") || lower.contains("inbox") { return .cargoAccent }
         return .secondary
     }
 }
