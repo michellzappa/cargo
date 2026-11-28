@@ -79,7 +79,16 @@ final class CargoClientModel {
     }
 
     func libraryMatch(for name: String) -> CargoRemoteLibraryItem? {
-        let wanted = CargoTitleMatch.normalize(displayTitle(for: name).components(separatedBy: " · ").first ?? name)
+        libraryMatch(displayName: displayTitle(for: name))
+    }
+
+    func libraryMatch(for transfer: CargoRemoteTransfer) -> CargoRemoteLibraryItem? {
+        libraryMatch(displayName: transfer.displayName ?? displayTitle(for: transfer.name))
+    }
+
+    private func libraryMatch(displayName: String) -> CargoRemoteLibraryItem? {
+        let wanted = CargoTitleMatch.normalize(displayName.components(separatedBy: " · ").first ?? displayName)
+        guard !wanted.isEmpty else { return nil }
         let matches = snapshot?.library.filter { item in
             let title = item.year.map { "\(item.title) \($0)" } ?? item.title
             return CargoTitleMatch.normalize(title) == wanted || CargoTitleMatch.normalize(item.title) == wanted

@@ -227,7 +227,8 @@ foregrounded and shows the last cached snapshot after a relaunch. Its
 iPhone. Leave it blank to see the resident's IMDb watchlist. Both lists are
 read-only imports.
 
-Long-press a row or poster for its actions. The Library menu can start
+Tap a transfer with a chevron to open its title in Library. Long-press a row
+or poster for its actions. The Library menu can start
 Apple TV playback or create a Theater link when the resident supports it.
 Library, Watchlist, Transfers, Files, Inbox, Subscriptions, and History start
 with the newest entries and remember their sort order. Discover shows up to

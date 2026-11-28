@@ -222,8 +222,9 @@ struct CargoTransfersView: View {
                     ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
                 }
                 ForEach(sort.ordered(model.snapshot?.transfers ?? [], date: { $0.updatedAt }, title: { name(for: $0) })) { transfer in
-                    CargoTransferRow(transfer: transfer)
-                        .contextMenu { transferMenu(transfer) }
+                    let libraryItem = model.libraryMatch(for: transfer)
+                    transferRow(transfer, libraryItem: libraryItem)
+                        .contextMenu { transferMenu(transfer, libraryItem: libraryItem) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             removeAction(transfer)
                             retryAction(transfer)
@@ -258,11 +259,32 @@ struct CargoTransfersView: View {
         transfer.displayName ?? model.displayTitle(for: transfer.name)
     }
 
-    @ViewBuilder private func transferMenu(_ transfer: CargoRemoteTransfer) -> some View {
+    @ViewBuilder private func transferRow(_ transfer: CargoRemoteTransfer, libraryItem: CargoRemoteLibraryItem?) -> some View {
+        if let libraryItem {
+            Button {
+                model.requestedLibraryItem = libraryItem
+            } label: {
+                HStack(spacing: 12) {
+                    CargoTransferRow(transfer: transfer)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens this title in Library")
+        } else {
+            CargoTransferRow(transfer: transfer)
+        }
+    }
+
+    @ViewBuilder private func transferMenu(_ transfer: CargoRemoteTransfer, libraryItem: CargoRemoteLibraryItem?) -> some View {
         retryAction(transfer)
         removeAction(transfer)
-        if let item = model.libraryMatch(for: transfer.name) {
-            Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = item }
+        if let libraryItem {
+            Button("Open in Library", systemImage: "film.stack") { model.requestedLibraryItem = libraryItem }
         }
         CargoCopyAction(title: "Copy Name", value: name(for: transfer))
     }
