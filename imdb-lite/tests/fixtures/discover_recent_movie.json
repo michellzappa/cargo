@@ -1,0 +1,8 @@
+{
+  "results": [
+    {"id": 101, "title": "Good Feature", "release_date": "2026-10-01", "vote_average": 7.2, "vote_count": 4000, "popularity": 30, "overview": "Recent feature."},
+    {"id": 102, "title": "Old Feature", "release_date": "2025-01-01", "vote_average": 9.0, "vote_count": 500, "popularity": 20},
+    {"id": 103, "title": "Few Votes", "release_date": "2026-10-02", "vote_average": 9.8, "vote_count": 3, "popularity": 50},
+    {"id": 104, "title": "Low Score", "release_date": "2026-10-03", "vote_average": 5.0, "vote_count": 1000, "popularity": 60}
+  ]
+}

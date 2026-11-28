@@ -1,0 +1,28 @@
+{
+  "id": 603,
+  "title": "The Matrix",
+  "original_title": "The Matrix",
+  "release_date": "1999-03-30",
+  "overview": "A hacker learns the truth about his world.",
+  "poster_path": "/matrix.jpg",
+  "vote_average": 8.2,
+  "vote_count": 20000,
+  "runtime": 136,
+  "genres": [{"name": "Science Fiction"}, {"name": "Action"}],
+  "external_ids": {"imdb_id": "tt0133093"},
+  "credits": {
+    "cast": [{"id": 6384, "name": "Keanu Reeves", "character": "Neo"}],
+    "crew": [{"id": 2636, "name": "Lana Wachowski", "job": "Director", "department": "Directing"}]
+  },
+  "watch/providers": {
+    "results": {
+      "US": {
+        "link": "https://www.themoviedb.org/movie/603/watch?locale=US",
+        "flatrate": [{"provider_name": "Max"}],
+        "rent": [{"provider_name": "Apple TV"}],
+        "buy": []
+      },
+      "GB": {"flatrate": [{"provider_name": "Other Service"}]}
+    }
+  }
+}

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imdb-lite"
+version = "0.1.0"
+description = "A small TMDB-backed title search and discovery CLI"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+imdb-lite = "imdb_lite.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

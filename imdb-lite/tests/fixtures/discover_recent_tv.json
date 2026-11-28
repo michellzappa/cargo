@@ -1,0 +1,7 @@
+{
+  "results": [
+    {"id": 202, "name": "Good Series", "first_air_date": "2026-10-12", "vote_average": 8.5, "vote_count": 40, "popularity": 8, "overview": "Recent series."},
+    {"id": 203, "name": "Quiet Premiere", "first_air_date": "2026-10-12", "vote_average": 8.5, "vote_count": 12, "popularity": 1},
+    {"id": 204, "name": "Future Series", "first_air_date": "2026-12-01", "vote_average": 9.0, "vote_count": 100, "popularity": 10}
+  ]
+}

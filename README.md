@@ -243,6 +243,11 @@ Cargo indexes the organized file on the SSD, the title shows **In Library**
 and is available through the existing Infuse library. Update the resident
 and iPhone app together to use the tracked watchlist handoff.
 
+### IMDb Lite CLI
+
+[IMDb Lite](imdb-lite/README.md) is a standalone tool for movie and TV search,
+title details, and ranked discovery through TMDB.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
