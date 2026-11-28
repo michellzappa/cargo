@@ -45,12 +45,12 @@ extension CargoCoordinator {
         return metadata
     }
 
-    func fetchDiscoverRatings(imdbID: String) async throws -> OMDBRatings {
+    func fetchDiscoverRatings(imdbID: String, timeout: TimeInterval = 15) async throws -> OMDBRatings {
         guard let key = keychain.readOMDBKey(), !key.isEmpty else {
             throw OMDBClient.ClientError.missingKey
         }
         if let cached = discoverRatingsCache.ratings(for: imdbID) { return cached }
-        let ratings = try await OMDBClient(apiKey: key).ratings(imdbID: imdbID)
+        let ratings = try await OMDBClient(apiKey: key).ratings(imdbID: imdbID, timeout: timeout)
         discoverRatingsCache.store(ratings, for: imdbID)
         return ratings
     }

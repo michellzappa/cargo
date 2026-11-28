@@ -1337,6 +1337,7 @@ enum CargoRemoteControlError: LocalizedError, Equatable, Sendable {
 protocol CargoRemoteControlling: AnyObject {
     func snapshot(clientID: UUID?) -> CargoRemoteSnapshot
     func search(query: String) async throws -> CargoRemoteSearchState
+    func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }
 
@@ -1437,6 +1438,25 @@ final class CargoRemoteController: CargoRemoteControlling {
             status: "\(results.count) result\(results.count == 1 ? "" : "s")",
             results: results.map(CargoRemoteSearchResult.init)
         )
+    }
+
+    func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {
+        guard let apiKey = coordinator.keychain.readTMDBKey(), !apiKey.isEmpty else {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+        let details: TMDBClient.IMDbLiteDetails
+        do {
+            details = try await TMDBClient(apiKey: apiKey).imdbLiteTitle(for: key)
+        } catch TMDBClient.ClientError.notFound {
+            throw CargoRemoteAPIError.titleNotFound
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+        var imdbRating: Double?
+        if let imdbID = details.imdbID, coordinator.hasOMDBKey {
+            imdbRating = try? await coordinator.fetchDiscoverRatings(imdbID: imdbID, timeout: 4).imdbRating
+        }
+        return details.remoteTitle(imdbRating: imdbRating)
     }
 
     func execute(_ command: CargoRemoteCommand, clientID: UUID? = nil) async throws -> CargoRemoteSnapshot {

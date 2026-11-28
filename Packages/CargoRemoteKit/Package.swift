@@ -13,6 +13,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "CargoRemoteKit"),
-        .testTarget(name: "CargoRemoteKitTests", dependencies: ["CargoRemoteKit"])
+        .testTarget(
+            name: "CargoRemoteKitTests",
+            dependencies: ["CargoRemoteKit"],
+            resources: [.copy("Fixtures/IMDbLiteTitle.json")]
+        )
     ]
 )

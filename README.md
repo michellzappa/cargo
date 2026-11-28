@@ -193,6 +193,7 @@ GET  /v1/presence
 POST /v1/presence/register | /heartbeat | /unregister
 GET  /v1/discover/catalog
 POST /v1/discover/search           {"query":"The Bear 2024"}   (stateless)
+POST /v1/imdb-lite/title           {"key":"tt14218830"}        (read-only)
 POST /v1/commands                  {"type":"refresh"}
 ```
 
@@ -249,13 +250,21 @@ is disabled, use **Files** to queue the Put.io video for local sync. Once
 Cargo indexes the organized file on the SSD, the title shows **In Library**
 and is available through the existing Infuse library. Update the resident
 and iPhone app together to use the tracked watchlist handoff.
+In **Discover**, submit a title through **Search releases**. Results stay
+visible until you choose **Back to Catalog**.
 
 ### IMDb Lite CLI
 
 [IMDb Lite](imdb-lite/README.md) is a standalone tool for movie and TV search,
 title details, and ranked discovery through TMDB.
-On the resident Mac, `imdb-lite cargo info <id>` adds read-only Library and
-Watchlist status through `cargoctl`.
+On iPhone, open a movie or series in Library, Watchlist, or Discover to see
+cast, creators or directors, runtimes or season counts, and ratings where
+available. Cargo uses the existing paired connection and the resident's TMDB
+and optional OMDb credentials. IMDb trivia and connections open on IMDb.
+
+On the resident Mac, `cargoctl imdb-lite <title-key>` calls the same title
+endpoint. `imdb-lite cargo info <id>` adds read-only Library and Watchlist
+status and can use the resident for title metadata.
 
 ## License
 

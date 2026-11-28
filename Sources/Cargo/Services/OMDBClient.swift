@@ -70,7 +70,7 @@ struct OMDBClient: Sendable {
     let apiKey: String
     private let endpoint = URL(string: "https://www.omdbapi.com/")!
 
-    func ratings(imdbID: String) async throws -> OMDBRatings {
+    func ratings(imdbID: String, timeout: TimeInterval = 15) async throws -> OMDBRatings {
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "apikey", value: apiKey),
@@ -78,7 +78,7 @@ struct OMDBClient: Sendable {
             URLQueryItem(name: "plot", value: "short")
         ]
         var request = URLRequest(url: components.url!)
-        request.timeoutInterval = 15
+        request.timeoutInterval = timeout
         request.setValue("Cargo/0.8", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await URLSession.shared.data(for: request)

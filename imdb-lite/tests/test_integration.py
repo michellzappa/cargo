@@ -190,12 +190,41 @@ class CargoTitleBridgeTests(unittest.TestCase):
         ) as cargo_client, redirect_stdout(StringIO()) as output:
             tmdb_client.return_value.info.side_effect = ProviderError("provider unavailable")
             cargo_client.return_value.snapshot.return_value = fixture("cargo_snapshot.json")
+            cargo_client.return_value.title.side_effect = CargoIntegrationError("resident title unavailable")
             exit_code = cli.main(["cargo", "info", "tmdb:movie:603", "--json"])
 
         response = json.loads(output.getvalue())
         self.assertEqual(exit_code, 0)
         self.assertEqual(response["source"], "Cargo TMDB cache")
         self.assertTrue(response["stale"])
+        self.assertEqual(response["result"]["cargoStatus"]["state"], "in_library")
+
+    def test_cli_can_get_live_metadata_from_resident(self) -> None:
+        def runner(command: list[str], **_options) -> CompletedProcess[str]:
+            if command[1:] == ["state"]:
+                data = fixture("cargo_snapshot.json")
+            else:
+                self.assertEqual(command[1:], ["imdb-lite", "tt0133093"])
+                data = {
+                    "tmdbID": 603, "mediaType": "movie", "title": "The Matrix",
+                    "imdbID": "tt0133093", "runtimeMinutes": 136,
+                    "cast": [{"id": 6384, "name": "Keanu Reeves", "role": "Neo"}],
+                }
+            return CompletedProcess(command, 0, json.dumps(data), "")
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+            "os.environ", {"IMDB_LITE_CACHE_DB": str(Path(temporary) / "cache.db")}
+        ), patch("imdb_lite.cli.TMDBClient") as tmdb_client, patch(
+            "imdb_lite.cli.CargoCtlClient", return_value=CargoCtlClient("/mock/cargoctl", runner=runner)
+        ), redirect_stdout(StringIO()) as output:
+            tmdb_client.return_value.info.side_effect = ProviderError("provider unavailable")
+            exit_code = cli.main(["cargo", "info", "tt0133093", "--json"])
+
+        response = json.loads(output.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertFalse(response["stale"])
+        self.assertEqual(response["source"], "TMDB via Cargo")
+        self.assertEqual(response["result"]["title"]["credits"]["cast"][0]["character"], "Neo")
         self.assertEqual(response["result"]["cargoStatus"]["state"], "in_library")
 
 

@@ -1,0 +1,24 @@
+{
+  "tmdbID": 125935,
+  "imdbID": "tt14218830",
+  "mediaType": "tv",
+  "title": "Abbott Elementary",
+  "year": 2021,
+  "overview": "A group of dedicated teachers work together.",
+  "posterURL": "https://image.tmdb.org/t/p/w500/poster.jpg",
+  "runtimeMinutes": 22,
+  "seasons": 5,
+  "tmdbRating": 8.2,
+  "imdbRating": 8.2,
+  "cast": [
+    {
+      "id": 12345,
+      "name": "Quinta Brunson",
+      "role": "Janine Teagues",
+      "profileURL": "https://image.tmdb.org/t/p/w185/profile.jpg"
+    }
+  ],
+  "directorOrCreator": ["Quinta Brunson"],
+  "triviaURL": "https://www.imdb.com/title/tt14218830/trivia/",
+  "connectionsURL": "https://www.imdb.com/title/tt14218830/movieconnections/"
+}

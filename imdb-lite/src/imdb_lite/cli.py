@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -57,8 +58,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "info":
             result = client.info(args.identifier, args.refresh)
         elif args.command == "cargo":
+            cargo_client = CargoCtlClient()
             try:
-                snapshot = CargoCtlClient().snapshot()
+                snapshot = cargo_client.snapshot()
             except CargoIntegrationError:
                 # Metadata remains useful when Cargo is closed or unavailable.
                 # The versioned DTO reports this as unknown without exposing
@@ -66,11 +68,17 @@ def main(argv: list[str] | None = None) -> int:
                 snapshot = None
             try:
                 provider_result = client.info(args.identifier, args.refresh)
-            except ProviderError:
-                cached_title = cached_title_from_cargo(args.identifier, snapshot)
-                if cached_title is None:
-                    raise
-                provider_result = ProviderResult(cached_title, "Cargo TMDB cache", snapshot.get("generatedAt"), True)
+            except ProviderError as provider_error:
+                try:
+                    resident_title = cargo_client.title(args.identifier)
+                except CargoIntegrationError:
+                    cached_title = cached_title_from_cargo(args.identifier, snapshot)
+                    if cached_title is None:
+                        raise provider_error from None
+                    provider_result = ProviderResult(cached_title, "Cargo TMDB cache", snapshot.get("generatedAt"), True)
+                else:
+                    retrieved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    provider_result = ProviderResult(resident_title, "TMDB via Cargo", retrieved_at, False)
             result = ProviderResult(
                 integrate_title_v1(provider_result.data, snapshot),
                 provider_result.source,

@@ -10,6 +10,7 @@ Use the existing `CargoIOS` SwiftUI app and Cargo resident to deliver the first 
 - [ ] Step 2 · IMDb Lite CLI, richer metadata, and API ([#21](https://github.com/michellzappa/cargo/issues/21))
 - [ ] Optional · Trivia and connections provider ([#25](https://github.com/michellzappa/cargo/issues/25))
 - [ ] Follow-up · iPhone TV subscriptions and upcoming episode schedule ([#26](https://github.com/michellzappa/cargo/issues/26))
+- [ ] Follow-up · Browse and search for shows in Add Series ([#27](https://github.com/michellzappa/cargo/issues/27))
 
 ## Ownership and integration
 
@@ -33,6 +34,12 @@ The existing iOS app already has a watchlist detail action that searches release
 4. Test with stubs first. For the private-network smoke test, use a fixture or explicitly selected media and confirm the existing Infuse setup can see the organized file. See [Cargo search API](Sources/Cargo/Services/CargoRemoteAPI.swift) and [Chill transfer handoff](Sources/Cargo/Services/CargoCoordinator%2BChill.swift).
 
 ## Later · CLI, metadata, and HTTP API
+
+Cargo's paired API serves read-only title details through
+`POST /v1/imdb-lite/title` with `{"key":"tt14218830"}` or a typed TMDB
+key. The iPhone title viewer and `cargoctl imdb-lite` use that route.
+The standalone Python CLI can use it when its direct TMDB lookup fails.
+The separate facade below remains a proposed API for standalone clients.
 
 Start the CLI as an independent `imdb-lite/` workspace in this repository so the API and fixtures can be reviewed together. Use Python 3.12+, `sqlite3`, and a maintained ASGI stack as proposed defaults. Keep the CLI useful on its own. Add the HTTP facade when a client needs the richer provider API. Cargo iOS can ship the first workflow with its existing pairing and resident API.
 

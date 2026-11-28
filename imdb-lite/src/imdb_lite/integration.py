@@ -43,24 +43,56 @@ class CargoCtlClient:
         self.runner = runner
 
     def snapshot(self) -> dict[str, Any]:
+        return self._read(["state"], "local snapshot", self.timeout)
+
+    def title(self, identifier: str) -> dict[str, Any]:
+        """Read title details from the same authenticated API as Cargo for iPhone."""
+        result = self._read(["imdb-lite", identifier], "title details", max(self.timeout, 40))
+        if (not _positive_int(result.get("tmdbID")) or result.get("mediaType") not in ("movie", "tv")
+                or not isinstance(result.get("title"), str)):
+            raise CargoIntegrationError("Cargo returned invalid title details.")
+        title = {
+            "id": result["tmdbID"],
+            "mediaType": result["mediaType"],
+            "title": result["title"],
+            "year": result.get("year"),
+            "imdbId": result.get("imdbID"),
+            "overview": result.get("overview"),
+            "posterUrl": result.get("posterURL"),
+            "voteAverage": result.get("tmdbRating"),
+            "imdbRating": result.get("imdbRating"),
+            "numberOfSeasons": result.get("seasons"),
+            "directorOrCreator": result.get("directorOrCreator", []),
+            "credits": {"cast": [
+                {"id": person.get("id"), "name": person.get("name"), "character": person.get("role")}
+                for person in result.get("cast", []) if isinstance(person, dict)
+            ]},
+        }
+        if result["mediaType"] == "movie":
+            title["runtime"] = result.get("runtimeMinutes")
+        elif runtime := result.get("runtimeMinutes"):
+            title["episodeRuntime"] = [runtime]
+        return title
+
+    def _read(self, arguments: list[str], label: str, timeout: float) -> dict[str, Any]:
         try:
             completed = self.runner(
-                [self.executable, "state"],
+                [self.executable, *arguments],
                 capture_output=True,
                 text=True,
-                timeout=self.timeout,
+                timeout=timeout,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
-            raise CargoIntegrationError("Could not read Cargo's local snapshot.") from None
+            raise CargoIntegrationError(f"Could not read Cargo's {label}.") from None
         if completed.returncode != 0:
-            raise CargoIntegrationError("Cargo could not provide its local snapshot.")
+            raise CargoIntegrationError(f"Cargo could not provide {label}.")
         try:
             snapshot = json.loads(completed.stdout)
         except (TypeError, json.JSONDecodeError):
-            raise CargoIntegrationError("Cargo returned an invalid local snapshot.") from None
+            raise CargoIntegrationError(f"Cargo returned invalid {label}.") from None
         if not isinstance(snapshot, dict):
-            raise CargoIntegrationError("Cargo returned an invalid local snapshot.")
+            raise CargoIntegrationError(f"Cargo returned invalid {label}.")
         return snapshot
 
 

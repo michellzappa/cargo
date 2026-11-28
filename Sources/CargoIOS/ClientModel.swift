@@ -23,7 +23,6 @@ final class CargoClientModel {
     }
 
     var snapshot: CargoRemoteSnapshot?
-    var searchState: CargoRemoteSearchState?
     var requestedLibraryItem: CargoRemoteLibraryItem?
     var connectionState: ConnectionState = .disconnected
     var residentAddress = ""
@@ -247,17 +246,36 @@ final class CargoClientModel {
         ))
     }
 
-    func search(query: String) async {
-        guard let api else { return }
-        do {
-            searchState = try await api.search(query: query)
-            actionError = nil
-        } catch {
-            actionError = error.localizedDescription
+    func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let details = try await api.imdbLiteTitle(key: key)
+        guard Self.matchesIMDbLiteTitle(details, key: key) else {
+            throw CargoRemoteAPIClient.ClientError.malformedResponse
         }
+        return details
     }
 
-    func watchlistReleaseSearch(query: String) async throws -> CargoRemoteSearchState {
+    private static func matchesIMDbLiteTitle(_ details: CargoIMDbLiteTitle, key value: String) -> Bool {
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              details.tmdbID > 0,
+              details.mediaType == "movie" || details.mediaType == "tv" else { return false }
+        if key.hasPrefix("tt") {
+            let digits = key.dropFirst(2)
+            return (1...30).contains(digits.count)
+                && digits.utf8.allSatisfy { (48...57).contains($0) }
+                && details.imdbID?.lowercased() == key
+        }
+        let parts = key.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3,
+              parts[0] == "tmdb",
+              let tmdbID = Int(parts[2]), tmdbID > 0 else { return false }
+        return (parts[1] == "movie" || parts[1] == "tv")
+            && details.mediaType == parts[1]
+            && details.tmdbID == tmdbID
+    }
+
+    func releaseSearch(query: String) async throws -> CargoRemoteSearchState {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         return try await api.search(query: query)
     }

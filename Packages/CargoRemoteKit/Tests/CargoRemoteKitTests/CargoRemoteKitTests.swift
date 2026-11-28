@@ -1,5 +1,70 @@
+import Foundation
 import XCTest
 @testable import CargoRemoteKit
+
+private final class IMDbLiteFixtureURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "cargo.example"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let fixtureURL = Bundle.module.url(forResource: "IMDbLiteTitle", withExtension: "json")
+        let fixtureData = fixtureURL.flatMap { try? Data(contentsOf: $0) }
+        let body = bodyData().flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+        let isExpectedRequest = request.httpMethod == "POST"
+            && request.url?.path == "/v1/imdb-lite/title"
+            && request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token"
+            && request.value(forHTTPHeaderField: "X-Cargo-Client-ID") == "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+            && ["tt14218830", "tmdb:tv:125935"].contains(body?["key"] ?? "")
+
+        let responseBody: Data
+        let statusCode: Int
+        if isExpectedRequest, let fixtureData, let title = try? JSONSerialization.jsonObject(with: fixtureData) {
+            responseBody = (try? JSONSerialization.data(withJSONObject: [
+                "ok": true,
+                "requestID": "fixture-request",
+                "data": title
+            ])) ?? Data()
+            statusCode = 200
+        } else {
+            responseBody = (try? JSONSerialization.data(withJSONObject: [
+                "ok": false,
+                "requestID": "fixture-request",
+                "data": NSNull(),
+                "error": ["code": "bad_request", "message": "Fixture contract mismatch."]
+            ])) ?? Data()
+            statusCode = 400
+        }
+
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: responseBody)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    private func bodyData() -> Data? {
+        if let httpBody = request.httpBody { return httpBody }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while true {
+            let count = buffer.withUnsafeMutableBufferPointer { pointer in
+                stream.read(pointer.baseAddress!, maxLength: pointer.count)
+            }
+            if count < 0 { return nil }
+            if count == 0 { return data }
+            data.append(contentsOf: buffer.prefix(count))
+        }
+    }
+}
 
 final class CargoRemoteKitTests: XCTestCase {
     func testDisplayTitleKeepsExtensionlessReleaseNames() {
@@ -156,6 +221,37 @@ final class CargoRemoteKitTests: XCTestCase {
         }
         """#.data(using: .utf8)!
         XCTAssertNil(try decoder.decode(CargoRemoteLibraryItem.self, from: legacy).metadata)
+    }
+
+    func testIMDbLiteTitleFixtureAndPairedPostContract() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteFixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = CargoRemoteAPIClient(
+            baseURL: URL(string: "https://cargo.example")!,
+            token: "fixture-token",
+            clientID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
+            session: session
+        )
+
+        let byIMDbID = try await client.imdbLiteTitle(key: " tt14218830 ")
+        XCTAssertEqual(byIMDbID.tmdbID, 125935)
+        XCTAssertEqual(byIMDbID.imdbID, "tt14218830")
+        XCTAssertEqual(byIMDbID.mediaType, "tv")
+        XCTAssertEqual(byIMDbID.runtimeMinutes, 22)
+        XCTAssertEqual(byIMDbID.cast.first?.role, "Janine Teagues")
+        XCTAssertEqual(byIMDbID.triviaURL?.host, "www.imdb.com")
+
+        let byTMDBID = try await client.imdbLiteTitle(key: "TMDB:TV:125935")
+        XCTAssertEqual(byTMDBID.title, "Abbott Elementary")
+
+        do {
+            _ = try await client.imdbLiteTitle(key: " \n ")
+            XCTFail("An empty key must not make a request.")
+        } catch let error as CargoRemoteAPIClient.ClientError {
+            XCTAssertEqual(error, .invalidRequest)
+        }
     }
 
     func testSubscriptionScheduleRoundTripsMissingAirDate() throws {

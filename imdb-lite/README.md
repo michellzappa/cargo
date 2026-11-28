@@ -38,15 +38,15 @@ feeds. Info includes credits and TMDB provider availability for the configured
 region. When availability is available, the details response labels JustWatch
 as the source and the human-readable output displays that attribution.
 
-`cargo info` adds read-only Cargo status to title details. It calls the
-existing `cargoctl state` command, so Cargo retains ownership of local
-credential handling. It does not invoke a Cargo command or endpoint that
-changes state. Set `IMDB_LITE_CARGOCTL` to the executable path when `cargoctl`
-is not on `PATH`. If Cargo is closed or unavailable, the response keeps the
-TMDB details and reports `cargoStatus.state` as `unknown`.
-If live TMDB details are unavailable and Cargo already knows the title, the
-command can return its cached synopsis, rating, and poster without a separate
-TMDB credential. It labels that response `Cargo TMDB cache` and marks it stale.
+`cargo info` reads Cargo status through `cargoctl state`. If the CLI's own
+TMDB lookup fails, it tries `cargoctl imdb-lite <title-key>`, the same
+authenticated title lookup Cargo for iPhone uses. Cargo's own TMDB settings
+provide the credentials for that lookup. The CLI labels those results
+`TMDB via Cargo`. If neither live lookup succeeds, the CLI can return title
+details from the resident snapshot with source `Cargo TMDB cache` and a stale
+marker. A missing resident snapshot produces `cargoStatus.state: unknown`
+when the CLI can fetch the details directly. Set `IMDB_LITE_CARGOCTL` to the
+executable path when `cargoctl` is outside `PATH`.
 
 The local integration API is available as
 `imdb_lite.integrate_title_v1(title, snapshot)`. It returns a versioned object
@@ -55,8 +55,7 @@ with `apiVersion: "v1"`, the title details, and `cargoStatus`. The status is
 `isWatchlisted` independently, a `watchlistKnown` flag for freshness, and a
 `watchlistSource` value (`resident` by default; callers may pass `personal`).
 It uses TMDB identity before a unique title and year match. The DTO omits
-Cargo's library paths and does not cache resident state. This is a local
-Python integration contract, not an HTTP service.
+Cargo's library paths. The Python integration reads resident state on demand.
 When the IMDb ID is known, the DTO includes links to the title's trivia and
 connections pages alongside the unavailable enrichment status.
 

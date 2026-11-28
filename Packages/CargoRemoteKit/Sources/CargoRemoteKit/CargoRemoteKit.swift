@@ -314,6 +314,91 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
     }
 }
 
+public struct CargoIMDbLiteCastMember: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let role: String?
+    public let profileURL: String?
+
+    public init(id: Int, name: String, role: String?, profileURL: String?) {
+        self.id = id
+        self.name = name
+        self.role = role
+        self.profileURL = profileURL
+    }
+}
+
+public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
+    public let tmdbID: Int
+    public let imdbID: String?
+    public let mediaType: String
+    public let title: String
+    public let year: Int?
+    public let overview: String?
+    public let posterURL: String?
+    public let runtimeMinutes: Int?
+    public let seasons: Int?
+    public let tmdbRating: Double?
+    public let imdbRating: Double?
+    public let cast: [CargoIMDbLiteCastMember]
+    public let directorOrCreator: [String]
+    public let triviaURL: URL?
+    public let connectionsURL: URL?
+
+    public init(
+        tmdbID: Int,
+        imdbID: String?,
+        mediaType: String,
+        title: String,
+        year: Int?,
+        overview: String?,
+        posterURL: String?,
+        runtimeMinutes: Int?,
+        seasons: Int?,
+        tmdbRating: Double?,
+        imdbRating: Double?,
+        cast: [CargoIMDbLiteCastMember],
+        directorOrCreator: [String],
+        triviaURL: URL?,
+        connectionsURL: URL?
+    ) {
+        self.tmdbID = tmdbID
+        self.imdbID = imdbID
+        self.mediaType = mediaType
+        self.title = title
+        self.year = year
+        self.overview = overview
+        self.posterURL = posterURL
+        self.runtimeMinutes = runtimeMinutes
+        self.seasons = seasons
+        self.tmdbRating = tmdbRating
+        self.imdbRating = imdbRating
+        self.cast = cast
+        self.directorOrCreator = directorOrCreator
+        self.triviaURL = triviaURL
+        self.connectionsURL = connectionsURL
+    }
+}
+
+public enum CargoIMDbLiteKey {
+    public static func normalized(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if key.hasPrefix("tt") {
+            let digits = key.dropFirst(2)
+            return (1...30).contains(digits.count) && digits.utf8.allSatisfy { (48...57).contains($0) } ? key : nil
+        }
+        let parts = key.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3,
+              parts[0] == "tmdb",
+              parts[1] == "movie" || parts[1] == "tv",
+              !parts[2].isEmpty,
+              parts[2].utf8.allSatisfy({ (48...57).contains($0) }),
+              let id = Int(parts[2]), id > 0 else { return nil }
+        return key
+    }
+}
+
 public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let kind: CargoRemoteLibraryKind
@@ -1132,12 +1217,14 @@ public struct CargoPairingLink: Equatable, Sendable {
 public final class CargoRemoteAPIClient: @unchecked Sendable {
     public enum ClientError: LocalizedError, Equatable, Sendable {
         case invalidResponse
+        case invalidRequest
         case api(CargoAPIError)
         case malformedResponse
 
         public var errorDescription: String? {
             switch self {
             case .invalidResponse: "Cargo returned an invalid HTTP response."
+            case .invalidRequest: "Cargo title key is invalid."
             case .api(let error): "Cargo API error \(error.code): \(error.message)"
             case .malformedResponse: "Cargo returned malformed API data."
             }
@@ -1199,6 +1286,13 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/discover/search", body: CargoAPISearchRequest(query: query))
     }
 
+    public func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
+        guard let normalizedKey = CargoIMDbLiteKey.normalized(key) else {
+            throw ClientError.invalidRequest
+        }
+        return try await post("v1/imdb-lite/title", body: CargoIMDbLiteTitleRequest(key: normalizedKey))
+    }
+
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
         try await post("v1/commands", body: command)
     }
@@ -1232,4 +1326,9 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         }
         return payload
     }
+
+}
+
+private struct CargoIMDbLiteTitleRequest: Encodable, Sendable {
+    let key: String
 }

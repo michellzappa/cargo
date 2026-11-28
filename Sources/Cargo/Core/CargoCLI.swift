@@ -40,6 +40,8 @@ enum CargoCLI {
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
       state                    the whole snapshot
+      imdb-lite <title-key>    title details by IMDb ID or typed TMDB ID
+      search-releases <query>  search Chill through the resident
       local [key]              Cargo's state file, with local paths and settings
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
       putio transfers          Put.io's raw transfers, with error messages
@@ -142,6 +144,17 @@ enum CargoCLI {
             return try await status()
         case "state":
             return try await residentSnapshot()
+        case "imdb-lite":
+            guard arguments.count == 2, let key = arguments.last, CargoIMDbLiteTitleKey(key) != nil else {
+                throw Failure(message: "Use cargoctl imdb-lite <IMDb ID or typed TMDB key>.")
+            }
+            let body = try JSONEncoder().encode(CargoIMDbLiteTitleRequest(key: key))
+            return try await residentData(path: "/v1/imdb-lite/title", method: "POST", body: body)
+        case "search-releases":
+            let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { throw Failure(message: "Use cargoctl search-releases <query>.") }
+            let body = try JSONEncoder().encode(CargoAPISearchRequest(query: query))
+            return try await residentData(path: "/v1/discover/search", method: "POST", body: body)
         case "local":
             return try localState(key: arguments.dropFirst().first, options: options)
         case "putio":

@@ -47,6 +47,26 @@ enum CargoMCP {
             arguments: { _ in ["status"] }
         ),
         Tool(
+            name: "cargo_search_releases",
+            description: "Search Chill releases through the running resident.",
+            properties: ["query": ["type": "string", "description": "Title and optional year."]],
+            required: ["query"],
+            arguments: { input in
+                guard let query = input["query"] as? String else { throw InvalidArguments(message: "query is required.") }
+                return ["search-releases", query]
+            }
+        ),
+        Tool(
+            name: "cargo_imdb_lite_title",
+            description: "Read title details, cast, ratings, and IMDb links from the paired Cargo resident.",
+            properties: ["key": ["type": "string", "description": "An IMDb ID such as tt14218830 or typed TMDB key such as tmdb:tv:125935."]],
+            required: ["key"],
+            arguments: { input in
+                guard let key = input["key"] as? String else { throw InvalidArguments(message: "key is required.") }
+                return ["imdb-lite", key]
+            }
+        ),
+        Tool(
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([

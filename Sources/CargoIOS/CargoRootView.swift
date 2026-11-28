@@ -591,6 +591,7 @@ struct CargoLibraryView: View {
             subtitle: detail(for: item),
             posterURL: metadata?.posterURL,
             rating: metadata?.rating,
+            ratingSource: metadata == nil ? nil : "TMDB",
             overview: metadata?.overview,
             metadataLine: metadataLine,
             externalURL: metadata.flatMap { URL(string: $0.externalURL) },
@@ -612,7 +613,8 @@ struct CargoLibraryView: View {
                         CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: episode)
                     }
                 }
-                : []
+                : [],
+            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType):\($0.tmdbID)" }
         )
     }
 }
@@ -837,8 +839,16 @@ private extension Array where Element == String {
 }
 
 struct CargoDiscoverView: View {
+    private struct ReleaseSearch: Identifiable {
+        let id = UUID()
+        let query: String
+    }
+
     @Environment(CargoClientModel.self) private var model
     @State private var query = ""
+    @State private var releaseSearch: ReleaseSearch?
+    @State private var releaseSearchResult: CargoRemoteSearchState?
+    @State private var releaseSearchError: String?
     @State private var selectedCatalog: CargoDiscoverCatalog = .movies
     @State private var selectedFilter = ""
     @State private var viewMode: CargoMediaViewMode = .posters
@@ -846,8 +856,7 @@ struct CargoDiscoverView: View {
     @State private var confirmation: CargoRowConfirmation?
 
     private var showingSearchResults: Bool {
-        guard model.searchState != nil else { return false }
-        return !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        releaseSearch != nil
     }
 
     private var catalogFilters: (lists: [String], genres: [String]) {
@@ -889,8 +898,8 @@ struct CargoDiscoverView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if showingSearchResults {
-                        searchResults
+                    if let releaseSearch {
+                        searchResults(for: releaseSearch)
                     } else {
                         catalogControls
                         catalogContent
@@ -901,12 +910,20 @@ struct CargoDiscoverView: View {
             .navigationTitle("Discover")
             .searchable(text: $query, prompt: "Search releases")
             .onSubmit(of: .search) {
-                Task { await model.search(query: query) }
+                startReleaseSearch(query)
+            }
+            .task(id: releaseSearch?.id) {
+                if let releaseSearch { await loadReleaseSearch(releaseSearch) }
             }
             .refreshable { await model.refresh() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if !showingSearchResults {
+                    if showingSearchResults {
+                        Button("Back to Catalog", systemImage: "chevron.left") {
+                            releaseSearch = nil
+                            query = ""
+                        }
+                    } else {
                         filterMenu
                     }
                 }
@@ -930,8 +947,7 @@ struct CargoDiscoverView: View {
                     case .sendMovie(let id):
                         Task { await model.execute(.sendChillMovie(id: id)) }
                     case .searchReleases(let query):
-                        self.query = query
-                        Task { await model.search(query: query) }
+                        startReleaseSearch(query)
                     case .playLibraryItem(let id):
                         Task { await model.execute(.playLibraryItem(id: id)) }
                     case .playLibraryEpisode(let id, let season, let episode):
@@ -1096,10 +1112,18 @@ struct CargoDiscoverView: View {
     }
 
     @ViewBuilder
-    private var searchResults: some View {
-        if let search = model.searchState {
+    private func searchResults(for request: ReleaseSearch) -> some View {
+        if let error = releaseSearchError {
+            ContentUnavailableView {
+                Label("Couldn’t search Chill", systemImage: "magnifyingglass")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Retry") { startReleaseSearch(request.query) }
+            }
+        } else if let search = releaseSearchResult, !search.results.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text(search.status)
+                Text("\(search.status) for “\(request.query)”")
                     .font(.title3.weight(.semibold))
                 ForEach(search.results) { result in
                     VStack(alignment: .leading, spacing: 8) {
@@ -1119,6 +1143,11 @@ struct CargoDiscoverView: View {
                     Divider()
                 }
             }
+        } else if releaseSearchResult != nil {
+            ContentUnavailableView("No releases found", systemImage: "magnifyingglass", description: Text(request.query))
+        } else {
+            ProgressView("Searching Chill for “\(request.query)”…")
+                .frame(maxWidth: .infinity, minHeight: 160)
         }
     }
 
@@ -1169,9 +1198,27 @@ struct CargoDiscoverView: View {
     }
 
     private func search(_ title: String, year: Int) {
-        let searchQuery = year > 0 ? "\(title) \(year)" : title
+        startReleaseSearch(year > 0 ? "\(title) \(year)" : title)
+    }
+
+    private func startReleaseSearch(_ value: String) {
+        let searchQuery = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !searchQuery.isEmpty else { return }
         query = searchQuery
-        Task { await model.search(query: searchQuery) }
+        releaseSearchResult = nil
+        releaseSearchError = nil
+        releaseSearch = ReleaseSearch(query: searchQuery)
+    }
+
+    private func loadReleaseSearch(_ request: ReleaseSearch) async {
+        do {
+            let result = try await model.releaseSearch(query: request.query)
+            guard !Task.isCancelled, releaseSearch?.id == request.id else { return }
+            releaseSearchResult = result
+        } catch {
+            guard !Task.isCancelled, releaseSearch?.id == request.id else { return }
+            releaseSearchError = error.localizedDescription
+        }
     }
 
     private func canSend(_ link: String) -> Bool {
@@ -1212,7 +1259,8 @@ struct CargoDiscoverView: View {
     }
 
     private func detail(for movie: CargoRemoteMovie) -> CargoTitleDetail {
-        CargoTitleDetail(
+        let key = cargoIMDbLiteKey(forExternalURL: movie.externalURL, expectedMediaType: "movie")
+        return CargoTitleDetail(
             id: "movie-\(movie.id)",
             title: movie.displayTitle,
             subtitle: "\(movie.year) · \(movie.rating.formatted(.number.precision(.fractionLength(1)))) rating",
@@ -1221,15 +1269,17 @@ struct CargoDiscoverView: View {
             overview: movie.overview,
             metadataLine: movie.genres.joined(separator: " · "),
             externalURL: URL(string: movie.externalURL),
-            externalLabel: movie.externalURL.isEmpty ? nil : "Open on TMDB",
+            externalLabel: catalogLinkLabel(movie.externalURL, key: key),
             action: .sendMovie(id: movie.id),
             subscribeSeries: nil,
-            episodes: []
+            episodes: [],
+            imdbLiteKey: key
         )
     }
 
     private func detail(for series: CargoRemoteSeries) -> CargoTitleDetail {
-        CargoTitleDetail(
+        let key = cargoIMDbLiteKey(forExternalURL: series.externalURL, expectedMediaType: "tv")
+        return CargoTitleDetail(
             id: "series-\(series.id)",
             title: series.title,
             subtitle: "\(series.year) · \(series.seasonCount) seasons",
@@ -1240,7 +1290,7 @@ struct CargoDiscoverView: View {
                 .filter { !$0.isEmpty }
                 .joined(separator: " · "),
             externalURL: URL(string: series.externalURL),
-            externalLabel: series.externalURL.isEmpty ? nil : "Open on TMDB",
+            externalLabel: catalogLinkLabel(series.externalURL, key: key),
             action: .searchReleases(query: "\(series.title) \(series.year)"),
             subscribeSeries: model.seriesSubscribeAction(
                 imdbID: series.imdbID,
@@ -1248,8 +1298,17 @@ struct CargoDiscoverView: View {
                 title: series.title,
                 year: series.year
             ),
-            episodes: []
+            episodes: [],
+            imdbLiteKey: key
+                ?? CargoIMDbLiteKey.normalized(series.imdbID)
+                ?? series.tmdbID.map { "tmdb:tv:\($0)" }
         )
+    }
+
+    private func catalogLinkLabel(_ url: String, key: String?) -> String? {
+        guard !url.isEmpty else { return nil }
+        guard let key else { return "Open title page" }
+        return key.hasPrefix("tt") ? "Open on IMDb" : "Open on TMDB"
     }
 }
 
@@ -1340,7 +1399,7 @@ struct CargoWatchlistView: View {
             }
             .sheet(item: $selectedItem) { selected in
                 let item = model.snapshot?.watchlist.first { $0.id == selected.id } ?? selected
-                CargoTitleDetailView(detail: detail(for: item, status: status(for: item))) { action in
+                CargoTitleDetailView(detail: detail(for: item, status: status(for: item)), dismissesAfterSearch: false) { action in
                     if case .searchReleases = action {
                         showsReleases = true
                     } else if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
@@ -1458,6 +1517,7 @@ struct CargoWatchlistView: View {
                 .joined(separator: " · "),
             posterURL: item.metadata?.posterURL,
             rating: item.metadata?.rating,
+            ratingSource: item.metadata == nil ? nil : "TMDB",
             overview: item.metadata?.overview,
             metadataLine: item.metadata?.episodeCounts.isEmpty == false ? "TMDB metadata available" : nil,
             externalURL: URL(string: "https://www.imdb.com/title/\(item.id)/"),
@@ -1466,7 +1526,8 @@ struct CargoWatchlistView: View {
             subscribeSeries: isSeries
                 ? model.seriesSubscribeAction(imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year)
                 : nil,
-            episodes: []
+            episodes: [],
+            imdbLiteKey: item.id
         )
     }
 
@@ -1581,7 +1642,7 @@ private struct CargoWatchlistReleaseView: View {
     private func search() async {
         guard !isSubmitting else { return }
         do {
-            let search = try await model.watchlistReleaseSearch(query: query)
+            let search = try await model.releaseSearch(query: query)
             results = search.results.filter { $0.imdbID == nil || $0.imdbID == "" || $0.imdbID == item.id }
             error = nil
         } catch {

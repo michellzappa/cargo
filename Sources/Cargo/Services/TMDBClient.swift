@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 import Foundation
 
 /// The bits of TMDB Cargo uses: resolve an IMDb id, search a title, and read
@@ -46,6 +47,23 @@ struct TMDBEpisodeSchedule: Codable, Sendable, Equatable {
     }
 }
 
+enum CargoIMDbLiteTitleKey: Equatable, Sendable {
+    case imdb(String)
+    case tmdb(TMDBMetadata.MediaType, Int)
+
+    init?(_ value: String) {
+        guard let key = CargoIMDbLiteKey.normalized(value) else { return nil }
+        if key.hasPrefix("tt") {
+            self = .imdb(key)
+            return
+        }
+        let parts = key.split(separator: ":")
+        guard let type = TMDBMetadata.MediaType(rawValue: String(parts[1])),
+              let id = Int(parts[2]) else { return nil }
+        self = .tmdb(type, id)
+    }
+}
+
 struct TMDBClient: Sendable {
     enum ClientError: LocalizedError {
         case missingKey, requestFailed(String), notFound
@@ -67,6 +85,125 @@ struct TMDBClient: Sendable {
         if let movie = envelope.movieResults.first { return try await metadata(for: movie, type: .movie) }
         if let show = envelope.tvResults.first { return try await metadata(for: show, type: .tv) }
         throw ClientError.notFound
+    }
+
+    func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> IMDbLiteDetails {
+        let type: TMDBMetadata.MediaType
+        let id: Int
+        let requestedIMDbID: String?
+        switch key {
+        case .imdb(let imdbID):
+            let matches: FindEnvelope = try await get("find/\(imdbID)", ["external_source": "imdb_id"])
+            if let movie = matches.movieResults.first {
+                (type, id) = (.movie, movie.id)
+            } else if let show = matches.tvResults.first {
+                (type, id) = (.tv, show.id)
+            } else {
+                throw ClientError.notFound
+            }
+            requestedIMDbID = imdbID
+        case .tmdb(let mediaType, let tmdbID):
+            (type, id) = (mediaType, tmdbID)
+            requestedIMDbID = nil
+        }
+        var details: IMDbLiteDetails = try await get(
+            "\(type.rawValue)/\(id)", ["append_to_response": "credits,external_ids"]
+        )
+        guard id == details.id, details.title != nil || details.name != nil else {
+            throw ClientError.notFound
+        }
+        details.type = type
+        if let candidate = details.externalIDs?.imdbID ?? details.movieIMDbID,
+           case .imdb(let imdbID) = CargoIMDbLiteTitleKey(candidate) {
+            guard requestedIMDbID == nil || requestedIMDbID == imdbID else { throw ClientError.notFound }
+            details.imdbID = imdbID
+        } else {
+            details.imdbID = requestedIMDbID
+        }
+        return details
+    }
+
+    struct IMDbLiteDetails: Decodable, Sendable {
+        let id: Int
+        let title: String?
+        let name: String?
+        let overview: String?
+        let runtime: Int?
+        let episodeRunTime: [Int]?
+        let numberOfSeasons: Int?
+        let releaseDate: String?
+        let firstAirDate: String?
+        let posterPath: String?
+        let voteAverage: Double?
+        let externalIDs: ExternalIDs?
+        let movieIMDbID: String?
+        let credits: Credits?
+        let createdBy: [Credit]?
+        var type: TMDBMetadata.MediaType = .movie
+        var imdbID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, title, name, overview, runtime, credits
+            case episodeRunTime = "episode_run_time"
+            case numberOfSeasons = "number_of_seasons"
+            case releaseDate = "release_date"
+            case firstAirDate = "first_air_date"
+            case posterPath = "poster_path"
+            case voteAverage = "vote_average"
+            case externalIDs = "external_ids"
+            case movieIMDbID = "imdb_id"
+            case createdBy = "created_by"
+        }
+
+        struct Credits: Decodable, Sendable {
+            let cast: [Credit]?
+            let crew: [Credit]?
+        }
+
+        struct Credit: Decodable, Sendable {
+            let id: Int
+            let name: String
+            let character: String?
+            let job: String?
+            let profilePath: String?
+
+            enum CodingKeys: String, CodingKey {
+                case id, name, character, job
+                case profilePath = "profile_path"
+            }
+        }
+
+        func remoteTitle(imdbRating: Double?) -> CargoIMDbLiteTitle {
+            var seenCast = Set<Int>()
+            let cast = (credits?.cast ?? [])
+                .filter { seenCast.insert($0.id).inserted }
+                .prefix(12)
+                .map {
+                    CargoIMDbLiteCastMember(
+                        id: $0.id, name: $0.name, role: $0.character,
+                        profileURL: $0.profilePath.map { "https://image.tmdb.org/t/p/w185\($0)" }
+                    )
+                }
+            let creators = type == .tv ? createdBy ?? [] : credits?.crew?.filter { $0.job == "Director" } ?? []
+            let imdbURL = imdbID.map { "https://www.imdb.com/title/\($0)" }
+            return CargoIMDbLiteTitle(
+                tmdbID: id,
+                imdbID: imdbID,
+                mediaType: type.rawValue,
+                title: title ?? name ?? "",
+                year: (releaseDate ?? firstAirDate).flatMap { Int($0.prefix(4)) },
+                overview: overview,
+                posterURL: posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
+                runtimeMinutes: runtime ?? episodeRunTime?.first,
+                seasons: numberOfSeasons,
+                tmdbRating: voteAverage,
+                imdbRating: imdbRating,
+                cast: cast,
+                directorOrCreator: creators.map(\.name),
+                triviaURL: imdbURL.flatMap { URL(string: "\($0)/trivia/") },
+                connectionsURL: imdbURL.flatMap { URL(string: "\($0)/movieconnections/") }
+            )
+        }
     }
 
     /// Reads one TV record by its canonical TMDB ID. This also exposes the
@@ -173,6 +310,7 @@ struct TMDBClient: Sendable {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 404 { throw ClientError.notFound }
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.statusMessage
             throw ClientError.requestFailed(message ?? "HTTP \(status)")
         }
@@ -208,7 +346,7 @@ struct TMDBClient: Sendable {
             case voteCount = "vote_count"
         }
     }
-    private struct ExternalIDs: Decodable {
+    struct ExternalIDs: Decodable, Sendable {
         let imdbID: String?
         enum CodingKeys: String, CodingKey { case imdbID = "imdb_id" }
     }

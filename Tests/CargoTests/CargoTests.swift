@@ -1,8 +1,34 @@
 import Foundation
 import XCTest
 @testable import Cargo
+import struct CargoRemoteKit.CargoIMDbLiteTitle
 
 final class CargoTests: XCTestCase {
+    @MainActor
+    func testIMDbLiteTitleRouteRequiresPairingAndUsesTypedIdentity() async throws {
+        let controller = StubIMDbLiteController()
+        let router = CargoRemoteAPIRouter(controller: controller, token: "test-token")
+        let route = "/v1/imdb-lite/title"
+        let auth = ["authorization": "Bearer test-token"]
+        let valid = Data(#"{"key":"tmdb:tv:125935"}"#.utf8)
+
+        let unauthorized = await router.handle(CargoAPIRequest(method: "POST", uri: route, headers: [:], body: valid))
+        let invalid = await router.handle(CargoAPIRequest(
+            method: "POST", uri: route, headers: auth, body: Data(#"{"key":"tt12/foo"}"#.utf8)
+        ))
+        XCTAssertEqual(unauthorized.statusCode, 401)
+        XCTAssertEqual(invalid.statusCode, 400)
+        XCTAssertTrue(controller.keys.isEmpty)
+
+        let response = await router.handle(CargoAPIRequest(method: "POST", uri: route, headers: auth, body: valid))
+        let payload = try JSONDecoder().decode(CargoAPIEnvelope<CargoIMDbLiteTitle>.self, from: response.body)
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(controller.keys, [.tmdb(.tv, 125935)])
+        XCTAssertEqual(payload.data?.directorOrCreator, ["Quinta Brunson"])
+        XCTAssertEqual(payload.data?.cast.first?.role, "Janine Teagues")
+        XCTAssertEqual(payload.data?.triviaURL?.host, "www.imdb.com")
+    }
+
     func testCrossPlatformNavigationPolicyStaysAligned() {
         XCTAssertEqual(
             CargoNavigationDestination.compactPrimary,
@@ -1244,6 +1270,32 @@ final class CargoTests: XCTestCase {
         await coordinator.goBackRemoteFolder()
         XCTAssertEqual(coordinator.remoteFolderName, "Put.io root")
         XCTAssertFalse(coordinator.canGoBackRemoteFolder)
+    }
+}
+
+@MainActor
+private final class StubIMDbLiteController: CargoRemoteControlling {
+    var keys: [CargoIMDbLiteTitleKey] = []
+
+    func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {
+        keys.append(key)
+        let fixture = Data(#"""
+        {
+            "id": 125935, "name": "Abbott Elementary", "number_of_seasons": 6,
+            "credits": {"cast": [{"id": 123, "name": "Quinta Brunson", "character": "Janine Teagues"}]},
+            "created_by": [{"id": 123, "name": "Quinta Brunson"}]
+        }
+        """#.utf8)
+        var details = try JSONDecoder().decode(TMDBClient.IMDbLiteDetails.self, from: fixture)
+        details.type = .tv
+        details.imdbID = "tt14218830"
+        return details.remoteTitle(imdbRating: nil)
+    }
+
+    func snapshot(clientID: UUID?) -> CargoRemoteSnapshot { fatalError("Unexpected snapshot") }
+    func search(query: String) async throws -> CargoRemoteSearchState { throw CargoRemoteAPIError.notFound }
+    func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot {
+        throw CargoRemoteAPIError.notFound
     }
 }
 

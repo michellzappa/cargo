@@ -52,6 +52,10 @@ struct CargoAPISearchRequest: Codable, Equatable, Sendable {
     let query: String
 }
 
+struct CargoIMDbLiteTitleRequest: Codable, Sendable {
+    let key: String
+}
+
 struct CargoRemoteEvent: Codable, Equatable, Sendable {
     let revision: UInt64
     let changed: Bool
@@ -86,6 +90,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case commandTargetNotFound(String)
     case presencePeerNotFound(UUID)
     case commandFailed(String)
+    case metadataUnavailable
+    case titleNotFound
     case methodNotAllowed
     case requestTooLarge
     case internalFailure
@@ -104,6 +110,10 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "presence_peer_not_found", "Cargo does not have a connected client with id \(id.uuidString.lowercased()).")
         case .commandFailed(let message):
             (409, "command_failed", message)
+        case .metadataUnavailable:
+            (503, "metadata_unavailable", "Title metadata is unavailable on the resident.")
+        case .titleNotFound:
+            (404, "title_not_found", "No title matches that IMDb or TMDB ID.")
         case .methodNotAllowed:
             (405, "method_not_allowed", "The HTTP method is not supported for this route.")
         case .requestTooLarge:
@@ -234,6 +244,14 @@ final class CargoRemoteAPIRouter {
         case "/v1/discover/search":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await search(request, requestID: requestID)
+        case "/v1/imdb-lite/title":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            guard request.body.count <= 1024 else { throw CargoRemoteAPIError.requestTooLarge }
+            guard let payload = try? decoder.decode(CargoIMDbLiteTitleRequest.self, from: request.body),
+                  let key = CargoIMDbLiteTitleKey(payload.key) else {
+                throw CargoRemoteAPIError.badRequest("Use an IMDb ID or a typed TMDB key such as tmdb:tv:125935.")
+            }
+            return success(try await controller.imdbLiteTitle(for: key), requestID: requestID)
         case "/v1/commands":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await command(request, requestID: requestID, clientID: clientID)
