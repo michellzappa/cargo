@@ -10,22 +10,45 @@ private final class IMDbLiteFixtureURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let fixtureURL = Bundle.module.url(forResource: "IMDbLiteTitle", withExtension: "json")
-        let fixtureData = fixtureURL.flatMap { try? Data(contentsOf: $0) }
-        let body = bodyData().flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
-        let isExpectedRequest = request.httpMethod == "POST"
-            && request.url?.path == "/v1/imdb-lite/title"
+        let path = request.url?.path
+        let body = bodyData().flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let hasPairedHeaders = request.httpMethod == "POST"
             && request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token"
             && request.value(forHTTPHeaderField: "X-Cargo-Client-ID") == "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
-            && ["tt14218830", "tmdb:tv:125935"].contains(body?["key"] ?? "")
+        let responseFixture: String?
+        let isExpectedRequest: Bool
+        switch path {
+        case "/v1/imdb-lite/title":
+            responseFixture = "IMDbLiteTitle"
+            isExpectedRequest = hasPairedHeaders && ["tt14218830", "tmdb:tv:125935"].contains(body?["key"] as? String ?? "")
+        case "/v1/imdb-lite/search":
+            responseFixture = "IMDbLiteSearchPage"
+            let query = body?["query"] as? String
+            let mediaType = body?["mediaType"] as? String
+            let page = body?["page"] as? Int
+            let companyID = body?["companyID"] as? Int
+            let isTitleSearch = query == "tt14218830" && companyID == nil
+            let isCompanyBrowse = query == "" && companyID == 41077
+            isExpectedRequest = hasPairedHeaders && (isTitleSearch || isCompanyBrowse) && mediaType == "tv" && page == 1
+        case "/v1/imdb-lite/companies":
+            responseFixture = "IMDbLiteCompanies"
+            isExpectedRequest = hasPairedHeaders && (body?["query"] as? String) == "A24"
+        default:
+            responseFixture = nil
+            isExpectedRequest = false
+        }
 
         let responseBody: Data
         let statusCode: Int
-        if isExpectedRequest, let fixtureData, let title = try? JSONSerialization.jsonObject(with: fixtureData) {
+        if let responseFixture,
+           isExpectedRequest,
+           let fixtureURL = Bundle.module.url(forResource: responseFixture, withExtension: "json"),
+           let fixtureData = try? Data(contentsOf: fixtureURL),
+           let payload = try? JSONSerialization.jsonObject(with: fixtureData) {
             responseBody = (try? JSONSerialization.data(withJSONObject: [
                 "ok": true,
                 "requestID": "fixture-request",
-                "data": title
+                "data": payload
             ])) ?? Data()
             statusCode = 200
         } else {
@@ -242,6 +265,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertEqual(byIMDbID.runtimeMinutes, 22)
         XCTAssertEqual(byIMDbID.cast.first?.role, "Janine Teagues")
         XCTAssertEqual(byIMDbID.triviaURL?.host, "www.imdb.com")
+        XCTAssertEqual(byIMDbID.productionCompanies?.first?.name, "A24")
 
         let byTMDBID = try await client.imdbLiteTitle(key: "TMDB:TV:125935")
         XCTAssertEqual(byTMDBID.title, "Abbott Elementary")
@@ -249,6 +273,45 @@ final class CargoRemoteKitTests: XCTestCase {
         do {
             _ = try await client.imdbLiteTitle(key: " \n ")
             XCTFail("An empty key must not make a request.")
+        } catch let error as CargoRemoteAPIClient.ClientError {
+            XCTAssertEqual(error, .invalidRequest)
+        }
+
+        let fixtureURL = try XCTUnwrap(Bundle.module.url(forResource: "IMDbLiteTitle", withExtension: "json"))
+        var legacyTitle = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as? [String: Any])
+        legacyTitle.removeValue(forKey: "productionCompanies")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyTitle)
+        XCTAssertNil(try JSONDecoder().decode(CargoIMDbLiteTitle.self, from: legacyData).productionCompanies)
+    }
+
+    func testIMDbLiteSearchAndCompanyPostFixtures() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteFixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = CargoRemoteAPIClient(
+            baseURL: URL(string: "https://cargo.example")!,
+            token: "fixture-token",
+            clientID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
+            session: session
+        )
+
+        let search = try await client.searchIMDbLite(query: "tt14218830", mediaType: .tv)
+        XCTAssertEqual(search.results.first?.id, "tmdb:tv:125935")
+        XCTAssertEqual(search.results.first?.libraryItemID, "show:Abbott Elementary (2021)")
+        XCTAssertTrue(search.results.first?.isWatchlisted == true)
+        XCTAssertEqual(search.nextPage, 2)
+
+        let companyTitles = try await client.searchIMDbLite(query: "", mediaType: .tv, companyID: 41077)
+        XCTAssertEqual(companyTitles.results.first?.title, "Abbott Elementary")
+
+        let companies = try await client.searchIMDbLiteCompanies(query: "A24")
+        XCTAssertEqual(companies.first?.id, 41077)
+        XCTAssertEqual(companies.first?.name, "A24")
+
+        do {
+            _ = try await client.searchIMDbLite(query: "Abbott", mediaType: .tv, companyID: 41077)
+            XCTFail("Title search and company browse must stay separate requests.")
         } catch let error as CargoRemoteAPIClient.ClientError {
             XCTAssertEqual(error, .invalidRequest)
         }

@@ -67,6 +67,40 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_imdb_lite_search",
+            description: "Search for movie or TV titles, or browse titles by a TMDB production company ID.",
+            properties: [
+                "query": ["type": "string", "description": "A title or IMDb ID."],
+                "company_id": ["type": "integer", "minimum": 1],
+                "media_type": ["type": "string", "enum": ["all", "movie", "tv"]],
+                "page": ["type": "integer", "minimum": 1, "maximum": 500]
+            ],
+            required: [],
+            arguments: { input in
+                let query = input["query"] as? String
+                let companyID = input["company_id"] as? Int
+                var args: [String]
+                switch (query, companyID) {
+                case (let query?, nil): args = ["imdb-lite", "search", query]
+                case (nil, let id?): args = ["imdb-lite", "browse", String(id)]
+                default: throw InvalidArguments(message: "Provide either query or company_id.")
+                }
+                if let type = input["media_type"] as? String { args += ["--type", type] }
+                if let page = input["page"] as? Int { args += ["--page", String(page)] }
+                return args
+            }
+        ),
+        Tool(
+            name: "cargo_imdb_lite_companies",
+            description: "Find production companies by name and return their TMDB IDs.",
+            properties: ["query": ["type": "string"]],
+            required: ["query"],
+            arguments: { input in
+                guard let query = input["query"] as? String else { throw InvalidArguments(message: "query is required.") }
+                return ["imdb-lite", "companies", query]
+            }
+        ),
+        Tool(
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([

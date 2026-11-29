@@ -16,7 +16,7 @@ let package = Package(
         .testTarget(
             name: "CargoRemoteKitTests",
             dependencies: ["CargoRemoteKit"],
-            resources: [.copy("Fixtures/IMDbLiteTitle.json")]
+            resources: [.process("Fixtures")]
         )
     ]
 )

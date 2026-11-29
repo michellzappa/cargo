@@ -20,5 +20,13 @@
   ],
   "directorOrCreator": ["Quinta Brunson"],
   "triviaURL": "https://www.imdb.com/title/tt14218830/trivia/",
-  "connectionsURL": "https://www.imdb.com/title/tt14218830/movieconnections/"
+  "connectionsURL": "https://www.imdb.com/title/tt14218830/movieconnections/",
+  "productionCompanies": [
+    {
+      "id": 41077,
+      "name": "A24",
+      "logoURL": "https://image.tmdb.org/t/p/w500/a24.png",
+      "originCountry": "US"
+    }
+  ]
 }

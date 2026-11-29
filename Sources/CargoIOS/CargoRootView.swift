@@ -930,6 +930,12 @@ struct CargoDiscoverView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !showingSearchResults {
                         CargoMediaViewModeMenu(selection: $viewMode)
+                        NavigationLink {
+                            CargoIMDbLiteBrowseView()
+                        } label: {
+                            Text("Titles")
+                        }
+                        .accessibilityLabel("Search titles")
                     }
                     Button {
                         Task { await model.execute(.refreshChillCatalog) }

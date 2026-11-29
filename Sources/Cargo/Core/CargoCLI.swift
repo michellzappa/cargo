@@ -1,3 +1,5 @@
+import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
+import enum CargoRemoteKit.CargoIMDbLiteMediaType
 import Foundation
 
 /// Terminal and agent access to Cargo: `Cargo --cli <command>`, installed as
@@ -41,6 +43,9 @@ enum CargoCLI {
                                set one episode's state in the ledger
       state                    the whole snapshot
       imdb-lite <title-key>    title details by IMDb ID or typed TMDB ID
+      imdb-lite search <title-or-id> [--type all|movie|tv] [--page <n>]
+      imdb-lite companies <name>
+      imdb-lite browse <company-id> [--type all|movie|tv] [--page <n>]
       search-releases <query>  search Chill through the resident
       local [key]              Cargo's state file, with local paths and settings
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
@@ -145,11 +150,7 @@ enum CargoCLI {
         case "state":
             return try await residentSnapshot()
         case "imdb-lite":
-            guard arguments.count == 2, let key = arguments.last, CargoIMDbLiteTitleKey(key) != nil else {
-                throw Failure(message: "Use cargoctl imdb-lite <IMDb ID or typed TMDB key>.")
-            }
-            let body = try JSONEncoder().encode(CargoIMDbLiteTitleRequest(key: key))
-            return try await residentData(path: "/v1/imdb-lite/title", method: "POST", body: body)
+            return try await imdbLite(Array(arguments.dropFirst()))
         case "search-releases":
             let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { throw Failure(message: "Use cargoctl search-releases <query>.") }
@@ -172,6 +173,61 @@ enum CargoCLI {
     }
 
     // MARK: - Resident API
+
+    private static func imdbLite(_ arguments: [String]) async throws -> Any {
+        guard let action = arguments.first else {
+            throw Failure(message: "Use cargoctl imdb-lite <title-key>, search, companies, or browse.")
+        }
+        let encoder = JSONEncoder()
+        if action == "companies" {
+            let query = arguments.dropFirst().joined(separator: " ")
+            let body = try encoder.encode(CargoAPISearchRequest(query: query))
+            return try await residentData(path: "/v1/imdb-lite/companies", method: "POST", body: body)
+        }
+        guard action == "search" || action == "browse" else {
+            guard arguments.count == 1, CargoIMDbLiteTitleKey(action) != nil else {
+                throw Failure(message: "Use cargoctl imdb-lite <IMDb ID or typed TMDB key>.")
+            }
+            let body = try encoder.encode(CargoIMDbLiteTitleRequest(key: action))
+            return try await residentData(path: "/v1/imdb-lite/title", method: "POST", body: body)
+        }
+
+        var values = arguments.dropFirst()
+        var words: [String] = []
+        var mediaType = CargoIMDbLiteMediaType.all
+        var page = 1
+        while let argument = values.popFirst() {
+            switch argument {
+            case "--type":
+                guard let raw = values.popFirst(), let parsed = CargoIMDbLiteMediaType(rawValue: raw) else {
+                    throw Failure(message: "--type needs all, movie, or tv.")
+                }
+                mediaType = parsed
+            case "--page":
+                guard let raw = values.popFirst(), let parsed = Int(raw), (1...500).contains(parsed) else {
+                    throw Failure(message: "--page needs a number from 1 to 500.")
+                }
+                page = parsed
+            default:
+                words.append(argument)
+            }
+        }
+
+        let query: String
+        let companyID: Int?
+        if action == "browse" {
+            guard words.count == 1, let id = words.first.flatMap(Int.init), id > 0 else {
+                throw Failure(message: "Use cargoctl imdb-lite browse <company-id>.")
+            }
+            (query, companyID) = ("", id)
+        } else {
+            (query, companyID) = (words.joined(separator: " "), nil)
+        }
+        let body = try encoder.encode(CargoIMDbLiteSearchRequest(
+            query: query, mediaType: mediaType, companyID: companyID, page: page
+        ))
+        return try await residentData(path: "/v1/imdb-lite/search", method: "POST", body: body)
+    }
 
     private static func residentData(path: String, method: String = "GET", body: Data? = nil) async throws -> Any {
         guard let token = KeychainStore().readRemoteAPIToken(), !token.isEmpty else {

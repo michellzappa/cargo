@@ -255,6 +255,21 @@ final class CargoClientModel {
         return details
     }
 
+    func searchIMDbLite(
+        query: String,
+        mediaType: CargoIMDbLiteMediaType,
+        companyID: Int? = nil,
+        page: Int = 1
+    ) async throws -> CargoIMDbLiteSearchPage {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.searchIMDbLite(query: query, mediaType: mediaType, companyID: companyID, page: page)
+    }
+
+    func searchIMDbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.searchIMDbLiteCompanies(query: query)
+    }
+
     private static func matchesIMDbLiteTitle(_ details: CargoIMDbLiteTitle, key value: String) -> Bool {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

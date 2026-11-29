@@ -194,6 +194,8 @@ POST /v1/presence/register | /heartbeat | /unregister
 GET  /v1/discover/catalog
 POST /v1/discover/search           {"query":"The Bear 2024"}   (stateless)
 POST /v1/imdb-lite/title           {"key":"tt14218830"}        (read-only)
+POST /v1/imdb-lite/search          {"query":"The Matrix","mediaType":"movie","page":1}
+POST /v1/imdb-lite/companies       {"query":"A24"}
 POST /v1/commands                  {"type":"refresh"}
 ```
 
@@ -253,6 +255,11 @@ and iPhone app together to use the tracked watchlist handoff.
 In **Discover**, submit a title through **Search releases**. Results stay
 visible until you choose **Back to Catalog**.
 
+Open **Titles** in Discover to search by title, IMDb ID, or pasted IMDb title
+URL. Choose **Production Company** to browse A24 or another TMDB company
+with the movie or series filter. Open a result in Cargo to see its details
+or search Chill for a release.
+
 ### IMDb Lite CLI
 
 [IMDb Lite](imdb-lite/README.md) is a standalone tool for movie and TV search,
@@ -265,6 +272,9 @@ and optional OMDb credentials. IMDb trivia and connections open on IMDb.
 On the resident Mac, `cargoctl imdb-lite <title-key>` calls the same title
 endpoint. `imdb-lite cargo info <id>` adds read-only Library and Watchlist
 status and can use the resident for title metadata.
+`cargoctl imdb-lite search <query>`, `cargoctl imdb-lite companies <name>`,
+and `cargoctl imdb-lite browse <company-id>` use the paired search and browse
+endpoints.
 
 ## License
 

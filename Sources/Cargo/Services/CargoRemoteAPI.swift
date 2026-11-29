@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import Foundation
 import os
 
@@ -252,12 +253,43 @@ final class CargoRemoteAPIRouter {
                 throw CargoRemoteAPIError.badRequest("Use an IMDb ID or a typed TMDB key such as tmdb:tv:125935.")
             }
             return success(try await controller.imdbLiteTitle(for: key), requestID: requestID)
+        case "/v1/imdb-lite/search":
+            let payload = try imdbLiteRequest(CargoIMDbLiteSearchRequest.self, from: request)
+            let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let validTarget = if let companyID = payload.companyID {
+                companyID > 0 && query.isEmpty
+            } else {
+                !query.isEmpty && query.count <= 300
+            }
+            guard validTarget, (1...500).contains(payload.page) else {
+                throw CargoRemoteAPIError.badRequest("Provide one title query or company ID and a valid page.")
+            }
+            let search = CargoIMDbLiteSearchRequest(
+                query: query, mediaType: payload.mediaType, companyID: payload.companyID, page: payload.page
+            )
+            return success(try await controller.imdbLiteSearch(search, clientID: clientID), requestID: requestID)
+        case "/v1/imdb-lite/companies":
+            let payload = try imdbLiteRequest(CargoAPISearchRequest.self, from: request)
+            let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty, query.count <= 120 else {
+                throw CargoRemoteAPIError.badRequest("Provide a company name.")
+            }
+            return success(try await controller.imdbLiteCompanies(query: query), requestID: requestID)
         case "/v1/commands":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await command(request, requestID: requestID, clientID: clientID)
         default:
             throw CargoRemoteAPIError.notFound
         }
+    }
+
+    private func imdbLiteRequest<Body: Decodable>(_ type: Body.Type, from request: CargoAPIRequest) throws -> Body {
+        guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+        guard request.body.count <= 4096 else { throw CargoRemoteAPIError.requestTooLarge }
+        guard let payload = try? decoder.decode(type, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a valid IMDb Lite search request.")
+        }
+        return payload
     }
 
     private func search(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

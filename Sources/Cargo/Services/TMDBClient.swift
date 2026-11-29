@@ -77,8 +77,13 @@ struct TMDBClient: Sendable {
     }
 
     let apiKey: String
-    private let session = URLSession.shared
+    private let session: URLSession
     private let base = URL(string: "https://api.themoviedb.org/3/")!
+
+    init(apiKey: String, session: URLSession = .shared) {
+        self.apiKey = apiKey
+        self.session = session
+    }
 
     func find(imdbID: String) async throws -> TMDBMetadata {
         let envelope: FindEnvelope = try await get("find/\(imdbID)", ["external_source": "imdb_id"])
@@ -123,6 +128,137 @@ struct TMDBClient: Sendable {
         return details
     }
 
+    func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
+        if let companyID = request.companyID {
+            let filters = ["with_companies": String(companyID), "page": String(request.page), "include_adult": "false"]
+            if request.mediaType == .all {
+                async let movie: IMDbLiteSearchEnvelope = get("discover/movie", filters)
+                async let tv: IMDbLiteSearchEnvelope = get("discover/tv", filters)
+                let (movies, shows) = try await (movie, tv)
+                let movieHits = movies.hits(as: .movie)
+                let tvHits = shows.hits(as: .tv)
+                // Alternate the provider's ranking so one media type cannot bury the other.
+                var results: [CargoIMDbLiteSearchHit] = []
+                for index in 0..<max(movieHits.count, tvHits.count) {
+                    if movieHits.indices.contains(index) { results.append(movieHits[index]) }
+                    if tvHits.indices.contains(index) { results.append(tvHits[index]) }
+                }
+                return CargoIMDbLiteSearchPage(
+                    results: results,
+                    nextPage: Self.nextIMDbLitePage(after: request.page, total: max(movies.totalPages, shows.totalPages))
+                )
+            }
+            let envelope: IMDbLiteSearchEnvelope = try await get("discover/\(request.mediaType.rawValue)", filters)
+            return envelope.page(as: request.mediaType, number: request.page)
+        }
+
+        if let key = Self.imdbLiteKey(fromSearch: request.query) {
+            return try await imdbLiteSearch(key: key, request: request)
+        }
+        let path = request.mediaType == .all ? "search/multi" : "search/\(request.mediaType.rawValue)"
+        let envelope: IMDbLiteSearchEnvelope = try await get(path, [
+            "query": request.query, "page": String(request.page), "include_adult": "false"
+        ])
+        return envelope.page(as: request.mediaType, number: request.page)
+    }
+
+    private static func imdbLiteKey(fromSearch query: String) -> CargoIMDbLiteTitleKey? {
+        if let key = CargoIMDbLiteTitleKey(query) { return key }
+        guard let url = URLComponents(string: query), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+              ["imdb.com", "www.imdb.com", "m.imdb.com"].contains(url.host?.lowercased() ?? "") else { return nil }
+        let segments = url.path.split(separator: "/")
+        guard segments.count >= 2, segments[0] == "title",
+              let key = CargoIMDbLiteTitleKey(String(segments[1])), case .imdb = key else { return nil }
+        return key
+    }
+
+    private func imdbLiteSearch(
+        key: CargoIMDbLiteTitleKey,
+        request: CargoIMDbLiteSearchRequest
+    ) async throws -> CargoIMDbLiteSearchPage {
+        let emptyPage = CargoIMDbLiteSearchPage(results: [], nextPage: nil)
+        guard request.page == 1 else { return emptyPage }
+        let hits: [CargoIMDbLiteSearchHit]
+        switch key {
+        case .imdb(let id):
+            let envelope: FindEnvelope = try await get("find/\(id)", ["external_source": "imdb_id"])
+            hits = envelope.movieResults.compactMap { $0.searchHit(as: .movie, imdbID: id) }
+                + envelope.tvResults.compactMap { $0.searchHit(as: .tv, imdbID: id) }
+        case .tmdb:
+            do {
+                let details = try await imdbLiteTitle(for: key)
+                hits = [details.searchHit]
+            } catch ClientError.notFound {
+                return emptyPage
+            }
+        }
+        return CargoIMDbLiteSearchPage(
+            results: hits.filter { request.mediaType == .all || request.mediaType == $0.mediaType },
+            nextPage: nil
+        )
+    }
+
+    func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
+        let envelope: IMDbLiteCompanyEnvelope = try await get("search/company", ["query": query])
+        var seen = Set<Int>()
+        return envelope.results.compactMap(\.remoteCompany).filter { seen.insert($0.id).inserted }
+    }
+
+    private static func nextIMDbLitePage(after page: Int, total: Int) -> Int? {
+        page < min(500, total) ? page + 1 : nil
+    }
+
+    private struct IMDbLiteCompanyEnvelope: Decodable {
+        let results: [IMDbLiteCompany]
+    }
+
+    struct IMDbLiteCompany: Decodable, Sendable {
+        let id: Int
+        let name: String
+        let logoPath: String?
+        let originCountry: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, name
+            case logoPath = "logo_path"
+            case originCountry = "origin_country"
+        }
+
+        var remoteCompany: CargoIMDbLiteCompany? {
+            guard id > 0, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return CargoIMDbLiteCompany(
+                id: id, name: name, logoURL: logoPath.map { "https://image.tmdb.org/t/p/w185\($0)" },
+                originCountry: originCountry
+            )
+        }
+    }
+
+    private struct IMDbLiteSearchEnvelope: Decodable, Sendable {
+        let results: [Result]
+        let totalPages: Int
+
+        enum CodingKeys: String, CodingKey {
+            case results
+            case totalPages = "total_pages"
+        }
+
+        func hits(as mediaType: CargoIMDbLiteMediaType) -> [CargoIMDbLiteSearchHit] {
+            results.compactMap { result in
+                guard let type = mediaType == .all
+                        ? result.mediaType.flatMap(CargoIMDbLiteMediaType.init(rawValue:))
+                        : mediaType else { return nil }
+                return result.searchHit(as: type)
+            }
+        }
+
+        func page(as type: CargoIMDbLiteMediaType, number: Int) -> CargoIMDbLiteSearchPage {
+            CargoIMDbLiteSearchPage(
+                results: hits(as: type),
+                nextPage: TMDBClient.nextIMDbLitePage(after: number, total: totalPages)
+            )
+        }
+    }
+
     struct IMDbLiteDetails: Decodable, Sendable {
         let id: Int
         let title: String?
@@ -139,6 +275,7 @@ struct TMDBClient: Sendable {
         let movieIMDbID: String?
         let credits: Credits?
         let createdBy: [Credit]?
+        let productionCompanies: [IMDbLiteCompany]?
         var type: TMDBMetadata.MediaType = .movie
         var imdbID: String?
 
@@ -153,6 +290,7 @@ struct TMDBClient: Sendable {
             case externalIDs = "external_ids"
             case movieIMDbID = "imdb_id"
             case createdBy = "created_by"
+            case productionCompanies = "production_companies"
         }
 
         struct Credits: Decodable, Sendable {
@@ -171,6 +309,15 @@ struct TMDBClient: Sendable {
                 case id, name, character, job
                 case profilePath = "profile_path"
             }
+        }
+
+        var searchHit: CargoIMDbLiteSearchHit {
+            CargoIMDbLiteSearchHit(
+                tmdbID: id, imdbID: imdbID, mediaType: type == .movie ? .movie : .tv,
+                title: title ?? name ?? "", year: (releaseDate ?? firstAirDate).flatMap { Int($0.prefix(4)) },
+                overview: overview, posterURL: posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
+                tmdbRating: voteAverage, libraryItemID: nil, isWatchlisted: false
+            )
         }
 
         func remoteTitle(imdbRating: Double?) -> CargoIMDbLiteTitle {
@@ -201,7 +348,8 @@ struct TMDBClient: Sendable {
                 cast: cast,
                 directorOrCreator: creators.map(\.name),
                 triviaURL: imdbURL.flatMap { URL(string: "\($0)/trivia/") },
-                connectionsURL: imdbURL.flatMap { URL(string: "\($0)/movieconnections/") }
+                connectionsURL: imdbURL.flatMap { URL(string: "\($0)/movieconnections/") },
+                productionCompanies: productionCompanies?.compactMap(\.remoteCompany)
             )
         }
     }
@@ -323,7 +471,7 @@ struct TMDBClient: Sendable {
         enum CodingKeys: String, CodingKey { case movieResults = "movie_results", tvResults = "tv_results" }
     }
     private struct SearchEnvelope: Decodable { let results: [Result] }
-    private struct Result: Decodable {
+    private struct Result: Decodable, Sendable {
         let id: Int
         let title: String?
         let name: String?
@@ -335,8 +483,11 @@ struct TMDBClient: Sendable {
         let voteCount: Int?
         let releaseDate: String?
         let firstAirDate: String?
+        let mediaType: String?
+        let adult: Bool?
         enum CodingKeys: String, CodingKey {
-            case id, title, name, overview
+            case id, title, name, overview, adult
+            case mediaType = "media_type"
             case originalTitle = "original_title"
             case originalName = "original_name"
             case posterPath = "poster_path"
@@ -344,6 +495,16 @@ struct TMDBClient: Sendable {
             case firstAirDate = "first_air_date"
             case voteAverage = "vote_average"
             case voteCount = "vote_count"
+        }
+
+        func searchHit(as type: CargoIMDbLiteMediaType, imdbID: String? = nil) -> CargoIMDbLiteSearchHit? {
+            guard id > 0, adult != true, type != .all, let title = title ?? name, !title.isEmpty else { return nil }
+            return CargoIMDbLiteSearchHit(
+                tmdbID: id, imdbID: imdbID, mediaType: type, title: title,
+                year: (releaseDate ?? firstAirDate).flatMap { Int($0.prefix(4)) },
+                overview: overview, posterURL: posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
+                tmdbRating: voteAverage, libraryItemID: nil, isWatchlisted: false
+            )
         }
     }
     struct ExternalIDs: Decodable, Sendable {

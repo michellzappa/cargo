@@ -317,6 +317,8 @@ struct CargoTitleDetailView: View {
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
+    var showsProviderLinks = true
+    var onCompanySelected: ((CargoIMDbLiteCompany) -> Void)? = nil
     let onAction: (CargoTitleDetailAction) -> Void
 
     private var enrichmentTaskID: String {
@@ -416,23 +418,24 @@ struct CargoTitleDetailView: View {
                             .frame(maxWidth: .infinity)
                         }
 
-                        if let externalURL = detail.externalURL,
+                        if showsProviderLinks,
+                           let externalURL = detail.externalURL,
                            let externalLabel = detail.externalLabel {
                             Link(externalLabel, destination: externalURL)
                                 .frame(maxWidth: .infinity)
                         }
 
-                        if let imdbURL = imdbURL(for: enrichment?.imdbID), detail.externalLabel != "Open on IMDb" {
+                        if showsProviderLinks, let imdbURL = imdbURL(for: enrichment?.imdbID), detail.externalLabel != "Open on IMDb" {
                             Link("Open on IMDb", destination: imdbURL)
                                 .frame(maxWidth: .infinity)
                         }
 
-                        if let url = safeIMDbLiteLink(enrichment?.triviaURL) {
+                        if showsProviderLinks, let url = safeIMDbLiteLink(enrichment?.triviaURL) {
                             Link("IMDb Trivia", destination: url)
                                 .frame(maxWidth: .infinity)
                         }
 
-                        if let url = safeIMDbLiteLink(enrichment?.connectionsURL) {
+                        if showsProviderLinks, let url = safeIMDbLiteLink(enrichment?.connectionsURL) {
                             Link("IMDb Connections", destination: url)
                                 .frame(maxWidth: .infinity)
                         }
@@ -445,6 +448,29 @@ struct CargoTitleDetailView: View {
                             Text(enrichment.directorOrCreator.joined(separator: ", "))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let companies = enrichment?.productionCompanies, !companies.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Production Companies")
+                                .font(.headline)
+                            ForEach(companies) { company in
+                                if let onCompanySelected {
+                                    Button {
+                                        onCompanySelected(company)
+                                        dismiss()
+                                    } label: {
+                                        Label(company.name, systemImage: "building.2")
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    Label(company.name, systemImage: "building.2")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
 
@@ -464,7 +490,7 @@ struct CargoTitleDetailView: View {
                                         }
                                     }
                                     Spacer(minLength: 0)
-                                    if let url = tmdbPersonURL(id: member.id) {
+                                    if showsProviderLinks, let url = tmdbPersonURL(id: member.id) {
                                         Link("Profile", destination: url)
                                             .font(.caption)
                                     }

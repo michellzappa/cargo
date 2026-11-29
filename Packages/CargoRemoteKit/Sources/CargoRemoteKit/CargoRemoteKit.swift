@@ -344,6 +344,7 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let directorOrCreator: [String]
     public let triviaURL: URL?
     public let connectionsURL: URL?
+    public let productionCompanies: [CargoIMDbLiteCompany]?
 
     public init(
         tmdbID: Int,
@@ -360,7 +361,8 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         cast: [CargoIMDbLiteCastMember],
         directorOrCreator: [String],
         triviaURL: URL?,
-        connectionsURL: URL?
+        connectionsURL: URL?,
+        productionCompanies: [CargoIMDbLiteCompany]? = nil
     ) {
         self.tmdbID = tmdbID
         self.imdbID = imdbID
@@ -377,6 +379,100 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         self.directorOrCreator = directorOrCreator
         self.triviaURL = triviaURL
         self.connectionsURL = connectionsURL
+        self.productionCompanies = productionCompanies
+    }
+}
+
+public enum CargoIMDbLiteMediaType: String, Codable, CaseIterable, Sendable, Identifiable {
+    case all
+    case movie
+    case tv
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .all: "All"
+        case .movie: "Movies"
+        case .tv: "TV"
+        }
+    }
+}
+
+public struct CargoIMDbLiteSearchRequest: Codable, Equatable, Sendable {
+    public let query: String
+    public let mediaType: CargoIMDbLiteMediaType
+    public let companyID: Int?
+    public let page: Int
+
+    public init(query: String, mediaType: CargoIMDbLiteMediaType = .all, companyID: Int? = nil, page: Int = 1) {
+        self.query = query
+        self.mediaType = mediaType
+        self.companyID = companyID
+        self.page = page
+    }
+}
+
+public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable {
+    public let tmdbID: Int
+    public let imdbID: String?
+    public let mediaType: CargoIMDbLiteMediaType
+    public let title: String
+    public let year: Int?
+    public let overview: String?
+    public let posterURL: String?
+    public let tmdbRating: Double?
+    public let libraryItemID: String?
+    public let isWatchlisted: Bool
+
+    public var id: String { "tmdb:\(mediaType.rawValue):\(tmdbID)" }
+
+    public init(
+        tmdbID: Int,
+        imdbID: String?,
+        mediaType: CargoIMDbLiteMediaType,
+        title: String,
+        year: Int?,
+        overview: String?,
+        posterURL: String?,
+        tmdbRating: Double?,
+        libraryItemID: String?,
+        isWatchlisted: Bool
+    ) {
+        self.tmdbID = tmdbID
+        self.imdbID = imdbID
+        self.mediaType = mediaType
+        self.title = title
+        self.year = year
+        self.overview = overview
+        self.posterURL = posterURL
+        self.tmdbRating = tmdbRating
+        self.libraryItemID = libraryItemID
+        self.isWatchlisted = isWatchlisted
+    }
+}
+
+public struct CargoIMDbLiteSearchPage: Codable, Equatable, Sendable {
+    public let results: [CargoIMDbLiteSearchHit]
+    public let nextPage: Int?
+
+    public init(results: [CargoIMDbLiteSearchHit], nextPage: Int?) {
+        self.results = results
+        self.nextPage = nextPage
+    }
+}
+
+public struct CargoIMDbLiteCompany: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let logoURL: String?
+    public let originCountry: String?
+
+    public init(id: Int, name: String, logoURL: String?, originCountry: String?) {
+        self.id = id
+        self.name = name
+        self.logoURL = logoURL
+        self.originCountry = originCountry
     }
 }
 
@@ -1293,6 +1389,28 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/imdb-lite/title", body: CargoIMDbLiteTitleRequest(key: normalizedKey))
     }
 
+    public func searchIMDbLite(
+        query: String,
+        mediaType: CargoIMDbLiteMediaType = .all,
+        companyID: Int? = nil,
+        page: Int = 1
+    ) async throws -> CargoIMDbLiteSearchPage {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isTitleSearch = companyID == nil && !query.isEmpty
+        let isCompanyBrowse = companyID.map { $0 > 0 && query.isEmpty } ?? false
+        guard page > 0, isTitleSearch || isCompanyBrowse else { throw ClientError.invalidRequest }
+        return try await post(
+            "v1/imdb-lite/search",
+            body: CargoIMDbLiteSearchRequest(query: query, mediaType: mediaType, companyID: companyID, page: page)
+        )
+    }
+
+    public func searchIMDbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { throw ClientError.invalidRequest }
+        return try await post("v1/imdb-lite/companies", body: CargoIMDbLiteCompanySearchRequest(query: query))
+    }
+
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
         try await post("v1/commands", body: command)
     }
@@ -1331,4 +1449,8 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
 
 private struct CargoIMDbLiteTitleRequest: Encodable, Sendable {
     let key: String
+}
+
+private struct CargoIMDbLiteCompanySearchRequest: Encodable, Sendable {
+    let query: String
 }

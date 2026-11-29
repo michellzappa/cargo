@@ -2,8 +2,65 @@ import Foundation
 import XCTest
 @testable import Cargo
 import struct CargoRemoteKit.CargoIMDbLiteTitle
+import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
+import struct CargoRemoteKit.CargoIMDbLiteSearchPage
+import struct CargoRemoteKit.CargoIMDbLiteCompany
 
 final class CargoTests: XCTestCase {
+    func testTMDBCompanyBrowseKeepsPagingAfterOneMediaTypeRunsOut() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteCompanyFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = TMDBClient(apiKey: "fixture", session: session)
+
+        let page = try await client.imdbLiteSearch(CargoIMDbLiteSearchRequest(
+            query: "", mediaType: .all, companyID: 12, page: 2
+        ))
+        XCTAssertEqual(page.results.map(\.title), ["Movie on Page Two"])
+        XCTAssertEqual(page.nextPage, 3)
+    }
+
+    @MainActor
+    func testIMDbLiteSearchAndCompanyRoutesValidateAndForwardPairing() async throws {
+        let controller = StubIMDbLiteController()
+        let router = CargoRemoteAPIRouter(controller: controller, token: "test-token")
+        let clientID = UUID()
+        let search = "/v1/imdb-lite/search"
+        let companies = "/v1/imdb-lite/companies"
+
+        func request(_ route: String, _ json: String, authorized: Bool = true) async -> CargoAPIResponse {
+            await router.handle(CargoAPIRequest(
+                method: "POST", uri: route, headers: authorized
+                    ? ["authorization": "Bearer test-token", "x-cargo-client-id": clientID.uuidString]
+                    : [:],
+                body: Data(json.utf8)
+            ))
+        }
+
+        let unauthorized = await request(companies, #"{"query":"A24"}"#, authorized: false)
+        let invalid = await request(search, #"{"query":"A24","mediaType":"all","companyID":0,"page":1}"#)
+        let invalidPage = await request(search, #"{"query":"","mediaType":"tv","companyID":12,"page":501}"#)
+        XCTAssertEqual(unauthorized.statusCode, 401)
+        XCTAssertEqual(invalid.statusCode, 400)
+        XCTAssertEqual(invalidPage.statusCode, 400)
+        XCTAssertNil(controller.searchRequest)
+        XCTAssertNil(controller.companyQuery)
+
+        let lookup = await request(companies, #"{"query":" A24 "}"#)
+        let browse = await request(search, #"{"query":"","mediaType":"movie","companyID":12,"page":2}"#)
+        let list = try JSONDecoder().decode(CargoAPIEnvelope<[CargoIMDbLiteCompany]>.self, from: lookup.body)
+        let page = try JSONDecoder().decode(CargoAPIEnvelope<CargoIMDbLiteSearchPage>.self, from: browse.body)
+        XCTAssertEqual(lookup.statusCode, 200)
+        XCTAssertEqual(browse.statusCode, 200)
+        XCTAssertEqual(controller.companyQuery, "A24")
+        XCTAssertEqual(controller.searchRequest?.companyID, 12)
+        XCTAssertEqual(controller.searchRequest?.page, 2)
+        XCTAssertEqual(controller.searchClientID, clientID)
+        XCTAssertEqual(list.data?.map(\.name), ["A24"])
+        XCTAssertEqual(page.data?.nextPage, 3)
+    }
+
     @MainActor
     func testIMDbLiteTitleRouteRequiresPairingAndUsesTypedIdentity() async throws {
         let controller = StubIMDbLiteController()
@@ -27,6 +84,7 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(payload.data?.directorOrCreator, ["Quinta Brunson"])
         XCTAssertEqual(payload.data?.cast.first?.role, "Janine Teagues")
         XCTAssertEqual(payload.data?.triviaURL?.host, "www.imdb.com")
+        XCTAssertEqual(payload.data?.productionCompanies?.first?.name, "Fixture Productions")
     }
 
     func testCrossPlatformNavigationPolicyStaysAligned() {
@@ -1276,6 +1334,20 @@ final class CargoTests: XCTestCase {
 @MainActor
 private final class StubIMDbLiteController: CargoRemoteControlling {
     var keys: [CargoIMDbLiteTitleKey] = []
+    var searchRequest: CargoIMDbLiteSearchRequest?
+    var searchClientID: UUID?
+    var companyQuery: String?
+
+    func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        searchRequest = request
+        searchClientID = clientID
+        return CargoIMDbLiteSearchPage(results: [], nextPage: request.page + 1)
+    }
+
+    func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
+        companyQuery = query
+        return [CargoIMDbLiteCompany(id: 12, name: "A24", logoURL: nil, originCountry: "US")]
+    }
 
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {
         keys.append(key)
@@ -1283,7 +1355,8 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
         {
             "id": 125935, "name": "Abbott Elementary", "number_of_seasons": 6,
             "credits": {"cast": [{"id": 123, "name": "Quinta Brunson", "character": "Janine Teagues"}]},
-            "created_by": [{"id": 123, "name": "Quinta Brunson"}]
+            "created_by": [{"id": 123, "name": "Quinta Brunson"}],
+            "production_companies": [{"id": 12, "name": "Fixture Productions", "origin_country": "US"}]
         }
         """#.utf8)
         var details = try JSONDecoder().decode(TMDBClient.IMDbLiteDetails.self, from: fixture)
@@ -1297,6 +1370,36 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot {
         throw CargoRemoteAPIError.notFound
     }
+}
+
+private final class IMDbLiteCompanyFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url,
+              let values = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              values.contains(URLQueryItem(name: "with_companies", value: "12")),
+              values.contains(URLQueryItem(name: "page", value: "2")) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let json: String
+        switch url.path {
+        case "/3/discover/movie":
+            json = #"{"total_pages":3,"results":[{"id":25,"title":"Movie on Page Two","release_date":"2026-01-01"}]}"#
+        case "/3/discover/tv":
+            json = #"{"total_pages":1,"results":[]}"#
+        default:
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 private final class StubDeleteRecorder: @unchecked Sendable {

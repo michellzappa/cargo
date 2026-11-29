@@ -1338,6 +1338,8 @@ protocol CargoRemoteControlling: AnyObject {
     func snapshot(clientID: UUID?) -> CargoRemoteSnapshot
     func search(query: String) async throws -> CargoRemoteSearchState
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle
+    func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
+    func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany]
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }
 
@@ -1441,12 +1443,9 @@ final class CargoRemoteController: CargoRemoteControlling {
     }
 
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {
-        guard let apiKey = coordinator.keychain.readTMDBKey(), !apiKey.isEmpty else {
-            throw CargoRemoteAPIError.metadataUnavailable
-        }
         let details: TMDBClient.IMDbLiteDetails
         do {
-            details = try await TMDBClient(apiKey: apiKey).imdbLiteTitle(for: key)
+            details = try await imdbLiteProvider().imdbLiteTitle(for: key)
         } catch TMDBClient.ClientError.notFound {
             throw CargoRemoteAPIError.titleNotFound
         } catch {
@@ -1457,6 +1456,57 @@ final class CargoRemoteController: CargoRemoteControlling {
             imdbRating = try? await coordinator.fetchDiscoverRatings(imdbID: imdbID, timeout: 4).imdbRating
         }
         return details.remoteTitle(imdbRating: imdbRating)
+    }
+
+    func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        let page: CargoIMDbLiteSearchPage
+        do {
+            page = try await imdbLiteProvider().imdbLiteSearch(request)
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+        let state = coordinator.state
+        func typedKey(_ metadata: TMDBMetadata) -> String {
+            "tmdb:\(metadata.mediaType.rawValue):\(metadata.tmdbID)"
+        }
+        let library = Dictionary(state.libraryItems.compactMap { item in
+            state.metadata[item.id].map { (typedKey($0), item.id) }
+        }, uniquingKeysWith: { first, _ in first })
+        let watchlist = coordinator.watchlistItems(for: clientID)
+        let watchlistIDs = Set(watchlist.map(\.id))
+        let watchlistByKey = Dictionary(watchlist.compactMap { item in
+            state.metadata[item.id].map { (typedKey($0), item.id) }
+        }, uniquingKeysWith: { first, _ in first })
+
+        let hits = page.results.map { hit in
+            let key = "tmdb:\(hit.mediaType.rawValue):\(hit.tmdbID)"
+            let libraryID = library[key]
+            let watchlistID = watchlistByKey[key]
+            let libraryIMDbID = libraryID.flatMap { state.metadata[$0]?.imdbID }
+            let imdbID = hit.imdbID ?? libraryIMDbID ?? watchlistID
+            return CargoIMDbLiteSearchHit(
+                tmdbID: hit.tmdbID, imdbID: imdbID, mediaType: hit.mediaType, title: hit.title, year: hit.year,
+                overview: hit.overview, posterURL: hit.posterURL, tmdbRating: hit.tmdbRating,
+                libraryItemID: libraryID,
+                isWatchlisted: watchlistID != nil || imdbID.map(watchlistIDs.contains) == true
+            )
+        }
+        return CargoIMDbLiteSearchPage(results: hits, nextPage: page.nextPage)
+    }
+
+    func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
+        do {
+            return try await imdbLiteProvider().imdbLiteCompanies(query: query)
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+    }
+
+    private func imdbLiteProvider() throws -> TMDBClient {
+        guard let apiKey = coordinator.keychain.readTMDBKey(), !apiKey.isEmpty else {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+        return TMDBClient(apiKey: apiKey)
     }
 
     func execute(_ command: CargoRemoteCommand, clientID: UUID? = nil) async throws -> CargoRemoteSnapshot {
