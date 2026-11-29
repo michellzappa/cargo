@@ -426,6 +426,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                 self?.dismissDetail()
                 self?.browse(company: company)
             },
+            onTitleSelected: { [weak self] nextHit in self?.showDetail(for: nextHit) },
             backButtonTitle: "Back to Discover"
         )
         detailController = detail

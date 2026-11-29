@@ -1,8 +1,8 @@
 import AppKit
-import struct CargoRemoteKit.CargoIMDbLiteCastMember
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteTitle
+import struct CargoRemoteKit.CargoIMDbLiteWatchProvider
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
 
 struct DiscoverTitle: Equatable, Sendable {
@@ -43,6 +43,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let onShareEpisodeInTheater: (() -> Void)?
     private let onPersonSelected: ((Int, String) -> Void)?
     private let onCompanySelected: ((CargoIMDbLiteCompany) -> Void)?
+    private let onTitleSelected: ((CargoIMDbLiteSearchHit) -> Void)?
     private let backButtonTitle: String
 
     private let scrollView = NSScrollView()
@@ -51,14 +52,21 @@ final class DiscoverDetailViewController: NSViewController {
     private let backdropView = NSImageView()
     private let posterView = NSImageView()
     private let titleLabel = Theme.label(style: .pageTitle, wraps: true)
+    private let originalTitleLabel = Theme.label(style: .caption, color: .secondaryLabelColor, wraps: true)
+    private let taglineLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
     private let metadataLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
-    private let ratingsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: false)
+    private let ratingsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let genreLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let overviewLabel = Theme.label(style: .body, wraps: true)
+    private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let actionStack = NSStackView()
+    private let linksStack = NSStackView()
     private let sectionsStack = NSStackView()
     private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
+    private let watchTrailerButton = NSButton(title: "Watch Trailer", target: nil, action: nil)
+    private let triviaButton = NSButton(title: "Trivia", target: nil, action: nil)
+    private let connectionsButton = NSButton(title: "Connections", target: nil, action: nil)
     private let tmdbLinkButton = NSButton(title: "Open on TMDB", target: nil, action: nil)
     private let imdbLinkButton = NSButton(title: "Open on IMDb", target: nil, action: nil)
     private let searchButton = NSButton(title: "Search Releases", target: nil, action: nil)
@@ -82,6 +90,7 @@ final class DiscoverDetailViewController: NSViewController {
         onShareEpisodeInTheater: (() -> Void)? = nil,
         onPersonSelected: ((Int, String) -> Void)? = nil,
         onCompanySelected: ((CargoIMDbLiteCompany) -> Void)? = nil,
+        onTitleSelected: ((CargoIMDbLiteSearchHit) -> Void)? = nil,
         backButtonTitle: String = "Back to Discover"
     ) {
         self.seed = seed
@@ -92,6 +101,7 @@ final class DiscoverDetailViewController: NSViewController {
         self.onShareEpisodeInTheater = onShareEpisodeInTheater
         self.onPersonSelected = onPersonSelected
         self.onCompanySelected = onCompanySelected
+        self.onTitleSelected = onTitleSelected
         self.backButtonTitle = backButtonTitle
         super.init(nibName: nil, bundle: nil)
         title = seed.title
@@ -144,6 +154,7 @@ final class DiscoverDetailViewController: NSViewController {
         configureSections()
         contentStack.addArrangedSubview(heroCard)
         contentStack.addArrangedSubview(actionStack)
+        contentStack.addArrangedSubview(linksStack)
         contentStack.addArrangedSubview(statusLabel)
         contentStack.addArrangedSubview(sectionsStack)
 
@@ -203,15 +214,36 @@ final class DiscoverDetailViewController: NSViewController {
         posterView.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.font = .systemFont(ofSize: 26, weight: .bold)
+        originalTitleLabel.isHidden = true
+        originalTitleLabel.preferredMaxLayoutWidth = 520
+
+        let baseTaglineFont = Theme.LabelStyle.body.font
+        taglineLabel.font = NSFontManager.shared.convert(baseTaglineFont, toHaveTrait: .italicFontMask)
+        taglineLabel.isHidden = true
+        taglineLabel.preferredMaxLayoutWidth = 520
+
         ratingsLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         ratingsLabel.isHidden = true
+        ratingsLabel.preferredMaxLayoutWidth = 520
         metadataLabel.preferredMaxLayoutWidth = 520
         genreLabel.preferredMaxLayoutWidth = 520
         overviewLabel.preferredMaxLayoutWidth = 520
         overviewLabel.setContentHuggingPriority(.defaultLow, for: .vertical)
         overviewLabel.setContentCompressionResistancePriority(.required, for: .vertical)
 
-        let copyStack = NSStackView(views: [titleLabel, metadataLabel, ratingsLabel, genreLabel, overviewLabel])
+        awardsLabel.isHidden = true
+        awardsLabel.preferredMaxLayoutWidth = 520
+
+        let copyStack = NSStackView(views: [
+            titleLabel,
+            originalTitleLabel,
+            taglineLabel,
+            metadataLabel,
+            ratingsLabel,
+            genreLabel,
+            overviewLabel,
+            awardsLabel
+        ])
         copyStack.orientation = .vertical
         copyStack.alignment = .leading
         copyStack.spacing = 5
@@ -253,7 +285,17 @@ final class DiscoverDetailViewController: NSViewController {
         actionStack.spacing = 6
         actionStack.translatesAutoresizingMaskIntoConstraints = false
 
-        for button in [shareTheaterButton, shareEpisodeTheaterButton, searchButton, sendButton, bookmarkButton, subscribeButton, tmdbLinkButton, imdbLinkButton] {
+        for button in [
+            shareTheaterButton,
+            shareEpisodeTheaterButton,
+            watchTrailerButton,
+            searchButton,
+            sendButton,
+            bookmarkButton,
+            subscribeButton,
+            tmdbLinkButton,
+            imdbLinkButton
+        ] {
             button.bezelStyle = .rounded
             button.controlSize = .small
         }
@@ -263,6 +305,11 @@ final class DiscoverDetailViewController: NSViewController {
         shareTheaterButton.action = #selector(shareInTheater)
         shareEpisodeTheaterButton.target = self
         shareEpisodeTheaterButton.action = #selector(shareEpisodeInTheater)
+        watchTrailerButton.image = Theme.symbol("play.fill", pointSize: 11, weight: .medium)
+        watchTrailerButton.imagePosition = .imageLeading
+        watchTrailerButton.target = self
+        watchTrailerButton.action = #selector(openTrailer)
+        watchTrailerButton.isHidden = true
         searchButton.target = self
         searchButton.action = #selector(searchReleases)
         sendButton.target = self
@@ -281,8 +328,26 @@ final class DiscoverDetailViewController: NSViewController {
         actionStack.addArrangedSubview(sendButton)
         actionStack.addArrangedSubview(bookmarkButton)
         actionStack.addArrangedSubview(subscribeButton)
+        actionStack.addArrangedSubview(watchTrailerButton)
         actionStack.addArrangedSubview(tmdbLinkButton)
         actionStack.addArrangedSubview(imdbLinkButton)
+
+        linksStack.orientation = .horizontal
+        linksStack.alignment = .centerY
+        linksStack.spacing = 8
+        linksStack.translatesAutoresizingMaskIntoConstraints = false
+        linksStack.isHidden = true
+
+        for button in [triviaButton, connectionsButton] {
+            button.bezelStyle = .inline
+            button.controlSize = .small
+            button.isHidden = true
+            linksStack.addArrangedSubview(button)
+        }
+        triviaButton.target = self
+        triviaButton.action = #selector(openTrivia)
+        connectionsButton.target = self
+        connectionsButton.action = #selector(openConnections)
     }
 
     private func configureSections() {
@@ -364,6 +429,9 @@ final class DiscoverDetailViewController: NSViewController {
         imdbLinkButton.isHidden = seed.externalURL == nil && resolvedIMDbID == nil
 
         rebuildDetailSections(metadata: metadata)
+        if let imdbLiteTitle {
+            applyIMDbLitePresentation(imdbLiteTitle)
+        }
         loadIMDbLiteEnrichmentIfNeeded()
     }
 
@@ -373,6 +441,21 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func updateRatingsLabel() {
+        if let loaded = imdbLiteTitle {
+            let presentation = CargoTitlePresentation(title: loaded)
+            if !presentation.ratings.isEmpty {
+                let values = presentation.ratings.map { badge in
+                    if let detail = badge.detail, !detail.isEmpty {
+                        return "\(badge.source) \(badge.value) (\(detail))"
+                    }
+                    return "\(badge.source) \(badge.value)"
+                }
+                ratingsLabel.stringValue = values.joined(separator: "  ·  ")
+                ratingsLabel.isHidden = false
+                return
+            }
+        }
+
         var values: [String] = []
         if let rating = tmdbMetadata?.voteAverage ?? seed.rating, rating > 0 {
             values.append(String(format: "TMDB %.1f/10", rating))
@@ -395,12 +478,20 @@ final class DiscoverDetailViewController: NSViewController {
         }
 
         if let imdbLiteTitle {
-            if !imdbLiteTitle.cast.isEmpty {
-                sectionsStack.addArrangedSubview(makeCreditsSection(title: "Cast", members: Array(imdbLiteTitle.cast.prefix(10))))
+            let presentation = CargoTitlePresentation(title: imdbLiteTitle)
+
+            for section in presentation.creditSections {
+                let strip = CargoPersonStripView(
+                    title: section.title,
+                    members: section.members,
+                    onSelect: onPersonSelected
+                )
+                sectionsStack.addArrangedSubview(strip)
+                strip.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
-            if let directors = imdbLiteTitle.directorOrCreatorCredits, !directors.isEmpty {
-                sectionsStack.addArrangedSubview(makeCreditsSection(title: "Director / Creator", members: directors))
-            } else if !imdbLiteTitle.directorOrCreator.isEmpty {
+
+            if !presentation.creditSections.contains(where: { $0.id == "director-or-creator" }),
+               !imdbLiteTitle.directorOrCreator.isEmpty {
                 let heading = Theme.label("Director / Creator", style: .sectionHeader)
                 let names = Theme.label(imdbLiteTitle.directorOrCreator.joined(separator: ", "), style: .body, color: .secondaryLabelColor, wraps: true)
                 let stack = NSStackView(views: [heading, names])
@@ -409,8 +500,32 @@ final class DiscoverDetailViewController: NSViewController {
                 stack.spacing = 4
                 sectionsStack.addArrangedSubview(stack)
             }
+
+            if !presentation.streamingProviders.isEmpty || !presentation.rentOrBuyProviders.isEmpty {
+                let watchSection = makeWhereToWatchSection(
+                    streaming: presentation.streamingProviders,
+                    rentOrBuy: presentation.rentOrBuyProviders
+                )
+                sectionsStack.addArrangedSubview(watchSection)
+                watchSection.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+            }
+
+            if let networks = imdbLiteTitle.networks, !networks.isEmpty {
+                let networksSection = makeNetworksSection(networks: networks)
+                sectionsStack.addArrangedSubview(networksSection)
+                networksSection.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+            }
+
             if let companies = imdbLiteTitle.productionCompanies, !companies.isEmpty {
-                sectionsStack.addArrangedSubview(makeCompaniesSection(companies: companies))
+                let companiesSection = makeCompaniesSection(companies: companies)
+                sectionsStack.addArrangedSubview(companiesSection)
+                companiesSection.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+            }
+
+            if let recs = imdbLiteTitle.recommendations, !recs.isEmpty {
+                let strip = RecommendationStripView(recommendations: recs, onSelect: onTitleSelected)
+                sectionsStack.addArrangedSubview(strip)
+                strip.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
         }
     }
@@ -425,55 +540,132 @@ final class DiscoverDetailViewController: NSViewController {
             guard let self else { return }
             guard let loaded = try? await coordinator.imdbLiteTitle(key: key), !Task.isCancelled else { return }
             self.imdbLiteTitle = loaded
-            if self.genreLabel.isHidden, let genres = loaded.genres, !genres.isEmpty {
-                self.genreLabel.stringValue = genres.joined(separator: "  ·  ")
-                self.genreLabel.isHidden = false
-            }
+            self.applyIMDbLitePresentation(loaded)
             self.rebuildDetailSections(metadata: self.tmdbMetadata)
             self.refreshBookmarkButton()
         }
     }
 
-    private func makeCreditsSection(title: String, members: [CargoIMDbLiteCastMember]) -> NSView {
-        let heading = Theme.label(title, style: .sectionHeader)
+    private func applyIMDbLitePresentation(_ loaded: CargoIMDbLiteTitle) {
+        let presentation = CargoTitlePresentation(title: loaded)
+
+        let posterTarget = tmdbMetadata?.posterURL
+            ?? seed.posterURL
+            ?? loaded.posterURL.flatMap(URL.init(string:))
+        loadPoster(posterTarget, into: posterView)
+
+        let backdropTarget = loaded.backdropURL.flatMap(URL.init(string:)) ?? posterTarget
+        loadPoster(backdropTarget, into: backdropView)
+
+        if let originalTitle = presentation.displayOriginalTitle {
+            originalTitleLabel.stringValue = originalTitle
+            originalTitleLabel.isHidden = false
+        } else {
+            originalTitleLabel.stringValue = ""
+            originalTitleLabel.isHidden = true
+        }
+
+        if let tagline = presentation.tagline {
+            taglineLabel.stringValue = tagline
+            taglineLabel.isHidden = false
+        } else {
+            taglineLabel.stringValue = ""
+            taglineLabel.isHidden = true
+        }
+
+        if !presentation.factPills.isEmpty {
+            metadataLabel.stringValue = presentation.factPills.joined(separator: "  ·  ")
+        }
+
+        updateRatingsLabel()
+
+        if genreLabel.isHidden, let genres = loaded.genres, !genres.isEmpty {
+            genreLabel.stringValue = genres.joined(separator: "  ·  ")
+            genreLabel.isHidden = false
+        }
+
+        if (tmdbMetadata?.overview ?? seed.overview)?.isEmpty != false,
+           let loadedOverview = loaded.overview,
+           !loadedOverview.isEmpty {
+            overviewLabel.stringValue = loadedOverview
+        }
+
+        if let awards = presentation.awards {
+            awardsLabel.stringValue = awards
+            awardsLabel.isHidden = false
+        } else {
+            awardsLabel.stringValue = ""
+            awardsLabel.isHidden = true
+        }
+
+        watchTrailerButton.isHidden = loaded.trailerURL == nil
+        triviaButton.isHidden = loaded.triviaURL == nil
+        connectionsButton.isHidden = loaded.connectionsURL == nil
+        linksStack.isHidden = triviaButton.isHidden && connectionsButton.isHidden
+        tmdbLinkButton.isHidden = tmdbMetadata == nil && seed.bookmarkHit == nil && loaded.tmdbID <= 0
+        imdbLinkButton.isHidden = seed.externalURL == nil && resolvedIMDbID == nil
+    }
+
+    private func makeWhereToWatchSection(
+        streaming: [CargoIMDbLiteWatchProvider],
+        rentOrBuy: [CargoIMDbLiteWatchProvider]
+    ) -> NSView {
+        let heading = Theme.label("Where to Watch", style: .sectionHeader)
         let stack = NSStackView(views: [heading])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 4
-        for member in members {
-            let labelText = member.role.map { "\(member.name) · \($0)" } ?? member.name
-            if let onPersonSelected, member.id > 0 {
-                let button = ActionButton(title: labelText) { onPersonSelected(member.id, member.name) }
-                button.bezelStyle = .inline
-                button.controlSize = .small
-                stack.addArrangedSubview(button)
-            } else {
-                stack.addArrangedSubview(Theme.label(labelText, style: .body, color: .secondaryLabelColor, wraps: true))
-            }
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        if !streaming.isEmpty {
+            let subheading = Theme.label("Stream", style: .detail, color: .secondaryLabelColor)
+            let flow = FlowChipContainer(views: streaming.map { ChipView(text: $0.name) })
+            stack.addArrangedSubview(subheading)
+            stack.addArrangedSubview(flow)
+            flow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+
+        if !rentOrBuy.isEmpty {
+            let subheading = Theme.label("Rent & Buy", style: .detail, color: .secondaryLabelColor)
+            let flow = FlowChipContainer(views: rentOrBuy.map { ChipView(text: $0.name) })
+            stack.addArrangedSubview(subheading)
+            stack.addArrangedSubview(flow)
+            flow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        return stack
+    }
+
+    private func makeNetworksSection(networks: [String]) -> NSView {
+        let heading = Theme.label("Networks", style: .sectionHeader)
+        let flow = FlowChipContainer(views: networks.map { ChipView(text: $0) })
+        let stack = NSStackView(views: [heading, flow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        flow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
     }
 
     private func makeCompaniesSection(companies: [CargoIMDbLiteCompany]) -> NSView {
         let heading = Theme.label("Production Companies", style: .sectionHeader)
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 6
-        for company in companies.prefix(6) {
+        let itemViews: [NSView] = companies.prefix(10).map { company in
             if let onCompanySelected {
                 let button = ActionButton(title: company.name) { onCompanySelected(company) }
                 button.bezelStyle = .rounded
                 button.controlSize = .small
-                row.addArrangedSubview(button)
-            } else {
-                row.addArrangedSubview(Theme.label(company.name, style: .detail, color: .secondaryLabelColor))
+                return button
             }
+            return ChipView(text: company.name)
         }
-        let stack = NSStackView(views: [heading, row])
+        let flow = FlowChipContainer(views: itemViews)
+        let stack = NSStackView(views: [heading, flow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        flow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
     }
 
@@ -530,7 +722,7 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private var resolvedIMDbID: String? {
-        if let id = tmdbMetadata?.imdbID ?? seed.imdbID, id.hasPrefix("tt") { return id }
+        if let id = tmdbMetadata?.imdbID ?? imdbLiteTitle?.imdbID ?? seed.imdbID, id.hasPrefix("tt") { return id }
         guard let value = seed.externalURL?.absoluteString,
               let range = value.range(of: "tt[0-9]+", options: .regularExpression)
         else { return nil }
@@ -648,6 +840,9 @@ final class DiscoverDetailViewController: NSViewController {
         } else if let hit = seed.bookmarkHit,
                   let url = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
             NSWorkspace.shared.open(url)
+        } else if let loaded = imdbLiteTitle, loaded.tmdbID > 0,
+                  let url = URL(string: "https://www.themoviedb.org/\(loaded.mediaType)/\(loaded.tmdbID)") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -657,6 +852,333 @@ final class DiscoverDetailViewController: NSViewController {
         } else if let imdbID = resolvedIMDbID, let url = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    @objc private func openTrailer() {
+        guard let url = imdbLiteTitle?.trailerURL else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func openTrivia() {
+        guard let url = imdbLiteTitle?.triviaURL else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func openConnections() {
+        guard let url = imdbLiteTitle?.connectionsURL else { return }
+        NSWorkspace.shared.open(url)
+    }
+}
+
+@MainActor
+private final class ChipView: NSView {
+    init(text: String) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+
+        let label = Theme.label(text, style: .detail, color: .labelColor)
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        addSubview(label)
+
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 3),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+    }
+}
+
+@MainActor
+private final class FlowChipContainer: NSView {
+    private let itemViews: [NSView]
+    private let horizontalSpacing: CGFloat
+    private let verticalSpacing: CGFloat
+    private var lastLayoutWidth: CGFloat = 0
+
+    init(views: [NSView], horizontalSpacing: CGFloat = 6, verticalSpacing: CGFloat = 6) {
+        self.itemViews = views
+        self.horizontalSpacing = horizontalSpacing
+        self.verticalSpacing = verticalSpacing
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+        for item in views {
+            item.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(item)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if abs(newSize.width - lastLayoutWidth) > 0.5 {
+            lastLayoutWidth = newSize.width
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let availableWidth = bounds.width > 0 ? bounds.width : 640
+        for (item, frame) in computeFrames(for: availableWidth).frames {
+            item.frame = frame
+        }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let width = bounds.width > 0 ? bounds.width : 640
+        let height = computeFrames(for: width).totalHeight
+        return NSSize(width: NSView.noIntrinsicMetric, height: height)
+    }
+
+    private func computeFrames(for width: CGFloat) -> (frames: [(NSView, NSRect)], totalHeight: CGFloat) {
+        var result: [(NSView, NSRect)] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+
+        for item in itemViews {
+            let size = item.fittingSize
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            result.append((item, NSRect(origin: NSPoint(x: x, y: y), size: size)))
+            x += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
+
+        let totalHeight = itemViews.isEmpty ? 0 : y + rowHeight
+        return (result, totalHeight)
+    }
+}
+
+@MainActor
+private final class RecommendationStripView: NSView {
+    private static let stripHeight: CGFloat = 196
+
+    private let scrollView = NSScrollView()
+    private let cardsStack = NSStackView()
+
+    init(recommendations: [CargoIMDbLiteSearchHit], onSelect: ((CargoIMDbLiteSearchHit) -> Void)?) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+
+        let heading = Theme.label("More Like This", style: .sectionHeader)
+        heading.setContentCompressionResistancePriority(.required, for: .vertical)
+        addSubview(heading)
+
+        cardsStack.orientation = .horizontal
+        cardsStack.alignment = .top
+        cardsStack.distribution = .fill
+        cardsStack.spacing = 12
+        cardsStack.translatesAutoresizingMaskIntoConstraints = false
+        cardsStack.setHuggingPriority(.required, for: .horizontal)
+        cardsStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        for hit in recommendations {
+            cardsStack.addArrangedSubview(RecommendationCardView(hit: hit, onSelect: onSelect))
+        }
+
+        scrollView.documentView = cardsStack
+        scrollView.hasHorizontalScroller = true
+        scrollView.hasVerticalScroller = false
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrollView)
+
+        NSLayoutConstraint.activate([
+            heading.topAnchor.constraint(equalTo: topAnchor),
+            heading.leadingAnchor.constraint(equalTo: leadingAnchor),
+            heading.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+
+            scrollView.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scrollView.heightAnchor.constraint(equalToConstant: Self.stripHeight),
+
+            cardsStack.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            cardsStack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            cardsStack.heightAnchor.constraint(equalTo: scrollView.contentView.heightAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+@MainActor
+private final class RecommendationCardView: NSView {
+    private static let cardWidth: CGFloat = 92
+    private static let posterHeight: CGFloat = 138
+
+    private let hit: CargoIMDbLiteSearchHit
+    private let onSelect: ((CargoIMDbLiteSearchHit) -> Void)?
+    private let posterView = RecommendationPosterView()
+
+    private var isInteractive: Bool { onSelect != nil }
+
+    init(hit: CargoIMDbLiteSearchHit, onSelect: ((CargoIMDbLiteSearchHit) -> Void)?) {
+        self.hit = hit
+        self.onSelect = onSelect
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        posterView.load(hit.posterURL)
+        addSubview(posterView)
+
+        let titleLabel = Theme.label(hit.title, style: .rowTitle, lineBreak: .byTruncatingTail, wraps: false)
+        titleLabel.font = .systemFont(ofSize: 12, weight: .bold)
+        titleLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        titleLabel.preferredMaxLayoutWidth = Self.cardWidth
+        addSubview(titleLabel)
+
+        var constraints: [NSLayoutConstraint] = [
+            widthAnchor.constraint(equalToConstant: Self.cardWidth),
+            posterView.topAnchor.constraint(equalTo: topAnchor),
+            posterView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            posterView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            posterView.heightAnchor.constraint(equalToConstant: Self.posterHeight),
+
+            titleLabel.topAnchor.constraint(equalTo: posterView.bottomAnchor, constant: 6),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ]
+
+        if let year = hit.year {
+            let yearLabel = Theme.label(String(year), style: .detail, color: .secondaryLabelColor, lineBreak: .byTruncatingTail, wraps: false)
+            yearLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+            yearLabel.preferredMaxLayoutWidth = Self.cardWidth
+            addSubview(yearLabel)
+
+            constraints.append(contentsOf: [
+                yearLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+                yearLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+                yearLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
+                yearLabel.bottomAnchor.constraint(equalTo: bottomAnchor)
+            ])
+            toolTip = "\(hit.title) (\(year))"
+        } else {
+            constraints.append(titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor))
+            toolTip = hit.title
+        }
+
+        NSLayoutConstraint.activate(constraints)
+
+        if isInteractive {
+            let click = NSClickGestureRecognizer(target: self, action: #selector(handleClick))
+            addGestureRecognizer(click)
+            setAccessibilityRole(.button)
+            setAccessibilityLabel(toolTip)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { isInteractive }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if isInteractive {
+            addCursorRect(bounds, cursor: .pointingHand)
+        }
+    }
+
+    @objc private func handleClick() {
+        guard isInteractive else { return }
+        onSelect?(hit)
+    }
+}
+
+@MainActor
+private final class RecommendationPosterView: NSImageView {
+    private var targetURL: URL?
+    private var loadTask: Task<Void, Never>?
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        showFallback()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        loadTask?.cancel()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+    }
+
+    func load(_ urlString: String?) {
+        loadTask?.cancel()
+        loadTask = nil
+
+        guard let url = urlString.flatMap(URL.init(string:)) else {
+            targetURL = nil
+            showFallback()
+            return
+        }
+
+        targetURL = url
+        if let cached = PosterCache.shared.cachedImage(for: url) {
+            showPoster(cached)
+            return
+        }
+
+        showFallback()
+        loadTask = Task { @MainActor [weak self] in
+            let image = await PosterCache.shared.image(for: url)
+            guard let self, !Task.isCancelled, self.targetURL == url else { return }
+            if let image {
+                self.showPoster(image)
+            }
+            self.loadTask = nil
+        }
+    }
+
+    private func showFallback() {
+        imageScaling = .scaleNone
+        contentTintColor = .tertiaryLabelColor
+        image = Theme.symbol("film", pointSize: 24, weight: .light)
+    }
+
+    private func showPoster(_ image: NSImage) {
+        imageScaling = .scaleProportionallyUpOrDown
+        contentTintColor = nil
+        self.image = image
     }
 }
 

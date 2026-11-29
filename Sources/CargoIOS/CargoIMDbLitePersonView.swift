@@ -1,5 +1,6 @@
 import CargoRemoteKit
 import SwiftUI
+import UIKit
 
 struct CargoIMDbLitePersonView: View {
     @Environment(CargoClientModel.self) private var model
@@ -454,6 +455,8 @@ struct CargoIMDbLiteProfileImage: View {
     let urlString: String?
     var width: CGFloat = 88
 
+    @State private var image: UIImage?
+
     private var safeURL: URL? {
         guard let urlString,
               let url = URL(string: urlString),
@@ -462,21 +465,29 @@ struct CargoIMDbLiteProfileImage: View {
     }
 
     var body: some View {
-        AsyncImage(url: safeURL) { phase in
-            if let image = phase.image {
-                image
+        ZStack {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(.quaternary)
+
+            if let image {
+                Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
             } else {
                 Image(systemName: "person.fill")
                     .font(.system(size: 28, weight: .light))
                     .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.quaternary)
             }
         }
         .frame(width: width, height: width * 1.5)
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        .task(id: urlString) {
+            image = nil
+            guard let url = safeURL,
+                  let data = await CargoPosterImageCache.shared.data(for: url),
+                  !Task.isCancelled else { return }
+            image = UIImage(data: data)
+        }
     }
 }
 
@@ -504,45 +515,117 @@ struct CargoIMDbLitePersonPortrait: View {
     }
 }
 
+struct CargoPersonStrip: View {
+    let title: String
+    let members: [CargoIMDbLiteCastMember]
+    var previewLimit: Int = 12
+    var seeAllTitle: String? = nil
+    var allSections: [CargoTitleCreditSection]? = nil
+
+    var body: some View {
+        if !members.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(title)
+                        .font(.headline)
+                    Spacer()
+                    if members.count > previewLimit {
+                        NavigationLink("See All") {
+                            if let allSections {
+                                CargoIMDbLiteCreditsListView(title: seeAllTitle ?? title, sections: allSections)
+                            } else {
+                                CargoIMDbLiteCastListView(title: seeAllTitle ?? title, members: members)
+                            }
+                        }
+                        .font(.subheadline)
+                    }
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(Array(members.prefix(max(0, previewLimit)))) { member in
+                            portraitCard(for: member)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func portraitCard(for member: CargoIMDbLiteCastMember) -> some View {
+        if member.id > 0 {
+            NavigationLink {
+                CargoIMDbLitePersonView(id: member.id, name: member.name, profileURL: member.profileURL)
+            } label: {
+                CargoIMDbLitePersonPortrait(name: member.name, profileURL: member.profileURL, role: member.role, width: 88)
+            }
+            .buttonStyle(.plain)
+        } else {
+            CargoIMDbLitePersonPortrait(name: member.name, profileURL: member.profileURL, role: member.role, width: 88)
+        }
+    }
+}
+
+private struct CargoIMDbLiteCreditRow: View {
+    let member: CargoIMDbLiteCastMember
+
+    var body: some View {
+        if member.id > 0 {
+            NavigationLink {
+                CargoIMDbLitePersonView(id: member.id, name: member.name, profileURL: member.profileURL)
+            } label: {
+                rowContent
+            }
+        } else {
+            rowContent
+        }
+    }
+
+    private var rowContent: some View {
+        HStack(spacing: 12) {
+            CargoIMDbLiteProfileImage(urlString: member.profileURL, width: 54)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(member.name)
+                    .font(.subheadline.weight(.medium))
+                if let role = member.role, !role.isEmpty {
+                    Text(role)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
 struct CargoIMDbLiteCastListView: View {
     let title: String
     let members: [CargoIMDbLiteCastMember]
 
     var body: some View {
         List(members) { member in
-            if member.id > 0 {
-                NavigationLink {
-                    CargoIMDbLitePersonView(id: member.id, name: member.name, profileURL: member.profileURL)
-                } label: {
-                    HStack(spacing: 12) {
-                        CargoIMDbLiteProfileImage(urlString: member.profileURL, width: 54)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(member.name)
-                                .font(.subheadline.weight(.medium))
-                            if let role = member.role, !role.isEmpty {
-                                Text(role)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            } else {
-                HStack(spacing: 12) {
-                    CargoIMDbLiteProfileImage(urlString: member.profileURL, width: 54)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(member.name)
-                            .font(.subheadline.weight(.medium))
-                        if let role = member.role, !role.isEmpty {
-                            Text(role)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+            CargoIMDbLiteCreditRow(member: member)
+        }
+        .navigationTitle("Cast · \(title)")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct CargoIMDbLiteCreditsListView: View {
+    let title: String
+    let sections: [CargoTitleCreditSection]
+
+    var body: some View {
+        List {
+            ForEach(sections) { section in
+                Section(section.title) {
+                    ForEach(section.members) { member in
+                        CargoIMDbLiteCreditRow(member: member)
                     }
                 }
             }
         }
-        .navigationTitle("Cast · \(title)")
+        .navigationTitle("Cast & Crew · \(title)")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

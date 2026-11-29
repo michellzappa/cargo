@@ -7,6 +7,15 @@ actor CargoPosterImageCache {
 
     private let memory = NSCache<NSURL, NSData>()
 
+    func data(for urlString: String?) async -> Data? {
+        guard let urlString,
+              let url = URL(string: urlString),
+              url.scheme == "https" || url.scheme == "http" else {
+            return nil
+        }
+        return await data(for: url)
+    }
+
     func data(for url: URL) async -> Data? {
         let key = url as NSURL
         if let cached = memory.object(forKey: key) {
@@ -51,12 +60,48 @@ struct CargoPosterImage: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .task(id: urlString) {
             image = nil
-            guard let urlString,
-                  let url = URL(string: urlString),
-                  url.scheme == "https" || url.scheme == "http" else { return }
-            guard let data = await CargoPosterImageCache.shared.data(for: url) else { return }
+            guard let data = await CargoPosterImageCache.shared.data(for: urlString) else { return }
             image = UIImage(data: data)
         }
+    }
+}
+
+struct CargoBackdropImage: View {
+    let urlString: String?
+    var cornerRadius: CGFloat = 14
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(.quaternary)
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .frame(maxHeight: 190)
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "film")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .overlay {
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.35)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .task(id: urlString) {
+                image = nil
+                guard let data = await CargoPosterImageCache.shared.data(for: urlString) else { return }
+                image = UIImage(data: data)
+            }
     }
 }
 
@@ -322,6 +367,10 @@ struct CargoTitleDetailView: View {
         "\(detail.id)|\(detail.enrichmentKey ?? "")|\(model.isConnected)"
     }
 
+    private var presentation: CargoTitlePresentation? {
+        enrichment.map(CargoTitlePresentation.init(title:))
+    }
+
     private var resolvedBookmarkHit: CargoIMDbLiteSearchHit? {
         if let hit = detail.bookmarkHit { return hit }
         guard let enrichment, enrichment.tmdbID > 0,
@@ -360,6 +409,10 @@ struct CargoTitleDetailView: View {
     private var detailContent: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let backdropURL = enrichment?.backdropURL, !backdropURL.isEmpty {
+                        CargoBackdropImage(urlString: backdropURL)
+                    }
+
                     HStack(alignment: .top, spacing: 16) {
                         CargoPosterImage(urlString: enrichment?.posterURL ?? detail.posterURL)
                             .frame(width: 128)
@@ -367,19 +420,34 @@ struct CargoTitleDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(detail.title)
                                 .font(.title2.weight(.bold))
-                            Text(detail.subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            if let rating = enrichment?.tmdbRating ?? detail.rating, rating > 0 {
-                                let source = enrichment?.tmdbRating != nil ? "TMDB " : detail.ratingSource.map { "\($0) " } ?? ""
-                                Label("\(source)\(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.orange)
+                            if let originalTitle = presentation?.displayOriginalTitle,
+                               originalTitle.caseInsensitiveCompare(detail.title) != .orderedSame {
+                                Text(originalTitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-                            if let rating = enrichment?.imdbRating, rating > 0 {
-                                Label("IMDb \(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.orange)
+                            if let tagline = presentation?.tagline {
+                                Text(tagline)
+                                    .font(.subheadline.italic())
+                                    .foregroundStyle(.secondary)
+                            }
+                            if presentation == nil || (presentation?.factPills.isEmpty ?? true) {
+                                Text(detail.subtitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if presentation?.ratings.isEmpty ?? true {
+                                if let rating = enrichment?.tmdbRating ?? detail.rating, rating > 0 {
+                                    let source = enrichment?.tmdbRating != nil ? "TMDB " : detail.ratingSource.map { "\($0) " } ?? ""
+                                    Label("\(source)\(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.orange)
+                                }
+                                if let rating = enrichment?.imdbRating, rating > 0 {
+                                    Label("IMDb \(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.orange)
+                                }
                             }
                             if let metadataLine = detail.metadataLine, !metadataLine.isEmpty {
                                 Text(metadataLine)
@@ -387,6 +455,32 @@ struct CargoTitleDetailView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+                    }
+
+                    if let factPills = presentation?.factPills, !factPills.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(factPills, id: \.self) { pill in
+                                    capsuleChip(pill)
+                                }
+                            }
+                        }
+                    }
+
+                    if let ratings = presentation?.ratings, !ratings.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(ratings) { badge in
+                                    ratingChip(badge)
+                                }
+                            }
+                        }
+                    }
+
+                    if let awards = presentation?.awards {
+                        Label(awards, systemImage: "trophy")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
 
                     if let overview = enrichment?.overview ?? detail.overview, !overview.isEmpty {
@@ -401,33 +495,24 @@ struct CargoTitleDetailView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    let mediaFacts = [
-                        enrichment?.runtimeMinutes.map { "\($0) min" },
-                        enrichment?.seasons.map { "\($0) season\($0 == 1 ? "" : "s")" }
-                    ].compactMap { $0 }
-                    if !mediaFacts.isEmpty {
-                        Label(mediaFacts.joined(separator: " · "), systemImage: "clock")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    if let enrichment, let presentation {
+                        ForEach(presentation.creditSections) { section in
+                            CargoPersonStrip(
+                                title: section.title,
+                                members: section.members,
+                                seeAllTitle: detail.title,
+                                allSections: presentation.creditSections
+                            )
+                        }
 
-                    if let enrichment, !enrichment.cast.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text("Cast")
+                        if (enrichment.directorOrCreatorCredits ?? []).isEmpty,
+                           !enrichment.directorOrCreator.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Director / Creator")
                                     .font(.headline)
-                                Spacer()
-                                NavigationLink("See All") {
-                                    CargoIMDbLiteCastListView(title: detail.title, members: enrichment.cast)
-                                }
-                                .font(.subheadline)
-                            }
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(alignment: .top, spacing: 12) {
-                                    ForEach(Array(enrichment.cast.prefix(8))) { member in
-                                        castLink(member, width: 88)
-                                    }
-                                }
+                                Text(enrichment.directorOrCreator.joined(separator: ", "))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -491,21 +576,41 @@ struct CargoTitleDetailView: View {
                             .disabled(!model.isConnected)
                         }
 
+                        if let trailerURL = enrichment?.trailerURL {
+                            Link(destination: trailerURL) {
+                                Label("Watch Trailer", systemImage: "play.rectangle")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
 
-                    if let enrichment,
-                       !enrichment.directorOrCreator.isEmpty || !(enrichment.directorOrCreatorCredits ?? []).isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Director / Creator")
+                    if let presentation,
+                       !presentation.streamingProviders.isEmpty || !presentation.rentOrBuyProviders.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Where to Watch")
                                 .font(.headline)
-                            if let credits = enrichment.directorOrCreatorCredits, !credits.isEmpty {
-                                ForEach(credits) { member in
-                                    castLink(member, width: 60)
+
+                            if !presentation.streamingProviders.isEmpty {
+                                providerRow(title: "Stream", providers: presentation.streamingProviders)
+                            }
+
+                            if !presentation.rentOrBuyProviders.isEmpty {
+                                providerRow(title: "Rent / Buy", providers: presentation.rentOrBuyProviders)
+                            }
+                        }
+                    }
+
+                    if let networks = enrichment?.networks, !networks.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Networks")
+                                .font(.headline)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(networks, id: \.self) { network in
+                                        capsuleChip(network)
+                                    }
                                 }
-                            } else {
-                                Text(enrichment.directorOrCreator.joined(separator: ", "))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -533,6 +638,61 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
+                    if enrichment?.triviaURL != nil || enrichment?.connectionsURL != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("IMDb Links")
+                                .font(.headline)
+                            HStack(spacing: 10) {
+                                if let triviaURL = enrichment?.triviaURL {
+                                    Link(destination: triviaURL) {
+                                        Label("Trivia", systemImage: "arrow.up.right.square")
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                                if let connectionsURL = enrichment?.connectionsURL {
+                                    Link(destination: connectionsURL) {
+                                        Label("Connections", systemImage: "arrow.up.right.square")
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                    }
+
+                    if let recommendations = enrichment?.recommendations, !recommendations.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("More Like This")
+                                .font(.headline)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(alignment: .top, spacing: 12) {
+                                    ForEach(recommendations) { hit in
+                                        NavigationLink {
+                                            CargoTitleDetailView(
+                                                detail: detail(for: hit),
+                                                embedsNavigationStack: false,
+                                                onCompanySelected: onCompanySelected,
+                                                onAction: onAction
+                                            )
+                                        } label: {
+                                            CargoPosterCard(
+                                                title: hit.title,
+                                                subtitle: [hit.year.map(String.init), hit.mediaType == .movie ? "Movie" : "TV"]
+                                                    .compactMap { $0 }
+                                                    .joined(separator: " · "),
+                                                posterURL: hit.posterURL,
+                                                badge: hit.tmdbRating.flatMap {
+                                                    $0 > 0 ? $0.formatted(.number.precision(.fractionLength(1))) : nil
+                                                }
+                                            )
+                                            .frame(width: 112)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                 }
                 .padding()
             }
@@ -547,18 +707,72 @@ struct CargoTitleDetailView: View {
             }
     }
 
-    @ViewBuilder
-    private func castLink(_ member: CargoIMDbLiteCastMember, width: CGFloat) -> some View {
-        if member.id > 0 {
-            NavigationLink {
-                CargoIMDbLitePersonView(id: member.id, name: member.name, profileURL: member.profileURL)
-            } label: {
-                CargoIMDbLitePersonPortrait(name: member.name, profileURL: member.profileURL, role: member.role, width: width)
+    private func capsuleChip(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.secondary.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+    }
+
+    private func ratingChip(_ badge: CargoTitleRatingBadge) -> some View {
+        HStack(spacing: 4) {
+            Text(badge.source)
+                .foregroundStyle(.secondary)
+            Text(badge.value)
+                .fontWeight(.bold)
+            if let detail = badge.detail, !detail.isEmpty {
+                Text("· \(detail)")
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
-        } else {
-            CargoIMDbLitePersonPortrait(name: member.name, profileURL: member.profileURL, role: member.role, width: width)
         }
+        .font(.caption)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.secondary.opacity(0.12), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(badge.accessibilityLabel)
+    }
+
+    private func providerRow(title: String, providers: [CargoIMDbLiteWatchProvider]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(providers) { provider in
+                        capsuleChip(provider.name)
+                    }
+                }
+            }
+        }
+    }
+
+    private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
+        let titleQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+        return CargoTitleDetail(
+            id: hit.id,
+            title: hit.title,
+            subtitle: subtitle,
+            posterURL: hit.posterURL,
+            rating: hit.tmdbRating,
+            ratingSource: hit.tmdbRating == nil ? nil : "TMDB",
+            overview: hit.overview,
+            metadataLine: nil,
+            action: .searchReleases(query: titleQuery),
+            subscribeSeries: hit.mediaType == .tv
+                ? model.seriesSubscribeAction(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)
+                : nil,
+            episodes: [],
+            imdbLiteKey: hit.id,
+            bookmarkHit: hit
+        )
     }
 
     private func actionLabel(for action: CargoTitleDetailAction) -> String {
