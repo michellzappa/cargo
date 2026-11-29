@@ -5,7 +5,12 @@ enum CargoBrand {
     static let yellow = CGColor(srgbRed: 245 / 255, green: 185 / 255, blue: 66 / 255, alpha: 1)
     static let yellowOnLight = CGColor(srgbRed: 139 / 255, green: 94 / 255, blue: 10 / 255, alpha: 1)
 
-    static func drawPlayMark(in context: CGContext, rect: CGRect, color: CGColor) {
+    static func drawPlayMark(
+        in context: CGContext,
+        rect: CGRect,
+        color: CGColor,
+        playColor: CGColor? = nil
+    ) {
         let size = min(rect.width, rect.height)
         context.saveGState()
         defer { context.restoreGState() }
@@ -27,10 +32,19 @@ enum CargoBrand {
         }
         triangle.closeSubpath()
 
-        context.setFillColor(color)
         let discRadius: CGFloat = 0.493
-        context.addEllipse(in: CGRect(x: -discRadius, y: -discRadius, width: 2 * discRadius, height: 2 * discRadius))
-        context.addPath(triangle)
-        context.drawPath(using: .eoFill)
+        let discRect = CGRect(x: -discRadius, y: -discRadius, width: 2 * discRadius, height: 2 * discRadius)
+        if let playColor {
+            context.setFillColor(color)
+            context.fillEllipse(in: discRect)
+            context.setFillColor(playColor)
+            context.addPath(triangle)
+            context.fillPath()
+        } else {
+            context.setFillColor(color)
+            context.addEllipse(in: discRect)
+            context.addPath(triangle)
+            context.drawPath(using: .eoFill)
+        }
     }
 }

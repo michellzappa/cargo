@@ -5,8 +5,9 @@ import UniformTypeIdentifiers
 
 @main
 struct RenderIcons {
-    private static let plate = CGColor(srgbRed: 19 / 255, green: 19 / 255, blue: 24 / 255, alpha: 1)
-    private static let rim = CGColor(srgbRed: 49 / 255, green: 45 / 255, blue: 41 / 255, alpha: 1)
+    private static let circle = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    private static let play = CGColor(srgbRed: 19 / 255, green: 19 / 255, blue: 24 / 255, alpha: 1)
+    private static let rim = CGColor(srgbRed: 204 / 255, green: 149 / 255, blue: 42 / 255, alpha: 1)
 
     static func main() throws {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
@@ -52,16 +53,26 @@ struct RenderIcons {
         case .mac:
             let tile = canvas.insetBy(dx: size * 0.09765625, dy: size * 0.09765625)
             let corner = size * 0.181
-            context.setFillColor(plate)
+            context.setFillColor(CargoBrand.yellow)
             context.setStrokeColor(rim)
             context.setLineWidth(size * 0.004)
             context.addPath(CGPath(roundedRect: tile, cornerWidth: corner, cornerHeight: corner, transform: nil))
             context.drawPath(using: .fillStroke)
-            CargoBrand.drawPlayMark(in: context, rect: canvas.insetBy(dx: size * 0.235, dy: size * 0.235), color: CargoBrand.yellow)
+            CargoBrand.drawPlayMark(
+                in: context,
+                rect: canvas.insetBy(dx: size * 0.235, dy: size * 0.235),
+                color: circle,
+                playColor: play
+            )
         case .ios:
-            context.setFillColor(plate)
+            context.setFillColor(CargoBrand.yellow)
             context.fill(canvas)
-            CargoBrand.drawPlayMark(in: context, rect: canvas.insetBy(dx: size * 0.185, dy: size * 0.185), color: CargoBrand.yellow)
+            CargoBrand.drawPlayMark(
+                in: context,
+                rect: canvas.insetBy(dx: size * 0.185, dy: size * 0.185),
+                color: circle,
+                playColor: play
+            )
         }
 
         guard let image = context.makeImage(),
