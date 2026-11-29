@@ -473,8 +473,38 @@ final class DiscoverDetailViewController: NSViewController {
             $0.removeFromSuperview()
         }
 
-        if let metadata, seed.kind == .series, !metadata.episodeCounts.isEmpty {
-            sectionsStack.addArrangedSubview(makeCompletenessSection(metadata: metadata))
+        if seed.kind == .series {
+            if let loaded = imdbLiteTitle,
+               let summaries = loaded.seasonSummaries,
+               !summaries.isEmpty {
+                let ownedEpisodesBySeason = (matchingLibraryItem(metadata: metadata)?.episodes ?? [:])
+                    .mapValues(Set.init)
+                let resolvedTMDBID = loaded.tmdbID > 0 ? loaded.tmdbID : (metadata?.tmdbID ?? 0)
+                let showTitle = loaded.title.isEmpty ? seed.title : loaded.title
+                let seasonsView = CargoSeasonsEpisodesView(
+                    tmdbID: resolvedTMDBID,
+                    showTitle: showTitle,
+                    seasons: summaries,
+                    nextEpisode: loaded.nextEpisodeToAir,
+                    ownedEpisodesBySeason: ownedEpisodesBySeason,
+                    coordinator: coordinator,
+                    onSearchEpisode: { [weak self] query in
+                        guard let self else { return }
+                        self.onBack()
+                        self.coordinator.requestChillSearch(query: query)
+                    },
+                    onPlayEpisode: { [weak self] id, season, episode in
+                        guard let self else { return }
+                        Task { @MainActor [weak self] in
+                            await self?.playLibraryEpisodeOnAppleTV(id: id, season: season, episode: episode)
+                        }
+                    }
+                )
+                sectionsStack.addArrangedSubview(seasonsView)
+                seasonsView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+            } else if let metadata, !metadata.episodeCounts.isEmpty {
+                sectionsStack.addArrangedSubview(makeCompletenessSection(metadata: metadata))
+            }
         }
 
         if let imdbLiteTitle {
@@ -700,13 +730,49 @@ final class DiscoverDetailViewController: NSViewController {
         return stack
     }
 
-    private func matchingLibraryItem(metadata: TMDBMetadata) -> LibraryItem? {
-        let titles = Set([seed.title, metadata.title].map(TMDBClient.normalize))
+    private func matchingLibraryItem(metadata: TMDBMetadata?) -> LibraryItem? {
+        let candidateTitles = [seed.title, metadata?.title, imdbLiteTitle?.title]
+            .compactMap { $0 }
+            .map(TMDBClient.normalize)
+        let titles = Set(candidateTitles)
         let candidates = coordinator.dashboardState.libraryItems.filter {
             $0.kind == .show && titles.contains(TMDBClient.normalize($0.title))
         }
-        let expectedYear = metadata.year ?? seed.year
+        let expectedYear = metadata?.year ?? imdbLiteTitle?.year ?? seed.year
         return candidates.first(where: { $0.year == expectedYear }) ?? candidates.first
+    }
+
+    private func playLibraryEpisodeOnAppleTV(id: String, season: Int, episode: Int) async {
+        if coordinator.isRemoteClientMode {
+            do {
+                try await coordinator.executeRemoteCommand(.playLibraryEpisode(id: id, season: season, episode: episode))
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+            return
+        }
+
+        if let meta = coordinator.state.metadata[id] ?? tmdbMetadata {
+            switch coordinator.appleTVPlayback.play(metadata: meta, season: season, episode: episode) {
+            case .sent:
+                break
+            case .needsSetup:
+                let alert = NSAlert()
+                alert.messageText = "Pair an Apple TV first"
+                alert.informativeText = "Open Settings → Apple TV, pair the TV running Infuse, then try again."
+                alert.addButton(withTitle: "OK")
+                alert.runModal()
+            }
+        } else {
+            do {
+                _ = try await CargoRemoteController(coordinator: coordinator).execute(
+                    .playLibraryEpisode(id: id, season: season, episode: episode),
+                    clientID: nil
+                )
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 
     private func loadPoster(_ url: URL?, into imageView: NSImageView) {

@@ -517,18 +517,31 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
-                    if !detail.episodes.isEmpty {
+                    if let enrichment,
+                       enrichment.mediaType == "tv",
+                       let seasonSummaries = enrichment.seasonSummaries,
+                       !seasonSummaries.isEmpty {
+                        CargoSeasonsEpisodesView(
+                            tmdbID: enrichment.tmdbID,
+                            showTitle: enrichment.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? detail.title
+                                : enrichment.title,
+                            seasons: seasonSummaries,
+                            nextEpisode: enrichment.nextEpisodeToAir,
+                            ownedEpisodesBySeason: ownedEpisodesBySeason(for: enrichment),
+                            onAction: performAction
+                        )
+                    } else if !detail.episodes.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Episodes")
                                 .font(.headline)
                             ForEach(detail.episodes) { episode in
                                 Button {
-                                    onAction(.playLibraryEpisode(
+                                    performAction(.playLibraryEpisode(
                                         id: episode.libraryItemID,
                                         season: episode.season,
                                         episode: episode.episode
                                     ))
-                                    dismiss()
                                 } label: {
                                     Label("Play \(episode.label) in Infuse on Apple TV", systemImage: "play.fill")
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -541,12 +554,7 @@ struct CargoTitleDetailView: View {
                     VStack(spacing: 10) {
                         if let action = detail.action {
                             Button(actionLabel(for: action)) {
-                                onAction(action)
-                                if case .searchReleases = action {
-                                    if dismissesAfterSearch { dismiss() }
-                                } else {
-                                    dismiss()
-                                }
+                                performAction(action)
                             }
                             .buttonStyle(.borderedProminent)
                             .frame(maxWidth: .infinity)
@@ -773,6 +781,30 @@ struct CargoTitleDetailView: View {
             imdbLiteKey: hit.id,
             bookmarkHit: hit
         )
+    }
+
+    private func ownedEpisodesBySeason(for enrichment: CargoIMDbLiteTitle) -> [Int: Set<Int>] {
+        var result: [Int: Set<Int>] = [:]
+        for episode in detail.episodes {
+            result[episode.season, default: []].insert(episode.episode)
+        }
+        if enrichment.tmdbID > 0, let library = model.snapshot?.library {
+            for item in library where item.kind == .show && item.metadata?.tmdbID == enrichment.tmdbID {
+                for (season, episodes) in item.episodes {
+                    result[season, default: []].formUnion(episodes)
+                }
+            }
+        }
+        return result
+    }
+
+    private func performAction(_ action: CargoTitleDetailAction) {
+        onAction(action)
+        if case .searchReleases = action {
+            if dismissesAfterSearch { dismiss() }
+        } else {
+            dismiss()
+        }
     }
 
     private func actionLabel(for action: CargoTitleDetailAction) -> String {
