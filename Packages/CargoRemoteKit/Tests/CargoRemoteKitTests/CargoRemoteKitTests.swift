@@ -178,6 +178,10 @@ final class CargoRemoteKitTests: XCTestCase {
             .playLibraryEpisode(id: "show-1", season: 2, episode: 7),
             .createTheaterShare(libraryItemID: "show-1", season: 2, episode: 7, title: "Screening",
                 expiresAfterDays: 7, maxFullViews: 10, maxUniqueViewers: 0, allowDownload: false),
+            .updateTheaterShare(idOrToken: "tok-123", expiresAfterDays: 14, maxFullViews: 15, maxUniqueViewers: 3, allowDownload: true),
+            .revokeTheaterShare(idOrToken: "tok-123"),
+            .deleteTheaterShare(idOrToken: "tok-123"),
+            .refreshTheaterExposure,
             .addSeriesSubscription(imdbID: "tt11280740", tmdbID: 95396, title: "Severance", year: 2022, backfill: .newOnly),
             .addSeriesSubscription(imdbID: "tt0000001", tmdbID: nil, title: "Fixture Series", year: nil, backfill: .newOnly),
             .refreshSubscriptionSchedule,
@@ -231,6 +235,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertNil(snapshot.disk)
         XCTAssertTrue(snapshot.subscriptions.isEmpty)
         XCTAssertTrue(snapshot.imdbLiteBookmarks.isEmpty)
+        XCTAssertTrue(snapshot.theaterShares.isEmpty)
         XCTAssertTrue(snapshot.subscriptionSchedule.isEmpty)
         XCTAssertTrue(snapshot.episodeLedger.isEmpty)
         XCTAssertNil(snapshot.qualityProfile)
