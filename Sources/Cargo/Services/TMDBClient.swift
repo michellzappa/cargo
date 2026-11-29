@@ -131,6 +131,88 @@ struct TMDBClient: Sendable {
         return details
     }
 
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        guard tmdbID > 0, season > 0 else { throw ClientError.notFound }
+        let record: IMDbLiteSeasonRecord = try await get("tv/\(tmdbID)/season/\(season)", [:])
+        let resolvedSeason = record.seasonNumber ?? season
+        let today = Date()
+        let episodes = (record.episodes ?? [])
+            .sorted { $0.episodeNumber < $1.episodeNumber }
+            .map { episode in
+                let epSeason = episode.seasonNumber ?? resolvedSeason
+                let airDate = IMDbLiteDetails.nonEmpty(episode.airDate)
+                return CargoIMDbLiteEpisode(
+                    seasonNumber: epSeason,
+                    episodeNumber: episode.episodeNumber,
+                    title: IMDbLiteDetails.nonEmpty(episode.name) ?? "Episode \(episode.episodeNumber)",
+                    overview: IMDbLiteDetails.nonEmpty(episode.overview),
+                    airDate: airDate,
+                    runtimeMinutes: episode.runtime,
+                    stillURL: IMDbLiteDetails.nonEmpty(episode.stillPath).map { "https://image.tmdb.org/t/p/w300\($0)" },
+                    tmdbRating: episode.voteAverage,
+                    libraryItemID: nil,
+                    ledgerState: nil,
+                    isAired: Self.isEpisodeAired(airDate, today: today)
+                )
+            }
+        return CargoIMDbLiteSeason(
+            tmdbID: tmdbID,
+            seasonNumber: resolvedSeason,
+            name: IMDbLiteDetails.nonEmpty(record.name) ?? "Season \(resolvedSeason)",
+            overview: IMDbLiteDetails.nonEmpty(record.overview),
+            airDate: IMDbLiteDetails.nonEmpty(record.airDate),
+            posterURL: IMDbLiteDetails.nonEmpty(record.posterPath).map { "https://image.tmdb.org/t/p/w500\($0)" },
+            episodes: episodes
+        )
+    }
+
+    private struct IMDbLiteSeasonRecord: Decodable {
+        let seasonNumber: Int?
+        let name: String?
+        let overview: String?
+        let airDate: String?
+        let posterPath: String?
+        let episodes: [EpisodeRecord]?
+
+        enum CodingKeys: String, CodingKey {
+            case name, overview, episodes
+            case seasonNumber = "season_number"
+            case airDate = "air_date"
+            case posterPath = "poster_path"
+        }
+
+        struct EpisodeRecord: Decodable {
+            let episodeNumber: Int
+            let seasonNumber: Int?
+            let name: String?
+            let overview: String?
+            let airDate: String?
+            let runtime: Int?
+            let stillPath: String?
+            let voteAverage: Double?
+
+            enum CodingKeys: String, CodingKey {
+                case name, overview, runtime
+                case episodeNumber = "episode_number"
+                case seasonNumber = "season_number"
+                case airDate = "air_date"
+                case stillPath = "still_path"
+                case voteAverage = "vote_average"
+            }
+        }
+    }
+
+    private static func isEpisodeAired(_ airDate: String?, today: Date) -> Bool {
+        guard let airDate else { return false }
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let parsedDate = formatter.date(from: airDate) else { return false }
+        return parsedDate <= today
+    }
+
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
         if let companyID = request.companyID {
             let filters = ["with_companies": String(companyID), "page": String(request.page), "include_adult": "false"]
@@ -755,7 +837,7 @@ struct TMDBClient: Sendable {
             "Original Music Composer"
         ]
 
-        private static func nonEmpty(_ value: String?) -> String? {
+        static func nonEmpty(_ value: String?) -> String? {
             guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !trimmed.isEmpty else { return nil }
             return trimmed

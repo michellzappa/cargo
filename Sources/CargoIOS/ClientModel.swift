@@ -255,6 +255,16 @@ final class CargoClientModel {
         return details
     }
 
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        guard tmdbID > 0, season > 0 else { throw CargoRemoteAPIClient.ClientError.invalidRequest }
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let result = try await api.imdbLiteSeason(tmdbID: tmdbID, season: season)
+        guard result.tmdbID == tmdbID, result.seasonNumber == season else {
+            throw CargoRemoteAPIClient.ClientError.malformedResponse
+        }
+        return result
+    }
+
     func searchIMDbLite(
         query: String,
         mediaType: CargoIMDbLiteMediaType,

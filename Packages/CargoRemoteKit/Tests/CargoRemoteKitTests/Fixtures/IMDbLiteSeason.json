@@ -1,0 +1,36 @@
+{
+  "tmdbID": 125935,
+  "seasonNumber": 1,
+  "name": "Season 1",
+  "overview": "Janine Teagues and her colleagues navigate their first year together.",
+  "airDate": "2021-12-07",
+  "posterURL": "https://image.tmdb.org/t/p/w500/season1.jpg",
+  "episodes": [
+    {
+      "seasonNumber": 1,
+      "episodeNumber": 1,
+      "title": "Pilot",
+      "overview": "A documentary crew arrives at Willard R. Abbott Elementary School.",
+      "airDate": "2021-12-07",
+      "runtimeMinutes": 22,
+      "stillURL": "https://image.tmdb.org/t/p/w300/s01e01.jpg",
+      "tmdbRating": 8.1,
+      "libraryItemID": "show:Abbott Elementary (2021)",
+      "ledgerState": null,
+      "isAired": true
+    },
+    {
+      "seasonNumber": 1,
+      "episodeNumber": 2,
+      "title": "Light Bulb",
+      "overview": "Janine tries to fix a flickering hallway light on her own.",
+      "airDate": "2099-01-04",
+      "runtimeMinutes": 22,
+      "stillURL": null,
+      "tmdbRating": null,
+      "libraryItemID": null,
+      "ledgerState": null,
+      "isAired": false
+    }
+  ]
+}

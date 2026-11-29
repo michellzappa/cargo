@@ -1,6 +1,7 @@
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
+import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
 import Foundation
 
@@ -45,6 +46,7 @@ enum CargoCLI {
                                set one episode's state in the ledger
       state                    the whole snapshot
       imdb-lite <title-key>    title details by IMDb ID or typed TMDB ID
+      imdb-lite season <tmdb-id> <season>
       imdb-lite search <title-or-id> [--type all|movie|tv] [--page <n>]
       imdb-lite companies <name>
       imdb-lite browse <company-id> [--type all|movie|tv] [--page <n>]
@@ -234,6 +236,15 @@ enum CargoCLI {
             }
             let body = try encoder.encode(CargoIMDbLitePersonRequest(id: id))
             return try await residentData(path: "/v1/imdb-lite/person", method: "POST", body: body)
+        }
+        if action == "season" {
+            guard arguments.count == 3,
+                  let tmdbID = Int(arguments[1]), tmdbID > 0,
+                  let season = Int(arguments[2]), season > 0 else {
+                throw Failure(message: "Use cargoctl imdb-lite season <tmdb-id> <season>.")
+            }
+            let body = try encoder.encode(CargoIMDbLiteSeasonRequest(tmdbID: tmdbID, season: season))
+            return try await residentData(path: "/v1/imdb-lite/season", method: "POST", body: body)
         }
         guard action == "search" || action == "browse" else {
             guard arguments.count == 1, CargoIMDbLiteTitleKey(action) != nil else {

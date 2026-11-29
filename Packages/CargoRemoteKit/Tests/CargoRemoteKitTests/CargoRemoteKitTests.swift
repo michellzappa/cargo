@@ -21,6 +21,11 @@ private final class IMDbLiteFixtureURLProtocol: URLProtocol {
         case "/v1/imdb-lite/title":
             responseFixture = "IMDbLiteTitle"
             isExpectedRequest = hasPairedHeaders && ["tt14218830", "tmdb:tv:125935"].contains(body?["key"] as? String ?? "")
+        case "/v1/imdb-lite/season":
+            responseFixture = "IMDbLiteSeason"
+            isExpectedRequest = hasPairedHeaders
+                && (body?["tmdbID"] as? Int) == 125935
+                && (body?["season"] as? Int) == 1
         case "/v1/imdb-lite/search":
             responseFixture = "IMDbLiteSearchPage"
             let query = body?["query"] as? String
@@ -419,6 +424,52 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertNil(legacyDecoded.seasonSummaries)
         XCTAssertNil(legacyDecoded.nextEpisodeToAir)
         XCTAssertNil(legacyDecoded.lastEpisodeToAir)
+    }
+
+    func testIMDbLiteSeasonPostFixtureAndClientValidation() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteFixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = CargoRemoteAPIClient(
+            baseURL: URL(string: "https://cargo.example")!,
+            token: "fixture-token",
+            clientID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
+            session: session
+        )
+
+        let season = try await client.imdbLiteSeason(tmdbID: 125935, season: 1)
+        XCTAssertEqual(season.tmdbID, 125935)
+        XCTAssertEqual(season.seasonNumber, 1)
+        XCTAssertEqual(season.name, "Season 1")
+        XCTAssertEqual(season.airDate, "2021-12-07")
+        XCTAssertEqual(season.posterURL, "https://image.tmdb.org/t/p/w500/season1.jpg")
+        XCTAssertEqual(season.episodes.count, 2)
+
+        let first = try XCTUnwrap(season.episodes.first)
+        XCTAssertEqual(first.id, "S1E1")
+        XCTAssertEqual(first.episodeNumber, 1)
+        XCTAssertEqual(first.title, "Pilot")
+        XCTAssertEqual(first.stillURL, "https://image.tmdb.org/t/p/w300/s01e01.jpg")
+        XCTAssertEqual(first.libraryItemID, "show:Abbott Elementary (2021)")
+        XCTAssertTrue(first.isAired)
+
+        let second = try XCTUnwrap(season.episodes.last)
+        XCTAssertEqual(second.id, "S1E2")
+        XCTAssertEqual(second.episodeNumber, 2)
+        XCTAssertEqual(second.title, "Light Bulb")
+        XCTAssertNil(second.libraryItemID)
+        XCTAssertNil(second.ledgerState)
+        XCTAssertFalse(second.isAired)
+
+        for (tmdbID, seasonNumber) in [(0, 1), (-1, 1), (125935, 0), (125935, -1)] {
+            do {
+                _ = try await client.imdbLiteSeason(tmdbID: tmdbID, season: seasonNumber)
+                XCTFail("Non-positive tmdbID (\(tmdbID)) or season (\(seasonNumber)) must not make a request.")
+            } catch let error as CargoRemoteAPIClient.ClientError {
+                XCTAssertEqual(error, .invalidRequest)
+            }
+        }
     }
 
     func testIMDbLiteSearchAndCompanyPostFixtures() async throws {

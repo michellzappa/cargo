@@ -6,6 +6,7 @@ import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
+import struct CargoRemoteKit.CargoIMDbLiteSeason
 import struct CargoRemoteKit.CargoIMDbLiteTitle
 import Foundation
 
@@ -92,5 +93,15 @@ extension CargoCoordinator {
             throw CargoRemoteAPIError.badRequest("Use a valid IMDb or typed TMDB key.")
         }
         return try await CargoRemoteController(coordinator: self).imdbLiteTitle(for: parsed)
+    }
+
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else {
+                throw CargoRemoteAPIClient.ClientError.invalidResponse
+            }
+            return try await client.imdbLiteSeason(tmdbID: tmdbID, season: season)
+        }
+        return try await CargoRemoteController(coordinator: self).imdbLiteSeason(tmdbID: tmdbID, season: season)
     }
 }

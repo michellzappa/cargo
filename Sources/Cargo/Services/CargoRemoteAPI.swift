@@ -4,6 +4,8 @@ import struct CargoRemoteKit.CargoIMDbLitePeoplePage
 import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
+import struct CargoRemoteKit.CargoIMDbLiteSeason
+import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
 import struct CargoRemoteKit.CargoIMDbLiteTitle
 import Foundation
 import os
@@ -269,6 +271,12 @@ final class CargoRemoteAPIRouter {
                 throw CargoRemoteAPIError.badRequest("Use an IMDb ID or a typed TMDB key such as tmdb:tv:125935.")
             }
             return success(try await controller.imdbLiteTitle(for: key), requestID: requestID)
+        case "/v1/imdb-lite/season":
+            let payload = try imdbLiteRequest(CargoIMDbLiteSeasonRequest.self, from: request)
+            guard payload.tmdbID > 0, payload.season > 0 else {
+                throw CargoRemoteAPIError.badRequest("Provide a valid TMDB show ID and season number.")
+            }
+            return success(try await controller.imdbLiteSeason(tmdbID: payload.tmdbID, season: payload.season), requestID: requestID)
         case "/v1/imdb-lite/search":
             let payload = try imdbLiteRequest(CargoIMDbLiteSearchRequest.self, from: request)
             let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -604,6 +612,10 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
 
     func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         try await post("v1/imdb-lite/title", body: CargoIMDbLiteTitleRequest(key: key))
+    }
+
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        try await post("v1/imdb-lite/season", body: CargoIMDbLiteSeasonRequest(tmdbID: tmdbID, season: season))
     }
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {

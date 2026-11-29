@@ -13,6 +13,7 @@ import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteCastMember
 import struct CargoRemoteKit.CargoIMDbLiteWatchProvider
 import struct CargoRemoteKit.CargoIMDbLiteSeasonSummary
+import struct CargoRemoteKit.CargoIMDbLiteSeason
 import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
 
 final class CargoTests: XCTestCase {
@@ -386,6 +387,94 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(payload.data?.cast.first?.role, "Janine Teagues")
         XCTAssertEqual(payload.data?.triviaURL?.host, "www.imdb.com")
         XCTAssertEqual(payload.data?.productionCompanies?.first?.name, "Fixture Productions")
+    }
+
+    @MainActor
+    func testIMDbLiteSeasonRouteMergesLibraryAndLedgerStatus() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoSeasonRouteTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CargoStore(stateURL: directory.appendingPathComponent("state.json"))
+
+        let item = LibraryItem(
+            id: "show:Fixture Series (2022)",
+            kind: .show,
+            title: "Fixture Series",
+            year: 2022,
+            relativePath: "TV Shows/Fixture Series (2022)",
+            sizeBytes: 100,
+            addedAt: Date(),
+            episodes: [1: [1]]
+        )
+        var state = store.snapshot()
+        state.libraryItems = [item]
+        state.metadata[item.id] = TMDBMetadata(
+            tmdbID: 202,
+            mediaType: .tv,
+            title: "Fixture Series",
+            year: 2022,
+            posterPath: nil,
+            overview: nil,
+            voteAverage: nil,
+            voteCount: nil,
+            imdbID: "tt9990202",
+            episodeCounts: [1: 3],
+            fetchedAt: Date()
+        )
+        state.episodeLedger = [
+            EpisodeLedgerEntry(imdbID: "tt9990202", season: 1, episode: 2, state: .skipped)
+        ]
+        try store.replace(with: state)
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteEnrichedFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let tmdbClient = TMDBClient(apiKey: "fixture", session: session)
+
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient(), chillClient: StubChillClient())
+        let controller = CargoRemoteController(coordinator: coordinator, imdbLiteClient: tmdbClient)
+        let router = CargoRemoteAPIRouter(controller: controller, token: "test-token")
+        let route = "/v1/imdb-lite/season"
+        let auth = ["authorization": "Bearer test-token"]
+        let validBody = Data(#"{"tmdbID":202,"season":1}"#.utf8)
+
+        let unauthorized = await router.handle(CargoAPIRequest(
+            method: "POST", uri: route, headers: [:], body: validBody
+        ))
+        XCTAssertEqual(unauthorized.statusCode, 401)
+
+        let invalidSeason = await router.handle(CargoAPIRequest(
+            method: "POST", uri: route, headers: auth, body: Data(#"{"tmdbID":202,"season":0}"#.utf8)
+        ))
+        XCTAssertEqual(invalidSeason.statusCode, 400)
+
+        let authorized = await router.handle(CargoAPIRequest(
+            method: "POST", uri: route, headers: auth, body: validBody
+        ))
+        XCTAssertEqual(authorized.statusCode, 200)
+
+        let envelope = try JSONDecoder().decode(CargoAPIEnvelope<CargoIMDbLiteSeason>.self, from: authorized.body)
+        let season = try XCTUnwrap(envelope.data)
+        XCTAssertEqual(season.tmdbID, 202)
+        XCTAssertEqual(season.seasonNumber, 1)
+        XCTAssertEqual(season.episodes.count, 3)
+
+        let ep1 = season.episodes[0]
+        XCTAssertEqual(ep1.episodeNumber, 1)
+        XCTAssertEqual(ep1.libraryItemID, item.id)
+        XCTAssertTrue(ep1.isAired)
+
+        let ep2 = season.episodes[1]
+        XCTAssertEqual(ep2.episodeNumber, 2)
+        XCTAssertNil(ep2.libraryItemID)
+        XCTAssertEqual(ep2.ledgerState, "skipped")
+        XCTAssertTrue(ep2.isAired)
+
+        let ep3 = season.episodes[2]
+        XCTAssertEqual(ep3.episodeNumber, 3)
+        XCTAssertNil(ep3.libraryItemID)
+        XCTAssertFalse(ep3.isAired)
     }
 
     func testMacAndIPhoneShareOneToOneNavigationRegistry() {
@@ -1669,6 +1758,10 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
         throw CargoRemoteAPIError.notFound
     }
 
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        CargoIMDbLiteSeason(tmdbID: tmdbID, seasonNumber: season, name: "Season \(season)", episodes: [])
+    }
+
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {
         keys.append(key)
         let fixture = Data(#"""
@@ -1873,6 +1966,21 @@ private final class IMDbLiteEnrichedFixtureProtocol: URLProtocol {
               ],
               "next_episode_to_air":{"season_number":2,"episode_number":5,"name":"Next Ep","air_date":"2026-12-01"},
               "last_episode_to_air":{"season_number":2,"episode_number":4,"name":"Last Ep","air_date":"2026-11-24"}
+            }
+            """#
+        case "/3/tv/202/season/1":
+            json = #"""
+            {
+              "season_number":1,
+              "name":"Season 1",
+              "overview":"First season.",
+              "air_date":"2022-09-01",
+              "poster_path":"/s1.jpg",
+              "episodes":[
+                {"episode_number":1,"season_number":1,"name":"Pilot","overview":"First episode.","air_date":"2022-09-01","runtime":48,"still_path":"/ep1.jpg","vote_average":8.2},
+                {"episode_number":2,"season_number":1,"name":"Episode Two","overview":"Second episode.","air_date":"2022-09-08","runtime":46,"still_path":"/ep2.jpg","vote_average":8.4},
+                {"episode_number":3,"season_number":1,"name":"Future Episode","overview":"Upcoming episode.","air_date":"2099-01-01","runtime":45,"still_path":null,"vote_average":0.0}
+              ]
             }
             """#
         default:

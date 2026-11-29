@@ -67,6 +67,24 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_imdb_lite_season",
+            description: "Read episodes and Cargo library/ledger status for one TV season by TMDB show ID and season number.",
+            properties: [
+                "tmdb_id": ["type": "integer", "minimum": 1, "description": "TMDB TV show ID."],
+                "season": ["type": "integer", "minimum": 1, "description": "Season number."]
+            ],
+            required: ["tmdb_id", "season"],
+            arguments: { input in
+                guard let tmdbID = input["tmdb_id"] as? Int, tmdbID > 0 else {
+                    throw InvalidArguments(message: "tmdb_id must be a positive integer.")
+                }
+                guard let season = input["season"] as? Int, season > 0 else {
+                    throw InvalidArguments(message: "season must be a positive integer.")
+                }
+                return ["imdb-lite", "season", "\(tmdbID)", "\(season)"]
+            }
+        ),
+        Tool(
             name: "cargo_imdb_lite_search",
             description: "Search for movie or TV titles, or browse titles by a TMDB production company ID.",
             properties: [

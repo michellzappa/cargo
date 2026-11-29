@@ -1344,6 +1344,7 @@ protocol CargoRemoteControlling: AnyObject {
     func snapshot(clientID: UUID?) -> CargoRemoteSnapshot
     func search(query: String) async throws -> CargoRemoteSearchState
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany]
     func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
@@ -1357,9 +1358,11 @@ protocol CargoRemoteControlling: AnyObject {
 @MainActor
 final class CargoRemoteController: CargoRemoteControlling {
     private let coordinator: CargoCoordinator
+    private let imdbLiteClient: TMDBClient?
 
-    init(coordinator: CargoCoordinator) {
+    init(coordinator: CargoCoordinator, imdbLiteClient: TMDBClient? = nil) {
         self.coordinator = coordinator
+        self.imdbLiteClient = imdbLiteClient
     }
 
     func snapshot(clientID: UUID? = nil) -> CargoRemoteSnapshot {
@@ -1476,6 +1479,68 @@ final class CargoRemoteController: CargoRemoteControlling {
         }
         let enrichedRecommendations = imdbLiteLibraryStatus(recommendations, clientID: nil)
         return details.remoteTitle(ratings: ratings, recommendations: enrichedRecommendations)
+    }
+
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        let rawSeason: CargoIMDbLiteSeason
+        do {
+            rawSeason = try await imdbLiteProvider().imdbLiteSeason(tmdbID: tmdbID, season: season)
+        } catch TMDBClient.ClientError.notFound {
+            throw CargoRemoteAPIError.titleNotFound
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+
+        let state = coordinator.state
+        let matchingShow = state.libraryItems.first { item in
+            item.kind == .show &&
+            state.metadata[item.id]?.mediaType == .tv &&
+            state.metadata[item.id]?.tmdbID == tmdbID
+        }
+        let imdbID = matchingShow.flatMap { state.metadata[$0.id]?.imdbID }
+            ?? state.metadata.values.first { $0.mediaType == .tv && $0.tmdbID == tmdbID && $0.imdbID != nil }?.imdbID
+            ?? state.subscriptions.first { $0.tmdbID == tmdbID }?.imdbID
+        let normalizedIMDbID = imdbID.flatMap {
+            let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        let ledgerByKey = Dictionary(
+            state.episodeLedger.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        let annotatedEpisodes = rawSeason.episodes.map { episode in
+            let inLibrary = matchingShow.map {
+                ($0.episodes[episode.seasonNumber] ?? []).contains(episode.episodeNumber)
+            } ?? false
+            let libraryItemID = inLibrary ? matchingShow?.id : nil
+            let ledgerState = normalizedIMDbID.flatMap { id in
+                ledgerByKey[EpisodeLedgerEntry.key(imdbID: id, season: episode.seasonNumber, episode: episode.episodeNumber)]?.state.rawValue
+            }
+            return CargoIMDbLiteEpisode(
+                seasonNumber: episode.seasonNumber,
+                episodeNumber: episode.episodeNumber,
+                title: episode.title,
+                overview: episode.overview,
+                airDate: episode.airDate,
+                runtimeMinutes: episode.runtimeMinutes,
+                stillURL: episode.stillURL,
+                tmdbRating: episode.tmdbRating,
+                libraryItemID: libraryItemID,
+                ledgerState: ledgerState,
+                isAired: episode.isAired
+            )
+        }
+
+        return CargoIMDbLiteSeason(
+            tmdbID: rawSeason.tmdbID,
+            seasonNumber: rawSeason.seasonNumber,
+            name: rawSeason.name,
+            overview: rawSeason.overview,
+            airDate: rawSeason.airDate,
+            posterURL: rawSeason.posterURL,
+            episodes: annotatedEpisodes
+        )
     }
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
@@ -1612,6 +1677,7 @@ final class CargoRemoteController: CargoRemoteControlling {
     }
 
     private func imdbLiteProvider() throws -> TMDBClient {
+        if let imdbLiteClient { return imdbLiteClient }
         guard let apiKey = coordinator.keychain.readTMDBKey(), !apiKey.isEmpty else {
             throw CargoRemoteAPIError.metadataUnavailable
         }

@@ -400,6 +400,89 @@ public struct CargoIMDbLiteEpisodeStub: Codable, Equatable, Sendable {
     }
 }
 
+/// Requests all episodes for a single season of a TV series.
+public struct CargoIMDbLiteSeasonRequest: Codable, Equatable, Sendable {
+    public let tmdbID: Int
+    public let season: Int
+
+    public init(tmdbID: Int, season: Int) {
+        self.tmdbID = tmdbID
+        self.season = season
+    }
+}
+
+/// Describes a single episode within a TV season, annotated with live Cargo library and ledger state.
+public struct CargoIMDbLiteEpisode: Codable, Equatable, Identifiable, Sendable {
+    public let seasonNumber: Int
+    public let episodeNumber: Int
+    public let title: String
+    public let overview: String?
+    public let airDate: String?
+    public let runtimeMinutes: Int?
+    public let stillURL: String?
+    public let tmdbRating: Double?
+    public let libraryItemID: String?
+    public let ledgerState: String?
+    public let isAired: Bool
+
+    public var id: String { "S\(seasonNumber)E\(episodeNumber)" }
+
+    public init(
+        seasonNumber: Int,
+        episodeNumber: Int,
+        title: String,
+        overview: String? = nil,
+        airDate: String? = nil,
+        runtimeMinutes: Int? = nil,
+        stillURL: String? = nil,
+        tmdbRating: Double? = nil,
+        libraryItemID: String? = nil,
+        ledgerState: String? = nil,
+        isAired: Bool
+    ) {
+        self.seasonNumber = seasonNumber
+        self.episodeNumber = episodeNumber
+        self.title = title
+        self.overview = overview
+        self.airDate = airDate
+        self.runtimeMinutes = runtimeMinutes
+        self.stillURL = stillURL
+        self.tmdbRating = tmdbRating
+        self.libraryItemID = libraryItemID
+        self.ledgerState = ledgerState
+        self.isAired = isAired
+    }
+}
+
+/// Full episode listing and metadata for one TV season.
+public struct CargoIMDbLiteSeason: Codable, Equatable, Sendable {
+    public let tmdbID: Int
+    public let seasonNumber: Int
+    public let name: String
+    public let overview: String?
+    public let airDate: String?
+    public let posterURL: String?
+    public let episodes: [CargoIMDbLiteEpisode]
+
+    public init(
+        tmdbID: Int,
+        seasonNumber: Int,
+        name: String,
+        overview: String? = nil,
+        airDate: String? = nil,
+        posterURL: String? = nil,
+        episodes: [CargoIMDbLiteEpisode]
+    ) {
+        self.tmdbID = tmdbID
+        self.seasonNumber = seasonNumber
+        self.name = name
+        self.overview = overview
+        self.airDate = airDate
+        self.posterURL = posterURL
+        self.episodes = episodes
+    }
+}
+
 public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let tmdbID: Int
     public let imdbID: String?
@@ -1727,6 +1810,13 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
             throw ClientError.invalidRequest
         }
         return try await post("v1/imdb-lite/title", body: CargoIMDbLiteTitleRequest(key: normalizedKey))
+    }
+
+    public func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        guard tmdbID > 0, season > 0 else {
+            throw ClientError.invalidRequest
+        }
+        return try await post("v1/imdb-lite/season", body: CargoIMDbLiteSeasonRequest(tmdbID: tmdbID, season: season))
     }
 
     public func searchIMDbLite(
