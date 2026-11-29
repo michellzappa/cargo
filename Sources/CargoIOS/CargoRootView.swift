@@ -133,14 +133,14 @@ struct CargoConnectView: View {
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab: CargoNavigationDestination = .transfers
+    @State private var selectedTab: CargoNavigationDestination = .compactDefault
 
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: $selectedTab) {
                 ForEach(CargoNavigationDestination.compactTabOrder) { destination in
                     cargoTab(destination)
-                        .tabItem { Label(destination.title, systemImage: destination.symbolName) }
+                        .tabItem { Label(destination.compactTitle, systemImage: destination.symbolName) }
                         .tag(destination)
                 }
             }
@@ -158,6 +158,7 @@ struct CargoDashboardView: View {
     @ViewBuilder
     private func cargoTab(_ destination: CargoNavigationDestination) -> some View {
         switch destination {
+        case .titles: NavigationStack { CargoIMDbLiteBrowseView() }
         case .transfers: CargoTransfersView()
         case .library: CargoLibraryView()
         case .discover: CargoDiscoverView()
@@ -907,7 +908,7 @@ struct CargoDiscoverView: View {
                 }
                 .padding()
             }
-            .navigationTitle("Discover")
+            .navigationTitle("Chill")
             .searchable(text: $query, prompt: "Search releases")
             .onSubmit(of: .search) {
                 startReleaseSearch(query)
@@ -930,12 +931,6 @@ struct CargoDiscoverView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !showingSearchResults {
                         CargoMediaViewModeMenu(selection: $viewMode)
-                        NavigationLink {
-                            CargoIMDbLiteBrowseView()
-                        } label: {
-                            Text("Titles")
-                        }
-                        .accessibilityLabel("Search titles")
                     }
                     Button {
                         Task { await model.execute(.refreshChillCatalog) }
@@ -1762,7 +1757,7 @@ struct CargoSettingsView: View {
                         )
                     ) {
                         ForEach(CargoNavigationDestination.compactTabOrder) { tab in
-                            Text(tab.title).tag(tab)
+                            Text(tab.compactTitle).tag(tab)
                         }
                     }
                 }

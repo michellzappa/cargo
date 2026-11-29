@@ -252,13 +252,14 @@ is disabled, use **Files** to queue the Put.io video for local sync. Once
 Cargo indexes the organized file on the SSD, the title shows **In Library**
 and is available through the existing Infuse library. Update the resident
 and iPhone app together to use the tracked watchlist handoff.
-In **Discover**, submit a title through **Search releases**. Results stay
+In **Chill**, submit a title through **Search releases**. Results stay
 visible until you choose **Back to Catalog**.
 
-Open **Titles** in Discover to search by title, IMDb ID, or pasted IMDb title
-URL. Choose **Production Company** to browse A24 or another TMDB company
-with the movie or series filter. Open a result in Cargo to see its details
-or search Chill for a release.
+**Titles** is the default iPhone tab. It searches by title, IMDb ID, or pasted
+IMDb title URL. Browse A24 or another **Production Company**, or open a result
+in Cargo to see its details and search Chill for a release. **Watchlist**,
+**Library**, and **Chill** are the other primary tabs. Find **Transfers** under
+**More**. Choose a different startup tab in **Settings → Start in**.
 
 ### IMDb Lite CLI
 

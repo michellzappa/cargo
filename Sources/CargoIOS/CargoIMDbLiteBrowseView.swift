@@ -53,7 +53,7 @@ struct CargoIMDbLiteBrowseView: View {
             .padding()
         }
         .navigationTitle(navigationTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(selectedCompany == nil && releaseSearchQuery == nil ? .large : .inline)
         .toolbar {
             if releaseSearchQuery != nil {
                 ToolbarItem(placement: .topBarLeading) {

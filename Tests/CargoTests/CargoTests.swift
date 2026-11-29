@@ -87,22 +87,22 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(payload.data?.productionCompanies?.first?.name, "Fixture Productions")
     }
 
-    func testCrossPlatformNavigationPolicyStaysAligned() {
+    func testIPhoneNavigationStartsWithTitlesAndKeepsTheMacSidebarOrder() {
         XCTAssertEqual(
             CargoNavigationDestination.compactPrimary,
-            [.transfers, .library, .discover, .watchlist]
+            [.titles, .watchlist, .library, .discover]
         )
         XCTAssertEqual(
             CargoNavigationDestination.compactMore,
-            [.subscriptions, .files, .inbox, .history, .settings]
+            [.subscriptions, .transfers, .files, .inbox, .history, .settings]
         )
         XCTAssertEqual(
             CargoNavigationDestination.macSidebarOrder,
             [.transfers, .library, .discover, .watchlist, .subscriptions, .theater, .files, .inbox, .history]
         )
-        XCTAssertFalse(CargoNavigationDestination.compactPrimary.contains(.files))
-        XCTAssertTrue(CargoNavigationDestination.compactMore.contains(.files))
-        XCTAssertTrue(CargoNavigationDestination.compactPrimary.contains(.watchlist))
+        XCTAssertEqual(CargoNavigationDestination.compactDefault, CargoNavigationDestination.compactPrimary.first)
+        XCTAssertEqual(CargoNavigationDestination.discover.compactTitle, "Chill")
+        XCTAssertEqual(CargoNavigationDestination.discover.title, "Discover")
     }
 
     func testChillModelsDecodeProtoJSONShape() throws {

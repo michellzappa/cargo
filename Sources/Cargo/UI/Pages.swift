@@ -24,7 +24,7 @@ extension CargoNavigationDestination {
             ? coordinator.dashboardState.localJobs.filter { $0.status != .completed }.count
             : coordinator.inboxListing.count
         case .history: coordinator.dashboardState.history.count
-        case .settings: 0
+        case .titles, .settings: 0
         }
     }
 
@@ -40,8 +40,8 @@ extension CargoNavigationDestination {
         case .files: FilesPageViewController(page: self, coordinator: coordinator)
         case .inbox: InboxPageViewController(page: self, coordinator: coordinator)
         case .history: HistoryPageViewController(page: self, coordinator: coordinator)
-        case .settings:
-            preconditionFailure("Settings is presented in its own macOS window")
+        case .titles, .settings:
+            preconditionFailure("This destination is outside the macOS sidebar")
         }
     }
 }
