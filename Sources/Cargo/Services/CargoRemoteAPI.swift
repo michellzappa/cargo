@@ -1,5 +1,10 @@
-import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
+import struct CargoRemoteKit.CargoIMDbLiteCompany
+import struct CargoRemoteKit.CargoIMDbLitePeoplePage
+import struct CargoRemoteKit.CargoIMDbLitePerson
+import struct CargoRemoteKit.CargoIMDbLiteSearchPage
+import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
+import struct CargoRemoteKit.CargoIMDbLiteTitle
 import Foundation
 import os
 
@@ -597,6 +602,34 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/discover/search", body: CargoAPISearchRequest(query: query))
     }
 
+    func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
+        try await post("v1/imdb-lite/title", body: CargoIMDbLiteTitleRequest(key: key))
+    }
+
+    func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
+        try await post("v1/imdb-lite/search", body: request)
+    }
+
+    func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
+        try await post("v1/imdb-lite/companies", body: CargoAPISearchRequest(query: query))
+    }
+
+    func imdbLiteTrending(page: Int) async throws -> CargoIMDbLiteSearchPage {
+        try await post("v1/imdb-lite/trending", body: CargoIMDbLiteTrendingRequest(page: page))
+    }
+
+    func imdbLitePerson(id: Int) async throws -> CargoIMDbLitePerson {
+        try await post("v1/imdb-lite/person", body: CargoIMDbLitePersonRequest(id: id))
+    }
+
+    func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage {
+        try await post("v1/imdb-lite/people", body: CargoIMDbLitePeopleRequest(query: query, page: page))
+    }
+
+    func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest) async throws -> CargoRemoteSnapshot {
+        try await post("v1/imdb-lite/bookmark", body: request)
+    }
+
     func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
         let body = try encoder.encode(command)
         return try await request(
@@ -1016,6 +1049,14 @@ final class CargoRemoteClientSession {
     func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
         guard let client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
         let remoteSnapshot = try await client.execute(command)
+        snapshot = remoteSnapshot
+        notifyChange()
+        return remoteSnapshot
+    }
+
+    func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest) async throws -> CargoRemoteSnapshot {
+        guard let client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+        let remoteSnapshot = try await client.setIMDbLiteBookmark(request)
         snapshot = remoteSnapshot
         notifyChange()
         return remoteSnapshot

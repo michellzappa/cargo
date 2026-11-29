@@ -1,4 +1,9 @@
 import AppKit
+import struct CargoRemoteKit.CargoIMDbLiteCastMember
+import struct CargoRemoteKit.CargoIMDbLiteCompany
+import struct CargoRemoteKit.CargoIMDbLiteSearchHit
+import struct CargoRemoteKit.CargoIMDbLiteTitle
+import enum CargoRemoteKit.CargoIMDbLiteMediaType
 
 struct DiscoverTitle: Equatable, Sendable {
     enum Kind: String, Sendable {
@@ -25,6 +30,7 @@ struct DiscoverTitle: Equatable, Sendable {
     let imdbID: String?
     let externalURL: URL?
     let searchQuery: String
+    var bookmarkHit: CargoIMDbLiteSearchHit? = nil
 }
 
 @MainActor
@@ -35,6 +41,8 @@ final class DiscoverDetailViewController: NSViewController {
     private let onSend: (() -> Void)?
     private let onShareInTheater: (() -> Void)?
     private let onShareEpisodeInTheater: (() -> Void)?
+    private let onPersonSelected: ((Int, String) -> Void)?
+    private let onCompanySelected: ((CargoIMDbLiteCompany) -> Void)?
     private let backButtonTitle: String
 
     private let scrollView = NSScrollView()
@@ -56,10 +64,13 @@ final class DiscoverDetailViewController: NSViewController {
     private let searchButton = NSButton(title: "Search Releases", target: nil, action: nil)
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
     private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
+    private let bookmarkButton = NSButton(title: "Save to Watchlist", target: nil, action: nil)
     private let statusLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private var tmdbMetadata: TMDBMetadata?
+    private var imdbLiteTitle: CargoIMDbLiteTitle?
     private var requestTask: Task<Void, Never>?
     private var ratingsTask: Task<Void, Never>?
+    private var enrichmentTask: Task<Void, Never>?
     private var omdbRatings: OMDBRatings?
 
     init(
@@ -69,6 +80,8 @@ final class DiscoverDetailViewController: NSViewController {
         onSend: (() -> Void)? = nil,
         onShareInTheater: (() -> Void)? = nil,
         onShareEpisodeInTheater: (() -> Void)? = nil,
+        onPersonSelected: ((Int, String) -> Void)? = nil,
+        onCompanySelected: ((CargoIMDbLiteCompany) -> Void)? = nil,
         backButtonTitle: String = "Back to Discover"
     ) {
         self.seed = seed
@@ -77,6 +90,8 @@ final class DiscoverDetailViewController: NSViewController {
         self.onSend = onSend
         self.onShareInTheater = onShareInTheater
         self.onShareEpisodeInTheater = onShareEpisodeInTheater
+        self.onPersonSelected = onPersonSelected
+        self.onCompanySelected = onCompanySelected
         self.backButtonTitle = backButtonTitle
         super.init(nibName: nil, bundle: nil)
         title = seed.title
@@ -88,6 +103,7 @@ final class DiscoverDetailViewController: NSViewController {
     deinit {
         requestTask?.cancel()
         ratingsTask?.cancel()
+        enrichmentTask?.cancel()
     }
 
     override func loadView() {
@@ -237,7 +253,7 @@ final class DiscoverDetailViewController: NSViewController {
         actionStack.spacing = 6
         actionStack.translatesAutoresizingMaskIntoConstraints = false
 
-        for button in [shareTheaterButton, shareEpisodeTheaterButton, searchButton, sendButton, subscribeButton, tmdbLinkButton, imdbLinkButton] {
+        for button in [shareTheaterButton, shareEpisodeTheaterButton, searchButton, sendButton, bookmarkButton, subscribeButton, tmdbLinkButton, imdbLinkButton] {
             button.bezelStyle = .rounded
             button.controlSize = .small
         }
@@ -251,6 +267,8 @@ final class DiscoverDetailViewController: NSViewController {
         searchButton.action = #selector(searchReleases)
         sendButton.target = self
         sendButton.action = #selector(sendToPutIO)
+        bookmarkButton.target = self
+        bookmarkButton.action = #selector(toggleBookmark)
         subscribeButton.target = self
         subscribeButton.action = #selector(toggleSubscription)
         tmdbLinkButton.target = self
@@ -261,6 +279,7 @@ final class DiscoverDetailViewController: NSViewController {
         actionStack.addArrangedSubview(shareEpisodeTheaterButton)
         actionStack.addArrangedSubview(searchButton)
         actionStack.addArrangedSubview(sendButton)
+        actionStack.addArrangedSubview(bookmarkButton)
         actionStack.addArrangedSubview(subscribeButton)
         actionStack.addArrangedSubview(tmdbLinkButton)
         actionStack.addArrangedSubview(imdbLinkButton)
@@ -338,12 +357,14 @@ final class DiscoverDetailViewController: NSViewController {
         shareTheaterButton.isHidden = onShareInTheater == nil
         shareEpisodeTheaterButton.isHidden = onShareEpisodeInTheater == nil
         sendButton.isHidden = onSend == nil
+        refreshBookmarkButton()
         refreshSubscribeButton()
         tmdbLinkButton.title = "Open on TMDB"
-        tmdbLinkButton.isHidden = metadata == nil
-        imdbLinkButton.isHidden = seed.externalURL == nil && seed.imdbID == nil
+        tmdbLinkButton.isHidden = metadata == nil && seed.bookmarkHit == nil
+        imdbLinkButton.isHidden = seed.externalURL == nil && resolvedIMDbID == nil
 
         rebuildDetailSections(metadata: metadata)
+        loadIMDbLiteEnrichmentIfNeeded()
     }
 
     private func applyRatings(_ ratings: OMDBRatings) {
@@ -373,8 +394,87 @@ final class DiscoverDetailViewController: NSViewController {
             sectionsStack.addArrangedSubview(makeCompletenessSection(metadata: metadata))
         }
 
-        // The synopsis already lives in the hero. Repeating it in an About
-        // section makes a movie page unnecessarily tall.
+        if let imdbLiteTitle {
+            if !imdbLiteTitle.cast.isEmpty {
+                sectionsStack.addArrangedSubview(makeCreditsSection(title: "Cast", members: Array(imdbLiteTitle.cast.prefix(10))))
+            }
+            if let directors = imdbLiteTitle.directorOrCreatorCredits, !directors.isEmpty {
+                sectionsStack.addArrangedSubview(makeCreditsSection(title: "Director / Creator", members: directors))
+            } else if !imdbLiteTitle.directorOrCreator.isEmpty {
+                let heading = Theme.label("Director / Creator", style: .sectionHeader)
+                let names = Theme.label(imdbLiteTitle.directorOrCreator.joined(separator: ", "), style: .body, color: .secondaryLabelColor, wraps: true)
+                let stack = NSStackView(views: [heading, names])
+                stack.orientation = .vertical
+                stack.alignment = .leading
+                stack.spacing = 4
+                sectionsStack.addArrangedSubview(stack)
+            }
+            if let companies = imdbLiteTitle.productionCompanies, !companies.isEmpty {
+                sectionsStack.addArrangedSubview(makeCompaniesSection(companies: companies))
+            }
+        }
+    }
+
+    private func loadIMDbLiteEnrichmentIfNeeded() {
+        guard imdbLiteTitle == nil, enrichmentTask == nil else { return }
+        let key: String? = seed.bookmarkHit?.id
+            ?? tmdbMetadata.map { "tmdb:\($0.mediaType.rawValue):\($0.tmdbID)" }
+            ?? resolvedIMDbID
+        guard let key else { return }
+        enrichmentTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard let loaded = try? await coordinator.imdbLiteTitle(key: key), !Task.isCancelled else { return }
+            self.imdbLiteTitle = loaded
+            if self.genreLabel.isHidden, let genres = loaded.genres, !genres.isEmpty {
+                self.genreLabel.stringValue = genres.joined(separator: "  ·  ")
+                self.genreLabel.isHidden = false
+            }
+            self.rebuildDetailSections(metadata: self.tmdbMetadata)
+            self.refreshBookmarkButton()
+        }
+    }
+
+    private func makeCreditsSection(title: String, members: [CargoIMDbLiteCastMember]) -> NSView {
+        let heading = Theme.label(title, style: .sectionHeader)
+        let stack = NSStackView(views: [heading])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        for member in members {
+            let labelText = member.role.map { "\(member.name) · \($0)" } ?? member.name
+            if let onPersonSelected, member.id > 0 {
+                let button = ActionButton(title: labelText) { onPersonSelected(member.id, member.name) }
+                button.bezelStyle = .inline
+                button.controlSize = .small
+                stack.addArrangedSubview(button)
+            } else {
+                stack.addArrangedSubview(Theme.label(labelText, style: .body, color: .secondaryLabelColor, wraps: true))
+            }
+        }
+        return stack
+    }
+
+    private func makeCompaniesSection(companies: [CargoIMDbLiteCompany]) -> NSView {
+        let heading = Theme.label("Production Companies", style: .sectionHeader)
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        for company in companies.prefix(6) {
+            if let onCompanySelected {
+                let button = ActionButton(title: company.name) { onCompanySelected(company) }
+                button.bezelStyle = .rounded
+                button.controlSize = .small
+                row.addArrangedSubview(button)
+            } else {
+                row.addArrangedSubview(Theme.label(company.name, style: .detail, color: .secondaryLabelColor))
+            }
+        }
+        let stack = NSStackView(views: [heading, row])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        return stack
     }
 
     private func makeCompletenessSection(metadata: TMDBMetadata) -> NSView {
@@ -450,6 +550,72 @@ final class DiscoverDetailViewController: NSViewController {
 
     @objc private func shareEpisodeInTheater() { onShareEpisodeInTheater?() }
 
+    private var resolvedBookmarkHit: CargoIMDbLiteSearchHit? {
+        if let hit = seed.bookmarkHit { return hit }
+        if let metadata = tmdbMetadata {
+            let mediaType: CargoIMDbLiteMediaType = metadata.mediaType == .movie ? .movie : .tv
+            return CargoIMDbLiteSearchHit(
+                tmdbID: metadata.tmdbID,
+                imdbID: metadata.imdbID ?? resolvedIMDbID,
+                mediaType: mediaType,
+                title: metadata.title.isEmpty ? seed.title : metadata.title,
+                year: metadata.year ?? seed.year,
+                overview: metadata.overview ?? seed.overview,
+                posterURL: metadata.posterURL?.absoluteString ?? seed.posterURL?.absoluteString,
+                tmdbRating: metadata.voteAverage ?? seed.rating,
+                libraryItemID: nil,
+                isWatchlisted: false
+            )
+        }
+        if let loaded = imdbLiteTitle, loaded.tmdbID > 0,
+           let mediaType = CargoIMDbLiteMediaType(rawValue: loaded.mediaType),
+           mediaType == .movie || mediaType == .tv {
+            return CargoIMDbLiteSearchHit(
+                tmdbID: loaded.tmdbID,
+                imdbID: loaded.imdbID,
+                mediaType: mediaType,
+                title: loaded.title,
+                year: loaded.year,
+                overview: loaded.overview,
+                posterURL: loaded.posterURL,
+                tmdbRating: loaded.tmdbRating,
+                libraryItemID: nil,
+                isWatchlisted: false
+            )
+        }
+        return nil
+    }
+
+    private func refreshBookmarkButton() {
+        guard let hit = resolvedBookmarkHit else {
+            bookmarkButton.isHidden = true
+            return
+        }
+        bookmarkButton.isHidden = false
+        let isSaved = coordinator.isIMDbLiteBookmarked(hit)
+        bookmarkButton.title = isSaved ? "Remove from Watchlist" : "Save to Watchlist"
+        bookmarkButton.image = Theme.symbol(isSaved ? "bookmark.slash" : "bookmark", pointSize: 12, weight: .medium)
+        bookmarkButton.imagePosition = .imageLeading
+    }
+
+    @objc private func toggleBookmark() {
+        guard let hit = resolvedBookmarkHit else { return }
+        let nextSaved = !coordinator.isIMDbLiteBookmarked(hit)
+        bookmarkButton.isEnabled = false
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.bookmarkButton.isEnabled = true
+                self.refreshBookmarkButton()
+            }
+            do {
+                try await coordinator.setIMDbLiteBookmark(hit, isSaved: nextSaved)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
     /// Series only. A subscription needs TMDB's ID, so the button waits for the TMDB lookup.
     private func refreshSubscribeButton() {
         subscribeButton.isHidden = seed.kind != .series
@@ -477,17 +643,39 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     @objc private func openMetadataPage() {
-        guard let url = tmdbMetadata?.pageURL else { return }
-        NSWorkspace.shared.open(url)
+        if let url = tmdbMetadata?.pageURL {
+            NSWorkspace.shared.open(url)
+        } else if let hit = seed.bookmarkHit,
+                  let url = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func openIMDb() {
         if let url = seed.externalURL {
             NSWorkspace.shared.open(url)
-        } else if let imdbID = seed.imdbID, let url = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
+        } else if let imdbID = resolvedIMDbID, let url = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
             NSWorkspace.shared.open(url)
         }
     }
+}
+
+@MainActor
+private final class ActionButton: NSButton {
+    private let handler: () -> Void
+
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(frame: .zero)
+        self.title = title
+        self.target = self
+        self.action = #selector(run)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func run() { handler() }
 }
 
 private enum EpisodeCompletenessCellState: Equatable {
