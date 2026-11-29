@@ -538,12 +538,6 @@ struct CargoLibraryView: View {
                 .disabled(!model.isConnected)
             }
         }
-        if let url = item.metadata.flatMap({ URL(string: $0.externalURL) }) {
-            CargoOpenAction(title: "Open on TMDB", url: url)
-        }
-        if let url = imdbSearchURL(for: item.year.map { "\(item.title) \($0)" } ?? item.title) {
-            CargoOpenAction(title: "Search on IMDb", url: url)
-        }
         CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
     }
 
@@ -595,8 +589,6 @@ struct CargoLibraryView: View {
             ratingSource: metadata == nil ? nil : "TMDB",
             overview: metadata?.overview,
             metadataLine: metadataLine,
-            externalURL: metadata.flatMap { URL(string: $0.externalURL) },
-            externalLabel: metadata == nil ? nil : "Open on TMDB",
             action: item.kind == .movie && model.snapshot?.appleTV?.connected == true && metadata != nil
                 ? .playLibraryItem(id: item.id)
                 : nil,
@@ -1160,9 +1152,6 @@ struct CargoDiscoverView: View {
             confirmSend(.sendChillMovie(id: movie.id), title: movie.displayTitle)
         }
         .disabled(!canSend(movie.link))
-        if let url = URL(string: movie.externalURL), url.scheme != nil {
-            CargoOpenAction(title: "Open Movie Details", url: url)
-        }
         CargoCopyAction(title: "Copy Title", value: movie.displayTitle)
     }
 
@@ -1180,9 +1169,6 @@ struct CargoDiscoverView: View {
         }
         Button("Search Releases", systemImage: "magnifyingglass") { search(series.title, year: series.year) }
             .disabled(!model.isConnected)
-        if let url = URL(string: series.externalURL), url.scheme != nil {
-            CargoOpenAction(title: "Open Series Details", url: url)
-        }
         CargoCopyAction(title: "Copy Title", value: series.title)
     }
 
@@ -1192,9 +1178,6 @@ struct CargoDiscoverView: View {
             confirmSend(.sendChillRelease(url: release.link, title: release.title), title: release.title)
         }
         .disabled(!canSend(release.link))
-        if !release.link.isEmpty, let url = URL(string: release.link) {
-            CargoOpenAction(title: "Open Release Link", url: url)
-        }
         CargoCopyAction(title: "Copy Link", value: release.link)
     }
 
@@ -1269,8 +1252,6 @@ struct CargoDiscoverView: View {
             rating: movie.rating,
             overview: movie.overview,
             metadataLine: movie.genres.joined(separator: " · "),
-            externalURL: URL(string: movie.externalURL),
-            externalLabel: catalogLinkLabel(movie.externalURL, key: key),
             action: .sendMovie(id: movie.id),
             subscribeSeries: nil,
             episodes: [],
@@ -1290,8 +1271,6 @@ struct CargoDiscoverView: View {
             metadataLine: [series.statusLabel, series.networks.joined(separator: " · ")]
                 .filter { !$0.isEmpty }
                 .joined(separator: " · "),
-            externalURL: URL(string: series.externalURL),
-            externalLabel: catalogLinkLabel(series.externalURL, key: key),
             action: .searchReleases(query: "\(series.title) \(series.year)"),
             subscribeSeries: model.seriesSubscribeAction(
                 imdbID: series.imdbID,
@@ -1306,11 +1285,6 @@ struct CargoDiscoverView: View {
         )
     }
 
-    private func catalogLinkLabel(_ url: String, key: String?) -> String? {
-        guard !url.isEmpty else { return nil }
-        guard let key else { return "Open title page" }
-        return key.hasPrefix("tt") ? "Open on IMDb" : "Open on TMDB"
-    }
 }
 
 private struct CargoDiscoverSection<Content: View>: View {
@@ -1521,8 +1495,6 @@ struct CargoWatchlistView: View {
             ratingSource: item.metadata == nil ? nil : "TMDB",
             overview: item.metadata?.overview,
             metadataLine: item.metadata?.episodeCounts.isEmpty == false ? "TMDB metadata available" : nil,
-            externalURL: URL(string: "https://www.imdb.com/title/\(item.id)/"),
-            externalLabel: item.id.hasPrefix("tt") ? "Open on IMDb" : nil,
             action: model.isConnected && canSearch ? .searchReleases(query: releaseQuery(for: item)) : nil,
             subscribeSeries: isSeries
                 ? model.seriesSubscribeAction(imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year)
@@ -1549,15 +1521,6 @@ struct CargoWatchlistView: View {
         }
         Button("Search in Cargo", systemImage: "magnifyingglass") { directReleaseItem = item }
             .disabled(!model.isConnected)
-        if let url = chillSearchURL(for: releaseQuery(for: item)) {
-            CargoOpenAction(title: "Open Chill in Browser", url: url)
-        }
-        if item.id.hasPrefix("tt"), let url = URL(string: "https://www.imdb.com/title/\(item.id)/") {
-            CargoOpenAction(title: "Open on IMDb", url: url)
-        }
-        if let url = item.metadata.flatMap({ URL(string: $0.externalURL) }) {
-            CargoOpenAction(title: "Open on TMDB", url: url)
-        }
         if let library = model.libraryMatch(for: releaseQuery(for: item)) {
             Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = library }
         }
@@ -1603,9 +1566,6 @@ private struct CargoWatchlistReleaseView: View {
                             Button("View Details", systemImage: "info.circle") { selectedDetail = releaseDetails(release) }
                             Button("Send to Put.io", systemImage: "arrow.up.to.line") { confirmSend(release) }
                                 .disabled(!canSend(release))
-                            if !release.link.isEmpty, let url = URL(string: release.link) {
-                                CargoOpenAction(title: "Open Release Link", url: url)
-                            }
                             CargoCopyAction(title: "Copy Link", value: release.link)
                         }
                     }
@@ -1785,6 +1745,8 @@ struct CargoSubscriptionsView: View {
     @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest
     @State private var confirmation: CargoRowConfirmation?
     @State private var refreshingSchedule = false
+    @State private var selectedSeries: CargoTitleDetail?
+    @State private var seriesReleaseQuery: String?
 
     var body: some View {
         NavigationStack {
@@ -1810,7 +1772,7 @@ struct CargoSubscriptionsView: View {
                     ContentUnavailableView(
                         "No subscriptions",
                         systemImage: "dot.radiowaves.up.forward",
-                        description: Text("Open a show in Discover, Watchlist, or Library and subscribe to new episodes.")
+                        description: Text("Open a show in Titles, Watchlist, or Library and subscribe to new episodes.")
                     )
                 }
                 ForEach(sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })) { subscription in
@@ -1837,6 +1799,25 @@ struct CargoSubscriptionsView: View {
                 }
             }
             .cargoConfirm($confirmation)
+            .sheet(item: $selectedSeries) { detail in
+                CargoTitleDetailView(detail: detail, dismissesAfterSearch: false) { action in
+                    if case .searchReleases(let query) = action { seriesReleaseQuery = query }
+                }
+                .sheet(isPresented: Binding(
+                    get: { seriesReleaseQuery != nil },
+                    set: { if !$0 { seriesReleaseQuery = nil } }
+                )) {
+                    if let seriesReleaseQuery {
+                        NavigationStack {
+                            ScrollView {
+                                CargoIMDbLiteChillSearchResultsView(query: seriesReleaseQuery, returnTitle: "Done") {
+                                    self.seriesReleaseQuery = nil
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1850,9 +1831,19 @@ struct CargoSubscriptionsView: View {
     @ViewBuilder private func subscriptionMenu(_ subscription: CargoRemoteSubscription) -> some View {
         pauseOrResume(subscription)
         switch subscription.kind {
-        case .series(let imdbID, let tmdbID, _, _):
-            if let url = URL(string: "https://www.themoviedb.org/tv/\(tmdbID)") { CargoOpenAction(title: "Open on TMDB", url: url) }
-            if let url = URL(string: "https://www.imdb.com/title/\(imdbID)/") { CargoOpenAction(title: "Open on IMDb", url: url) }
+        case .series(let imdbID, let tmdbID, let title, let year):
+            Button("View Details", systemImage: "info.circle") {
+                let key = tmdbID > 0 ? "tmdb:tv:\(tmdbID)" : imdbID
+                let poster = model.snapshot?.subscriptionSchedule.first { $0.subscriptionID == subscription.id }?.posterURL
+                let query = year.map { "\(title) \($0)" } ?? title
+                selectedSeries = CargoTitleDetail(
+                    id: subscription.id.uuidString, title: title,
+                    subtitle: [year.map(String.init), "TV"].compactMap { $0 }.joined(separator: " · "),
+                    posterURL: poster, rating: nil, overview: nil, metadataLine: nil,
+                    action: model.isConnected ? .searchReleases(query: query) : nil,
+                    subscribeSeries: nil, episodes: [], imdbLiteKey: key
+                )
+            }
         case .feed(let url, _, _, _):
             CargoCopyAction(title: "Copy Feed URL", value: url)
         }

@@ -5,11 +5,50 @@ import struct CargoRemoteKit.CargoIMDbLiteTitle
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 import struct CargoRemoteKit.CargoIMDbLiteCompany
+import struct CargoRemoteKit.CargoIMDbLitePerson
+import struct CargoRemoteKit.CargoIMDbLitePeoplePage
 
 final class CargoTests: XCTestCase {
+    func testIMDbLiteTrendingAndSeriesCastUseProviderRankingAndAggregatedRoles() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteProviderFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = TMDBClient(apiKey: "fixture", session: session)
+
+        let trending = try await client.imdbLiteTrending(page: 1)
+        XCTAssertEqual(trending.results.map(\.title), ["Ranked First", "Ranked Second"])
+        XCTAssertEqual(trending.nextPage, 2)
+
+        let details = try await client.imdbLiteTitle(for: .tmdb(.tv, 25)).remoteTitle(imdbRating: nil)
+        XCTAssertEqual(details.genres, ["Comedy"])
+        XCTAssertEqual(details.cast.count, 13)
+        XCTAssertEqual(details.cast.first?.role, "Lead / Guest")
+        XCTAssertEqual(details.directorOrCreatorCredits?.first?.id, 23)
+    }
+
+    func testIMDbLiteFilmographyPreservesRolesAndTypedTitleIdentity() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteProviderFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = TMDBClient(apiKey: "fixture", session: session)
+
+        let person = try await client.imdbLitePerson(id: 23)
+        XCTAssertEqual(person.name, "Example Actor")
+        XCTAssertEqual(person.credits.map(\.title.id), ["tmdb:tv:25", "tmdb:movie:25"])
+        let film = try XCTUnwrap(person.credits.last)
+        XCTAssertEqual(film.actingRoles, ["Lead", "Voice"])
+        XCTAssertEqual(film.crewJobs, ["Director"])
+        XCTAssertTrue(film.isActing)
+        XCTAssertTrue(film.isCrew)
+        XCTAssertTrue(person.credits[0].isActing)
+        XCTAssertFalse(person.credits[0].isCrew)
+    }
+
     func testTMDBCompanyBrowseKeepsPagingAfterOneMediaTypeRunsOut() async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [IMDbLiteCompanyFixtureProtocol.self]
+        configuration.protocolClasses = [IMDbLiteProviderFixtureProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = TMDBClient(apiKey: "fixture", session: session)
@@ -1349,6 +1388,18 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
         return [CargoIMDbLiteCompany(id: 12, name: "A24", logoURL: nil, originCountry: "US")]
     }
 
+    func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        CargoIMDbLiteSearchPage(results: [], nextPage: nil)
+    }
+
+    func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson {
+        CargoIMDbLitePerson(id: id, name: "Example Actor", profileURL: nil, biography: nil, credits: [])
+    }
+
+    func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage {
+        CargoIMDbLitePeoplePage(results: [], nextPage: nil)
+    }
+
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {
         keys.append(key)
         let fixture = Data(#"""
@@ -1372,23 +1423,45 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
     }
 }
 
-private final class IMDbLiteCompanyFixtureProtocol: URLProtocol {
+private final class IMDbLiteProviderFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         guard let url = request.url,
-              let values = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              values.contains(URLQueryItem(name: "with_companies", value: "12")),
-              values.contains(URLQueryItem(name: "page", value: "2")) else {
+              let values = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
         let json: String
         switch url.path {
-        case "/3/discover/movie":
+        case "/3/discover/movie" where values.contains(URLQueryItem(name: "with_companies", value: "12"))
+            && values.contains(URLQueryItem(name: "page", value: "2")):
             json = #"{"total_pages":3,"results":[{"id":25,"title":"Movie on Page Two","release_date":"2026-01-01"}]}"#
-        case "/3/discover/tv":
+        case "/3/discover/tv" where values.contains(URLQueryItem(name: "with_companies", value: "12"))
+            && values.contains(URLQueryItem(name: "page", value: "2")):
             json = #"{"total_pages":1,"results":[]}"#
+        case "/3/person/23" where values.contains(URLQueryItem(name: "append_to_response", value: "combined_credits")):
+            json = #"""
+            {"id":23,"name":"Example Actor","combined_credits":{
+              "cast":[
+                {"id":25,"media_type":"movie","title":"Fixture Film","release_date":"2025-01-01","character":"Lead"},
+                {"id":25,"media_type":"movie","title":"Fixture Film","release_date":"2025-01-01","character":"Voice"},
+                {"id":25,"media_type":"movie","title":"Fixture Film","release_date":"2025-01-01","character":"Lead"},
+                {"id":25,"media_type":"tv","name":"Fixture Show","first_air_date":"2026-01-01"}
+              ],
+              "crew":[{"id":25,"media_type":"movie","title":"Fixture Film","release_date":"2025-01-01","job":"Director"}]
+            }}
+            """#
+        case "/3/trending/movie/week" where values.contains(URLQueryItem(name: "page", value: "1")):
+            json = #"{"total_pages":2,"results":[{"id":2,"title":"Ranked First"},{"id":1,"title":"Ranked Second"}]}"#
+        case "/3/tv/25" where values.contains(URLQueryItem(name: "append_to_response", value: "aggregate_credits,external_ids")):
+            let cast = (1...13).map { id in
+                #"{"id":\#(id),"name":"Actor \#(id)","roles":[{"character":"Lead"},{"character":"Guest"}]}"#
+            }.joined(separator: ",")
+            json = """
+            {"id":25,"name":"Fixture Show","genres":[{"name":"Comedy"}],
+             "created_by":[{"id":23,"name":"Example Creator"}],"aggregate_credits":{"cast":[\(cast)]}}
+            """
         default:
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
             return

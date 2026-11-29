@@ -345,6 +345,8 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let triviaURL: URL?
     public let connectionsURL: URL?
     public let productionCompanies: [CargoIMDbLiteCompany]?
+    public let genres: [String]?
+    public let directorOrCreatorCredits: [CargoIMDbLiteCastMember]?
 
     public init(
         tmdbID: Int,
@@ -362,7 +364,9 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         directorOrCreator: [String],
         triviaURL: URL?,
         connectionsURL: URL?,
-        productionCompanies: [CargoIMDbLiteCompany]? = nil
+        productionCompanies: [CargoIMDbLiteCompany]? = nil,
+        genres: [String]? = nil,
+        directorOrCreatorCredits: [CargoIMDbLiteCastMember]? = nil
     ) {
         self.tmdbID = tmdbID
         self.imdbID = imdbID
@@ -380,6 +384,8 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         self.triviaURL = triviaURL
         self.connectionsURL = connectionsURL
         self.productionCompanies = productionCompanies
+        self.genres = genres
+        self.directorOrCreatorCredits = directorOrCreatorCredits
     }
 }
 
@@ -457,6 +463,64 @@ public struct CargoIMDbLiteSearchPage: Codable, Equatable, Sendable {
     public let nextPage: Int?
 
     public init(results: [CargoIMDbLiteSearchHit], nextPage: Int?) {
+        self.results = results
+        self.nextPage = nextPage
+    }
+}
+
+public struct CargoIMDbLitePersonCredit: Codable, Equatable, Identifiable, Sendable {
+    public let title: CargoIMDbLiteSearchHit
+    public let actingRoles: [String]
+    public let crewJobs: [String]
+    public let isActing: Bool
+    public let isCrew: Bool
+
+    public var id: String { title.id }
+
+    public init(title: CargoIMDbLiteSearchHit, actingRoles: [String], crewJobs: [String], isActing: Bool, isCrew: Bool) {
+        self.title = title
+        self.actingRoles = actingRoles
+        self.crewJobs = crewJobs
+        self.isActing = isActing
+        self.isCrew = isCrew
+    }
+}
+
+public struct CargoIMDbLitePerson: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let profileURL: String?
+    public let biography: String?
+    public let credits: [CargoIMDbLitePersonCredit]
+
+    public init(id: Int, name: String, profileURL: String?, biography: String?, credits: [CargoIMDbLitePersonCredit]) {
+        self.id = id
+        self.name = name
+        self.profileURL = profileURL
+        self.biography = biography
+        self.credits = credits
+    }
+}
+
+public struct CargoIMDbLitePersonSummary: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let profileURL: String?
+    public let knownForDepartment: String?
+
+    public init(id: Int, name: String, profileURL: String?, knownForDepartment: String?) {
+        self.id = id
+        self.name = name
+        self.profileURL = profileURL
+        self.knownForDepartment = knownForDepartment
+    }
+}
+
+public struct CargoIMDbLitePeoplePage: Codable, Equatable, Sendable {
+    public let results: [CargoIMDbLitePersonSummary]
+    public let nextPage: Int?
+
+    public init(results: [CargoIMDbLitePersonSummary], nextPage: Int?) {
         self.results = results
         self.nextPage = nextPage
     }
@@ -1411,6 +1475,22 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/imdb-lite/companies", body: CargoIMDbLiteCompanySearchRequest(query: query))
     }
 
+    public func imdbLitePerson(id: Int) async throws -> CargoIMDbLitePerson {
+        guard id > 0 else { throw ClientError.invalidRequest }
+        return try await post("v1/imdb-lite/person", body: CargoIMDbLitePersonRequest(id: id))
+    }
+
+    public func imdbLiteTrending(page: Int = 1) async throws -> CargoIMDbLiteSearchPage {
+        guard page > 0 else { throw ClientError.invalidRequest }
+        return try await post("v1/imdb-lite/trending", body: CargoIMDbLiteTrendingRequest(page: page))
+    }
+
+    public func searchIMDbLitePeople(query: String, page: Int = 1) async throws -> CargoIMDbLitePeoplePage {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, page > 0 else { throw ClientError.invalidRequest }
+        return try await post("v1/imdb-lite/people", body: CargoIMDbLitePeopleSearchRequest(query: query, page: page))
+    }
+
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
         try await post("v1/commands", body: command)
     }
@@ -1453,4 +1533,17 @@ private struct CargoIMDbLiteTitleRequest: Encodable, Sendable {
 
 private struct CargoIMDbLiteCompanySearchRequest: Encodable, Sendable {
     let query: String
+}
+
+private struct CargoIMDbLitePersonRequest: Encodable, Sendable {
+    let id: Int
+}
+
+private struct CargoIMDbLiteTrendingRequest: Encodable, Sendable {
+    let page: Int
+}
+
+private struct CargoIMDbLitePeopleSearchRequest: Encodable, Sendable {
+    let query: String
+    let page: Int
 }

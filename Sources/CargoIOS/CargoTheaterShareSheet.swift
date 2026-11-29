@@ -1,5 +1,6 @@
 import CargoRemoteKit
 import SwiftUI
+import WebKit
 
 struct CargoTheaterShareSelection: Identifiable {
     let item: CargoRemoteLibraryItem
@@ -20,6 +21,7 @@ struct CargoTheaterShareSheet: View {
     @State private var submitting = false
     @State private var createdLink: CargoRemoteTheaterLink?
     @State private var error: String?
+    @State private var showingPreview = false
 
     let selection: CargoTheaterShareSelection
 
@@ -30,7 +32,7 @@ struct CargoTheaterShareSheet: View {
                     Section(link.title) {
                         ShareLink(item: link.url)
                         CargoCopyAction(title: "Copy Link", value: link.url.absoluteString)
-                        CargoOpenAction(title: "Open in Browser", url: link.url)
+                        Button("Preview in Cargo", systemImage: "play.rectangle") { showingPreview = true }
                     }
                 } else {
                     Section {
@@ -62,6 +64,9 @@ struct CargoTheaterShareSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(submitting) }
             }
             .interactiveDismissDisabled(submitting)
+            .sheet(isPresented: $showingPreview) {
+                if let createdLink { CargoTheaterPreview(link: createdLink) }
+            }
         }
     }
 
@@ -102,5 +107,83 @@ struct CargoTheaterShareSheet: View {
         let season: Int
         let number: Int
         var label: String { String(format: "S%02dE%02d", season, number) }
+    }
+}
+
+private struct CargoTheaterPreview: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var error: String?
+    @State private var loadID = UUID()
+    let link: CargoRemoteTheaterLink
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let error {
+                    ContentUnavailableView {
+                        Label("Couldn’t preview this screening", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Retry") {
+                            self.error = nil
+                            loadID = UUID()
+                        }
+                    }
+                } else {
+                    CargoTheaterWebView(url: link.url, error: $error).id(loadID)
+                }
+            }
+            .navigationTitle(link.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}
+
+private struct CargoTheaterWebView: UIViewRepresentable {
+    let url: URL
+    @Binding var error: String?
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url, error: $error) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.load(URLRequest(url: url))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let url: URL
+        @Binding var error: String?
+
+        init(url: URL, error: Binding<String?>) {
+            self.url = url
+            self._error = error
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard action.targetFrame != nil, let target = action.request.url,
+                  let scheme = target.scheme, ["http", "https"].contains(scheme),
+                  scheme == url.scheme || (url.scheme == "http" && scheme == "https"),
+                  target.host == url.host, target.port == url.port else { return .cancel }
+            return .allow
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { self.error = error.localizedDescription }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            self.error = error.localizedDescription
+        }
     }
 }

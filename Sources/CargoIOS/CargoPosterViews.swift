@@ -268,8 +268,6 @@ struct CargoTitleDetail: Identifiable {
     let ratingSource: String?
     let overview: String?
     let metadataLine: String?
-    let externalURL: URL?
-    let externalLabel: String?
     let action: CargoTitleDetailAction?
     let subscribeSeries: CargoTitleDetailAction?
     let episodes: [CargoTitleDetailEpisode]
@@ -286,8 +284,6 @@ struct CargoTitleDetail: Identifiable {
         ratingSource: String? = nil,
         overview: String?,
         metadataLine: String?,
-        externalURL: URL?,
-        externalLabel: String?,
         action: CargoTitleDetailAction?,
         subscribeSeries: CargoTitleDetailAction?,
         episodes: [CargoTitleDetailEpisode],
@@ -301,8 +297,6 @@ struct CargoTitleDetail: Identifiable {
         self.ratingSource = ratingSource
         self.overview = overview
         self.metadataLine = metadataLine
-        self.externalURL = externalURL
-        self.externalLabel = externalLabel
         self.action = action
         self.subscribeSeries = subscribeSeries
         self.episodes = episodes
@@ -317,7 +311,7 @@ struct CargoTitleDetailView: View {
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
-    var showsProviderLinks = true
+    var embedsNavigationStack = true
     var onCompanySelected: ((CargoIMDbLiteCompany) -> Void)? = nil
     let onAction: (CargoTitleDetailAction) -> Void
 
@@ -326,7 +320,22 @@ struct CargoTitleDetailView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        Group {
+            if embedsNavigationStack {
+                NavigationStack { detailContent }
+            } else {
+                detailContent
+            }
+        }
+        .task(id: enrichmentTaskID) {
+            enrichment = nil
+            guard model.isConnected, let key = detail.enrichmentKey else { return }
+            guard let loaded = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
+            enrichment = loaded
+        }
+    }
+
+    private var detailContent: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .top, spacing: 16) {
@@ -364,6 +373,12 @@ struct CargoTitleDetailView: View {
                             .foregroundStyle(.secondary)
                     }
 
+                    if let genres = enrichment?.genres, !genres.isEmpty {
+                        Text(genres.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
                     let mediaFacts = [
                         enrichment?.runtimeMinutes.map { "\($0) min" },
                         enrichment?.seasons.map { "\($0) season\($0 == 1 ? "" : "s")" }
@@ -372,6 +387,27 @@ struct CargoTitleDetailView: View {
                         Label(mediaFacts.joined(separator: " · "), systemImage: "clock")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+
+                    if let enrichment, !enrichment.cast.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("Cast")
+                                    .font(.headline)
+                                Spacer()
+                                NavigationLink("See All") {
+                                    CargoIMDbLiteCastListView(title: detail.title, members: enrichment.cast)
+                                }
+                                .font(.subheadline)
+                            }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(alignment: .top, spacing: 12) {
+                                    ForEach(Array(enrichment.cast.prefix(8))) { member in
+                                        castLink(member, width: 88)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     if !detail.episodes.isEmpty {
@@ -418,36 +454,22 @@ struct CargoTitleDetailView: View {
                             .frame(maxWidth: .infinity)
                         }
 
-                        if showsProviderLinks,
-                           let externalURL = detail.externalURL,
-                           let externalLabel = detail.externalLabel {
-                            Link(externalLabel, destination: externalURL)
-                                .frame(maxWidth: .infinity)
-                        }
-
-                        if showsProviderLinks, let imdbURL = imdbURL(for: enrichment?.imdbID), detail.externalLabel != "Open on IMDb" {
-                            Link("Open on IMDb", destination: imdbURL)
-                                .frame(maxWidth: .infinity)
-                        }
-
-                        if showsProviderLinks, let url = safeIMDbLiteLink(enrichment?.triviaURL) {
-                            Link("IMDb Trivia", destination: url)
-                                .frame(maxWidth: .infinity)
-                        }
-
-                        if showsProviderLinks, let url = safeIMDbLiteLink(enrichment?.connectionsURL) {
-                            Link("IMDb Connections", destination: url)
-                                .frame(maxWidth: .infinity)
-                        }
                     }
 
-                    if let enrichment, !enrichment.directorOrCreator.isEmpty {
+                    if let enrichment,
+                       !enrichment.directorOrCreator.isEmpty || !(enrichment.directorOrCreatorCredits ?? []).isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Director / Creator")
                                 .font(.headline)
-                            Text(enrichment.directorOrCreator.joined(separator: ", "))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            if let credits = enrichment.directorOrCreatorCredits, !credits.isEmpty {
+                                ForEach(credits) { member in
+                                    castLink(member, width: 60)
+                                }
+                            } else {
+                                Text(enrichment.directorOrCreator.joined(separator: ", "))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
 
@@ -474,46 +496,31 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
-                    if let enrichment, !enrichment.cast.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Cast")
-                                .font(.headline)
-                            ForEach(enrichment.cast) { member in
-                                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(member.name)
-                                            .font(.subheadline.weight(.medium))
-                                        if let role = member.role, !role.isEmpty {
-                                            Text(role)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                    if showsProviderLinks, let url = tmdbPersonURL(id: member.id) {
-                                        Link("Profile", destination: url)
-                                            .font(.caption)
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
                 .padding()
             }
-            .navigationTitle("Details")
+            .navigationTitle(detail.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                if embedsNavigationStack {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
-        }
-        .task(id: enrichmentTaskID) {
-            enrichment = nil
-            guard model.isConnected, let key = detail.enrichmentKey else { return }
-            guard let loaded = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
-            enrichment = loaded
+    }
+
+    @ViewBuilder
+    private func castLink(_ member: CargoIMDbLiteCastMember, width: CGFloat) -> some View {
+        if member.id > 0 {
+            NavigationLink {
+                CargoIMDbLitePersonView(id: member.id, name: member.name, profileURL: member.profileURL)
+            } label: {
+                CargoIMDbLitePersonPortrait(name: member.name, profileURL: member.profileURL, role: member.role, width: width)
+            }
+            .buttonStyle(.plain)
+        } else {
+            CargoIMDbLitePersonPortrait(name: member.name, profileURL: member.profileURL, role: member.role, width: width)
         }
     }
 
@@ -554,19 +561,4 @@ func cargoIMDbLiteKey(forExternalURL value: String?, expectedMediaType: String) 
           let id = Int(parts[1]), id > 0,
           expectedMediaType == "movie" || expectedMediaType == "tv" else { return nil }
     return "tmdb:\(expectedMediaType):\(id)"
-}
-
-private func tmdbPersonURL(id: Int) -> URL? {
-    guard id > 0 else { return nil }
-    return URL(string: "https://www.themoviedb.org/person/\(id)")
-}
-
-private func safeIMDbLiteLink(_ url: URL?) -> URL? {
-    guard let url, url.scheme?.lowercased() == "https" else { return nil }
-    return url
-}
-
-private func imdbURL(for value: String?) -> URL? {
-    guard let key = CargoIMDbLiteKey.normalized(value), key.hasPrefix("tt") else { return nil }
-    return URL(string: "https://www.imdb.com/title/\(key)/")
 }

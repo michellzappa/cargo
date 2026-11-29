@@ -2,29 +2,14 @@ import SwiftUI
 import UIKit
 import CargoRemoteKit
 
-func imdbSearchURL(for title: String) -> URL? {
-    var url = URLComponents(string: "https://www.imdb.com/find/")
-    url?.queryItems = [URLQueryItem(name: "q", value: title), URLQueryItem(name: "s", value: "tt")]
-    return url?.url
-}
-
-func chillSearchURL(for title: String) -> URL? {
-    var url = URLComponents(string: "https://chill.institute/search")
-    url?.queryItems = [URLQueryItem(name: "q", value: title)]
-    return url?.url
-}
-
 func releaseDetails(_ release: CargoRemoteSearchResult) -> CargoTitleDetail {
     let info = release.releaseInfo
     let traits = [release.indexer, info?.resolution, info?.quality, info?.source, info?.codec]
         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    let imdbURL = release.imdbID.flatMap { id in
-        id.hasPrefix("tt") ? URL(string: "https://www.imdb.com/title/\(id)/") : nil
-    }
     return CargoTitleDetail(
         id: "release-\(release.id)", title: release.title, subtitle: traits, posterURL: nil, rating: nil, overview: nil,
         metadataLine: "\(release.seeders) seeders · \(ByteCountFormatter.string(fromByteCount: release.size, countStyle: .file))",
-        externalURL: imdbURL, externalLabel: imdbURL == nil ? nil : "Open on IMDb", action: nil, subscribeSeries: nil,
+        action: nil, subscribeSeries: nil,
         episodes: [], imdbLiteKey: release.imdbID
     )
 }
@@ -40,20 +25,6 @@ struct CargoCopyAction: View {
             Label(title, systemImage: "document.on.document")
         }
         .disabled(value.isEmpty)
-    }
-}
-
-struct CargoOpenAction: View {
-    @Environment(\.openURL) private var openURL
-    let title: String
-    let url: URL
-
-    var body: some View {
-        Button {
-            openURL(url)
-        } label: {
-            Label(title, systemImage: "arrow.up.right.square")
-        }
     }
 }
 

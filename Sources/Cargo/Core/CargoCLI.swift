@@ -46,6 +46,7 @@ enum CargoCLI {
       imdb-lite search <title-or-id> [--type all|movie|tv] [--page <n>]
       imdb-lite companies <name>
       imdb-lite browse <company-id> [--type all|movie|tv] [--page <n>]
+      imdb-lite trending [page] | people <name> | person <id>
       search-releases <query>  search Chill through the resident
       local [key]              Cargo's state file, with local paths and settings
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
@@ -176,13 +177,33 @@ enum CargoCLI {
 
     private static func imdbLite(_ arguments: [String]) async throws -> Any {
         guard let action = arguments.first else {
-            throw Failure(message: "Use cargoctl imdb-lite <title-key>, search, companies, or browse.")
+            throw Failure(message: "Use cargoctl imdb-lite with a title key or a subcommand from cargoctl help.")
         }
         let encoder = JSONEncoder()
         if action == "companies" {
             let query = arguments.dropFirst().joined(separator: " ")
             let body = try encoder.encode(CargoAPISearchRequest(query: query))
             return try await residentData(path: "/v1/imdb-lite/companies", method: "POST", body: body)
+        }
+        if action == "trending" {
+            let page = arguments.count == 1 ? 1 : arguments.last.flatMap(Int.init)
+            guard arguments.count <= 2, let page, (1...500).contains(page) else {
+                throw Failure(message: "Use cargoctl imdb-lite trending [page].")
+            }
+            let body = try encoder.encode(CargoIMDbLiteTrendingRequest(page: page))
+            return try await residentData(path: "/v1/imdb-lite/trending", method: "POST", body: body)
+        }
+        if action == "people" {
+            let query = arguments.dropFirst().joined(separator: " ")
+            let body = try encoder.encode(CargoIMDbLitePeopleRequest(query: query, page: 1))
+            return try await residentData(path: "/v1/imdb-lite/people", method: "POST", body: body)
+        }
+        if action == "person" {
+            guard arguments.count == 2, let id = arguments.last.flatMap(Int.init), id > 0 else {
+                throw Failure(message: "Use cargoctl imdb-lite person <TMDB person ID>.")
+            }
+            let body = try encoder.encode(CargoIMDbLitePersonRequest(id: id))
+            return try await residentData(path: "/v1/imdb-lite/person", method: "POST", body: body)
         }
         guard action == "search" || action == "browse" else {
             guard arguments.count == 1, CargoIMDbLiteTitleKey(action) != nil else {

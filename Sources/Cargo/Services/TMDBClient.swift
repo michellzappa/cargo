@@ -112,7 +112,8 @@ struct TMDBClient: Sendable {
             requestedIMDbID = nil
         }
         var details: IMDbLiteDetails = try await get(
-            "\(type.rawValue)/\(id)", ["append_to_response": "credits,external_ids"]
+            "\(type.rawValue)/\(id)",
+            ["append_to_response": type == .tv ? "aggregate_credits,external_ids" : "credits,external_ids"]
         )
         guard id == details.id, details.title != nil || details.name != nil else {
             throw ClientError.notFound
@@ -160,6 +161,118 @@ struct TMDBClient: Sendable {
             "query": request.query, "page": String(request.page), "include_adult": "false"
         ])
         return envelope.page(as: request.mediaType, number: request.page)
+    }
+
+    func imdbLiteTrending(page: Int) async throws -> CargoIMDbLiteSearchPage {
+        let envelope: IMDbLiteSearchEnvelope = try await get("trending/movie/week", ["page": String(page)])
+        return envelope.page(as: .movie, number: page)
+    }
+
+    func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage {
+        let envelope: IMDbLitePeopleEnvelope = try await get("search/person", [
+            "query": query, "page": String(page), "include_adult": "false"
+        ])
+        return CargoIMDbLitePeoplePage(
+            results: envelope.results.compactMap(\.summary),
+            nextPage: Self.nextIMDbLitePage(after: page, total: envelope.totalPages)
+        )
+    }
+
+    func imdbLitePerson(id: Int) async throws -> CargoIMDbLitePerson {
+        let person: IMDbLitePersonRecord = try await get("person/\(id)", ["append_to_response": "combined_credits"])
+        guard person.id == id, let summary = person.summary else { throw ClientError.notFound }
+        guard let combined = person.combinedCredits else { throw ClientError.requestFailed("Credits unavailable") }
+        var credits: [String: IMDbLiteFilmographyEntry] = [:]
+        for result in combined.cast ?? [] {
+            guard let title = result.filmographyTitle else { continue }
+            var entry = credits[title.id] ?? IMDbLiteFilmographyEntry(title: title)
+            entry.isActing = true
+            entry.addActingRole(result.character)
+            credits[title.id] = entry
+        }
+        for result in combined.crew ?? [] {
+            guard let title = result.filmographyTitle else { continue }
+            var entry = credits[title.id] ?? IMDbLiteFilmographyEntry(title: title)
+            entry.isCrew = true
+            entry.addCrewJob(result.job)
+            credits[title.id] = entry
+        }
+        let filmography = credits.values.sorted { left, right in
+            if left.title.year != right.title.year { return (left.title.year ?? 0) > (right.title.year ?? 0) }
+            let nameOrder = left.title.title.localizedStandardCompare(right.title.title)
+            if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
+            return left.title.id < right.title.id
+        }
+        return CargoIMDbLitePerson(
+            id: summary.id, name: summary.name, profileURL: summary.profileURL,
+            biography: person.biography, credits: filmography.map(\.remoteCredit)
+        )
+    }
+
+    private struct IMDbLiteFilmographyEntry {
+        let title: CargoIMDbLiteSearchHit
+        var isActing = false
+        var isCrew = false
+        var actingRoles: [String] = []
+        var crewJobs: [String] = []
+
+        mutating func addActingRole(_ role: String?) {
+            guard let role = role?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !role.isEmpty, !actingRoles.contains(role) else { return }
+            actingRoles.append(role)
+        }
+
+        mutating func addCrewJob(_ job: String?) {
+            guard let job = job?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !job.isEmpty, !crewJobs.contains(job) else { return }
+            crewJobs.append(job)
+        }
+
+        var remoteCredit: CargoIMDbLitePersonCredit {
+            CargoIMDbLitePersonCredit(
+                title: title, actingRoles: actingRoles, crewJobs: crewJobs, isActing: isActing, isCrew: isCrew
+            )
+        }
+    }
+
+    private struct IMDbLitePeopleEnvelope: Decodable {
+        let results: [IMDbLitePersonRecord]
+        let totalPages: Int
+
+        enum CodingKeys: String, CodingKey {
+            case results
+            case totalPages = "total_pages"
+        }
+    }
+
+    private struct IMDbLitePersonRecord: Decodable {
+        let id: Int
+        let name: String
+        let profilePath: String?
+        let biography: String?
+        let knownForDepartment: String?
+        let adult: Bool?
+        let combinedCredits: CombinedCredits?
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, biography, adult
+            case profilePath = "profile_path"
+            case knownForDepartment = "known_for_department"
+            case combinedCredits = "combined_credits"
+        }
+
+        struct CombinedCredits: Decodable {
+            let cast: [Result]?
+            let crew: [Result]?
+        }
+
+        var summary: CargoIMDbLitePersonSummary? {
+            guard id > 0, adult != true, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return CargoIMDbLitePersonSummary(
+                id: id, name: name, profileURL: profilePath.map { "https://image.tmdb.org/t/p/w500\($0)" },
+                knownForDepartment: knownForDepartment
+            )
+        }
     }
 
     private static func imdbLiteKey(fromSearch query: String) -> CargoIMDbLiteTitleKey? {
@@ -274,13 +387,15 @@ struct TMDBClient: Sendable {
         let externalIDs: ExternalIDs?
         let movieIMDbID: String?
         let credits: Credits?
+        let aggregateCredits: Credits?
         let createdBy: [Credit]?
         let productionCompanies: [IMDbLiteCompany]?
+        let genres: [Genre]?
         var type: TMDBMetadata.MediaType = .movie
         var imdbID: String?
 
         enum CodingKeys: String, CodingKey {
-            case id, title, name, overview, runtime, credits
+            case id, title, name, overview, runtime, credits, genres
             case episodeRunTime = "episode_run_time"
             case numberOfSeasons = "number_of_seasons"
             case releaseDate = "release_date"
@@ -291,7 +406,10 @@ struct TMDBClient: Sendable {
             case movieIMDbID = "imdb_id"
             case createdBy = "created_by"
             case productionCompanies = "production_companies"
+            case aggregateCredits = "aggregate_credits"
         }
+
+        struct Genre: Decodable, Sendable { let name: String }
 
         struct Credits: Decodable, Sendable {
             let cast: [Credit]?
@@ -304,10 +422,21 @@ struct TMDBClient: Sendable {
             let character: String?
             let job: String?
             let profilePath: String?
+            let roles: [Role]?
 
             enum CodingKeys: String, CodingKey {
-                case id, name, character, job
+                case id, name, character, job, roles
                 case profilePath = "profile_path"
+            }
+
+            struct Role: Decodable, Sendable { let character: String? }
+
+            var characters: [String] {
+                ([character] + (roles ?? []).map(\.character)).compactMap { character in
+                    guard let character = character?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !character.isEmpty else { return nil }
+                    return character
+                }
             }
         }
 
@@ -321,16 +450,7 @@ struct TMDBClient: Sendable {
         }
 
         func remoteTitle(imdbRating: Double?) -> CargoIMDbLiteTitle {
-            var seenCast = Set<Int>()
-            let cast = (credits?.cast ?? [])
-                .filter { seenCast.insert($0.id).inserted }
-                .prefix(12)
-                .map {
-                    CargoIMDbLiteCastMember(
-                        id: $0.id, name: $0.name, role: $0.character,
-                        profileURL: $0.profilePath.map { "https://image.tmdb.org/t/p/w185\($0)" }
-                    )
-                }
+            let cast = Self.remoteCredits(aggregateCredits?.cast ?? credits?.cast ?? [])
             let creators = type == .tv ? createdBy ?? [] : credits?.crew?.filter { $0.job == "Director" } ?? []
             let imdbURL = imdbID.map { "https://www.imdb.com/title/\($0)" }
             return CargoIMDbLiteTitle(
@@ -349,8 +469,26 @@ struct TMDBClient: Sendable {
                 directorOrCreator: creators.map(\.name),
                 triviaURL: imdbURL.flatMap { URL(string: "\($0)/trivia/") },
                 connectionsURL: imdbURL.flatMap { URL(string: "\($0)/movieconnections/") },
-                productionCompanies: productionCompanies?.compactMap(\.remoteCompany)
+                productionCompanies: productionCompanies?.compactMap(\.remoteCompany),
+                genres: genres?.map(\.name),
+                directorOrCreatorCredits: Self.remoteCredits(creators)
             )
+        }
+
+        private static func remoteCredits(_ credits: [Credit]) -> [CargoIMDbLiteCastMember] {
+            let grouped = Dictionary(grouping: credits, by: \.id)
+            var seenIDs = Set<Int>()
+            return credits.compactMap { credit in
+                guard credit.id > 0, seenIDs.insert(credit.id).inserted else { return nil }
+                let entries = grouped[credit.id, default: []]
+                var seenRoles = Set<String>()
+                let roles = entries.flatMap(\.characters).filter { seenRoles.insert($0).inserted }
+                let profile = entries.compactMap(\.profilePath).first
+                return CargoIMDbLiteCastMember(
+                    id: credit.id, name: credit.name, role: roles.isEmpty ? nil : roles.joined(separator: " / "),
+                    profileURL: profile.map { "https://image.tmdb.org/t/p/w185\($0)" }
+                )
+            }
         }
     }
 
@@ -485,8 +623,10 @@ struct TMDBClient: Sendable {
         let firstAirDate: String?
         let mediaType: String?
         let adult: Bool?
+        let character: String?
+        let job: String?
         enum CodingKeys: String, CodingKey {
-            case id, title, name, overview, adult
+            case id, title, name, overview, adult, character, job
             case mediaType = "media_type"
             case originalTitle = "original_title"
             case originalName = "original_name"
@@ -505,6 +645,11 @@ struct TMDBClient: Sendable {
                 overview: overview, posterURL: posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
                 tmdbRating: voteAverage, libraryItemID: nil, isWatchlisted: false
             )
+        }
+
+        var filmographyTitle: CargoIMDbLiteSearchHit? {
+            guard let mediaType, let type = CargoIMDbLiteMediaType(rawValue: mediaType) else { return nil }
+            return searchHit(as: type)
         }
     }
     struct ExternalIDs: Decodable, Sendable {

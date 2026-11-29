@@ -33,6 +33,17 @@ private final class IMDbLiteFixtureURLProtocol: URLProtocol {
         case "/v1/imdb-lite/companies":
             responseFixture = "IMDbLiteCompanies"
             isExpectedRequest = hasPairedHeaders && (body?["query"] as? String) == "A24"
+        case "/v1/imdb-lite/person":
+            responseFixture = "IMDbLitePerson"
+            isExpectedRequest = hasPairedHeaders && (body?["id"] as? Int) == 12345
+        case "/v1/imdb-lite/trending":
+            responseFixture = "IMDbLiteTrendingPage"
+            isExpectedRequest = hasPairedHeaders && (body?["page"] as? Int) == 1
+        case "/v1/imdb-lite/people":
+            responseFixture = "IMDbLitePeoplePage"
+            isExpectedRequest = hasPairedHeaders
+                && (body?["query"] as? String) == "Quinta Brunson"
+                && (body?["page"] as? Int) == 1
         default:
             responseFixture = nil
             isExpectedRequest = false
@@ -266,6 +277,8 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertEqual(byIMDbID.cast.first?.role, "Janine Teagues")
         XCTAssertEqual(byIMDbID.triviaURL?.host, "www.imdb.com")
         XCTAssertEqual(byIMDbID.productionCompanies?.first?.name, "A24")
+        XCTAssertEqual(byIMDbID.genres, ["Comedy"])
+        XCTAssertEqual(byIMDbID.directorOrCreatorCredits?.first?.role, "Creator")
 
         let byTMDBID = try await client.imdbLiteTitle(key: "TMDB:TV:125935")
         XCTAssertEqual(byTMDBID.title, "Abbott Elementary")
@@ -280,8 +293,13 @@ final class CargoRemoteKitTests: XCTestCase {
         let fixtureURL = try XCTUnwrap(Bundle.module.url(forResource: "IMDbLiteTitle", withExtension: "json"))
         var legacyTitle = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as? [String: Any])
         legacyTitle.removeValue(forKey: "productionCompanies")
+        legacyTitle.removeValue(forKey: "genres")
+        legacyTitle.removeValue(forKey: "directorOrCreatorCredits")
         let legacyData = try JSONSerialization.data(withJSONObject: legacyTitle)
-        XCTAssertNil(try JSONDecoder().decode(CargoIMDbLiteTitle.self, from: legacyData).productionCompanies)
+        let legacyDecoded = try JSONDecoder().decode(CargoIMDbLiteTitle.self, from: legacyData)
+        XCTAssertNil(legacyDecoded.productionCompanies)
+        XCTAssertNil(legacyDecoded.genres)
+        XCTAssertNil(legacyDecoded.directorOrCreatorCredits)
     }
 
     func testIMDbLiteSearchAndCompanyPostFixtures() async throws {
@@ -312,6 +330,54 @@ final class CargoRemoteKitTests: XCTestCase {
         do {
             _ = try await client.searchIMDbLite(query: "Abbott", mediaType: .tv, companyID: 41077)
             XCTFail("Title search and company browse must stay separate requests.")
+        } catch let error as CargoRemoteAPIClient.ClientError {
+            XCTAssertEqual(error, .invalidRequest)
+        }
+    }
+
+    func testIMDbLitePersonTrendingAndPeoplePostFixtures() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteFixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = CargoRemoteAPIClient(
+            baseURL: URL(string: "https://cargo.example")!,
+            token: "fixture-token",
+            clientID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
+            session: session
+        )
+
+        let person = try await client.imdbLitePerson(id: 12345)
+        XCTAssertEqual(person.id, 12345)
+        XCTAssertEqual(person.name, "Quinta Brunson")
+        XCTAssertEqual(person.credits.first?.id, "tmdb:tv:125935")
+        XCTAssertEqual(person.credits.first?.actingRoles, ["Janine Teagues"])
+        XCTAssertTrue(person.credits.first?.isCrew == true)
+
+        let trending = try await client.imdbLiteTrending(page: 1)
+        XCTAssertEqual(trending.results.first?.title, "Abbott Elementary")
+        XCTAssertEqual(trending.nextPage, 2)
+
+        let people = try await client.searchIMDbLitePeople(query: " Quinta Brunson ", page: 1)
+        XCTAssertEqual(people.results.first?.name, "Quinta Brunson")
+        XCTAssertEqual(people.results.first?.knownForDepartment, "Acting")
+        XCTAssertEqual(people.nextPage, 2)
+
+        do {
+            _ = try await client.imdbLitePerson(id: 0)
+            XCTFail("A nonpositive person ID must not make a request.")
+        } catch let error as CargoRemoteAPIClient.ClientError {
+            XCTAssertEqual(error, .invalidRequest)
+        }
+        do {
+            _ = try await client.imdbLiteTrending(page: 0)
+            XCTFail("Trending pages must be positive.")
+        } catch let error as CargoRemoteAPIClient.ClientError {
+            XCTAssertEqual(error, .invalidRequest)
+        }
+        do {
+            _ = try await client.searchIMDbLitePeople(query: " \n ")
+            XCTFail("An empty people query must not make a request.")
         } catch let error as CargoRemoteAPIClient.ClientError {
             XCTAssertEqual(error, .invalidRequest)
         }

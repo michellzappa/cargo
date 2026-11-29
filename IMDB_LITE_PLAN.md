@@ -12,6 +12,7 @@ Use the existing `CargoIOS` SwiftUI app and Cargo resident to deliver the first 
 - [ ] Follow-up · iPhone TV subscriptions and upcoming episode schedule ([#26](https://github.com/michellzappa/cargo/issues/26))
 - [ ] Follow-up · Browse and search for shows in Add Series ([#27](https://github.com/michellzappa/cargo/issues/27))
 - [ ] Follow-up · Browse by production company ([#34](https://github.com/michellzappa/cargo/issues/34))
+- [ ] Follow-up · Recent, genre, and actor discovery ([#37](https://github.com/michellzappa/cargo/issues/37))
 - [ ] Product direction · Own watchlists, preferences, and viewing history ([#35](https://github.com/michellzappa/cargo/issues/35))
 - [ ] Playback · Verify Infuse and scope a tvOS client if needed ([#36](https://github.com/michellzappa/cargo/issues/36))
 
@@ -46,6 +47,11 @@ The paired iPhone can also call `POST /v1/imdb-lite/search` for title text,
 IMDb IDs or URLs, and company browsing. A company request uses a positive
 `companyID` and an empty `query`. Fetch available company IDs by name through
 `POST /v1/imdb-lite/companies`. This filter uses TMDB production credits.
+**Titles** starts with the first weekly trending movie page from
+`POST /v1/imdb-lite/trending`. The paired API also resolves people by
+name through `POST /v1/imdb-lite/people` and provides their full available
+movie and TV filmography through `POST /v1/imdb-lite/person`. These lookups
+run when the user opens the view or submits a search.
 The separate facade below remains a proposed API for standalone clients.
 
 Start the CLI as an independent `imdb-lite/` workspace in this repository so the API and fixtures can be reviewed together. Use Python 3.12+, `sqlite3`, and a maintained ASGI stack as proposed defaults. Keep the CLI useful on its own. Add the HTTP facade when a client needs the richer provider API. Cargo iOS can ship the first workflow with its existing pairing and resident API.

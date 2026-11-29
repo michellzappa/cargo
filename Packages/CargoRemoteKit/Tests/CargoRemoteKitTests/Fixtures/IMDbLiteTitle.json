@@ -19,6 +19,15 @@
     }
   ],
   "directorOrCreator": ["Quinta Brunson"],
+  "directorOrCreatorCredits": [
+    {
+      "id": 12345,
+      "name": "Quinta Brunson",
+      "role": "Creator",
+      "profileURL": "https://image.tmdb.org/t/p/w185/profile.jpg"
+    }
+  ],
+  "genres": ["Comedy"],
   "triviaURL": "https://www.imdb.com/title/tt14218830/trivia/",
   "connectionsURL": "https://www.imdb.com/title/tt14218830/movieconnections/",
   "productionCompanies": [

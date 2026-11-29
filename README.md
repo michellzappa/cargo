@@ -196,6 +196,9 @@ POST /v1/discover/search           {"query":"The Bear 2024"}   (stateless)
 POST /v1/imdb-lite/title           {"key":"tt14218830"}        (read-only)
 POST /v1/imdb-lite/search          {"query":"The Matrix","mediaType":"movie","page":1}
 POST /v1/imdb-lite/companies       {"query":"A24"}
+POST /v1/imdb-lite/trending        {"page":1}
+POST /v1/imdb-lite/people          {"query":"Quinta Brunson","page":1}
+POST /v1/imdb-lite/person          {"id":12345}
 POST /v1/commands                  {"type":"refresh"}
 ```
 
@@ -234,6 +237,8 @@ read-only imports.
 Tap a transfer with a chevron to open its title in Library. Long-press a row
 or poster for its actions. The Library menu can start
 Apple TV playback or create a Theater link when the resident supports it.
+After creating a Theater link, use **Preview in Cargo** to view the screening
+inside the app. Use **Copy Link** or **Share** to send it to a viewer.
 Library, Watchlist, Transfers, Files, Inbox, Subscriptions, and History start
 with the newest entries and remember their sort order. Discover shows up to
 24 ranked titles per catalog or filter. Release search stays separate.
@@ -255,20 +260,23 @@ and iPhone app together to use the tracked watchlist handoff.
 In **Chill**, submit a title through **Search releases**. Results stay
 visible until you choose **Back to Catalog**.
 
-**Titles** is the default iPhone tab. It searches by title, IMDb ID, or pasted
-IMDb title URL. Browse A24 or another **Production Company**, or open a result
-in Cargo to see its details and search Chill for a release. **Watchlist**,
-**Library**, and **Chill** are the other primary tabs. Find **Transfers** under
-**More**. Choose a different startup tab in **Settings → Start in**.
+**Titles** is the default iPhone tab. Open it for weekly **Trending Movies**,
+or search by title, IMDb ID, or pasted IMDb title URL. Browse A24 or another
+**Production Company**. Use **People** to search by name.
+**Watchlist**, **Library**, and **Chill** are the other primary tabs. Find
+**Transfers** under **More**. Choose a different startup tab in
+**Settings → Start in**.
 
 ### IMDb Lite CLI
 
 [IMDb Lite](imdb-lite/README.md) is a standalone tool for movie and TV search,
 title details, and ranked discovery through TMDB.
-On iPhone, open a movie or series in Library, Watchlist, or Discover to see
-cast, creators or directors, runtimes or season counts, and ratings where
-available. Cargo uses the existing paired connection and the resident's TMDB
-and optional OMDb credentials. IMDb trivia and connections open on IMDb.
+On iPhone, open a movie or series to see credits, genres, production companies,
+runtimes or season counts, and sourced ratings where available. Tap a person
+to browse their photo, biography, and available movie and TV credits. Filter
+for acting or crew roles, find a title in the filmography, and open it in
+Cargo. Cargo uses the existing paired connection and the resident's TMDB
+and optional OMDb credentials.
 
 On the resident Mac, `cargoctl imdb-lite <title-key>` calls the same title
 endpoint. `imdb-lite cargo info <id>` adds read-only Library and Watchlist
@@ -276,6 +284,8 @@ status and can use the resident for title metadata.
 `cargoctl imdb-lite search <query>`, `cargoctl imdb-lite companies <name>`,
 and `cargoctl imdb-lite browse <company-id>` use the paired search and browse
 endpoints.
+`cargoctl imdb-lite trending`, `cargoctl imdb-lite people <name>`, and
+`cargoctl imdb-lite person <id>` use the paired movie feed and credits.
 
 ## License
 

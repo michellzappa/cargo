@@ -57,6 +57,13 @@ struct CargoIMDbLiteTitleRequest: Codable, Sendable {
     let key: String
 }
 
+struct CargoIMDbLiteTrendingRequest: Codable, Sendable { let page: Int }
+struct CargoIMDbLitePersonRequest: Codable, Sendable { let id: Int }
+struct CargoIMDbLitePeopleRequest: Codable, Sendable {
+    let query: String
+    let page: Int
+}
+
 struct CargoRemoteEvent: Codable, Equatable, Sendable {
     let revision: UInt64
     let changed: Bool
@@ -93,6 +100,7 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case commandFailed(String)
     case metadataUnavailable
     case titleNotFound
+    case personNotFound
     case methodNotAllowed
     case requestTooLarge
     case internalFailure
@@ -115,6 +123,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (503, "metadata_unavailable", "Title metadata is unavailable on the resident.")
         case .titleNotFound:
             (404, "title_not_found", "No title matches that IMDb or TMDB ID.")
+        case .personNotFound:
+            (404, "person_not_found", "No person matches that TMDB ID.")
         case .methodNotAllowed:
             (405, "method_not_allowed", "The HTTP method is not supported for this route.")
         case .requestTooLarge:
@@ -275,6 +285,21 @@ final class CargoRemoteAPIRouter {
                 throw CargoRemoteAPIError.badRequest("Provide a company name.")
             }
             return success(try await controller.imdbLiteCompanies(query: query), requestID: requestID)
+        case "/v1/imdb-lite/trending":
+            let payload = try imdbLiteRequest(CargoIMDbLiteTrendingRequest.self, from: request)
+            guard (1...500).contains(payload.page) else { throw CargoRemoteAPIError.badRequest("Choose a valid page.") }
+            return success(try await controller.imdbLiteTrending(page: payload.page, clientID: clientID), requestID: requestID)
+        case "/v1/imdb-lite/person":
+            let payload = try imdbLiteRequest(CargoIMDbLitePersonRequest.self, from: request)
+            guard payload.id > 0 else { throw CargoRemoteAPIError.badRequest("Choose a valid person ID.") }
+            return success(try await controller.imdbLitePerson(id: payload.id, clientID: clientID), requestID: requestID)
+        case "/v1/imdb-lite/people":
+            let payload = try imdbLiteRequest(CargoIMDbLitePeopleRequest.self, from: request)
+            let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty, query.count <= 120, (1...500).contains(payload.page) else {
+                throw CargoRemoteAPIError.badRequest("Provide a person name and a valid page.")
+            }
+            return success(try await controller.imdbLitePeople(query: query, page: payload.page), requestID: requestID)
         case "/v1/commands":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await command(request, requestID: requestID, clientID: clientID)

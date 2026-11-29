@@ -1,0 +1,26 @@
+{
+  "id": 12345,
+  "name": "Quinta Brunson",
+  "profileURL": "https://image.tmdb.org/t/p/w500/profile.jpg",
+  "biography": "Quinta Brunson is an American writer, producer, and actor.",
+  "credits": [
+    {
+      "title": {
+        "tmdbID": 125935,
+        "imdbID": "tt14218830",
+        "mediaType": "tv",
+        "title": "Abbott Elementary",
+        "year": 2021,
+        "overview": "A group of dedicated teachers work together.",
+        "posterURL": "https://image.tmdb.org/t/p/w500/poster.jpg",
+        "tmdbRating": 8.2,
+        "libraryItemID": "show:Abbott Elementary (2021)",
+        "isWatchlisted": true
+      },
+      "actingRoles": ["Janine Teagues"],
+      "crewJobs": ["Creator", "Writer"],
+      "isActing": true,
+      "isCrew": true
+    }
+  ]
+}

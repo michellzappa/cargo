@@ -101,6 +101,28 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_imdb_lite_trending",
+            description: "Read the weekly trending movie list from the resident.",
+            properties: ["page": ["type": "integer", "minimum": 1, "maximum": 500]],
+            required: [],
+            arguments: { input in
+                ["imdb-lite", "trending", String(input["page"] as? Int ?? 1)]
+            }
+        ),
+        Tool(
+            name: "cargo_imdb_lite_people",
+            description: "Find people by name, or open a person's biography and filmography by TMDB person ID.",
+            properties: ["query": ["type": "string"], "id": ["type": "integer", "minimum": 1]],
+            required: [],
+            arguments: { input in
+                switch (input["query"] as? String, input["id"] as? Int) {
+                case (let query?, nil): return ["imdb-lite", "people", query]
+                case (nil, let id?): return ["imdb-lite", "person", String(id)]
+                default: throw InvalidArguments(message: "Provide either a query or a person ID.")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([

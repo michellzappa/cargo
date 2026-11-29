@@ -1,0 +1,11 @@
+{
+  "results": [
+    {
+      "id": 12345,
+      "name": "Quinta Brunson",
+      "profileURL": "https://image.tmdb.org/t/p/w185/profile.jpg",
+      "knownForDepartment": "Acting"
+    }
+  ],
+  "nextPage": 2
+}

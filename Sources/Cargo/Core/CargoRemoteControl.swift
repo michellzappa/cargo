@@ -1340,6 +1340,9 @@ protocol CargoRemoteControlling: AnyObject {
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany]
+    func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
+    func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson
+    func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }
 
@@ -1465,6 +1468,49 @@ final class CargoRemoteController: CargoRemoteControlling {
         } catch {
             throw CargoRemoteAPIError.metadataUnavailable
         }
+        let hits = imdbLiteLibraryStatus(page.results, clientID: clientID)
+        return CargoIMDbLiteSearchPage(results: hits, nextPage: page.nextPage)
+    }
+
+    func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        do {
+            let result = try await imdbLiteProvider().imdbLiteTrending(page: page)
+            let hits = imdbLiteLibraryStatus(result.results, clientID: clientID)
+            return CargoIMDbLiteSearchPage(results: hits, nextPage: result.nextPage)
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+    }
+
+    func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson {
+        do {
+            let person = try await imdbLiteProvider().imdbLitePerson(id: id)
+            let titles = imdbLiteLibraryStatus(person.credits.map(\.title), clientID: clientID)
+            let credits = zip(person.credits, titles).map { credit, title in
+                CargoIMDbLitePersonCredit(
+                    title: title, actingRoles: credit.actingRoles, crewJobs: credit.crewJobs,
+                    isActing: credit.isActing, isCrew: credit.isCrew
+                )
+            }
+            return CargoIMDbLitePerson(
+                id: person.id, name: person.name, profileURL: person.profileURL, biography: person.biography, credits: credits
+            )
+        } catch TMDBClient.ClientError.notFound {
+            throw CargoRemoteAPIError.personNotFound
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+    }
+
+    func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage {
+        do {
+            return try await imdbLiteProvider().imdbLitePeople(query: query, page: page)
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+    }
+
+    private func imdbLiteLibraryStatus(_ hits: [CargoIMDbLiteSearchHit], clientID: UUID?) -> [CargoIMDbLiteSearchHit] {
         let state = coordinator.state
         func typedKey(_ metadata: TMDBMetadata) -> String {
             "tmdb:\(metadata.mediaType.rawValue):\(metadata.tmdbID)"
@@ -1478,7 +1524,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             state.metadata[item.id].map { (typedKey($0), item.id) }
         }, uniquingKeysWith: { first, _ in first })
 
-        let hits = page.results.map { hit in
+        return hits.map { hit in
             let key = "tmdb:\(hit.mediaType.rawValue):\(hit.tmdbID)"
             let libraryID = library[key]
             let watchlistID = watchlistByKey[key]
@@ -1491,7 +1537,6 @@ final class CargoRemoteController: CargoRemoteControlling {
                 isWatchlisted: watchlistID != nil || imdbID.map(watchlistIDs.contains) == true
             )
         }
-        return CargoIMDbLiteSearchPage(results: hits, nextPage: page.nextPage)
     }
 
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {

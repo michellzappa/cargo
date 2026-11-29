@@ -270,6 +270,26 @@ final class CargoClientModel {
         return try await api.searchIMDbLiteCompanies(query: query)
     }
 
+    func imdbLitePerson(id: Int) async throws -> CargoIMDbLitePerson {
+        guard id > 0 else { throw CargoRemoteAPIClient.ClientError.invalidRequest }
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let person = try await api.imdbLitePerson(id: id)
+        guard person.id == id, !person.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CargoRemoteAPIClient.ClientError.malformedResponse
+        }
+        return person
+    }
+
+    func imdbLiteTrending(page: Int = 1) async throws -> CargoIMDbLiteSearchPage {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.imdbLiteTrending(page: page)
+    }
+
+    func searchIMDbLitePeople(query: String, page: Int = 1) async throws -> CargoIMDbLitePeoplePage {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.searchIMDbLitePeople(query: query, page: page)
+    }
+
     private static func matchesIMDbLiteTitle(_ details: CargoIMDbLiteTitle, key value: String) -> Bool {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
