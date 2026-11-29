@@ -4,12 +4,14 @@ private extension CargoStartPage {
     var page: Page {
         switch self {
         case .discover: .discover
-        case .transfers: .transfers
-        case .files: .files
-        case .inbox: .inbox
-        case .library: .library
-        case .theater: .theater
         case .watchlist: .watchlist
+        case .library: .library
+        case .chill: .chill
+        case .subscriptions: .subscriptions
+        case .transfers: .transfers
+        case .inbox: .inbox
+        case .files: .files
+        case .theater: .theater
         case .history: .history
         }
     }
@@ -18,6 +20,14 @@ private extension CargoStartPage {
 /// Sidebar + content split. Owns one view controller per page and swaps them in the detail pane.
 @MainActor
 final class CargoNavigationViewController: NSSplitViewController, NSTableViewDataSource, NSTableViewDelegate {
+    private enum SidebarRow: Equatable {
+        case header(CargoNavigationSection)
+        case page(Page)
+    }
+
+    private let sidebarRows: [SidebarRow] = Page.macSidebarSections.flatMap { group in
+        [.header(group.section)] + group.items.map(SidebarRow.page)
+    }
     private let coordinator: CargoCoordinator
     private let sidebarTableView = NSTableView()
     private let connectionDot = NSView()
@@ -116,7 +126,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             ])
         }
 
-        if let row = Page.macSidebarOrder.firstIndex(of: page), sidebarTableView.selectedRow != row {
+        if let row = sidebarRows.firstIndex(of: .page(page)), sidebarTableView.selectedRow != row {
             sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
         onSelectionChange?(page, controller.subtitle)
@@ -125,7 +135,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     var currentPage: PageViewController? { pages[selectedPage] }
 
     @objc private func coordinatorDidChange() {
-        sidebarTableView.reloadData(forRowIndexes: IndexSet(0..<Page.macSidebarOrder.count), columnIndexes: IndexSet(integer: 0))
+        sidebarTableView.reloadData(forRowIndexes: IndexSet(0..<sidebarRows.count), columnIndexes: IndexSet(integer: 0))
         updateFooter()
         if let controller = pages[selectedPage] {
             onSelectionChange?(selectedPage, controller.subtitle)
@@ -133,7 +143,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     }
 
     @objc private func chillSearchRequested() {
-        select(.discover)
+        select(.chill)
         Task { @MainActor [weak self] in
             guard let self else { return }
             await coordinator.searchChill(query: coordinator.chillSearchQuery)
@@ -311,24 +321,75 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        Page.macSidebarOrder.count
+        sidebarRows.count
+    }
+
+    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
+        guard sidebarRows.indices.contains(row) else { return false }
+        if case .header = sidebarRows[row] { return true }
+        return false
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        guard sidebarRows.indices.contains(row) else { return false }
+        if case .page = sidebarRows[row] { return true }
+        return false
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard sidebarRows.indices.contains(row) else { return 28 }
+        if case .header = sidebarRows[row] { return 24 }
+        return 28
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard Page.macSidebarOrder.indices.contains(row) else { return nil }
-        let page = Page.macSidebarOrder[row]
-        let identifier = NSUserInterfaceItemIdentifier("SidebarCell")
-        let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? SidebarCellView
-            ?? SidebarCellView(identifier: identifier)
-        cell.configure(title: page.title, symbol: page.symbolName, count: page.count(in: coordinator))
-        return cell
+        guard sidebarRows.indices.contains(row) else { return nil }
+        switch sidebarRows[row] {
+        case .header(let section):
+            let identifier = NSUserInterfaceItemIdentifier("SidebarHeaderCell")
+            let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? SidebarHeaderCellView
+                ?? SidebarHeaderCellView(identifier: identifier)
+            cell.configure(title: section.title)
+            return cell
+        case .page(let page):
+            let identifier = NSUserInterfaceItemIdentifier("SidebarCell")
+            let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? SidebarCellView
+                ?? SidebarCellView(identifier: identifier)
+            cell.configure(title: page.title, symbol: page.symbolName, count: page.count(in: coordinator))
+            return cell
+        }
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard Page.macSidebarOrder.indices.contains(sidebarTableView.selectedRow) else { return }
-        let page = Page.macSidebarOrder[sidebarTableView.selectedRow]
+        let row = sidebarTableView.selectedRow
+        guard sidebarRows.indices.contains(row), case .page(let page) = sidebarRows[row] else { return }
         guard page != selectedPage else { return }
         select(page)
+    }
+}
+
+private final class SidebarHeaderCellView: NSTableCellView {
+    private let titleLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleLabel)
+        textField = titleLabel
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+            titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(title: String) {
+        titleLabel.stringValue = title
     }
 }
 

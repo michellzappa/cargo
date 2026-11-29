@@ -130,45 +130,131 @@ struct CargoConnectView: View {
     }
 }
 
+private enum CargoCompactRootTab: Hashable {
+    case primary(CargoNavigationDestination)
+    case more
+}
+
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab: CargoNavigationDestination = .compactDefault
+    @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
+    @State private var morePath: [CargoNavigationDestination] = []
+
+    private var moreBadgeCount: Int {
+        guard let snapshot = model.snapshot else { return 0 }
+        let activeTransfers = snapshot.transfers.filter { $0.status != .completed }.count
+        let reviewJobs = snapshot.syncJobs.filter { $0.status == .needsReview }.count
+        return activeTransfers + reviewJobs
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: $selectedTab) {
-                ForEach(CargoNavigationDestination.compactTabOrder) { destination in
-                    cargoTab(destination)
-                        .tabItem { Label(destination.compactTitle, systemImage: destination.symbolName) }
-                        .tag(destination)
+                ForEach(CargoNavigationDestination.compactPrimary) { destination in
+                    primaryTabView(destination)
+                        .tabItem { Label(destination.title, systemImage: destination.symbolName) }
+                        .tag(CargoCompactRootTab.primary(destination))
                 }
+
+                NavigationStack(path: $morePath) {
+                    CargoMoreHubView()
+                        .navigationDestination(for: CargoNavigationDestination.self) { destination in
+                            secondaryDestinationView(destination)
+                        }
+                }
+                .tabItem { Label("More", systemImage: "ellipsis.circle") }
+                .badge(moreBadgeCount)
+                .tag(CargoCompactRootTab.more)
             }
         }
-        .onAppear { selectedTab = model.startTab }
-        .onChange(of: model.startTab) { _, tab in selectedTab = tab }
+        .onAppear { applyStartDestination(model.startTab) }
+        .onChange(of: model.startTab) { _, tab in applyStartDestination(tab) }
         .onChange(of: model.requestedLibraryItem?.id) { _, id in
-            if id != nil { selectedTab = .library }
+            if id != nil { selectedTab = .primary(.library) }
         }
         .onChange(of: scenePhase) { _, phase in
             model.setActive(phase == .active)
         }
     }
 
+    private func applyStartDestination(_ destination: CargoNavigationDestination) {
+        if destination.section == .primary {
+            selectedTab = .primary(destination)
+        } else {
+            selectedTab = .more
+            morePath = [destination]
+        }
+    }
+
     @ViewBuilder
-    private func cargoTab(_ destination: CargoNavigationDestination) -> some View {
+    private func primaryTabView(_ destination: CargoNavigationDestination) -> some View {
         switch destination {
-        case .titles: NavigationStack { CargoIMDbLiteBrowseView() }
-        case .transfers: CargoTransfersView()
-        case .library: CargoLibraryView()
-        case .discover: CargoDiscoverView()
+        case .discover: NavigationStack { CargoIMDbLiteBrowseView() }
         case .watchlist: CargoWatchlistView()
+        case .library: CargoLibraryView()
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func secondaryDestinationView(_ destination: CargoNavigationDestination) -> some View {
+        switch destination {
+        case .chill: CargoDiscoverView()
         case .subscriptions: CargoSubscriptionsView()
-        case .theater: EmptyView()
-        case .files: CargoFilesView()
+        case .transfers: CargoTransfersView()
         case .inbox: CargoInboxView()
+        case .files: CargoFilesView()
+        case .theater: CargoTheaterView()
         case .history: CargoHistoryView()
         case .settings: CargoSettingsView()
+        case .discover, .watchlist, .library: EmptyView()
+        }
+    }
+}
+
+private struct CargoMoreHubView: View {
+    @Environment(CargoClientModel.self) private var model
+
+    var body: some View {
+        List {
+            ForEach(CargoNavigationDestination.compactMoreSections, id: \.section) { group in
+                Section(group.section.title) {
+                    ForEach(group.items) { destination in
+                        NavigationLink(value: destination) {
+                            HStack(spacing: 12) {
+                                Image(systemName: destination.symbolName)
+                                    .foregroundStyle(Color.cargoAccent)
+                                    .frame(width: 24)
+                                Text(destination.title)
+                                Spacer()
+                                if let count = badgeCount(for: destination), count > 0 {
+                                    Text("\(count)")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .refreshable { await model.refresh() }
+        .navigationTitle("More")
+    }
+
+    private func badgeCount(for destination: CargoNavigationDestination) -> Int? {
+        guard let snapshot = model.snapshot else { return nil }
+        switch destination {
+        case .chill: return snapshot.chillSearch.results.count
+        case .subscriptions: return snapshot.subscriptions.count
+        case .transfers: return snapshot.transfers.count
+        case .inbox: return snapshot.syncJobs.filter { $0.status != .completed }.count
+        case .files: return snapshot.mediaFiles.count
+        case .theater: return snapshot.theaterShares.filter { $0.status == .active }.count
+        case .history: return snapshot.history.count
+        case .settings, .discover, .watchlist, .library: return nil
         }
     }
 }
@@ -217,11 +303,10 @@ struct CargoTransfersView: View {
     @State private var confirmation: CargoRowConfirmation?
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let snapshot = model.snapshot, snapshot.transfers.isEmpty {
-                    ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
-                }
+        List {
+            if let snapshot = model.snapshot, snapshot.transfers.isEmpty {
+                ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
+            }
                 ForEach(sort.ordered(model.snapshot?.transfers ?? [], date: { $0.updatedAt }, title: { name(for: $0) })) { transfer in
                     let libraryItem = model.libraryMatch(for: transfer)
                     transferRow(transfer, libraryItem: libraryItem)
@@ -253,7 +338,6 @@ struct CargoTransfersView: View {
                 }
             }
             .cargoConfirm($confirmation)
-        }
     }
 
     private func name(for transfer: CargoRemoteTransfer) -> String {
@@ -623,10 +707,9 @@ struct CargoFilesView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let disk = model.snapshot?.disk {
-                    Section("Put.io storage") {
+        List {
+            if let disk = model.snapshot?.disk {
+                Section("Put.io storage") {
                         CargoDiskStatusView(disk: disk)
                     }
                 }
@@ -673,7 +756,6 @@ struct CargoFilesView: View {
             } message: {
                 Text("This moves \(fileToDelete?.name ?? "the file") to Put.io's trash. Local library files are not affected.")
             }
-        }
     }
 
     @ViewBuilder
@@ -888,10 +970,9 @@ struct CargoDiscoverView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let releaseSearch {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let releaseSearch {
                         searchResults(for: releaseSearch)
                     } else {
                         catalogControls
@@ -951,7 +1032,6 @@ struct CargoDiscoverView: View {
                 }
             }
             .cargoConfirm($confirmation)
-        }
     }
 
     @ViewBuilder
@@ -1784,8 +1864,7 @@ struct CargoInboxView: View {
     @AppStorage("cargo.sort.inbox") private var sort: CargoListSort = .newest
 
     var body: some View {
-        NavigationStack {
-            List(sort.ordered(model.snapshot?.syncJobs ?? [], date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
+        List(sort.ordered(model.snapshot?.syncJobs ?? [], date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
                 VStack(alignment: .leading, spacing: 4) {
                     CargoMediaLine(
                         title: job.displayName ?? model.displayTitle(for: job.name),
@@ -1818,7 +1897,6 @@ struct CargoInboxView: View {
             .refreshable { await model.refresh() }
             .navigationTitle("Inbox")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
-        }
     }
 }
 
@@ -1827,8 +1905,7 @@ struct CargoSettingsView: View {
     @State private var watchlistURL = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
+        Form {
                 Section("Connection") {
                     Label(model.connectionState.label, systemImage: "network")
                     LabeledContent("Resident", value: model.residentAddress)
@@ -1867,8 +1944,8 @@ struct CargoSettingsView: View {
                             set: { model.setStartTab($0) }
                         )
                     ) {
-                        ForEach(CargoNavigationDestination.compactTabOrder) { tab in
-                            Text(tab.compactTitle).tag(tab)
+                        ForEach(CargoNavigationDestination.compactAll) { tab in
+                            Text(tab.title).tag(tab)
                         }
                     }
                 }
@@ -1887,7 +1964,6 @@ struct CargoSettingsView: View {
             }
             .navigationTitle("Settings")
             .onAppear { watchlistURL = model.watchlistURL }
-        }
     }
 }
 
@@ -1900,8 +1976,7 @@ struct CargoSubscriptionsView: View {
     @State private var seriesReleaseQuery: String?
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section("Upcoming") {
                     if let entries = model.snapshot?.subscriptionSchedule, !entries.isEmpty {
                         ForEach(entries) { entry in
@@ -1923,7 +1998,7 @@ struct CargoSubscriptionsView: View {
                     ContentUnavailableView(
                         "No subscriptions",
                         systemImage: "dot.radiowaves.up.forward",
-                        description: Text("Open a show in Titles, Watchlist, or Library and subscribe to new episodes.")
+                        description: Text("Open a show in Discover, Watchlist, or Library and subscribe to new episodes.")
                     )
                 }
                 ForEach(sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })) { subscription in
@@ -1969,7 +2044,6 @@ struct CargoSubscriptionsView: View {
                     }
                 }
             }
-        }
     }
 
     private func refreshSchedule() async {
@@ -2138,28 +2212,26 @@ struct CargoHistoryView: View {
     @AppStorage("cargo.sort.history") private var sort: CargoListSort = .newest
 
     var body: some View {
-        NavigationStack {
-            List(sort.ordered(model.snapshot?.history ?? [], date: { $0.date }, title: { $0.title })) { entry in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(entry.title)
-                            .font(.headline)
-                        Spacer()
-                        Text(entry.date, style: .relative)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(entry.detail)
+        List(sort.ordered(model.snapshot?.history ?? [], date: { $0.date }, title: { $0.title })) { entry in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(entry.title)
+                        .font(.headline)
+                    Spacer()
+                    Text(entry.date, style: .relative)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(3)
                 }
-                .padding(.vertical, 3)
-                .contextMenu { CargoCopyAction(title: "Copy Entry", value: "\(entry.title) — \(entry.detail)") }
+                Text(entry.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
             }
-            .refreshable { await model.refresh() }
-            .navigationTitle("History")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+            .padding(.vertical, 3)
+            .contextMenu { CargoCopyAction(title: "Copy Entry", value: "\(entry.title) — \(entry.detail)") }
         }
+        .refreshable { await model.refresh() }
+        .navigationTitle("History")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import struct CargoRemoteKit.CargoIMDbLiteBookmark
 import CargoRemoteKit
 
 /// macOS page behavior layered onto the shared cross-platform destination model.
@@ -8,40 +9,43 @@ extension CargoNavigationDestination {
     @MainActor
     func count(in coordinator: CargoCoordinator) -> Int {
         switch self {
-        case .transfers: coordinator.dashboardState.transfers.count
+        case .discover: 0
+        case .watchlist:
+            coordinator.dashboardIMDbLiteBookmarks.count + coordinator.dashboardState.imdbWatchlistItems.count
         case .library: coordinator.dashboardState.libraryItems.count
-        case .discover: coordinator.dashboardChillSearchResults.count
-        case .watchlist: coordinator.dashboardState.imdbWatchlistItems.count
+        case .chill: coordinator.dashboardChillSearchResults.count
         case .subscriptions: coordinator.dashboardState.subscriptions.count
+        case .transfers: coordinator.dashboardState.transfers.count
+        case .inbox: coordinator.isRemoteClientMode
+            ? coordinator.dashboardState.localJobs.filter { $0.status != .completed }.count
+            : coordinator.inboxListing.count
+        case .files: coordinator.dashboardState.remoteMediaFiles.count
         case .theater:
             if coordinator.isRemoteClientMode {
                 coordinator.remoteClientSession.snapshot?.theaterShares.filter { $0.status == .active }.count ?? 0
             } else {
                 coordinator.state.theaterShares.filter { $0.status(fileExists: true) == .active }.count
             }
-        case .files: coordinator.dashboardState.remoteMediaFiles.count
-        case .inbox: coordinator.isRemoteClientMode
-            ? coordinator.dashboardState.localJobs.filter { $0.status != .completed }.count
-            : coordinator.inboxListing.count
         case .history: coordinator.dashboardState.history.count
-        case .titles, .settings: 0
+        case .settings: 0
         }
     }
 
     @MainActor
     func makeViewController(coordinator: CargoCoordinator) -> PageViewController {
         switch self {
-        case .transfers: TransfersPageViewController(page: self, coordinator: coordinator)
-        case .library: LibraryPageViewController(page: self, coordinator: coordinator)
-        case .discover: DiscoverPageViewController(page: self, coordinator: coordinator)
+        case .discover: IMDbLiteDiscoverPageViewController(page: self, coordinator: coordinator)
         case .watchlist: WatchlistPageViewController(page: self, coordinator: coordinator)
+        case .library: LibraryPageViewController(page: self, coordinator: coordinator)
+        case .chill: ChillPageViewController(page: self, coordinator: coordinator)
         case .subscriptions: SubscriptionsPageViewController(page: self, coordinator: coordinator)
-        case .theater: TheaterPageViewController(page: self, coordinator: coordinator)
-        case .files: FilesPageViewController(page: self, coordinator: coordinator)
+        case .transfers: TransfersPageViewController(page: self, coordinator: coordinator)
         case .inbox: InboxPageViewController(page: self, coordinator: coordinator)
+        case .files: FilesPageViewController(page: self, coordinator: coordinator)
+        case .theater: TheaterPageViewController(page: self, coordinator: coordinator)
         case .history: HistoryPageViewController(page: self, coordinator: coordinator)
-        case .titles, .settings:
-            preconditionFailure("This destination is outside the macOS sidebar")
+        case .settings:
+            preconditionFailure("Settings opens in its own macOS Settings window")
         }
     }
 }
@@ -482,9 +486,9 @@ final class TransfersPageViewController: PageViewController {
     }
 }
 
-// MARK: - Discover
+// MARK: - Chill
 
-final class DiscoverPageViewController: PageViewController, NSSearchFieldDelegate {
+final class ChillPageViewController: PageViewController, NSSearchFieldDelegate {
     private enum CatalogTab: Int {
         case movies, series
     }
@@ -1476,14 +1480,19 @@ final class WatchlistPageViewController: PageViewController {
 
     override var subtitle: String {
         let state = coordinator.dashboardState
-        guard !state.imdbWatchlistItems.isEmpty else { return coordinator.dashboardWatchlistStatus }
+        let savedCount = state.imdbLiteBookmarks.count
+        guard savedCount > 0 || !state.imdbWatchlistItems.isEmpty else { return coordinator.dashboardWatchlistStatus }
+        var parts: [String] = []
+        if savedCount > 0 {
+            parts.append("\(savedCount) saved in Cargo")
+        }
         let counts = state.imdbWatchlistItems.reduce(into: [String: Int]()) { counts, item in
             counts[status(for: item, state: state).text, default: 0] += 1
         }
-        let parts = ["In Library", "In Inbox", "Queued", "Available", "Transferring", "Wanted", "Failed", "Submission unconfirmed", "Library offline"].compactMap { key -> String? in
+        parts.append(contentsOf: ["In Library", "In Inbox", "Queued", "Available", "Transferring", "Wanted", "Failed", "Submission unconfirmed", "Library offline"].compactMap { key -> String? in
             guard let count = counts[key], count > 0 else { return nil }
             return "\(count) \(key.lowercased())"
-        }
+        })
         return parts.joined(separator: " · ")
     }
 
@@ -1506,6 +1515,72 @@ final class WatchlistPageViewController: PageViewController {
 
     override func sections() -> [ListSection] {
         let state = coordinator.dashboardState
+        var result: [ListSection] = []
+
+        let visibleSaved = sortedSaved(
+            state.imdbLiteBookmarks.filter { bookmark in
+                let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, bookmark: bookmark)
+                let inLibrary = bookmark.title.libraryItemID != nil
+                switch filter {
+                case .all: return matchesSearch
+                case .wanted: return matchesSearch && !inLibrary
+                case .onPutIO: return false
+                case .inLibrary: return matchesSearch && inLibrary
+                }
+            }
+        )
+        if !visibleSaved.isEmpty {
+            let savedRows = visibleSaved.map { bookmark -> ListRow in
+                let hit = bookmark.title
+                let chillQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+                let search = RowAction(title: "Search in Cargo") { [weak self] in
+                    self?.coordinator.requestChillSearch(query: chillQuery)
+                }
+                let remove = RowAction(title: "Remove from Watchlist") { [weak self] in
+                    guard let self else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        do {
+                            try await coordinator.setIMDbLiteBookmark(hit, isSaved: false)
+                        } catch {
+                            NSAlert(error: error).runModal()
+                        }
+                    }
+                }
+                var menu = [search, remove]
+                if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
+                    menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
+                }
+                if let imdbID = hit.imdbID, imdbID.hasPrefix("tt"),
+                   let imdbURL = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
+                    menu.append(RowAction(title: "Open on IMDb") { NSWorkspace.shared.open(imdbURL) })
+                }
+                if let libraryID = hit.libraryItemID,
+                   let library = state.libraryItems.first(where: { $0.id == libraryID }),
+                   let root = coordinator.libraryRootURL() {
+                    menu.append(RowAction(title: "Reveal in Library") {
+                        NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(library.relativePath)])
+                    })
+                }
+                menu.append(copyAction("Copy Title", hit.title))
+                let savedDetail = [
+                    hit.mediaType == .movie ? "Movie" : "TV",
+                    "Saved \(Formatters.date.string(from: bookmark.savedAt))"
+                ].joined(separator: " · ")
+                let badge: StatusBadge = hit.libraryItemID != nil ? .success("In Library") : .highlight("Saved in Cargo")
+                return ListRow(
+                    id: "saved-\(bookmark.id)",
+                    title: hit.year.map { "\(hit.title) (\($0))" } ?? hit.title,
+                    details: [savedDetail],
+                    badge: badge,
+                    thumbnail: hit.posterURL.flatMap(URL.init(string:)),
+                    primaryAction: search,
+                    menuActions: menu
+                )
+            }
+            result.append(ListSection(title: "Saved in Cargo", rows: savedRows))
+        }
+
         let visible = state.imdbWatchlistItems.filter { item in
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             let status = status(for: item, state: state).text
@@ -1551,7 +1626,36 @@ final class WatchlistPageViewController: PageViewController {
                 menuActions: menu
             )
         }
-        return [ListSection(rows: rows)]
+        if !rows.isEmpty || result.isEmpty {
+            result.append(ListSection(title: visibleSaved.isEmpty ? nil : "Imported IMDb Watchlist", rows: rows))
+        }
+        return result
+    }
+
+    private func sortedSaved(_ bookmarks: [CargoIMDbLiteBookmark]) -> [CargoIMDbLiteBookmark] {
+        let byTitle: (CargoIMDbLiteBookmark, CargoIMDbLiteBookmark) -> Bool = {
+            $0.title.title.localizedStandardCompare($1.title.title) == .orderedAscending
+        }
+        switch sort {
+        case .added:
+            return bookmarks.sorted { $0.savedAt > $1.savedAt }
+        case .year:
+            return bookmarks.sorted { ($0.title.year ?? 0, $1.title.title) > ($1.title.year ?? 0, $0.title.title) }
+        case .title:
+            return bookmarks.sorted(by: byTitle)
+        case .status:
+            return bookmarks.sorted {
+                let left = $0.title.libraryItemID == nil ? 0 : 1
+                let right = $1.title.libraryItemID == nil ? 0 : 1
+                return left == right ? byTitle($0, $1) : left < right
+            }
+        }
+    }
+
+    private static func matchesSearch(_ query: String, bookmark: CargoIMDbLiteBookmark) -> Bool {
+        let hit = bookmark.title
+        let haystack = normalize([hit.title, hit.imdbID ?? "", hit.year.map(String.init) ?? ""].joined(separator: " "))
+        return normalize(query).split(separator: " ").allSatisfy { haystack.contains($0) }
     }
 
     private func status(for item: IMDbWatchlistItem, state: CargoState) -> StatusBadge {

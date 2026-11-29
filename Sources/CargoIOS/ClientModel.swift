@@ -46,7 +46,7 @@ final class CargoClientModel {
         residentAddress = UserDefaults.standard.string(forKey: "residentAddress") ?? ""
         watchlistURL = UserDefaults.standard.string(forKey: "watchlistURL") ?? ""
         let savedTab = UserDefaults.standard.string(forKey: "startTab")
-        startTab = CargoNavigationDestination.compactTabOrder.first { $0.rawValue == savedTab } ?? .compactDefault
+        startTab = CargoNavigationDestination.fromStoredIdentifier(savedTab) ?? .defaultDestination
         clientID = UserDefaults.standard.string(forKey: "clientID").flatMap(UUID.init) ?? UUID()
         UserDefaults.standard.set(clientID.uuidString, forKey: "clientID")
         hasSavedToken = credentials.readToken() != nil

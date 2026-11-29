@@ -284,23 +284,27 @@ enum CargoRemoteNetworkScope: String, Codable, CaseIterable, Equatable, Sendable
 
 enum CargoStartPage: String, Codable, CaseIterable, Equatable, Sendable {
     case discover
-    case transfers
-    case files
-    case inbox
-    case library
-    case theater
     case watchlist
+    case library
+    case chill
+    case subscriptions
+    case transfers
+    case inbox
+    case files
+    case theater
     case history
 
     var displayName: String {
         switch self {
         case .discover: "Discover"
-        case .transfers: "Transfers"
-        case .files: "Files"
-        case .inbox: "Inbox"
-        case .library: "Library"
-        case .theater: "Theater"
         case .watchlist: "Watchlist"
+        case .library: "Library"
+        case .chill: "Chill"
+        case .subscriptions: "Subscriptions"
+        case .transfers: "Transfers"
+        case .inbox: "Inbox"
+        case .files: "Files"
+        case .theater: "Theater"
         case .history: "History"
         }
     }

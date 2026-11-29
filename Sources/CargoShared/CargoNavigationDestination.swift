@@ -1,37 +1,61 @@
 import Foundation
 
-/// The app's main destinations, shared by the macOS sidebar and the iOS tab bar.
-///
-/// The platform shells deliberately present these differently: macOS can show
-/// every destination in its sidebar, while compact iOS has a fixed primary set
-/// and a More surface. Keeping those policies here prevents a new destination
-/// from silently changing the meaning of either shell's ordering.
-enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, Sendable {
-    case titles
-    case transfers
-    case library
-    case discover
-    case watchlist
-    case subscriptions
-    case theater
-    case files
-    case inbox
-    case history
-    case settings
+/// Logical groups shared by the macOS sidebar and the iOS navigation shell.
+enum CargoNavigationSection: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case primary
+    case secondary
+    case system
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .titles: "Titles"
-        case .transfers: "Transfers"
-        case .library: "Library"
+        case .primary: "Catalog"
+        case .secondary: "Pipeline"
+        case .system: "App"
+        }
+    }
+}
+
+/// The single 1:1 destination registry shared by Cargo for Mac and Cargo for iPhone.
+///
+/// Both platforms expose the exact same content surfaces, names, symbols, and
+/// ordering. Only `.settings` is a platform shell exception (Settings window on
+/// macOS; inside the More hub on iOS).
+enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case discover
+    case watchlist
+    case library
+    case chill
+    case subscriptions
+    case transfers
+    case inbox
+    case files
+    case theater
+    case history
+    case settings
+
+    var id: Self { self }
+
+    var section: CargoNavigationSection {
+        switch self {
+        case .discover, .watchlist, .library: .primary
+        case .chill, .subscriptions, .transfers, .inbox, .files, .theater, .history: .secondary
+        case .settings: .system
+        }
+    }
+
+    var title: String {
+        switch self {
         case .discover: "Discover"
         case .watchlist: "Watchlist"
+        case .library: "Library"
+        case .chill: "Chill"
         case .subscriptions: "Subscriptions"
-        case .theater: "Theater"
-        case .files: "Files"
+        case .transfers: "Transfers"
         case .inbox: "Inbox"
+        case .files: "Files"
+        case .theater: "Theater"
         case .history: "History"
         case .settings: "Settings"
         }
@@ -39,33 +63,57 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
 
     var symbolName: String {
         switch self {
-        case .titles: "magnifyingglass"
-        case .transfers: "arrow.down.circle"
-        case .library: "film.stack"
         case .discover: "sparkles"
         case .watchlist: "star"
+        case .library: "film.stack"
+        case .chill: "magnifyingglass"
         case .subscriptions: "dot.radiowaves.up.forward"
-        case .theater: "popcorn"
-        case .files: "folder"
+        case .transfers: "arrow.down.circle"
         case .inbox: "tray"
+        case .files: "folder"
+        case .theater: "popcorn"
         case .history: "clock"
         case .settings: "gearshape"
         }
     }
 
-    var compactTitle: String { self == .discover ? "Chill" : title }
+    static let defaultDestination: Self = .discover
+    static let primaryDestinations: [Self] = allCases.filter { $0.section == .primary }
+    static let secondaryDestinations: [Self] = allCases.filter { $0.section == .secondary }
+    static let systemDestinations: [Self] = allCases.filter { $0.section == .system }
 
-    static let compactDefault: Self = .titles
-    /// Destinations that remain directly reachable on a compact iPhone tab bar.
-    static let compactPrimary: [Self] = [.titles, .watchlist, .library, .discover]
+    /// Grouped sections rendered directly in the macOS sidebar.
+    static var macSidebarSections: [(section: CargoNavigationSection, items: [Self])] {
+        [
+            (.primary, primaryDestinations),
+            (.secondary, secondaryDestinations)
+        ]
+    }
 
-    /// Destinations exposed from iOS More, in stable product order.
-    static let compactMore: [Self] = [.subscriptions, .transfers, .files, .inbox, .history, .settings]
+    /// Flat macOS sidebar order matching the shared registry.
+    static var macSidebarOrder: [Self] { primaryDestinations + secondaryDestinations }
 
-    static var compactTabOrder: [Self] { compactPrimary + compactMore }
+    /// Primary tabs rendered directly in the iPhone tab bar (plus a 4th More hub tab).
+    static var compactPrimary: [Self] { primaryDestinations }
 
-    /// The Mac keeps its operations-first sidebar.
-    static let macSidebarOrder: [Self] = [
-        .transfers, .library, .discover, .watchlist, .subscriptions, .theater, .files, .inbox, .history
-    ]
+    /// Grouped sections rendered inside the iPhone More hub.
+    static var compactMoreSections: [(section: CargoNavigationSection, items: [Self])] {
+        [
+            (.secondary, secondaryDestinations),
+            (.system, systemDestinations)
+        ]
+    }
+
+    /// Flat order of destinations reachable inside the iPhone More hub.
+    static var compactMore: [Self] { secondaryDestinations + systemDestinations }
+
+    /// All destinations reachable on iPhone, in canonical registry order.
+    static var compactAll: [Self] { primaryDestinations + secondaryDestinations + systemDestinations }
+
+    /// Resolves persisted startup identifiers, migrating legacy `"titles"` to `.discover`.
+    static func fromStoredIdentifier(_ raw: String?) -> Self? {
+        guard let raw else { return nil }
+        if raw == "titles" { return .discover }
+        return Self(rawValue: raw)
+    }
 }

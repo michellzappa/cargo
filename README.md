@@ -263,16 +263,19 @@ and iPhone app together to use the tracked watchlist handoff.
 In **Chill**, submit a title through **Search releases**. Results stay
 visible until you choose **Back to Catalog**.
 
-**Titles** is the default iPhone tab. Open it for weekly **Trending Movies**,
-or search by title, IMDb ID, or pasted IMDb title URL. Browse A24 or another
-**Production Company**. Use **People** to search by name.
-Save a title from its details view, or long-press a title in
+**Discover** is the default tab on iPhone and the first item in the Mac
+sidebar. Open it for weekly **Trending Movies**, or search by title, IMDb ID,
+or pasted IMDb title URL. Browse A24 or another **Production Company**, or
+switch to **People** to search by name and open filmographies.
+Save a title from its details view, or long-press / right-click a title in
 **Trending Movies**, search results, or a filmography.
 **Watchlist → Saved in Cargo** shows those titles separately from the imported
-IMDb list. Saving a title does not queue a download.
-**Watchlist**, **Library**, and **Chill** are the other primary tabs. Find
-**Transfers** under **More**. Choose a different startup tab in
-**Settings → Start in**.
+IMDb list on both Mac and iPhone. Saving a title does not queue a download.
+**Watchlist** and **Library** are the other primary surfaces. **Chill**,
+**Subscriptions**, **Transfers**, **Inbox**, **Files**, **Theater**, and
+**History** live in the **Pipeline** sidebar section on Mac and inside the
+**More** hub tab on iPhone (alongside **Settings**). Choose a different
+startup surface in **Settings → Start in**.
 
 ### IMDb Lite CLI
 

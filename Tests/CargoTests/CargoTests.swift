@@ -213,22 +213,25 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(payload.data?.productionCompanies?.first?.name, "Fixture Productions")
     }
 
-    func testIPhoneNavigationStartsWithTitlesAndKeepsTheMacSidebarOrder() {
+    func testMacAndIPhoneShareOneToOneNavigationRegistry() {
+        let expectedPrimary: [CargoNavigationDestination] = [.discover, .watchlist, .library]
+        let expectedSecondary: [CargoNavigationDestination] = [
+            .chill, .subscriptions, .transfers, .inbox, .files, .theater, .history
+        ]
+        XCTAssertEqual(CargoNavigationDestination.primaryDestinations, expectedPrimary)
+        XCTAssertEqual(CargoNavigationDestination.secondaryDestinations, expectedSecondary)
+        XCTAssertEqual(CargoNavigationDestination.compactPrimary, expectedPrimary)
+        XCTAssertEqual(CargoNavigationDestination.compactMore, expectedSecondary + [.settings])
+        XCTAssertEqual(CargoNavigationDestination.macSidebarOrder, expectedPrimary + expectedSecondary)
         XCTAssertEqual(
-            CargoNavigationDestination.compactPrimary,
-            [.titles, .watchlist, .library, .discover]
+            CargoNavigationDestination.compactAll.filter { $0 != .settings },
+            CargoNavigationDestination.macSidebarOrder
         )
-        XCTAssertEqual(
-            CargoNavigationDestination.compactMore,
-            [.subscriptions, .transfers, .files, .inbox, .history, .settings]
-        )
-        XCTAssertEqual(
-            CargoNavigationDestination.macSidebarOrder,
-            [.transfers, .library, .discover, .watchlist, .subscriptions, .theater, .files, .inbox, .history]
-        )
-        XCTAssertEqual(CargoNavigationDestination.compactDefault, CargoNavigationDestination.compactPrimary.first)
-        XCTAssertEqual(CargoNavigationDestination.discover.compactTitle, "Chill")
+        XCTAssertEqual(CargoNavigationDestination.defaultDestination, .discover)
         XCTAssertEqual(CargoNavigationDestination.discover.title, "Discover")
+        XCTAssertEqual(CargoNavigationDestination.chill.title, "Chill")
+        XCTAssertEqual(CargoNavigationDestination.fromStoredIdentifier("titles"), .discover)
+        XCTAssertEqual(CargoNavigationDestination.fromStoredIdentifier("chill"), .chill)
     }
 
     func testChillModelsDecodeProtoJSONShape() throws {
