@@ -7,7 +7,11 @@ import XCTest
 @MainActor
 final class LayoutDumpTests: XCTestCase {
     func testPagesFillContentPane() throws {
-        let coordinator = CargoCoordinator(client: UnconfiguredPutIOClient())
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoLayoutTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        let coordinator = CargoCoordinator(store: store, client: UnconfiguredPutIOClient())
         let windowController = MainWindowController(coordinator: coordinator)
         guard let window = windowController.window else { return XCTFail("no window") }
         window.setContentSize(NSSize(width: 1020, height: 680))

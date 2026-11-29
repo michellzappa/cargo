@@ -12,6 +12,11 @@ import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 
 final class CargoTests: XCTestCase {
+    func testDefaultCargoStoreIsIsolatedUnderXCTest() {
+        let store = CargoStore()
+        XCTAssertNotEqual(store.stateURL.standardizedFileURL, CargoStore.defaultStateURL.standardizedFileURL)
+    }
+
     @MainActor
     func testMacAppearanceDefaultsToDarkAndSupportsLightAndSystem() throws {
         let suite = "CargoAppearanceTests.\(UUID().uuidString)"

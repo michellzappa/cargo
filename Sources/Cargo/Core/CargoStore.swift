@@ -15,6 +15,12 @@ final class CargoStore {
     init(stateURL: URL? = nil) {
         if let stateURL {
             self.stateURL = stateURL
+        } else if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            // Tests must never load the live state.json or touch the user's SSD
+            // from an unsigned test host, which overwrites macOS TCC grants.
+            self.stateURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("CargoTestStore-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("state.json")
         } else {
             self.stateURL = Self.defaultStateURL
         }
