@@ -10,6 +10,10 @@ import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLitePeoplePage
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
+import struct CargoRemoteKit.CargoIMDbLiteCastMember
+import struct CargoRemoteKit.CargoIMDbLiteWatchProvider
+import struct CargoRemoteKit.CargoIMDbLiteSeasonSummary
+import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
 
 final class CargoTests: XCTestCase {
     func testDefaultCargoStoreIsIsolatedUnderXCTest() {
@@ -112,6 +116,177 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(details.cast.count, 13)
         XCTAssertEqual(details.cast.first?.role, "Lead / Guest")
         XCTAssertEqual(details.directorOrCreatorCredits?.first?.id, 23)
+    }
+
+    func testIMDbLiteTitleEnrichesTMDBAppendFieldsAndOMDBRatings() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteEnrichedFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = TMDBClient(apiKey: "fixture", session: session)
+        let omdb = OMDBRatings(
+            imdbRating: 8.3,
+            rottenTomatoes: 94,
+            metacritic: 86,
+            awards: "Won 2 Oscars. 15 wins & 30 nominations total"
+        )
+
+        let movie = try await client.imdbLiteTitle(for: .tmdb(.movie, 101)).remoteTitle(ratings: omdb)
+        XCTAssertEqual(movie.imdbID, "tt9990101")
+        XCTAssertEqual(movie.tagline, "Every frame matters.")
+        XCTAssertEqual(movie.backdropURL, "https://image.tmdb.org/t/p/w1280/movie-backdrop.jpg")
+        XCTAssertEqual(movie.status, "Released")
+        XCTAssertEqual(movie.releaseDate, "2024-05-17")
+        XCTAssertEqual(movie.originalTitle, "Film Fixtura")
+        XCTAssertEqual(movie.originalLanguage, "fr")
+        XCTAssertEqual(movie.originCountries, ["FR"])
+        XCTAssertEqual(movie.certification, "R")
+        XCTAssertEqual(movie.voteCount, 14_200)
+        XCTAssertEqual(movie.imdbRating, 8.3)
+        XCTAssertEqual(movie.rottenTomatoes, 94)
+        XCTAssertEqual(movie.metacritic, 86)
+        XCTAssertEqual(movie.awards, "Won 2 Oscars. 15 wins & 30 nominations total")
+        XCTAssertEqual(movie.directorOrCreator, ["Director Name"])
+        XCTAssertEqual(movie.crew?.map(\.name), ["Writer Name", "Composer Name"])
+        XCTAssertEqual(movie.crew?.map(\.role), ["Writer", "Original Music Composer"])
+        XCTAssertEqual(movie.trailerURL, URL(string: "https://www.youtube.com/watch?v=official123"))
+        XCTAssertEqual(movie.watchProviders?.map(\.id), ["stream-8", "rent-2", "buy-2", "buy-3"])
+        XCTAssertEqual(movie.watchProviders?.first?.logoURL, "https://image.tmdb.org/t/p/w92/netflix.png")
+        XCTAssertEqual(movie.recommendations?.first?.id, "tmdb:movie:301")
+        XCTAssertEqual(movie.recommendations?.first?.year, 2023)
+
+        let series = try await client.imdbLiteTitle(for: .tmdb(.tv, 202)).remoteTitle(ratings: omdb)
+        XCTAssertEqual(series.imdbID, "tt9990202")
+        XCTAssertEqual(series.tagline, "Season after season.")
+        XCTAssertEqual(series.backdropURL, "https://image.tmdb.org/t/p/w1280/tv-backdrop.jpg")
+        XCTAssertEqual(series.status, "Returning Series")
+        XCTAssertEqual(series.releaseDate, "2022-09-01")
+        XCTAssertEqual(series.originalTitle, "Serie Fixtura")
+        XCTAssertEqual(series.originalLanguage, "es")
+        XCTAssertEqual(series.originCountries, ["ES"])
+        XCTAssertEqual(series.certification, "TV-MA")
+        XCTAssertEqual(series.voteCount, 850)
+        XCTAssertEqual(series.networks, ["HBO"])
+        XCTAssertEqual(series.crew?.map(\.name), ["Head Writer"])
+        XCTAssertEqual(series.crew?.map(\.role), ["Writer / Story"])
+        XCTAssertEqual(series.trailerURL, URL(string: "https://www.youtube.com/watch?v=tvtrailer99"))
+        XCTAssertEqual(series.watchProviders?.map(\.id), ["stream-1899"])
+        XCTAssertEqual(series.recommendations?.first?.id, "tmdb:tv:303")
+        XCTAssertEqual(series.seasonSummaries?.map(\.seasonNumber), [1, 2])
+        XCTAssertEqual(series.seasonSummaries?.last?.posterURL, "https://image.tmdb.org/t/p/w500/s2.jpg")
+        XCTAssertEqual(series.nextEpisodeToAir, CargoIMDbLiteEpisodeStub(
+            seasonNumber: 2, episodeNumber: 5, name: "Next Ep", airDate: "2026-12-01"
+        ))
+        XCTAssertEqual(series.lastEpisodeToAir, CargoIMDbLiteEpisodeStub(
+            seasonNumber: 2, episodeNumber: 4, name: "Last Ep", airDate: "2026-11-24"
+        ))
+        XCTAssertEqual(series.rottenTomatoes, 94)
+        XCTAssertEqual(series.metacritic, 86)
+        XCTAssertEqual(series.awards, "Won 2 Oscars. 15 wins & 30 nominations total")
+    }
+
+    func testCargoTitlePresentationFormatsFactsRatingsCreditsAndProviders() {
+        XCTAssertEqual(CargoTitlePresentation.formatVoteCount(850), "850")
+        XCTAssertEqual(CargoTitlePresentation.formatVoteCount(14_200), "14.2K")
+        XCTAssertEqual(CargoTitlePresentation.formatVoteCount(1_300_000), "1.3M")
+
+        XCTAssertEqual(CargoTitlePresentation.formatRuntime(45), "45m")
+        XCTAssertEqual(CargoTitlePresentation.formatRuntime(120), "2h")
+        XCTAssertEqual(CargoTitlePresentation.formatRuntime(136), "2h 16m")
+
+        let cast = [CargoIMDbLiteCastMember(id: 1, name: "Song Kang-ho", role: "Ki-taek", profileURL: nil)]
+        let directors = [CargoIMDbLiteCastMember(id: 2, name: "Bong Joon-ho", role: "Director", profileURL: nil)]
+        let crew = [CargoIMDbLiteCastMember(id: 3, name: "Han Jin-won", role: "Writer", profileURL: nil)]
+        let providers = [
+            CargoIMDbLiteWatchProvider(providerID: 8, name: "Netflix", logoURL: nil, category: "stream"),
+            CargoIMDbLiteWatchProvider(providerID: 15, name: "Hulu", logoURL: nil, category: "stream"),
+            CargoIMDbLiteWatchProvider(providerID: 2, name: "Apple TV", logoURL: nil, category: "rent"),
+            CargoIMDbLiteWatchProvider(providerID: 2, name: "Apple TV", logoURL: nil, category: "buy"),
+            CargoIMDbLiteWatchProvider(providerID: 3, name: "Google Play", logoURL: nil, category: "buy"),
+            CargoIMDbLiteWatchProvider(providerID: 99, name: "Ad Supported", logoURL: nil, category: "ads")
+        ]
+
+        let distinctMovie = CargoIMDbLiteTitle(
+            tmdbID: 496243,
+            imdbID: "tt6751668",
+            mediaType: "movie",
+            title: "Parasite",
+            year: 2019,
+            overview: "Greed and class discrimination threaten a symbiotic relationship.",
+            posterURL: nil,
+            runtimeMinutes: 136,
+            seasons: nil,
+            tmdbRating: 8.5,
+            imdbRating: 8.5,
+            cast: cast,
+            directorOrCreator: ["Bong Joon-ho"],
+            triviaURL: nil,
+            connectionsURL: nil,
+            directorOrCreatorCredits: directors,
+            tagline: "  Act like you own the place.  ",
+            status: "Released",
+            originalTitle: "기생충",
+            originalLanguage: "ko",
+            originCountries: ["kr"],
+            certification: "R",
+            voteCount: 14_200,
+            rottenTomatoes: 99,
+            metacritic: 96,
+            awards: "  Won 4 Oscars. 309 wins & 266 nominations total  ",
+            crew: crew,
+            watchProviders: providers
+        )
+
+        let presentation = CargoTitlePresentation(title: distinctMovie)
+        XCTAssertEqual(presentation.tagline, "Act like you own the place.")
+        XCTAssertEqual(presentation.displayOriginalTitle, "기생충")
+        XCTAssertEqual(presentation.factPills, ["R", "2019", "2h 16m", "Released", "KO · KR"])
+        XCTAssertEqual(presentation.awards, "Won 4 Oscars. 309 wins & 266 nominations total")
+        XCTAssertEqual(presentation.ratings, [
+            CargoTitleRatingBadge(id: "tmdb", source: "TMDB", value: "8.5", detail: "14.2K votes"),
+            CargoTitleRatingBadge(id: "imdb", source: "IMDb", value: "8.5", detail: nil),
+            CargoTitleRatingBadge(id: "rotten-tomatoes", source: "Rotten Tomatoes", value: "99%", detail: nil),
+            CargoTitleRatingBadge(id: "metacritic", source: "Metacritic", value: "96/100", detail: nil)
+        ])
+        XCTAssertEqual(presentation.ratings.first?.accessibilityLabel, "TMDB 8.5, 14.2K votes")
+        XCTAssertEqual(presentation.creditSections, [
+            CargoTitleCreditSection(id: "cast", title: "Cast", members: cast),
+            CargoTitleCreditSection(id: "director-or-creator", title: "Director / Creator", members: directors),
+            CargoTitleCreditSection(id: "crew", title: "Crew", members: crew)
+        ])
+        XCTAssertEqual(presentation.streamingProviders.map(\.providerID), [8, 15])
+        XCTAssertEqual(presentation.rentOrBuyProviders.map(\.providerID), [2, 3])
+        XCTAssertEqual(presentation.rentOrBuyProviders.first?.category, "rent")
+
+        let matchingOriginalSeries = CargoIMDbLiteTitle(
+            tmdbID: 125935,
+            imdbID: "tt14218830",
+            mediaType: "tv",
+            title: "Abbott Elementary",
+            year: 2021,
+            overview: nil,
+            posterURL: nil,
+            runtimeMinutes: 22,
+            seasons: 5,
+            tmdbRating: nil,
+            imdbRating: nil,
+            cast: cast,
+            directorOrCreator: [],
+            triviaURL: nil,
+            connectionsURL: nil,
+            status: "Returning Series",
+            originalTitle: "abbott elementary",
+            originalLanguage: "en",
+            originCountries: ["US"],
+            certification: "TV-PG"
+        )
+        let tvPresentation = CargoTitlePresentation(title: matchingOriginalSeries)
+        XCTAssertNil(tvPresentation.displayOriginalTitle)
+        XCTAssertEqual(tvPresentation.factPills, ["TV-PG", "2021", "5 seasons", "Returning Series", "EN · US"])
+        XCTAssertEqual(tvPresentation.creditSections.map(\.id), ["cast"])
+        XCTAssertTrue(tvPresentation.ratings.isEmpty)
+        XCTAssertTrue(tvPresentation.streamingProviders.isEmpty)
+        XCTAssertTrue(tvPresentation.rentOrBuyProviders.isEmpty)
     }
 
     func testIMDbLiteFilmographyPreservesRolesAndTypedTitleIdentity() async throws {
@@ -1548,7 +1723,10 @@ private final class IMDbLiteProviderFixtureProtocol: URLProtocol {
             """#
         case "/3/trending/movie/week" where values.contains(URLQueryItem(name: "page", value: "1")):
             json = #"{"total_pages":2,"results":[{"id":2,"title":"Ranked First"},{"id":1,"title":"Ranked Second"}]}"#
-        case "/3/tv/25" where values.contains(URLQueryItem(name: "append_to_response", value: "aggregate_credits,external_ids")):
+        case "/3/tv/25" where values.contains(URLQueryItem(
+            name: "append_to_response",
+            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations"
+        )):
             let cast = (1...13).map { id in
                 #"{"id":\#(id),"name":"Actor \#(id)","roles":[{"character":"Lead"},{"character":"Guest"}]}"#
             }.joined(separator: ",")
@@ -1556,6 +1734,147 @@ private final class IMDbLiteProviderFixtureProtocol: URLProtocol {
             {"id":25,"name":"Fixture Show","genres":[{"name":"Comedy"}],
              "created_by":[{"id":23,"name":"Example Creator"}],"aggregate_credits":{"cast":[\(cast)]}}
             """
+        default:
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private final class IMDbLiteEnrichedFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url,
+              let values = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let json: String
+        switch url.path {
+        case "/3/movie/101" where values.contains(URLQueryItem(
+            name: "append_to_response",
+            value: "credits,external_ids,release_dates,videos,watch/providers,recommendations"
+        )):
+            json = #"""
+            {
+              "id":101,
+              "title":"Fixture Movie",
+              "original_title":"Film Fixtura",
+              "original_language":"fr",
+              "origin_country":["FR"],
+              "overview":"A movie overview.",
+              "tagline":"Every frame matters.",
+              "status":"Released",
+              "release_date":"2024-05-17",
+              "runtime":136,
+              "poster_path":"/movie-poster.jpg",
+              "backdrop_path":"/movie-backdrop.jpg",
+              "vote_average":8.1,
+              "vote_count":14200,
+              "external_ids":{"imdb_id":"tt9990101"},
+              "genres":[{"name":"Drama"}],
+              "credits":{
+                "cast":[{"id":1,"name":"Lead Actor","character":"Protagonist","profile_path":"/lead.jpg"}],
+                "crew":[
+                  {"id":2,"name":"Director Name","job":"Director","profile_path":"/dir.jpg"},
+                  {"id":3,"name":"Writer Name","job":"Writer","profile_path":"/writer.jpg"},
+                  {"id":4,"name":"Composer Name","job":"Original Music Composer"},
+                  {"id":5,"name":"Grip Name","job":"Best Boy"}
+                ]
+              },
+              "release_dates":{
+                "results":[
+                  {"iso_3166_1":"FR","release_dates":[{"certification":"12"}]},
+                  {"iso_3166_1":"US","release_dates":[{"certification":""},{"certification":"R"}]}
+                ]
+              },
+              "videos":{
+                "results":[
+                  {"key":"unofficial1","site":"YouTube","type":"Trailer","official":false},
+                  {"key":"official123","site":"YouTube","type":"Trailer","official":true},
+                  {"key":"teaser1","site":"YouTube","type":"Teaser","official":true}
+                ]
+              },
+              "watch/providers":{
+                "results":{
+                  "US":{
+                    "flatrate":[{"provider_id":8,"provider_name":"Netflix","logo_path":"/netflix.png"}],
+                    "rent":[{"provider_id":2,"provider_name":"Apple TV","logo_path":"/apple.png"}],
+                    "buy":[
+                      {"provider_id":2,"provider_name":"Apple TV","logo_path":"/apple.png"},
+                      {"provider_id":3,"provider_name":"Google Play","logo_path":"/gplay.png"}
+                    ]
+                  }
+                }
+              },
+              "recommendations":{
+                "total_pages":1,
+                "results":[
+                  {"id":301,"title":"Recommended Movie","release_date":"2023-03-10","poster_path":"/rec.jpg","vote_average":7.6}
+                ]
+              }
+            }
+            """#
+        case "/3/tv/202" where values.contains(URLQueryItem(
+            name: "append_to_response",
+            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations"
+        )):
+            json = #"""
+            {
+              "id":202,
+              "name":"Fixture Series",
+              "original_name":"Serie Fixtura",
+              "original_language":"es",
+              "origin_country":["ES"],
+              "tagline":"Season after season.",
+              "status":"Returning Series",
+              "first_air_date":"2022-09-01",
+              "episode_run_time":[48],
+              "number_of_seasons":2,
+              "backdrop_path":"/tv-backdrop.jpg",
+              "vote_average":8.7,
+              "vote_count":850,
+              "external_ids":{"imdb_id":"tt9990202"},
+              "networks":[{"name":"HBO"}],
+              "created_by":[{"id":10,"name":"Show Creator"}],
+              "aggregate_credits":{
+                "cast":[{"id":11,"name":"Series Lead","roles":[{"character":"Detective"}]}],
+                "crew":[{"id":12,"name":"Head Writer","jobs":[{"job":"Writer"},{"job":"Story"}]}]
+              },
+              "content_ratings":{
+                "results":[
+                  {"iso_3166_1":"GB","rating":"15"},
+                  {"iso_3166_1":"US","rating":"TV-MA"}
+                ]
+              },
+              "videos":{
+                "results":[{"key":"tvtrailer99","site":"YouTube","type":"Trailer","official":true}]
+              },
+              "watch/providers":{
+                "results":{
+                  "US":{"flatrate":[{"provider_id":1899,"provider_name":"Max","logo_path":"/max.png"}]}
+                }
+              },
+              "recommendations":{
+                "total_pages":1,
+                "results":[{"id":303,"name":"Recommended Show","first_air_date":"2021-01-01"}]
+              },
+              "seasons":[
+                {"season_number":0,"name":"Specials","episode_count":2},
+                {"season_number":2,"name":"Season 2","episode_count":8,"air_date":"2024-10-01","poster_path":"/s2.jpg","overview":"Second season."},
+                {"season_number":1,"name":"Season 1","episode_count":10,"air_date":"2022-09-01"}
+              ],
+              "next_episode_to_air":{"season_number":2,"episode_number":5,"name":"Next Ep","air_date":"2026-12-01"},
+              "last_episode_to_air":{"season_number":2,"episode_number":4,"name":"Last Ep","air_date":"2026-11-24"}
+            }
+            """#
         default:
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
             return

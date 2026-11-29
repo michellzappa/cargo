@@ -328,6 +328,78 @@ public struct CargoIMDbLiteCastMember: Codable, Equatable, Identifiable, Sendabl
     }
 }
 
+/// Describes one streaming, rental, or purchase option for a title.
+public struct CargoIMDbLiteWatchProvider: Codable, Equatable, Identifiable, Sendable {
+    public let providerID: Int
+    public let name: String
+    public let logoURL: String?
+    /// Category of the offer: "stream", "rent", or "buy".
+    public let category: String
+
+    // Combine category and provider ID so one provider in multiple categories stays unique.
+    public var id: String { "\(category)-\(providerID)" }
+
+    public init(
+        providerID: Int,
+        name: String,
+        logoURL: String? = nil,
+        category: String
+    ) {
+        self.providerID = providerID
+        self.name = name
+        self.logoURL = logoURL
+        self.category = category
+    }
+}
+
+/// Summarizes one season of a TV series.
+public struct CargoIMDbLiteSeasonSummary: Codable, Equatable, Identifiable, Sendable {
+    public let seasonNumber: Int
+    public let name: String
+    public let episodeCount: Int
+    public let airDate: String?
+    public let posterURL: String?
+    public let overview: String?
+
+    public var id: Int { seasonNumber }
+
+    public init(
+        seasonNumber: Int,
+        name: String,
+        episodeCount: Int,
+        airDate: String? = nil,
+        posterURL: String? = nil,
+        overview: String? = nil
+    ) {
+        self.seasonNumber = seasonNumber
+        self.name = name
+        self.episodeCount = episodeCount
+        self.airDate = airDate
+        self.posterURL = posterURL
+        self.overview = overview
+    }
+}
+
+/// Identifies a single episode for upcoming or recent air dates.
+public struct CargoIMDbLiteEpisodeStub: Codable, Equatable, Sendable {
+    public let seasonNumber: Int
+    public let episodeNumber: Int
+    public let name: String?
+    public let airDate: String?
+
+    public init(
+        seasonNumber: Int,
+        episodeNumber: Int,
+        name: String? = nil,
+        airDate: String? = nil
+    ) {
+        self.seasonNumber = seasonNumber
+        self.episodeNumber = episodeNumber
+        self.name = name
+        self.airDate = airDate
+    }
+}
+
 public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let tmdbID: Int
     public let imdbID: String?
@@ -347,6 +419,26 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let productionCompanies: [CargoIMDbLiteCompany]?
     public let genres: [String]?
     public let directorOrCreatorCredits: [CargoIMDbLiteCastMember]?
+    public let tagline: String?
+    public let backdropURL: String?
+    public let status: String?
+    public let releaseDate: String?
+    public let originalTitle: String?
+    public let originalLanguage: String?
+    public let originCountries: [String]?
+    public let certification: String?
+    public let voteCount: Int?
+    public let rottenTomatoes: Int?
+    public let metacritic: Int?
+    public let awards: String?
+    public let networks: [String]?
+    public let crew: [CargoIMDbLiteCastMember]?
+    public let trailerURL: URL?
+    public let watchProviders: [CargoIMDbLiteWatchProvider]?
+    public let recommendations: [CargoIMDbLiteSearchHit]?
+    public let seasonSummaries: [CargoIMDbLiteSeasonSummary]?
+    public let nextEpisodeToAir: CargoIMDbLiteEpisodeStub?
+    public let lastEpisodeToAir: CargoIMDbLiteEpisodeStub?
 
     public init(
         tmdbID: Int,
@@ -366,7 +458,27 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         connectionsURL: URL?,
         productionCompanies: [CargoIMDbLiteCompany]? = nil,
         genres: [String]? = nil,
-        directorOrCreatorCredits: [CargoIMDbLiteCastMember]? = nil
+        directorOrCreatorCredits: [CargoIMDbLiteCastMember]? = nil,
+        tagline: String? = nil,
+        backdropURL: String? = nil,
+        status: String? = nil,
+        releaseDate: String? = nil,
+        originalTitle: String? = nil,
+        originalLanguage: String? = nil,
+        originCountries: [String]? = nil,
+        certification: String? = nil,
+        voteCount: Int? = nil,
+        rottenTomatoes: Int? = nil,
+        metacritic: Int? = nil,
+        awards: String? = nil,
+        networks: [String]? = nil,
+        crew: [CargoIMDbLiteCastMember]? = nil,
+        trailerURL: URL? = nil,
+        watchProviders: [CargoIMDbLiteWatchProvider]? = nil,
+        recommendations: [CargoIMDbLiteSearchHit]? = nil,
+        seasonSummaries: [CargoIMDbLiteSeasonSummary]? = nil,
+        nextEpisodeToAir: CargoIMDbLiteEpisodeStub? = nil,
+        lastEpisodeToAir: CargoIMDbLiteEpisodeStub? = nil
     ) {
         self.tmdbID = tmdbID
         self.imdbID = imdbID
@@ -386,6 +498,26 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         self.productionCompanies = productionCompanies
         self.genres = genres
         self.directorOrCreatorCredits = directorOrCreatorCredits
+        self.tagline = tagline
+        self.backdropURL = backdropURL
+        self.status = status
+        self.releaseDate = releaseDate
+        self.originalTitle = originalTitle
+        self.originalLanguage = originalLanguage
+        self.originCountries = originCountries
+        self.certification = certification
+        self.voteCount = voteCount
+        self.rottenTomatoes = rottenTomatoes
+        self.metacritic = metacritic
+        self.awards = awards
+        self.networks = networks
+        self.crew = crew
+        self.trailerURL = trailerURL
+        self.watchProviders = watchProviders
+        self.recommendations = recommendations
+        self.seasonSummaries = seasonSummaries
+        self.nextEpisodeToAir = nextEpisodeToAir
+        self.lastEpisodeToAir = lastEpisodeToAir
     }
 }
 

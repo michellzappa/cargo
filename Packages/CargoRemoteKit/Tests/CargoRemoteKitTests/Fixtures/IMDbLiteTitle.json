@@ -37,5 +37,77 @@
       "logoURL": "https://image.tmdb.org/t/p/w500/a24.png",
       "originCountry": "US"
     }
-  ]
+  ],
+  "tagline": "Teachers with a lot to learn.",
+  "backdropURL": "https://image.tmdb.org/t/p/w1280/backdrop.jpg",
+  "status": "Returning Series",
+  "releaseDate": "2021-12-07",
+  "originalTitle": "Abbott Elementary",
+  "originalLanguage": "en",
+  "originCountries": ["US"],
+  "certification": "TV-PG",
+  "voteCount": 1420,
+  "rottenTomatoes": 98,
+  "metacritic": 80,
+  "awards": "Won 4 Primetime Emmys. 32 wins & 112 nominations total",
+  "networks": ["ABC"],
+  "crew": [
+    {
+      "id": 67890,
+      "name": "Randall Einhorn",
+      "role": "Director of Photography",
+      "profileURL": "https://image.tmdb.org/t/p/w185/crew.jpg"
+    }
+  ],
+  "trailerURL": "https://www.youtube.com/watch?v=cO-_7oi-61Y",
+  "watchProviders": [
+    {
+      "providerID": 15,
+      "name": "Hulu",
+      "logoURL": "https://image.tmdb.org/t/p/w92/hulu.png",
+      "category": "stream"
+    },
+    {
+      "providerID": 2,
+      "name": "Apple TV",
+      "logoURL": "https://image.tmdb.org/t/p/w92/apple.png",
+      "category": "buy"
+    }
+  ],
+  "recommendations": [
+    {
+      "tmdbID": 8592,
+      "imdbID": "tt1266020",
+      "mediaType": "tv",
+      "title": "Parks and Recreation",
+      "year": 2009,
+      "overview": "The absurd antics of an Indiana town's public officials.",
+      "posterURL": "https://image.tmdb.org/t/p/w500/parks.jpg",
+      "tmdbRating": 8.0,
+      "libraryItemID": null,
+      "isWatchlisted": false
+    }
+  ],
+  "seasonSummaries": [
+    {
+      "seasonNumber": 1,
+      "name": "Season 1",
+      "episodeCount": 13,
+      "airDate": "2021-12-07",
+      "posterURL": "https://image.tmdb.org/t/p/w500/season1.jpg",
+      "overview": "Janine Teagues and her colleagues navigate their first year together."
+    }
+  ],
+  "nextEpisodeToAir": {
+    "seasonNumber": 5,
+    "episodeNumber": 12,
+    "name": "Field Trip",
+    "airDate": "2026-12-09"
+  },
+  "lastEpisodeToAir": {
+    "seasonNumber": 5,
+    "episodeNumber": 11,
+    "name": "Parent-Teacher Conference",
+    "airDate": "2026-11-18"
+  }
 }

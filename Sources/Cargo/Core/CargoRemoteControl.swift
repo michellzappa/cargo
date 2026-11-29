@@ -1466,11 +1466,16 @@ final class CargoRemoteController: CargoRemoteControlling {
         } catch {
             throw CargoRemoteAPIError.metadataUnavailable
         }
-        var imdbRating: Double?
+        var ratings: OMDBRatings?
         if let imdbID = details.imdbID, coordinator.hasOMDBKey {
-            imdbRating = try? await coordinator.fetchDiscoverRatings(imdbID: imdbID, timeout: 4).imdbRating
+            ratings = try? await coordinator.fetchDiscoverRatings(imdbID: imdbID, timeout: 4)
         }
-        return details.remoteTitle(imdbRating: imdbRating)
+        let baseTitle = details.remoteTitle(ratings: ratings)
+        guard let recommendations = baseTitle.recommendations, !recommendations.isEmpty else {
+            return baseTitle
+        }
+        let enrichedRecommendations = imdbLiteLibraryStatus(recommendations, clientID: nil)
+        return details.remoteTitle(ratings: ratings, recommendations: enrichedRecommendations)
     }
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {

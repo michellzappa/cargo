@@ -113,7 +113,9 @@ struct TMDBClient: Sendable {
         }
         var details: IMDbLiteDetails = try await get(
             "\(type.rawValue)/\(id)",
-            ["append_to_response": type == .tv ? "aggregate_credits,external_ids" : "credits,external_ids"]
+            ["append_to_response": type == .tv
+                ? "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations"
+                : "credits,external_ids,release_dates,videos,watch/providers,recommendations"]
         )
         guard id == details.id, details.title != nil || details.name != nil else {
             throw ClientError.notFound
@@ -346,7 +348,7 @@ struct TMDBClient: Sendable {
         }
     }
 
-    private struct IMDbLiteSearchEnvelope: Decodable, Sendable {
+    struct IMDbLiteSearchEnvelope: Decodable, Sendable {
         let results: [Result]
         let totalPages: Int
 
@@ -377,13 +379,21 @@ struct TMDBClient: Sendable {
         let title: String?
         let name: String?
         let overview: String?
+        let tagline: String?
+        let status: String?
         let runtime: Int?
         let episodeRunTime: [Int]?
         let numberOfSeasons: Int?
         let releaseDate: String?
         let firstAirDate: String?
+        let originalTitle: String?
+        let originalName: String?
+        let originalLanguage: String?
+        let originCountry: [String]?
         let posterPath: String?
+        let backdropPath: String?
         let voteAverage: Double?
+        let voteCount: Int?
         let externalIDs: ExternalIDs?
         let movieIMDbID: String?
         let credits: Credits?
@@ -391,25 +401,164 @@ struct TMDBClient: Sendable {
         let createdBy: [Credit]?
         let productionCompanies: [IMDbLiteCompany]?
         let genres: [Genre]?
+        let networks: [NamedItem]?
+        let seasons: [SeasonItem]?
+        let nextEpisodeToAir: EpisodeStubItem?
+        let lastEpisodeToAir: EpisodeStubItem?
+        let releaseDates: ReleaseDatesEnvelope?
+        let contentRatings: ContentRatingsEnvelope?
+        let videos: VideosEnvelope?
+        let watchProviders: WatchProvidersEnvelope?
+        let recommendations: IMDbLiteSearchEnvelope?
         var type: TMDBMetadata.MediaType = .movie
         var imdbID: String?
 
         enum CodingKeys: String, CodingKey {
-            case id, title, name, overview, runtime, credits, genres
+            case id, title, name, overview, tagline, status, runtime, credits, genres, networks, seasons, videos, recommendations
             case episodeRunTime = "episode_run_time"
             case numberOfSeasons = "number_of_seasons"
             case releaseDate = "release_date"
             case firstAirDate = "first_air_date"
+            case originalTitle = "original_title"
+            case originalName = "original_name"
+            case originalLanguage = "original_language"
+            case originCountry = "origin_country"
             case posterPath = "poster_path"
+            case backdropPath = "backdrop_path"
             case voteAverage = "vote_average"
+            case voteCount = "vote_count"
             case externalIDs = "external_ids"
             case movieIMDbID = "imdb_id"
             case createdBy = "created_by"
             case productionCompanies = "production_companies"
             case aggregateCredits = "aggregate_credits"
+            case nextEpisodeToAir = "next_episode_to_air"
+            case lastEpisodeToAir = "last_episode_to_air"
+            case releaseDates = "release_dates"
+            case contentRatings = "content_ratings"
+            case watchProviders = "watch/providers"
         }
 
         struct Genre: Decodable, Sendable { let name: String }
+        struct NamedItem: Decodable, Sendable { let name: String }
+
+        struct SeasonItem: Decodable, Sendable {
+            let seasonNumber: Int
+            let name: String?
+            let episodeCount: Int?
+            let airDate: String?
+            let posterPath: String?
+            let overview: String?
+
+            enum CodingKeys: String, CodingKey {
+                case name, overview
+                case seasonNumber = "season_number"
+                case episodeCount = "episode_count"
+                case airDate = "air_date"
+                case posterPath = "poster_path"
+            }
+
+            var remoteSummary: CargoIMDbLiteSeasonSummary {
+                CargoIMDbLiteSeasonSummary(
+                    seasonNumber: seasonNumber,
+                    name: IMDbLiteDetails.nonEmpty(name) ?? "Season \(seasonNumber)",
+                    episodeCount: episodeCount ?? 0,
+                    airDate: IMDbLiteDetails.nonEmpty(airDate),
+                    posterURL: IMDbLiteDetails.nonEmpty(posterPath).map { "https://image.tmdb.org/t/p/w500\($0)" },
+                    overview: IMDbLiteDetails.nonEmpty(overview)
+                )
+            }
+        }
+
+        struct EpisodeStubItem: Decodable, Sendable {
+            let seasonNumber: Int?
+            let episodeNumber: Int?
+            let name: String?
+            let airDate: String?
+
+            enum CodingKeys: String, CodingKey {
+                case name
+                case seasonNumber = "season_number"
+                case episodeNumber = "episode_number"
+                case airDate = "air_date"
+            }
+
+            var remoteStub: CargoIMDbLiteEpisodeStub? {
+                guard let seasonNumber, seasonNumber > 0,
+                      let episodeNumber, episodeNumber > 0 else { return nil }
+                return CargoIMDbLiteEpisodeStub(
+                    seasonNumber: seasonNumber,
+                    episodeNumber: episodeNumber,
+                    name: IMDbLiteDetails.nonEmpty(name),
+                    airDate: IMDbLiteDetails.nonEmpty(airDate)
+                )
+            }
+        }
+
+        struct ReleaseDatesEnvelope: Decodable, Sendable {
+            let results: [Region]?
+
+            struct Region: Decodable, Sendable {
+                let iso3166_1: String?
+                let releaseDates: [Entry]?
+
+                enum CodingKeys: String, CodingKey {
+                    case iso3166_1 = "iso_3166_1"
+                    case releaseDates = "release_dates"
+                }
+            }
+
+            struct Entry: Decodable, Sendable {
+                let certification: String?
+            }
+        }
+
+        struct ContentRatingsEnvelope: Decodable, Sendable {
+            let results: [Entry]?
+
+            struct Entry: Decodable, Sendable {
+                let iso3166_1: String?
+                let rating: String?
+
+                enum CodingKeys: String, CodingKey {
+                    case iso3166_1 = "iso_3166_1"
+                    case rating
+                }
+            }
+        }
+
+        struct VideosEnvelope: Decodable, Sendable {
+            let results: [Video]?
+
+            struct Video: Decodable, Sendable {
+                let key: String?
+                let site: String?
+                let type: String?
+                let official: Bool?
+            }
+        }
+
+        struct WatchProvidersEnvelope: Decodable, Sendable {
+            let results: [String: Region]?
+
+            struct Region: Decodable, Sendable {
+                let flatrate: [Provider]?
+                let rent: [Provider]?
+                let buy: [Provider]?
+            }
+
+            struct Provider: Decodable, Sendable {
+                let providerID: Int
+                let providerName: String
+                let logoPath: String?
+
+                enum CodingKeys: String, CodingKey {
+                    case providerID = "provider_id"
+                    case providerName = "provider_name"
+                    case logoPath = "logo_path"
+                }
+            }
+        }
 
         struct Credits: Decodable, Sendable {
             let cast: [Credit]?
@@ -423,20 +572,22 @@ struct TMDBClient: Sendable {
             let job: String?
             let profilePath: String?
             let roles: [Role]?
+            let jobs: [CrewJob]?
 
             enum CodingKeys: String, CodingKey {
-                case id, name, character, job, roles
+                case id, name, character, job, roles, jobs
                 case profilePath = "profile_path"
             }
 
             struct Role: Decodable, Sendable { let character: String? }
+            struct CrewJob: Decodable, Sendable { let job: String? }
 
             var characters: [String] {
-                ([character] + (roles ?? []).map(\.character)).compactMap { character in
-                    guard let character = character?.trimmingCharacters(in: .whitespacesAndNewlines),
-                          !character.isEmpty else { return nil }
-                    return character
-                }
+                ([character] + (roles ?? []).map(\.character)).compactMap(IMDbLiteDetails.nonEmpty)
+            }
+
+            var crewJobs: [String] {
+                ([job] + (jobs ?? []).map(\.job)).compactMap(IMDbLiteDetails.nonEmpty)
             }
         }
 
@@ -450,9 +601,29 @@ struct TMDBClient: Sendable {
         }
 
         func remoteTitle(imdbRating: Double?) -> CargoIMDbLiteTitle {
+            let ratings = imdbRating.map {
+                OMDBRatings(imdbRating: $0, rottenTomatoes: nil, metacritic: nil, awards: nil)
+            }
+            return remoteTitle(ratings: ratings)
+        }
+
+        func remoteTitle(
+            ratings: OMDBRatings?,
+            recommendations overrideRecommendations: [CargoIMDbLiteSearchHit]? = nil
+        ) -> CargoIMDbLiteTitle {
             let cast = Self.remoteCredits(aggregateCredits?.cast ?? credits?.cast ?? [])
             let creators = type == .tv ? createdBy ?? [] : credits?.crew?.filter { $0.job == "Director" } ?? []
             let imdbURL = imdbID.map { "https://www.imdb.com/title/\($0)" }
+            let rawCrew = (aggregateCredits?.crew ?? credits?.crew ?? []).filter { credit in
+                credit.crewJobs.contains { Self.keyCrewJobs.contains($0) }
+            }
+            let crewMembers = Self.remoteCredits(rawCrew) { credit in
+                credit.crewJobs.filter { Self.keyCrewJobs.contains($0) }
+            }
+            let originCountries = originCountry?.compactMap(Self.nonEmpty)
+            let networkNames = networks?.compactMap { Self.nonEmpty($0.name) }
+            let recommendationHits = overrideRecommendations
+                ?? recommendations.map { Array($0.hits(as: type == .movie ? .movie : .tv).prefix(12)) }
             return CargoIMDbLiteTitle(
                 tmdbID: id,
                 imdbID: imdbID,
@@ -464,25 +635,143 @@ struct TMDBClient: Sendable {
                 runtimeMinutes: runtime ?? episodeRunTime?.first,
                 seasons: numberOfSeasons,
                 tmdbRating: voteAverage,
-                imdbRating: imdbRating,
+                imdbRating: ratings?.imdbRating,
                 cast: cast,
                 directorOrCreator: creators.map(\.name),
                 triviaURL: imdbURL.flatMap { URL(string: "\($0)/trivia/") },
                 connectionsURL: imdbURL.flatMap { URL(string: "\($0)/movieconnections/") },
                 productionCompanies: productionCompanies?.compactMap(\.remoteCompany),
                 genres: genres?.map(\.name),
-                directorOrCreatorCredits: Self.remoteCredits(creators)
+                directorOrCreatorCredits: Self.remoteCredits(creators),
+                tagline: Self.nonEmpty(tagline),
+                backdropURL: Self.nonEmpty(backdropPath).map { "https://image.tmdb.org/t/p/w1280\($0)" },
+                status: Self.nonEmpty(status),
+                releaseDate: Self.nonEmpty(releaseDate) ?? Self.nonEmpty(firstAirDate),
+                originalTitle: Self.nonEmpty(originalTitle) ?? Self.nonEmpty(originalName),
+                originalLanguage: Self.nonEmpty(originalLanguage),
+                originCountries: originCountries?.isEmpty == false ? originCountries : nil,
+                certification: extractedCertification,
+                voteCount: voteCount,
+                rottenTomatoes: ratings?.rottenTomatoes,
+                metacritic: ratings?.metacritic,
+                awards: ratings?.awards,
+                networks: networkNames?.isEmpty == false ? networkNames : nil,
+                crew: crewMembers.isEmpty ? nil : crewMembers,
+                trailerURL: extractedTrailerURL,
+                watchProviders: extractedWatchProviders,
+                recommendations: recommendationHits?.isEmpty == false ? recommendationHits : nil,
+                seasonSummaries: extractedSeasonSummaries,
+                nextEpisodeToAir: type == .tv ? nextEpisodeToAir?.remoteStub : nil,
+                lastEpisodeToAir: type == .tv ? lastEpisodeToAir?.remoteStub : nil
             )
         }
 
-        private static func remoteCredits(_ credits: [Credit]) -> [CargoIMDbLiteCastMember] {
+        private var extractedCertification: String? {
+            if type == .movie {
+                let regions = releaseDates?.results ?? []
+                let usCert = regions
+                    .first { $0.iso3166_1?.caseInsensitiveCompare("US") == .orderedSame }?
+                    .releaseDates?
+                    .compactMap { Self.nonEmpty($0.certification) }
+                    .first
+                return usCert ?? regions
+                    .flatMap { $0.releaseDates ?? [] }
+                    .compactMap { Self.nonEmpty($0.certification) }
+                    .first
+            }
+            let ratings = contentRatings?.results ?? []
+            let usRating = ratings
+                .first {
+                    $0.iso3166_1?.caseInsensitiveCompare("US") == .orderedSame
+                        && Self.nonEmpty($0.rating) != nil
+                }
+                .flatMap { Self.nonEmpty($0.rating) }
+            return usRating ?? ratings.compactMap { Self.nonEmpty($0.rating) }.first
+        }
+
+        private var extractedTrailerURL: URL? {
+            let candidates = (videos?.results ?? []).filter { video in
+                guard let site = video.site,
+                      let videoType = video.type,
+                      let key = video.key,
+                      site.caseInsensitiveCompare("YouTube") == .orderedSame,
+                      videoType.caseInsensitiveCompare("Trailer") == .orderedSame,
+                      !key.contains("\n"),
+                      key.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else {
+                    return false
+                }
+                return true
+            }
+            guard let chosen = candidates.first(where: { $0.official == true }) ?? candidates.first,
+                  let key = chosen.key else {
+                return nil
+            }
+            return URL(string: "https://www.youtube.com/watch?v=\(key)")
+        }
+
+        private var extractedWatchProviders: [CargoIMDbLiteWatchProvider]? {
+            let results = watchProviders?.results ?? [:]
+            let regionCode = Locale.current.region?.identifier ?? "US"
+            let region = results[regionCode] ?? results["US"]
+            let groups: [(String, [WatchProvidersEnvelope.Provider]?)] = [
+                ("stream", region?.flatrate),
+                ("rent", region?.rent),
+                ("buy", region?.buy)
+            ]
+            var providers: [CargoIMDbLiteWatchProvider] = []
+            var seen = Set<String>()
+            for (category, list) in groups {
+                for item in list ?? [] {
+                    guard item.providerID > 0,
+                          let name = Self.nonEmpty(item.providerName) else { continue }
+                    let key = "\(category)-\(item.providerID)"
+                    guard seen.insert(key).inserted else { continue }
+                    providers.append(CargoIMDbLiteWatchProvider(
+                        providerID: item.providerID,
+                        name: name,
+                        logoURL: Self.nonEmpty(item.logoPath).map { "https://image.tmdb.org/t/p/w92\($0)" },
+                        category: category
+                    ))
+                    if providers.count == 12 { return providers }
+                }
+            }
+            return providers.isEmpty ? nil : providers
+        }
+
+        private var extractedSeasonSummaries: [CargoIMDbLiteSeasonSummary]? {
+            guard type == .tv else { return nil }
+            let summaries = (seasons ?? [])
+                .filter { $0.seasonNumber > 0 }
+                .sorted { $0.seasonNumber < $1.seasonNumber }
+                .map(\.remoteSummary)
+            return summaries.isEmpty ? nil : summaries
+        }
+
+        private static let keyCrewJobs: Set<String> = [
+            "Writer",
+            "Screenplay",
+            "Story",
+            "Director of Photography",
+            "Original Music Composer"
+        ]
+
+        private static func nonEmpty(_ value: String?) -> String? {
+            guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty else { return nil }
+            return trimmed
+        }
+
+        private static func remoteCredits(
+            _ credits: [Credit],
+            rolesForCredit: (Credit) -> [String] = \.characters
+        ) -> [CargoIMDbLiteCastMember] {
             let grouped = Dictionary(grouping: credits, by: \.id)
             var seenIDs = Set<Int>()
             return credits.compactMap { credit in
                 guard credit.id > 0, seenIDs.insert(credit.id).inserted else { return nil }
                 let entries = grouped[credit.id, default: []]
                 var seenRoles = Set<String>()
-                let roles = entries.flatMap(\.characters).filter { seenRoles.insert($0).inserted }
+                let roles = entries.flatMap(rolesForCredit).filter { seenRoles.insert($0).inserted }
                 let profile = entries.compactMap(\.profilePath).first
                 return CargoIMDbLiteCastMember(
                     id: credit.id, name: credit.name, role: roles.isEmpty ? nil : roles.joined(separator: " / "),
@@ -609,7 +898,7 @@ struct TMDBClient: Sendable {
         enum CodingKeys: String, CodingKey { case movieResults = "movie_results", tvResults = "tv_results" }
     }
     private struct SearchEnvelope: Decodable { let results: [Result] }
-    private struct Result: Decodable, Sendable {
+    struct Result: Decodable, Sendable {
         let id: Int
         let title: String?
         let name: String?

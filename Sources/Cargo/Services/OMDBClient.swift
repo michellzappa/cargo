@@ -6,6 +6,19 @@ struct OMDBRatings: Codable, Equatable, Sendable {
     let imdbRating: Double?
     let rottenTomatoes: Int?
     let metacritic: Int?
+    let awards: String?
+
+    init(
+        imdbRating: Double?,
+        rottenTomatoes: Int?,
+        metacritic: Int?,
+        awards: String? = nil
+    ) {
+        self.imdbRating = imdbRating
+        self.rottenTomatoes = rottenTomatoes
+        self.metacritic = metacritic
+        self.awards = awards
+    }
 }
 
 private struct OMDBRatingsCacheEntry: Codable, Sendable {
@@ -99,7 +112,8 @@ struct OMDBClient: Sendable {
         return OMDBRatings(
             imdbRating: Self.decimal(payload.imdbRating),
             rottenTomatoes: rottenTomatoes,
-            metacritic: metacritic
+            metacritic: metacritic,
+            awards: Self.cleanText(payload.awards)
         )
     }
 
@@ -117,11 +131,19 @@ struct OMDBClient: Sendable {
         Int(value.replacingOccurrences(of: "%", with: ""))
     }
 
+    private static func cleanText(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed.caseInsensitiveCompare("N/A") != .orderedSame else { return nil }
+        return trimmed
+    }
+
     private struct Response: Decodable {
         let response: String
         let error: String?
         let imdbRating: String?
         let metascore: String?
+        let awards: String?
         let ratings: [Rating]?
 
         enum CodingKeys: String, CodingKey {
@@ -129,6 +151,7 @@ struct OMDBClient: Sendable {
             case error = "Error"
             case imdbRating
             case metascore = "Metascore"
+            case awards = "Awards"
             case ratings = "Ratings"
         }
 

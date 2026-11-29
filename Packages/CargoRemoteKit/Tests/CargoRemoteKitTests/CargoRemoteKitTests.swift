@@ -342,6 +342,35 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertEqual(byIMDbID.productionCompanies?.first?.name, "A24")
         XCTAssertEqual(byIMDbID.genres, ["Comedy"])
         XCTAssertEqual(byIMDbID.directorOrCreatorCredits?.first?.role, "Creator")
+        XCTAssertEqual(byIMDbID.tagline, "Teachers with a lot to learn.")
+        XCTAssertEqual(byIMDbID.backdropURL, "https://image.tmdb.org/t/p/w1280/backdrop.jpg")
+        XCTAssertEqual(byIMDbID.status, "Returning Series")
+        XCTAssertEqual(byIMDbID.releaseDate, "2021-12-07")
+        XCTAssertEqual(byIMDbID.originalTitle, "Abbott Elementary")
+        XCTAssertEqual(byIMDbID.originalLanguage, "en")
+        XCTAssertEqual(byIMDbID.originCountries, ["US"])
+        XCTAssertEqual(byIMDbID.certification, "TV-PG")
+        XCTAssertEqual(byIMDbID.voteCount, 1420)
+        XCTAssertEqual(byIMDbID.rottenTomatoes, 98)
+        XCTAssertEqual(byIMDbID.metacritic, 80)
+        XCTAssertEqual(byIMDbID.awards, "Won 4 Primetime Emmys. 32 wins & 112 nominations total")
+        XCTAssertEqual(byIMDbID.networks, ["ABC"])
+        XCTAssertEqual(byIMDbID.crew?.first?.id, 67890)
+        XCTAssertEqual(byIMDbID.crew?.first?.name, "Randall Einhorn")
+        XCTAssertEqual(byIMDbID.crew?.first?.role, "Director of Photography")
+        XCTAssertEqual(byIMDbID.trailerURL, URL(string: "https://www.youtube.com/watch?v=cO-_7oi-61Y"))
+        XCTAssertEqual(byIMDbID.watchProviders?.map(\.id), ["stream-15", "buy-2"])
+        XCTAssertEqual(byIMDbID.watchProviders?.first?.name, "Hulu")
+        XCTAssertEqual(byIMDbID.recommendations?.first?.id, "tmdb:tv:8592")
+        XCTAssertEqual(byIMDbID.recommendations?.first?.title, "Parks and Recreation")
+        XCTAssertEqual(byIMDbID.seasonSummaries?.first?.seasonNumber, 1)
+        XCTAssertEqual(byIMDbID.seasonSummaries?.first?.episodeCount, 13)
+        XCTAssertEqual(byIMDbID.nextEpisodeToAir, CargoIMDbLiteEpisodeStub(
+            seasonNumber: 5, episodeNumber: 12, name: "Field Trip", airDate: "2026-12-09"
+        ))
+        XCTAssertEqual(byIMDbID.lastEpisodeToAir, CargoIMDbLiteEpisodeStub(
+            seasonNumber: 5, episodeNumber: 11, name: "Parent-Teacher Conference", airDate: "2026-11-18"
+        ))
 
         let byTMDBID = try await client.imdbLiteTitle(key: "TMDB:TV:125935")
         XCTAssertEqual(byTMDBID.title, "Abbott Elementary")
@@ -355,14 +384,41 @@ final class CargoRemoteKitTests: XCTestCase {
 
         let fixtureURL = try XCTUnwrap(Bundle.module.url(forResource: "IMDbLiteTitle", withExtension: "json"))
         var legacyTitle = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as? [String: Any])
-        legacyTitle.removeValue(forKey: "productionCompanies")
-        legacyTitle.removeValue(forKey: "genres")
-        legacyTitle.removeValue(forKey: "directorOrCreatorCredits")
+        for optionalKey in [
+            "productionCompanies", "genres", "directorOrCreatorCredits",
+            "tagline", "backdropURL", "status", "releaseDate",
+            "originalTitle", "originalLanguage", "originCountries", "certification",
+            "voteCount", "rottenTomatoes", "metacritic", "awards",
+            "networks", "crew", "trailerURL", "watchProviders",
+            "recommendations", "seasonSummaries", "nextEpisodeToAir", "lastEpisodeToAir"
+        ] {
+            legacyTitle.removeValue(forKey: optionalKey)
+        }
         let legacyData = try JSONSerialization.data(withJSONObject: legacyTitle)
         let legacyDecoded = try JSONDecoder().decode(CargoIMDbLiteTitle.self, from: legacyData)
         XCTAssertNil(legacyDecoded.productionCompanies)
         XCTAssertNil(legacyDecoded.genres)
         XCTAssertNil(legacyDecoded.directorOrCreatorCredits)
+        XCTAssertNil(legacyDecoded.tagline)
+        XCTAssertNil(legacyDecoded.backdropURL)
+        XCTAssertNil(legacyDecoded.status)
+        XCTAssertNil(legacyDecoded.releaseDate)
+        XCTAssertNil(legacyDecoded.originalTitle)
+        XCTAssertNil(legacyDecoded.originalLanguage)
+        XCTAssertNil(legacyDecoded.originCountries)
+        XCTAssertNil(legacyDecoded.certification)
+        XCTAssertNil(legacyDecoded.voteCount)
+        XCTAssertNil(legacyDecoded.rottenTomatoes)
+        XCTAssertNil(legacyDecoded.metacritic)
+        XCTAssertNil(legacyDecoded.awards)
+        XCTAssertNil(legacyDecoded.networks)
+        XCTAssertNil(legacyDecoded.crew)
+        XCTAssertNil(legacyDecoded.trailerURL)
+        XCTAssertNil(legacyDecoded.watchProviders)
+        XCTAssertNil(legacyDecoded.recommendations)
+        XCTAssertNil(legacyDecoded.seasonSummaries)
+        XCTAssertNil(legacyDecoded.nextEpisodeToAir)
+        XCTAssertNil(legacyDecoded.lastEpisodeToAir)
     }
 
     func testIMDbLiteSearchAndCompanyPostFixtures() async throws {
