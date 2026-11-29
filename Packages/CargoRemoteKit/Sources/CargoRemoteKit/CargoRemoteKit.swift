@@ -468,6 +468,30 @@ public struct CargoIMDbLiteSearchPage: Codable, Equatable, Sendable {
     }
 }
 
+public struct CargoIMDbLiteBookmark: Codable, Equatable, Identifiable, Sendable {
+    public let title: CargoIMDbLiteSearchHit
+    public let savedAt: Date
+
+    public var id: String { title.id }
+
+    public init(title: CargoIMDbLiteSearchHit, savedAt: Date) {
+        self.title = title
+        self.savedAt = savedAt
+    }
+}
+
+public struct CargoIMDbLiteBookmarkRequest: Codable, Equatable, Sendable {
+    public let key: String
+    public let title: CargoIMDbLiteSearchHit?
+    public let isSaved: Bool
+
+    public init(key: String, title: CargoIMDbLiteSearchHit?, isSaved: Bool) {
+        self.key = key
+        self.title = title
+        self.isSaved = isSaved
+    }
+}
+
 public struct CargoIMDbLitePersonCredit: Codable, Equatable, Identifiable, Sendable {
     public let title: CargoIMDbLiteSearchHit
     public let actingRoles: [String]
@@ -1013,6 +1037,9 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Present on residents that support subscriptions and the episode ledger.
     /// Defaults to empty when decoding snapshots from older residents.
     public let subscriptions: [CargoRemoteSubscription]
+    /// Cargo-owned IMDb Lite saves, independent of imported IMDb watchlists.
+    /// Defaults to empty when decoding snapshots from residents without this feature.
+    public let imdbLiteBookmarks: [CargoIMDbLiteBookmark]
     /// Optional on older residents; they decode as an empty schedule.
     public let subscriptionSchedule: [CargoRemoteSubscriptionSchedule]
     public let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
@@ -1025,7 +1052,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
-        case subscriptions, subscriptionSchedule, episodeLedger, qualityProfile
+        case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
 
@@ -1052,6 +1079,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         watchlistStatus = try c.decode(String.self, forKey: .watchlistStatus)
         watchlistURL = try c.decodeIfPresent(String.self, forKey: .watchlistURL)
         subscriptions = try c.decodeIfPresent([CargoRemoteSubscription].self, forKey: .subscriptions) ?? []
+        imdbLiteBookmarks = try c.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         subscriptionSchedule = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         qualityProfile = try c.decodeIfPresent(CargoRemoteQualityProfile.self, forKey: .qualityProfile)
@@ -1489,6 +1517,18 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, page > 0 else { throw ClientError.invalidRequest }
         return try await post("v1/imdb-lite/people", body: CargoIMDbLitePeopleSearchRequest(query: query, page: page))
+    }
+
+    public func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest) async throws -> CargoRemoteSnapshot {
+        guard let key = CargoIMDbLiteKey.normalized(request.key), key == request.key else {
+            throw ClientError.invalidRequest
+        }
+        if request.isSaved {
+            guard request.title?.id == key else { throw ClientError.invalidRequest }
+        } else if request.title != nil {
+            throw ClientError.invalidRequest
+        }
+        return try await post("v1/imdb-lite/bookmark", body: request)
     }
 
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {

@@ -272,6 +272,7 @@ struct CargoTitleDetail: Identifiable {
     let subscribeSeries: CargoTitleDetailAction?
     let episodes: [CargoTitleDetailEpisode]
     let imdbLiteKey: String?
+    let bookmarkHit: CargoIMDbLiteSearchHit?
 
     var enrichmentKey: String? { CargoIMDbLiteKey.normalized(imdbLiteKey) }
 
@@ -287,7 +288,8 @@ struct CargoTitleDetail: Identifiable {
         action: CargoTitleDetailAction?,
         subscribeSeries: CargoTitleDetailAction?,
         episodes: [CargoTitleDetailEpisode],
-        imdbLiteKey: String? = nil
+        imdbLiteKey: String? = nil,
+        bookmarkHit: CargoIMDbLiteSearchHit? = nil
     ) {
         self.id = id
         self.title = title
@@ -301,6 +303,7 @@ struct CargoTitleDetail: Identifiable {
         self.subscribeSeries = subscribeSeries
         self.episodes = episodes
         self.imdbLiteKey = CargoIMDbLiteKey.normalized(imdbLiteKey)
+        self.bookmarkHit = bookmarkHit
     }
 }
 
@@ -317,6 +320,25 @@ struct CargoTitleDetailView: View {
 
     private var enrichmentTaskID: String {
         "\(detail.id)|\(detail.enrichmentKey ?? "")|\(model.isConnected)"
+    }
+
+    private var resolvedBookmarkHit: CargoIMDbLiteSearchHit? {
+        if let hit = detail.bookmarkHit { return hit }
+        guard let enrichment, enrichment.tmdbID > 0,
+              let mediaType = CargoIMDbLiteMediaType(rawValue: enrichment.mediaType),
+              mediaType == .movie || mediaType == .tv else { return nil }
+        return CargoIMDbLiteSearchHit(
+            tmdbID: enrichment.tmdbID,
+            imdbID: enrichment.imdbID,
+            mediaType: mediaType,
+            title: enrichment.title,
+            year: enrichment.year,
+            overview: enrichment.overview,
+            posterURL: enrichment.posterURL,
+            tmdbRating: enrichment.tmdbRating,
+            libraryItemID: nil,
+            isWatchlisted: false
+        )
     }
 
     var body: some View {
@@ -452,6 +474,21 @@ struct CargoTitleDetailView: View {
                             }
                             .buttonStyle(.bordered)
                             .frame(maxWidth: .infinity)
+                        }
+
+                        if let hit = resolvedBookmarkHit {
+                            let isSaved = model.isIMDbLiteBookmarked(hit)
+                            Button {
+                                Task { await model.setIMDbLiteBookmark(hit, isSaved: !isSaved) }
+                            } label: {
+                                Label(
+                                    isSaved ? "Remove from Watchlist" : "Save to Watchlist",
+                                    systemImage: isSaved ? "bookmark.slash" : "bookmark"
+                                )
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!model.isConnected)
                         }
 
                     }

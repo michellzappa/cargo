@@ -44,6 +44,63 @@ private final class IMDbLiteFixtureURLProtocol: URLProtocol {
             isExpectedRequest = hasPairedHeaders
                 && (body?["query"] as? String) == "Quinta Brunson"
                 && (body?["page"] as? Int) == 1
+        case "/v1/imdb-lite/bookmark":
+            let isSaved = body?["isSaved"] as? Bool
+            let key = body?["key"] as? String
+            let title = body?["title"] as? [String: Any]
+            let validSave = isSaved == true && key == "tmdb:tv:125935" && (title?["tmdbID"] as? Int) == 125935
+            let validRemove = isSaved == false && key == "tmdb:tv:125935" && title == nil
+            if hasPairedHeaders && (validSave || validRemove) {
+                let bookmarks: [[String: Any]] = validSave ? [[
+                    "title": [
+                        "tmdbID": 125935,
+                        "imdbID": "tt14218830",
+                        "mediaType": "tv",
+                        "title": "Abbott Elementary",
+                        "year": 2021,
+                        "overview": "Teachers at a Philadelphia public school.",
+                        "posterURL": "https://image.tmdb.org/t/p/w500/abbott.jpg",
+                        "tmdbRating": 8.0,
+                        "libraryItemID": "show:Abbott Elementary (2021)",
+                        "isWatchlisted": false
+                    ],
+                    "savedAt": "2026-11-29T14:00:00Z"
+                ]] : []
+                let snapshotPayload: [String: Any] = [
+                    "generatedAt": "2026-11-29T14:00:00Z",
+                    "lastUpdated": "2026-11-29T14:00:00Z",
+                    "putIO": ["connected": true, "status": "Connected"],
+                    "chill": ["connected": false, "status": "Not configured"],
+                    "remoteFolderID": 0,
+                    "remoteFolderName": "Put.io root",
+                    "canGoBackRemoteFolder": false,
+                    "transfers": [],
+                    "files": [],
+                    "mediaFiles": [],
+                    "syncJobs": [],
+                    "library": [],
+                    "watchlist": [],
+                    "imdbLiteBookmarks": bookmarks,
+                    "history": [],
+                    "chillSearch": ["query": "", "status": "Ready", "results": []],
+                    "chillCatalog": ["status": "Ready", "movies": [], "series": []],
+                    "watchlistStatus": "Synced"
+                ]
+                let responseBody = (try? JSONSerialization.data(withJSONObject: [
+                    "ok": true,
+                    "requestID": "fixture-request",
+                    "data": snapshotPayload
+                ])) ?? Data()
+                let response = HTTPURLResponse(
+                    url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]
+                )!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: responseBody)
+                client?.urlProtocolDidFinishLoading(self)
+                return
+            }
+            responseFixture = nil
+            isExpectedRequest = false
         default:
             responseFixture = nil
             isExpectedRequest = false
@@ -173,6 +230,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertTrue(snapshot.putIO.connected)
         XCTAssertNil(snapshot.disk)
         XCTAssertTrue(snapshot.subscriptions.isEmpty)
+        XCTAssertTrue(snapshot.imdbLiteBookmarks.isEmpty)
         XCTAssertTrue(snapshot.subscriptionSchedule.isEmpty)
         XCTAssertTrue(snapshot.episodeLedger.isEmpty)
         XCTAssertNil(snapshot.qualityProfile)
@@ -380,6 +438,56 @@ final class CargoRemoteKitTests: XCTestCase {
             XCTFail("An empty people query must not make a request.")
         } catch let error as CargoRemoteAPIClient.ClientError {
             XCTAssertEqual(error, .invalidRequest)
+        }
+    }
+
+    func testIMDbLiteBookmarkClientValidationAndSnapshotRoundTrip() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteFixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = CargoRemoteAPIClient(
+            baseURL: URL(string: "https://cargo.example")!,
+            token: "fixture-token",
+            clientID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
+            session: session
+        )
+        let hit = CargoIMDbLiteSearchHit(
+            tmdbID: 125935,
+            imdbID: "tt14218830",
+            mediaType: .tv,
+            title: "Abbott Elementary",
+            year: 2021,
+            overview: "Teachers at a Philadelphia public school.",
+            posterURL: "https://image.tmdb.org/t/p/w500/abbott.jpg",
+            tmdbRating: 8.0,
+            libraryItemID: nil,
+            isWatchlisted: false
+        )
+
+        let savedSnapshot = try await client.setIMDbLiteBookmark(
+            CargoIMDbLiteBookmarkRequest(key: hit.id, title: hit, isSaved: true)
+        )
+        XCTAssertEqual(savedSnapshot.imdbLiteBookmarks.map(\.id), ["tmdb:tv:125935"])
+        XCTAssertEqual(savedSnapshot.imdbLiteBookmarks.first?.title.libraryItemID, "show:Abbott Elementary (2021)")
+
+        let removedSnapshot = try await client.setIMDbLiteBookmark(
+            CargoIMDbLiteBookmarkRequest(key: hit.id, title: nil, isSaved: false)
+        )
+        XCTAssertTrue(removedSnapshot.imdbLiteBookmarks.isEmpty)
+
+        for invalid in [
+            CargoIMDbLiteBookmarkRequest(key: "TMDB:TV:125935", title: hit, isSaved: true),
+            CargoIMDbLiteBookmarkRequest(key: "tmdb:movie:125935", title: hit, isSaved: true),
+            CargoIMDbLiteBookmarkRequest(key: hit.id, title: nil, isSaved: true),
+            CargoIMDbLiteBookmarkRequest(key: hit.id, title: hit, isSaved: false)
+        ] {
+            do {
+                _ = try await client.setIMDbLiteBookmark(invalid)
+                XCTFail("Invalid bookmark request must be rejected client-side.")
+            } catch let error as CargoRemoteAPIClient.ClientError {
+                XCTAssertEqual(error, .invalidRequest)
+            }
         }
     }
 

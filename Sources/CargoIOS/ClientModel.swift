@@ -290,6 +290,28 @@ final class CargoClientModel {
         return try await api.searchIMDbLitePeople(query: query, page: page)
     }
 
+    func isIMDbLiteBookmarked(_ hit: CargoIMDbLiteSearchHit) -> Bool {
+        snapshot?.imdbLiteBookmarks.contains(where: { $0.id == hit.id }) ?? false
+    }
+
+    func setIMDbLiteBookmark(_ hit: CargoIMDbLiteSearchHit, isSaved: Bool) async {
+        guard let api, isConnected else {
+            actionError = WatchlistConnectionError.offline.localizedDescription
+            return
+        }
+        do {
+            let request = CargoIMDbLiteBookmarkRequest(
+                key: hit.id,
+                title: isSaved ? hit : nil,
+                isSaved: isSaved
+            )
+            updateSnapshot(try await api.setIMDbLiteBookmark(request))
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
     private static func matchesIMDbLiteTitle(_ details: CargoIMDbLiteTitle, key value: String) -> Bool {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

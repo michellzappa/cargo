@@ -123,6 +123,24 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_imdb_lite_bookmarks",
+            description: "List, save, or remove titles in Cargo's own watchlist.",
+            properties: [
+                "action": ["type": "string", "enum": ["list", "save", "remove"]],
+                "key": ["type": "string", "description": "Typed TMDB key. Required for save or remove."]
+            ],
+            required: ["action"],
+            arguments: { input in
+                switch input["action"] as? String {
+                case "list": return ["imdb-lite", "bookmarks"]
+                case let action? where action == "save" || action == "remove":
+                    guard let key = input["key"] as? String else { throw InvalidArguments(message: "key is required.") }
+                    return ["imdb-lite", action, key]
+                default: throw InvalidArguments(message: "Choose list, save, or remove.")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([

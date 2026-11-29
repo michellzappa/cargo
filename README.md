@@ -201,6 +201,7 @@ POST /v1/imdb-lite/companies       {"query":"A24"}
 POST /v1/imdb-lite/trending        {"page":1}
 POST /v1/imdb-lite/people          {"query":"Quinta Brunson","page":1}
 POST /v1/imdb-lite/person          {"id":12345}
+POST /v1/imdb-lite/bookmark        save/remove a Cargo-owned title bookmark
 POST /v1/commands                  {"type":"refresh"}
 ```
 
@@ -265,6 +266,10 @@ visible until you choose **Back to Catalog**.
 **Titles** is the default iPhone tab. Open it for weekly **Trending Movies**,
 or search by title, IMDb ID, or pasted IMDb title URL. Browse A24 or another
 **Production Company**. Use **People** to search by name.
+Save a title from its details view, or long-press a title in
+**Trending Movies**, search results, or a filmography.
+**Watchlist → Saved in Cargo** shows those titles separately from the imported
+IMDb list. Saving a title does not queue a download.
 **Watchlist**, **Library**, and **Chill** are the other primary tabs. Find
 **Transfers** under **More**. Choose a different startup tab in
 **Settings → Start in**.
@@ -288,6 +293,9 @@ and `cargoctl imdb-lite browse <company-id>` use the paired search and browse
 endpoints.
 `cargoctl imdb-lite trending`, `cargoctl imdb-lite people <name>`, and
 `cargoctl imdb-lite person <id>` use the paired movie feed and credits.
+`cargoctl imdb-lite bookmarks` lists Cargo-owned saved titles. Use
+`cargoctl imdb-lite save <typed-tmdb-key>` or `remove <typed-tmdb-key>`
+to edit that list.
 
 ## License
 

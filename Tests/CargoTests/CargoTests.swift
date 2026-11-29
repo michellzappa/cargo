@@ -8,6 +8,8 @@ import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLitePeoplePage
+import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
+import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 
 final class CargoTests: XCTestCase {
     @MainActor
@@ -31,6 +33,62 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(CargoMacAppearance.selected(in: defaults), .system)
         CargoMacAppearance.selected(in: defaults).apply(to: app)
         XCTAssertNil(app.appearance)
+    }
+
+    @MainActor
+    func testCargoBookmarkIsIdempotentAndSurvivesRestartWithoutChangingIMDbOrTransfers() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CargoBookmarks-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stateURL = folder.appendingPathComponent("state.json")
+        let store = CargoStore(stateURL: stateURL)
+        var state = store.snapshot()
+        state.imdbWatchlistItems = [
+            IMDbWatchlistItem(id: "tt0133093", title: "The Matrix", year: 1999, titleType: "Movie", addedAt: nil)
+        ]
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient(), chillClient: StubChillClient())
+        let controller = CargoRemoteController(coordinator: coordinator)
+        let router = CargoRemoteAPIRouter(controller: controller, token: "test-token")
+        let title = CargoIMDbLiteSearchHit(
+            tmdbID: 603, imdbID: "tt0133093", mediaType: .movie, title: " The Matrix ", year: 1999,
+            overview: nil, posterURL: "https://image.tmdb.org/t/p/w500/example.jpg", tmdbRating: 8.2,
+            libraryItemID: "untrusted-client-value", isWatchlisted: true
+        )
+
+        func send(_ request: CargoIMDbLiteBookmarkRequest, authorized: Bool = true) async throws -> CargoAPIResponse {
+            let body = try JSONEncoder().encode(request)
+            return await router.handle(CargoAPIRequest(
+                method: "POST", uri: "/v1/imdb-lite/bookmark",
+                headers: authorized ? ["authorization": "Bearer test-token"] : [:], body: body
+            ))
+        }
+
+        let save = CargoIMDbLiteBookmarkRequest(key: title.id, title: title, isSaved: true)
+        let denied = try await send(save, authorized: false)
+        XCTAssertEqual(denied.statusCode, 401)
+        XCTAssertTrue(coordinator.state.imdbLiteBookmarks.isEmpty)
+        let mismatch = try await send(CargoIMDbLiteBookmarkRequest(key: "tmdb:tv:603", title: title, isSaved: true))
+        XCTAssertEqual(mismatch.statusCode, 400)
+
+        let first = try await send(save)
+        let repeated = try await send(save)
+        XCTAssertEqual(first.statusCode, 200)
+        XCTAssertEqual(repeated.statusCode, 200)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let saved = try XCTUnwrap(try decoder.decode(CargoAPIEnvelope<CargoRemoteSnapshot>.self, from: repeated.body).data)
+        XCTAssertEqual(saved.imdbLiteBookmarks.map(\.title.title), ["The Matrix"])
+        XCTAssertNil(saved.imdbLiteBookmarks.first?.title.libraryItemID)
+        XCTAssertTrue(saved.transfers.isEmpty)
+        XCTAssertEqual(saved.watchlist.map(\.id), ["tt0133093"])
+        XCTAssertEqual(CargoStore(stateURL: stateURL).snapshot().imdbLiteBookmarks.map(\.id), [title.id])
+
+        let remove = try await send(CargoIMDbLiteBookmarkRequest(key: title.id, title: nil, isSaved: false))
+        XCTAssertEqual(remove.statusCode, 200)
+        let reopened = CargoStore(stateURL: stateURL).snapshot()
+        XCTAssertTrue(reopened.imdbLiteBookmarks.isEmpty)
+        XCTAssertEqual(reopened.imdbWatchlistItems.map(\.id), ["tt0133093"])
+        XCTAssertTrue(reopened.transfers.isEmpty)
     }
 
     func testIMDbLiteTrendingAndSeriesCastUseProviderRankingAndAggregatedRoles() async throws {
@@ -1422,6 +1480,10 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
 
     func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage {
         CargoIMDbLitePeoplePage(results: [], nextPage: nil)
+    }
+
+    func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest, clientID: UUID?) throws -> CargoRemoteSnapshot {
+        throw CargoRemoteAPIError.notFound
     }
 
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {

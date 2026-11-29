@@ -1,4 +1,5 @@
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
+import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import Foundation
 import os
 
@@ -300,6 +301,9 @@ final class CargoRemoteAPIRouter {
                 throw CargoRemoteAPIError.badRequest("Provide a person name and a valid page.")
             }
             return success(try await controller.imdbLitePeople(query: query, page: payload.page), requestID: requestID)
+        case "/v1/imdb-lite/bookmark":
+            let payload = try imdbLiteRequest(CargoIMDbLiteBookmarkRequest.self, from: request, maxBytes: 16_384)
+            return success(try controller.setIMDbLiteBookmark(payload, clientID: clientID), requestID: requestID)
         case "/v1/commands":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await command(request, requestID: requestID, clientID: clientID)
@@ -308,11 +312,13 @@ final class CargoRemoteAPIRouter {
         }
     }
 
-    private func imdbLiteRequest<Body: Decodable>(_ type: Body.Type, from request: CargoAPIRequest) throws -> Body {
+    private func imdbLiteRequest<Body: Decodable>(
+        _ type: Body.Type, from request: CargoAPIRequest, maxBytes: Int = 4096
+    ) throws -> Body {
         guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
-        guard request.body.count <= 4096 else { throw CargoRemoteAPIError.requestTooLarge }
+        guard request.body.count <= maxBytes else { throw CargoRemoteAPIError.requestTooLarge }
         guard let payload = try? decoder.decode(type, from: request.body) else {
-            throw CargoRemoteAPIError.badRequest("Expected a valid IMDb Lite search request.")
+            throw CargoRemoteAPIError.badRequest("Expected a valid IMDb Lite request.")
         }
         return payload
     }

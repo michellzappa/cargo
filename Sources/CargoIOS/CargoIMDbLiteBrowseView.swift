@@ -289,7 +289,7 @@ struct CargoIMDbLiteBrowseView: View {
                     title: hit.title,
                     subtitle: subtitle(for: hit),
                     posterURL: hit.posterURL,
-                    badge: hit.libraryItemID != nil ? "In Library" : (hit.isWatchlisted ? "Watchlist" : nil)
+                    badge: cardBadge(for: hit)
                 )
             }
             .buttonStyle(.plain)
@@ -313,6 +313,7 @@ struct CargoIMDbLiteBrowseView: View {
             }
         }
         .padding(.vertical, 8)
+        .contextMenu { titleMenu(hit) }
     }
 
     private func posterTile(_ hit: CargoIMDbLiteSearchHit) -> some View {
@@ -322,7 +323,7 @@ struct CargoIMDbLiteBrowseView: View {
                     title: hit.title,
                     subtitle: subtitle(for: hit),
                     posterURL: hit.posterURL,
-                    badge: hit.isWatchlisted ? "Watchlist" : (hit.libraryItemID == nil ? nil : "In Library")
+                    badge: cardBadge(for: hit)
                 )
             }
             .buttonStyle(.plain)
@@ -338,6 +339,42 @@ struct CargoIMDbLiteBrowseView: View {
                 .controlSize(.small)
             }
         }
+        .contextMenu { titleMenu(hit) }
+    }
+
+    @ViewBuilder
+    private func titleMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
+        Button("View Details", systemImage: "info.circle") {
+            selectedDetail = detail(for: hit)
+        }
+        Button("Search Releases", systemImage: "magnifyingglass") {
+            startReleaseSearch(for: hit)
+        }
+        .disabled(!model.isConnected)
+
+        let isSaved = model.isIMDbLiteBookmarked(hit)
+        Button(isSaved ? "Remove from Watchlist" : "Save to Watchlist", systemImage: isSaved ? "bookmark.slash" : "bookmark") {
+            Task { await model.setIMDbLiteBookmark(hit, isSaved: !isSaved) }
+        }
+        .disabled(!model.isConnected)
+
+        if let libraryItem = libraryItem(for: hit) {
+            Button("Open in Library", systemImage: "film.stack") {
+                model.requestedLibraryItem = libraryItem
+            }
+        }
+    }
+
+    private func cardBadge(for hit: CargoIMDbLiteSearchHit) -> String? {
+        if hit.libraryItemID != nil { return "In Library" }
+        if model.isIMDbLiteBookmarked(hit) { return "Saved in Cargo" }
+        if hit.isWatchlisted { return "IMDb Watchlist" }
+        return nil
+    }
+
+    private func startReleaseSearch(for hit: CargoIMDbLiteSearchHit) {
+        let query = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        releaseSearchQuery = query
     }
 
     private func startTitleSearch() {
@@ -486,7 +523,8 @@ struct CargoIMDbLiteBrowseView: View {
                 ? model.seriesSubscribeAction(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)
                 : nil,
             episodes: [],
-            imdbLiteKey: hit.id
+            imdbLiteKey: hit.id,
+            bookmarkHit: hit
         )
     }
 }

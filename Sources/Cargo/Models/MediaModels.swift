@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoIMDbLiteBookmark
 import Foundation
 
 enum RemoteTransferStatus: String, Codable, Sendable {
@@ -532,6 +533,8 @@ struct CargoState: Codable, Sendable {
     var remoteMediaBaselineEstablished: Bool
     var imdbWatchlistItems: [IMDbWatchlistItem]
     var imdbWatchlistLastUpdated: Date?
+    /// Editable bookmarks owned by Cargo. Imported IMDb lists retain their own scope.
+    var imdbLiteBookmarks: [CargoIMDbLiteBookmark]
     /// Watchlists owned by connected clients, keyed by stable client UUID.
     /// These lists are display-only and never enter the resident automation.
     var clientWatchlists: [String: CargoClientWatchlist]
@@ -572,6 +575,7 @@ struct CargoState: Codable, Sendable {
         remoteMediaBaselineEstablished: Bool = false,
         imdbWatchlistItems: [IMDbWatchlistItem] = [],
         imdbWatchlistLastUpdated: Date? = nil,
+        imdbLiteBookmarks: [CargoIMDbLiteBookmark] = [],
         clientWatchlists: [String: CargoClientWatchlist] = [:],
         deletedRemoteFileIDs: [Int] = [],
         deletedRemoteFolderIDs: [Int] = [],
@@ -598,6 +602,7 @@ struct CargoState: Codable, Sendable {
         self.remoteMediaBaselineEstablished = remoteMediaBaselineEstablished
         self.imdbWatchlistItems = imdbWatchlistItems
         self.imdbWatchlistLastUpdated = imdbWatchlistLastUpdated
+        self.imdbLiteBookmarks = imdbLiteBookmarks
         self.clientWatchlists = clientWatchlists
         self.deletedRemoteFileIDs = deletedRemoteFileIDs
         self.deletedRemoteFolderIDs = deletedRemoteFolderIDs
@@ -630,6 +635,7 @@ struct CargoState: Codable, Sendable {
         remoteMediaBaselineEstablished = currentBaseline ?? legacyBaseline ?? false
         imdbWatchlistItems = try container.decodeIfPresent([IMDbWatchlistItem].self, forKey: .imdbWatchlistItems) ?? []
         imdbWatchlistLastUpdated = try container.decodeIfPresent(Date.self, forKey: .imdbWatchlistLastUpdated)
+        imdbLiteBookmarks = try container.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         clientWatchlists = try container.decodeIfPresent([String: CargoClientWatchlist].self, forKey: .clientWatchlists) ?? [:]
         watchlistAcquisitions = try container.decodeIfPresent([UUID: CargoWatchlistAcquisition].self, forKey: .watchlistAcquisitions) ?? [:]
         deletedRemoteFileIDs = try container.decodeIfPresent([Int].self, forKey: .deletedRemoteFileIDs) ?? []
@@ -659,6 +665,7 @@ struct CargoState: Codable, Sendable {
         case remoteMediaBaselineEstablished
         case imdbWatchlistItems
         case imdbWatchlistLastUpdated
+        case imdbLiteBookmarks
         case clientWatchlists
         case watchlistAcquisitions
         case deletedRemoteFileIDs

@@ -668,6 +668,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let syncJobs: [CargoRemoteSyncJob]
     let library: [CargoRemoteLibraryItem]
     let watchlist: [CargoRemoteWatchlistItem]
+    let imdbLiteBookmarks: [CargoIMDbLiteBookmark]
     let history: [CargoRemoteHistoryEntry]
     let chillSearch: CargoRemoteSearchState
     let chillCatalog: CargoRemoteCatalogState
@@ -699,6 +700,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         syncJobs: [CargoRemoteSyncJob],
         library: [CargoRemoteLibraryItem],
         watchlist: [CargoRemoteWatchlistItem],
+        imdbLiteBookmarks: [CargoIMDbLiteBookmark] = [],
         history: [CargoRemoteHistoryEntry],
         chillSearch: CargoRemoteSearchState,
         chillCatalog: CargoRemoteCatalogState,
@@ -726,6 +728,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         self.syncJobs = syncJobs
         self.library = library
         self.watchlist = watchlist
+        self.imdbLiteBookmarks = imdbLiteBookmarks
         self.history = history
         self.chillSearch = chillSearch
         self.chillCatalog = chillCatalog
@@ -744,6 +747,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
+        case imdbLiteBookmarks
         case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
@@ -765,6 +769,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         syncJobs = try c.decode([CargoRemoteSyncJob].self, forKey: .syncJobs)
         library = try c.decode([CargoRemoteLibraryItem].self, forKey: .library)
         watchlist = try c.decode([CargoRemoteWatchlistItem].self, forKey: .watchlist)
+        imdbLiteBookmarks = try c.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         history = try c.decode([CargoRemoteHistoryEntry].self, forKey: .history)
         chillSearch = try c.decode(CargoRemoteSearchState.self, forKey: .chillSearch)
         chillCatalog = try c.decode(CargoRemoteCatalogState.self, forKey: .chillCatalog)
@@ -852,6 +857,7 @@ extension CargoRemoteSnapshot {
         state.imdbWatchlistItems = watchlist.map {
             IMDbWatchlistItem(id: $0.id, title: $0.title, year: $0.year, titleType: $0.titleType, addedAt: $0.addedAt)
         }
+        state.imdbLiteBookmarks = imdbLiteBookmarks
         state.history = history.map {
             CargoHistoryEntry(id: $0.id, date: $0.date, kind: $0.kind, title: $0.title, detail: $0.detail)
         }
@@ -1343,6 +1349,7 @@ protocol CargoRemoteControlling: AnyObject {
     func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson
     func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage
+    func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest, clientID: UUID?) throws -> CargoRemoteSnapshot
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }
 
@@ -1362,6 +1369,10 @@ final class CargoRemoteController: CargoRemoteControlling {
         let state = coordinator.state
         let clientWatchlist = coordinator.activePersonalWatchlist(for: clientID)
         let watchlistItems = coordinator.watchlistItems(for: clientID)
+        let savedTitles = imdbLiteLibraryStatus(state.imdbLiteBookmarks.map(\.title), clientID: clientID)
+        let bookmarks = zip(state.imdbLiteBookmarks, savedTitles).map { bookmark, title in
+            CargoIMDbLiteBookmark(title: title, savedAt: bookmark.savedAt)
+        }
         return CargoRemoteSnapshot(
             generatedAt: Date(),
             lastUpdated: state.lastUpdated,
@@ -1398,6 +1409,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             watchlist: watchlistItems.map { item in
                 CargoRemoteWatchlistItem(item, metadata: state.metadata[item.id], progress: coordinator.watchlistProgress(for: item))
             },
+            imdbLiteBookmarks: bookmarks,
             history: state.history.map(CargoRemoteHistoryEntry.init),
             chillSearch: CargoRemoteSearchState(
                 query: coordinator.chillSearchQuery,
@@ -1510,7 +1522,54 @@ final class CargoRemoteController: CargoRemoteControlling {
         }
     }
 
+    func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest, clientID: UUID?) throws -> CargoRemoteSnapshot {
+        guard let key = CargoIMDbLiteTitleKey(request.key),
+              case .tmdb(let type, let id) = key else {
+            throw CargoRemoteAPIError.badRequest("Use a typed TMDB movie or series key.")
+        }
+        let titleKey = "tmdb:\(type.rawValue):\(id)"
+        var nextState = coordinator.state
+        let exists = nextState.imdbLiteBookmarks.contains { $0.id == titleKey }
+        if request.isSaved {
+            guard let source = request.title, source.id == titleKey,
+                  let title = Self.bookmarkTitle(source) else {
+                throw CargoRemoteAPIError.badRequest("Choose a movie or series that matches the bookmark key.")
+            }
+            if exists { return snapshot(clientID: clientID) }
+            nextState.imdbLiteBookmarks.insert(CargoIMDbLiteBookmark(title: title, savedAt: Date()), at: 0)
+        } else {
+            guard exists else { return snapshot(clientID: clientID) }
+            nextState.imdbLiteBookmarks.removeAll { $0.id == titleKey }
+        }
+        nextState.lastUpdated = Date()
+        do {
+            try coordinator.store.replace(with: nextState)
+        } catch {
+            throw CargoRemoteAPIError.commandFailed("Cargo could not save the bookmark. Try again.")
+        }
+        coordinator.state = nextState
+        return snapshot(clientID: clientID)
+    }
+
+    private static func bookmarkTitle(_ source: CargoIMDbLiteSearchHit) -> CargoIMDbLiteSearchHit? {
+        let name = source.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 300 else { return nil }
+        let poster: String? = source.posterURL.flatMap { value in
+            guard let url = URL(string: value), url.scheme == "https", url.host == "image.tmdb.org",
+                  url.port == nil, url.user == nil, url.password == nil else { return nil }
+            return url.absoluteString
+        }
+        let imdbID = CargoIMDbLiteKey.normalized(source.imdbID).flatMap { $0.hasPrefix("tt") ? $0 : nil }
+        let rating = source.tmdbRating.flatMap { (0...10).contains($0) ? $0 : nil }
+        return CargoIMDbLiteSearchHit(
+            tmdbID: source.tmdbID, imdbID: imdbID, mediaType: source.mediaType, title: name, year: source.year,
+            overview: source.overview.map { String($0.prefix(1400)) }, posterURL: poster, tmdbRating: rating,
+            libraryItemID: nil, isWatchlisted: false
+        )
+    }
+
     private func imdbLiteLibraryStatus(_ hits: [CargoIMDbLiteSearchHit], clientID: UUID?) -> [CargoIMDbLiteSearchHit] {
+        guard !hits.isEmpty else { return [] }
         let state = coordinator.state
         func typedKey(_ metadata: TMDBMetadata) -> String {
             "tmdb:\(metadata.mediaType.rawValue):\(metadata.tmdbID)"

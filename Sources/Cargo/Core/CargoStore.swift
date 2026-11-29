@@ -35,8 +35,14 @@ final class CargoStore {
     }
 
     func replace(with newState: CargoState) throws {
+        let previous = state
         state = newState
-        try save()
+        do {
+            try save()
+        } catch {
+            state = previous
+            throw error
+        }
     }
 
     func save() throws {

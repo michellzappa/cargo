@@ -207,7 +207,7 @@ struct CargoIMDbLitePersonView: View {
                             title: credit.title.title,
                             subtitle: titleSubtitle(credit.title),
                             posterURL: credit.title.posterURL,
-                            badge: credit.title.isWatchlisted ? "Watchlist" : (credit.title.libraryItemID == nil ? nil : "In Library")
+                            badge: badge(for: credit.title)
                         )
                     }
                     .buttonStyle(.plain)
@@ -229,6 +229,7 @@ struct CargoIMDbLitePersonView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .contextMenu { creditMenu(credit.title) }
                 Divider()
             }
         }
@@ -274,8 +275,36 @@ struct CargoIMDbLitePersonView: View {
                 ? model.seriesSubscribeAction(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)
                 : nil,
             episodes: [],
-            imdbLiteKey: hit.id
+            imdbLiteKey: hit.id,
+            bookmarkHit: hit
         )
+    }
+
+    private func badge(for hit: CargoIMDbLiteSearchHit) -> String? {
+        if hit.libraryItemID != nil { return "In Library" }
+        if model.isIMDbLiteBookmarked(hit) { return "Saved in Cargo" }
+        if hit.isWatchlisted { return "IMDb Watchlist" }
+        return nil
+    }
+
+    @ViewBuilder
+    private func creditMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
+        Button("Search Releases", systemImage: "magnifyingglass") {
+            releaseSearchQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        }
+        .disabled(!model.isConnected)
+
+        let isSaved = model.isIMDbLiteBookmarked(hit)
+        Button(isSaved ? "Remove from Watchlist" : "Save to Watchlist", systemImage: isSaved ? "bookmark.slash" : "bookmark") {
+            Task { await model.setIMDbLiteBookmark(hit, isSaved: !isSaved) }
+        }
+        .disabled(!model.isConnected)
+
+        if let libraryItem = libraryItem(for: hit) {
+            Button("Open in Library", systemImage: "film.stack") {
+                model.requestedLibraryItem = libraryItem
+            }
+        }
     }
 
     private func titleSubtitle(_ hit: CargoIMDbLiteSearchHit) -> String {

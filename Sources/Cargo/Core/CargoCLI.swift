@@ -1,4 +1,6 @@
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
+import struct CargoRemoteKit.CargoIMDbLiteSearchHit
+import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
 import Foundation
 
@@ -47,6 +49,7 @@ enum CargoCLI {
       imdb-lite companies <name>
       imdb-lite browse <company-id> [--type all|movie|tv] [--page <n>]
       imdb-lite trending [page] | people <name> | person <id>
+      imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
       search-releases <query>  search Chill through the resident
       local [key]              Cargo's state file, with local paths and settings
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
@@ -180,6 +183,33 @@ enum CargoCLI {
             throw Failure(message: "Use cargoctl imdb-lite with a title key or a subcommand from cargoctl help.")
         }
         let encoder = JSONEncoder()
+        if action == "bookmarks" {
+            return try await residentSnapshot()["imdbLiteBookmarks"] ?? []
+        }
+        if action == "save" || action == "remove" {
+            guard arguments.count == 2, let raw = arguments.last,
+                  let key = CargoIMDbLiteTitleKey(raw), case .tmdb(let type, let id) = key else {
+                throw Failure(message: "Use cargoctl imdb-lite \(action) <typed TMDB key>.")
+            }
+            let typedKey = "tmdb:\(type.rawValue):\(id)"
+            let saving = action == "save"
+            let title: CargoIMDbLiteSearchHit?
+            if saving {
+                let body = try encoder.encode(CargoIMDbLiteSearchRequest(
+                    query: typedKey, mediaType: .all, companyID: nil, page: 1
+                ))
+                let result = try await residentData(path: "/v1/imdb-lite/search", method: "POST", body: body) as? [String: Any]
+                guard let hit = (result?["results"] as? [[String: Any]])?.first else {
+                    throw Failure(message: "Cargo could not find that title.")
+                }
+                title = try JSONDecoder().decode(CargoIMDbLiteSearchHit.self, from: JSONSerialization.data(withJSONObject: hit))
+            } else {
+                title = nil
+            }
+            let body = try encoder.encode(CargoIMDbLiteBookmarkRequest(key: typedKey, title: title, isSaved: saving))
+            _ = try await residentData(path: "/v1/imdb-lite/bookmark", method: "POST", body: body)
+            return ["key": typedKey, "isSaved": saving]
+        }
         if action == "companies" {
             let query = arguments.dropFirst().joined(separator: " ")
             let body = try encoder.encode(CargoAPISearchRequest(query: query))
