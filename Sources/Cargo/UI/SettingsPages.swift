@@ -11,7 +11,7 @@ extension SettingsWindowController {
     ) -> SettingsWindowController {
         let remoteAccess = RemoteAccessPage(coordinator: coordinator)
         remoteAccessPage?(remoteAccess)
-        let startPageControl = CargoStartPageControl(coordinator: coordinator)
+        let generalControls = CargoGeneralControls(coordinator: coordinator)
         return SettingsWindowController(appName: "Cargo", pages: [
             SettingsPage("Put.io", symbol: "icloud.and.arrow.down", controller: PutIOPage(coordinator: coordinator)),
             SettingsPage("Chill", symbol: "sparkles", controller: ChillPage(coordinator: coordinator)),
@@ -26,7 +26,7 @@ extension SettingsWindowController {
                     set: { value in try? coordinator.updateSettings { $0.launchAtLoginEnabled = value } }
                 ),
                 permissions: [.notifications],
-                extras: { form in startPageControl.add(to: form) }
+                extras: { form in generalControls.add(to: form) }
             )),
             SettingsPage("About", symbol: "info.circle", controller: AboutPage(
                 appName: "Cargo",
@@ -111,38 +111,57 @@ final class AppleTVPage: CargoPage {
 }
 
 @MainActor
-private final class CargoStartPageControl: NSObject {
+private final class CargoGeneralControls: NSObject {
     private let coordinator: CargoCoordinator
-    private let popup = SettingsForm.popup()
+    private let startPagePopup = SettingsForm.popup()
+    private let appearancePopup = SettingsForm.popup()
 
     init(coordinator: CargoCoordinator) {
         self.coordinator = coordinator
         super.init()
         for page in CargoStartPage.allCases {
-            popup.addItem(withTitle: page.displayName)
-            popup.lastItem?.representedObject = page
+            startPagePopup.addItem(withTitle: page.displayName)
+            startPagePopup.lastItem?.representedObject = page
         }
-        popup.target = self
-        popup.action = #selector(changed(_:))
+        startPagePopup.target = self
+        startPagePopup.action = #selector(startPageChanged(_:))
+        for appearance in CargoMacAppearance.allCases {
+            appearancePopup.addItem(withTitle: appearance.displayName)
+            appearancePopup.lastItem?.representedObject = appearance
+        }
+        appearancePopup.target = self
+        appearancePopup.action = #selector(appearanceChanged(_:))
     }
 
     func add(to form: SettingsForm) {
+        form.section("Appearance")
+        form.row("Theme", appearancePopup)
         form.section("Dashboard")
-        form.row("Start in", popup)
+        form.row("Start in", startPagePopup)
         form.note("Choose the page Cargo opens when the main window appears.")
         refresh()
     }
 
     private func refresh() {
+        let appearance = CargoMacAppearance.selected()
+        if let index = appearancePopup.itemArray.firstIndex(where: { ($0.representedObject as? CargoMacAppearance) == appearance }) {
+            appearancePopup.selectItem(at: index)
+        }
         let page = coordinator.state.settings.startPage
-        if let index = popup.itemArray.firstIndex(where: { ($0.representedObject as? CargoStartPage) == page }) {
-            popup.selectItem(at: index)
+        if let index = startPagePopup.itemArray.firstIndex(where: { ($0.representedObject as? CargoStartPage) == page }) {
+            startPagePopup.selectItem(at: index)
         }
     }
 
-    @objc private func changed(_ sender: NSPopUpButton) {
+    @objc private func startPageChanged(_ sender: NSPopUpButton) {
         guard let page = sender.selectedItem?.representedObject as? CargoStartPage else { return }
         try? coordinator.updateSettings { $0.startPage = page }
+    }
+
+    @objc private func appearanceChanged(_ sender: NSPopUpButton) {
+        guard let appearance = sender.selectedItem?.representedObject as? CargoMacAppearance else { return }
+        appearance.save()
+        appearance.apply(to: NSApplication.shared)
     }
 }
 

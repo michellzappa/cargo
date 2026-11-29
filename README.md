@@ -150,7 +150,9 @@ the marketing version, verify both About surfaces, and push the matching
 interval) · **Chill** (token) · **Library** (folder, folder names, TMDB key,
 OpenSubtitles, IMDb watchlist) · **Automation** (each background step,
 notifications) · **Remote Access** (API scope, token, pairing, connect as a
-client) · **General** (launch at login) · **About**.
+client) · **General** (appearance, startup page, launch at login) · **About**.
+Cargo for Mac defaults to Dark. Choose Light or System under
+**Settings → General → Appearance** to change it on that Mac.
 
 State is one JSON file in `~/Library/Application Support/Cargo/`; the previous
 version is kept as `state.json.bak`, and an undecodable one is set aside as

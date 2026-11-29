@@ -38,6 +38,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             application.run()
             return
         }
+        CargoMacAppearance.selected().apply(to: application)
         let delegate = CargoAppDelegate()
         application.delegate = delegate
         application.run()

@@ -1,5 +1,34 @@
 import AppKit
 
+@MainActor
+enum CargoMacAppearance: String, CaseIterable {
+    case dark, light, system
+
+    private static let key = "cargo.macAppearance"
+
+    var displayName: String { rawValue.capitalized }
+
+    var appearanceName: NSAppearance.Name? {
+        switch self {
+        case .dark: .darkAqua
+        case .light: .aqua
+        case .system: nil
+        }
+    }
+
+    static func selected(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .dark
+    }
+
+    func save(in defaults: UserDefaults = .standard) {
+        defaults.set(rawValue, forKey: Self.key)
+    }
+
+    func apply(to application: NSApplication) {
+        application.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
+    }
+}
+
 /// Shared label styles, badge view and formatters so pages don't hand-roll fonts and colors.
 enum Theme {
     static let accentColor = NSColor(name: nil) { appearance in

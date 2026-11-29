@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import Cargo
@@ -9,6 +10,29 @@ import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLitePeoplePage
 
 final class CargoTests: XCTestCase {
+    @MainActor
+    func testMacAppearanceDefaultsToDarkAndSupportsLightAndSystem() throws {
+        let suite = "CargoAppearanceTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = NSApplication.shared
+        let original = app.appearance
+        defer { app.appearance = original }
+
+        XCTAssertEqual(CargoMacAppearance.selected(in: defaults), .dark)
+        CargoMacAppearance.selected(in: defaults).apply(to: app)
+        XCTAssertEqual(app.appearance?.name, .darkAqua)
+
+        CargoMacAppearance.light.save(in: defaults)
+        CargoMacAppearance.selected(in: defaults).apply(to: app)
+        XCTAssertEqual(app.appearance?.name, .aqua)
+
+        CargoMacAppearance.system.save(in: defaults)
+        XCTAssertEqual(CargoMacAppearance.selected(in: defaults), .system)
+        CargoMacAppearance.selected(in: defaults).apply(to: app)
+        XCTAssertNil(app.appearance)
+    }
+
     func testIMDbLiteTrendingAndSeriesCastUseProviderRankingAndAggregatedRoles() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [IMDbLiteProviderFixtureProtocol.self]
