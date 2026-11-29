@@ -60,18 +60,20 @@ struct RenderIcons {
             context.drawPath(using: .fillStroke)
             CargoBrand.drawPlayMark(
                 in: context,
-                rect: canvas.insetBy(dx: size * 0.235, dy: size * 0.235),
+                rect: canvas.insetBy(dx: size * 0.172, dy: size * 0.172),
                 color: circle,
-                playColor: play
+                playColor: play,
+                playScale: 0.53 / 0.656
             )
         case .ios:
             context.setFillColor(CargoBrand.yellow)
             context.fill(canvas)
             CargoBrand.drawPlayMark(
                 in: context,
-                rect: canvas.insetBy(dx: size * 0.185, dy: size * 0.185),
+                rect: canvas.insetBy(dx: size * 0.11, dy: size * 0.11),
                 color: circle,
-                playColor: play
+                playColor: play,
+                playScale: 0.63 / 0.78
             )
         }
 

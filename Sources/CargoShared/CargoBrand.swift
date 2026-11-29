@@ -9,7 +9,8 @@ enum CargoBrand {
         in context: CGContext,
         rect: CGRect,
         color: CGColor,
-        playColor: CGColor? = nil
+        playColor: CGColor? = nil,
+        playScale: CGFloat = 1
     ) {
         let size = min(rect.width, rect.height)
         context.saveGState()
@@ -18,7 +19,7 @@ enum CargoBrand {
         context.scaleBy(x: size, y: size)
 
         // A right-pointing equilateral triangle with three equal corner radii.
-        let radius: CGFloat = 0.39
+        let radius: CGFloat = 0.39 * playScale
         let height = radius * 3.squareRoot() / 2
         let vertices = [
             CGPoint(x: radius, y: 0),
@@ -28,7 +29,7 @@ enum CargoBrand {
         let triangle = CGMutablePath()
         triangle.move(to: CGPoint(x: radius / 4, y: -height / 2))
         for (index, vertex) in vertices.enumerated() {
-            triangle.addArc(tangent1End: vertex, tangent2End: vertices[(index + 1) % vertices.count], radius: 0.032)
+            triangle.addArc(tangent1End: vertex, tangent2End: vertices[(index + 1) % vertices.count], radius: 0.032 * playScale)
         }
         triangle.closeSubpath()
 
