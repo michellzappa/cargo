@@ -2,6 +2,9 @@ import CargoRemoteKit
 import SwiftUI
 
 struct CargoIMDbLiteBrowseView: View {
+    // TMDB also has a UK company named A24.
+    private static let a24 = CargoIMDbLiteCompany(id: 41077, name: "A24", logoURL: nil, originCountry: "US")
+
     @Environment(CargoClientModel.self) private var model
 
     @State private var query = ""
@@ -123,18 +126,11 @@ struct CargoIMDbLiteBrowseView: View {
             }
             .pickerStyle(.segmented)
 
-            HStack {
-                Button(action: browseA24) {
-                    Label("Browse A24", systemImage: "building.2")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!model.isConnected || isSearchingCompanies)
-                if isSearchingCompanies {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                Spacer()
+            Button { browse(company: Self.a24) } label: {
+                Label("Browse A24", systemImage: "building.2")
             }
+            .buttonStyle(.bordered)
+            .disabled(!model.isConnected)
 
             if !model.isConnected {
                 Label("Connect to the Cargo resident to search titles and companies.", systemImage: "network.slash")
@@ -430,16 +426,8 @@ struct CargoIMDbLiteBrowseView: View {
         invalidateTitleSearch(clearResults: true)
     }
 
-    private func browseA24() {
-        lookupCompanies(query: "A24", exactName: "A24")
-    }
-
     private func searchCompanies() {
-        lookupCompanies(query: companyQuery, exactName: nil)
-    }
-
-    private func lookupCompanies(query value: String, exactName: String?) {
-        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = companyQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
         let requestID = UUID()
         activeCompanySearchID = requestID
@@ -453,14 +441,6 @@ struct CargoIMDbLiteBrowseView: View {
                 let matches = try await model.searchIMDbLiteCompanies(query: value)
                 guard activeCompanySearchID == requestID else { return }
                 companies = matches
-                if let exactName {
-                    guard let company = matches.first(where: { $0.name.caseInsensitiveCompare(exactName) == .orderedSame }) else {
-                        companyError = "Cargo couldn’t find an exact company match for \(exactName)."
-                        isSearchingCompanies = false
-                        return
-                    }
-                    browse(company: company)
-                }
             } catch {
                 guard activeCompanySearchID == requestID else { return }
                 companyError = error.localizedDescription
