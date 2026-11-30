@@ -31,6 +31,7 @@ final class CargoClientModel {
     var startTab: CargoNavigationDestination
     var lastError: String?
     var actionError: String?
+    let undoQueue = CargoUndoQueue()
 
     private(set) var hasSavedToken = false
     private var api: CargoRemoteAPIClient?
@@ -237,6 +238,21 @@ final class CargoClientModel {
             actionError = nil
         } catch {
             actionError = error.localizedDescription
+        }
+    }
+
+    func executeWithUndo(_ action: CargoUndoAction, command: CargoRemoteCommand) {
+        guard let api, isConnected else {
+            actionError = "Connect to Cargo and try again."
+            return
+        }
+        undoQueue.enqueue(action) { [weak self] in
+            guard let self else { return }
+            guard self.api === api, self.isConnected else {
+                self.actionError = "Action canceled because the Cargo connection changed."
+                return
+            }
+            await self.execute(command)
         }
     }
 

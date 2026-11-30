@@ -81,13 +81,17 @@ final class CargoCoordinator {
     let store: CargoStore
     let keychain = KeychainStore()
     let remoteClientSession = CargoRemoteClientSession()
+    let undoQueue = CargoUndoQueue()
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
     var libraryTrashTask: Task<Void, Never>?
     let remotePresenceRegistry = CargoRemotePresenceRegistry()
     let subtitles = SubtitleService()
     let appleTVPlayback: AppleTVPlaybackService
     let imdbWatchlistService = IMDbWatchlistService()
-    var putIOClient: PutIOClient
+    var putIOClient: PutIOClient {
+        didSet { putIOConnectionGeneration = UUID() }
+    }
+    private(set) var putIOConnectionGeneration = UUID()
     var chillClient: ChillClient
     var remoteFolderStack: [(id: Int, name: String)] = []
     var pendingOAuthState: String?

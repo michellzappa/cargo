@@ -27,20 +27,33 @@ struct CargoRootView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let toast {
-                CargoToastView(
-                    toast: toast,
-                    showsRetry: !model.isConnected && model.hasSavedResident,
-                    onDismiss: { withAnimation { self.toast = nil } },
-                    onRetry: {
-                        withAnimation { self.toast = nil }
-                        Task { await model.retrySavedConnection() }
+            VStack(spacing: 8) {
+                if let toast {
+                    CargoToastView(message: toast.message, symbol: "exclamationmark.triangle.fill", tint: .orange) {
+                        if !model.isConnected && model.hasSavedResident {
+                            Button("Retry") {
+                                withAnimation { self.toast = nil }
+                                Task { await model.retrySavedConnection() }
+                            }
+                            .font(.footnote.weight(.semibold))
+                        }
                     }
-                )
-                .padding(.horizontal)
-                .padding(.bottom, model.isConnected || model.hasSavedResident ? 72 : 16)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: toast.id) {
+                        try? await Task.sleep(for: .seconds(4))
+                        guard !Task.isCancelled else { return }
+                        withAnimation { self.toast = nil }
+                    }
+                }
+                if let message = model.undoQueue.message {
+                    CargoToastView(message: message, symbol: "clock", tint: .accentColor) {
+                        Button(model.undoQueue.undoLabel) { model.undoQueue.undoAll() }
+                            .font(.footnote.weight(.semibold))
+                            .padding(.vertical, 6)
+                    }
+                }
             }
+            .padding(.horizontal)
+            .padding(.bottom, model.isConnected || model.hasSavedResident ? 72 : 16)
         }
         .alert(
             "Cargo",
@@ -271,35 +284,28 @@ private struct CargoToast: Identifiable {
     let message: String
 }
 
-private struct CargoToastView: View {
-    let toast: CargoToast
-    let showsRetry: Bool
-    let onDismiss: () -> Void
-    let onRetry: () -> Void
+private struct CargoToastView<Action: View>: View {
+    let message: String
+    let symbol: String
+    let tint: Color
+    @ViewBuilder let action: Action
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-            Text(toast.message)
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(message)
                 .font(.footnote)
                 .multilineTextAlignment(.leading)
                 .lineLimit(3)
-            if showsRetry {
-                Button("Retry", action: onRetry)
-                    .font(.footnote.weight(.semibold))
-            }
+            action
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .foregroundStyle(.primary)
         .background(.regularMaterial, in: Capsule())
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
-        .task(id: toast.id) {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            onDismiss()
-        }
     }
 }
 
@@ -429,7 +435,7 @@ struct CargoTransfersView: View {
                 title: "\(active ? "Cancel" : "Remove") “\(name(for: transfer))”?",
                 detail: active ? "The download stops and is removed from Put.io." : "Files already in Put.io are kept.",
                 button: active ? "Cancel Transfer" : "Remove"
-            ) { Task { await model.execute(.cancelTransfer(id: transfer.id)) } }
+            ) { model.executeWithUndo(.transfer(transfer.id), command: .cancelTransfer(id: transfer.id)) }
         }
         .disabled(!model.isConnected)
     }
@@ -695,7 +701,7 @@ struct CargoLibraryView: View {
                         detail: plan.confirmationDetail,
                         button: plan.actionTitle
                     ) {
-                        Task { await model.execute(.confirmLibraryTrash(planID: plan.id)) }
+                        model.executeWithUndo(.libraryTrash(item.id), command: .confirmLibraryTrash(planID: plan.id))
                     }
                 }
             }
@@ -831,7 +837,7 @@ struct CargoFilesView: View {
             ) {
                 Button("Delete", role: .destructive) {
                     if let file = fileToDelete {
-                        Task { await model.execute(.deleteRemoteFile(remoteFileID: file.id)) }
+                        model.executeWithUndo(.putIOFile(file.id), command: .deleteRemoteFile(remoteFileID: file.id))
                     }
                     fileToDelete = nil
                 }
@@ -2411,7 +2417,7 @@ struct CargoHistoryView: View {
                     detail: event.watchedAt.formatted(date: .abbreviated, time: .shortened),
                     button: "Remove"
                 ) {
-                    Task { await model.execute(.editPersonalCatalog(.removeViewingEvent(id: event.id))) }
+                    model.executeWithUndo(.viewingEntry(event.id), command: .editPersonalCatalog(.removeViewingEvent(id: event.id)))
                 }
             }
             .disabled(!model.isConnected)

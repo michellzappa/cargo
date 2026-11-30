@@ -390,6 +390,32 @@ class PageViewController: NSViewController {
         }
     }
 
+    func runWithUndo(
+        _ action: CargoUndoAction,
+        _ operation: @escaping @MainActor (CargoCoordinator) async throws -> Void
+    ) {
+        let remoteMode = coordinator.isRemoteClientMode
+        let client = coordinator.remoteClientSession.client
+        let putIOGeneration = coordinator.putIOConnectionGeneration
+        coordinator.undoQueue.enqueue(action) { [weak coordinator] in
+            guard let coordinator else { return }
+            guard coordinator.isRemoteClientMode == remoteMode,
+                  coordinator.remoteClientSession.client === client,
+                  coordinator.putIOConnectionGeneration == putIOGeneration else {
+                let alert = NSAlert()
+                alert.messageText = "Action canceled"
+                alert.informativeText = "The Cargo connection changed."
+                alert.runModal()
+                return
+            }
+            do {
+                try await operation(coordinator)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
     func confirm(_ message: String, detail: String, button: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = message
@@ -497,7 +523,7 @@ final class TransfersPageViewController: PageViewController {
                     pluralMessage: isActive ? "Cancel %d transfers?" : "Remove %d transfers?"
                 )
             ) { [weak self] in
-                self?.run { try await self?.coordinator.cancelTransfer(id: transfer.id) }
+                self?.runWithUndo(.transfer(transfer.id)) { try await $0.cancelTransfer(id: transfer.id) }
             })
             actions.append(revealAction(localPath(for: transfer, displayName: displayName, state: state)))
             actions.append(copyAction("Copy Name", displayName))
@@ -1108,7 +1134,7 @@ final class FilesPageViewController: PageViewController {
                     pluralMessage: "Delete %d files from Put.io?"
                 )
             ) { [weak self] in
-                self?.run { try await self?.coordinator.deleteRemoteFile(remoteFileID: file.id) }
+                self?.runWithUndo(.putIOFile(file.id)) { _ = try await $0.deleteRemoteFile(remoteFileID: file.id) }
             }
             let subtitles = RowAction(title: "Download Subtitles…", isEnabled: !deleted && !coordinator.isRemoteClientMode) { [weak self] in
                 self?.chooseSubtitle(for: file)
@@ -1157,7 +1183,7 @@ final class FilesPageViewController: PageViewController {
                     pluralMessage: "Delete %d files from Put.io?"
                 )
             ) { [weak self] in
-                self?.run { try await self?.coordinator.deleteRemoteFile(remoteFileID: archive.id) }
+                self?.runWithUndo(.putIOFile(archive.id)) { _ = try await $0.deleteRemoteFile(remoteFileID: archive.id) }
             }
             return ListRow(
                 id: "archive-\(archive.id)",
@@ -1985,7 +2011,7 @@ final class LibraryPageViewController: PageViewController {
                 let plan = try await self.coordinator.prepareLibraryTrash(itemID: item.id)
                 guard self.confirm("Move “\(plan.title)” to Trash?", detail: plan.confirmationDetail,
                                    button: plan.actionTitle) else { return }
-                try await self.coordinator.confirmLibraryTrash(planID: plan.id)
+                self.runWithUndo(.libraryTrash(item.id)) { try await $0.confirmLibraryTrash(planID: plan.id) }
             }
         }
     }
@@ -2565,7 +2591,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
                                 detail: "This removes the watch logged on \(Formatters.dateTime.string(from: event.watchedAt)).",
                                 button: "Remove")
         ) { [weak self] in
-            self?.run { [weak self] in try await self?.coordinator.editPersonalCatalog(.removeViewingEvent(id: event.id)) }
+            self?.runWithUndo(.viewingEntry(event.id)) { try await $0.editPersonalCatalog(.removeViewingEvent(id: event.id)) }
         }
         let details = [
             event.episode?.label,

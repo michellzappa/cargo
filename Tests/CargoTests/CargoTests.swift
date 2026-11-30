@@ -22,6 +22,32 @@ import struct CargoRemoteKit.CargoIMDbLiteSeason
 import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
 
 final class CargoTests: XCTestCase {
+    @MainActor
+    func testUndoQueueCancelsPendingActionsAndAllowsRescheduling() async throws {
+        let queue = CargoUndoQueue(delay: .milliseconds(50))
+        var executed: [CargoUndoAction] = []
+        let file = CargoUndoAction.putIOFile(7)
+        let transfer = CargoUndoAction.transfer(8)
+        queue.enqueue(file) { executed.append(file) }
+        queue.enqueue(file) { XCTFail("Duplicate operation was executed") }
+        XCTAssertEqual(queue.pending, [file])
+        XCTAssertEqual(queue.undoLabel, "Undo")
+        queue.enqueue(transfer) { executed.append(transfer) }
+        XCTAssertEqual(queue.undoLabel, "Undo All")
+        XCTAssertTrue(executed.isEmpty)
+
+        queue.undoAll()
+        XCTAssertNil(queue.message)
+        let completion = expectation(description: "Rescheduled operation executes")
+        queue.enqueue(file) {
+            executed.append(file)
+            completion.fulfill()
+        }
+        await fulfillment(of: [completion], timeout: 2)
+        XCTAssertEqual(executed, [file])
+        XCTAssertNil(queue.message)
+    }
+
     func testDefaultCargoStoreIsIsolatedUnderXCTest() {
         let store = CargoStore()
         XCTAssertNotEqual(store.stateURL.standardizedFileURL, CargoStore.defaultStateURL.standardizedFileURL)
