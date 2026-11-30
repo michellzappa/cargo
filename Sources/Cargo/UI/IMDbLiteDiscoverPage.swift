@@ -69,7 +69,6 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return button
     }()
 
-    private lazy var filterRow = NSStackView(views: [genreButton, companyButton, a24Button, mediaTypeSegment, activeFilterLabel])
     private let activeFilterLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let freshnessLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
 
@@ -102,7 +101,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         field.delegate = self
         field.target = self
         field.action = #selector(submitSearch(_:))
-        field.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
+        field.widthAnchor.constraint(equalToConstant: 200).isActive = true
         return field
     }()
 
@@ -129,17 +128,11 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         genreTask?.cancel()
     }
 
-    override func leadingAccessoryView() -> NSView? {
-        let searchRow = NSStackView(views: [modeSegment, feedSegment, searchField, viewModeSegment, resetFilterButton])
-        searchRow.alignment = .centerY
-        searchRow.spacing = 8
-        filterRow.alignment = .centerY
-        filterRow.spacing = 8
-        let stack = NSStackView(views: [searchRow, filterRow, freshnessLabel])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        return stack
+    override func headerAccessories() -> [NSView]? {
+        [
+            modeSegment, feedSegment, searchField, viewModeSegment, resetFilterButton,
+            genreButton, companyButton, a24Button, mediaTypeSegment, activeFilterLabel, freshnessLabel
+        ]
     }
 
     override func viewDidLoad() {
@@ -241,11 +234,13 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     override func refreshAccessories() {
         let isTitlesMode = browseMode == .titles
         let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
-        filterRow.isHidden = !isTitlesMode
+        genreButton.isHidden = !isTitlesMode
+        companyButton.isHidden = !isTitlesMode
+        a24Button.isHidden = !isTitlesMode
         switch source {
         case .genre, .company:
             activeFilterLabel.stringValue = source.heading
-            activeFilterLabel.isHidden = false
+            activeFilterLabel.isHidden = !isTitlesMode
         default:
             activeFilterLabel.isHidden = true
         }
@@ -269,6 +264,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         searchField.placeholderString = isTitlesMode
             ? "Search titles, IMDb ID, or URL"
             : "Search actor, director, or creator"
+        refreshHeaderLayout()
     }
 
     override func sections() -> [ListSection] {

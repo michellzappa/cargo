@@ -327,6 +327,36 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(page.nextPage, 3)
     }
 
+    @MainActor
+    func testWrappingViewKeepsItemsInsideItsWidthAndReflowsAfterResize() {
+        func item(width: CGFloat) -> NSView {
+            let view = NSView()
+            view.widthAnchor.constraint(equalToConstant: width).isActive = true
+            view.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            return view
+        }
+
+        let first = item(width: 70)
+        let second = item(width: 60)
+        let third = item(width: 130)
+        let flow = CargoWrappingView(views: [first, second, third])
+        flow.setFrameSize(NSSize(width: 110, height: 90))
+        flow.layout()
+        XCTAssertEqual(flow.intrinsicContentSize.width, NSView.noIntrinsicMetric)
+        XCTAssertEqual(flow.intrinsicContentSize.height, 84)
+        XCTAssertGreaterThan(third.frame.minY, second.frame.minY)
+        XCTAssertLessThanOrEqual(third.frame.maxX, flow.bounds.width)
+
+        flow.setFrameSize(NSSize(width: 150, height: 60))
+        flow.layout()
+        XCTAssertEqual(first.frame.minY, second.frame.minY)
+        XCTAssertEqual(flow.intrinsicContentSize.height, 54)
+
+        third.isHidden = true
+        flow.refreshLayout()
+        XCTAssertEqual(flow.intrinsicContentSize.height, 24)
+    }
+
     func testTitleCardReferenceStripsReleaseMarkersAndRespectsMediaIdentity() {
         let release = CargoTitleReference(
             releaseName: "Abbott.Elementary.S04E03.1080p.WEB-DL.mkv", displayName: nil

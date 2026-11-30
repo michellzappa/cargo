@@ -75,8 +75,13 @@ final class DiscoverDetailViewController: NSViewController {
     private let genreLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    private let actionStack = NSStackView()
-    private let linksStack = NSStackView()
+    private lazy var actionStack = CargoWrappingView(views: [
+        shareTheaterButton, shareEpisodeTheaterButton, playButton, searchButton,
+        sendButton, bookmarkButton, subscribeButton, watchTrailerButton
+    ])
+    private lazy var linksStack = CargoWrappingView(views: [
+        imdbLinkButton, tmdbLinkButton, triviaButton, connectionsButton
+    ], horizontalSpacing: 8)
     private let sectionsStack = NSStackView()
     private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
@@ -188,7 +193,8 @@ final class DiscoverDetailViewController: NSViewController {
             contentStack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
             contentStack.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             heroCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
-            actionStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
+            actionStack.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
+            linksStack.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             statusLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
             sectionsStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32)
         ])
@@ -297,11 +303,6 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func configureActions() {
-        actionStack.orientation = .horizontal
-        actionStack.alignment = .centerY
-        actionStack.spacing = 6
-        actionStack.translatesAutoresizingMaskIntoConstraints = false
-
         for button in [
             shareTheaterButton,
             shareEpisodeTheaterButton,
@@ -343,26 +344,10 @@ final class DiscoverDetailViewController: NSViewController {
         tmdbLinkButton.action = #selector(openMetadataPage)
         imdbLinkButton.target = self
         imdbLinkButton.action = #selector(openIMDb)
-        actionStack.addArrangedSubview(shareTheaterButton)
-        actionStack.addArrangedSubview(shareEpisodeTheaterButton)
-        actionStack.addArrangedSubview(playButton)
-        actionStack.addArrangedSubview(searchButton)
-        actionStack.addArrangedSubview(sendButton)
-        actionStack.addArrangedSubview(bookmarkButton)
-        actionStack.addArrangedSubview(subscribeButton)
-        actionStack.addArrangedSubview(watchTrailerButton)
-
-        linksStack.orientation = .horizontal
-        linksStack.alignment = .centerY
-        linksStack.spacing = 8
-        linksStack.translatesAutoresizingMaskIntoConstraints = false
-        linksStack.isHidden = true
-
         for button in [imdbLinkButton, tmdbLinkButton, triviaButton, connectionsButton] {
             button.bezelStyle = .inline
             button.controlSize = .small
             button.isHidden = true
-            linksStack.addArrangedSubview(button)
         }
         triviaButton.target = self
         triviaButton.action = #selector(openTrivia)
@@ -526,7 +511,9 @@ final class DiscoverDetailViewController: NSViewController {
                 sectionsStack.addArrangedSubview(seasonsView)
                 seasonsView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             } else if let metadata, !metadata.episodeCounts.isEmpty {
-                sectionsStack.addArrangedSubview(makeCompletenessSection(metadata: metadata))
+                let completeness = makeCompletenessSection(metadata: metadata)
+                sectionsStack.addArrangedSubview(completeness)
+                completeness.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
         }
 
@@ -545,7 +532,7 @@ final class DiscoverDetailViewController: NSViewController {
                     button.controlSize = .small
                     return button
                 }
-                let flow = FlowChipContainer(views: buttons)
+                let flow = CargoWrappingView(views: buttons)
                 sectionsStack.addArrangedSubview(flow)
                 flow.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
@@ -695,7 +682,9 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func updateLinksVisibility() {
-        linksStack.isHidden = linksStack.arrangedSubviews.allSatisfy(\.isHidden)
+        linksStack.isHidden = linksStack.subviews.allSatisfy(\.isHidden)
+        linksStack.refreshLayout()
+        actionStack.refreshLayout()
     }
 
     private func makeWhereToWatchSection(
@@ -711,7 +700,7 @@ final class DiscoverDetailViewController: NSViewController {
 
         if !streaming.isEmpty {
             let subheading = Theme.label("Stream", style: .detail, color: .secondaryLabelColor)
-            let flow = FlowChipContainer(views: streaming.map { ChipView(text: $0.name) })
+            let flow = CargoWrappingView(views: streaming.map { ChipView(text: $0.name) })
             stack.addArrangedSubview(subheading)
             stack.addArrangedSubview(flow)
             flow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -719,7 +708,7 @@ final class DiscoverDetailViewController: NSViewController {
 
         if !rentOrBuy.isEmpty {
             let subheading = Theme.label("Rent & Buy", style: .detail, color: .secondaryLabelColor)
-            let flow = FlowChipContainer(views: rentOrBuy.map { ChipView(text: $0.name) })
+            let flow = CargoWrappingView(views: rentOrBuy.map { ChipView(text: $0.name) })
             stack.addArrangedSubview(subheading)
             stack.addArrangedSubview(flow)
             flow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -730,7 +719,7 @@ final class DiscoverDetailViewController: NSViewController {
 
     private func makeNetworksSection(networks: [String]) -> NSView {
         let heading = Theme.label("Networks", style: .sectionHeader)
-        let flow = FlowChipContainer(views: networks.map { ChipView(text: $0) })
+        let flow = CargoWrappingView(views: networks.map { ChipView(text: $0) })
         let stack = NSStackView(views: [heading, flow])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -751,7 +740,7 @@ final class DiscoverDetailViewController: NSViewController {
             }
             return ChipView(text: company.name)
         }
-        let flow = FlowChipContainer(views: itemViews)
+        let flow = CargoWrappingView(views: itemViews)
         let stack = NSStackView(views: [heading, flow])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -815,6 +804,7 @@ final class DiscoverDetailViewController: NSViewController {
     private func refreshPlaybackButton() {
         let item = matchingLibraryItem(metadata: tmdbMetadata)
         playButton.isHidden = isSeries || item.flatMap { coordinator.dashboardState.metadata[$0.id] } == nil
+        actionStack.refreshLayout()
     }
 
     @objc private func playMovieOnAppleTV() {
@@ -938,6 +928,7 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func refreshBookmarkButton() {
+        defer { actionStack.refreshLayout() }
         guard let hit = resolvedBookmarkHit else {
             bookmarkButton.isHidden = true
             return
@@ -969,6 +960,7 @@ final class DiscoverDetailViewController: NSViewController {
 
     /// Series only. A subscription needs TMDB's ID, so the button waits for the TMDB lookup.
     private func refreshSubscribeButton() {
+        defer { actionStack.refreshLayout() }
         subscribeButton.isHidden = !isSeries
         let subscribed = coordinator.dashboardSeriesSubscription(imdbID: resolvedIMDbID) != nil
         subscribeButton.title = subscribed ? "Unsubscribe" : "Subscribe"
@@ -1057,78 +1049,6 @@ private final class ChipView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-    }
-}
-
-@MainActor
-private final class FlowChipContainer: NSView {
-    private let itemViews: [NSView]
-    private let horizontalSpacing: CGFloat
-    private let verticalSpacing: CGFloat
-    private var lastLayoutWidth: CGFloat = 0
-
-    init(views: [NSView], horizontalSpacing: CGFloat = 6, verticalSpacing: CGFloat = 6) {
-        self.itemViews = views
-        self.horizontalSpacing = horizontalSpacing
-        self.verticalSpacing = verticalSpacing
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        setContentHuggingPriority(.defaultLow, for: .horizontal)
-        setContentHuggingPriority(.required, for: .vertical)
-        setContentCompressionResistancePriority(.required, for: .vertical)
-        for item in views {
-            item.translatesAutoresizingMaskIntoConstraints = true
-            addSubview(item)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var isFlipped: Bool { true }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        if abs(newSize.width - lastLayoutWidth) > 0.5 {
-            lastLayoutWidth = newSize.width
-            invalidateIntrinsicContentSize()
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        let availableWidth = bounds.width > 0 ? bounds.width : 640
-        for (item, frame) in computeFrames(for: availableWidth).frames {
-            item.frame = frame
-        }
-    }
-
-    override var intrinsicContentSize: NSSize {
-        let width = bounds.width > 0 ? bounds.width : 640
-        let height = computeFrames(for: width).totalHeight
-        return NSSize(width: NSView.noIntrinsicMetric, height: height)
-    }
-
-    private func computeFrames(for width: CGFloat) -> (frames: [(NSView, NSRect)], totalHeight: CGFloat) {
-        var result: [(NSView, NSRect)] = []
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-
-        for item in itemViews {
-            let size = item.fittingSize
-            if x > 0, x + size.width > width {
-                x = 0
-                y += rowHeight + verticalSpacing
-                rowHeight = 0
-            }
-            result.append((item, NSRect(origin: NSPoint(x: x, y: y), size: size)))
-            x += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
-        }
-
-        let totalHeight = itemViews.isEmpty ? 0 : y + rowHeight
-        return (result, totalHeight)
     }
 }
 
@@ -1360,117 +1280,61 @@ private final class ActionButton: NSButton {
     @objc private func run() { handler() }
 }
 
-private enum EpisodeCompletenessCellState: Equatable {
-    case owned
-    case missing
-    case notApplicable
-}
-
 @MainActor
-private final class EpisodeCompletenessGrid: NSView {
-
+private final class EpisodeCompletenessGrid: NSStackView {
     init(seasonCounts: [(key: Int, value: Int)], ownedEpisodes: [Int: [Int]]) {
         super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 8
         translatesAutoresizingMaskIntoConstraints = false
 
-        let maxEpisode = seasonCounts.map(\.value).max() ?? 0
-        guard maxEpisode > 0 else { return }
-
-        var rows: [[NSView]] = []
-        let header = [makeHeader("Season")] + (1...maxEpisode).map { makeHeader(String($0)) }
-        rows.append(header)
-
-        for season in seasonCounts {
-            let have = Set(ownedEpisodes[season.key] ?? [])
-            let cells = (1...maxEpisode).map { episode -> NSView in
-                let state: EpisodeCompletenessCellState
-                if episode > season.value {
-                    state = .notApplicable
-                } else if have.contains(episode) {
-                    state = .owned
-                } else {
-                    state = .missing
-                }
-                return EpisodeCompletenessCell(
-                    season: season.key,
-                    episode: episode,
-                    state: state
-                )
+        for (season, count) in seasonCounts where count > 0 {
+            let label = Theme.label("Season \(season)", style: .detail)
+            let owned = Set(ownedEpisodes[season] ?? [])
+            let cells = (1...count).map { episode in
+                EpisodeCompletenessCell(season: season, episode: episode, isOwned: owned.contains(episode))
             }
-            rows.append([makeSeasonLabel(season.key)] + cells)
+            let row = CargoWrappingView(views: cells, horizontalSpacing: 4, verticalSpacing: 4)
+            addArrangedSubview(label)
+            addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
-
-        let grid = NSGridView(views: rows)
-        grid.rowSpacing = 4
-        grid.columnSpacing = 4
-        grid.xPlacement = .leading
-        grid.yPlacement = .center
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(grid)
-
-        grid.column(at: 0).width = 76
-        for column in 1...maxEpisode {
-            grid.column(at: column).width = 26
-        }
-
-        NSLayoutConstraint.activate([
-            grid.leadingAnchor.constraint(equalTo: leadingAnchor),
-            grid.trailingAnchor.constraint(equalTo: trailingAnchor),
-            grid.topAnchor.constraint(equalTo: topAnchor),
-            grid.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-
-    private func makeHeader(_ title: String) -> NSTextField {
-        let label = Theme.label(title, style: .caption, color: .secondaryLabelColor)
-        label.alignment = title == "Season" ? .left : .center
-        label.setContentHuggingPriority(.required, for: .horizontal)
-        return label
-    }
-
-    private func makeSeasonLabel(_ season: Int) -> NSTextField {
-        let label = Theme.label("Season \(season)", style: .detail)
-        label.setContentHuggingPriority(.required, for: .horizontal)
-        return label
-    }
 }
 
 @MainActor
 private final class EpisodeCompletenessCell: NSView {
-    private let season: Int
     private let episode: Int
-    private let state: EpisodeCompletenessCellState
+    private let isOwned: Bool
 
-    init(season: Int, episode: Int, state: EpisodeCompletenessCellState) {
-        self.season = season
+    init(season: Int, episode: Int, isOwned: Bool) {
         self.episode = episode
-        self.state = state
+        self.isOwned = isOwned
         super.init(frame: NSRect(x: 0, y: 0, width: 26, height: 26))
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 26),
             heightAnchor.constraint(equalToConstant: 26)
         ])
-        toolTip = state == .notApplicable ? nil : "Season \(season), episode \(episode) — \(state == .owned ? "On disk" : "Missing")"
-        setAccessibilityLabel(toolTip ?? "Not applicable")
+        toolTip = "Season \(season), episode \(episode) · \(isOwned ? "On disk" : "Missing")"
+        setAccessibilityLabel(toolTip)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard state != .notApplicable else { return }
-
         let rect = bounds.insetBy(dx: 1, dy: 1)
         let path = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
         let accent = Theme.accentColor
-        let fill = state == .owned
+        let fill = isOwned
             ? accent.withAlphaComponent(0.78)
             : NSColor.controlBackgroundColor.withAlphaComponent(0.72)
-        let stroke = state == .owned
+        let stroke = isOwned
             ? accent.withAlphaComponent(0.95)
             : NSColor.separatorColor.withAlphaComponent(0.65)
         fill.setFill()
@@ -1479,17 +1343,15 @@ private final class EpisodeCompletenessCell: NSView {
         path.lineWidth = 1
         path.stroke()
 
-        if state == .owned {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13, weight: .bold),
-                .foregroundColor: NSColor.white
-            ]
-            let mark = "✓"
-            let size = mark.size(withAttributes: attributes)
-            mark.draw(
-                at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2 + 1),
-                withAttributes: attributes
-            )
-        }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium),
+            .foregroundColor: isOwned ? NSColor.white : NSColor.secondaryLabelColor
+        ]
+        let number = String(episode)
+        let size = number.size(withAttributes: attributes)
+        number.draw(
+            at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2 + 1),
+            withAttributes: attributes
+        )
     }
 }

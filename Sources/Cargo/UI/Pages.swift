@@ -181,6 +181,7 @@ class PageViewController: NSViewController {
     let page: Page
     let coordinator: CargoCoordinator
     let list = ListTableViewController()
+    private var header: CargoWrappingView?
     private var titleCard: DiscoverDetailViewController?
     var showsTitleCard: Bool { titleCard != nil }
 
@@ -206,21 +207,18 @@ class PageViewController: NSViewController {
         list.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(list.view)
         var top = view.topAnchor
-        let leading = leadingAccessoryView()
         let trailing = accessoryView()
-        if leading != nil || trailing != nil {
-            // Thin control strip above the list: tabs on the left, sort on the right.
-            let bar = NSStackView(views: [leading ?? NSView(), NSView(), trailing ?? NSView()])
-            bar.orientation = .horizontal
-            bar.edgeInsets = NSEdgeInsets(top: 12, left: 20, bottom: 10, right: 20)
-            bar.alignment = .centerY
-            bar.spacing = 12
-            bar.translatesAutoresizingMaskIntoConstraints = false
+        let accessories = headerAccessories() ?? [leadingAccessoryView(), trailing].compactMap { $0 }
+        if !accessories.isEmpty {
+            let bar = CargoWrappingView(
+                views: accessories, horizontalSpacing: 12, verticalSpacing: 8,
+                edgeInsets: .init(top: 12, left: 20, bottom: 10, right: 20), trailingItem: trailing
+            )
+            header = bar
             view.addSubview(bar)
             NSLayoutConstraint.activate([
                 bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                // The content view runs under the unified title bar; the bar must not.
                 bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
             ])
             top = bar.bottomAnchor
@@ -248,11 +246,20 @@ class PageViewController: NSViewController {
 
     @objc private func coordinatorDidChange() {
         reload()
+        refreshHeaderLayout()
     }
 
     func reload() {
         list.apply(sections())
         refreshAccessories()
+        refreshHeaderLayout()
+    }
+
+    /// Supply individual controls when they must be able to wrap independently.
+    func headerAccessories() -> [NSView]? { nil }
+
+    func refreshHeaderLayout() {
+        header?.refreshLayout()
     }
 
     func openTitleCard(_ seed: DiscoverTitle) {
