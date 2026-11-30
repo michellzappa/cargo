@@ -2,18 +2,17 @@ import CargoRemoteKit
 import SwiftUI
 
 struct CargoIMDbLiteBrowseView: View {
-    // TMDB also has a UK company named A24.
-    private static let a24 = CargoIMDbLiteCompany(id: 41077, name: "A24", logoURL: nil, originCountry: "US")
-
     @Environment(CargoClientModel.self) private var model
 
     @State private var query = ""
+    @State private var scope = CargoDiscoverScope.titles
+    @State private var lookup = CargoDiscoverLookup()
+    @FocusState private var searchFocused: Bool
     @State private var mediaType: CargoIMDbLiteMediaType = .all
     @Binding var requestedGenre: CargoIMDbLiteGenre?
     @State private var source: CargoDiscoverSource = .trending
     @State private var cachedAt: Date?
     @State private var isGenrePickerPresented = false
-    @State private var isPeopleSearchPresented = false
     @State private var hits: [CargoIMDbLiteSearchHit] = []
     @State private var nextPage: Int?
     @State private var hasSearched = false
@@ -21,22 +20,9 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var searchError: String?
     @State private var activeSearchID = UUID()
 
-    @State private var companyQuery = ""
-    @State private var companies: [CargoIMDbLiteCompany] = []
-    @State private var isSearchingCompanies = false
-    @State private var hasSearchedCompanies = false
-    @State private var companyError: String?
-    @State private var activeCompanySearchID = UUID()
-    @State private var isCompanyPickerExpanded = false
-
     @State private var selectedDetail: CargoTitleDetail?
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var releaseSearchQuery: String?
-
-    private var selectedCompany: CargoIMDbLiteCompany? {
-        if case .company(let company) = source { return company }
-        return nil
-    }
 
     private var activeGenre: CargoIMDbLiteGenre? {
         if case .genre(let genre) = source { return genre }
@@ -47,8 +33,11 @@ struct CargoIMDbLiteBrowseView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 searchControls
-                companyBrowser
-                titleResults
+                if scope == .titles {
+                    titleResults
+                } else {
+                    lookupResults
+                }
             }
             .padding()
         }
@@ -63,11 +52,7 @@ struct CargoIMDbLiteBrowseView: View {
             guard let genre else { return }
             requestedGenre = nil
             selectedDetail = nil
-            isPeopleSearchPresented = false
             selectSource(.genre(genre))
-        }
-        .navigationDestination(isPresented: $isPeopleSearchPresented) {
-            CargoIMDbLitePeopleSearchView()
         }
         .navigationDestination(item: $releaseSearchQuery) { query in
             ScrollView {
@@ -75,8 +60,19 @@ struct CargoIMDbLiteBrowseView: View {
             }
         }
         .task(id: model.isConnected) {
-            guard model.isConnected, !hasSearched, !isSearching else { return }
-            await loadTitlePage(1, searchID: activeSearchID)
+            guard model.isConnected else { return }
+            if scope == .titles, !hasSearched, !isSearching {
+                await loadTitlePage(1, searchID: activeSearchID)
+            } else if scope != .titles {
+                requestLookup(debounce: true)
+            }
+        }
+        .onChange(of: query) { _, value in
+            if scope == .titles {
+                if value.isEmpty, case .search = source { selectSource(.trending) }
+            } else {
+                requestLookup(debounce: true)
+            }
         }
         .popover(isPresented: $isGenrePickerPresented) {
             CargoIMDbLiteGenrePicker(selectedGenre: activeGenre) { genre in
@@ -107,158 +103,165 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private var searchControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                TextField("Title, IMDb ID, or URL", text: $query)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(CargoDiscoverScope.allCases) { choice in
+                        Button { changeScope(choice) } label: {
+                            Label(choice.label, systemImage: scope == choice ? "checkmark" : choice.symbol)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(scope.label)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                }
+                .accessibilityLabel("Search scope")
+                .accessibilityValue(scope.label)
+
+                TextField(scope.prompt, text: $query)
+                    .focused($searchFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                    .onSubmit(startTitleSearch)
-                Button(action: startTitleSearch) {
+                    .onSubmit(submitSearch)
+                    .accessibilityLabel("Search \(scope.label)")
+
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+
+                Button(action: submitSearch) {
                     Image(systemName: "magnifyingglass")
-                        .frame(width: 38, height: 38)
+                        .frame(minWidth: 30, minHeight: 34)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.isConnected)
-                .accessibilityLabel("Search titles")
-            }
+                .accessibilityLabel("Search")
 
-            Picker("Feed", selection: Binding(
-                get: { source == .trending ? 0 : source == .recent ? 1 : -1 },
-                set: { selectSource($0 == 0 ? .trending : .recent) }
-            )) {
-                Text("Trending").tag(0)
-                Text("Recent").tag(1)
+                if scope == .titles { filters }
             }
-            .pickerStyle(.segmented)
-            .disabled(!model.isConnected)
-
-            if !source.mediaTypes.isEmpty {
-                Picker("Media type", selection: Binding(
-                    get: { mediaType },
-                    set: { type in
-                        guard mediaType != type else { return }
-                        mediaType = type
-                        restartTitleSearch()
-                    }
-                )) {
-                    ForEach(source.mediaTypes) { type in
-                        Text(type.title).tag(type)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            HStack {
-                Button { isGenrePickerPresented = true } label: {
-                    Label("Genres", systemImage: "line.3.horizontal.decrease")
-                }
-                .disabled(!model.isConnected)
-                Button { browse(company: Self.a24) } label: {
-                    Label("A24", systemImage: "building.2")
-                }
-                .disabled(!model.isConnected)
-                Button { isPeopleSearchPresented = true } label: {
-                    Label("People", systemImage: "person.crop.circle")
-                }
-            }
-            .buttonStyle(.bordered)
 
             if !model.isConnected {
-                Label("Connect to the Cargo resident to search titles and companies.", systemImage: "network.slash")
+                Label("Connect to your Cargo resident to search.", systemImage: "network.slash")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private var companyBrowser: some View {
-        DisclosureGroup("Browse production companies", isExpanded: $isCompanyPickerExpanded) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    TextField("Company name", text: $companyQuery)
-                        .textInputAutocapitalization(.words)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .onSubmit(searchCompanies)
-                    Button("Find") { searchCompanies() }
-                        .buttonStyle(.bordered)
-                        .disabled(companyQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.isConnected)
+    private var filters: some View {
+        Menu {
+            Section("Browse") {
+                Button { selectSource(.trending) } label: {
+                    Label("Trending Movies", systemImage: source == .trending ? "checkmark" : "chart.line.uptrend.xyaxis")
                 }
-
-                if let selectedCompany {
-                    HStack {
-                        Label("Filtering by \(selectedCompany.name)", systemImage: "line.3.horizontal.decrease.circle.fill")
-                            .font(.subheadline)
-                        Spacer()
-                        Button("Clear") { selectSource(.trending) }
-                            .font(.subheadline)
-                    }
+                Button { selectSource(.recent) } label: {
+                    Label("Recent", systemImage: source == .recent ? "checkmark" : "clock")
                 }
-
-                if let companyError {
-                    Text(companyError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-
-                ForEach(companies) { company in
-                    Button { browse(company: company) } label: {
-                        HStack(spacing: 10) {
-                            if let logoURL = company.logoURL, let url = URL(string: logoURL) {
-                                AsyncImage(url: url) { image in
-                                    image.resizable().scaledToFit()
-                                } placeholder: {
-                                    Image(systemName: "building.2")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(width: 42, height: 30)
-                            } else {
-                                Image(systemName: "building.2")
-                                    .frame(width: 42, height: 30)
-                                    .foregroundStyle(.secondary)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(company.name)
-                                    .font(.subheadline.weight(.medium))
-                                if let country = company.originCountry, !country.isEmpty {
-                                    Text(country)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                Button("Choose Genre…", systemImage: "tag") { isGenrePickerPresented = true }
+            }
+            if source.mediaTypes.count > 1 {
+                Section("Media Type") {
+                    ForEach(source.mediaTypes) { type in
+                        Button {
+                            guard mediaType != type else { return }
+                            mediaType = type
+                            restartTitleSearch()
+                        } label: {
+                            Label(type.title, systemImage: mediaType == type ? "checkmark" : "film")
                         }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                }
-
-                if isSearchingCompanies && companies.isEmpty {
-                    ProgressView("Finding companies…")
-                        .font(.caption)
-                } else if hasSearchedCompanies, companies.isEmpty, companyError == nil {
-                    Label("No production companies found.", systemImage: "building.2")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
-            .padding(.top, 10)
+            if source.filterName != nil {
+                Button("Clear Filter", systemImage: "xmark.circle") { selectSource(.trending) }
+            }
+        } label: {
+            Image(systemName: source.filterName == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                .frame(minWidth: 30, minHeight: 34)
         }
-        .font(.headline)
-        .padding(14)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .buttonStyle(.bordered)
+        .disabled(!model.isConnected)
+        .accessibilityLabel("Filters")
+        .accessibilityValue(source.filterName ?? "Trending Movies")
+    }
+
+    @ViewBuilder
+    private var lookupResults: some View {
+        ForEach(lookup.matches) { match in
+            switch match {
+            case .person(let person):
+                NavigationLink {
+                    CargoIMDbLitePersonView(id: person.id, name: person.name, profileURL: person.profileURL)
+                } label: {
+                    CargoMediaLine(title: person.name, subtitle: person.knownForDepartment, posterURL: person.profileURL)
+                }
+                .buttonStyle(.plain)
+            case .company(let company):
+                companyRow(company)
+            }
+        }
+        if let error = lookup.error {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.red)
+            Button("Retry") { lookup.retry() }
+                .buttonStyle(.bordered)
+                .disabled(!model.isConnected)
+        } else if lookup.isLoading {
+            ProgressView().frame(maxWidth: .infinity)
+        } else if let page = lookup.nextPage {
+            Color.clear.frame(height: 1)
+                .accessibilityHidden(true)
+                .id(page)
+                .onAppear { if model.isConnected { lookup.loadMore() } }
+        } else if lookup.matches.isEmpty {
+            if scope == .companies, lookup.query.isEmpty, query.isEmpty {
+                companyRow(CargoDiscoverLookupPage.featuredCompany)
+            } else {
+                ContentUnavailableView(
+                    lookup.query.isEmpty ? scope.emptyPrompt : "No results for “\(lookup.query)”",
+                    systemImage: scope.symbol
+                )
+            }
+        }
+    }
+
+    private func companyRow(_ company: CargoIMDbLiteCompany) -> some View {
+        Button { browse(company: company) } label: {
+            HStack {
+                CargoMediaLine(title: company.name, subtitle: company.originCountry, posterURL: company.logoURL)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.isConnected)
     }
 
     @ViewBuilder
     private var titleResults: some View {
-        Text(source.heading)
-            .font(.title3.weight(.semibold))
+        HStack {
+            Text(source.heading)
+                .font(.title3.weight(.semibold))
+            if mediaType != .all, !source.mediaTypes.isEmpty {
+                Text(mediaType.title)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
         if let cachedAt {
             Label(CargoDiscoverSource.cacheLabel(fetchedAt: cachedAt), systemImage: "clock.arrow.circlepath")
                 .font(.caption)
@@ -401,18 +404,48 @@ struct CargoIMDbLiteBrowseView: View {
         releaseSearchQuery = query
     }
 
-    private func startTitleSearch() {
+    private func changeScope(_ choice: CargoDiscoverScope) {
+        guard choice != scope else { return }
+        lookup.clear()
+        scope = choice
+        if choice == .titles, case .search(let titleQuery) = source {
+            query = titleQuery
+        } else {
+            query = ""
+        }
+        if choice != .titles { searchFocused = true }
+        if choice == .titles, !hasSearched, !isSearching { requestTitlePage(1) }
+    }
+
+    private func submitSearch() {
         let searchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !searchQuery.isEmpty else { return }
-        selectSource(.search(searchQuery))
+        guard !searchQuery.isEmpty, model.isConnected else { return }
+        searchFocused = false
+        if scope == .titles {
+            selectSource(.search(searchQuery))
+        } else {
+            requestLookup(debounce: false)
+        }
+    }
+
+    private func requestLookup(debounce: Bool) {
+        guard scope != .titles, model.isConnected else { return }
+        lookup.search(scope: scope, text: query, debounce: debounce) { [model] scope, text, page in
+            if scope == .people {
+                return .init(people: try await model.searchIMDbLitePeople(query: text, page: page))
+            }
+            return .init(companies: try await model.searchIMDbLiteCompanies(query: text), query: text)
+        }
     }
 
     private func browse(company: CargoIMDbLiteCompany) {
-        isCompanyPickerExpanded = true
         selectSource(.company(company))
     }
 
     private func selectSource(_ newSource: CargoDiscoverSource) {
+        lookup.clear()
+        scope = .titles
+        searchFocused = false
         source = newSource
         if newSource != .trending {
             mediaType = newSource.defaultMediaType(keeping: mediaType)
@@ -435,29 +468,6 @@ struct CargoIMDbLiteBrowseView: View {
         hits = []
         nextPage = nil
         requestTitlePage(1)
-    }
-
-    private func searchCompanies() {
-        let value = companyQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        let requestID = UUID()
-        activeCompanySearchID = requestID
-        isSearchingCompanies = true
-        hasSearchedCompanies = true
-        companyError = nil
-        companies = []
-        isCompanyPickerExpanded = true
-        Task {
-            do {
-                let matches = try await model.searchIMDbLiteCompanies(query: value)
-                guard activeCompanySearchID == requestID else { return }
-                companies = matches
-            } catch {
-                guard activeCompanySearchID == requestID else { return }
-                companyError = error.localizedDescription
-            }
-            if activeCompanySearchID == requestID { isSearchingCompanies = false }
-        }
     }
 
     private func requestTitlePage(_ page: Int) {
@@ -607,89 +617,6 @@ private struct CargoIMDbLiteGenrePicker: View {
                 self.error = error.localizedDescription
             }
             isLoading = false
-        }
-    }
-}
-
-private struct CargoIMDbLitePeopleSearchView: View {
-    private struct Search: Identifiable {
-        let id = UUID()
-        let query: String
-    }
-
-    @Environment(CargoClientModel.self) private var model
-    @State private var query = ""
-    @State private var search: Search?
-    @State private var results: [CargoIMDbLitePersonSummary] = []
-    @State private var nextPage: Int?
-    @State private var loading = false
-    @State private var error: String?
-    @State private var loadedFirstPage = false
-
-    var body: some View {
-        List {
-            ForEach(results) { person in
-                NavigationLink {
-                    CargoIMDbLitePersonView(id: person.id, name: person.name, profileURL: person.profileURL)
-                } label: {
-                    CargoMediaLine(
-                        title: person.name,
-                        subtitle: person.knownForDepartment ?? "",
-                        posterURL: person.profileURL
-                    )
-                }
-            }
-            if let error, let search {
-                Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                    Button("Retry") { Task { await load(search, page: nextPage ?? 1) } }
-                }
-            } else if loading {
-                ProgressView("Finding people…")
-            } else if let nextPage, let search {
-                Button("Load more people") { Task { await load(search, page: nextPage) } }
-            } else if results.isEmpty {
-                ContentUnavailableView(
-                    search == nil ? "Search for a person" : "No people found",
-                    systemImage: "person.crop.circle",
-                    description: Text(search?.query ?? "Enter an actor, director, or creator’s name.")
-                )
-            }
-        }
-        .navigationTitle("People")
-        .searchable(text: $query, prompt: "Name")
-        .onSubmit(of: .search, startSearch)
-        .task(id: search?.id) {
-            if let search, !loadedFirstPage { await load(search, page: 1) }
-        }
-    }
-
-    private func startSearch() {
-        let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        results = []
-        nextPage = nil
-        loadedFirstPage = false
-        error = nil
-        loading = true
-        search = Search(query: name)
-    }
-
-    private func load(_ request: Search, page: Int) async {
-        loading = true
-        error = nil
-        defer { if search?.id == request.id { loading = false } }
-        do {
-            let response = try await model.searchIMDbLitePeople(query: request.query, page: page)
-            guard search?.id == request.id, !Task.isCancelled else { return }
-            var seen = Set(results.map(\.id))
-            results.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
-            nextPage = response.nextPage
-            if page == 1 { loadedFirstPage = true }
-        } catch {
-            guard search?.id == request.id, !Task.isCancelled else { return }
-            self.error = error.localizedDescription
-            if page == 1 { loadedFirstPage = true }
         }
     }
 }
