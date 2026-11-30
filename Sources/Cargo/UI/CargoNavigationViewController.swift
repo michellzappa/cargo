@@ -419,9 +419,9 @@ private final class SidebarSelectionRowView: CargoSelectionRowView {
     }
 
     func refreshSelectionAppearance() {
-        (view(atColumn: 0) as? SidebarCellView)?.updateSelection(
-            selected: isSelected, emphasized: isEmphasized
-        )
+        for case let cell as SidebarCellView in subviews {
+            cell.updateSelection(selected: isSelected, emphasized: isEmphasized)
+        }
         needsDisplay = true
     }
 
