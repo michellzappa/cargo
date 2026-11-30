@@ -30,6 +30,7 @@ struct ListRow {
     let title: String
     var titleColor: NSColor? = nil
     var details: [String] = []
+    var summary: String? = nil
     var badge: StatusBadge? = nil
     var progress: Double? = nil
     /// Poster/artwork shown at the leading edge, loaded lazily.
@@ -74,6 +75,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         let id: String
         let title: String
         let details: [String]
+        let summary: String?
         let badge: StatusBadge?
         let progress: Double?
         let thumbnail: URL?
@@ -228,6 +230,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                 id: row.id,
                 title: row.title,
                 details: row.details,
+                summary: row.summary,
                 badge: row.badge,
                 progress: row.progress,
                 thumbnail: row.thumbnail,
@@ -420,6 +423,7 @@ private final class ListCellView: NSTableCellView {
     private let titleLabel = Theme.label(style: .rowTitle)
     private let badgeView = StatusBadgeView()
     private let detailLabels = (0..<3).map { _ in Theme.label(style: .detail, lineBreak: .byTruncatingMiddle) }
+    private let summaryLabel = Theme.label(style: .detail, wraps: true)
     private let progressIndicator = CargoProgressBar()
     private let actionButton = NSButton(title: "", target: nil, action: nil)
     private let textStack = NSStackView()
@@ -454,9 +458,12 @@ private final class ListCellView: NSTableCellView {
         textStack.addArrangedSubview(titleRow)
         textStack.addArrangedSubview(progressIndicator)
         detailLabels.forEach(textStack.addArrangedSubview)
+        summaryLabel.maximumNumberOfLines = 2
+        textStack.addArrangedSubview(summaryLabel)
         titleRow.widthAnchor.constraint(equalTo: textStack.widthAnchor).isActive = true
         progressIndicator.widthAnchor.constraint(equalTo: textStack.widthAnchor).isActive = true
         detailLabels.forEach { $0.widthAnchor.constraint(equalTo: textStack.widthAnchor).isActive = true }
+        summaryLabel.widthAnchor.constraint(equalTo: textStack.widthAnchor).isActive = true
 
         actionButton.bezelStyle = .rounded
         actionButton.controlSize = .small
@@ -511,6 +518,14 @@ private final class ListCellView: NSTableCellView {
             } else {
                 label.isHidden = true
             }
+        }
+
+        if let summary = row.summary, !summary.isEmpty {
+            summaryLabel.stringValue = summary
+            summaryLabel.isHidden = false
+        } else {
+            summaryLabel.stringValue = ""
+            summaryLabel.isHidden = true
         }
 
         if let progress = row.progress {

@@ -299,31 +299,45 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             })
         }
 
-        var detailParts = [
+        let isListMode = !shouldShowPosterGrid
+        let presentation: CargoDiscoverRowPresentation? = isListMode
+            ? CargoDiscoverRowPresentation(hit: hit, isSaved: isSaved)
+            : nil
+        let status = CargoDiscoverRowPresentation.status(for: hit, isSaved: isSaved)
+        let posterMetadata = [
             hit.mediaType == .movie ? "Movie" : "TV",
             hit.year.map(String.init),
             hit.tmdbRating.map { String(format: "TMDB %.1f", $0) }
-        ].compactMap { $0 }
+        ].compactMap { $0 }.joined(separator: " · ")
+        var details = [presentation?.metadata ?? posterMetadata]
         if let extraDetail, !extraDetail.isEmpty {
-            detailParts.append(extraDetail)
+            if isListMode {
+                details.append(extraDetail)
+            } else {
+                details[0] += " · " + extraDetail
+            }
         }
 
         return ListRow(
             id: "\(hit.id)-\(extraDetail ?? "")",
-            title: hit.year.map { "\(hit.title) (\($0))" } ?? hit.title,
-            details: [detailParts.joined(separator: " · ")],
-            badge: badge(for: hit),
+            title: isListMode ? hit.title : (hit.year.map { "\(hit.title) (\($0))" } ?? hit.title),
+            details: details,
+            summary: presentation?.synopsis,
+            badge: badge(for: status),
             thumbnail: hit.posterURL.flatMap(URL.init(string:)),
+            reservesPosterSlot: isListMode,
             primaryAction: openDetails,
             menuActions: menu
         )
     }
 
-    private func badge(for hit: CargoIMDbLiteSearchHit) -> StatusBadge? {
-        if hit.libraryItemID != nil { return .success("In Library") }
-        if coordinator.isIMDbLiteBookmarked(hit) { return .highlight("Saved in Cargo") }
-        if hit.isWatchlisted { return .warning("IMDb Watchlist") }
-        return nil
+    private func badge(for status: CargoDiscoverRowStatus?) -> StatusBadge? {
+        guard let status else { return nil }
+        return switch status {
+        case .inLibrary: .success(status.label)
+        case .savedInCargo: .highlight(status.label)
+        case .imdbWatchlist: .warning(status.label)
+        }
     }
 
     private func roleSummary(for credit: CargoIMDbLitePersonCredit) -> String? {

@@ -325,19 +325,50 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func titleRow(_ hit: CargoIMDbLiteSearchHit) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let presentation = CargoDiscoverRowPresentation(
+            hit: hit,
+            isSaved: model.isIMDbLiteBookmarked(hit)
+        )
+        return VStack(alignment: .leading, spacing: 10) {
             Button { selectedDetail = detail(for: hit) } label: {
-                CargoMediaLine(
-                    title: hit.title,
-                    subtitle: subtitle(for: hit),
-                    posterURL: hit.posterURL,
-                    badge: cardBadge(for: hit)
-                )
+                HStack(alignment: .top, spacing: 10) {
+                    CargoPosterImage(urlString: hit.posterURL, cornerRadius: 6)
+                        .frame(width: 44, height: 66)
+                        .clipped()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(hit.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text(presentation.metadata)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        if let synopsis = presentation.synopsis {
+                            Text(synopsis)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        if let status = presentation.status {
+                            Text(status.label)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 8) {
-                if let libraryItem = libraryItem(for: hit) {
+            if let libraryItem = libraryItem(for: hit) {
+                HStack(spacing: 8) {
                     Button {
                         model.requestedLibraryItem = libraryItem
                     } label: {
@@ -346,12 +377,8 @@ struct CargoIMDbLiteBrowseView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                } else if hit.libraryItemID != nil {
-                    Label("In Library", systemImage: "film.stack")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                    Spacer()
                 }
-                Spacer()
             }
         }
         .padding(.vertical, 8)

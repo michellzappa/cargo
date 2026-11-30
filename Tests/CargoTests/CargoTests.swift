@@ -322,6 +322,48 @@ final class CargoTests: XCTestCase {
         XCTAssertTrue(tvPresentation.rentOrBuyProviders.isEmpty)
     }
 
+    func testCargoDiscoverRowPresentationFormatsBrowseDataAndStatuses() {
+        let hit = CargoIMDbLiteSearchHit(
+            tmdbID: 1,
+            imdbID: nil,
+            mediaType: .movie,
+            title: "A title",
+            year: 2020,
+            overview: "  A  short\nsynopsis with spacing.  ",
+            posterURL: nil,
+            tmdbRating: 7.8,
+            libraryItemID: nil,
+            isWatchlisted: false
+        )
+
+        let presentation = CargoDiscoverRowPresentation(hit: hit, isSaved: false)
+        XCTAssertEqual(presentation.metadata, "Movie · 2020 · TMDB 7.8")
+        XCTAssertEqual(presentation.synopsis, "A short synopsis with spacing.")
+        XCTAssertNil(presentation.status)
+        XCTAssertEqual(
+            CargoDiscoverRowPresentation.shortSynopsis("A short synopsis that is much longer.", maximumLength: 20),
+            "A short synopsis…"
+        )
+
+        XCTAssertEqual(
+            CargoDiscoverRowPresentation(hit: hit, isSaved: true).status,
+            .savedInCargo
+        )
+        let libraryHit = CargoIMDbLiteSearchHit(
+            tmdbID: hit.tmdbID,
+            imdbID: hit.imdbID,
+            mediaType: hit.mediaType,
+            title: hit.title,
+            year: hit.year,
+            overview: hit.overview,
+            posterURL: hit.posterURL,
+            tmdbRating: hit.tmdbRating,
+            libraryItemID: "movie:a-title-2020",
+            isWatchlisted: true
+        )
+        XCTAssertEqual(CargoDiscoverRowPresentation(hit: libraryHit, isSaved: true).status, .inLibrary)
+    }
+
     func testIMDbLiteFilmographyPreservesRolesAndTypedTitleIdentity() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [IMDbLiteProviderFixtureProtocol.self]
