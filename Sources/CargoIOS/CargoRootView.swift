@@ -2093,6 +2093,7 @@ struct CargoSubscriptionsView: View {
             }
         }
             .refreshable { await refreshSchedule() }
+            .task(id: model.isConnected) { await model.fillMissingSubscriptionSchedules() }
             .navigationTitle("Subscriptions")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -2139,7 +2140,7 @@ struct CargoSubscriptionsView: View {
         guard model.isConnected, !refreshingSchedule else { return }
         refreshingSchedule = true
         defer { refreshingSchedule = false }
-        await model.execute(.refreshSubscriptionSchedule)
+        await model.execute(.refreshSubscriptionSchedule())
     }
 
     private func managedSubscriptionRow(_ subscription: CargoRemoteSubscription, schedule: CargoRemoteSubscriptionSchedule?) -> some View {
@@ -2157,7 +2158,10 @@ struct CargoSubscriptionsView: View {
                 if let schedule {
                     CargoSubscriptionScheduleRow(entry: schedule, isConnected: model.isConnected)
                 } else {
-                    CargoSubscriptionRow(subscription: subscription)
+                    HStack(alignment: .top, spacing: 12) {
+                        CargoPosterImage(urlString: nil).frame(width: 54)
+                        CargoSubscriptionRow(subscription: subscription)
+                    }
                 }
             }
             .buttonStyle(.plain)

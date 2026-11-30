@@ -828,6 +828,19 @@ final class SubscriptionTests: XCTestCase {
             )
             coordinator.state.metadata["subscription:tmdb:\(fixture.tmdbID)"] = metadata
 
+            if fixture.title == "Fixture Same Day" {
+                var matching = metadata
+                matching.posterPath = "/matching.jpg"
+                matching.fetchedAt = now.addingTimeInterval(-60)
+                matching.nextEpisodeToAir = nil
+                coordinator.state.metadata["matching-poster"] = matching
+
+                var differentSeries = metadata
+                differentSeries.imdbID = "tt90009999"
+                differentSeries.posterPath = "/wrong.jpg"
+                coordinator.state.metadata["wrong-poster"] = differentSeries
+            }
+
             if let ledgerState = fixture.ledgerState {
                 coordinator.state.episodeLedger.append(EpisodeLedgerEntry(
                     imdbID: fixture.imdbID,
@@ -873,6 +886,7 @@ final class SubscriptionTests: XCTestCase {
             XCTAssertEqual(entry.status, fixture.expected, fixture.title)
             if fixture.title == "Fixture Same Day" {
                 XCTAssertEqual(entry.airDate, "2026-11-28")
+                XCTAssertEqual(entry.posterURL, "https://image.tmdb.org/t/p/w185/matching.jpg")
             }
             if fixture.paused { XCTAssertTrue(entry.paused) }
         }

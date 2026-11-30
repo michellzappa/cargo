@@ -256,6 +256,13 @@ final class CargoClientModel {
         }
     }
 
+    func fillMissingSubscriptionSchedules() async {
+        guard let api, isConnected else { return }
+        guard let result = try? await api.execute(.refreshSubscriptionSchedule(onlyIfMissing: true)),
+              self.api === api, !Task.isCancelled else { return }
+        updateSnapshot(result)
+    }
+
     func seriesSubscribeAction(imdbID: String?, tmdbID: Int?, title: String, year: Int?) -> CargoTitleDetailAction? {
         guard isConnected else { return nil }
         let normalizedIMDbID = imdbID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

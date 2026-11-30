@@ -128,7 +128,7 @@ extension CargoCoordinator {
 
     /// Refreshes only TMDB schedule metadata for current series subscriptions.
     /// It does not inspect releases, touch the episode ledger, or queue transfers.
-    func refreshSubscriptionSchedules(only subscriptionID: UUID? = nil) async throws {
+    func refreshSubscriptionSchedules(only subscriptionID: UUID? = nil, onlyIfMissing: Bool = false) async throws {
         let series = state.subscriptions.filter { subscriptionID == nil || $0.id == subscriptionID }.compactMap { subscription -> (imdbID: String, tmdbID: Int)? in
             guard case .series(let imdbID, let tmdbID, _, _) = subscription.kind else { return nil }
             return (imdbID, tmdbID)
@@ -140,9 +140,18 @@ extension CargoCoordinator {
 
         var firstError: Error?
         var refreshed = false
-        var seen = Set<Int>()
+        let now = Date()
+        subscriptionScheduleAttempts = subscriptionScheduleAttempts.filter { now.timeIntervalSince($0.value) < 900 }
         let client = TMDBClient(apiKey: key)
+        var seen = Set<Int>()
         for identity in series where seen.insert(identity.tmdbID).inserted {
+            let cacheKey = seriesMetadataCacheKey(tmdbID: identity.tmdbID)
+            if onlyIfMissing {
+                if subscriptionScheduleAttempts[identity.tmdbID] != nil { continue }
+                if let cached = state.metadata[cacheKey], cached.posterURL != nil,
+                   matchesSubscriptionMetadata(cached, tmdbID: identity.tmdbID, imdbID: identity.imdbID) { continue }
+            }
+            subscriptionScheduleAttempts[identity.tmdbID] = Date()
             let metadata: TMDBMetadata
             do {
                 metadata = try await client.tv(tmdbID: identity.tmdbID)
@@ -150,12 +159,8 @@ extension CargoCoordinator {
                 if firstError == nil { firstError = error }
                 continue
             }
-            guard metadata.mediaType == .tv else { continue }
-            if let metadataIMDbID = metadata.imdbID,
-               EpisodeLedgerEntry.normalizeIMDbID(metadataIMDbID) != EpisodeLedgerEntry.normalizeIMDbID(identity.imdbID) {
-                continue
-            }
-            state.metadata[seriesMetadataCacheKey(tmdbID: identity.tmdbID)] = metadata
+            guard matchesSubscriptionMetadata(metadata, tmdbID: identity.tmdbID, imdbID: identity.imdbID) else { continue }
+            state.metadata[cacheKey] = metadata
             refreshed = true
             persistQuietly()
             scheduleChangeNotification()
@@ -164,17 +169,35 @@ extension CargoCoordinator {
         if let firstError { throw firstError }
     }
 
-    private func subscriptionMetadata(tmdbID: Int, imdbID: String, in state: CargoState) -> TMDBMetadata? {
-        let id = EpisodeLedgerEntry.normalizeIMDbID(imdbID)
-        if let canonical = state.metadata[seriesMetadataCacheKey(tmdbID: tmdbID)],
-           canonical.mediaType == .tv, canonical.tmdbID == tmdbID,
-           canonical.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID).map({ $0 == id }) ?? true {
+    private func matchesSubscriptionMetadata(_ metadata: TMDBMetadata, tmdbID: Int, imdbID: String) -> Bool {
+        metadata.mediaType == .tv && metadata.tmdbID == tmdbID
+            && (metadata.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID).map {
+                $0 == EpisodeLedgerEntry.normalizeIMDbID(imdbID)
+            } ?? true)
+    }
+
+    private func subscriptionMetadata(
+        tmdbID: Int, imdbID: String, in state: CargoState, requiresPoster: Bool = false
+    ) -> TMDBMetadata? {
+        func matches(_ metadata: TMDBMetadata) -> Bool {
+            matchesSubscriptionMetadata(metadata, tmdbID: tmdbID, imdbID: imdbID)
+                && (!requiresPoster || metadata.posterURL != nil)
+        }
+        if let canonical = state.metadata[seriesMetadataCacheKey(tmdbID: tmdbID)], matches(canonical) {
             return canonical
         }
-        return state.metadata.values.filter {
-            $0.mediaType == .tv && $0.tmdbID == tmdbID
-                && ($0.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID).map { $0 == id } ?? true)
-        }.max { $0.fetchedAt < $1.fetchedAt }
+        return state.metadata.values.filter(matches).max { $0.fetchedAt < $1.fetchedAt }
+    }
+
+    private func subscriptionPoster(tmdbID: Int, imdbID: String, in state: CargoState) -> String? {
+        if let poster = subscriptionMetadata(tmdbID: tmdbID, imdbID: imdbID, in: state, requiresPoster: true)?.posterURL {
+            return poster.absoluteString
+        }
+        let id = EpisodeLedgerEntry.normalizeIMDbID(imdbID)
+        return state.imdbLiteBookmarks.first {
+            $0.title.mediaType == .tv && $0.title.tmdbID == tmdbID && $0.title.posterURL != nil
+                && ($0.title.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID).map { $0 == id } ?? true)
+        }?.title.posterURL
     }
 
     /// A read-only schedule projection shared by the Mac and remote snapshot.
@@ -185,9 +208,7 @@ extension CargoCoordinator {
         return state.subscriptions.compactMap { subscription in
             guard case .series(let imdbID, let tmdbID, let title, let year) = subscription.kind else { return nil }
             let metadata = subscriptionMetadata(tmdbID: tmdbID, imdbID: imdbID, in: state)
-            let poster = metadata?.posterURL?.absoluteString ?? state.imdbLiteBookmarks.first {
-                $0.title.mediaType == .tv && $0.title.tmdbID == tmdbID
-            }?.title.posterURL
+            let poster = metadata?.posterURL?.absoluteString ?? subscriptionPoster(tmdbID: tmdbID, imdbID: imdbID, in: state)
             let episode = metadata?.nextEpisodeToAir ?? metadata?.lastEpisodeToAir
             let season = episode?.seasonNumber
             let number = episode?.episodeNumber
@@ -262,9 +283,9 @@ extension CargoCoordinator {
         remoteClientSession.snapshot?.subscriptionSchedule ?? subscriptionSchedule()
     }
 
-    func refreshSubscriptionSchedulesFromDashboard() async throws {
-        if try await executeRemoteIfNeeded(.refreshSubscriptionSchedule) { return }
-        try await refreshSubscriptionSchedules()
+    func refreshSubscriptionSchedulesFromDashboard(onlyIfMissing: Bool = false) async throws {
+        if try await executeRemoteIfNeeded(.refreshSubscriptionSchedule(onlyIfMissing: onlyIfMissing)) { return }
+        try await refreshSubscriptionSchedules(onlyIfMissing: onlyIfMissing)
     }
 
     private static func tmdbAirDateHasPassed(_ value: String, now: Date) -> Bool {
@@ -638,7 +659,7 @@ extension CargoCoordinator {
             .first(where: { $0.subscriptionID == subscription.id })?.posterURL {
             return URL(string: remotePoster)
         }
-        return subscriptionMetadata(tmdbID: tmdbID, imdbID: imdbID, in: dashboardState)?.posterURL
+        return subscriptionPoster(tmdbID: tmdbID, imdbID: imdbID, in: dashboardState).flatMap(URL.init(string:))
     }
 
     func subscribeSeries(imdbID: String, tmdbID: Int, title: String, year: Int?) async throws {

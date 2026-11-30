@@ -6,10 +6,11 @@ final class CargoPosterArtworkView: NSView {
     private let cornerRadius: CGFloat
     private var posterURL: URL?
     private var loadTask: Task<Void, Never>?
+    private var isPoster = true
 
     private var image: NSImage? {
         didSet {
-            placeholder.isHidden = image != nil
+            placeholder.isHidden = image != nil || !isPoster
             needsDisplay = true
         }
     }
@@ -43,7 +44,12 @@ final class CargoPosterArtworkView: NSView {
         loadTask?.cancel()
     }
 
-    func load(_ url: URL?) {
+    func load(_ url: URL?, asPoster: Bool = true) {
+        if isPoster != asPoster {
+            isPoster = asPoster
+            placeholder.isHidden = image != nil || !isPoster
+            needsDisplay = true
+        }
         guard posterURL != url else { return }
         posterURL = url
         loadTask?.cancel()
@@ -68,7 +74,9 @@ final class CargoPosterArtworkView: NSView {
         super.draw(dirtyRect)
         guard let image, image.size.width > 0, image.size.height > 0, !bounds.isEmpty else { return }
 
-        let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
+        let horizontalScale = bounds.width / image.size.width
+        let verticalScale = bounds.height / image.size.height
+        let scale = isPoster ? max(horizontalScale, verticalScale) : min(horizontalScale, verticalScale)
         let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
         let destination = NSRect(
             x: bounds.midX - size.width / 2,

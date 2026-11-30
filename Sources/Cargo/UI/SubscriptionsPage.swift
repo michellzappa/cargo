@@ -30,6 +30,13 @@ final class SubscriptionsPageViewController: PageViewController {
 
     override func leadingAccessoryView() -> NSView? { filterControl }
 
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        Task { [weak coordinator] in
+            try? await coordinator?.refreshSubscriptionSchedulesFromDashboard(onlyIfMissing: true)
+        }
+    }
+
     override func accessoryView() -> NSView? {
         let stack = NSStackView(views: [refreshScheduleButton, addSeriesButton, addFeedButton])
         stack.orientation = .horizontal
@@ -108,9 +115,10 @@ final class SubscriptionsPageViewController: PageViewController {
             case .unavailable: .neutral("Unavailable")
             }
         }
+        let posterURL = entry.posterURL.flatMap(URL.init(string:))
         let open = seriesAction(
             title: entry.title, year: entry.year, imdbID: entry.imdbID, tmdbID: entry.tmdbID,
-            posterURL: entry.posterURL.flatMap(URL.init(string:))
+            posterURL: posterURL
         )
         let actions = [open] + (subscription.map(menuActions(for:)) ?? [])
         return ListRow(
@@ -118,7 +126,8 @@ final class SubscriptionsPageViewController: PageViewController {
             title: title,
             details: details,
             badge: badge,
-            thumbnail: entry.posterURL.flatMap { URL(string: $0) },
+            thumbnail: posterURL,
+            reservesPosterSlot: true,
             primaryAction: open,
             menuActions: actions
         )
@@ -167,6 +176,7 @@ final class SubscriptionsPageViewController: PageViewController {
             details: details,
             badge: badge,
             thumbnail: posterURL,
+            reservesPosterSlot: subscription.tmdbID != nil,
             primaryAction: open,
             menuActions: [open].compactMap { $0 } + menuActions(for: subscription)
         )

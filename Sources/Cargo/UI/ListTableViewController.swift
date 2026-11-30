@@ -34,6 +34,7 @@ struct ListRow {
     var progress: Double? = nil
     /// Poster/artwork shown at the leading edge, loaded lazily.
     var thumbnail: URL? = nil
+    var reservesPosterSlot = false
     var primaryAction: RowAction? = nil
     var menuActions: [RowAction] = []
 }
@@ -76,6 +77,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         let badge: StatusBadge?
         let progress: Double?
         let thumbnail: URL?
+        let reservesPosterSlot: Bool
         let primaryAction: ActionRenderKey?
         let menuActions: [ActionRenderKey]
     }
@@ -229,6 +231,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                 badge: row.badge,
                 progress: row.progress,
                 thumbnail: row.thumbnail,
+                reservesPosterSlot: row.reservesPosterSlot,
                 primaryAction: row.primaryAction.map(key),
                 menuActions: row.menuActions.map(key)
             ))
@@ -420,23 +423,16 @@ private final class ListCellView: NSTableCellView {
     private let progressIndicator = CargoProgressBar()
     private let actionButton = NSButton(title: "", target: nil, action: nil)
     private let textStack = NSStackView()
-    private let thumbnailView = NSImageView()
+    private let thumbnailView = CargoPosterArtworkView(cornerRadius: 4, placeholderSize: 14)
     private var thumbnailLeading: NSLayoutConstraint!
     private var thumbnailWidth: NSLayoutConstraint!
     private var thumbnailHeight: NSLayoutConstraint!
-    private var thumbnailURL: URL?
     private var action: RowAction?
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
 
-        thumbnailView.imageScaling = .scaleProportionallyUpOrDown
-        thumbnailView.wantsLayer = true
-        thumbnailView.layer?.cornerRadius = 4
-        thumbnailView.layer?.masksToBounds = true
-        thumbnailView.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-        thumbnailView.translatesAutoresizingMaskIntoConstraints = false
         thumbnailView.setContentHuggingPriority(.required, for: .vertical)
         thumbnailView.setContentCompressionResistancePriority(.init(1), for: .vertical)
         thumbnailView.setContentCompressionResistancePriority(.init(1), for: .horizontal)
@@ -498,30 +494,12 @@ private final class ListCellView: NSTableCellView {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(with row: ListRow) {
-        let previousThumbnailURL = thumbnailURL
-        thumbnailURL = row.thumbnail
-        if let url = row.thumbnail {
-            thumbnailWidth.constant = 40
-            thumbnailHeight.constant = 60
-            thumbnailLeading.constant = 10
-            thumbnailView.isHidden = false
-            if previousThumbnailURL != url {
-                thumbnailView.image = PosterCache.shared.cachedImage(for: url)
-            }
-            if previousThumbnailURL != url || thumbnailView.image == nil {
-                Task { @MainActor [weak self] in
-                    let image = await PosterCache.shared.image(for: url)
-                    guard let self, self.thumbnailURL == url else { return }
-                    self.thumbnailView.image = image
-                }
-            }
-        } else {
-            thumbnailWidth.constant = 0
-            thumbnailHeight.constant = 0
-            thumbnailLeading.constant = 0
-            thumbnailView.isHidden = true
-            thumbnailView.image = nil
-        }
+        let showsThumbnail = row.reservesPosterSlot || row.thumbnail != nil
+        thumbnailWidth.constant = showsThumbnail ? 40 : 0
+        thumbnailHeight.constant = showsThumbnail ? 60 : 0
+        thumbnailLeading.constant = showsThumbnail ? 10 : 0
+        thumbnailView.isHidden = !showsThumbnail
+        thumbnailView.load(row.thumbnail, asPoster: row.reservesPosterSlot)
         titleLabel.stringValue = row.title
         titleLabel.textColor = row.titleColor ?? Theme.LabelStyle.rowTitle.color
         badgeView.badge = row.badge

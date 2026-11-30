@@ -1018,7 +1018,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case playLibraryItem(id: String)
     case playLibraryEpisode(id: String, season: Int, episode: Int)
     case addSeriesSubscription(imdbID: String?, tmdbID: Int?, title: String, year: Int?, backfill: SubscriptionBackfillPolicy?)
-    case refreshSubscriptionSchedule
+    case refreshSubscriptionSchedule(onlyIfMissing: Bool = false)
     case addFeedSubscription(url: String, title: String, keywords: [String], unwantedKeywords: [String], backfill: SubscriptionBackfillPolicy?)
     case removeSubscription(id: UUID)
     case setSubscriptionPaused(id: UUID, paused: Bool)
@@ -1055,6 +1055,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case allowDownload
         case idOrToken
         case requestID
+        case onlyIfMissing
     }
 
     private enum Kind: String, Codable {
@@ -1173,7 +1174,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
                 backfill: try values.decodeIfPresent(SubscriptionBackfillPolicy.self, forKey: .backfill)
             )
         case .refreshSubscriptionSchedule:
-            self = .refreshSubscriptionSchedule
+            self = .refreshSubscriptionSchedule(onlyIfMissing: try values.decodeIfPresent(Bool.self, forKey: .onlyIfMissing) ?? false)
         case .addFeedSubscription:
             self = .addFeedSubscription(
                 url: try values.decode(String.self, forKey: .url),
@@ -1315,8 +1316,9 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(title, forKey: .title)
             try values.encodeIfPresent(year, forKey: .year)
             try values.encodeIfPresent(backfill, forKey: .backfill)
-        case .refreshSubscriptionSchedule:
+        case .refreshSubscriptionSchedule(let onlyIfMissing):
             try values.encode(Kind.refreshSubscriptionSchedule, forKey: .type)
+            if onlyIfMissing { try values.encode(true, forKey: .onlyIfMissing) }
         case .addFeedSubscription(let url, let title, let keywords, let unwantedKeywords, let backfill):
             try values.encode(Kind.addFeedSubscription, forKey: .type)
             try values.encode(url, forKey: .url)
@@ -1878,8 +1880,8 @@ final class CargoRemoteController: CargoRemoteControlling {
                 year: year,
                 backfill: backfill ?? .newOnly
             )
-        case .refreshSubscriptionSchedule:
-            try await coordinator.refreshSubscriptionSchedules()
+        case .refreshSubscriptionSchedule(let onlyIfMissing):
+            try await coordinator.refreshSubscriptionSchedules(onlyIfMissing: onlyIfMissing)
         case .addFeedSubscription(let url, let title, let keywords, let unwantedKeywords, let backfill):
             try coordinator.addFeedSubscription(
                 url: url,
