@@ -420,6 +420,7 @@ private final class SidebarHeaderCellView: NSTableCellView {
 
 /// Sidebar row with a gold background behind the selected icon.
 private final class SidebarCellView: NSTableCellView {
+    private let iconBackground = NSView()
     private let iconView = NSImageView()
     private let titleLabel = Theme.label(style: .body)
     private let countLabel = Theme.label(style: .detail)
@@ -427,11 +428,14 @@ private final class SidebarCellView: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        iconView.wantsLayer = true
-        iconView.layer?.cornerRadius = 5
+        iconBackground.wantsLayer = true
+        iconBackground.layer?.cornerRadius = 5
+        iconBackground.translatesAutoresizingMaskIntoConstraints = false
         iconView.translatesAutoresizingMaskIntoConstraints = false
         countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // AppKit can tint the image view's entire layer when the window is inactive.
+        addSubview(iconBackground)
         addSubview(iconView)
         addSubview(titleLabel)
         addSubview(countLabel)
@@ -442,6 +446,10 @@ private final class SidebarCellView: NSTableCellView {
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 20),
             iconView.heightAnchor.constraint(equalToConstant: 20),
+            iconBackground.leadingAnchor.constraint(equalTo: iconView.leadingAnchor),
+            iconBackground.trailingAnchor.constraint(equalTo: iconView.trailingAnchor),
+            iconBackground.topAnchor.constraint(equalTo: iconView.topAnchor),
+            iconBackground.bottomAnchor.constraint(equalTo: iconView.bottomAnchor),
             titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             countLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 6),
@@ -455,7 +463,7 @@ private final class SidebarCellView: NSTableCellView {
 
     func setSelectedIcon(_ isSelected: Bool) {
         iconView.contentTintColor = isSelected ? .black : Theme.accentColor
-        iconView.layer?.backgroundColor = isSelected ? Theme.selectedIconBackground.cgColor : nil
+        iconBackground.layer?.backgroundColor = isSelected ? Theme.selectedIconBackground.cgColor : nil
     }
 
     func configure(title: String, symbol: String, count: Int) {
