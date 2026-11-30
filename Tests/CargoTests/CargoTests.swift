@@ -1978,13 +1978,17 @@ final class CargoTests: XCTestCase {
         try store.replace(with: state)
 
         let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
-        await coordinator.openRemoteFolder(remoteFolderID: 42)
+        try await coordinator.openRemoteFolder(remoteFolderID: 42)
 
         XCTAssertEqual(coordinator.remoteFolderName, "Shows")
         XCTAssertTrue(coordinator.canGoBackRemoteFolder)
         XCTAssertEqual(coordinator.state.remoteFiles.map(\.id), [56])
 
-        await coordinator.goBackRemoteFolder()
+        await coordinator.refreshFromPutIO(force: false)
+        XCTAssertEqual(coordinator.remoteFolderName, "Shows")
+        XCTAssertEqual(coordinator.state.remoteFiles.map(\.id), [56])
+
+        try await coordinator.goBackRemoteFolder()
         XCTAssertEqual(coordinator.remoteFolderName, "Put.io root")
         XCTAssertFalse(coordinator.canGoBackRemoteFolder)
     }
