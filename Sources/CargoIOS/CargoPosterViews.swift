@@ -489,7 +489,20 @@ struct CargoTitleDetailView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if let genres = enrichment?.genres, !genres.isEmpty {
+                    if let genres = presentation?.genreOptions, !genres.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(genres) { genre in
+                                    Button(genre.name) {
+                                        dismiss()
+                                        model.requestedDiscoverGenre = genre
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                    } else if let genres = enrichment?.genres, !genres.isEmpty {
                         Text(genres.joined(separator: " · "))
                             .font(.caption)
                             .foregroundStyle(.secondary)

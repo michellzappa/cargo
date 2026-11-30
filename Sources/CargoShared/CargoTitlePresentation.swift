@@ -33,6 +33,7 @@ struct CargoTitlePresentation: Equatable, Sendable {
     let factPills: [String]
     let ratings: [CargoTitleRatingBadge]
     let awards: String?
+    let genreOptions: [CargoIMDbLiteGenre]
     let creditSections: [CargoTitleCreditSection]
     let streamingProviders: [CargoIMDbLiteWatchProvider]
     let rentOrBuyProviders: [CargoIMDbLiteWatchProvider]
@@ -51,6 +52,8 @@ struct CargoTitlePresentation: Equatable, Sendable {
         self.factPills = Self.buildFactPills(for: title)
         self.ratings = Self.buildRatings(for: title)
         self.awards = Self.trimmedNonEmpty(title.awards)
+        var genreIDs = Set<Int>()
+        self.genreOptions = (title.genreOptions ?? []).filter { genreIDs.insert($0.id).inserted }
         self.creditSections = Self.buildCreditSections(for: title)
 
         let providers = title.watchProviders ?? []

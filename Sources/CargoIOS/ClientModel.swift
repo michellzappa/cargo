@@ -24,6 +24,7 @@ final class CargoClientModel {
 
     var snapshot: CargoRemoteSnapshot?
     var requestedLibraryItem: CargoRemoteLibraryItem?
+    var requestedDiscoverGenre: CargoIMDbLiteGenre?
     var connectionState: ConnectionState = .disconnected
     var residentAddress = ""
     var watchlistURL = ""
@@ -265,14 +266,19 @@ final class CargoClientModel {
         return result
     }
 
-    func searchIMDbLite(
-        query: String,
-        mediaType: CargoIMDbLiteMediaType,
-        companyID: Int? = nil,
-        page: Int = 1
-    ) async throws -> CargoIMDbLiteSearchPage {
+    func searchIMDbLite(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
-        return try await api.searchIMDbLite(query: query, mediaType: mediaType, companyID: companyID, page: page)
+        return try await api.searchIMDbLite(request)
+    }
+
+    func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.imdbLiteGenres()
+    }
+
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest) async throws -> CargoIMDbLiteSearchPage {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.imdbLiteRecent(request)
     }
 
     func searchIMDbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {

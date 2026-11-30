@@ -140,6 +140,7 @@ struct CargoDashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
     @State private var morePath: [CargoNavigationDestination] = []
+    @State private var discoverGenre: CargoIMDbLiteGenre?
 
     private var moreBadgeCount: Int {
         guard let snapshot = model.snapshot else { return 0 }
@@ -170,6 +171,12 @@ struct CargoDashboardView: View {
         }
         .onAppear { applyStartDestination(model.startTab) }
         .onChange(of: model.startTab) { _, tab in applyStartDestination(tab) }
+        .onChange(of: model.requestedDiscoverGenre) { _, genre in
+            guard let genre else { return }
+            selectedTab = .primary(.discover)
+            discoverGenre = genre
+            model.requestedDiscoverGenre = nil
+        }
         .onChange(of: model.requestedLibraryItem?.id) { _, id in
             if id != nil { selectedTab = .primary(.library) }
         }
@@ -190,7 +197,7 @@ struct CargoDashboardView: View {
     @ViewBuilder
     private func primaryTabView(_ destination: CargoNavigationDestination) -> some View {
         switch destination {
-        case .discover: NavigationStack { CargoIMDbLiteBrowseView() }
+        case .discover: NavigationStack { CargoIMDbLiteBrowseView(requestedGenre: $discoverGenre) }
         case .watchlist: CargoWatchlistView()
         case .library: CargoLibraryView()
         default: EmptyView()

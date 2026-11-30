@@ -1,5 +1,6 @@
 import AppKit
 import struct CargoRemoteKit.CargoIMDbLiteCompany
+import struct CargoRemoteKit.CargoIMDbLiteGenre
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
 import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLitePersonCredit
@@ -27,9 +28,15 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private var titleResults: [CargoIMDbLiteSearchHit] = []
     private var nextTitlePage: Int?
-    private var submittedQuery = ""
-    private var selectedCompany: CargoIMDbLiteCompany?
-    private var hasLoadedTrending = false
+    private var source: CargoDiscoverSource = .trending
+    private var hasRequestedTitles = false
+    private var cachedAt: Date?
+    private var genreTask: Task<Void, Never>?
+
+    private var submittedQuery: String {
+        if case .search(let query) = source { return query }
+        return ""
+    }
 
     private var peopleResults: [CargoIMDbLitePersonSummary] = []
     private var nextPeoplePage: Int?
@@ -57,13 +64,21 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }()
 
     private lazy var companyButton: NSButton = {
-        let button = barButton("Studio…", action: #selector(promptCompanySearch))
+        let button = barButton("Company…", action: #selector(promptCompanySearch))
         button.controlSize = .regular
         return button
     }()
 
+    private lazy var filterRow = NSStackView(views: [genreButton, companyButton, a24Button, mediaTypeSegment])
+
+    private lazy var genreButton = barButton("Genres…", action: #selector(promptGenres))
+
+    private lazy var feedSegment = NSSegmentedControl(
+        labels: ["Trending", "Recent"], trackingMode: .selectOne, target: self, action: #selector(feedChanged(_:))
+    )
+
     private lazy var resetFilterButton: NSButton = {
-        let button = barButton("Trending", action: #selector(resetToTrending))
+        let button = barButton("Back to People", action: #selector(backToPeople))
         button.controlSize = .regular
         button.isHidden = true
         return button
@@ -85,7 +100,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         field.delegate = self
         field.target = self
         field.action = #selector(submitSearch(_:))
-        field.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        field.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
         return field
     }()
 
@@ -109,20 +124,18 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     deinit {
         activeTask?.cancel()
+        genreTask?.cancel()
     }
 
     override func leadingAccessoryView() -> NSView? {
-        let stack = NSStackView(views: [modeSegment, a24Button, companyButton, resetFilterButton])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 8
-        return stack
-    }
-
-    override func accessoryView() -> NSView? {
-        let stack = NSStackView(views: [searchField, mediaTypeSegment, viewModeSegment])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
+        let searchRow = NSStackView(views: [modeSegment, feedSegment, searchField, viewModeSegment, resetFilterButton])
+        searchRow.alignment = .centerY
+        searchRow.spacing = 8
+        filterRow.alignment = .centerY
+        filterRow.spacing = 8
+        let stack = NSStackView(views: [searchRow, filterRow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
         stack.spacing = 8
         return stack
     }
@@ -143,7 +156,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         ])
 
         reload()
-        loadTrendingIfAvailable()
+        loadInitialTitlesIfAvailable()
     }
 
     override var subtitle: String {
@@ -156,14 +169,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         if browseMode == .people {
             return submittedPeopleQuery.isEmpty ? "Search actors, directors, and creators" : "People matching \"\(submittedPeopleQuery)\""
         }
-        if let company = selectedCompany {
-            return "\(company.name) · \(titleResults.count) titles"
-        }
-        if !submittedQuery.isEmpty {
-            return "Search \"\(submittedQuery)\" · \(titleResults.count) results"
-        }
-        if isLoading { return "Loading trending movies…" }
-        return titleResults.isEmpty ? "Weekly trending movies and TMDB search" : "Trending movies · \(titleResults.count)"
+        if let cachedAt { return CargoDiscoverSource.cacheLabel(fetchedAt: cachedAt) }
+        if isLoading { return "Loading titles…" }
+        let heading = submittedQuery.isEmpty ? source.heading : "Search \"\(submittedQuery)\""
+        return "\(heading) · \(titleResults.count) titles"
     }
 
     override var emptyState: EmptyState {
@@ -196,15 +205,16 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             symbol: "sparkles",
             title: "No titles found",
             detail: submittedQuery.isEmpty
-                ? "Refresh to load weekly trending movies, or search by title, IMDb ID, or studio."
+                ? source.heading
                 : "No TMDB results for \"\(submittedQuery)\"."
         )
     }
 
     override func listActions() -> [RowAction] {
-        [
-            RowAction(title: "Refresh Trending") { [weak self] in
-                self?.resetToTrending()
+        guard browseMode == .titles else { return [] }
+        return [
+            RowAction(title: "Refresh Titles") { [weak self] in
+                self?.loadTitles(page: 1, append: false)
             }
         ]
     }
@@ -230,19 +240,22 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     override func refreshAccessories() {
         let isTitlesMode = browseMode == .titles
         let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
-        a24Button.isHidden = !isTitlesMode
-        companyButton.isHidden = !isTitlesMode
-        mediaTypeSegment.isHidden = !isTitlesMode || (submittedQuery.isEmpty && selectedCompany == nil)
-        viewModeSegment.isHidden = browseMode == .people && !inPersonDetail
-        if inPersonDetail {
-            resetFilterButton.title = "Back to People"
-            resetFilterButton.isHidden = false
-        } else if isTitlesMode && (selectedCompany != nil || !submittedQuery.isEmpty) {
-            resetFilterButton.title = "Trending"
-            resetFilterButton.isHidden = false
-        } else {
-            resetFilterButton.isHidden = true
+        filterRow.isHidden = !isTitlesMode
+        genreButton.isEnabled = genreTask == nil
+        feedSegment.isHidden = !isTitlesMode
+        feedSegment.selectedSegment = source == .trending ? 0 : source == .recent ? 1 : -1
+        let types = source.mediaTypes
+        mediaTypeSegment.isHidden = !isTitlesMode || types.isEmpty
+        if !types.isEmpty {
+            mediaTypeSegment.segmentCount = types.count
+            for (index, type) in types.enumerated() {
+                mediaTypeSegment.setLabel(type.title, forSegment: index)
+            }
+            mediaTypeSegment.selectedSegment = types.firstIndex(of: mediaType) ?? -1
+            mediaTypeSegment.invalidateIntrinsicContentSize()
         }
+        viewModeSegment.isHidden = browseMode == .people && !inPersonDetail
+        resetFilterButton.isHidden = !inPersonDetail
         searchField.placeholderString = isTitlesMode
             ? "Search titles, IMDb ID, or URL"
             : "Search actor, director, or creator"
@@ -284,7 +297,17 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
 
         var rows = titleResults.map { titleRow(for: $0) }
-        if let nextPage = nextTitlePage {
+        if let loadError {
+            rows.append(ListRow(
+                id: "retry-titles",
+                title: "Retry",
+                details: [loadError],
+                primaryAction: RowAction(title: "Retry") { [weak self] in
+                    guard let self else { return }
+                    loadTitles(page: nextTitlePage ?? 1, append: nextTitlePage != nil)
+                }
+            ))
+        } else if let nextPage = nextTitlePage {
             rows.append(ListRow(
                 id: "load-more-titles-\(nextPage)",
                 title: "Load More Titles…",
@@ -294,14 +317,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                 }
             ))
         }
-        let heading: String?
-        if let company = selectedCompany {
-            heading = company.name
-        } else if !submittedQuery.isEmpty {
-            heading = "Results for \"\(submittedQuery)\""
-        } else {
-            heading = titleResults.isEmpty ? nil : "Trending Movies"
-        }
+        let heading = submittedQuery.isEmpty ? source.heading : "Results for \"\(submittedQuery)\""
         return [ListSection(title: heading, rows: rows)]
     }
 
@@ -450,36 +466,36 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         updatePresentation()
     }
 
-    private func loadTrendingIfAvailable() {
-        guard !hasLoadedTrending, coordinator.hasTMDBKey || coordinator.isRemoteClientMode else { return }
-        hasLoadedTrending = true
+    private func loadInitialTitlesIfAvailable() {
+        guard !hasRequestedTitles, coordinator.hasTMDBKey || coordinator.isRemoteClientMode else { return }
         loadTitles(page: 1, append: false)
     }
 
     private func loadTitles(page: Int, append: Bool) {
+        guard !append || !isLoading else { return }
         activeTask?.cancel()
+        hasRequestedTitles = true
         if !append {
             titleResults = []
             nextTitlePage = nil
+            cachedAt = nil
         }
         loadError = nil
         isLoading = true
         reload()
 
-        let company = selectedCompany
-        let query = company == nil ? submittedQuery : ""
-        let type = mediaType
-
+        let request = source.request(mediaType: mediaType, page: page)
         activeTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
                 let response: CargoIMDbLiteSearchPage
-                if company == nil && query.isEmpty {
+                switch request {
+                case .trending(let page):
                     response = try await coordinator.imdbLiteTrending(page: page)
-                } else {
-                    response = try await coordinator.imdbLiteSearch(
-                        CargoIMDbLiteSearchRequest(query: query, mediaType: type, companyID: company?.id, page: page)
-                    )
+                case .recent(let recent):
+                    response = try await coordinator.imdbLiteRecent(recent)
+                case .search(let search):
+                    response = try await coordinator.imdbLiteSearch(search)
                 }
                 guard !Task.isCancelled else { return }
                 if append {
@@ -489,6 +505,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                     titleResults = response.results
                 }
                 nextTitlePage = response.nextPage
+                cachedAt = [cachedAt, response.cachedAt].compactMap { $0 }.min()
                 isLoading = false
                 reload()
             } catch {
@@ -570,35 +587,95 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     private func browse(company: CargoIMDbLiteCompany) {
+        selectSource(.company(company))
+    }
+
+    func browse(genre: CargoIMDbLiteGenre) {
+        selectSource(.genre(genre))
+    }
+
+    private func selectSource(_ newSource: CargoDiscoverSource) {
+        dismissDetail()
         browseMode = .titles
         modeSegment.selectedSegment = BrowseMode.titles.rawValue
         selectedPerson = nil
         selectedPersonName = nil
-        selectedCompany = company
-        submittedQuery = ""
-        searchField.stringValue = ""
+        source = newSource
+        if newSource != .trending {
+            mediaType = newSource.defaultMediaType(keeping: mediaType)
+        }
+        searchField.stringValue = submittedQuery
         loadTitles(page: 1, append: false)
     }
 
     @objc private func modeChanged(_ sender: NSSegmentedControl) {
+        let previousMode = browseMode
         browseMode = BrowseMode(rawValue: sender.selectedSegment) ?? .titles
+        guard previousMode != browseMode else { return }
+        if isLoading, previousMode == .titles, titleResults.isEmpty {
+            hasRequestedTitles = false
+        }
+        activeTask?.cancel()
+        isLoading = false
         dismissDetail()
         selectedPerson = nil
         selectedPersonName = nil
         loadError = nil
         searchField.stringValue = browseMode == .titles ? submittedQuery : submittedPeopleQuery
-        if browseMode == .titles && titleResults.isEmpty {
-            loadTrendingIfAvailable()
-        }
+        if browseMode == .titles { loadInitialTitlesIfAvailable() }
         reload()
     }
 
+    @objc private func feedChanged(_ sender: NSSegmentedControl) {
+        selectSource(sender.selectedSegment == 1 ? .recent : .trending)
+    }
+
     @objc private func mediaTypeChanged(_ sender: NSSegmentedControl) {
-        let types: [CargoIMDbLiteMediaType] = [.all, .movie, .tv]
-        mediaType = types.indices.contains(sender.selectedSegment) ? types[sender.selectedSegment] : .all
-        if !submittedQuery.isEmpty || selectedCompany != nil {
-            loadTitles(page: 1, append: false)
+        let types = source.mediaTypes
+        guard types.indices.contains(sender.selectedSegment), mediaType != types[sender.selectedSegment] else { return }
+        mediaType = types[sender.selectedSegment]
+        loadTitles(page: 1, append: false)
+    }
+
+    @objc private func promptGenres() {
+        guard genreTask == nil else { return }
+        genreTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                genreTask = nil
+                refreshAccessories()
+            }
+            do {
+                let genres = try await coordinator.imdbLiteGenres()
+                guard !Task.isCancelled, browseMode == .titles, view.window != nil else { return }
+                guard !genres.isEmpty else {
+                    let alert = NSAlert()
+                    alert.messageText = "No genres found"
+                    alert.runModal()
+                    return
+                }
+                let picker = NSAlert()
+                picker.messageText = "Choose a Genre"
+                let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26))
+                for genre in genres {
+                    let suffix = genre.mediaTypes.count == 1 ? " (\(genre.mediaTypes[0].title))" : ""
+                    popup.addItem(withTitle: genre.name + suffix)
+                }
+                if case .genre(let genre) = source, let index = genres.firstIndex(where: { $0.id == genre.id }) {
+                    popup.selectItem(at: index)
+                }
+                picker.accessoryView = popup
+                picker.addButton(withTitle: "Browse")
+                picker.addButton(withTitle: "Cancel")
+                guard picker.runModal() == .alertFirstButtonReturn,
+                      genres.indices.contains(popup.indexOfSelectedItem) else { return }
+                browse(genre: genres[popup.indexOfSelectedItem])
+            } catch {
+                guard !Task.isCancelled, browseMode == .titles, view.window != nil else { return }
+                NSAlert(error: error).runModal()
+            }
         }
+        refreshAccessories()
     }
 
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
@@ -656,22 +733,14 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
     }
 
-    @objc private func resetToTrending() {
+    @objc private func backToPeople() {
         dismissDetail()
-        if browseMode == .people && (selectedPerson != nil || selectedPersonName != nil) {
-            selectedPerson = nil
-            selectedPersonName = nil
-            loadError = nil
-            reload()
-            return
-        }
-        browseMode = .titles
-        modeSegment.selectedSegment = BrowseMode.titles.rawValue
-        selectedCompany = nil
-        submittedQuery = ""
-        searchField.stringValue = ""
-        hasLoadedTrending = true
-        loadTitles(page: 1, append: false)
+        activeTask?.cancel()
+        selectedPerson = nil
+        selectedPersonName = nil
+        isLoading = false
+        loadError = nil
+        reload()
     }
 
     @objc private func submitSearch(_ sender: NSSearchField) {
@@ -680,6 +749,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         if browseMode == .people {
             submittedPeopleQuery = query
             if query.isEmpty {
+                activeTask?.cancel()
+                isLoading = false
                 peopleResults = []
                 nextPeoplePage = nil
                 selectedPerson = nil
@@ -691,18 +762,18 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return
         }
 
-        selectedCompany = nil
-        submittedQuery = query
-        loadTitles(page: 1, append: false)
+        selectSource(query.isEmpty ? .trending : .search(query))
     }
 
     func controlTextDidChange(_ notification: Notification) {
         guard let field = notification.object as? NSSearchField, field === searchField else { return }
         if field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if browseMode == .titles && (!submittedQuery.isEmpty || selectedCompany != nil) {
-                resetToTrending()
+            if browseMode == .titles && !submittedQuery.isEmpty {
+                selectSource(.trending)
             } else if browseMode == .people && !submittedPeopleQuery.isEmpty {
                 submittedPeopleQuery = ""
+                activeTask?.cancel()
+                isLoading = false
                 peopleResults = []
                 nextPeoplePage = nil
                 reload()

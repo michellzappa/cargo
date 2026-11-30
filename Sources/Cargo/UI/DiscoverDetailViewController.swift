@@ -510,6 +510,23 @@ final class DiscoverDetailViewController: NSViewController {
         if let imdbLiteTitle {
             let presentation = CargoTitlePresentation(title: imdbLiteTitle)
 
+            if !presentation.genreOptions.isEmpty {
+                let buttons = presentation.genreOptions.map { genre in
+                    let button = ActionButton(title: genre.name) { [weak self] in
+                        guard let self else { return }
+                        NotificationCenter.default.post(
+                            name: .cargoDiscoverGenreRequested, object: coordinator, userInfo: ["genre": genre]
+                        )
+                    }
+                    button.bezelStyle = .rounded
+                    button.controlSize = .small
+                    return button
+                }
+                let flow = FlowChipContainer(views: buttons)
+                sectionsStack.addArrangedSubview(flow)
+                flow.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+            }
+
             for section in presentation.creditSections {
                 let strip = CargoPersonStripView(
                     title: section.title,
@@ -609,7 +626,9 @@ final class DiscoverDetailViewController: NSViewController {
 
         updateRatingsLabel()
 
-        if genreLabel.isHidden, let genres = loaded.genres, !genres.isEmpty {
+        if !presentation.genreOptions.isEmpty {
+            genreLabel.isHidden = true
+        } else if genreLabel.isHidden, let genres = loaded.genres, !genres.isEmpty {
             genreLabel.stringValue = genres.joined(separator: "  ·  ")
             genreLabel.isHidden = false
         }

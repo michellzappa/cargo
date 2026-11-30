@@ -1,4 +1,5 @@
 import AppKit
+import struct CargoRemoteKit.CargoIMDbLiteGenre
 
 private extension CargoStartPage {
     var page: Page {
@@ -98,6 +99,12 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             name: CargoCoordinator.didRequestChillSearch,
             object: coordinator
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(discoverGenreRequested(_:)),
+            name: .cargoDiscoverGenreRequested,
+            object: coordinator
+        )
         select(coordinator.state.settings.startPage.page)
         updateFooter()
     }
@@ -148,6 +155,12 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             guard let self else { return }
             await coordinator.searchChill(query: coordinator.chillSearchQuery)
         }
+    }
+
+    @objc private func discoverGenreRequested(_ notification: Notification) {
+        guard let genre = notification.userInfo?["genre"] as? CargoIMDbLiteGenre else { return }
+        select(.discover)
+        (currentPage as? IMDbLiteDiscoverPageViewController)?.browse(genre: genre)
     }
 
     // MARK: - Sidebar
@@ -432,4 +445,8 @@ private final class SidebarCellView: NSTableCellView {
         titleLabel.stringValue = title
         countLabel.stringValue = count > 0 ? String(count) : ""
     }
+}
+
+extension Notification.Name {
+    static let cargoDiscoverGenreRequested = Self("CargoNavigation.discoverGenreRequested")
 }

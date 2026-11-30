@@ -9,12 +9,13 @@ struct CargoIMDbLiteBrowseView: View {
 
     @State private var query = ""
     @State private var mediaType: CargoIMDbLiteMediaType = .all
-    @State private var submittedMediaType: CargoIMDbLiteMediaType = .all
-    @State private var submittedQuery = ""
-    @State private var selectedCompany: CargoIMDbLiteCompany?
+    @Binding var requestedGenre: CargoIMDbLiteGenre?
+    @State private var source: CargoDiscoverSource = .trending
+    @State private var cachedAt: Date?
+    @State private var isGenrePickerPresented = false
+    @State private var isPeopleSearchPresented = false
     @State private var hits: [CargoIMDbLiteSearchHit] = []
     @State private var nextPage: Int?
-    @State private var loadedTrending = false
     @State private var hasSearched = false
     @State private var isSearching = false
     @State private var searchError: String?
@@ -32,7 +33,15 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var releaseSearchQuery: String?
 
-    private var showingTrending: Bool { selectedCompany == nil && submittedQuery.isEmpty }
+    private var selectedCompany: CargoIMDbLiteCompany? {
+        if case .company(let company) = source { return company }
+        return nil
+    }
+
+    private var activeGenre: CargoIMDbLiteGenre? {
+        if case .genre(let genre) = source { return genre }
+        return nil
+    }
 
     var body: some View {
         ScrollView {
@@ -43,18 +52,22 @@ struct CargoIMDbLiteBrowseView: View {
             }
             .padding()
         }
-        .navigationTitle(selectedCompany?.name ?? "Discover")
-        .navigationBarTitleDisplayMode(selectedCompany == nil ? .large : .inline)
+        .navigationTitle("Discover")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 CargoMediaViewModeMenu(selection: $viewMode)
             }
         }
-        .onChange(of: mediaType) { _, newValue in
-            guard !showingTrending, releaseSearchQuery == nil else { return }
-            submittedMediaType = newValue
-            invalidateTitleSearch(clearResults: true)
-            Task { await loadTitlePage(1) }
+        .onChange(of: requestedGenre, initial: true) { _, genre in
+            guard let genre else { return }
+            requestedGenre = nil
+            selectedDetail = nil
+            isPeopleSearchPresented = false
+            selectSource(.genre(genre))
+        }
+        .navigationDestination(isPresented: $isPeopleSearchPresented) {
+            CargoIMDbLitePeopleSearchView()
         }
         .navigationDestination(item: $releaseSearchQuery) { query in
             ScrollView {
@@ -62,8 +75,15 @@ struct CargoIMDbLiteBrowseView: View {
             }
         }
         .task(id: model.isConnected) {
-            guard model.isConnected, showingTrending, !loadedTrending, !isSearching else { return }
-            await loadTitlePage(1)
+            guard model.isConnected, !hasSearched, !isSearching else { return }
+            await loadTitlePage(1, searchID: activeSearchID)
+        }
+        .popover(isPresented: $isGenrePickerPresented) {
+            CargoIMDbLiteGenrePicker(selectedGenre: activeGenre) { genre in
+                isGenrePickerPresented = false
+                selectSource(.genre(genre))
+            }
+            .presentationCompactAdaptation(.sheet)
         }
         .sheet(item: $selectedDetail) { detail in
             CargoTitleDetailView(
@@ -103,26 +123,43 @@ struct CargoIMDbLiteBrowseView: View {
                 .accessibilityLabel("Search titles")
             }
 
-            Picker("Media type", selection: $mediaType) {
-                ForEach(CargoIMDbLiteMediaType.allCases) { type in
-                    Text(type.title).tag(type)
-                }
+            Picker("Feed", selection: Binding(
+                get: { source == .trending ? 0 : source == .recent ? 1 : -1 },
+                set: { selectSource($0 == 0 ? .trending : .recent) }
+            )) {
+                Text("Trending").tag(0)
+                Text("Recent").tag(1)
             }
             .pickerStyle(.segmented)
+            .disabled(!model.isConnected)
+
+            if !source.mediaTypes.isEmpty {
+                Picker("Media type", selection: Binding(
+                    get: { mediaType },
+                    set: { type in
+                        guard mediaType != type else { return }
+                        mediaType = type
+                        restartTitleSearch()
+                    }
+                )) {
+                    ForEach(source.mediaTypes) { type in
+                        Text(type.title).tag(type)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
 
             HStack {
-                Button { browse(company: Self.a24) } label: {
-                    Label("Browse A24", systemImage: "building.2")
+                Button { isGenrePickerPresented = true } label: {
+                    Label("Genres", systemImage: "line.3.horizontal.decrease")
                 }
                 .disabled(!model.isConnected)
-                NavigationLink {
-                    CargoIMDbLitePeopleSearchView()
-                } label: {
-                    Label("People", systemImage: "person.crop.circle")
+                Button { browse(company: Self.a24) } label: {
+                    Label("A24", systemImage: "building.2")
                 }
-                if !showingTrending {
-                    Button("Trending", action: returnToTrending)
-                        .disabled(!model.isConnected)
+                .disabled(!model.isConnected)
+                Button { isPeopleSearchPresented = true } label: {
+                    Label("People", systemImage: "person.crop.circle")
                 }
             }
             .buttonStyle(.bordered)
@@ -156,7 +193,7 @@ struct CargoIMDbLiteBrowseView: View {
                         Label("Filtering by \(selectedCompany.name)", systemImage: "line.3.horizontal.decrease.circle.fill")
                             .font(.subheadline)
                         Spacer()
-                        Button("Clear", action: returnToTrending)
+                        Button("Clear") { selectSource(.trending) }
                             .font(.subheadline)
                     }
                 }
@@ -220,12 +257,12 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var titleResults: some View {
-        if let selectedCompany {
-            Label("Titles from \(selectedCompany.name)", systemImage: "building.2")
-                .font(.title3.weight(.semibold))
-        } else {
-            Text(showingTrending ? "Trending Movies" : "Search results")
-                .font(.title3.weight(.semibold))
+        Text(source.heading)
+            .font(.title3.weight(.semibold))
+        if let cachedAt {
+            Label(CargoDiscoverSource.cacheLabel(fetchedAt: cachedAt), systemImage: "clock.arrow.circlepath")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
 
         if let searchError, hits.isEmpty {
@@ -234,17 +271,17 @@ struct CargoIMDbLiteBrowseView: View {
             } description: {
                 Text(searchError)
             } actions: {
-                Button("Retry") { Task { await loadTitlePage(nextPage ?? 1) } }
+                Button("Retry") { requestTitlePage(nextPage ?? 1) }
                     .disabled(!model.isConnected)
             }
         } else if hits.isEmpty, isSearching {
-            ProgressView(showingTrending ? "Loading trending movies…" : "Loading titles…")
+            ProgressView("Loading titles…")
                 .frame(maxWidth: .infinity, minHeight: 120)
         } else if hits.isEmpty, hasSearched {
             ContentUnavailableView(
                 "No titles found",
                 systemImage: "film",
-                description: selectedCompany.map { Text($0.name) } ?? (showingTrending ? nil : Text(submittedQuery))
+                description: Text(source.heading)
             )
             .frame(maxWidth: .infinity, minHeight: 170)
         } else if !hits.isEmpty {
@@ -264,7 +301,7 @@ struct CargoIMDbLiteBrowseView: View {
                 Label(searchError, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.red)
-                Button("Retry") { Task { await loadTitlePage(nextPage ?? 1) } }
+                Button("Retry") { requestTitlePage(nextPage ?? 1) }
                     .buttonStyle(.bordered)
             }
         }
@@ -275,7 +312,7 @@ struct CargoIMDbLiteBrowseView: View {
         }
 
         if let nextPage, searchError == nil {
-            Button("Load more titles") { Task { await loadTitlePage(nextPage) } }
+            Button("Load more titles") { requestTitlePage(nextPage) }
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity)
                 .disabled(isSearching || !model.isConnected)
@@ -380,32 +417,37 @@ struct CargoIMDbLiteBrowseView: View {
     private func startTitleSearch() {
         let searchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !searchQuery.isEmpty else { return }
-        selectedCompany = nil
-        submittedQuery = searchQuery
-        submittedMediaType = mediaType
-        invalidateTitleSearch(clearResults: true)
-        releaseSearchQuery = nil
-        Task { await loadTitlePage(1) }
+        selectSource(.search(searchQuery))
     }
 
     private func browse(company: CargoIMDbLiteCompany) {
-        selectedCompany = company
-        query = ""
-        submittedQuery = ""
-        submittedMediaType = mediaType
-        invalidateTitleSearch(clearResults: true)
-        releaseSearchQuery = nil
         isCompanyPickerExpanded = true
-        Task { await loadTitlePage(1) }
+        selectSource(.company(company))
     }
 
-    private func returnToTrending() {
-        selectedCompany = nil
-        query = ""
-        submittedQuery = ""
-        loadedTrending = false
-        invalidateTitleSearch(clearResults: true)
-        Task { await loadTitlePage(1) }
+    private func selectSource(_ newSource: CargoDiscoverSource) {
+        source = newSource
+        if newSource != .trending {
+            mediaType = newSource.defaultMediaType(keeping: mediaType)
+        }
+        if case .search(let searchQuery) = newSource {
+            query = searchQuery
+        } else {
+            query = ""
+        }
+        releaseSearchQuery = nil
+        restartTitleSearch()
+    }
+
+    private func restartTitleSearch() {
+        activeSearchID = UUID()
+        isSearching = false
+        searchError = nil
+        cachedAt = nil
+        hasSearched = false
+        hits = []
+        nextPage = nil
+        requestTitlePage(1)
     }
 
     private func searchCompanies() {
@@ -431,61 +473,50 @@ struct CargoIMDbLiteBrowseView: View {
         }
     }
 
-    private func loadTitlePage(_ page: Int) async {
-        let company = selectedCompany
-        let searchQuery = company == nil ? submittedQuery : ""
-        if let company, company.id <= 0 {
-            searchError = "Enter a title or choose a production company first."
-            hasSearched = true
-            return
-        }
+    private func requestTitlePage(_ page: Int) {
+        let searchID = activeSearchID
+        Task { await loadTitlePage(page, searchID: searchID) }
+    }
+
+    private func loadTitlePage(_ page: Int, searchID: UUID) async {
+        guard activeSearchID == searchID, !isSearching else { return }
         guard model.isConnected else {
             searchError = "Connect to your Cargo resident to search titles."
             hasSearched = true
             return
         }
 
-        let requestID = UUID()
-        activeSearchID = requestID
         hasSearched = true
         isSearching = true
         searchError = nil
-        defer { if activeSearchID == requestID { isSearching = false } }
+        defer {
+            if activeSearchID == searchID {
+                isSearching = false
+                if Task.isCancelled, page == 1 { hasSearched = false }
+            }
+        }
         do {
             let response: CargoIMDbLiteSearchPage
-            if showingTrending {
-                response = try await model.imdbLiteTrending(page: page)
-            } else {
-                response = try await model.searchIMDbLite(
-                    query: searchQuery, mediaType: submittedMediaType, companyID: company?.id, page: page
-                )
+            switch source.request(mediaType: mediaType, page: page) {
+            case .trending(let number):
+                response = try await model.imdbLiteTrending(page: number)
+            case .recent(let recent):
+                response = try await model.imdbLiteRecent(recent)
+            case .search(let search):
+                response = try await model.searchIMDbLite(search)
             }
-            guard !Task.isCancelled, activeSearchID == requestID else { return }
-            if showingTrending, page == 1 { loadedTrending = true }
+            guard !Task.isCancelled, activeSearchID == searchID else { return }
             if page == 1 {
                 hits = response.results
             } else {
-                var combined = hits
-                for hit in response.results where !combined.contains(where: { $0.id == hit.id }) {
-                    combined.append(hit)
-                }
-                hits = combined
+                var seen = Set(hits.map(\.id))
+                hits.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
             }
             nextPage = response.nextPage
+            cachedAt = [cachedAt, response.cachedAt].compactMap { $0 }.min()
         } catch {
-            guard !Task.isCancelled, activeSearchID == requestID else { return }
+            guard !Task.isCancelled, activeSearchID == searchID else { return }
             searchError = error.localizedDescription
-        }
-    }
-
-    private func invalidateTitleSearch(clearResults: Bool) {
-        activeSearchID = UUID()
-        isSearching = false
-        searchError = nil
-        hasSearched = false
-        if clearResults {
-            hits = []
-            nextPage = nil
         }
     }
 
@@ -526,6 +557,70 @@ struct CargoIMDbLiteBrowseView: View {
             imdbLiteKey: hit.id,
             bookmarkHit: hit
         )
+    }
+}
+
+private struct CargoIMDbLiteGenrePicker: View {
+    @Environment(CargoClientModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    let selectedGenre: CargoIMDbLiteGenre?
+    let onSelect: (CargoIMDbLiteGenre) -> Void
+    @State private var genres: [CargoIMDbLiteGenre] = []
+    @State private var error: String?
+    @State private var isLoading = true
+    @State private var attempt = 0
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if isLoading {
+                    ProgressView("Loading genres…")
+                } else if let error {
+                    Text(error)
+                    Button("Retry") { attempt += 1 }
+                } else if genres.isEmpty {
+                    Text("No genres found")
+                }
+                ForEach(genres) { genre in
+                    Button {
+                        onSelect(genre)
+                    } label: {
+                        HStack {
+                            Text(genre.name)
+                            Spacer()
+                            if genre.mediaTypes.count == 1 {
+                                Text(genre.mediaTypes[0].title).foregroundStyle(.secondary)
+                            }
+                            if selectedGenre?.id == genre.id {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Genres")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .task(id: attempt) {
+            isLoading = true
+            error = nil
+            do {
+                let options = try await model.imdbLiteGenres()
+                guard !Task.isCancelled else { return }
+                genres = options
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = error.localizedDescription
+            }
+            isLoading = false
+        }
     }
 }
 
