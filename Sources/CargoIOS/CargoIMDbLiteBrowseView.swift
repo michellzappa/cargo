@@ -44,8 +44,15 @@ struct CargoIMDbLiteBrowseView: View {
         .navigationTitle("Discover")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                CargoMediaViewModeMenu(selection: $viewMode)
+            if scope == .titles {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let nextMode: CargoMediaViewMode = viewMode == .posters ? .list : .posters
+                    Button("Show \(nextMode.title)", systemImage: nextMode.symbolName) {
+                        viewMode = nextMode
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityValue(viewMode.title)
+                }
             }
         }
         .onChange(of: requestedGenre, initial: true) { _, genre in
