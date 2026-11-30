@@ -230,6 +230,10 @@ private final class CargoSearchViewController: NSViewController, NSSearchFieldDe
         results.count
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        CargoSelectionRowView()
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard results.indices.contains(row) else { return nil }
         let identifier = NSUserInterfaceItemIdentifier("CargoSearchResultCell")

@@ -70,7 +70,7 @@ final class ModernPillControl: NSSegmentedControl {
 
     override func draw(_ dirtyRect: NSRect) {
         let font = self.font ?? .systemFont(ofSize: 14, weight: .medium)
-        let rects = segmentRects(font: font)
+        let rects = segmentRects()
 
         for (index, rect) in rects.enumerated() {
             let isSelected = index == selectedSegment
@@ -90,10 +90,21 @@ final class ModernPillControl: NSSegmentedControl {
             border.lineWidth = 1
             border.stroke()
 
+            let foreground = isSelected ? Theme.accentColor : NSColor.secondaryLabelColor
+            if let image = image(forSegment: index) {
+                let configuration = NSImage.SymbolConfiguration(paletteColors: [foreground])
+                let icon = image.withSymbolConfiguration(configuration) ?? image
+                icon.draw(in: NSRect(
+                    x: rect.midX - icon.size.width / 2, y: rect.midY - icon.size.height / 2,
+                    width: icon.size.width, height: icon.size.height
+                ))
+                continue
+            }
+
             let title = label(forSegment: index) ?? ""
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font,
-                .foregroundColor: isSelected ? Theme.accentColor : NSColor.secondaryLabelColor
+                .foregroundColor: foreground
             ]
             let titleSize = title.size(withAttributes: attributes)
             title.draw(at: NSPoint(x: rect.midX - titleSize.width / 2,
@@ -105,7 +116,7 @@ final class ModernPillControl: NSSegmentedControl {
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         let point = convert(event.locationInWindow, from: nil)
-        let rects = segmentRects(font: font ?? .systemFont(ofSize: 14, weight: .medium))
+        let rects = segmentRects()
         guard let index = rects.firstIndex(where: { $0.contains(point) }) else { return }
         selectedSegment = index
         sendAction(action, to: target)
@@ -114,11 +125,12 @@ final class ModernPillControl: NSSegmentedControl {
     private var segmentWidths: [CGFloat] {
         let font = self.font ?? .systemFont(ofSize: 14, weight: .medium)
         return (0..<segmentCount).map { index in
-            max(52, (label(forSegment: index) ?? "").size(withAttributes: [.font: font]).width + horizontalPadding * 2)
+            if let image = image(forSegment: index) { return max(40, image.size.width + horizontalPadding) }
+            return max(52, (label(forSegment: index) ?? "").size(withAttributes: [.font: font]).width + horizontalPadding * 2)
         }
     }
 
-    private func segmentRects(font: NSFont) -> [NSRect] {
+    private func segmentRects() -> [NSRect] {
         var x: CGFloat = 0
         let height = min(controlHeight, bounds.height)
         let y = bounds.midY - height / 2

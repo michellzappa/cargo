@@ -74,9 +74,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private lazy var genreButton = barButton("Genres…", action: #selector(promptGenres))
 
-    private lazy var feedSegment = NSSegmentedControl(
-        labels: ["Trending", "Recent"], trackingMode: .selectOne, target: self, action: #selector(feedChanged(_:))
-    )
+    private lazy var feedSegment = modernFilterSegments(labels: ["Trending", "Recent"], action: #selector(feedChanged(_:)))
 
     private lazy var resetFilterButton: NSButton = {
         let button = barButton("Back to People", action: #selector(backToPeople))
@@ -106,18 +104,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }()
 
     private lazy var viewModeSegment: NSSegmentedControl = {
-        let control = NSSegmentedControl(
-            images: [
-                Theme.symbol("list.bullet", pointSize: 13, weight: .medium) ?? NSImage(),
-                Theme.symbol("square.grid.2x2", pointSize: 13, weight: .medium) ?? NSImage()
-            ],
-            trackingMode: .selectOne,
-            target: self,
-            action: #selector(viewModeChanged(_:))
-        )
+        let control = modernFilterSegments(labels: ["List", "Posters"], action: #selector(viewModeChanged(_:)))
+        control.setImage(Theme.symbol("list.bullet", pointSize: 13, weight: .medium), forSegment: 0)
+        control.setImage(Theme.symbol("square.grid.2x2", pointSize: 13, weight: .medium), forSegment: 1)
         control.selectedSegment = viewMode.rawValue
-        control.segmentStyle = .texturedRounded
-        control.controlSize = .large
         control.setToolTip("List view", forSegment: 0)
         control.setToolTip("Poster grid", forSegment: 1)
         return control

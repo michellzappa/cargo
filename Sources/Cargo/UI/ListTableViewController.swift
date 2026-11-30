@@ -253,6 +253,10 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         !self.tableView(tableView, isGroupRow: row)
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        CargoSelectionRowView()
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row index: Int) -> NSView? {
         switch items[index] {
         case .header(let title):
@@ -399,7 +403,7 @@ private final class ListCellView: NSTableCellView {
     private let titleLabel = Theme.label(style: .rowTitle)
     private let badgeView = StatusBadgeView()
     private let detailLabels = (0..<3).map { _ in Theme.label(style: .detail, lineBreak: .byTruncatingMiddle) }
-    private let progressIndicator = NSProgressIndicator()
+    private let progressIndicator = CargoProgressBar()
     private let actionButton = NSButton(title: "", target: nil, action: nil)
     private let textStack = NSStackView()
     private let thumbnailView = NSImageView()
@@ -431,12 +435,7 @@ private final class ListCellView: NSTableCellView {
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        progressIndicator.style = .bar
-        progressIndicator.isIndeterminate = false
-        progressIndicator.minValue = 0
-        progressIndicator.maxValue = 1
-        progressIndicator.controlSize = .small
-        progressIndicator.translatesAutoresizingMaskIntoConstraints = false
+        progressIndicator.setAccessibilityLabel("Progress")
 
         textStack.orientation = .vertical
         textStack.alignment = .leading
@@ -523,7 +522,7 @@ private final class ListCellView: NSTableCellView {
         }
 
         if let progress = row.progress {
-            progressIndicator.doubleValue = progress
+            progressIndicator.fraction = progress
             progressIndicator.isHidden = false
         } else {
             progressIndicator.isHidden = true

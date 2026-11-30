@@ -33,7 +33,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     private let sidebarTableView = NSTableView()
     private let connectionDot = NSView()
     private let diskLabel = Theme.label(style: .caption)
-    private let diskIndicator = NSProgressIndicator()
+    private let diskIndicator = CargoProgressBar()
     private var emptyingTrash = false
     private lazy var emptyTrashMenuItem: NSMenuItem = {
         let item = NSMenuItem(
@@ -50,7 +50,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         return menu
     }()
     private let ssdLabel = Theme.label(style: .caption)
-    private let ssdIndicator = NSProgressIndicator()
+    private let ssdIndicator = CargoProgressBar()
     private let contentContainer = NSViewController()
     private var pages: [Page: PageViewController] = [:]
     private(set) var selectedPage: Page = .transfers
@@ -198,14 +198,8 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         putIORow.alignment = .centerY
         putIORow.spacing = 6
 
-        for indicator in [diskIndicator, ssdIndicator] {
-            indicator.style = .bar
-            indicator.isIndeterminate = false
-            indicator.minValue = 0
-            indicator.maxValue = 1
-            indicator.controlSize = .small
-            indicator.translatesAutoresizingMaskIntoConstraints = false
-        }
+        diskIndicator.setAccessibilityLabel("Put.io storage used")
+        ssdIndicator.setAccessibilityLabel("Library storage used")
 
         // The Put.io storage readout is also the quick path to clearing files
         // that were manually moved to Put.io's trash.
@@ -251,7 +245,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         if let disk = coordinator.dashboardDiskUsage {
             diskLabel.stringValue = "Put.io · \(putIOName) · \(Formatters.shortBytes(disk.availableBytes)) free"
             diskLabel.toolTip = "\(Formatters.bytes(disk.usedBytes)) used of \(Formatters.bytes(disk.totalBytes)). Click to open Put.io files."
-            diskIndicator.doubleValue = disk.fraction
+            diskIndicator.fraction = disk.fraction
             emptyTrashMenuItem.isEnabled = !coordinator.isRemoteClientMode
                 && (coordinator.trashSummary?.count ?? 0) > 0
                 && !emptyingTrash
@@ -283,7 +277,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             ssdLabel.toolTip = coordinator.libraryRootBookmarkNeedsRepair
                 ? "\(Formatters.bytes(Int64(total) - free)) used of \(Formatters.bytes(Int64(total))). The saved path is working without prompting; click to open the library. Re-select the library root in Settings only if you want to renew its bookmark."
                 : "\(Formatters.bytes(Int64(total) - free)) used of \(Formatters.bytes(Int64(total))). Click to open the library."
-            ssdIndicator.doubleValue = 1 - Double(free) / Double(total)
+            ssdIndicator.fraction = 1 - Double(free) / Double(total)
             ssdLabel.isHidden = false
             ssdIndicator.isHidden = false
         } else {
@@ -353,6 +347,10 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         guard sidebarRows.indices.contains(row) else { return 28 }
         if case .header = sidebarRows[row] { return 24 }
         return 28
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        CargoSelectionRowView()
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {

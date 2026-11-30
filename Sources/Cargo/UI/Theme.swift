@@ -31,7 +31,7 @@ enum CargoMacAppearance: String, CaseIterable {
 
 /// Shared label styles, badge view and formatters so pages don't hand-roll fonts and colors.
 enum Theme {
-    static let accentColor = NSColor(name: nil) { appearance in
+    static let accentColor = NSColor(named: "CargoAccent") ?? NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return NSColor(cgColor: isDark ? CargoBrand.yellow : CargoBrand.yellowOnLight) ?? .systemYellow
     }
@@ -87,6 +87,73 @@ enum Theme {
     static func symbol(_ name: String, pointSize: CGFloat = 13, weight: NSFont.Weight = .medium) -> NSImage? {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: pointSize, weight: weight))
+    }
+}
+
+/// Draws Cargo's table selection with a legible fill in both appearances.
+final class CargoSelectionRowView: NSTableRowView {
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 2, dy: 1)
+        guard !rect.isEmpty else { return }
+        let shape = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
+        let color = isEmphasized ? Theme.accentColor : NSColor.labelColor
+        let increasedContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        color.withAlphaComponent(isEmphasized ? 0.24 : 0.10).setFill()
+        shape.fill()
+
+        if isEmphasized || increasedContrast {
+            color.withAlphaComponent(increasedContrast ? 0.75 : 0.44).setStroke()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7).stroke()
+        }
+    }
+}
+
+/// A determinate progress bar that uses Cargo's palette.
+final class CargoProgressBar: NSView {
+    var fraction: Double = 0 {
+        didSet {
+            setAccessibilityValue(Formatters.percent(clampedFraction))
+            needsDisplay = true
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(true)
+        setAccessibilityRole(.progressIndicator)
+        setAccessibilityValue(Formatters.percent(0))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: 5)
+    }
+
+    private var clampedFraction: Double {
+        fraction.isFinite ? min(1, max(0, fraction)) : 0
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = bounds.height / 2
+        NSColor.labelColor.withAlphaComponent(0.12).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        let completedWidth = bounds.width * clampedFraction
+        guard completedWidth > 0 else { return }
+        var completed = bounds
+        completed.size.width = completedWidth
+        let fillRadius = min(radius, completedWidth / 2)
+        Theme.accentColor.setFill()
+        NSBezierPath(roundedRect: completed, xRadius: fillRadius, yRadius: radius).fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
 

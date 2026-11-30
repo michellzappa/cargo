@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Color {
-    static let cargoAccent = Color(cgColor: CargoBrand.yellow)
+    static let cargoAccent = Color("CargoAccent")
 }
 
 @main
