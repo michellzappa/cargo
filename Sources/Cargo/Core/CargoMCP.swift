@@ -86,10 +86,11 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_imdb_lite_search",
-            description: "Search for movie or TV titles, or browse titles by a TMDB production company ID.",
+            description: "Search for movie or TV titles, or browse titles by a TMDB production company or genre ID.",
             properties: [
                 "query": ["type": "string", "description": "A title or IMDb ID."],
                 "company_id": ["type": "integer", "minimum": 1],
+                "genre_id": ["type": "integer", "minimum": 1],
                 "media_type": ["type": "string", "enum": ["all", "movie", "tv"]],
                 "page": ["type": "integer", "minimum": 1, "maximum": 500]
             ],
@@ -98,10 +99,11 @@ enum CargoMCP {
                 let query = input["query"] as? String
                 let companyID = input["company_id"] as? Int
                 var args: [String]
-                switch (query, companyID) {
-                case (let query?, nil): args = ["imdb-lite", "search", query]
-                case (nil, let id?): args = ["imdb-lite", "browse", String(id)]
-                default: throw InvalidArguments(message: "Provide either query or company_id.")
+                switch (query, companyID, input["genre_id"] as? Int) {
+                case (let query?, nil, nil): args = ["imdb-lite", "search", query]
+                case (nil, let id?, nil): args = ["imdb-lite", "browse", String(id)]
+                case (nil, nil, let id?): args = ["imdb-lite", "genre", String(id)]
+                default: throw InvalidArguments(message: "Provide one of query, company_id, or genre_id.")
                 }
                 if let type = input["media_type"] as? String { args += ["--type", type] }
                 if let page = input["page"] as? Int { args += ["--page", String(page)] }
@@ -116,6 +118,27 @@ enum CargoMCP {
             arguments: { input in
                 guard let query = input["query"] as? String else { throw InvalidArguments(message: "query is required.") }
                 return ["imdb-lite", "companies", query]
+            }
+        ),
+        Tool(
+            name: "cargo_imdb_lite_genres",
+            description: "List TMDB genre IDs for movies and TV.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["imdb-lite", "genres"] }
+        ),
+        Tool(
+            name: "cargo_imdb_lite_recent",
+            description: "Read released movies or new TV series from the last 90 days, newest first.",
+            properties: [
+                "media_type": ["type": "string", "enum": ["movie", "tv"]],
+                "page": ["type": "integer", "minimum": 1, "maximum": 500]
+            ],
+            required: [],
+            arguments: { input in
+                let type = input["media_type"] as? String ?? "movie"
+                let page = input["page"] as? Int ?? 1
+                return ["imdb-lite", "recent", "--type", type, "--page", String(page)]
             }
         ),
         Tool(

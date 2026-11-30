@@ -2,6 +2,7 @@ import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
+import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
 import Foundation
 
@@ -50,6 +51,9 @@ enum CargoCLI {
       imdb-lite search <title-or-id> [--type all|movie|tv] [--page <n>]
       imdb-lite companies <name>
       imdb-lite browse <company-id> [--type all|movie|tv] [--page <n>]
+      imdb-lite genres
+      imdb-lite genre <genre-id> [--type all|movie|tv] [--page <n>]
+      imdb-lite recent [--type movie|tv] [--page <n>]
       imdb-lite trending [page] | people <name> | person <id>
       imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
       search-releases <query>  search Chill through the resident
@@ -217,6 +221,10 @@ enum CargoCLI {
             let body = try encoder.encode(CargoAPISearchRequest(query: query))
             return try await residentData(path: "/v1/imdb-lite/companies", method: "POST", body: body)
         }
+        if action == "genres" {
+            guard arguments.count == 1 else { throw Failure(message: "Use cargoctl imdb-lite genres.") }
+            return try await residentData(path: "/v1/imdb-lite/genres", method: "POST", body: Data("{}".utf8))
+        }
         if action == "trending" {
             let page = arguments.count == 1 ? 1 : arguments.last.flatMap(Int.init)
             guard arguments.count <= 2, let page, (1...500).contains(page) else {
@@ -246,7 +254,7 @@ enum CargoCLI {
             let body = try encoder.encode(CargoIMDbLiteSeasonRequest(tmdbID: tmdbID, season: season))
             return try await residentData(path: "/v1/imdb-lite/season", method: "POST", body: body)
         }
-        guard action == "search" || action == "browse" else {
+        guard ["search", "browse", "genre", "recent"].contains(action) else {
             guard arguments.count == 1, CargoIMDbLiteTitleKey(action) != nil else {
                 throw Failure(message: "Use cargoctl imdb-lite <IMDb ID or typed TMDB key>.")
             }
@@ -256,7 +264,7 @@ enum CargoCLI {
 
         var values = arguments.dropFirst()
         var words: [String] = []
-        var mediaType = CargoIMDbLiteMediaType.all
+        var mediaType: CargoIMDbLiteMediaType = action == "recent" ? .movie : .all
         var page = 1
         while let argument = values.popFirst() {
             switch argument {
@@ -275,19 +283,29 @@ enum CargoCLI {
             }
         }
 
-        let query: String
-        let companyID: Int?
-        if action == "browse" {
-            guard words.count == 1, let id = words.first.flatMap(Int.init), id > 0 else {
-                throw Failure(message: "Use cargoctl imdb-lite browse <company-id>.")
+        if action == "recent" {
+            let request = CargoIMDbLiteRecentRequest(mediaType: mediaType, page: page)
+            guard words.isEmpty, request.isValid else {
+                throw Failure(message: "Use cargoctl imdb-lite recent [--type movie|tv] [--page <n>].")
             }
-            (query, companyID) = ("", id)
-        } else {
-            (query, companyID) = (words.joined(separator: " "), nil)
+            let body = try encoder.encode(request)
+            return try await residentData(path: "/v1/imdb-lite/recent", method: "POST", body: body)
         }
-        let body = try encoder.encode(CargoIMDbLiteSearchRequest(
-            query: query, mediaType: mediaType, companyID: companyID, page: page
-        ))
+
+        let request: CargoIMDbLiteSearchRequest
+        if action == "search" {
+            request = CargoIMDbLiteSearchRequest(query: words.joined(separator: " "), mediaType: mediaType, page: page)
+        } else {
+            guard words.count == 1, let id = words.first.flatMap(Int.init), id > 0 else {
+                throw Failure(message: "Provide a positive \(action == "genre" ? "genre" : "company") ID.")
+            }
+            request = CargoIMDbLiteSearchRequest(
+                query: "", mediaType: mediaType, companyID: action == "browse" ? id : nil,
+                genreID: action == "genre" ? id : nil, page: page
+            )
+        }
+        guard let search = request.validated() else { throw Failure(message: "Provide a title or IMDb ID.") }
+        let body = try encoder.encode(search)
         return try await residentData(path: "/v1/imdb-lite/search", method: "POST", body: body)
     }
 

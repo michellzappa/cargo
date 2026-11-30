@@ -214,8 +214,9 @@ struct TMDBClient: Sendable {
     }
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
-        if let companyID = request.companyID {
-            let filters = ["with_companies": String(companyID), "page": String(request.page), "include_adult": "false"]
+        if let id = request.genreID ?? request.companyID {
+            let filter = request.genreID == nil ? "with_companies" : "with_genres"
+            let filters = [filter: String(id), "page": String(request.page), "include_adult": "false"]
             if request.mediaType == .all {
                 async let movie: IMDbLiteSearchEnvelope = get("discover/movie", filters)
                 async let tv: IMDbLiteSearchEnvelope = get("discover/tv", filters)
@@ -245,6 +246,61 @@ struct TMDBClient: Sendable {
             "query": request.query, "page": String(request.page), "include_adult": "false"
         ])
         return envelope.page(as: request.mediaType, number: request.page)
+    }
+
+    func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
+        async let movie: IMDbLiteGenreEnvelope = get("genre/movie/list", ["language": "en"])
+        async let tv: IMDbLiteGenreEnvelope = get("genre/tv/list", ["language": "en"])
+        let (movies, shows) = try await (movie, tv)
+        var genres: [Int: CargoIMDbLiteGenre] = [:]
+        for (type, envelope) in [(CargoIMDbLiteMediaType.movie, movies), (.tv, shows)] {
+            for genre in envelope.genres where genre.id > 0 && !genre.name.isEmpty {
+                let existing = genres[genre.id]
+                var types = existing?.mediaTypes ?? []
+                if !types.contains(type) { types.append(type) }
+                genres[genre.id] = CargoIMDbLiteGenre(id: genre.id, name: genre.name, mediaTypes: types)
+            }
+        }
+        return genres.values.sorted {
+            $0.name == $1.name ? $0.id < $1.id : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private struct IMDbLiteGenreEnvelope: Decodable {
+        struct Genre: Decodable {
+            let id: Int
+            let name: String
+        }
+
+        let genres: [Genre]
+    }
+
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, now: Date = Date()) async throws -> CargoIMDbLiteSearchPage {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let start = formatter.string(from: calendar.date(byAdding: .day, value: -90, to: now) ?? now)
+        let end = formatter.string(from: now)
+        let dateField = request.mediaType == .movie ? "primary_release_date" : "first_air_date"
+        let envelope: IMDbLiteSearchEnvelope = try await get("discover/\(request.mediaType.rawValue)", [
+            "\(dateField).gte": start, "\(dateField).lte": end, "sort_by": "\(dateField).desc",
+            "page": String(request.page), "include_adult": "false"
+        ])
+        let datedResults = envelope.results.compactMap { result -> (date: String, hit: CargoIMDbLiteSearchHit)? in
+            let date = request.mediaType == .movie ? result.releaseDate : result.firstAirDate
+            guard let date, (start...end).contains(date), let hit = result.searchHit(as: request.mediaType) else {
+                return nil
+            }
+            return (date, hit)
+        }
+        return CargoIMDbLiteSearchPage(
+            results: datedResults.sorted { $0.date > $1.date }.map(\.hit),
+            nextPage: Self.nextIMDbLitePage(after: request.page, total: envelope.totalPages)
+        )
     }
 
     func imdbLiteTrending(page: Int) async throws -> CargoIMDbLiteSearchPage {
@@ -521,7 +577,10 @@ struct TMDBClient: Sendable {
             case watchProviders = "watch/providers"
         }
 
-        struct Genre: Decodable, Sendable { let name: String }
+        struct Genre: Decodable, Sendable {
+            let id: Int?
+            let name: String
+        }
         struct NamedItem: Decodable, Sendable { let name: String }
 
         struct SeasonItem: Decodable, Sendable {
@@ -724,6 +783,12 @@ struct TMDBClient: Sendable {
                 connectionsURL: imdbURL.flatMap { URL(string: "\($0)/movieconnections/") },
                 productionCompanies: productionCompanies?.compactMap(\.remoteCompany),
                 genres: genres?.map(\.name),
+                genreOptions: genres?.compactMap { genre in
+                    guard let id = genre.id, id > 0, let mediaType = CargoIMDbLiteMediaType(rawValue: type.rawValue) else {
+                        return nil
+                    }
+                    return CargoIMDbLiteGenre(id: id, name: genre.name, mediaTypes: [mediaType])
+                },
                 directorOrCreatorCredits: Self.remoteCredits(creators),
                 tagline: Self.nonEmpty(tagline),
                 backdropURL: Self.nonEmpty(backdropPath).map { "https://image.tmdb.org/t/p/w1280\($0)" },

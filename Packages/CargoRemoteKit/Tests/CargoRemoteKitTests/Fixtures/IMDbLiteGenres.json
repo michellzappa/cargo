@@ -1,0 +1,4 @@
+[
+  {"id": 35, "name": "Comedy", "mediaTypes": ["movie", "tv"]},
+  {"id": 37, "name": "Western", "mediaTypes": ["movie"]}
+]

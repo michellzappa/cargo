@@ -6,6 +6,9 @@ import struct CargoRemoteKit.CargoIMDbLiteTitle
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 import struct CargoRemoteKit.CargoIMDbLiteCompany
+import struct CargoRemoteKit.CargoIMDbLiteGenre
+import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
+
 import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLitePeoplePage
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
@@ -114,6 +117,7 @@ final class CargoTests: XCTestCase {
 
         let details = try await client.imdbLiteTitle(for: .tmdb(.tv, 25)).remoteTitle(imdbRating: nil)
         XCTAssertEqual(details.genres, ["Comedy"])
+        XCTAssertEqual(details.genreOptions, [.init(id: 35, name: "Comedy", mediaTypes: [.tv])])
         XCTAssertEqual(details.cast.count, 13)
         XCTAssertEqual(details.cast.first?.role, "Lead / Guest")
         XCTAssertEqual(details.directorOrCreatorCredits?.first?.id, 23)
@@ -321,6 +325,85 @@ final class CargoTests: XCTestCase {
         ))
         XCTAssertEqual(page.results.map(\.title), ["Movie on Page Two"])
         XCTAssertEqual(page.nextPage, 3)
+    }
+
+    func testIMDbLiteGenreAndRecentProviderQueries() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteProviderFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = TMDBClient(apiKey: "fixture", session: session)
+        let genres = try await client.imdbLiteGenres()
+        XCTAssertEqual(genres.map(\.name), ["Comedy", "Drama", "Western"])
+        XCTAssertEqual(genres.first?.mediaTypes, [.movie, .tv])
+        XCTAssertEqual(genres.last?.mediaTypes, [.movie])
+        let genre = try await client.imdbLiteSearch(.init(query: "", mediaType: .tv, genreID: 35, page: 2))
+        XCTAssertEqual(genre.results.map(\.id), ["tmdb:tv:26"])
+        XCTAssertEqual(genre.nextPage, 3)
+
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-04-01T12:00:00Z"))
+        let movies = try await client.imdbLiteRecent(.init(), now: now)
+        XCTAssertEqual(movies.results.map(\.title), ["Today", "Earlier"])
+        XCTAssertEqual(movies.nextPage, 2)
+        let shows = try await client.imdbLiteRecent(.init(mediaType: .tv, page: 2), now: now)
+        XCTAssertEqual(shows.results.map(\.title), ["New Series"])
+        XCTAssertNil(shows.nextPage)
+    }
+
+    func testIMDbLiteCacheServesStalePagesAfterFailureAndEvictsOldEntries() async throws {
+        let cache = CargoIMDbLiteCache<Int, String>(capacity: 1, lifetime: 0, fallbackLifetime: 60)
+        _ = try await cache.value(for: 1) { "Cached" }
+        let (value, cachedAt) = try await cache.value(for: 1) { throw URLError(.notConnectedToInternet) }
+        XCTAssertEqual(value, "Cached")
+        XCTAssertNotNil(cachedAt)
+        _ = try await cache.value(for: 2) { "New" }
+        do {
+            _ = try await cache.value(for: 1) { throw URLError(.notConnectedToInternet) }
+            XCTFail("The oldest entry should have been evicted.")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+    }
+
+    @MainActor
+    func testIMDbLiteGenreAndRecentRoutesValidateInputAndRequirePairing() async throws {
+        let controller = StubIMDbLiteController()
+        let router = CargoRemoteAPIRouter(controller: controller, token: "test-token")
+        let clientID = UUID()
+        func request(_ route: String, _ json: String, authorized: Bool = true) async -> CargoAPIResponse {
+            await router.handle(CargoAPIRequest(
+                method: "POST", uri: "/v1/imdb-lite/" + route, headers: authorized
+                    ? ["authorization": "Bearer test-token", "x-cargo-client-id": clientID.uuidString]
+                    : [:],
+                body: Data(json.utf8)
+            ))
+        }
+
+        let unauthorized = await request("genres", "{}", authorized: false)
+        XCTAssertEqual(unauthorized.statusCode, 401)
+        let genres = await request("genres", "{}")
+        XCTAssertEqual(genres.statusCode, 200)
+        let list = try JSONDecoder().decode(CargoAPIEnvelope<[CargoIMDbLiteGenre]>.self, from: genres.body)
+        XCTAssertEqual(list.data?.map(\.id), [35])
+
+        let mixed = await request("search", #"{"query":"","mediaType":"tv","companyID":12,"genreID":35,"page":1}"#)
+        let mixedQuery = await request("search", #"{"query":"Comedy","mediaType":"tv","genreID":35,"page":1}"#)
+        let invalidID = await request("search", #"{"query":"","mediaType":"tv","genreID":0,"page":1}"#)
+        XCTAssertEqual([mixed.statusCode, mixedQuery.statusCode, invalidID.statusCode], [400, 400, 400])
+        XCTAssertNil(controller.searchRequest)
+
+        let browse = await request("search", #"{"query":" ","mediaType":"tv","genreID":35,"page":2}"#)
+        XCTAssertEqual(browse.statusCode, 200)
+        XCTAssertEqual(controller.searchRequest, .init(query: "", mediaType: .tv, genreID: 35, page: 2))
+        XCTAssertEqual(controller.searchClientID, clientID)
+
+        let invalidRecent = await request("recent", #"{"mediaType":"all","page":1}"#)
+        XCTAssertEqual(invalidRecent.statusCode, 400)
+        XCTAssertNil(controller.recentRequest)
+        let recent = await request("recent", #"{"mediaType":"tv","page":2}"#)
+        XCTAssertEqual(recent.statusCode, 200)
+        XCTAssertEqual(controller.recentRequest, .init(mediaType: .tv, page: 2))
+        XCTAssertEqual(controller.recentClientID, clientID)
     }
 
     @MainActor
@@ -1730,6 +1813,18 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
     var searchRequest: CargoIMDbLiteSearchRequest?
     var searchClientID: UUID?
     var companyQuery: String?
+    var recentRequest: CargoIMDbLiteRecentRequest?
+    var recentClientID: UUID?
+
+    func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
+        [.init(id: 35, name: "Comedy", mediaTypes: [.movie, .tv])]
+    }
+
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        recentRequest = request
+        recentClientID = clientID
+        return CargoIMDbLiteSearchPage(results: [], nextPage: nil)
+    }
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
         searchRequest = request
@@ -1796,6 +1891,30 @@ private final class IMDbLiteProviderFixtureProtocol: URLProtocol {
         }
         let json: String
         switch url.path {
+        case "/3/genre/movie/list":
+            json = #"{"genres":[{"id":37,"name":"Western"},{"id":35,"name":"Comedy"}]}"#
+        case "/3/genre/tv/list":
+            json = #"{"genres":[{"id":35,"name":"Comedy"},{"id":18,"name":"Drama"}]}"#
+        case "/3/discover/tv" where values.contains(URLQueryItem(name: "with_genres", value: "35"))
+            && values.contains(URLQueryItem(name: "page", value: "2")):
+            json = #"{"total_pages":3,"results":[{"id":26,"name":"Comedy Series","first_air_date":"2026-01-01"}]}"#
+        case "/3/discover/movie" where values.contains(URLQueryItem(name: "primary_release_date.gte", value: "2026-01-01"))
+            && values.contains(URLQueryItem(name: "primary_release_date.lte", value: "2026-04-01"))
+            && values.contains(URLQueryItem(name: "sort_by", value: "primary_release_date.desc")):
+            json = #"""
+            {"total_pages":2,"results":[
+              {"id":27,"title":"Earlier","release_date":"2026-01-01"},
+              {"id":28,"title":"Upcoming","release_date":"2026-04-02"},
+              {"id":29,"title":"Today","release_date":"2026-04-01"},
+              {"id":30,"title":"Old","release_date":"2025-12-31"},
+              {"id":31,"title":"Undated"}
+            ]}
+            """#
+        case "/3/discover/tv" where values.contains(URLQueryItem(name: "first_air_date.gte", value: "2026-01-01"))
+            && values.contains(URLQueryItem(name: "first_air_date.lte", value: "2026-04-01"))
+            && values.contains(URLQueryItem(name: "sort_by", value: "first_air_date.desc"))
+            && values.contains(URLQueryItem(name: "page", value: "2")):
+            json = #"{"total_pages":2,"results":[{"id":26,"name":"New Series","first_air_date":"2026-03-20"}]}"#
         case "/3/discover/movie" where values.contains(URLQueryItem(name: "with_companies", value: "12"))
             && values.contains(URLQueryItem(name: "page", value: "2")):
             json = #"{"total_pages":3,"results":[{"id":25,"title":"Movie on Page Two","release_date":"2026-01-01"}]}"#
@@ -1824,7 +1943,7 @@ private final class IMDbLiteProviderFixtureProtocol: URLProtocol {
                 #"{"id":\#(id),"name":"Actor \#(id)","roles":[{"character":"Lead"},{"character":"Guest"}]}"#
             }.joined(separator: ",")
             json = """
-            {"id":25,"name":"Fixture Show","genres":[{"name":"Comedy"}],
+            {"id":25,"name":"Fixture Show","genres":[{"id":35,"name":"Comedy"}],
              "created_by":[{"id":23,"name":"Example Creator"}],"aggregate_credits":{"cast":[\(cast)]}}
             """
         default:

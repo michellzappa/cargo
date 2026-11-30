@@ -501,6 +501,7 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let connectionsURL: URL?
     public let productionCompanies: [CargoIMDbLiteCompany]?
     public let genres: [String]?
+    public let genreOptions: [CargoIMDbLiteGenre]?
     public let directorOrCreatorCredits: [CargoIMDbLiteCastMember]?
     public let tagline: String?
     public let backdropURL: String?
@@ -541,6 +542,7 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         connectionsURL: URL?,
         productionCompanies: [CargoIMDbLiteCompany]? = nil,
         genres: [String]? = nil,
+        genreOptions: [CargoIMDbLiteGenre]? = nil,
         directorOrCreatorCredits: [CargoIMDbLiteCastMember]? = nil,
         tagline: String? = nil,
         backdropURL: String? = nil,
@@ -580,6 +582,7 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         self.connectionsURL = connectionsURL
         self.productionCompanies = productionCompanies
         self.genres = genres
+        self.genreOptions = genreOptions
         self.directorOrCreatorCredits = directorOrCreatorCredits
         self.tagline = tagline
         self.backdropURL = backdropURL
@@ -620,17 +623,54 @@ public enum CargoIMDbLiteMediaType: String, Codable, CaseIterable, Sendable, Ide
     }
 }
 
-public struct CargoIMDbLiteSearchRequest: Codable, Equatable, Sendable {
+public struct CargoIMDbLiteGenre: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let mediaTypes: [CargoIMDbLiteMediaType]
+
+    public init(id: Int, name: String, mediaTypes: [CargoIMDbLiteMediaType]) {
+        self.id = id
+        self.name = name
+        self.mediaTypes = mediaTypes
+    }
+}
+
+public struct CargoIMDbLiteRecentRequest: Codable, Hashable, Sendable {
+    public let mediaType: CargoIMDbLiteMediaType
+    public let page: Int
+
+    public init(mediaType: CargoIMDbLiteMediaType = .movie, page: Int = 1) {
+        self.mediaType = mediaType
+        self.page = page
+    }
+
+    public var isValid: Bool { mediaType != .all && (1...500).contains(page) }
+}
+
+public struct CargoIMDbLiteSearchRequest: Codable, Hashable, Sendable {
     public let query: String
     public let mediaType: CargoIMDbLiteMediaType
     public let companyID: Int?
+    public let genreID: Int?
     public let page: Int
 
-    public init(query: String, mediaType: CargoIMDbLiteMediaType = .all, companyID: Int? = nil, page: Int = 1) {
+    public init(
+        query: String, mediaType: CargoIMDbLiteMediaType = .all,
+        companyID: Int? = nil, genreID: Int? = nil, page: Int = 1
+    ) {
         self.query = query
         self.mediaType = mediaType
         self.companyID = companyID
+        self.genreID = genreID
         self.page = page
+    }
+
+    public func validated() -> Self? {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...500).contains(page), query.count <= 300 else { return nil }
+        let ids = [companyID, genreID].compactMap { $0 }
+        guard ids.allSatisfy({ $0 > 0 }), ids.count + (query.isEmpty ? 0 : 1) == 1 else { return nil }
+        return Self(query: query, mediaType: mediaType, companyID: companyID, genreID: genreID, page: page)
     }
 }
 
@@ -677,9 +717,13 @@ public struct CargoIMDbLiteSearchPage: Codable, Equatable, Sendable {
     public let results: [CargoIMDbLiteSearchHit]
     public let nextPage: Int?
 
-    public init(results: [CargoIMDbLiteSearchHit], nextPage: Int?) {
+    /// Set when the provider failed and Cargo returned a previously fetched page.
+    public let cachedAt: Date?
+
+    public init(results: [CargoIMDbLiteSearchHit], nextPage: Int?, cachedAt: Date? = nil) {
         self.results = results
         self.nextPage = nextPage
+        self.cachedAt = cachedAt
     }
 }
 
@@ -1823,16 +1867,24 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         query: String,
         mediaType: CargoIMDbLiteMediaType = .all,
         companyID: Int? = nil,
+        genreID: Int? = nil,
         page: Int = 1
     ) async throws -> CargoIMDbLiteSearchPage {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isTitleSearch = companyID == nil && !query.isEmpty
-        let isCompanyBrowse = companyID.map { $0 > 0 && query.isEmpty } ?? false
-        guard page > 0, isTitleSearch || isCompanyBrowse else { throw ClientError.invalidRequest }
-        return try await post(
-            "v1/imdb-lite/search",
-            body: CargoIMDbLiteSearchRequest(query: query, mediaType: mediaType, companyID: companyID, page: page)
-        )
+        try await searchIMDbLite(.init(query: query, mediaType: mediaType, companyID: companyID, genreID: genreID, page: page))
+    }
+
+    public func searchIMDbLite(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
+        guard let search = request.validated() else { throw ClientError.invalidRequest }
+        return try await post("v1/imdb-lite/search", body: search)
+    }
+
+    public func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
+        try await post("v1/imdb-lite/genres", body: [String: String]())
+    }
+
+    public func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest = .init()) async throws -> CargoIMDbLiteSearchPage {
+        guard request.isValid else { throw ClientError.invalidRequest }
+        return try await post("v1/imdb-lite/recent", body: request)
     }
 
     public func searchIMDbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {

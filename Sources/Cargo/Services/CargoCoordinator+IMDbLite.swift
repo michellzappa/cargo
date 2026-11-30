@@ -1,6 +1,8 @@
 import struct CargoRemoteKit.CargoIMDbLiteBookmark
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoIMDbLiteCompany
+import struct CargoRemoteKit.CargoIMDbLiteGenre
+import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 import struct CargoRemoteKit.CargoIMDbLitePeoplePage
 import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
@@ -50,6 +52,26 @@ extension CargoCoordinator {
             return try await client.imdbLiteSearch(request)
         }
         return try await CargoRemoteController(coordinator: self).imdbLiteSearch(request, clientID: nil)
+    }
+
+    func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else {
+                throw CargoRemoteAPIClient.ClientError.invalidResponse
+            }
+            return try await client.imdbLiteGenres()
+        }
+        return try await CargoRemoteController(coordinator: self).imdbLiteGenres()
+    }
+
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest) async throws -> CargoIMDbLiteSearchPage {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else {
+                throw CargoRemoteAPIClient.ClientError.invalidResponse
+            }
+            return try await client.imdbLiteRecent(request)
+        }
+        return try await CargoRemoteController(coordinator: self).imdbLiteRecent(request, clientID: nil)
     }
 
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {

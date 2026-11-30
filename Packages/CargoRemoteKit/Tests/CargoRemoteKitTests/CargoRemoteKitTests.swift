@@ -34,7 +34,17 @@ private final class IMDbLiteFixtureURLProtocol: URLProtocol {
             let companyID = body?["companyID"] as? Int
             let isTitleSearch = query == "tt14218830" && companyID == nil
             let isCompanyBrowse = query == "" && companyID == 41077
-            isExpectedRequest = hasPairedHeaders && (isTitleSearch || isCompanyBrowse) && mediaType == "tv" && page == 1
+            let genreID = body?["genreID"] as? Int
+            let isGenreBrowse = query == "" && companyID == nil && genreID == 35
+            isExpectedRequest = hasPairedHeaders && mediaType == "tv" && page == 1
+                && (isGenreBrowse || (genreID == nil && (isTitleSearch || isCompanyBrowse)))
+        case "/v1/imdb-lite/genres":
+            responseFixture = "IMDbLiteGenres"
+            isExpectedRequest = hasPairedHeaders && body?.isEmpty == true
+        case "/v1/imdb-lite/recent":
+            responseFixture = "IMDbLiteRecentPage"
+            isExpectedRequest = hasPairedHeaders && (body?["mediaType"] as? String) == "tv"
+                && (body?["page"] as? Int) == 2
         case "/v1/imdb-lite/companies":
             responseFixture = "IMDbLiteCompanies"
             isExpectedRequest = hasPairedHeaders && (body?["query"] as? String) == "A24"
@@ -503,6 +513,28 @@ final class CargoRemoteKitTests: XCTestCase {
         } catch let error as CargoRemoteAPIClient.ClientError {
             XCTAssertEqual(error, .invalidRequest)
         }
+    }
+
+    func testIMDbLiteGenreAndRecentPostFixtures() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [IMDbLiteFixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = CargoRemoteAPIClient(
+            baseURL: URL(string: "https://cargo.example")!,
+            token: "fixture-token",
+            clientID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
+            session: session
+        )
+        let genres = try await client.imdbLiteGenres()
+        XCTAssertEqual(genres.first, .init(id: 35, name: "Comedy", mediaTypes: [.movie, .tv]))
+        let genreTitles = try await client.searchIMDbLite(query: "", mediaType: .tv, genreID: 35)
+        XCTAssertEqual(genreTitles.results.first?.title, "Abbott Elementary")
+        let recent = try await client.imdbLiteRecent(.init(mediaType: .tv, page: 2))
+        XCTAssertEqual(recent.results.first?.id, "tmdb:tv:125935")
+        XCTAssertEqual(recent.nextPage, 3)
+        XCTAssertNotNil(recent.cachedAt)
+        XCTAssertNil(CargoIMDbLiteSearchRequest(query: "", companyID: 1, genreID: 35).validated())
     }
 
     func testIMDbLitePersonTrendingAndPeoplePostFixtures() async throws {

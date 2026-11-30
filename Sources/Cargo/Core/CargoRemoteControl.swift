@@ -1346,6 +1346,8 @@ protocol CargoRemoteControlling: AnyObject {
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle
     func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
+    func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre]
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany]
     func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson
@@ -1544,21 +1546,54 @@ final class CargoRemoteController: CargoRemoteControlling {
     }
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
-        let page: CargoIMDbLiteSearchPage
-        do {
-            page = try await imdbLiteProvider().imdbLiteSearch(request)
-        } catch {
-            throw CargoRemoteAPIError.metadataUnavailable
+        guard let search = request.validated() else {
+            throw CargoRemoteAPIError.badRequest("Provide one title query, company ID, or genre ID and a valid page.")
         }
-        let hits = imdbLiteLibraryStatus(page.results, clientID: clientID)
-        return CargoIMDbLiteSearchPage(results: hits, nextPage: page.nextPage)
+        return try await imdbLitePage(.search(search), clientID: clientID) { provider in
+            try await provider.imdbLiteSearch(search)
+        }
     }
 
     func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        try await imdbLitePage(.trending(page), clientID: clientID) { provider in
+            try await provider.imdbLiteTrending(page: page)
+        }
+    }
+
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        guard request.isValid else { throw CargoRemoteAPIError.badRequest("Choose Movies or TV and a valid page.") }
+        return try await imdbLitePage(.recent(request), clientID: clientID) { provider in
+            try await provider.imdbLiteRecent(request)
+        }
+    }
+
+    func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
         do {
-            let result = try await imdbLiteProvider().imdbLiteTrending(page: page)
-            let hits = imdbLiteLibraryStatus(result.results, clientID: clientID)
-            return CargoIMDbLiteSearchPage(results: hits, nextPage: result.nextPage)
+            let provider = try imdbLiteProvider()
+            let (genres, _) = try await coordinator.imdbLiteGenreCache.value(for: provider.apiKey) {
+                try await provider.imdbLiteGenres()
+            }
+            return genres
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+    }
+
+    private func imdbLitePage(
+        _ key: CargoIMDbLitePageKey, clientID: UUID?,
+        load: @escaping @Sendable (TMDBClient) async throws -> CargoIMDbLiteSearchPage
+    ) async throws -> CargoIMDbLiteSearchPage {
+        do {
+            let provider = try imdbLiteProvider()
+            let (page, cachedAt) = try await coordinator.imdbLitePageCache.value(
+                for: CargoIMDbLiteProviderPageKey(apiKey: provider.apiKey, page: key)
+            ) {
+                try await load(provider)
+            }
+            return CargoIMDbLiteSearchPage(
+                results: imdbLiteLibraryStatus(page.results, clientID: clientID),
+                nextPage: page.nextPage, cachedAt: cachedAt
+            )
         } catch {
             throw CargoRemoteAPIError.metadataUnavailable
         }

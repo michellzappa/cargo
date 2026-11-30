@@ -1,5 +1,7 @@
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoIMDbLiteCompany
+import struct CargoRemoteKit.CargoIMDbLiteGenre
+import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 import struct CargoRemoteKit.CargoIMDbLitePeoplePage
 import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLiteSearchPage
@@ -279,19 +281,19 @@ final class CargoRemoteAPIRouter {
             return success(try await controller.imdbLiteSeason(tmdbID: payload.tmdbID, season: payload.season), requestID: requestID)
         case "/v1/imdb-lite/search":
             let payload = try imdbLiteRequest(CargoIMDbLiteSearchRequest.self, from: request)
-            let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let validTarget = if let companyID = payload.companyID {
-                companyID > 0 && query.isEmpty
-            } else {
-                !query.isEmpty && query.count <= 300
+            guard let search = payload.validated() else {
+                throw CargoRemoteAPIError.badRequest("Provide one title query, company ID, or genre ID and a valid page.")
             }
-            guard validTarget, (1...500).contains(payload.page) else {
-                throw CargoRemoteAPIError.badRequest("Provide one title query or company ID and a valid page.")
-            }
-            let search = CargoIMDbLiteSearchRequest(
-                query: query, mediaType: payload.mediaType, companyID: payload.companyID, page: payload.page
-            )
             return success(try await controller.imdbLiteSearch(search, clientID: clientID), requestID: requestID)
+        case "/v1/imdb-lite/genres":
+            _ = try imdbLiteRequest([String: String].self, from: request)
+            return success(try await controller.imdbLiteGenres(), requestID: requestID)
+        case "/v1/imdb-lite/recent":
+            let payload = try imdbLiteRequest(CargoIMDbLiteRecentRequest.self, from: request)
+            guard payload.isValid else {
+                throw CargoRemoteAPIError.badRequest("Choose Movies or TV and a valid page.")
+            }
+            return success(try await controller.imdbLiteRecent(payload, clientID: clientID), requestID: requestID)
         case "/v1/imdb-lite/companies":
             let payload = try imdbLiteRequest(CargoAPISearchRequest.self, from: request)
             let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -620,6 +622,14 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
         try await post("v1/imdb-lite/search", body: request)
+    }
+
+    func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
+        try await post("v1/imdb-lite/genres", body: [String: String]())
+    }
+
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest) async throws -> CargoIMDbLiteSearchPage {
+        try await post("v1/imdb-lite/recent", body: request)
     }
 
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {

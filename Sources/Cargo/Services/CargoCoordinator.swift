@@ -1,3 +1,6 @@
+import struct CargoRemoteKit.CargoIMDbLiteGenre
+import struct CargoRemoteKit.CargoIMDbLiteSearchPage
+
 import EasySubsKit
 import Foundation
 import os
@@ -21,6 +24,13 @@ struct CargoBackgroundCycleSummary: Sendable {
 
 @MainActor
 final class CargoCoordinator {
+    let imdbLitePageCache = CargoIMDbLiteCache<CargoIMDbLiteProviderPageKey, CargoIMDbLiteSearchPage>(
+        capacity: 64, lifetime: 300, fallbackLifetime: 86_400
+    )
+    let imdbLiteGenreCache = CargoIMDbLiteCache<String, [CargoIMDbLiteGenre]>(
+        capacity: 1, lifetime: 86_400, fallbackLifetime: 86_400
+    )
+
     enum SettingsError: LocalizedError {
         case emptyDirectoryName
         case invalidIMDbWatchlistURL
