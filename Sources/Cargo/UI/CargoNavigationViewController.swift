@@ -403,10 +403,6 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         SidebarSelectionRowView()
     }
 
-    func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-        (rowView as? SidebarSelectionRowView)?.refreshSelectionAppearance()
-    }
-
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard sidebarRows.indices.contains(row) else { return nil }
         switch sidebarRows[row] {
@@ -459,31 +455,7 @@ private final class SidebarHeaderCellView: NSTableCellView {
 }
 
 private final class SidebarSelectionRowView: CargoSelectionRowView {
-    override var isSelected: Bool {
-        didSet { refreshSelectionAppearance() }
-    }
-
-    override var isEmphasized: Bool {
-        didSet { refreshSelectionAppearance() }
-    }
-
-    func refreshSelectionAppearance() {
-        for case let cell as SidebarCellView in subviews {
-            cell.updateSelection(selected: isSelected, emphasized: isEmphasized)
-        }
-        needsDisplay = true
-    }
-
-    override func drawSelection(in dirtyRect: NSRect) {
-        if isEmphasized {
-            let rect = bounds.insetBy(dx: 2, dy: 1)
-            guard !rect.isEmpty else { return }
-            Theme.selectedIconBackground.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
-        } else {
-            super.drawSelection(in: dirtyRect)
-        }
-    }
+    override var emphasizedSelectionColor: NSColor { .labelColor }
 }
 
 private final class SidebarCellView: NSTableCellView {
@@ -495,6 +467,7 @@ private final class SidebarCellView: NSTableCellView {
         super.init(frame: .zero)
         self.identifier = identifier
         iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.contentTintColor = Theme.accentColor
         countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         addSubview(iconView)
@@ -518,20 +491,8 @@ private final class SidebarCellView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func updateSelection(selected: Bool, emphasized: Bool) {
-        let usesGoldFill = selected && emphasized
-        iconView.contentTintColor = usesGoldFill ? .black : selected ? .secondaryLabelColor : Theme.accentColor
-        titleLabel.textColor = usesGoldFill ? .black : .labelColor
-        countLabel.textColor = usesGoldFill ? NSColor.black.withAlphaComponent(0.72) : .secondaryLabelColor
-    }
-
     func configure(title: String, symbol: String, count: Int) {
         iconView.image = Theme.symbol(symbol, pointSize: 14, weight: .regular)
-        if let row = superview as? SidebarSelectionRowView {
-            updateSelection(selected: row.isSelected, emphasized: row.isEmphasized)
-        } else {
-            updateSelection(selected: false, emphasized: false)
-        }
         titleLabel.stringValue = title
         countLabel.stringValue = count > 0 ? String(count) : ""
     }
