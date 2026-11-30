@@ -39,7 +39,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         view = NSView()
 
         let layout = NSCollectionViewFlowLayout()
-        layout.itemSize = NSSize(width: 156, height: 272)
+        layout.itemSize = NSSize(width: 156, height: 282)
         layout.minimumInteritemSpacing = 18
         layout.minimumLineSpacing = 22
         layout.sectionInset = NSEdgeInsets(top: 18, left: 18, bottom: 24, right: 18)
@@ -154,27 +154,15 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
 
 @MainActor
 private final class PosterGridItem: NSCollectionViewItem {
-    private let posterView = NSImageView()
+    private let posterView = CargoPosterArtworkView(cornerRadius: 6, placeholderSize: 28)
     private let titleLabel = Theme.label(style: .rowTitle, wraps: true)
     private let detailLabel = Theme.label(style: .detail, wraps: false)
-    private var posterURL: URL?
-    private var posterLoadTask: Task<Void, Never>?
-    private var loadedPosterURL: URL?
     private var action: RowAction?
     private var menuActions: [RowAction] = []
 
     override func loadView() {
         let card = PosterCardView()
         view = card
-
-        posterView.imageScaling = .scaleProportionallyUpOrDown
-        posterView.image = Theme.symbol("film", pointSize: 28, weight: .light)
-        posterView.contentTintColor = .tertiaryLabelColor
-        posterView.wantsLayer = true
-        posterView.layer?.cornerRadius = 6
-        posterView.layer?.masksToBounds = true
-        posterView.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-        posterView.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.alignment = .center
         titleLabel.maximumNumberOfLines = 2
@@ -193,7 +181,7 @@ private final class PosterGridItem: NSCollectionViewItem {
             posterView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             posterView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             posterView.topAnchor.constraint(equalTo: view.topAnchor),
-            posterView.heightAnchor.constraint(equalToConstant: 224),
+            posterView.heightAnchor.constraint(equalTo: posterView.widthAnchor, multiplier: 1.5),
             labels.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
             labels.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
             labels.topAnchor.constraint(equalTo: posterView.bottomAnchor, constant: 8),
@@ -202,8 +190,7 @@ private final class PosterGridItem: NSCollectionViewItem {
     }
 
     func configure(with row: ListRow) {
-        let previousPosterURL = posterURL
-        posterURL = row.thumbnail
+        posterView.load(row.thumbnail)
         action = row.primaryAction
         menuActions = row.menuActions
         titleLabel.stringValue = row.title
@@ -212,30 +199,6 @@ private final class PosterGridItem: NSCollectionViewItem {
         view.toolTip = row.title
         installMenu()
 
-        if previousPosterURL != row.thumbnail {
-            posterLoadTask?.cancel()
-            posterLoadTask = nil
-            loadedPosterURL = nil
-            posterView.image = Theme.symbol("film", pointSize: 28, weight: .light)
-        }
-        guard let url = row.thumbnail,
-              loadedPosterURL != url,
-              posterLoadTask == nil
-        else { return }
-
-        if let cachedImage = PosterCache.shared.cachedImage(for: url) {
-            posterView.image = cachedImage
-            loadedPosterURL = url
-            return
-        }
-
-        posterLoadTask = Task { @MainActor [weak self] in
-            let image = await PosterCache.shared.image(for: url)
-            guard let self, !Task.isCancelled, self.posterURL == url else { return }
-            self.posterView.image = image ?? Theme.symbol("film", pointSize: 28, weight: .light)
-            self.loadedPosterURL = url
-            self.posterLoadTask = nil
-        }
     }
 
     private func installMenu() {

@@ -1147,7 +1147,7 @@ private final class RecommendationCardView: NSView {
 
     private let hit: CargoIMDbLiteSearchHit
     private let onSelect: ((CargoIMDbLiteSearchHit) -> Void)?
-    private let posterView = RecommendationPosterView()
+    private let posterView = CargoPosterArtworkView(cornerRadius: 8, placeholderSize: 24)
 
     private var isInteractive: Bool { onSelect != nil }
 
@@ -1157,7 +1157,7 @@ private final class RecommendationCardView: NSView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
-        posterView.load(hit.posterURL)
+        posterView.load(hit.posterURL.flatMap(URL.init(string:)))
         addSubview(posterView)
 
         let titleLabel = Theme.label(hit.title, style: .rowTitle, lineBreak: .byTruncatingTail, wraps: false)
@@ -1221,73 +1221,6 @@ private final class RecommendationCardView: NSView {
     @objc private func handleClick() {
         guard isInteractive else { return }
         onSelect?(hit)
-    }
-}
-
-@MainActor
-private final class RecommendationPosterView: NSImageView {
-    private var targetURL: URL?
-    private var loadTask: Task<Void, Never>?
-
-    init() {
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.masksToBounds = true
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-        showFallback()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    deinit {
-        loadTask?.cancel()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-    }
-
-    func load(_ urlString: String?) {
-        loadTask?.cancel()
-        loadTask = nil
-
-        guard let url = urlString.flatMap(URL.init(string:)) else {
-            targetURL = nil
-            showFallback()
-            return
-        }
-
-        targetURL = url
-        if let cached = PosterCache.shared.cachedImage(for: url) {
-            showPoster(cached)
-            return
-        }
-
-        showFallback()
-        loadTask = Task { @MainActor [weak self] in
-            let image = await PosterCache.shared.image(for: url)
-            guard let self, !Task.isCancelled, self.targetURL == url else { return }
-            if let image {
-                self.showPoster(image)
-            }
-            self.loadTask = nil
-        }
-    }
-
-    private func showFallback() {
-        imageScaling = .scaleNone
-        contentTintColor = .tertiaryLabelColor
-        image = Theme.symbol("film", pointSize: 24, weight: .light)
-    }
-
-    private func showPoster(_ image: NSImage) {
-        imageScaling = .scaleProportionallyUpOrDown
-        contentTintColor = nil
-        self.image = image
     }
 }
 

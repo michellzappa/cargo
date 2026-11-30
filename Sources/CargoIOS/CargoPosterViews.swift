@@ -43,27 +43,27 @@ struct CargoPosterImage: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .fill(.quaternary)
-
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "film.stack")
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(.tertiary)
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(.quaternary)
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "film.stack")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.tertiary)
+                }
             }
-        }
-        .aspectRatio(2.0 / 3.0, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-        .task(id: urlString) {
-            image = nil
-            guard let data = await CargoPosterImageCache.shared.data(for: urlString) else { return }
-            image = UIImage(data: data)
-        }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .task(id: urlString) {
+                image = nil
+                guard let data = await CargoPosterImageCache.shared.data(for: urlString),
+                      !Task.isCancelled else { return }
+                image = UIImage(data: data)
+            }
     }
 }
 

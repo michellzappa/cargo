@@ -1,0 +1,84 @@
+import AppKit
+
+@MainActor
+final class CargoPosterArtworkView: NSView {
+    private let placeholder = NSImageView()
+    private let cornerRadius: CGFloat
+    private var posterURL: URL?
+    private var loadTask: Task<Void, Never>?
+
+    private var image: NSImage? {
+        didSet {
+            placeholder.isHidden = image != nil
+            needsDisplay = true
+        }
+    }
+
+    init(cornerRadius: CGFloat, placeholderSize: CGFloat) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = cornerRadius
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+
+        placeholder.image = Theme.symbol("film", pointSize: placeholderSize, weight: .light)
+        placeholder.imageScaling = .scaleNone
+        placeholder.contentTintColor = .tertiaryLabelColor
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(placeholder)
+        NSLayoutConstraint.activate([
+            placeholder.leadingAnchor.constraint(equalTo: leadingAnchor),
+            placeholder.trailingAnchor.constraint(equalTo: trailingAnchor),
+            placeholder.topAnchor.constraint(equalTo: topAnchor),
+            placeholder.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        loadTask?.cancel()
+    }
+
+    func load(_ url: URL?) {
+        guard posterURL != url else { return }
+        posterURL = url
+        loadTask?.cancel()
+        loadTask = nil
+        image = url.flatMap { PosterCache.shared.cachedImage(for: $0) }
+        guard let url, image == nil else { return }
+
+        loadTask = Task { @MainActor [weak self] in
+            let image = await PosterCache.shared.image(for: url)
+            guard let self, !Task.isCancelled, self.posterURL == url else { return }
+            self.image = image
+            self.loadTask = nil
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let image, image.size.width > 0, image.size.height > 0, !bounds.isEmpty else { return }
+
+        let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
+        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        let destination = NSRect(
+            x: bounds.midX - size.width / 2,
+            y: bounds.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).addClip()
+        image.draw(in: destination, from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
