@@ -92,7 +92,7 @@ enum Theme {
 }
 
 /// Draws Cargo's table selection with a legible fill in both appearances.
-final class CargoSelectionRowView: NSTableRowView {
+class CargoSelectionRowView: NSTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 
     override func drawSelection(in dirtyRect: NSRect) {

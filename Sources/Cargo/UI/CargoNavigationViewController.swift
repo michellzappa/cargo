@@ -110,7 +110,6 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     }
 
     func select(_ page: Page) {
-        let previousPage = selectedPage
         selectedPage = page
         let controller = pages[page] ?? {
             let controller = page.makeViewController(coordinator: coordinator)
@@ -137,19 +136,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         if let row = sidebarRows.firstIndex(of: .page(page)), sidebarTableView.selectedRow != row {
             sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
-        if previousPage != page {
-            updateSidebarIcon(for: previousPage, isSelected: false)
-        }
-        updateSidebarIcon(for: page, isSelected: true)
         onSelectionChange?(page, controller.subtitle)
-    }
-
-    private func updateSidebarIcon(for page: Page, isSelected: Bool) {
-        guard let row = sidebarRows.firstIndex(of: .page(page)),
-              let cell = sidebarTableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView else {
-            return
-        }
-        cell.setSelectedIcon(isSelected)
     }
 
     var currentPage: PageViewController? { pages[selectedPage] }
@@ -193,6 +180,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         sidebarTableView.addTableColumn(column)
         sidebarTableView.headerView = nil
         sidebarTableView.style = .sourceList
+        sidebarTableView.selectionHighlightStyle = .regular
         sidebarTableView.rowHeight = 28
         sidebarTableView.backgroundColor = .clear
         sidebarTableView.allowsEmptySelection = false
@@ -363,7 +351,11 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        CargoSelectionRowView()
+        SidebarSelectionRowView()
+    }
+
+    func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        (rowView as? SidebarSelectionRowView)?.refreshSelectionAppearance()
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -380,7 +372,6 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? SidebarCellView
                 ?? SidebarCellView(identifier: identifier)
             cell.configure(title: page.title, symbol: page.symbolName, count: page.count(in: coordinator))
-            cell.setSelectedIcon(page == selectedPage)
             return cell
         }
     }
@@ -418,9 +409,35 @@ private final class SidebarHeaderCellView: NSTableCellView {
     }
 }
 
-/// Sidebar row with a gold background behind the selected icon.
+private final class SidebarSelectionRowView: CargoSelectionRowView {
+    override var isSelected: Bool {
+        didSet { refreshSelectionAppearance() }
+    }
+
+    override var isEmphasized: Bool {
+        didSet { refreshSelectionAppearance() }
+    }
+
+    func refreshSelectionAppearance() {
+        (view(atColumn: 0) as? SidebarCellView)?.updateSelection(
+            selected: isSelected, emphasized: isEmphasized
+        )
+        needsDisplay = true
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        if isEmphasized {
+            let rect = bounds.insetBy(dx: 2, dy: 1)
+            guard !rect.isEmpty else { return }
+            Theme.selectedIconBackground.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+        } else {
+            super.drawSelection(in: dirtyRect)
+        }
+    }
+}
+
 private final class SidebarCellView: NSTableCellView {
-    private let iconBackground = NSView()
     private let iconView = NSImageView()
     private let titleLabel = Theme.label(style: .body)
     private let countLabel = Theme.label(style: .detail)
@@ -428,14 +445,9 @@ private final class SidebarCellView: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        iconBackground.wantsLayer = true
-        iconBackground.layer?.cornerRadius = 5
-        iconBackground.translatesAutoresizingMaskIntoConstraints = false
         iconView.translatesAutoresizingMaskIntoConstraints = false
         countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        // AppKit can tint the image view's entire layer when the window is inactive.
-        addSubview(iconBackground)
         addSubview(iconView)
         addSubview(titleLabel)
         addSubview(countLabel)
@@ -446,10 +458,6 @@ private final class SidebarCellView: NSTableCellView {
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 20),
             iconView.heightAnchor.constraint(equalToConstant: 20),
-            iconBackground.leadingAnchor.constraint(equalTo: iconView.leadingAnchor),
-            iconBackground.trailingAnchor.constraint(equalTo: iconView.trailingAnchor),
-            iconBackground.topAnchor.constraint(equalTo: iconView.topAnchor),
-            iconBackground.bottomAnchor.constraint(equalTo: iconView.bottomAnchor),
             titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             countLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 6),
@@ -461,13 +469,20 @@ private final class SidebarCellView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func setSelectedIcon(_ isSelected: Bool) {
-        iconView.contentTintColor = isSelected ? .black : Theme.accentColor
-        iconBackground.layer?.backgroundColor = isSelected ? Theme.selectedIconBackground.cgColor : nil
+    func updateSelection(selected: Bool, emphasized: Bool) {
+        let usesGoldFill = selected && emphasized
+        iconView.contentTintColor = usesGoldFill ? .black : selected ? .secondaryLabelColor : Theme.accentColor
+        titleLabel.textColor = usesGoldFill ? .black : .labelColor
+        countLabel.textColor = usesGoldFill ? NSColor.black.withAlphaComponent(0.72) : .secondaryLabelColor
     }
 
     func configure(title: String, symbol: String, count: Int) {
         iconView.image = Theme.symbol(symbol, pointSize: 14, weight: .regular)
+        if let row = superview as? SidebarSelectionRowView {
+            updateSelection(selected: row.isSelected, emphasized: row.isEmphasized)
+        } else {
+            updateSelection(selected: false, emphasized: false)
+        }
         titleLabel.stringValue = title
         countLabel.stringValue = count > 0 ? String(count) : ""
     }
