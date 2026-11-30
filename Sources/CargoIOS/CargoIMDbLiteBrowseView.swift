@@ -45,7 +45,7 @@ struct CargoIMDbLiteBrowseView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 searchControls
                 companyBrowser
                 titleResults
@@ -277,7 +277,7 @@ struct CargoIMDbLiteBrowseView: View {
         } else if hits.isEmpty, isSearching {
             ProgressView("Loading titles…")
                 .frame(maxWidth: .infinity, minHeight: 120)
-        } else if hits.isEmpty, hasSearched {
+        } else if hits.isEmpty, hasSearched, nextPage == nil {
             ContentUnavailableView(
                 "No titles found",
                 systemImage: "film",
@@ -311,11 +311,13 @@ struct CargoIMDbLiteBrowseView: View {
                 .frame(maxWidth: .infinity)
         }
 
-        if let nextPage, searchError == nil {
-            Button("Load more titles") { requestTitlePage(nextPage) }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity)
-                .disabled(isSearching || !model.isConnected)
+        if let nextPage, searchError == nil, !isSearching, model.isConnected,
+           selectedDetail == nil, releaseSearchQuery == nil {
+            Color.clear
+                .frame(height: 1)
+                .accessibilityHidden(true)
+                .id(nextPage)
+                .onAppear { requestTitlePage(nextPage) }
         }
     }
 
@@ -512,7 +514,7 @@ struct CargoIMDbLiteBrowseView: View {
                 var seen = Set(hits.map(\.id))
                 hits.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
             }
-            nextPage = response.nextPage
+            nextPage = response.nextPage.flatMap { $0 > page ? $0 : nil }
             cachedAt = [cachedAt, response.cachedAt].compactMap { $0 }.min()
         } catch {
             guard !Task.isCancelled, activeSearchID == searchID else { return }

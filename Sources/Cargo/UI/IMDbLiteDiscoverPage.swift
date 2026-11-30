@@ -28,6 +28,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private var titleResults: [CargoIMDbLiteSearchHit] = []
     private var nextTitlePage: Int?
+    private var paginationCheckPending = false
     private var source: CargoDiscoverSource = .trending
     private var hasRequestedTitles = false
     private var cachedAt: Date?
@@ -71,6 +72,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private let activeFilterLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let freshnessLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
+    private let paginationLabel = Theme.label("Loading more titles…", style: .caption, color: .secondaryLabelColor)
+    private lazy var retryTitlesButton = barButton("Retry Titles", action: #selector(retryTitles))
 
     private lazy var genreButton = barButton("Genres…", action: #selector(promptGenres))
 
@@ -121,7 +124,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     override func headerAccessories() -> [NSView]? {
         [
             modeSegment, feedSegment, searchField, viewModeSegment, resetFilterButton,
-            genreButton, companyButton, a24Button, mediaTypeSegment, activeFilterLabel, freshnessLabel
+            genreButton, companyButton, a24Button, mediaTypeSegment, activeFilterLabel, freshnessLabel,
+            paginationLabel, retryTitlesButton
         ]
     }
 
@@ -130,6 +134,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
         let grid = PosterGridViewController()
         posterGridController = grid
+        grid.onScroll = { [weak self] in self?.schedulePaginationCheck() }
+        list.onScroll = { [weak self] in self?.schedulePaginationCheck() }
         addChild(grid)
         grid.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(grid.view)
@@ -251,6 +257,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
         viewModeSegment.isHidden = browseMode == .people && !inPersonDetail
         resetFilterButton.isHidden = !inPersonDetail
+        paginationLabel.isHidden = !isTitlesMode || !isLoading || titleResults.isEmpty
+        retryTitlesButton.isHidden = !isTitlesMode || loadError == nil
+        retryTitlesButton.toolTip = loadError
         searchField.placeholderString = isTitlesMode
             ? "Search titles, IMDb ID, or URL"
             : "Search actor, director, or creator"
@@ -292,27 +301,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return [ListSection(rows: rows)]
         }
 
-        var rows = titleResults.map { titleRow(for: $0) }
-        if let loadError {
-            rows.append(ListRow(
-                id: "retry-titles",
-                title: "Retry",
-                details: [loadError],
-                primaryAction: RowAction(title: "Retry") { [weak self] in
-                    guard let self else { return }
-                    loadTitles(page: nextTitlePage ?? 1, append: nextTitlePage != nil)
-                }
-            ))
-        } else if let nextPage = nextTitlePage {
-            rows.append(ListRow(
-                id: "load-more-titles-\(nextPage)",
-                title: "Load More Titles…",
-                details: ["Page \(nextPage)"],
-                primaryAction: RowAction(title: "Load More") { [weak self] in
-                    self?.loadTitles(page: nextPage, append: true)
-                }
-            ))
-        }
+        let rows = titleResults.map { titleRow(for: $0) }
         let heading = submittedQuery.isEmpty ? source.heading : "Results for \"\(submittedQuery)\""
         return [ListSection(title: heading, rows: rows)]
     }
@@ -328,6 +317,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let showingGrid = !showingDetail && shouldShowPosterGrid
         list.view.isHidden = showingDetail || showingGrid
         posterGridController.view.isHidden = !showingGrid
+        schedulePaginationCheck()
     }
 
     private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
@@ -452,6 +442,27 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         loadTitles(page: 1, append: false)
     }
 
+    private func schedulePaginationCheck() {
+        guard !paginationCheckPending, nextTitlePage != nil, !isLoading, loadError == nil else { return }
+        paginationCheckPending = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            paginationCheckPending = false
+            guard browseMode == .titles, detailController == nil, view.window?.isVisible == true,
+                  !view.isHiddenOrHasHiddenAncestor, !isLoading, loadError == nil,
+                  let page = nextTitlePage else { return }
+            view.layoutSubtreeIfNeeded()
+            let nearEnd = shouldShowPosterGrid ? posterGridController?.isNearScrollEnd == true : list.isNearScrollEnd
+            if nearEnd || titleResults.isEmpty {
+                loadTitles(page: page, append: true)
+            }
+        }
+    }
+
+    @objc private func retryTitles() {
+        loadTitles(page: nextTitlePage ?? 1, append: nextTitlePage != nil)
+    }
+
     private func loadTitles(page: Int, append: Bool) {
         guard !append || !isLoading else { return }
         activeTask?.cancel()
@@ -485,7 +496,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                 } else {
                     titleResults = response.results
                 }
-                nextTitlePage = response.nextPage
+                nextTitlePage = response.nextPage.flatMap { $0 > page ? $0 : nil }
                 cachedAt = [cachedAt, response.cachedAt].compactMap { $0 }.min()
                 isLoading = false
                 reload()

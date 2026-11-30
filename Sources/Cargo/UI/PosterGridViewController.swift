@@ -28,6 +28,9 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     private var rows: [ListRow] = []
     private var renderKey: [RowRenderKey] = []
 
+    var onScroll: (() -> Void)?
+    var isNearScrollEnd: Bool { scrollView.isNearDocumentEnd }
+
     var emptyState = EmptyState(symbol: "film.stack", title: "Nothing here") {
         didSet { updateEmptyState() }
     }
@@ -54,6 +57,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.automaticallyAdjustsContentInsets = true
+        scrollView.observeBoundsChanges(self, action: #selector(didScroll))
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
@@ -73,6 +77,10 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
             emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24)
         ])
         updateEmptyState()
+    }
+
+    @objc private func didScroll() {
+        onScroll?()
     }
 
     func apply(_ rows: [ListRow]) {
@@ -99,8 +107,14 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
             updateEmptyState()
             return
         }
+        let oldRenderKey = renderKey
         renderKey = newRenderKey
-        collectionView.reloadData()
+        if !oldRenderKey.isEmpty, newRenderKey.starts(with: oldRenderKey) {
+            let rows = oldRenderKey.count..<newRenderKey.count
+            collectionView.insertItems(at: Set(rows.map { IndexPath(item: $0, section: 0) }))
+        } else {
+            collectionView.reloadData()
+        }
         updateEmptyState()
     }
 

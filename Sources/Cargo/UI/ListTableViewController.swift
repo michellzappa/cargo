@@ -96,6 +96,9 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
     private var renderKey: [ItemRenderKey] = []
     private var menuActions: [RowAction] = []
 
+    var onScroll: (() -> Void)?
+    var isNearScrollEnd: Bool { scrollView.isNearDocumentEnd }
+
     var emptyState = EmptyState(symbol: "tray", title: "Nothing here") {
         didSet { updateEmptyState() }
     }
@@ -133,6 +136,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.automaticallyAdjustsContentInsets = true
+        scrollView.observeBoundsChanges(self, action: #selector(didScroll))
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
@@ -165,6 +169,10 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
 
     // MARK: - Data
 
+    @objc private func didScroll() {
+        onScroll?()
+    }
+
     func apply(_ sections: [ListSection]) {
         let selectedID = selectedRow?.id
         let newItems = sections.flatMap { section -> [Item] in
@@ -184,7 +192,13 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
             updateEmptyState()
             return
         }
+        let oldRenderKey = renderKey
         renderKey = newRenderKey
+        if !oldRenderKey.isEmpty, newRenderKey.starts(with: oldRenderKey) {
+            tableView.insertRows(at: IndexSet(oldRenderKey.count..<newRenderKey.count), withAnimation: [])
+            updateEmptyState()
+            return
+        }
         tableView.reloadData()
         if let selectedID, let index = items.firstIndex(where: {
             if case .row(let row) = $0 { return row.id == selectedID }
@@ -541,5 +555,23 @@ private final class ListCellView: NSTableCellView {
 
     @objc private func performAction(_ sender: Any?) {
         action?.handler()
+    }
+}
+
+extension NSScrollView {
+    func observeBoundsChanges(_ observer: Any, action: Selector) {
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            observer, selector: action, name: NSView.boundsDidChangeNotification, object: contentView
+        )
+    }
+
+    var isNearDocumentEnd: Bool {
+        guard let documentView, contentView.bounds.height > 0 else { return false }
+        let visible = documentVisibleRect
+        let distance = documentView.isFlipped
+            ? documentView.bounds.maxY - visible.maxY
+            : visible.minY - documentView.bounds.minY
+        return distance <= 220
     }
 }
