@@ -356,28 +356,13 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func posterTile(_ hit: CargoIMDbLiteSearchHit) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { selectedDetail = detail(for: hit) } label: {
-                CargoPosterCard(
-                    title: hit.title,
-                    subtitle: subtitle(for: hit),
-                    posterURL: hit.posterURL,
-                    badge: cardBadge(for: hit)
-                )
-            }
-            .buttonStyle(.plain)
-            if let libraryItem = libraryItem(for: hit) {
-                Button {
-                    model.requestedLibraryItem = libraryItem
-                } label: {
-                    Label("Open in Library", systemImage: "film.stack")
-                        .font(.caption2.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
+        let openLibrary: (() -> Void)? = libraryItem(for: hit).map { item in
+            { model.requestedLibraryItem = item }
         }
+        return CargoPosterCard(
+            title: hit.title, subtitle: subtitle(for: hit), posterURL: hit.posterURL, badge: cardBadge(for: hit),
+            onOpen: { selectedDetail = detail(for: hit) }, onOpenLibrary: openLibrary
+        )
         .contextMenu { titleMenu(hit) }
     }
 

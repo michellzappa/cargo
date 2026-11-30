@@ -1,4 +1,7 @@
 import AppKit
+import WebKit
+import struct CargoRemoteKit.CargoPersonalTitle
+import enum CargoRemoteKit.CargoPersonalCatalogChange
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteTitle
@@ -66,7 +69,6 @@ final class DiscoverDetailViewController: NSViewController {
     private let contentStack = NSStackView()
     private let heroCard = NSVisualEffectView()
     private let backdropView = NSImageView()
-    private let posterView = NSImageView()
     private let titleLabel = Theme.label(style: .pageTitle, wraps: true)
     private let originalTitleLabel = Theme.label(style: .caption, color: .secondaryLabelColor, wraps: true)
     private let taglineLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
@@ -75,21 +77,17 @@ final class DiscoverDetailViewController: NSViewController {
     private let genreLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
+    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchTrailerButton])
     private lazy var actionStack = CargoWrappingView(views: [
-        shareTheaterButton, shareEpisodeTheaterButton, playButton, searchButton,
-        sendButton, bookmarkButton, subscribeButton, watchTrailerButton
+        playButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
     ])
-    private lazy var linksStack = CargoWrappingView(views: [
-        imdbLinkButton, tmdbLinkButton, triviaButton, connectionsButton
-    ], horizontalSpacing: 8)
+    private lazy var personalActions = CargoWrappingView(views: [ratingButton, watchedButton])
+    private let ratingButton = NSButton(title: "Your Rating", target: nil, action: nil)
+    private let watchedButton = CargoWatchedButton()
     private let sectionsStack = NSStackView()
     private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
     private let watchTrailerButton = NSButton(title: "Watch Trailer", target: nil, action: nil)
-    private let triviaButton = NSButton(title: "Trivia", target: nil, action: nil)
-    private let connectionsButton = NSButton(title: "Connections", target: nil, action: nil)
-    private let tmdbLinkButton = NSButton(title: "Open on TMDB", target: nil, action: nil)
-    private let imdbLinkButton = NSButton(title: "Open on IMDb", target: nil, action: nil)
     private let searchButton = NSButton(title: "Search Releases", target: nil, action: nil)
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
     private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
@@ -174,13 +172,20 @@ final class DiscoverDetailViewController: NSViewController {
         configureHero()
         configureActions()
         configureSections()
+        contentStack.addArrangedSubview(backdropView)
         contentStack.addArrangedSubview(heroCard)
+        contentStack.addArrangedSubview(primaryActions)
         contentStack.addArrangedSubview(actionStack)
-        contentStack.addArrangedSubview(linksStack)
+        contentStack.addArrangedSubview(personalActions)
         contentStack.addArrangedSubview(statusLabel)
         contentStack.addArrangedSubview(sectionsStack)
 
+        let backdropAspect = backdropView.heightAnchor.constraint(equalTo: backdropView.widthAnchor, multiplier: 9.0 / 16.0)
+        backdropAspect.priority = .defaultHigh
         NSLayoutConstraint.activate([
+            backdropAspect,
+            backdropView.heightAnchor.constraint(lessThanOrEqualToConstant: 360),
+            backdropView.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
             topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
             topBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
@@ -193,8 +198,9 @@ final class DiscoverDetailViewController: NSViewController {
             contentStack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
             contentStack.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             heroCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
+            primaryActions.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             actionStack.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
-            linksStack.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
+            personalActions.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             statusLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
             sectionsStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32)
         ])
@@ -203,8 +209,9 @@ final class DiscoverDetailViewController: NSViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         apply(seed: seed, metadata: nil)
-        loadPoster(seed.posterURL, into: posterView)
-        loadPoster(seed.posterURL, into: backdropView)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(refreshPersonalActions), name: CargoCoordinator.didChange, object: coordinator
+        )
         loadMetadata()
         loadRatings()
     }
@@ -220,21 +227,12 @@ final class DiscoverDetailViewController: NSViewController {
         heroCard.setContentCompressionResistancePriority(.required, for: .vertical)
         heroCard.translatesAutoresizingMaskIntoConstraints = false
 
-        backdropView.imageScaling = .scaleAxesIndependently
-        backdropView.alphaValue = 0.16
+        backdropView.imageScaling = .scaleProportionallyUpOrDown
         backdropView.wantsLayer = true
-        backdropView.layer?.filters = [CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 18])].compactMap { $0 }
+        backdropView.layer?.cornerRadius = 12
+        backdropView.layer?.masksToBounds = true
         backdropView.translatesAutoresizingMaskIntoConstraints = false
-        heroCard.addSubview(backdropView)
-
-        posterView.imageScaling = .scaleProportionallyUpOrDown
-        posterView.image = Theme.symbol("film", pointSize: 32, weight: .light)
-        posterView.contentTintColor = .tertiaryLabelColor
-        posterView.wantsLayer = true
-        posterView.layer?.cornerRadius = 8
-        posterView.layer?.masksToBounds = true
-        posterView.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-        posterView.translatesAutoresizingMaskIntoConstraints = false
+        backdropView.isHidden = true
 
         titleLabel.font = .systemFont(ofSize: 26, weight: .bold)
         originalTitleLabel.isHidden = true
@@ -273,32 +271,12 @@ final class DiscoverDetailViewController: NSViewController {
         copyStack.setCustomSpacing(9, after: genreLabel)
         copyStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let heroContent = NSStackView(views: [posterView, copyStack])
-        heroContent.orientation = .horizontal
-        heroContent.alignment = .top
-        heroContent.spacing = 18
-        heroContent.setContentHuggingPriority(.required, for: .vertical)
-        heroContent.setContentCompressionResistancePriority(.required, for: .vertical)
-        heroContent.translatesAutoresizingMaskIntoConstraints = false
-        heroCard.addSubview(heroContent)
-
-        let compactHeight = heroCard.heightAnchor.constraint(equalTo: posterView.heightAnchor, constant: 32)
-        compactHeight.priority = .defaultHigh
-
+        heroCard.addSubview(copyStack)
         NSLayoutConstraint.activate([
-            backdropView.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor),
-            backdropView.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor),
-            backdropView.topAnchor.constraint(equalTo: heroCard.topAnchor),
-            backdropView.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor),
-            heroContent.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 16),
-            heroContent.trailingAnchor.constraint(lessThanOrEqualTo: heroCard.trailingAnchor, constant: -16),
-            heroContent.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 16),
-            heroContent.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: -16),
-            posterView.widthAnchor.constraint(equalToConstant: 144),
-            posterView.heightAnchor.constraint(equalToConstant: 216),
-            copyStack.widthAnchor.constraint(greaterThanOrEqualToConstant: 260),
-            copyStack.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
-            compactHeight
+            copyStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 16),
+            copyStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -16),
+            copyStack.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 14),
+            copyStack.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: -14)
         ])
     }
 
@@ -311,8 +289,7 @@ final class DiscoverDetailViewController: NSViewController {
             sendButton,
             bookmarkButton,
             subscribeButton,
-            tmdbLinkButton,
-            imdbLinkButton
+            ratingButton
         ] {
             button.bezelStyle = .rounded
             button.controlSize = .small
@@ -340,19 +317,16 @@ final class DiscoverDetailViewController: NSViewController {
         bookmarkButton.action = #selector(toggleBookmark)
         subscribeButton.target = self
         subscribeButton.action = #selector(toggleSubscription)
-        tmdbLinkButton.target = self
-        tmdbLinkButton.action = #selector(openMetadataPage)
-        imdbLinkButton.target = self
-        imdbLinkButton.action = #selector(openIMDb)
-        for button in [imdbLinkButton, tmdbLinkButton, triviaButton, connectionsButton] {
-            button.bezelStyle = .inline
-            button.controlSize = .small
-            button.isHidden = true
+        for (button, icon) in [(searchButton, "magnifyingglass"), (ratingButton, "star")] {
+            button.image = Theme.symbol(icon, pointSize: 12)
+            button.imagePosition = .imageLeading
         }
-        triviaButton.target = self
-        triviaButton.action = #selector(openTrivia)
-        connectionsButton.target = self
-        connectionsButton.action = #selector(openConnections)
+        for button in [searchButton, bookmarkButton, watchTrailerButton] {
+            button.controlSize = .regular
+            button.bezelStyle = .rounded
+        }
+        ratingButton.target = self
+        ratingButton.action = #selector(showRatingMenu(_:))
     }
 
     private func configureSections() {
@@ -421,8 +395,6 @@ final class DiscoverDetailViewController: NSViewController {
         genreLabel.stringValue = genres.isEmpty ? seed.networks.joined(separator: "  ·  ") : genres.joined(separator: "  ·  ")
         genreLabel.isHidden = genreLabel.stringValue.isEmpty
         overviewLabel.stringValue = metadata?.overview ?? seed.overview ?? "No synopsis available."
-        loadPoster(metadata?.posterURL ?? seed.posterURL, into: posterView)
-        loadPoster(metadata?.posterURL ?? seed.posterURL, into: backdropView)
 
         shareTheaterButton.title = seed.kind == .series ? "Share Series in Theater…" : "Share in Theater…"
         shareTheaterButton.isHidden = onShareInTheater == nil
@@ -431,10 +403,8 @@ final class DiscoverDetailViewController: NSViewController {
         refreshBookmarkButton()
         refreshSubscribeButton()
         refreshPlaybackButton()
-        tmdbLinkButton.title = "Open on TMDB"
-        tmdbLinkButton.isHidden = metadata == nil && seed.bookmarkHit == nil
-        imdbLinkButton.isHidden = seed.externalURL == nil && resolvedIMDbID == nil
-        updateLinksVisibility()
+        refreshPersonalActions()
+        updateActionLayout()
 
         rebuildDetailSections(metadata: metadata)
         if let imdbLiteTitle {
@@ -496,6 +466,7 @@ final class DiscoverDetailViewController: NSViewController {
                     nextEpisode: loaded.nextEpisodeToAir,
                     ownedEpisodesBySeason: ownedEpisodesBySeason,
                     coordinator: coordinator,
+                    personalTitle: personalTitle,
                     onSearchEpisode: { [weak self] query in
                         guard let self else { return }
                         self.onBack()
@@ -609,6 +580,7 @@ final class DiscoverDetailViewController: NSViewController {
             self.refreshBookmarkButton()
             self.refreshSubscribeButton()
             self.refreshPlaybackButton()
+            self.refreshPersonalActions()
         }
     }
 
@@ -621,13 +593,10 @@ final class DiscoverDetailViewController: NSViewController {
         titleLabel.stringValue = loaded.title
         contextLabel.stringValue = isSeries ? "Series" : "Movie"
 
-        let posterTarget = tmdbMetadata?.posterURL
-            ?? seed.posterURL
-            ?? loaded.posterURL.flatMap(URL.init(string:))
-        loadPoster(posterTarget, into: posterView)
-
-        let backdropTarget = loaded.backdropURL.flatMap(URL.init(string:)) ?? posterTarget
-        loadPoster(backdropTarget, into: backdropView)
+        if let url = loaded.backdropURL.flatMap(URL.init(string:)) {
+            loadPoster(url, into: backdropView)
+            backdropView.isHidden = false
+        }
 
         if let originalTitle = presentation.displayOriginalTitle {
             originalTitleLabel.stringValue = originalTitle
@@ -674,17 +643,65 @@ final class DiscoverDetailViewController: NSViewController {
         }
 
         watchTrailerButton.isHidden = loaded.trailerURL == nil
-        triviaButton.isHidden = loaded.triviaURL == nil
-        connectionsButton.isHidden = loaded.connectionsURL == nil
-        tmdbLinkButton.isHidden = tmdbMetadata == nil && seed.bookmarkHit == nil && loaded.tmdbID <= 0
-        imdbLinkButton.isHidden = seed.externalURL == nil && resolvedIMDbID == nil
-        updateLinksVisibility()
+        updateActionLayout()
     }
 
-    private func updateLinksVisibility() {
-        linksStack.isHidden = linksStack.subviews.allSatisfy(\.isHidden)
-        linksStack.refreshLayout()
+    private func updateActionLayout() {
+        primaryActions.refreshLayout()
+        actionStack.isHidden = actionStack.subviews.allSatisfy(\.isHidden)
         actionStack.refreshLayout()
+    }
+
+    private var personalTitle: CargoPersonalTitle? {
+        if let hit = resolvedBookmarkHit {
+            return .init(mediaType: hit.mediaType, tmdbID: hit.tmdbID, imdbID: hit.imdbID, title: hit.title, year: hit.year)
+        }
+        guard let imdbID = resolvedIMDbID else { return nil }
+        return .init(mediaType: isSeries ? .tv : .movie, tmdbID: nil, imdbID: imdbID, title: seed.title, year: seed.year)
+    }
+
+    @objc private func refreshPersonalActions() {
+        guard let title = personalTitle else {
+            personalActions.isHidden = true
+            return
+        }
+        personalActions.isHidden = false
+        let entry = coordinator.dashboardState.personalCatalog.entry(for: title)
+        ratingButton.title = entry?.rating.map { "Your Rating · \($0) / 5" } ?? "Your Rating"
+        watchedButton.isHidden = title.mediaType != .movie
+        if title.mediaType == .movie { watchedButton.configure(title: title, episode: nil, coordinator: coordinator) }
+        personalActions.refreshLayout()
+    }
+
+    @objc private func showRatingMenu(_ sender: NSButton) {
+        guard let title = personalTitle else { return }
+        let rating = coordinator.dashboardState.personalCatalog.entry(for: title)?.rating
+        let menu = NSMenu()
+        for value in (1...5).reversed() {
+            let item = NSMenuItem(title: value == 1 ? "1 star" : "\(value) stars", action: #selector(setRating(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = value
+            item.state = rating == value ? .on : .off
+            menu.addItem(item)
+        }
+        if rating != nil {
+            menu.addItem(.separator())
+            let clear = NSMenuItem(title: "Clear Rating", action: #selector(setRating(_:)), keyEquivalent: "")
+            clear.target = self
+            menu.addItem(clear)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+    }
+
+    @objc private func setRating(_ sender: NSMenuItem) {
+        guard let title = personalTitle else { return }
+        Task { @MainActor in
+            do {
+                try await coordinator.editPersonalCatalog(.setRating(title: title, rating: sender.tag == 0 ? nil : sender.tag))
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 
     private func makeWhereToWatchSection(
@@ -804,7 +821,7 @@ final class DiscoverDetailViewController: NSViewController {
     private func refreshPlaybackButton() {
         let item = matchingLibraryItem(metadata: tmdbMetadata)
         playButton.isHidden = isSeries || item.flatMap { coordinator.dashboardState.metadata[$0.id] } == nil
-        actionStack.refreshLayout()
+        updateActionLayout()
     }
 
     @objc private func playMovieOnAppleTV() {
@@ -928,14 +945,15 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func refreshBookmarkButton() {
-        defer { actionStack.refreshLayout() }
+        defer { primaryActions.refreshLayout() }
         guard let hit = resolvedBookmarkHit else {
             bookmarkButton.isHidden = true
             return
         }
         bookmarkButton.isHidden = false
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
-        bookmarkButton.title = isSaved ? "Remove from Watchlist" : "Save to Watchlist"
+        bookmarkButton.title = isSaved ? "Saved to Watchlist" : "Save to Watchlist"
+        bookmarkButton.toolTip = isSaved ? "Remove this title from your watchlist" : "Add this title to your watchlist"
         bookmarkButton.image = Theme.symbol(isSaved ? "bookmark.slash" : "bookmark", pointSize: 12, weight: .medium)
         bookmarkButton.imagePosition = .imageLeading
     }
@@ -986,40 +1004,51 @@ final class DiscoverDetailViewController: NSViewController {
         }
     }
 
-    @objc private func openMetadataPage() {
-        if let url = tmdbMetadata?.pageURL {
-            NSWorkspace.shared.open(url)
-        } else if let hit = seed.bookmarkHit,
-                  let url = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
-            NSWorkspace.shared.open(url)
-        } else if let loaded = imdbLiteTitle, loaded.tmdbID > 0,
-                  let url = URL(string: "https://www.themoviedb.org/\(loaded.mediaType)/\(loaded.tmdbID)") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    @objc private func openIMDb() {
-        if let url = seed.externalURL {
-            NSWorkspace.shared.open(url)
-        } else if let imdbID = resolvedIMDbID, let url = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     @objc private func openTrailer() {
         guard let url = imdbLiteTitle?.trailerURL else { return }
-        NSWorkspace.shared.open(url)
+        let trailer = CargoTrailerWindowController(url: url)
+        presentAsSheet(trailer)
     }
 
-    @objc private func openTrivia() {
-        guard let url = imdbLiteTitle?.triviaURL else { return }
-        NSWorkspace.shared.open(url)
+}
+
+@MainActor
+private final class CargoTrailerWindowController: NSViewController {
+    private let url: URL
+
+    init(url: URL) {
+        self.url = url
+        super.init(nibName: nil, bundle: nil)
     }
 
-    @objc private func openConnections() {
-        guard let url = imdbLiteTitle?.connectionsURL else { return }
-        NSWorkspace.shared.open(url)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let done = NSButton(title: "Done", target: self, action: #selector(close))
+        done.bezelStyle = .rounded
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 500))
+        for child in [webView, done] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            done.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            done.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            webView.topAnchor.constraint(equalTo: done.bottomAnchor, constant: 8),
+            webView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            webView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
+        preferredContentSize = container.frame.size
+        view = container
+        webView.load(URLRequest(url: url))
     }
+
+    @objc private func close() { dismiss(self) }
 }
 
 @MainActor

@@ -107,6 +107,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A login item should not put a window up; only when there is nothing
         // to run yet does the dashboard open by itself.
         if !coordinator.isConnected { mainWindowController.show() }
+        coordinator.recheckPendingLibraryTrash()
         startBackgroundCycle()
     }
 

@@ -1,5 +1,6 @@
 import CargoRemoteKit
 import SwiftUI
+import WebKit
 import UIKit
 
 actor CargoPosterImageCache {
@@ -110,15 +111,45 @@ struct CargoPosterCard: View {
     let subtitle: String?
     let posterURL: String?
     let badge: String?
+    let onOpen: (() -> Void)?
+    let onOpenLibrary: (() -> Void)?
 
-    init(title: String, subtitle: String? = nil, posterURL: String?, badge: String? = nil) {
+    init(title: String, subtitle: String? = nil, posterURL: String?, badge: String? = nil,
+         onOpen: (() -> Void)? = nil, onOpenLibrary: (() -> Void)? = nil) {
         self.title = title
         self.subtitle = subtitle
         self.posterURL = posterURL
         self.badge = badge
+        self.onOpen = onOpen
+        self.onOpenLibrary = onOpenLibrary
     }
 
     var body: some View {
+        Group {
+            if let onOpen {
+                Button(action: onOpen) { content }
+                    .buttonStyle(.plain)
+            } else {
+                content
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let onOpenLibrary {
+                Button(action: onOpenLibrary) {
+                    Image(systemName: "film.stack")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .frame(width: 44, height: 44)
+                        .background(Color.cargoAccent, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open in Library")
+                .padding(6)
+            }
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 CargoPosterImage(urlString: posterURL)
@@ -135,14 +166,13 @@ struct CargoPosterCard: View {
 
             Text(title)
                 .font(.headline)
-                .lineLimit(2)
+                .lineLimit(2, reservesSpace: true)
 
-            if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
+            Text(subtitle ?? " ")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2, reservesSpace: true)
+                .accessibilityHidden(subtitle?.isEmpty != false)
         }
         .contentShape(Rectangle())
     }
@@ -363,6 +393,7 @@ struct CargoTitleDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var enrichment: CargoIMDbLiteTitle?
     @State private var releaseSearchQuery: String?
+    @State private var showingTrailer = false
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -412,11 +443,6 @@ struct CargoTitleDetailView: View {
         return false
     }
 
-    private var hasPlaybackAction: Bool {
-        if case .playLibraryItem? = detail.action { return true }
-        return false
-    }
-
     private var releaseQuery: String {
         if let enrichment {
             return enrichment.year.map { "\(enrichment.title) \($0)" } ?? enrichment.title
@@ -424,17 +450,9 @@ struct CargoTitleDetailView: View {
         return detail.releaseReference?.releaseQuery ?? detail.title
     }
 
-    private var imdbURL: URL? {
-        guard let id = enrichment?.imdbID ?? detail.bookmarkHit?.imdbID ?? detail.enrichmentKey,
-              id.hasPrefix("tt") else { return nil }
-        return URL(string: "https://www.imdb.com/title/\(id)/")
-    }
-
-    private var tmdbURL: URL? {
-        if let hit = resolvedBookmarkHit {
-            return URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)")
-        }
-        return resolvedLibraryItem?.metadata.flatMap { URL(string: $0.externalURL) }
+    private var personalTitle: CargoPersonalTitle? {
+        guard let hit = resolvedBookmarkHit else { return nil }
+        return .init(mediaType: hit.mediaType, tmdbID: hit.tmdbID, imdbID: hit.imdbID, title: hit.title, year: hit.year)
     }
 
     var body: some View {
@@ -466,47 +484,42 @@ struct CargoTitleDetailView: View {
                         CargoBackdropImage(urlString: backdropURL)
                     }
 
-                    HStack(alignment: .top, spacing: 16) {
-                        CargoPosterImage(urlString: enrichment?.posterURL ?? detail.posterURL)
-                            .frame(width: 128)
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(enrichment?.title ?? detail.title)
-                                .font(.title2.weight(.bold))
-                            if let originalTitle = presentation?.displayOriginalTitle,
-                               originalTitle.caseInsensitiveCompare(detail.title) != .orderedSame {
-                                Text(originalTitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(enrichment?.title ?? detail.title)
+                            .font(.title2.weight(.bold))
+                        if let originalTitle = presentation?.displayOriginalTitle,
+                           originalTitle.caseInsensitiveCompare(detail.title) != .orderedSame {
+                            Text(originalTitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let tagline = presentation?.tagline {
+                            Text(tagline)
+                                .font(.subheadline.italic())
+                                .foregroundStyle(.secondary)
+                        }
+                        if presentation == nil || (presentation?.factPills.isEmpty ?? true) {
+                            Text(detail.subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        if presentation?.ratings.isEmpty ?? true {
+                            if let rating = enrichment?.tmdbRating ?? detail.rating, rating > 0 {
+                                let source = enrichment?.tmdbRating != nil ? "TMDB " : detail.ratingSource.map { "\($0) " } ?? ""
+                                Label("\(source)\(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.orange)
                             }
-                            if let tagline = presentation?.tagline {
-                                Text(tagline)
-                                    .font(.subheadline.italic())
-                                    .foregroundStyle(.secondary)
+                            if let rating = enrichment?.imdbRating, rating > 0 {
+                                Label("IMDb \(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.orange)
                             }
-                            if presentation == nil || (presentation?.factPills.isEmpty ?? true) {
-                                Text(detail.subtitle)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if presentation?.ratings.isEmpty ?? true {
-                                if let rating = enrichment?.tmdbRating ?? detail.rating, rating > 0 {
-                                    let source = enrichment?.tmdbRating != nil ? "TMDB " : detail.ratingSource.map { "\($0) " } ?? ""
-                                    Label("\(source)\(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.orange)
-                                }
-                                if let rating = enrichment?.imdbRating, rating > 0 {
-                                    Label("IMDb \(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.orange)
-                                }
-                            }
-                            if let metadataLine = detail.metadataLine, !metadataLine.isEmpty {
-                                Text(metadataLine)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                        }
+                        if let metadataLine = detail.metadataLine, !metadataLine.isEmpty {
+                            Text(metadataLine)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
 
@@ -528,6 +541,12 @@ struct CargoTitleDetailView: View {
                                 }
                             }
                         }
+                    }
+
+                    titleActions
+
+                    if let title = personalTitle {
+                        personalActions(title)
                     }
 
                     if let awards = presentation?.awards {
@@ -595,6 +614,7 @@ struct CargoTitleDetailView: View {
                             seasons: seasonSummaries,
                             nextEpisode: enrichment.nextEpisodeToAir,
                             ownedEpisodesBySeason: ownedEpisodesBySeason(for: enrichment),
+                            personalTitle: personalTitle,
                             onAction: performAction
                         )
                     } else if !detail.episodes.isEmpty {
@@ -614,63 +634,6 @@ struct CargoTitleDetailView: View {
                                 }
                                 .buttonStyle(.bordered)
                             }
-                        }
-                    }
-
-                    VStack(spacing: 10) {
-                        if let action = detail.action {
-                            Button(actionLabel(for: action)) {
-                                performAction(action)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .frame(maxWidth: .infinity)
-                        }
-
-                        if model.isConnected {
-                            if !hasReleaseAction {
-                                Button("Search Releases") { releaseSearchQuery = releaseQuery }
-                                    .buttonStyle(.bordered)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            if !hasPlaybackAction, let item = resolvedLibraryItem, item.kind == .movie, item.metadata != nil {
-                                Button("Play in Infuse on Apple TV") {
-                                    Task { await model.execute(.playLibraryItem(id: item.id)) }
-                                }
-                                .buttonStyle(.bordered)
-                                .frame(maxWidth: .infinity)
-                            }
-                        }
-
-                        if let subscribeSeries = detail.subscribeSeries {
-                            Button("Subscribe · New episodes only") {
-                                onAction(subscribeSeries)
-                                dismiss()
-                            }
-                            .buttonStyle(.bordered)
-                            .frame(maxWidth: .infinity)
-                        }
-
-                        if let hit = resolvedBookmarkHit {
-                            let isSaved = model.isIMDbLiteBookmarked(hit)
-                            Button {
-                                Task { await model.setIMDbLiteBookmark(hit, isSaved: !isSaved) }
-                            } label: {
-                                Label(
-                                    isSaved ? "Remove from Watchlist" : "Save to Watchlist",
-                                    systemImage: isSaved ? "bookmark.slash" : "bookmark"
-                                )
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(!model.isConnected)
-                        }
-
-                        if let trailerURL = enrichment?.trailerURL {
-                            Link(destination: trailerURL) {
-                                Label("Watch Trailer", systemImage: "play.rectangle")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
                         }
                     }
 
@@ -727,35 +690,6 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
-                    if imdbURL != nil || tmdbURL != nil || enrichment?.triviaURL != nil || enrichment?.connectionsURL != nil {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Title Links")
-                                .font(.headline)
-                            HStack(spacing: 10) {
-                                if let imdbURL {
-                                    Link("IMDb", destination: imdbURL)
-                                        .buttonStyle(.bordered)
-                                }
-                                if let tmdbURL {
-                                    Link("TMDB", destination: tmdbURL)
-                                        .buttonStyle(.bordered)
-                                }
-                                if let triviaURL = enrichment?.triviaURL {
-                                    Link(destination: triviaURL) {
-                                        Label("Trivia", systemImage: "arrow.up.right.square")
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                                if let connectionsURL = enrichment?.connectionsURL {
-                                    Link(destination: connectionsURL) {
-                                        Label("Connections", systemImage: "arrow.up.right.square")
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                        }
-                    }
-
                     if let recommendations = enrichment?.recommendations, !recommendations.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("More Like This")
@@ -795,6 +729,20 @@ struct CargoTitleDetailView: View {
             }
             .navigationTitle(enrichment?.title ?? detail.title)
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showingTrailer) {
+                if let url = enrichment?.trailerURL {
+                    NavigationStack {
+                        CargoTrailerWebView(url: url)
+                            .navigationTitle("Trailer")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("Done") { showingTrailer = false }
+                                }
+                            }
+                    }
+                }
+            }
             .navigationDestination(item: $releaseSearchQuery) { query in
                 ScrollView {
                     CargoIMDbLiteChillSearchResultsView(query: query, returnTitle: nil) { releaseSearchQuery = nil }
@@ -808,6 +756,92 @@ struct CargoTitleDetailView: View {
                     }
                 }
             }
+    }
+
+    private var titleActions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let action = detail.action, !hasReleaseAction {
+                Button {
+                    performAction(action)
+                } label: {
+                    Label(actionLabel(for: action), systemImage: "play.fill")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.borderedProminent)
+            } else if model.isConnected, let item = resolvedLibraryItem,
+                      item.kind == .movie, item.metadata != nil {
+                Button {
+                    Task { await model.execute(.playLibraryItem(id: item.id)) }
+                } label: {
+                    Label("Play in Infuse on Apple TV", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if model.isConnected || hasReleaseAction {
+                titleAction("Search Releases", icon: "magnifyingglass") {
+                    if let action = detail.action, hasReleaseAction {
+                        performAction(action)
+                    } else {
+                        releaseSearchQuery = releaseQuery
+                    }
+                }
+            }
+            if let hit = resolvedBookmarkHit {
+                let saved = model.isIMDbLiteBookmarked(hit)
+                titleAction(saved ? "Saved to Watchlist" : "Save to Watchlist", icon: saved ? "bookmark.fill" : "bookmark") {
+                    Task { await model.setIMDbLiteBookmark(hit, isSaved: !saved) }
+                }
+                .accessibilityHint(saved ? "Removes this title from your watchlist" : "Adds this title to your watchlist")
+                .disabled(!model.isConnected)
+            }
+            if enrichment?.trailerURL != nil {
+                titleAction("Watch Trailer", icon: "play.rectangle") { showingTrailer = true }
+            }
+            if let subscribeSeries = detail.subscribeSeries {
+                titleAction("Subscribe · New episodes only", icon: "dot.radiowaves.left.and.right") {
+                    onAction(subscribeSeries)
+                    dismiss()
+                }
+            }
+        }
+        .controlSize(.regular)
+    }
+
+    private func titleAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private func personalActions(_ title: CargoPersonalTitle) -> some View {
+        let rating = model.snapshot?.personalCatalog.entry(for: title)?.rating
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Your Activity").font(.headline)
+            HStack {
+                Menu {
+                    ForEach((1...5).reversed(), id: \.self) { value in
+                        Button(value == rating ? "\(value) stars · Selected" : "\(value) stars") {
+                            Task { await model.execute(.editPersonalCatalog(.setRating(title: title, rating: value))) }
+                        }
+                    }
+                    if rating != nil {
+                        Button("Clear Rating") {
+                            Task { await model.execute(.editPersonalCatalog(.setRating(title: title, rating: nil))) }
+                        }
+                    }
+                } label: {
+                    Label(rating.map { "Your Rating · \($0) / 5" } ?? "Your Rating", systemImage: "star")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!model.isConnected)
+                if title.mediaType == .movie {
+                    CargoWatchedControl(title: title, episode: nil)
+                }
+            }
+        }
     }
 
     private func capsuleChip(_ text: String) -> some View {
@@ -919,6 +953,60 @@ struct CargoTitleDetailView: View {
             "Subscribe · New episodes only"
         }
     }
+}
+
+struct CargoWatchedControl: View {
+    @Environment(CargoClientModel.self) private var model
+
+    let title: CargoPersonalTitle
+    let episode: CargoPersonalEpisode?
+
+    var body: some View {
+        let watched = model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == true
+        Group {
+            if watched {
+                Menu {
+                    Button("Mark Unwatched") { setWatched(false) }
+                    Button("Log Another Watch") {
+                        Task {
+                            await model.execute(.editPersonalCatalog(.recordRewatch(
+                                title: title, episode: episode, requestID: UUID()
+                            )))
+                        }
+                    }
+                } label: {
+                    Label("Watched", systemImage: "checkmark.circle.fill")
+                }
+            } else {
+                Button("Mark Watched", systemImage: "checkmark.circle") { setWatched(true) }
+            }
+        }
+        .buttonStyle(.bordered)
+        .disabled(!model.isConnected)
+    }
+
+    private func setWatched(_ watched: Bool) {
+        Task {
+            await model.execute(.editPersonalCatalog(.setWatched(
+                title: title, episode: episode, watched: watched, requestID: UUID()
+            )))
+        }
+    }
+}
+
+private struct CargoTrailerWebView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {}
 }
 
 func cargoIMDbLiteKey(forExternalURL value: String?, expectedMediaType: String) -> String? {

@@ -206,6 +206,7 @@ extension CargoCoordinator: TheaterShareStore {
         let title = state.theaterShares[index].title
         state.theaterShares[index].revokedAt = Date()
         try persist()
+        recheckPendingLibraryTrash()
         recordHistory(kind: .info, title: "Revoked Theater link", detail: title)
         Task { await TheaterMediaEngine.shared.cleanupSession(token: token) }
     }
@@ -228,6 +229,7 @@ extension CargoCoordinator: TheaterShareStore {
         let token = state.theaterShares[index].token
         state.theaterShares.remove(at: index)
         try persist()
+        recheckPendingLibraryTrash()
         Task { await TheaterMediaEngine.shared.cleanupSession(token: token) }
     }
 
@@ -256,6 +258,7 @@ extension CargoCoordinator: TheaterShareStore {
         }
         state.theaterShares[index].revokedAt = nil
         try persist()
+        recheckPendingLibraryTrash()
     }
 
     func setTheaterShareAllowDownload(id: UUID, allowDownload: Bool) throws {
@@ -299,6 +302,7 @@ extension CargoCoordinator: TheaterShareStore {
             state.theaterShares[index].allowDownload = allowDownload
         }
         try persist()
+        recheckPendingLibraryTrash()
         return state.theaterShares[index]
     }
 

@@ -178,6 +178,26 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertEqual(CargoRemoteMediaTitle.clean("Close.Up.1990.1080p"), "Close Up 1990")
     }
 
+    func testPersonalCatalogAndTrashCommandsRoundTrip() throws {
+        let title = CargoPersonalTitle(mediaType: .movie, tmdbID: 123, imdbID: "tt123", title: "Fixture", year: 2024)
+        let requestID = UUID()
+        let commands: [(String, CargoRemoteCommand)] = [
+            ("editPersonalCatalog", .editPersonalCatalog(.setWatched(title: title, episode: nil, watched: true, requestID: requestID))),
+            ("prepareLibraryTrash", .prepareLibraryTrash(id: "movie:Fixture (2024)")),
+            ("confirmLibraryTrash", .confirmLibraryTrash(planID: requestID)),
+            ("cancelLibraryTrash", .cancelLibraryTrash(id: requestID))
+        ]
+        for (expectedType, command) in commands {
+            let data = try JSONEncoder().encode(command)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(body["type"] as? String, expectedType)
+            XCTAssertEqual(try JSONDecoder().decode(CargoRemoteCommand.self, from: data), command)
+        }
+        XCTAssertEqual(title.key, "tmdb:movie:123")
+        XCTAssertTrue(title.matches(.init(mediaType: .movie, tmdbID: nil, imdbID: "tt123", title: "Fixture", year: 2024)))
+        XCTAssertFalse(title.matches(.init(mediaType: .tv, tmdbID: 123, imdbID: nil, title: "Fixture", year: 2024)))
+    }
+
     func testCommandsUseResidentWireFormat() throws {
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
@@ -250,6 +270,9 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertNil(snapshot.disk)
         XCTAssertTrue(snapshot.subscriptions.isEmpty)
         XCTAssertTrue(snapshot.imdbLiteBookmarks.isEmpty)
+        XCTAssertTrue(snapshot.personalCatalog.viewingHistory.isEmpty)
+        XCTAssertTrue(snapshot.pendingLibraryTrash.isEmpty)
+        XCTAssertNil(snapshot.libraryTrashPlan)
         XCTAssertTrue(snapshot.theaterShares.isEmpty)
         XCTAssertTrue(snapshot.subscriptionSchedule.isEmpty)
         XCTAssertTrue(snapshot.episodeLedger.isEmpty)

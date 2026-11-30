@@ -79,37 +79,31 @@ extension CargoCoordinator {
         return destination
     }
 
-    func openRemoteFolder(remoteFolderID: Int) async {
-        if (try? await executeRemoteIfNeeded(.openRemoteFolder(remoteFolderID: remoteFolderID))) == true { return }
+    func openRemoteFolder(remoteFolderID: Int) async throws {
+        if try await executeRemoteIfNeeded(.openRemoteFolder(remoteFolderID: remoteFolderID)) { return }
         guard let folder = state.remoteFiles.first(where: { $0.id == remoteFolderID && $0.isFolder }) else {
-            return
+            throw CargoRemoteControlError.targetNotFound("Put.io folder")
         }
-
-        do {
-            let remoteFiles = try await putIOClient.fetchFiles(parentID: folder.id, types: nil)
-            remoteFolderStack.append((id: self.remoteFolderID, name: remoteFolderName))
-            self.remoteFolderID = folder.id
-            remoteFolderName = folder.name
-            state.remoteFiles = Self.managedRemoteFiles(remoteFiles)
-            try persist()
-        } catch {
-            putIOStatus = "Put.io error · \(error.localizedDescription)"
-        }
+        let parent = self.remoteFolderID
+        let files = try await putIOClient.fetchFiles(parentID: folder.id, types: nil)
+        guard parent == self.remoteFolderID else { return }
+        remoteFolderStack.append((id: parent, name: remoteFolderName))
+        self.remoteFolderID = folder.id
+        remoteFolderName = folder.name
+        state.remoteFiles = Self.managedRemoteFiles(files)
+        try persist()
     }
 
-    func goBackRemoteFolder() async {
-        if (try? await executeRemoteIfNeeded(.goBackRemoteFolder)) == true { return }
-        guard let previousFolder = remoteFolderStack.popLast() else { return }
-
-        do {
-            let remoteFiles = try await putIOClient.fetchFiles(parentID: previousFolder.id, types: nil)
-            remoteFolderID = previousFolder.id
-            remoteFolderName = previousFolder.name
-            state.remoteFiles = Self.managedRemoteFiles(remoteFiles)
-            try persist()
-        } catch {
-            remoteFolderStack.append(previousFolder)
-            putIOStatus = "Put.io error · \(error.localizedDescription)"
-        }
+    func goBackRemoteFolder() async throws {
+        if try await executeRemoteIfNeeded(.goBackRemoteFolder) { return }
+        guard let previousFolder = remoteFolderStack.last else { return }
+        let current = remoteFolderID
+        let files = try await putIOClient.fetchFiles(parentID: previousFolder.id, types: nil)
+        guard current == remoteFolderID else { return }
+        remoteFolderStack.removeLast()
+        remoteFolderID = previousFolder.id
+        remoteFolderName = previousFolder.name
+        state.remoteFiles = Self.managedRemoteFiles(files)
+        try persist()
     }
 }

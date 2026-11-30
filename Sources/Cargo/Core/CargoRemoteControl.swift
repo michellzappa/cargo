@@ -669,6 +669,10 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let library: [CargoRemoteLibraryItem]
     let watchlist: [CargoRemoteWatchlistItem]
     let imdbLiteBookmarks: [CargoIMDbLiteBookmark]
+    let personalCatalog: CargoPersonalCatalog
+    var libraryAvailable: Bool?
+    let pendingLibraryTrash: [CargoLibraryTrashRequest]
+    var libraryTrashPlan: CargoLibraryTrashPlan?
     let history: [CargoRemoteHistoryEntry]
     let chillSearch: CargoRemoteSearchState
     let chillCatalog: CargoRemoteCatalogState
@@ -701,6 +705,9 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         library: [CargoRemoteLibraryItem],
         watchlist: [CargoRemoteWatchlistItem],
         imdbLiteBookmarks: [CargoIMDbLiteBookmark] = [],
+        personalCatalog: CargoPersonalCatalog = .init(),
+        pendingLibraryTrash: [CargoLibraryTrashRequest] = [],
+        libraryAvailable: Bool? = nil,
         history: [CargoRemoteHistoryEntry],
         chillSearch: CargoRemoteSearchState,
         chillCatalog: CargoRemoteCatalogState,
@@ -729,6 +736,9 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         self.library = library
         self.watchlist = watchlist
         self.imdbLiteBookmarks = imdbLiteBookmarks
+        self.personalCatalog = personalCatalog
+        self.pendingLibraryTrash = pendingLibraryTrash
+        self.libraryAvailable = libraryAvailable
         self.history = history
         self.chillSearch = chillSearch
         self.chillCatalog = chillCatalog
@@ -743,6 +753,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
@@ -770,6 +781,10 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         library = try c.decode([CargoRemoteLibraryItem].self, forKey: .library)
         watchlist = try c.decode([CargoRemoteWatchlistItem].self, forKey: .watchlist)
         imdbLiteBookmarks = try c.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
+        personalCatalog = try c.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
+        libraryAvailable = try c.decodeIfPresent(Bool.self, forKey: .libraryAvailable)
+        pendingLibraryTrash = try c.decodeIfPresent([CargoLibraryTrashRequest].self, forKey: .pendingLibraryTrash) ?? []
+        libraryTrashPlan = try c.decodeIfPresent(CargoLibraryTrashPlan.self, forKey: .libraryTrashPlan)
         history = try c.decode([CargoRemoteHistoryEntry].self, forKey: .history)
         chillSearch = try c.decode(CargoRemoteSearchState.self, forKey: .chillSearch)
         chillCatalog = try c.decode(CargoRemoteCatalogState.self, forKey: .chillCatalog)
@@ -858,6 +873,7 @@ extension CargoRemoteSnapshot {
             IMDbWatchlistItem(id: $0.id, title: $0.title, year: $0.year, titleType: $0.titleType, addedAt: $0.addedAt)
         }
         state.imdbLiteBookmarks = imdbLiteBookmarks
+        state.personalCatalog = personalCatalog
         state.history = history.map {
             CargoHistoryEntry(id: $0.id, date: $0.date, kind: $0.kind, title: $0.title, detail: $0.detail)
         }
@@ -972,6 +988,10 @@ extension ChillTVShow {
 /// Commands are transport-neutral. An HTTP adapter can decode this enum
 /// without knowing anything about AppKit, Keychain, or CargoCoordinator.
 enum CargoRemoteCommand: Codable, Equatable, Sendable {
+    case editPersonalCatalog(CargoPersonalCatalogChange)
+    case prepareLibraryTrash(id: String)
+    case confirmLibraryTrash(planID: UUID)
+    case cancelLibraryTrash(id: UUID)
     case refresh
     case refreshChillCatalog
     case searchChill(query: String)
@@ -1010,6 +1030,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case refreshTheaterExposure
 
     private enum CodingKeys: String, CodingKey {
+        case change
         case type
         case query
         case id
@@ -1037,6 +1058,7 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     }
 
     private enum Kind: String, Codable {
+        case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash
         case refresh
         case refreshChillCatalog
         case searchChill
@@ -1076,6 +1098,14 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         switch try values.decode(Kind.self, forKey: .type) {
+        case .editPersonalCatalog:
+            self = .editPersonalCatalog(try values.decode(CargoPersonalCatalogChange.self, forKey: .change))
+        case .prepareLibraryTrash:
+            self = .prepareLibraryTrash(id: try values.decode(String.self, forKey: .libraryItemID))
+        case .confirmLibraryTrash:
+            self = .confirmLibraryTrash(planID: try values.decode(UUID.self, forKey: .requestID))
+        case .cancelLibraryTrash:
+            self = .cancelLibraryTrash(id: try values.decode(UUID.self, forKey: .requestID))
         case .refresh:
             self = .refresh
         case .refreshChillCatalog:
@@ -1198,6 +1228,18 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case .editPersonalCatalog(let change):
+            try values.encode(Kind.editPersonalCatalog, forKey: .type)
+            try values.encode(change, forKey: .change)
+        case .prepareLibraryTrash(let id):
+            try values.encode(Kind.prepareLibraryTrash, forKey: .type)
+            try values.encode(id, forKey: .libraryItemID)
+        case .confirmLibraryTrash(let id):
+            try values.encode(Kind.confirmLibraryTrash, forKey: .type)
+            try values.encode(id, forKey: .requestID)
+        case .cancelLibraryTrash(let id):
+            try values.encode(Kind.cancelLibraryTrash, forKey: .type)
+            try values.encode(id, forKey: .requestID)
         case .refresh:
             try values.encode(Kind.refresh, forKey: .type)
         case .refreshChillCatalog:
@@ -1415,6 +1457,9 @@ final class CargoRemoteController: CargoRemoteControlling {
                 CargoRemoteWatchlistItem(item, metadata: state.metadata[item.id], progress: coordinator.watchlistProgress(for: item))
             },
             imdbLiteBookmarks: bookmarks,
+            personalCatalog: state.personalCatalog,
+            pendingLibraryTrash: state.libraryTrashQueue.map(\.display),
+            libraryAvailable: coordinator.watchlistLibraryAvailable,
             history: state.history.map(CargoRemoteHistoryEntry.init),
             chillSearch: CargoRemoteSearchState(
                 query: coordinator.chillSearchQuery,
@@ -1722,6 +1767,17 @@ final class CargoRemoteController: CargoRemoteControlling {
     func execute(_ command: CargoRemoteCommand, clientID: UUID? = nil) async throws -> CargoRemoteSnapshot {
         var createdTheaterLink: CargoRemoteTheaterLink?
         switch command {
+        case .prepareLibraryTrash(let id):
+            let plan = try coordinator.prepareLocalLibraryTrash(itemID: id, clientID: clientID)
+            var result = snapshot(clientID: clientID)
+            result.libraryTrashPlan = plan
+            return result
+        case .confirmLibraryTrash(let id):
+            try coordinator.confirmLocalLibraryTrash(planID: id, clientID: clientID)
+        case .cancelLibraryTrash(let id):
+            try coordinator.cancelLocalLibraryTrash(id: id)
+        case .editPersonalCatalog(let change):
+            try coordinator.applyPersonalCatalogChange(change)
         case .refresh:
             await coordinator.refreshFromPutIO(force: true)
         case .refreshChillCatalog:
@@ -1756,9 +1812,9 @@ final class CargoRemoteController: CargoRemoteControlling {
         case .requestExtraction(let remoteFileID):
             try await coordinator.requestExtraction(remoteFileID: remoteFileID)
         case .openRemoteFolder(let remoteFolderID):
-            await coordinator.openRemoteFolder(remoteFolderID: remoteFolderID)
+            try await coordinator.openRemoteFolder(remoteFolderID: remoteFolderID)
         case .goBackRemoteFolder:
-            await coordinator.goBackRemoteFolder()
+            try await coordinator.goBackRemoteFolder()
         case .deleteRemoteFile(let remoteFileID):
             try await coordinator.deleteRemoteFile(remoteFileID: remoteFileID)
         case .enqueueLocalSync(let remoteFileID):

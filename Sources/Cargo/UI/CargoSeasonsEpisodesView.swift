@@ -1,4 +1,7 @@
 import AppKit
+import struct CargoRemoteKit.CargoPersonalTitle
+import struct CargoRemoteKit.CargoPersonalEpisode
+import enum CargoRemoteKit.CargoPersonalCatalogChange
 import struct CargoRemoteKit.CargoIMDbLiteEpisode
 import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
 import struct CargoRemoteKit.CargoIMDbLiteSeason
@@ -15,6 +18,7 @@ final class CargoSeasonsEpisodesView: NSView {
     private let nextEpisode: CargoIMDbLiteEpisodeStub?
     private let ownedEpisodesBySeason: [Int: Set<Int>]
     private let coordinator: CargoCoordinator
+    private let personalTitle: CargoPersonalTitle?
     private let onSearchEpisode: (String) -> Void
     private let onPlayEpisode: ((String, Int, Int) -> Void)?
 
@@ -37,6 +41,7 @@ final class CargoSeasonsEpisodesView: NSView {
         nextEpisode: CargoIMDbLiteEpisodeStub?,
         ownedEpisodesBySeason: [Int: Set<Int>],
         coordinator: CargoCoordinator,
+        personalTitle: CargoPersonalTitle?,
         onSearchEpisode: @escaping (String) -> Void,
         onPlayEpisode: ((String, Int, Int) -> Void)? = nil
     ) {
@@ -46,6 +51,7 @@ final class CargoSeasonsEpisodesView: NSView {
         self.nextEpisode = nextEpisode
         self.ownedEpisodesBySeason = ownedEpisodesBySeason
         self.coordinator = coordinator
+        self.personalTitle = personalTitle
         self.onSearchEpisode = onSearchEpisode
         self.onPlayEpisode = onPlayEpisode
         super.init(frame: .zero)
@@ -71,6 +77,15 @@ final class CargoSeasonsEpisodesView: NSView {
 
     deinit {
         loadTask?.cancel()
+    }
+
+    private func watchedControl(for episode: CargoIMDbLiteEpisode) -> CargoWatchedButton? {
+        guard let personalTitle, episode.isAired else { return nil }
+        let button = CargoWatchedButton()
+        button.configure(title: personalTitle, episode: .init(
+            season: episode.seasonNumber, episode: episode.episodeNumber, name: episode.title
+        ), coordinator: coordinator)
+        return button
     }
 
     private func configureLayout() {
@@ -277,7 +292,8 @@ final class CargoSeasonsEpisodesView: NSView {
                         episode: episode,
                         isOwnedInLibrary: isOwnedInLibrary,
                         onSearchEpisode: onSearchEpisode,
-                        onPlayEpisode: onPlayEpisode
+                        onPlayEpisode: onPlayEpisode,
+                        watchedControl: watchedControl(for: episode)
                     )
                     stack.addArrangedSubview(row)
                     row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -539,7 +555,8 @@ private final class EpisodeRowView: NSView {
         episode: CargoIMDbLiteEpisode,
         isOwnedInLibrary: Bool,
         onSearchEpisode: @escaping (String) -> Void,
-        onPlayEpisode: ((String, Int, Int) -> Void)?
+        onPlayEpisode: ((String, Int, Int) -> Void)?,
+        watchedControl: CargoWatchedButton?
     ) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -559,7 +576,8 @@ private final class EpisodeRowView: NSView {
             episode: episode,
             isOwnedInLibrary: isOwnedInLibrary,
             onSearchEpisode: onSearchEpisode,
-            onPlayEpisode: onPlayEpisode
+            onPlayEpisode: onPlayEpisode,
+            watchedControl: watchedControl
         )
 
         let rowStack = NSStackView(views: [stillView, middleStack, trailingStack])
@@ -664,7 +682,8 @@ private final class EpisodeRowView: NSView {
         episode: CargoIMDbLiteEpisode,
         isOwnedInLibrary: Bool,
         onSearchEpisode: @escaping (String) -> Void,
-        onPlayEpisode: ((String, Int, Int) -> Void)?
+        onPlayEpisode: ((String, Int, Int) -> Void)?,
+        watchedControl: CargoWatchedButton?
     ) -> NSStackView {
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -682,6 +701,7 @@ private final class EpisodeRowView: NSView {
         badgeView.badge = Self.statusBadge(for: episode, isOwnedInLibrary: isOwnedInLibrary)
         stack.addArrangedSubview(badgeView)
 
+        if let watchedControl { stack.addArrangedSubview(watchedControl) }
         if let libraryItemID = episode.libraryItemID, let onPlayEpisode {
             let playButton = EpisodeActionButton(title: "Play on Apple TV") {
                 onPlayEpisode(libraryItemID, episode.seasonNumber, episode.episodeNumber)
@@ -812,4 +832,71 @@ private final class EpisodeActionButton: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func run() { handler() }
+}
+
+@MainActor
+final class CargoWatchedButton: NSButton {
+    private weak var coordinator: CargoCoordinator?
+    private var titleIdentity: CargoPersonalTitle?
+    private var episode: CargoPersonalEpisode?
+
+    func configure(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, coordinator: CargoCoordinator) {
+        if self.coordinator !== coordinator {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(refresh), name: CargoCoordinator.didChange, object: coordinator
+            )
+        }
+        self.coordinator = coordinator
+        titleIdentity = title
+        self.episode = episode
+        target = self
+        action = #selector(activate(_:))
+        bezelStyle = .rounded
+        controlSize = .small
+        imagePosition = .imageLeading
+        refresh()
+    }
+
+    private var isWatched: Bool {
+        guard let titleIdentity, let coordinator else { return false }
+        return coordinator.dashboardState.personalCatalog.entry(for: titleIdentity, episode: episode)?.isWatched == true
+    }
+
+    @objc private func refresh() {
+        title = isWatched ? "Watched" : "Mark Watched"
+        image = Theme.symbol(isWatched ? "checkmark.circle.fill" : "checkmark.circle", pointSize: 12)
+    }
+
+    @objc private func activate(_ sender: NSButton) {
+        guard let titleIdentity else { return }
+        if !isWatched {
+            perform(.setWatched(title: titleIdentity, episode: episode, watched: true, requestID: UUID()))
+            return
+        }
+        let menu = NSMenu()
+        for (title, action) in [("Mark Unwatched", #selector(markUnwatched)), ("Log Another Watch", #selector(recordRewatch))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.maxY), in: self)
+    }
+
+    @objc private func markUnwatched() {
+        guard let titleIdentity else { return }
+        perform(.setWatched(title: titleIdentity, episode: episode, watched: false, requestID: UUID()))
+    }
+
+    @objc private func recordRewatch() {
+        guard let titleIdentity else { return }
+        perform(.recordRewatch(title: titleIdentity, episode: episode, requestID: UUID()))
+    }
+
+    private func perform(_ change: CargoPersonalCatalogChange) {
+        guard let coordinator else { return }
+        Task { @MainActor in
+            do { try await coordinator.editPersonalCatalog(change) }
+            catch { NSAlert(error: error).runModal() }
+        }
+    }
 }

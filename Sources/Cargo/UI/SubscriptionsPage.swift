@@ -56,11 +56,18 @@ final class SubscriptionsPageViewController: PageViewController {
         let feeds = subscriptions.filter { $0.feedURL != nil }
         var result: [ListSection] = []
         let schedule = coordinator.dashboardSubscriptionSchedule
-        if filter != .feeds, !schedule.isEmpty {
-            result.append(ListSection(title: "Upcoming", rows: schedule.map(scheduleRow)))
+        let byID = Dictionary(uniqueKeysWithValues: series.map { ($0.id, $0) })
+        let upcoming = schedule.filter { $0.isUpcoming && byID[$0.subscriptionID] != nil }
+        let scheduledIDs = Set(upcoming.map(\.subscriptionID))
+        if filter != .feeds, !upcoming.isEmpty {
+            result.append(ListSection(title: "Upcoming", rows: upcoming.map { scheduleRow($0, subscription: byID[$0.subscriptionID]) }))
         }
-        if filter != .feeds, !series.isEmpty {
-            result.append(ListSection(title: "Series", rows: series.map(row)))
+        let remaining = series.filter { !scheduledIDs.contains($0.id) }
+        if filter != .feeds, !remaining.isEmpty {
+            result.append(ListSection(title: "Following", rows: remaining.map { subscription in
+                guard let entry = schedule.first(where: { $0.subscriptionID == subscription.id }) else { return row(for: subscription) }
+                return scheduleRow(entry, subscription: subscription)
+            }))
         }
         if filter != .series, !feeds.isEmpty {
             result.append(ListSection(title: "Feeds", rows: feeds.map(row)))
@@ -68,7 +75,7 @@ final class SubscriptionsPageViewController: PageViewController {
         return result
     }
 
-    private func scheduleRow(_ entry: CargoRemoteSubscriptionSchedule) -> ListRow {
+    private func scheduleRow(_ entry: CargoRemoteSubscriptionSchedule, subscription: Subscription?) -> ListRow {
         var title = entry.title
         if let year = entry.year { title += " (\(year))" }
         var episode = "No upcoming episode reported"
@@ -105,13 +112,7 @@ final class SubscriptionsPageViewController: PageViewController {
             title: entry.title, year: entry.year, imdbID: entry.imdbID, tmdbID: entry.tmdbID,
             posterURL: entry.posterURL.flatMap(URL.init(string:))
         )
-        var actions = [open]
-        if let url = URL(string: "https://www.themoviedb.org/tv/\(entry.tmdbID)") {
-            actions.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(url) })
-        }
-        if let url = URL(string: "https://www.imdb.com/title/\(entry.imdbID)/") {
-            actions.append(RowAction(title: "Open on IMDb") { NSWorkspace.shared.open(url) })
-        }
+        let actions = [open] + (subscription.map(menuActions(for:)) ?? [])
         return ListRow(
             id: "schedule-\(entry.subscriptionID.uuidString)",
             title: title,

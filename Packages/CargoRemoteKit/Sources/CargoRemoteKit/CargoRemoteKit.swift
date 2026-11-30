@@ -1023,6 +1023,16 @@ public enum CargoRemoteScheduleStatus: String, Codable, Equatable, Sendable {
 
 /// Read-only resident projection of a followed series' current TMDB episode.
 public struct CargoRemoteSubscriptionSchedule: Codable, Equatable, Identifiable, Sendable {
+    public var isUpcoming: Bool {
+        guard let airDate, season != nil, episode != nil else { return false }
+        let format = DateFormatter()
+        format.calendar = Calendar(identifier: .gregorian)
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = .current
+        format.dateFormat = "yyyy-MM-dd"
+        return airDate >= format.string(from: Date())
+    }
+
     public let subscriptionID: UUID
     public let imdbID: String
     public let tmdbID: Int
@@ -1299,6 +1309,11 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Cargo-owned IMDb Lite saves, independent of imported IMDb watchlists.
     /// Defaults to empty when decoding snapshots from residents without this feature.
     public let imdbLiteBookmarks: [CargoIMDbLiteBookmark]
+    public let personalCatalog: CargoPersonalCatalog
+    public var libraryAvailable: Bool?
+    public let pendingLibraryTrash: [CargoLibraryTrashRequest]
+    public var libraryTrashPlan: CargoLibraryTrashPlan?
+
     /// Optional on older residents; they decode as an empty schedule.
     public let subscriptionSchedule: [CargoRemoteSubscriptionSchedule]
     public let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
@@ -1310,6 +1325,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public let createdTheaterLink: CargoRemoteTheaterLink?
 
     private enum CodingKeys: String, CodingKey {
+        case personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
@@ -1342,6 +1358,10 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         watchlistURL = try c.decodeIfPresent(String.self, forKey: .watchlistURL)
         subscriptions = try c.decodeIfPresent([CargoRemoteSubscription].self, forKey: .subscriptions) ?? []
         imdbLiteBookmarks = try c.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
+        personalCatalog = try c.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
+        libraryAvailable = try c.decodeIfPresent(Bool.self, forKey: .libraryAvailable)
+        pendingLibraryTrash = try c.decodeIfPresent([CargoLibraryTrashRequest].self, forKey: .pendingLibraryTrash) ?? []
+        libraryTrashPlan = try c.decodeIfPresent(CargoLibraryTrashPlan.self, forKey: .libraryTrashPlan)
         subscriptionSchedule = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
@@ -1501,6 +1521,10 @@ public struct CargoAPISearchRequest: Codable, Equatable, Sendable {
 }
 
 public enum CargoRemoteCommand: Codable, Equatable, Sendable {
+    case editPersonalCatalog(CargoPersonalCatalogChange)
+    case prepareLibraryTrash(id: String)
+    case confirmLibraryTrash(planID: UUID)
+    case cancelLibraryTrash(id: UUID)
     case refresh
     case refreshChillCatalog
     case searchChill(query: String)
@@ -1537,11 +1561,13 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case setEpisodeLedgerState(imdbID: String, season: Int, episode: Int, state: CargoRemoteEpisodeLedgerState)
 
     private enum CodingKeys: String, CodingKey {
+        case change
         case type, query, id, url, title, remoteFileID, season, episode, requestID
         case imdbID, tmdbID, year, keywords, unwantedKeywords, backfill, paused, state
         case libraryItemID, idOrToken, expiresAfterDays, maxFullViews, maxUniqueViewers, allowDownload
     }
     private enum Kind: String, Codable {
+        case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash
         case refresh, refreshChillCatalog, searchChill, sendChillResult, sendChillRelease, sendChillMovie, sendWatchlistRelease
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory, playLibraryItem, playLibraryEpisode
@@ -1552,6 +1578,14 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         switch try values.decode(Kind.self, forKey: .type) {
+        case .editPersonalCatalog:
+            self = .editPersonalCatalog(try values.decode(CargoPersonalCatalogChange.self, forKey: .change))
+        case .prepareLibraryTrash:
+            self = .prepareLibraryTrash(id: try values.decode(String.self, forKey: .libraryItemID))
+        case .confirmLibraryTrash:
+            self = .confirmLibraryTrash(planID: try values.decode(UUID.self, forKey: .requestID))
+        case .cancelLibraryTrash:
+            self = .cancelLibraryTrash(id: try values.decode(UUID.self, forKey: .requestID))
         case .refresh: self = .refresh
         case .refreshChillCatalog: self = .refreshChillCatalog
         case .searchChill: self = .searchChill(query: try values.decode(String.self, forKey: .query))
@@ -1650,6 +1684,18 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         func type(_ kind: Kind) throws { try values.encode(kind, forKey: .type) }
         switch self {
+        case .editPersonalCatalog(let change):
+            try values.encode(Kind.editPersonalCatalog, forKey: .type)
+            try values.encode(change, forKey: .change)
+        case .prepareLibraryTrash(let id):
+            try values.encode(Kind.prepareLibraryTrash, forKey: .type)
+            try values.encode(id, forKey: .libraryItemID)
+        case .confirmLibraryTrash(let id):
+            try values.encode(Kind.confirmLibraryTrash, forKey: .type)
+            try values.encode(id, forKey: .requestID)
+        case .cancelLibraryTrash(let id):
+            try values.encode(Kind.cancelLibraryTrash, forKey: .type)
+            try values.encode(id, forKey: .requestID)
         case .refresh: try type(.refresh)
         case .refreshChillCatalog: try type(.refreshChillCatalog)
         case .searchChill(let query): try type(.searchChill); try values.encode(query, forKey: .query)

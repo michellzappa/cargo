@@ -507,6 +507,9 @@ struct CargoLibraryView: View {
     @State private var selectedDetail: CargoTitleDetail?
     @State private var isVisible = false
     @State private var theaterSelection: CargoTheaterShareSelection?
+    @State private var trashConfirmation: CargoRowConfirmation?
+
+    private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
         let items = (model.snapshot?.library ?? []).filter { item in
@@ -541,6 +544,22 @@ struct CargoLibraryView: View {
                     .accessibilityValue(filter.title)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !pendingTrash.isEmpty {
+                        Menu {
+                            ForEach(pendingTrash) { request in
+                                Section(request.title) {
+                                    Text(request.status.label)
+                                    Button("Cancel Trash Request") {
+                                        Task { await model.execute(.cancelLibraryTrash(id: request.id)) }
+                                    }
+                                    .disabled(!model.isConnected)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "trash.circle")
+                        }
+                        .accessibilityLabel("Pending Trash")
+                    }
                     CargoSortMenu(selection: $sort)
                     CargoMediaViewModeMenu(selection: $viewMode)
                     Button {
@@ -570,6 +589,7 @@ struct CargoLibraryView: View {
                 }
             }
             .sheet(item: $theaterSelection) { selection in CargoTheaterShareSheet(selection: selection) }
+            .cargoConfirm($trashConfirmation)
         }
     }
 
@@ -661,6 +681,26 @@ struct CargoLibraryView: View {
             }
         }
         CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
+        if let pending = pendingTrash.first(where: { $0.libraryItemID == item.id }) {
+            Button("Cancel Trash Request", systemImage: "xmark.circle") {
+                Task { await model.execute(.cancelLibraryTrash(id: pending.id)) }
+            }
+            .disabled(!model.isConnected)
+        } else {
+            Button("Move to Trash…", systemImage: "trash", role: .destructive) {
+                Task {
+                    guard let plan = await model.libraryTrashPlan(itemID: item.id) else { return }
+                    trashConfirmation = CargoRowConfirmation(
+                        title: "Move “\(plan.title)” to Trash?",
+                        detail: plan.confirmationDetail,
+                        button: plan.actionTitle
+                    ) {
+                        Task { await model.execute(.confirmLibraryTrash(planID: plan.id)) }
+                    }
+                }
+            }
+            .disabled(!model.isConnected)
+        }
     }
 
     private var libraryEmptyState: some View {
@@ -680,6 +720,7 @@ struct CargoLibraryView: View {
     }
 
     private func badge(for item: CargoRemoteLibraryItem) -> String? {
+        if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.label }
         if isIncomplete(item) { return "Incomplete" }
         if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false { return "Complete" }
         return nil
@@ -760,7 +801,9 @@ struct CargoFilesView: View {
                 }
             }
             .refreshable { await model.refresh() }
-            .navigationTitle(model.snapshot?.remoteFolderName ?? "Files")
+            .navigationTitle(model.snapshot?.canGoBackRemoteFolder == true
+                ? model.snapshot?.remoteFolderName ?? "Put.io Files"
+                : "Put.io Files")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if model.snapshot?.canGoBackRemoteFolder == true {
@@ -2016,47 +2059,33 @@ struct CargoSubscriptionsView: View {
 
     var body: some View {
         List {
+            let subscriptions = sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })
+            let agenda = model.snapshot?.subscriptionSchedule ?? []
+            let byID = Dictionary(uniqueKeysWithValues: subscriptions.map { ($0.id, $0) })
+            let upcoming = agenda.filter { $0.isUpcoming && byID[$0.subscriptionID] != nil }
+            let scheduledIDs = Set(upcoming.map(\.subscriptionID))
+            if !upcoming.isEmpty {
                 Section("Upcoming") {
-                    if let entries = model.snapshot?.subscriptionSchedule, !entries.isEmpty {
-                        ForEach(entries) { entry in
-                            Button {
-                                openSeries(
-                                    id: entry.subscriptionID, title: entry.title, year: entry.year,
-                                    imdbID: entry.imdbID, tmdbID: entry.tmdbID, posterURL: entry.posterURL
-                                )
-                            } label: {
-                                CargoSubscriptionScheduleRow(entry: entry, isConnected: model.isConnected)
-                            }
-                            .buttonStyle(.plain)
+                    ForEach(upcoming) { entry in
+                        if let subscription = byID[entry.subscriptionID] {
+                            managedSubscriptionRow(subscription, schedule: entry)
                         }
-                    } else {
-                        ContentUnavailableView(
-                            model.snapshot?.subscriptions.contains(where: { if case .series = $0.kind { true } else { false } }) == true
-                                ? "Schedule unavailable"
-                                : "No series subscriptions",
-                            systemImage: "calendar",
-                            description: Text(model.isConnected
-                                ? "Refresh the schedule on the resident to load the next episode."
-                                : "The resident has no cached schedule for a followed series.")
-                        )
                     }
                 }
-                if let snapshot = model.snapshot, snapshot.subscriptions.isEmpty {
-                    ContentUnavailableView(
-                        "No subscriptions",
-                        systemImage: "dot.radiowaves.up.forward",
-                        description: Text("Open a show in Discover, Watchlist, or Library and subscribe to new episodes.")
-                    )
-                }
-                ForEach(sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })) { subscription in
-                    subscriptionRow(subscription)
-                        .contextMenu { subscriptionMenu(subscription) }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            unsubscribe(subscription)
-                            pauseOrResume(subscription)
-                        }
+            }
+            let other = subscriptions.filter { !scheduledIDs.contains($0.id) }
+            if !other.isEmpty {
+                Section(upcoming.isEmpty ? "Following" : "Other Subscriptions") {
+                    ForEach(other) { subscription in
+                        managedSubscriptionRow(subscription, schedule: agenda.first { $0.subscriptionID == subscription.id })
+                    }
                 }
             }
+            if model.snapshot != nil, subscriptions.isEmpty {
+                ContentUnavailableView("No subscriptions", systemImage: "calendar",
+                                       description: Text("Follow a show to see upcoming episodes here."))
+            }
+        }
             .refreshable { await refreshSchedule() }
             .navigationTitle("Subscriptions")
             .toolbar {
@@ -2107,10 +2136,25 @@ struct CargoSubscriptionsView: View {
         await model.execute(.refreshSubscriptionSchedule)
     }
 
-    @ViewBuilder private func subscriptionRow(_ subscription: CargoRemoteSubscription) -> some View {
+    private func managedSubscriptionRow(_ subscription: CargoRemoteSubscription, schedule: CargoRemoteSubscriptionSchedule?) -> some View {
+        subscriptionRow(subscription, schedule: schedule)
+            .contextMenu { subscriptionMenu(subscription) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                unsubscribe(subscription)
+                pauseOrResume(subscription)
+            }
+    }
+
+    @ViewBuilder private func subscriptionRow(_ subscription: CargoRemoteSubscription, schedule: CargoRemoteSubscriptionSchedule?) -> some View {
         if case .series = subscription.kind {
-            Button { openSeries(subscription) } label: { CargoSubscriptionRow(subscription: subscription) }
-                .buttonStyle(.plain)
+            Button { openSeries(subscription) } label: {
+                if let schedule {
+                    CargoSubscriptionScheduleRow(entry: schedule, isConnected: model.isConnected)
+                } else {
+                    CargoSubscriptionRow(subscription: subscription)
+                }
+            }
+            .buttonStyle(.plain)
         } else {
             CargoSubscriptionRow(subscription: subscription)
         }
@@ -2228,7 +2272,7 @@ private struct CargoSubscriptionScheduleRow: View {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .iso8601)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         guard let date = formatter.date(from: value) else { return value }
         return date.formatted(date: .abbreviated, time: .omitted)
@@ -2280,28 +2324,97 @@ private struct CargoSubscriptionRow: View {
 struct CargoHistoryView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.history") private var sort: CargoListSort = .newest
+    @State private var showingViews = true
+    @State private var query = ""
+    @State private var selectedTitle: CargoTitleDetail?
+    @State private var confirmation: CargoRowConfirmation?
+
+    private var views: [CargoViewingEvent] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let events = model.snapshot?.personalCatalog.viewingHistory ?? []
+        return sort.ordered(events.filter {
+            text.isEmpty || $0.title.title.localizedCaseInsensitiveContains(text)
+                || $0.episode?.label.localizedCaseInsensitiveContains(text) == true
+        }, date: { $0.watchedAt }, title: { $0.title.title })
+    }
 
     var body: some View {
-        List(sort.ordered(model.snapshot?.history ?? [], date: { $0.date }, title: { $0.title })) { entry in
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(entry.title)
-                        .font(.headline)
-                    Spacer()
-                    Text(entry.date, style: .relative)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(entry.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
+        List {
+            Picker("History Type", selection: $showingViews) {
+                Text("Viewing").tag(true)
+                Text("Activity").tag(false)
             }
-            .padding(.vertical, 3)
-            .contextMenu { CargoCopyAction(title: "Copy Entry", value: "\(entry.title) — \(entry.detail)") }
+            .pickerStyle(.segmented)
+
+            if showingViews {
+                TextField("Find a watched title", text: $query)
+                if views.isEmpty {
+                    ContentUnavailableView("No viewing history", systemImage: "clock",
+                                           description: Text("Mark a title or episode as watched to log it here."))
+                }
+                ForEach(views) { event in viewingRow(event) }
+            } else {
+                ForEach(sort.ordered(model.snapshot?.history ?? [], date: { $0.date }, title: { $0.title })) { entry in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(entry.title).font(.headline)
+                            Spacer()
+                            Text(entry.date, style: .relative).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(entry.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                    .padding(.vertical, 3)
+                    .contextMenu { CargoCopyAction(title: "Copy Entry", value: "\(entry.title) · \(entry.detail)") }
+                }
+            }
         }
         .refreshable { await model.refresh() }
         .navigationTitle("History")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+        .cargoConfirm($confirmation)
+        .sheet(item: $selectedTitle) { title in
+            CargoTitleDetailView(detail: title) { action in
+                if case .playLibraryEpisode(let id, let season, let episode) = action {
+                    Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
+                }
+            }
+        }
+    }
+
+    private func viewingRow(_ event: CargoViewingEvent) -> some View {
+        let available = model.snapshot?.libraryAvailable != false
+            && model.snapshot?.library.contains { $0.contains(event.title, episode: event.episode) } == true
+        let rating = model.snapshot?.personalCatalog.entry(for: event.title)?.rating
+        return Button {
+            selectedTitle = CargoTitleDetail(
+                id: event.id.uuidString, title: event.title.title, subtitle: event.title.year.map(String.init) ?? "",
+                posterURL: nil, rating: nil, overview: nil, metadataLine: nil, action: nil, subscribeSeries: nil,
+                episodes: [], imdbLiteKey: event.title.key
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.title.displayTitle).font(.headline)
+                if let episode = event.episode { Text(episode.label) }
+                Text(event.watchedAt, format: .dateTime.year().month().day().hour().minute())
+                Text(event.source == .manual ? "Logged manually" : "Playback")
+                Text(available ? "In Library" : "Unavailable")
+                if let rating { Text("Your Rating · \(rating) / 5") }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Remove Viewing Entry…", systemImage: "trash", role: .destructive) {
+                confirmation = CargoRowConfirmation(
+                    title: "Remove this viewing entry?",
+                    detail: event.watchedAt.formatted(date: .abbreviated, time: .shortened),
+                    button: "Remove"
+                ) {
+                    Task { await model.execute(.editPersonalCatalog(.removeViewingEvent(id: event.id))) }
+                }
+            }
+            .disabled(!model.isConnected)
+        }
     }
 }

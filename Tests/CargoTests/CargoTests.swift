@@ -1,4 +1,6 @@
 import AppKit
+import struct CargoRemoteKit.CargoPersonalTitle
+import struct CargoRemoteKit.CargoPersonalEpisode
 import Foundation
 import XCTest
 @testable import Cargo
@@ -325,6 +327,124 @@ final class CargoTests: XCTestCase {
         ))
         XCTAssertEqual(page.results.map(\.title), ["Movie on Page Two"])
         XCTAssertEqual(page.nextPage, 3)
+    }
+
+    @MainActor
+    func testLibraryTrashWaitsAcrossRestartAndHonorsAllTheaterHolds() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = folder.appendingPathComponent("library")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let movie = root.appendingPathComponent("Fixture.mkv")
+        try Data("video".utf8).write(to: movie)
+        let now = Date()
+        let item = LibraryItem(id: "movie:Fixture (2024)", kind: .movie, title: "Fixture", year: 2024,
+                               relativePath: "Fixture.mkv", sizeBytes: 5, addedAt: now, episodes: [:])
+        var state = CargoState.empty
+        state.settings.libraryRootPath = root.path
+        state.libraryItems = [item]
+        state.theaterShares = [
+            TheaterShare(title: "Folder", filePath: root.path, isCollection: true, expiresAt: now.addingTimeInterval(10)),
+            TheaterShare(title: "Movie", filePath: movie.path, expiresAt: now.addingTimeInterval(20), maxFullViews: 1, fullViews: 1)
+        ]
+        let stateURL = folder.appendingPathComponent("state.json")
+        let store = CargoStore(stateURL: stateURL)
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        defer { coordinator.libraryTrashTask?.cancel() }
+        let clientID = UUID()
+        let plan = try coordinator.prepareLocalLibraryTrash(itemID: item.id, clientID: clientID, now: now)
+        XCTAssertEqual(plan.protectingShares, 2)
+        XCTAssertThrowsError(try coordinator.confirmLocalLibraryTrash(planID: plan.id, clientID: UUID(), now: now) { _ in
+            XCTFail("An unrelated client must not confirm the plan")
+        })
+        try coordinator.confirmLocalLibraryTrash(planID: plan.id, clientID: clientID, now: now) { _ in
+            XCTFail("An active share must hold the file")
+        }
+
+        let restarted = CargoCoordinator(store: CargoStore(stateURL: stateURL), client: StubPutIOClient())
+        defer { restarted.libraryTrashTask?.cancel() }
+        restarted.recheckPendingLibraryTrash(now: now.addingTimeInterval(11)) { _ in
+            XCTFail("The second link still needs the file")
+        }
+        XCTAssertEqual(restarted.dashboardPendingLibraryTrash.first?.status, .waitingForShares)
+
+        let trash = folder.appendingPathComponent("discarded.mkv")
+        restarted.recheckPendingLibraryTrash(now: now.addingTimeInterval(21)) { target in
+            XCTAssertEqual(target.resolvingSymlinksInPath(), movie.resolvingSymlinksInPath())
+            try FileManager.default.moveItem(at: target, to: trash)
+        }
+        XCTAssertTrue(restarted.dashboardPendingLibraryTrash.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: movie.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: trash.path))
+    }
+
+    @MainActor
+    func testLibraryTrashRefusesAReplacementAfterConfirmation() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let show = folder.appendingPathComponent("Series")
+        try FileManager.default.createDirectory(at: show, withIntermediateDirectories: true)
+        let episode = show.appendingPathComponent("S01E01.mkv")
+        try Data("original".utf8).write(to: episode)
+        var state = CargoState.empty
+        state.settings.libraryRootPath = folder.path
+        let item = LibraryItem(id: "show:Series", kind: .show, title: "Series", year: nil,
+                               relativePath: "Series", sizeBytes: 8, addedAt: Date(), episodes: [1: [1]])
+        state.libraryItems = [item]
+        let now = Date()
+        state.theaterShares = [TheaterShare(title: "Episode", filePath: episode.path, expiresAt: now.addingTimeInterval(10))]
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        defer { coordinator.libraryTrashTask?.cancel() }
+        let plan = try coordinator.prepareLocalLibraryTrash(itemID: item.id, clientID: nil, now: now)
+        XCTAssertEqual(plan.protectingShares, 1)
+        try coordinator.confirmLocalLibraryTrash(planID: plan.id, clientID: nil, now: now) { _ in
+            XCTFail("An episode share must protect its series folder")
+        }
+
+        try Data("replacement file".utf8).write(to: episode, options: .atomic)
+        coordinator.recheckPendingLibraryTrash(now: now.addingTimeInterval(11)) { _ in
+            XCTFail("A replaced episode must never be removed by the previous request")
+        }
+        XCTAssertEqual(coordinator.dashboardPendingLibraryTrash.first?.status, .targetChanged)
+        try coordinator.cancelLocalLibraryTrash(id: plan.id, now: now.addingTimeInterval(12))
+        XCTAssertTrue(coordinator.dashboardPendingLibraryTrash.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: episode.path))
+    }
+
+    @MainActor
+    func testPersonalHistorySurvivesRemovalsAndMergesTitleIDs() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stateURL = directory.appendingPathComponent("state.json")
+        let coordinator = CargoCoordinator(store: CargoStore(stateURL: stateURL), client: StubPutIOClient())
+        let imdb = CargoPersonalTitle(mediaType: .movie, tmdbID: nil, imdbID: "tt1234", title: "Fixture", year: 2024)
+        let movie = CargoPersonalTitle(mediaType: .movie, tmdbID: 42, imdbID: "tt1234", title: "Fixture", year: 2024)
+        let show = CargoPersonalTitle(mediaType: .tv, tmdbID: 42, imdbID: "tt1235", title: "Series", year: 2022)
+        let episode = CargoPersonalEpisode(season: 1, episode: 2, name: "Second")
+        let first = UUID()
+        let second = UUID()
+        let date = Date(timeIntervalSince1970: 123)
+        try coordinator.applyPersonalCatalogChange(.setRating(title: imdb, rating: 4), now: date)
+        try coordinator.applyPersonalCatalogChange(.setWatched(title: movie, episode: nil, watched: true, requestID: first), now: date)
+        try coordinator.applyPersonalCatalogChange(.setWatched(title: movie, episode: nil, watched: true, requestID: first), now: date)
+        try coordinator.applyPersonalCatalogChange(.recordRewatch(title: movie, episode: nil, requestID: second), now: date)
+        try coordinator.applyPersonalCatalogChange(.setWatched(title: show, episode: episode, watched: true, requestID: UUID()), now: date)
+        try coordinator.applyPersonalCatalogChange(.removeViewingEvent(id: first), now: date)
+
+        let restarted = CargoStore(stateURL: stateURL).snapshot()
+        XCTAssertTrue(restarted.libraryItems.isEmpty)
+        XCTAssertTrue(restarted.transfers.isEmpty)
+        XCTAssertEqual(restarted.personalCatalog.viewingHistory.count, 2)
+        XCTAssertEqual(restarted.personalCatalog.viewingHistory.first?.episode?.label, "S01E02 · Second")
+        XCTAssertTrue(restarted.personalCatalog.viewingHistory.contains { $0.id == second && $0.watchedAt == date })
+        XCTAssertEqual(restarted.personalCatalog.entry(for: movie)?.rating, 4)
+        XCTAssertEqual(restarted.personalCatalog.entry(for: imdb)?.isWatched, true)
+        XCTAssertEqual(restarted.personalCatalog.entry(for: show, episode: episode)?.isWatched, true)
+        XCTAssertThrowsError(try coordinator.applyPersonalCatalogChange(.setRating(title: movie, rating: 7)))
+        XCTAssertThrowsError(try coordinator.applyPersonalCatalogChange(.recordRewatch(title: show, episode: nil, requestID: UUID())))
     }
 
     @MainActor

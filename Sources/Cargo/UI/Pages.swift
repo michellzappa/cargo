@@ -26,7 +26,7 @@ extension CargoNavigationDestination {
             } else {
                 coordinator.state.theaterShares.filter { $0.status(fileExists: true) == .active }.count
             }
-        case .history: coordinator.dashboardState.history.count
+        case .history: coordinator.dashboardState.history.count + coordinator.dashboardState.personalCatalog.viewingHistory.count
         case .settings: 0
         }
     }
@@ -1032,13 +1032,38 @@ final class ChillPageViewController: PageViewController, NSSearchFieldDelegate {
 // MARK: - Files
 
 final class FilesPageViewController: PageViewController {
+    private lazy var backButton = barButton("Back", action: #selector(goBack))
+    private let folderLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
+
+    override func leadingAccessoryView() -> NSView? {
+        NSStackView(views: [backButton, folderLabel])
+    }
+
+    override func refreshAccessories() {
+        let snapshot = coordinator.remoteClientSession.snapshot
+        backButton.isHidden = !(snapshot?.canGoBackRemoteFolder ?? coordinator.canGoBackRemoteFolder)
+        folderLabel.stringValue = snapshot?.remoteFolderName ?? coordinator.remoteFolderName
+        refreshHeaderLayout()
+    }
+
+    @objc private func goBack() {
+        run { [weak self] in try await self?.coordinator.goBackRemoteFolder() }
+    }
+
     override var emptyState: EmptyState {
-        EmptyState(symbol: "folder", title: "No video files in Put.io", detail: coordinator.dashboardIsConnected ? nil : coordinator.dashboardPutIOStatus)
+        EmptyState(symbol: "folder", title: "No files in this folder", detail: coordinator.dashboardIsConnected ? nil : coordinator.dashboardPutIOStatus)
     }
 
     override func sections() -> [ListSection] {
         let state = coordinator.dashboardState
-        let rows = state.remoteMediaFiles.map { file -> ListRow in
+        let folders = state.remoteFiles.filter(\.isFolder).map { folder -> ListRow in
+            let open = RowAction(title: "Open Folder") { [weak self] in
+                self?.run { [weak self] in try await self?.coordinator.openRemoteFolder(remoteFolderID: folder.id) }
+            }
+            return ListRow(id: "folder-\(folder.id)", title: folder.name, details: ["Folder"],
+                           primaryAction: open, menuActions: [open])
+        }
+        let rows = state.remoteFiles.filter(\.isMediaFile).map { file -> ListRow in
             let job = state.localJobs
                 .filter { $0.remoteFileID == file.id }
                 .max { $0.updatedAt < $1.updatedAt }
@@ -1116,7 +1141,7 @@ final class FilesPageViewController: PageViewController {
                 ]
             )
         }
-        let archives = state.remoteArchiveFiles.map { archive -> ListRow in
+        let archives = state.remoteFiles.filter(\.isArchive).map { archive -> ListRow in
             let requested = state.requestedExtractionFileIDs.contains(archive.id)
             let extract = RowAction(title: requested ? "Extracting…" : "Extract on Put.io", isEnabled: !requested) { [weak self] in
                 self?.run { try await self?.coordinator.requestExtraction(remoteFileID: archive.id) }
@@ -1143,7 +1168,7 @@ final class FilesPageViewController: PageViewController {
                 menuActions: [extract, copyAction("Copy Name", archive.name), delete]
             )
         }
-        var sections = [ListSection(rows: rows)]
+        var sections = [ListSection(rows: folders + rows)]
         if !archives.isEmpty {
             sections.append(ListSection(title: "Archives — Put.io unpacks these server-side", rows: archives))
         }
@@ -1927,6 +1952,44 @@ final class LibraryPageViewController: PageViewController {
         ]
     }
 
+    private lazy var pendingTrashButton = barButton("Pending Trash", action: #selector(showPendingTrash(_:)))
+
+    @objc private func showPendingTrash(_ sender: NSButton) {
+        let menu = NSMenu()
+        for request in coordinator.dashboardPendingLibraryTrash {
+            let status = NSMenuItem(title: "\(request.title) · \(request.status.label)", action: nil, keyEquivalent: "")
+            menu.addItem(status)
+            let cancel = NSMenuItem(title: "Cancel Trash Request", action: #selector(cancelPendingTrash(_:)), keyEquivalent: "")
+            cancel.target = self
+            cancel.representedObject = request.id
+            menu.addItem(cancel)
+            menu.addItem(.separator())
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+    }
+
+    @objc private func cancelPendingTrash(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        run { [weak self] in try await self?.coordinator.cancelLibraryTrash(id: id) }
+    }
+
+    private func trashAction(for item: LibraryItem) -> RowAction {
+        if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
+            return RowAction(title: "Cancel Trash Request") { [weak self] in
+                self?.run { [weak self] in try await self?.coordinator.cancelLibraryTrash(id: pending.id) }
+            }
+        }
+        return RowAction(title: "Move to Trash…", isDestructive: true, isSeparatorBefore: true) { [weak self] in
+            guard let self else { return }
+            run {
+                let plan = try await self.coordinator.prepareLibraryTrash(itemID: item.id)
+                guard self.confirm("Move “\(plan.title)” to Trash?", detail: plan.confirmationDetail,
+                                   button: plan.actionTitle) else { return }
+                try await self.coordinator.confirmLibraryTrash(planID: plan.id)
+            }
+        }
+    }
+
     override func accessoryView() -> NSView? {
         let popup = modernFilterPopup(symbolName: "arrow.up.arrow.down")
         for option in Sort.allCases {
@@ -1936,7 +1999,7 @@ final class LibraryPageViewController: PageViewController {
         popup.selectItem(at: Sort.allCases.firstIndex(of: sort) ?? 0)
         popup.target = self
         popup.action = #selector(sortChanged(_:))
-        let stack = NSStackView(views: [viewModeControl, popup])
+        let stack = NSStackView(views: [pendingTrashButton, viewModeControl, popup])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
@@ -1945,6 +2008,8 @@ final class LibraryPageViewController: PageViewController {
 
     override func refreshAccessories() {
         viewModeControl.selectedSegment = viewMode.rawValue
+        pendingTrashButton.isHidden = coordinator.dashboardPendingLibraryTrash.isEmpty
+        refreshHeaderLayout()
     }
 
     override func viewDidLoad() {
@@ -2170,15 +2235,10 @@ final class LibraryPageViewController: PageViewController {
                 if let url = components?.url { NSWorkspace.shared.open(url) }
             })
             menu.append(copyAction("Copy Path", url.path))
-            menu.append(RowAction(
-                title: "Move to Trash…",
-                isDestructive: true,
-                isSeparatorBefore: true,
-                confirmation: .init(message: "Move “\(item.displayTitle)” to the Trash?", detail: "The files leave the library; Infuse will stop showing it. Recoverable from the Trash.", button: "Move to Trash", pluralMessage: "Move %d titles to the Trash?")
-            ) { [weak self] in
-                guard let self else { return }
-                do { try coordinator.deleteLibraryItem(item) } catch { NSAlert(error: error).runModal() }
-            })
+            menu.append(trashAction(for: item))
+            if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
+                badge = .warning(pending.status.label)
+            }
             return ListRow(
                 id: item.id,
                 title: item.displayTitle,
@@ -2234,10 +2294,11 @@ final class LibraryPageViewController: PageViewController {
                 id: item.id,
                 title: item.displayTitle,
                 details: [detail],
-                badge: item.kind == .show ? .neutral("Resident library") : nil,
+                badge: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id }
+                    .map { .warning($0.status.label) } ?? (item.kind == .show ? .neutral("Resident library") : nil),
                 thumbnail: meta?.posterURL,
                 primaryAction: openDetail,
-                menuActions: [openDetail, shareInTheater, copyAction("Copy Relative Path", item.relativePath)]
+                menuActions: [openDetail, shareInTheater, copyAction("Copy Relative Path", item.relativePath), trashAction(for: item)]
             )
         }
         return [ListSection(rows: rows)]
@@ -2407,46 +2468,116 @@ final class LibraryPageViewController: PageViewController {
 
 // MARK: - History
 
-final class HistoryPageViewController: PageViewController {
+final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate {
+    private var showingViews = true
+    private lazy var mode = modernFilterSegments(labels: ["Viewing", "Activity"], action: #selector(changeMode(_:)))
+    private lazy var search = NSSearchField()
+    private lazy var clearHistoryButton = barButton("Clear Activity", action: #selector(clearHistory))
+
     override var emptyState: EmptyState {
-        EmptyState(symbol: "clock", title: "No workflow activity yet")
+        if showingViews {
+            return EmptyState(symbol: "clock", title: "No viewing history", detail: "Mark a title or episode as watched to log it here.")
+        }
+        return EmptyState(symbol: "clock", title: "No workflow activity yet")
     }
 
-    override func listActions() -> [RowAction] {
-        [
-            RowAction(title: "Clear History", isDestructive: true, isEnabled: !coordinator.dashboardState.history.isEmpty) { [weak self] in
-                guard let self, confirm("Clear the history?", detail: "Routine entries expire after 30 days on their own; warnings and failures after 90.", button: "Clear") else { return }
-                coordinator.clearHistory()
-            },
-            refreshAction()
-        ]
+    override func leadingAccessoryView() -> NSView? {
+        mode.selectedSegment = 0
+        return mode
     }
 
-    private lazy var clearHistoryButton = barButton("Clear History", action: #selector(clearHistory))
-
-    override func accessoryView() -> NSView? { clearHistoryButton }
+    override func accessoryView() -> NSView? {
+        search.placeholderString = "Find a watched title"
+        search.delegate = self
+        search.widthAnchor.constraint(equalToConstant: 190).isActive = true
+        return NSStackView(views: [search, clearHistoryButton])
+    }
 
     override func refreshAccessories() {
+        search.isHidden = !showingViews
+        clearHistoryButton.isHidden = showingViews
         clearHistoryButton.isEnabled = !coordinator.dashboardState.history.isEmpty
+        refreshHeaderLayout()
+    }
+
+    @objc private func changeMode(_ sender: NSSegmentedControl) {
+        showingViews = sender.selectedSegment == 0
+        reload()
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        reload()
     }
 
     @objc private func clearHistory() {
-        guard confirm("Clear the history?", detail: "Routine entries expire after 30 days on their own; warnings and failures after 90.", button: "Clear") else { return }
+        guard confirm("Clear the workflow activity?", detail: "Viewing History is kept separately.", button: "Clear") else { return }
         coordinator.clearHistory()
     }
 
     override func sections() -> [ListSection] {
-        let rows = coordinator.dashboardState.history.prefix(200).map { entry in
+        let state = coordinator.dashboardState
+        if showingViews {
+            let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let events = state.personalCatalog.viewingHistory.filter {
+                query.isEmpty || $0.title.title.localizedCaseInsensitiveContains(query)
+                    || $0.episode?.label.localizedCaseInsensitiveContains(query) == true
+            }.sorted { $0.watchedAt > $1.watchedAt }
+            return [ListSection(rows: events.map { viewingRow($0, state: state) })]
+        }
+        let rows = state.history.prefix(200).map { entry in
             ListRow(
                 id: entry.id.uuidString,
                 title: entry.title,
                 titleColor: Self.color(for: entry.kind),
                 details: ["\(Formatters.dateTime.string(from: entry.date)) · \(entry.detail)"],
                 badge: Self.badge(for: entry.kind),
-                menuActions: [copyAction("Copy Entry", "\(entry.title) — \(entry.detail)")]
+                menuActions: [copyAction("Copy Entry", "\(entry.title) · \(entry.detail)")]
             )
         }
         return [ListSection(rows: rows)]
+    }
+
+    private func viewingRow(_ event: CargoViewingEvent, state: CargoState) -> ListRow {
+        let title = event.title
+        let online = coordinator.isRemoteClientMode
+            ? coordinator.remoteClientSession.snapshot?.libraryAvailable
+            : coordinator.watchlistLibraryAvailable
+        let available = online != false && state.libraryItems.contains { item in
+            guard let metadata = state.metadata[item.id],
+                  let mediaType = CargoIMDbLiteMediaType(rawValue: metadata.mediaType.rawValue),
+                  title.matches(.init(mediaType: mediaType, tmdbID: metadata.tmdbID, imdbID: metadata.imdbID,
+                                      title: item.title, year: item.year)) else { return false }
+            return event.episode.map { item.episodes[$0.season, default: []].contains($0.episode) } ?? true
+        }
+        let rating = state.personalCatalog.entry(for: title)?.rating
+        let open = RowAction(title: "View Title") { [weak self] in
+            guard let self else { return }
+            openTitleCard(DiscoverTitle(
+                id: title.key ?? event.id.uuidString, title: title.title, year: title.year,
+                kind: title.mediaType == .tv ? .series : .movie, posterURL: nil, overview: nil, rating: nil,
+                genres: [], networks: [], imdbID: title.imdbID, externalURL: nil,
+                searchQuery: title.year.map { "\(title.title) \($0)" } ?? title.title, imdbLiteKey: title.key
+            ))
+        }
+        let remove = RowAction(
+            title: "Remove Viewing Entry…", isDestructive: true,
+            confirmation: .init(message: "Remove this viewing entry?",
+                                detail: "This removes the watch logged on \(Formatters.dateTime.string(from: event.watchedAt)).",
+                                button: "Remove")
+        ) { [weak self] in
+            self?.run { [weak self] in try await self?.coordinator.editPersonalCatalog(.removeViewingEvent(id: event.id)) }
+        }
+        let details = [
+            event.episode?.label,
+            Formatters.dateTime.string(from: event.watchedAt),
+            event.source == .manual ? "Logged manually" : "Playback",
+            rating.map { "Your Rating · \($0) / 5" }
+        ].compactMap { $0 }
+        return ListRow(
+            id: event.id.uuidString, title: title.displayTitle, details: details,
+            badge: available ? .success("In Library") : .neutral("Unavailable"),
+            primaryAction: open, menuActions: [open, remove]
+        )
     }
 
     private static func color(for kind: CargoHistoryKind) -> NSColor? {

@@ -81,6 +81,8 @@ final class CargoCoordinator {
     let store: CargoStore
     let keychain = KeychainStore()
     let remoteClientSession = CargoRemoteClientSession()
+    var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
+    var libraryTrashTask: Task<Void, Never>?
     let remotePresenceRegistry = CargoRemotePresenceRegistry()
     let subtitles = SubtitleService()
     let appleTVPlayback: AppleTVPlaybackService
@@ -611,7 +613,13 @@ final class CargoCoordinator {
             let previouslyDone = Set(state.transfers.filter { [.completed, .seeding].contains($0.status) }.map(\.id))
             let newlyDone = transfers.contains { [.completed, .seeding].contains($0.status) && !previouslyDone.contains($0.id) }
             state.transfers = transfers
-            state.remoteFiles = Self.managedRemoteFiles(remoteFiles)
+            if remoteFolderID == 0 {
+                state.remoteFiles = Self.managedRemoteFiles(remoteFiles)
+            } else if force {
+                let folder = remoteFolderID
+                let contents = try await putIOClient.fetchFiles(parentID: folder, types: nil)
+                if remoteFolderID == folder { state.remoteFiles = Self.managedRemoteFiles(contents) }
+            }
 
             let newEvents = try await processPutIOEvents()
             let somethingLanded = newlyDone || newEvents.contains { $0.kind == .transferCompleted }
@@ -627,9 +635,6 @@ final class CargoCoordinator {
             }
             reconcileWatchlistAcquisitions()
             assessTransfers()
-            remoteFolderStack.removeAll()
-            remoteFolderID = 0
-            remoteFolderName = "Put.io root"
             try persist()
             diskUsage = account.disk
             trashSummary = try? await putIOClient.fetchTrash()
@@ -814,6 +819,7 @@ final class CargoCoordinator {
         pruneHistory()
         pruneDeletedMarkers()
         cleanupEndedTheaterCaches()
+        recheckPendingLibraryTrash()
         summary.watchlistAdded = await refreshIMDbWatchlist(force: false)
         await scanLibrary()
         await enrichMetadata()
@@ -909,7 +915,7 @@ final class CargoCoordinator {
         var archivesByID = [Int: RemoteFile]()
         var folderQueue: [(id: Int, path: String)] = []
 
-        for file in state.remoteFiles {
+        for file in Self.managedRemoteFiles(rootListing) {
             if file.isFolder {
                 var folder = file
                 folder.path = file.name

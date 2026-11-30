@@ -42,6 +42,7 @@ struct CargoSeasonsEpisodesView: View {
     let seasons: [CargoIMDbLiteSeasonSummary]
     let nextEpisode: CargoIMDbLiteEpisodeStub?
     let ownedEpisodesBySeason: [Int: Set<Int>]
+    let personalTitle: CargoPersonalTitle?
     let onAction: (CargoTitleDetailAction) -> Void
 
     @State private var selectedSeasonNumber: Int
@@ -56,6 +57,7 @@ struct CargoSeasonsEpisodesView: View {
         seasons: [CargoIMDbLiteSeasonSummary],
         nextEpisode: CargoIMDbLiteEpisodeStub?,
         ownedEpisodesBySeason: [Int: Set<Int>],
+        personalTitle: CargoPersonalTitle?,
         onAction: @escaping (CargoTitleDetailAction) -> Void
     ) {
         let sortedSeasons = seasons.sorted { $0.seasonNumber < $1.seasonNumber }
@@ -64,6 +66,7 @@ struct CargoSeasonsEpisodesView: View {
         self.seasons = sortedSeasons
         self.nextEpisode = nextEpisode
         self.ownedEpisodesBySeason = ownedEpisodesBySeason
+        self.personalTitle = personalTitle
         self.onAction = onAction
         self._selectedSeasonNumber = State(
             initialValue: Self.initialSeasonNumber(
@@ -175,6 +178,7 @@ struct CargoSeasonsEpisodesView: View {
                             episode: episode,
                             isOwnedInLibrary: ownedEpisodesBySeason[episode.seasonNumber]?.contains(episode.episodeNumber) ?? false,
                             isConnected: model.isConnected,
+                            personalTitle: personalTitle,
                             onAction: onAction
                         )
                     }
@@ -317,6 +321,7 @@ private struct CargoEpisodeRow: View {
     let episode: CargoIMDbLiteEpisode
     let isOwnedInLibrary: Bool
     let isConnected: Bool
+    let personalTitle: CargoPersonalTitle?
     let onAction: (CargoTitleDetailAction) -> Void
 
     @State private var isOverviewExpanded = false
@@ -403,6 +408,13 @@ private struct CargoEpisodeRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+            }
+
+            if episode.isAired, let personalTitle {
+                CargoWatchedControl(title: personalTitle, episode: .init(
+                    season: episode.seasonNumber, episode: episode.episodeNumber, name: episode.title
+                ))
+                .controlSize(.small)
             }
 
             if let libraryID = episode.libraryItemID {

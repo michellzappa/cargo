@@ -215,6 +215,21 @@ final class CargoClientModel {
         }
     }
 
+    func libraryTrashPlan(itemID: String) async -> CargoLibraryTrashPlan? {
+        guard let api, isConnected else { return nil }
+        do {
+            let result = try await api.execute(.prepareLibraryTrash(id: itemID))
+            guard let plan = result.libraryTrashPlan else {
+                actionError = "The resident did not return a Trash confirmation."
+                return nil
+            }
+            return plan
+        } catch {
+            actionError = error.localizedDescription
+            return nil
+        }
+    }
+
     func execute(_ command: CargoRemoteCommand) async {
         guard let api else { return }
         do {

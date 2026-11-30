@@ -179,15 +179,5 @@ extension CargoCoordinator {
         return (queued, wanted.count - found.count)
     }
 
-    func deleteLibraryItem(_ item: LibraryItem) throws {
-        guard let root = libraryRootURL() else { throw SettingsError.libraryRootMissing }
-        let accessing = root.startAccessingSecurityScopedResource()
-        defer { if accessing { root.stopAccessingSecurityScopedResource() } }
-        let url = root.appendingPathComponent(item.relativePath)
-        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-        state.libraryItems.removeAll { $0.id == item.id }
-        try persist()
-        recordHistory(kind: .success, title: "Moved to Trash", detail: item.displayTitle)
-        Task { await scanLibrary() }
-    }
+
 }

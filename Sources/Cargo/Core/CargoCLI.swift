@@ -46,6 +46,8 @@ enum CargoCLI {
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
       state                    the whole snapshot
+      personal-catalog         ratings, watched state, and viewing history
+      pending-trash            library items waiting to move to Trash
       imdb-lite <title-key>    title details by IMDb ID or typed TMDB ID
       imdb-lite season <tmdb-id> <season>
       imdb-lite search <title-or-id> [--type all|movie|tv] [--page <n>]
@@ -159,6 +161,10 @@ enum CargoCLI {
             return try await status()
         case "state":
             return try await residentSnapshot()
+        case "personal-catalog":
+            return try await residentSnapshot()["personalCatalog"] ?? [:]
+        case "pending-trash":
+            return try await residentSnapshot()["pendingLibraryTrash"] ?? []
         case "imdb-lite":
             return try await imdbLite(Array(arguments.dropFirst()))
         case "search-releases":
