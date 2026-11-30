@@ -216,6 +216,7 @@ struct CargoMediaViewModeMenu: View {
         .accessibilityLabel("View")
         .accessibilityValue(selection.title)
         .accessibilityHint("Choose List or Posters")
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -394,6 +395,8 @@ struct CargoTitleDetailView: View {
     @State private var enrichment: CargoIMDbLiteTitle?
     @State private var releaseSearchQuery: String?
     @State private var showingTrailer = false
+    @State private var bookmarkFeedback = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -759,24 +762,19 @@ struct CargoTitleDetailView: View {
     }
 
     private var titleActions: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let columns = dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 150, maximum: 224), spacing: 8, alignment: .leading)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
             if let action = detail.action, !hasReleaseAction {
-                Button {
+                titleAction(actionLabel(for: action), icon: actionSymbol(for: action)) {
                     performAction(action)
-                } label: {
-                    Label(actionLabel(for: action), systemImage: "play.fill")
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.borderedProminent)
             } else if model.isConnected, let item = resolvedLibraryItem,
                       item.kind == .movie, item.metadata != nil {
-                Button {
+                titleAction("Play on Apple TV", icon: "appletv") {
                     Task { await model.execute(.playLibraryItem(id: item.id)) }
-                } label: {
-                    Label("Play in Infuse on Apple TV", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.borderedProminent)
             }
             if model.isConnected || hasReleaseAction {
                 titleAction("Search Releases", icon: "magnifyingglass") {
@@ -790,7 +788,12 @@ struct CargoTitleDetailView: View {
             if let hit = resolvedBookmarkHit {
                 let saved = model.isIMDbLiteBookmarked(hit)
                 titleAction(saved ? "Saved to Watchlist" : "Save to Watchlist", icon: saved ? "bookmark.fill" : "bookmark") {
-                    Task { await model.setIMDbLiteBookmark(hit, isSaved: !saved) }
+                    Task {
+                        await model.setIMDbLiteBookmark(hit, isSaved: !saved)
+                        if model.isIMDbLiteBookmarked(hit) != saved {
+                            bookmarkFeedback += 1
+                        }
+                    }
                 }
                 .accessibilityHint(saved ? "Removes this title from your watchlist" : "Adds this title to your watchlist")
                 .disabled(!model.isConnected)
@@ -799,21 +802,33 @@ struct CargoTitleDetailView: View {
                 titleAction("Watch Trailer", icon: "play.rectangle") { showingTrailer = true }
             }
             if let subscribeSeries = detail.subscribeSeries {
-                titleAction("Subscribe · New episodes only", icon: "dot.radiowaves.left.and.right") {
+                titleAction("Subscribe", icon: "dot.radiowaves.left.and.right") {
                     onAction(subscribeSeries)
                     dismiss()
                 }
+                .accessibilityHint("Follows new episodes only")
             }
         }
         .controlSize(.regular)
+        .sensoryFeedback(.success, trigger: bookmarkFeedback)
     }
 
+    @ViewBuilder
     private func titleAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Label(title, systemImage: icon)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
         }
-        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 12))
+
+        if #available(iOS 26, *) {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered)
+        }
     }
 
     private func personalActions(_ title: CargoPersonalTitle) -> some View {
@@ -946,17 +961,27 @@ struct CargoTitleDetailView: View {
         case .searchReleases:
             "Search Releases"
         case .playLibraryItem:
-            "Play in Infuse on Apple TV"
+            "Play on Apple TV"
         case .playLibraryEpisode:
-            "Play episode in Infuse on Apple TV"
+            "Play Episode on Apple TV"
         case .subscribeSeries:
-            "Subscribe · New episodes only"
+            "Subscribe"
+        }
+    }
+
+    private func actionSymbol(for action: CargoTitleDetailAction) -> String {
+        switch action {
+        case .sendMovie: "arrow.down.circle"
+        case .searchReleases: "magnifyingglass"
+        case .playLibraryItem, .playLibraryEpisode: "appletv"
+        case .subscribeSeries: "dot.radiowaves.left.and.right"
         }
     }
 }
 
 struct CargoWatchedControl: View {
     @Environment(CargoClientModel.self) private var model
+    @State private var watchedFeedback = 0
 
     let title: CargoPersonalTitle
     let episode: CargoPersonalEpisode?
@@ -983,6 +1008,7 @@ struct CargoWatchedControl: View {
         }
         .buttonStyle(.bordered)
         .disabled(!model.isConnected)
+        .sensoryFeedback(.success, trigger: watchedFeedback)
     }
 
     private func setWatched(_ watched: Bool) {
@@ -990,6 +1016,10 @@ struct CargoWatchedControl: View {
             await model.execute(.editPersonalCatalog(.setWatched(
                 title: title, episode: episode, watched: watched, requestID: UUID()
             )))
+            if model.actionError == nil,
+               model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == watched {
+                watchedFeedback += 1
+            }
         }
     }
 }

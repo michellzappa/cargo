@@ -5,6 +5,7 @@ struct CargoRootView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var toast: CargoToast?
+    @State private var undoFeedback = 0
 
     var body: some View {
         Group {
@@ -46,7 +47,10 @@ struct CargoRootView: View {
                 }
                 if let message = model.undoQueue.message {
                     CargoToastView(message: message, symbol: "clock", tint: .accentColor) {
-                        Button(model.undoQueue.undoLabel) { model.undoQueue.undoAll() }
+                        Button(model.undoQueue.undoLabel) {
+                            model.undoQueue.undoAll()
+                            undoFeedback += 1
+                        }
                             .font(.footnote.weight(.semibold))
                             .padding(.vertical, 6)
                     }
@@ -55,6 +59,7 @@ struct CargoRootView: View {
             .padding(.horizontal)
             .padding(.bottom, model.isConnected || model.hasSavedResident ? 72 : 16)
         }
+        .sensoryFeedback(.success, trigger: undoFeedback)
         .alert(
             "Cargo",
             isPresented: Binding(

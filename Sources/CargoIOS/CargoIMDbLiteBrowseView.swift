@@ -22,6 +22,7 @@ struct CargoIMDbLiteBrowseView: View {
 
     @State private var selectedDetail: CargoTitleDetail?
     @State private var viewMode: CargoMediaViewMode = .posters
+    @State private var selectionFeedback = 0
     @State private var releaseSearchQuery: String?
 
     private var activeGenre: CargoIMDbLiteGenre? {
@@ -49,12 +50,14 @@ struct CargoIMDbLiteBrowseView: View {
                     let nextMode: CargoMediaViewMode = viewMode == .posters ? .list : .posters
                     Button("Show \(nextMode.title)", systemImage: nextMode.symbolName) {
                         viewMode = nextMode
+                        selectionFeedback += 1
                     }
                     .labelStyle(.iconOnly)
                     .accessibilityValue(viewMode.title)
                 }
             }
         }
+        .sensoryFeedback(.selection, trigger: selectionFeedback)
         .onChange(of: requestedGenre, initial: true) { _, genre in
             guard let genre else { return }
             requestedGenre = nil
@@ -184,6 +187,7 @@ struct CargoIMDbLiteBrowseView: View {
                         Button {
                             guard mediaType != type else { return }
                             mediaType = type
+                            selectionFeedback += 1
                             restartTitleSearch()
                         } label: {
                             Label(type.title, systemImage: mediaType == type ? "checkmark" : "film")
@@ -440,6 +444,7 @@ struct CargoIMDbLiteBrowseView: View {
 
     private func changeScope(_ choice: CargoDiscoverScope) {
         guard choice != scope else { return }
+        selectionFeedback += 1
         lookup.clear()
         scope = choice
         if choice == .titles, case .search(let titleQuery) = source {
@@ -477,6 +482,9 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func selectSource(_ newSource: CargoDiscoverSource) {
+        if source != newSource, newSource.filterName != nil || source.filterName != nil {
+            selectionFeedback += 1
+        }
         lookup.clear()
         scope = .titles
         searchFocused = false
