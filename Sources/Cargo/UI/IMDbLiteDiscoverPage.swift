@@ -69,7 +69,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return button
     }()
 
-    private lazy var filterRow = NSStackView(views: [genreButton, companyButton, a24Button, mediaTypeSegment])
+    private lazy var filterRow = NSStackView(views: [genreButton, companyButton, a24Button, mediaTypeSegment, activeFilterLabel])
+    private let activeFilterLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
+    private let freshnessLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
 
     private lazy var genreButton = barButton("Genres…", action: #selector(promptGenres))
 
@@ -133,7 +135,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         searchRow.spacing = 8
         filterRow.alignment = .centerY
         filterRow.spacing = 8
-        let stack = NSStackView(views: [searchRow, filterRow])
+        let stack = NSStackView(views: [searchRow, filterRow, freshnessLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -169,7 +171,6 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         if browseMode == .people {
             return submittedPeopleQuery.isEmpty ? "Search actors, directors, and creators" : "People matching \"\(submittedPeopleQuery)\""
         }
-        if let cachedAt { return CargoDiscoverSource.cacheLabel(fetchedAt: cachedAt) }
         if isLoading { return "Loading titles…" }
         let heading = submittedQuery.isEmpty ? source.heading : "Search \"\(submittedQuery)\""
         return "\(heading) · \(titleResults.count) titles"
@@ -241,6 +242,15 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let isTitlesMode = browseMode == .titles
         let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
         filterRow.isHidden = !isTitlesMode
+        switch source {
+        case .genre, .company:
+            activeFilterLabel.stringValue = source.heading
+            activeFilterLabel.isHidden = false
+        default:
+            activeFilterLabel.isHidden = true
+        }
+        freshnessLabel.stringValue = cachedAt.map(CargoDiscoverSource.cacheLabel(fetchedAt:)) ?? ""
+        freshnessLabel.isHidden = !isTitlesMode || cachedAt == nil
         genreButton.isEnabled = genreTask == nil
         feedSegment.isHidden = !isTitlesMode
         feedSegment.selectedSegment = source == .trending ? 0 : source == .recent ? 1 : -1
@@ -486,7 +496,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
         let request = source.request(mediaType: mediaType, page: page)
         activeTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             do {
                 let response: CargoIMDbLiteSearchPage
                 switch request {
