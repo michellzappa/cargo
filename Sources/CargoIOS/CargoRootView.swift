@@ -307,6 +307,7 @@ struct CargoTransfersView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.transfers") private var sort: CargoListSort = .newest
     @State private var showingAddTransfer = false
+    @State private var selectedTitle: CargoTitleDetail?
     @State private var confirmation: CargoRowConfirmation?
 
     var body: some View {
@@ -344,6 +345,13 @@ struct CargoTransfersView: View {
                     Task { await model.execute(.addTransfer(url: url)) }
                 }
             }
+            .sheet(item: $selectedTitle) { detail in
+                CargoTitleDetailView(detail: detail) { action in
+                    if case .playLibraryEpisode(let id, let season, let episode) = action {
+                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
+                    }
+                }
+            }
             .cargoConfirm($confirmation)
     }
 
@@ -351,28 +359,51 @@ struct CargoTransfersView: View {
         transfer.displayName ?? model.displayTitle(for: transfer.name)
     }
 
-    @ViewBuilder private func transferRow(_ transfer: CargoRemoteTransfer, libraryItem: CargoRemoteLibraryItem?) -> some View {
-        if let libraryItem {
-            Button {
-                model.requestedLibraryItem = libraryItem
-            } label: {
-                HStack(spacing: 12) {
-                    CargoTransferRow(transfer: transfer)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
+    private func transferRow(_ transfer: CargoRemoteTransfer, libraryItem: CargoRemoteLibraryItem?) -> some View {
+        Button {
+            selectedTitle = titleCard(for: transfer, libraryItem: libraryItem)
+        } label: {
+            HStack(spacing: 12) {
+                CargoTransferRow(transfer: transfer)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens this title in Library")
-        } else {
-            CargoTransferRow(transfer: transfer)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the title card")
+    }
+
+    private func titleCard(for transfer: CargoRemoteTransfer, libraryItem: CargoRemoteLibraryItem?) -> CargoTitleDetail {
+        let reference = CargoTitleReference(releaseName: transfer.name, displayName: transfer.displayName)
+        let metadata = libraryItem?.metadata
+        let episodes: [CargoTitleDetailEpisode]
+        if let item = libraryItem, item.kind == .show, metadata?.mediaType == "tv", model.isConnected {
+            episodes = item.episodes.keys.sorted().flatMap { season in
+                item.episodes[season, default: []].sorted().map {
+                    CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: $0)
+                }
+            }
+        } else {
+            episodes = []
+        }
+        return CargoTitleDetail(
+            id: "transfer-\(transfer.id)", title: libraryItem?.title ?? reference.title,
+            subtitle: reference.year.map(String.init) ?? "",
+            posterURL: metadata?.posterURL ?? transfer.posterURL, rating: metadata?.rating,
+            ratingSource: metadata == nil ? nil : "TMDB", overview: metadata?.overview,
+            metadataLine: transfer.statusLabel, action: nil, subscribeSeries: nil, episodes: episodes,
+            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType):\($0.tmdbID)" },
+            libraryItemID: libraryItem?.id, releaseReference: reference
+        )
     }
 
     @ViewBuilder private func transferMenu(_ transfer: CargoRemoteTransfer, libraryItem: CargoRemoteLibraryItem?) -> some View {
+        Button("View Title", systemImage: "info.circle") {
+            selectedTitle = titleCard(for: transfer, libraryItem: libraryItem)
+        }
         retryAction(transfer)
         removeAction(transfer)
         if let libraryItem {
@@ -698,7 +729,8 @@ struct CargoLibraryView: View {
                     }
                 }
                 : [],
-            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType):\($0.tmdbID)" }
+            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType):\($0.tmdbID)" },
+            libraryItemID: item.id
         )
     }
 }
@@ -1987,7 +2019,15 @@ struct CargoSubscriptionsView: View {
                 Section("Upcoming") {
                     if let entries = model.snapshot?.subscriptionSchedule, !entries.isEmpty {
                         ForEach(entries) { entry in
-                            CargoSubscriptionScheduleRow(entry: entry, isConnected: model.isConnected)
+                            Button {
+                                openSeries(
+                                    id: entry.subscriptionID, title: entry.title, year: entry.year,
+                                    imdbID: entry.imdbID, tmdbID: entry.tmdbID, posterURL: entry.posterURL
+                                )
+                            } label: {
+                                CargoSubscriptionScheduleRow(entry: entry, isConnected: model.isConnected)
+                            }
+                            .buttonStyle(.plain)
                         }
                     } else {
                         ContentUnavailableView(
@@ -2009,7 +2049,7 @@ struct CargoSubscriptionsView: View {
                     )
                 }
                 ForEach(sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })) { subscription in
-                    CargoSubscriptionRow(subscription: subscription)
+                    subscriptionRow(subscription)
                         .contextMenu { subscriptionMenu(subscription) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             unsubscribe(subscription)
@@ -2034,7 +2074,14 @@ struct CargoSubscriptionsView: View {
             .cargoConfirm($confirmation)
             .sheet(item: $selectedSeries) { detail in
                 CargoTitleDetailView(detail: detail, dismissesAfterSearch: false) { action in
-                    if case .searchReleases(let query) = action { seriesReleaseQuery = query }
+                    switch action {
+                    case .searchReleases(let query):
+                        seriesReleaseQuery = query
+                    case .playLibraryEpisode(let id, let season, let episode):
+                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
+                    default:
+                        break
+                    }
                 }
                 .sheet(isPresented: Binding(
                     get: { seriesReleaseQuery != nil },
@@ -2060,22 +2107,38 @@ struct CargoSubscriptionsView: View {
         await model.execute(.refreshSubscriptionSchedule)
     }
 
+    @ViewBuilder private func subscriptionRow(_ subscription: CargoRemoteSubscription) -> some View {
+        if case .series = subscription.kind {
+            Button { openSeries(subscription) } label: { CargoSubscriptionRow(subscription: subscription) }
+                .buttonStyle(.plain)
+        } else {
+            CargoSubscriptionRow(subscription: subscription)
+        }
+    }
+
+    private func openSeries(_ subscription: CargoRemoteSubscription) {
+        guard case .series(let imdbID, let tmdbID, let title, let year) = subscription.kind else { return }
+        let poster = model.snapshot?.subscriptionSchedule.first { $0.subscriptionID == subscription.id }?.posterURL
+        openSeries(id: subscription.id, title: title, year: year, imdbID: imdbID, tmdbID: tmdbID, posterURL: poster)
+    }
+
+    private func openSeries(id: UUID, title: String, year: Int?, imdbID: String, tmdbID: Int, posterURL: String?) {
+        let key = tmdbID > 0 ? "tmdb:tv:\(tmdbID)" : imdbID
+        let query = year.map { "\(title) \($0)" } ?? title
+        selectedSeries = CargoTitleDetail(
+            id: id.uuidString, title: title,
+            subtitle: [year.map(String.init), "TV"].compactMap { $0 }.joined(separator: " · "),
+            posterURL: posterURL, rating: nil, overview: nil, metadataLine: nil,
+            action: model.isConnected ? .searchReleases(query: query) : nil,
+            subscribeSeries: nil, episodes: [], imdbLiteKey: key
+        )
+    }
+
     @ViewBuilder private func subscriptionMenu(_ subscription: CargoRemoteSubscription) -> some View {
         pauseOrResume(subscription)
         switch subscription.kind {
-        case .series(let imdbID, let tmdbID, let title, let year):
-            Button("View Details", systemImage: "info.circle") {
-                let key = tmdbID > 0 ? "tmdb:tv:\(tmdbID)" : imdbID
-                let poster = model.snapshot?.subscriptionSchedule.first { $0.subscriptionID == subscription.id }?.posterURL
-                let query = year.map { "\(title) \($0)" } ?? title
-                selectedSeries = CargoTitleDetail(
-                    id: subscription.id.uuidString, title: title,
-                    subtitle: [year.map(String.init), "TV"].compactMap { $0 }.joined(separator: " · "),
-                    posterURL: poster, rating: nil, overview: nil, metadataLine: nil,
-                    action: model.isConnected ? .searchReleases(query: query) : nil,
-                    subscribeSeries: nil, episodes: [], imdbLiteKey: key
-                )
-            }
+        case .series:
+            Button("View Title", systemImage: "info.circle") { openSeries(subscription) }
         case .feed(let url, _, _, _):
             CargoCopyAction(title: "Copy Feed URL", value: url)
         }

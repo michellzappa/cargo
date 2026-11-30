@@ -318,6 +318,8 @@ struct CargoTitleDetail: Identifiable {
     let episodes: [CargoTitleDetailEpisode]
     let imdbLiteKey: String?
     let bookmarkHit: CargoIMDbLiteSearchHit?
+    let libraryItemID: String?
+    let releaseReference: CargoTitleReference?
 
     var enrichmentKey: String? { CargoIMDbLiteKey.normalized(imdbLiteKey) }
 
@@ -334,7 +336,9 @@ struct CargoTitleDetail: Identifiable {
         subscribeSeries: CargoTitleDetailAction?,
         episodes: [CargoTitleDetailEpisode],
         imdbLiteKey: String? = nil,
-        bookmarkHit: CargoIMDbLiteSearchHit? = nil
+        bookmarkHit: CargoIMDbLiteSearchHit? = nil,
+        libraryItemID: String? = nil,
+        releaseReference: CargoTitleReference? = nil
     ) {
         self.id = id
         self.title = title
@@ -349,6 +353,8 @@ struct CargoTitleDetail: Identifiable {
         self.episodes = episodes
         self.imdbLiteKey = CargoIMDbLiteKey.normalized(imdbLiteKey)
         self.bookmarkHit = bookmarkHit
+        self.libraryItemID = libraryItemID
+        self.releaseReference = releaseReference
     }
 }
 
@@ -356,6 +362,7 @@ struct CargoTitleDetailView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var enrichment: CargoIMDbLiteTitle?
+    @State private var releaseSearchQuery: String?
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -390,6 +397,46 @@ struct CargoTitleDetailView: View {
         )
     }
 
+    private var resolvedLibraryItem: CargoRemoteLibraryItem? {
+        guard let items = model.snapshot?.library else { return nil }
+        if let id = detail.libraryItemID ?? detail.bookmarkHit?.libraryItemID,
+           let item = items.first(where: { $0.id == id }) {
+            return item
+        }
+        guard let hit = resolvedBookmarkHit else { return nil }
+        return items.first { $0.metadata?.tmdbID == hit.tmdbID && $0.metadata?.mediaType == hit.mediaType.rawValue }
+    }
+
+    private var hasReleaseAction: Bool {
+        if case .searchReleases? = detail.action { return true }
+        return false
+    }
+
+    private var hasPlaybackAction: Bool {
+        if case .playLibraryItem? = detail.action { return true }
+        return false
+    }
+
+    private var releaseQuery: String {
+        if let enrichment {
+            return enrichment.year.map { "\(enrichment.title) \($0)" } ?? enrichment.title
+        }
+        return detail.releaseReference?.releaseQuery ?? detail.title
+    }
+
+    private var imdbURL: URL? {
+        guard let id = enrichment?.imdbID ?? detail.bookmarkHit?.imdbID ?? detail.enrichmentKey,
+              id.hasPrefix("tt") else { return nil }
+        return URL(string: "https://www.imdb.com/title/\(id)/")
+    }
+
+    private var tmdbURL: URL? {
+        if let hit = resolvedBookmarkHit {
+            return URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)")
+        }
+        return resolvedLibraryItem?.metadata.flatMap { URL(string: $0.externalURL) }
+    }
+
     var body: some View {
         Group {
             if embedsNavigationStack {
@@ -400,8 +447,14 @@ struct CargoTitleDetailView: View {
         }
         .task(id: enrichmentTaskID) {
             enrichment = nil
-            guard model.isConnected, let key = detail.enrichmentKey else { return }
-            guard let loaded = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
+            guard model.isConnected else { return }
+            var key = detail.enrichmentKey
+            if key == nil, let reference = detail.releaseReference,
+               let page = try? await model.searchIMDbLite(reference.searchRequest) {
+                key = reference.uniqueHit(in: page)?.id
+            }
+            guard let key, !Task.isCancelled,
+                  let loaded = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
             enrichment = loaded
         }
     }
@@ -418,7 +471,7 @@ struct CargoTitleDetailView: View {
                             .frame(width: 128)
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(detail.title)
+                            Text(enrichment?.title ?? detail.title)
                                 .font(.title2.weight(.bold))
                             if let originalTitle = presentation?.displayOriginalTitle,
                                originalTitle.caseInsensitiveCompare(detail.title) != .orderedSame {
@@ -573,6 +626,21 @@ struct CargoTitleDetailView: View {
                             .frame(maxWidth: .infinity)
                         }
 
+                        if model.isConnected {
+                            if !hasReleaseAction {
+                                Button("Search Releases") { releaseSearchQuery = releaseQuery }
+                                    .buttonStyle(.bordered)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            if !hasPlaybackAction, let item = resolvedLibraryItem, item.kind == .movie, item.metadata != nil {
+                                Button("Play in Infuse on Apple TV") {
+                                    Task { await model.execute(.playLibraryItem(id: item.id)) }
+                                }
+                                .buttonStyle(.bordered)
+                                .frame(maxWidth: .infinity)
+                            }
+                        }
+
                         if let subscribeSeries = detail.subscribeSeries {
                             Button("Subscribe · New episodes only") {
                                 onAction(subscribeSeries)
@@ -659,11 +727,19 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
-                    if enrichment?.triviaURL != nil || enrichment?.connectionsURL != nil {
+                    if imdbURL != nil || tmdbURL != nil || enrichment?.triviaURL != nil || enrichment?.connectionsURL != nil {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("IMDb Links")
+                            Text("Title Links")
                                 .font(.headline)
                             HStack(spacing: 10) {
+                                if let imdbURL {
+                                    Link("IMDb", destination: imdbURL)
+                                        .buttonStyle(.bordered)
+                                }
+                                if let tmdbURL {
+                                    Link("TMDB", destination: tmdbURL)
+                                        .buttonStyle(.bordered)
+                                }
                                 if let triviaURL = enrichment?.triviaURL {
                                     Link(destination: triviaURL) {
                                         Label("Trivia", systemImage: "arrow.up.right.square")
@@ -717,8 +793,14 @@ struct CargoTitleDetailView: View {
                 }
                 .padding()
             }
-            .navigationTitle(detail.title)
+            .navigationTitle(enrichment?.title ?? detail.title)
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $releaseSearchQuery) { query in
+                ScrollView {
+                    CargoIMDbLiteChillSearchResultsView(query: query, returnTitle: nil) { releaseSearchQuery = nil }
+                }
+                .navigationTitle("Search Releases")
+            }
             .toolbar {
                 if embedsNavigationStack {
                     ToolbarItem(placement: .cancellationAction) {
@@ -813,9 +895,12 @@ struct CargoTitleDetailView: View {
 
     private func performAction(_ action: CargoTitleDetailAction) {
         onAction(action)
-        if case .searchReleases = action {
+        switch action {
+        case .searchReleases:
             if dismissesAfterSearch { dismiss() }
-        } else {
+        case .playLibraryItem, .playLibraryEpisode:
+            break
+        case .sendMovie, .subscribeSeries:
             dismiss()
         }
     }

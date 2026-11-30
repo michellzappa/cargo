@@ -101,7 +101,11 @@ final class SubscriptionsPageViewController: PageViewController {
             case .unavailable: .neutral("Unavailable")
             }
         }
-        var actions: [RowAction] = []
+        let open = seriesAction(
+            title: entry.title, year: entry.year, imdbID: entry.imdbID, tmdbID: entry.tmdbID,
+            posterURL: entry.posterURL.flatMap(URL.init(string:))
+        )
+        var actions = [open]
         if let url = URL(string: "https://www.themoviedb.org/tv/\(entry.tmdbID)") {
             actions.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(url) })
         }
@@ -114,6 +118,7 @@ final class SubscriptionsPageViewController: PageViewController {
             details: details,
             badge: badge,
             thumbnail: entry.posterURL.flatMap { URL(string: $0) },
+            primaryAction: open,
             menuActions: actions
         )
     }
@@ -125,11 +130,15 @@ final class SubscriptionsPageViewController: PageViewController {
     private func row(for subscription: Subscription) -> ListRow {
         var details: [String] = []
         var title = subscription.title
+        let posterURL = coordinator.posterURL(for: subscription)
+        let open: RowAction?
         switch subscription.kind {
-        case .series(_, _, _, let year):
+        case .series(let imdbID, let tmdbID, let name, let year):
+            open = seriesAction(title: name, year: year, imdbID: imdbID, tmdbID: tmdbID, posterURL: posterURL)
             if let year { title += " (\(year))" }
             details.append("Series · \(subscription.backfill.displayName) · added \(Formatters.date.string(from: subscription.createdAt))")
         case .feed(_, _, let keywords, let unwanted):
+            open = nil
             let backfill = subscription.backfill == .newOnly ? "New items only" : subscription.backfill.displayName
             var line = "Feed · \(backfill)"
             if !keywords.isEmpty { line += " · must match \(keywords.joined(separator: ", "))" }
@@ -156,9 +165,21 @@ final class SubscriptionsPageViewController: PageViewController {
             title: title,
             details: details,
             badge: badge,
-            thumbnail: coordinator.posterURL(for: subscription),
-            menuActions: menuActions(for: subscription)
+            thumbnail: posterURL,
+            primaryAction: open,
+            menuActions: [open].compactMap { $0 } + menuActions(for: subscription)
         )
+    }
+
+    private func seriesAction(title: String, year: Int?, imdbID: String, tmdbID: Int, posterURL: URL?) -> RowAction {
+        RowAction(title: "View Title") { [weak self] in
+            let key = tmdbID > 0 ? "tmdb:tv:\(tmdbID)" : imdbID
+            self?.openTitleCard(DiscoverTitle(
+                id: key, title: title, year: year, kind: .series,
+                posterURL: posterURL, overview: nil, rating: nil, genres: [], networks: [], imdbID: imdbID,
+                externalURL: nil, searchQuery: year.map { "\(title) \($0)" } ?? title, imdbLiteKey: key
+            ))
+        }
     }
 
     /// "4 episodes · 1 sent" from the ledger entries that belong to this subscription.

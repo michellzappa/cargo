@@ -327,6 +327,39 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(page.nextPage, 3)
     }
 
+    func testTitleCardReferenceStripsReleaseMarkersAndRespectsMediaIdentity() {
+        let release = CargoTitleReference(
+            releaseName: "Abbott.Elementary.S04E03.1080p.WEB-DL.mkv", displayName: nil
+        )
+        XCTAssertEqual(release.title, "Abbott Elementary")
+        XCTAssertEqual(release.mediaType, .tv)
+        XCTAssertTrue(release.matches(title: "Abbott Elementary", year: 2021, mediaType: .tv))
+        XCTAssertFalse(release.matches(title: "Abbott Elementary", year: 2021, mediaType: .movie))
+
+        let movie = CargoTitleReference(releaseName: "Amélie", displayName: "Amélie (2001)")
+        XCTAssertEqual(movie.releaseQuery, "Amélie 2001")
+        XCTAssertTrue(movie.matches(title: "Amelie", year: 2001, mediaType: .movie))
+        XCTAssertFalse(movie.matches(title: "Amelie", year: 2024, mediaType: .movie))
+        XCTAssertFalse(movie.matches(title: "Amelie Again", year: 2001, mediaType: .movie))
+
+        let sequel = CargoTitleReference(releaseName: "Blade Runner 2049", displayName: nil)
+        XCTAssertEqual(sequel.title, "Blade Runner 2049")
+        XCTAssertNil(sequel.year)
+    }
+
+    func testTitleCardReferenceLeavesAmbiguousProviderHitsUnresolved() {
+        func hit(_ id: Int, year: Int) -> CargoIMDbLiteSearchHit {
+            .init(tmdbID: id, imdbID: nil, mediaType: .movie, title: "Dune", year: year,
+                  overview: nil, posterURL: nil, tmdbRating: nil, libraryItemID: nil, isWatchlisted: false)
+        }
+        let page = CargoIMDbLiteSearchPage(results: [hit(1, year: 1984), hit(2, year: 2021)], nextPage: nil)
+        XCTAssertNil(CargoTitleReference(releaseName: "Dune", displayName: nil).uniqueHit(in: page))
+        XCTAssertEqual(
+            CargoTitleReference(releaseName: "Dune", displayName: "Dune (2021)").uniqueHit(in: page)?.tmdbID,
+            2
+        )
+    }
+
     func testIMDbLiteGenreAndRecentProviderQueries() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [IMDbLiteProviderFixtureProtocol.self]

@@ -83,7 +83,11 @@ final class CargoClientModel {
     }
 
     func libraryMatch(for transfer: CargoRemoteTransfer) -> CargoRemoteLibraryItem? {
-        libraryMatch(displayName: transfer.displayName ?? displayTitle(for: transfer.name))
+        let reference = CargoTitleReference(releaseName: transfer.name, displayName: transfer.displayName)
+        let matches = snapshot?.library.filter {
+            reference.matches(title: $0.title, year: $0.year, mediaType: $0.kind == .movie ? .movie : .tv)
+        } ?? []
+        return matches.count == 1 ? matches.first : nil
     }
 
     private func libraryMatch(displayName: String) -> CargoRemoteLibraryItem? {

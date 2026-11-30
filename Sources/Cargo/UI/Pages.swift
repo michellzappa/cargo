@@ -181,6 +181,8 @@ class PageViewController: NSViewController {
     let page: Page
     let coordinator: CargoCoordinator
     let list = ListTableViewController()
+    private var titleCard: DiscoverDetailViewController?
+    var showsTitleCard: Bool { titleCard != nil }
 
     /// Secondary line shown under the window title.
     var subtitle: String {
@@ -251,6 +253,39 @@ class PageViewController: NSViewController {
     func reload() {
         list.apply(sections())
         refreshAccessories()
+    }
+
+    func openTitleCard(_ seed: DiscoverTitle) {
+        closeTitleCard()
+        let detail = DiscoverDetailViewController(
+            seed: seed, coordinator: coordinator,
+            onBack: { [weak self] in self?.closeTitleCard() },
+            onTitleSelected: { [weak self] in self?.openTitleCard(DiscoverTitle(hit: $0)) },
+            backButtonTitle: "Back to \(page.title)"
+        )
+        titleCard = detail
+        addChild(detail)
+        detail.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(detail.view)
+        NSLayoutConstraint.activate([
+            detail.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            detail.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            detail.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            detail.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        titleCardVisibilityChanged()
+    }
+
+    func titleCardVisibilityChanged() {
+        list.view.isHidden = showsTitleCard
+    }
+
+    private func closeTitleCard() {
+        guard let titleCard else { return }
+        titleCard.view.removeFromSuperview()
+        titleCard.removeFromParent()
+        self.titleCard = nil
+        titleCardVisibilityChanged()
     }
 
     // Subclass API
@@ -420,7 +455,10 @@ final class TransfersPageViewController: PageViewController {
             let displayName = LibraryOrganizer.displayTitle(for: transfer.name)
             let posterURL = transfer.posterURL.flatMap(URL.init(string:))
                 ?? LibraryOrganizer.posterURL(for: transfer.name, library: state.libraryItems, metadata: state.metadata)
-            var actions: [RowAction] = []
+            let open = RowAction(title: "View Title") { [weak self] in
+                self?.openTransferTitle(transfer, displayName: displayName, posterURL: posterURL)
+            }
+            var actions = [open]
             if transfer.status == .failed {
                 actions.append(RowAction(title: "Retry") { [weak self] in
                     self?.run { try await self?.coordinator.retryTransfer(id: transfer.id) }
@@ -451,11 +489,30 @@ final class TransfersPageViewController: PageViewController {
                 badge: Self.badge(for: transfer.status),
                 progress: isActive ? transfer.progress : nil,
                 thumbnail: posterURL,
-                primaryAction: transfer.status == .failed ? actions.first : nil,
+                primaryAction: open,
                 menuActions: actions
             )
         }
         return [ListSection(rows: rows)]
+    }
+
+    private func openTransferTitle(_ transfer: RemoteTransfer, displayName: String, posterURL: URL?) {
+        let reference = CargoTitleReference(releaseName: transfer.name, displayName: displayName)
+        let state = coordinator.dashboardState
+        let matches = state.libraryItems.filter { item in
+            reference.matches(title: item.title, year: item.year, mediaType: item.kind == .movie ? .movie : .tv)
+        }
+        let item = matches.count == 1 ? matches.first : nil
+        let metadata = item.flatMap { state.metadata[$0.id] }
+        openTitleCard(DiscoverTitle(
+            id: "transfer-\(transfer.id)", title: item?.title ?? reference.title, year: item?.year ?? reference.year,
+            kind: item?.kind == .show || reference.mediaType == .tv ? .series : .movie,
+            posterURL: metadata?.posterURL ?? posterURL, overview: metadata?.overview, rating: metadata?.voteAverage,
+            genres: [], networks: [], imdbID: metadata?.imdbID, externalURL: nil,
+            searchQuery: reference.releaseQuery,
+            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType.rawValue):\($0.tmdbID)" },
+            libraryItemID: item?.id, releaseReference: reference, context: transfer.status.displayName
+        ))
     }
 
     func addTransferFromClipboard() {
@@ -1371,12 +1428,26 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     func openSearchResult(id: String) {
-        guard let item = coordinator.dashboardState.imdbWatchlistItems.first(where: { $0.id == id }) else { return }
-        guard item.id.hasPrefix("tt"), let url = URL(string: "https://www.imdb.com/title/\(item.id)/") else {
-            focusSearchResult(id: id)
-            return
+        let state = coordinator.dashboardState
+        if let saved = state.imdbLiteBookmarks.first(where: { $0.id == id }) {
+            openTitleCard(DiscoverTitle(hit: saved.title))
+        } else if let item = state.imdbWatchlistItems.first(where: { $0.id == id }) {
+            openWatchlistTitle(item)
         }
-        NSWorkspace.shared.open(url)
+    }
+
+    private func openWatchlistTitle(_ item: IMDbWatchlistItem) {
+        let state = coordinator.dashboardState
+        let metadata = state.metadata[item.id]
+        let type = item.titleType?.lowercased() ?? ""
+        openTitleCard(DiscoverTitle(
+            id: item.id, title: item.title, year: item.year,
+            kind: metadata?.mediaType == .tv || type.contains("series") || type.contains("tv") ? .series : .movie,
+            posterURL: metadata?.posterURL, overview: metadata?.overview, rating: metadata?.voteAverage,
+            genres: [], networks: [], imdbID: item.id, externalURL: nil,
+            searchQuery: item.year.map { "\(item.title) \($0)" } ?? item.title,
+            libraryItemID: state.libraryItem(matching: item)?.id
+        ))
     }
 
     @objc private func filterChanged(_ sender: NSSegmentedControl) {
@@ -1439,10 +1510,14 @@ final class WatchlistPageViewController: PageViewController {
         sections().flatMap(\.rows)
     }
 
+    override func titleCardVisibilityChanged() {
+        updateWatchlistPresentation()
+    }
+
     private func updateWatchlistPresentation() {
         guard let posterGridController else { return }
-        let showingGrid = viewMode == .posters
-        setHidden(showingGrid, for: list.view)
+        let showingGrid = viewMode == .posters && !showsTitleCard
+        setHidden(showingGrid || showsTitleCard, for: list.view)
         setHidden(!showingGrid, for: posterGridController.view)
     }
 
@@ -1547,7 +1622,10 @@ final class WatchlistPageViewController: PageViewController {
                         }
                     }
                 }
-                var menu = [search, remove]
+                let open = RowAction(title: "View Title") { [weak self] in
+                    self?.openTitleCard(DiscoverTitle(hit: hit))
+                }
+                var menu = [open, search, remove]
                 if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
                     menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
                 }
@@ -1574,7 +1652,7 @@ final class WatchlistPageViewController: PageViewController {
                     details: [savedDetail],
                     badge: badge,
                     thumbnail: hit.posterURL.flatMap(URL.init(string:)),
-                    primaryAction: search,
+                    primaryAction: open,
                     menuActions: menu
                 )
             }
@@ -1606,7 +1684,8 @@ final class WatchlistPageViewController: PageViewController {
             }
             let added = item.addedAt.map { "Added \(Formatters.date.string(from: $0))" } ?? item.id
             let meta = state.metadata[item.id]
-            var menu = [search, browserSearch, imdb]
+            let open = RowAction(title: "View Title") { [weak self] in self?.openWatchlistTitle(item) }
+            var menu = [open, search, browserSearch, imdb]
             if let meta {
                 menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
             }
@@ -1622,7 +1701,7 @@ final class WatchlistPageViewController: PageViewController {
                 details: [[item.titleType, added].compactMap { $0 }.joined(separator: " · ")],
                 badge: status(for: item, state: state),
                 thumbnail: meta?.posterURL,
-                primaryAction: search,
+                primaryAction: open,
                 menuActions: menu
             )
         }
@@ -1913,9 +1992,11 @@ final class LibraryPageViewController: PageViewController {
             rating: nil,
             genres: [],
             networks: [],
-            imdbID: nil,
+            imdbID: metadata?.imdbID,
             externalURL: nil,
-            searchQuery: item.year.map { "\(item.title) \($0)" } ?? item.title
+            searchQuery: item.year.map { "\(item.title) \($0)" } ?? item.title,
+            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType.rawValue):\($0.tmdbID)" },
+            libraryItemID: item.id
         )
         let detail = DiscoverDetailViewController(
             seed: title,

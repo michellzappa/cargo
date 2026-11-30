@@ -31,6 +31,22 @@ struct DiscoverTitle: Equatable, Sendable {
     let externalURL: URL?
     let searchQuery: String
     var bookmarkHit: CargoIMDbLiteSearchHit? = nil
+    var imdbLiteKey: String? = nil
+    var libraryItemID: String? = nil
+    var releaseReference: CargoTitleReference? = nil
+    var context: String? = nil
+}
+
+extension DiscoverTitle {
+    init(hit: CargoIMDbLiteSearchHit) {
+        self.init(
+            id: hit.id, title: hit.title, year: hit.year, kind: hit.mediaType == .tv ? .series : .movie,
+            posterURL: hit.posterURL.flatMap(URL.init(string:)), overview: hit.overview, rating: hit.tmdbRating,
+            genres: [], networks: [], imdbID: hit.imdbID, externalURL: nil,
+            searchQuery: hit.year.map { "\(hit.title) \($0)" } ?? hit.title,
+            bookmarkHit: hit, libraryItemID: hit.libraryItemID
+        )
+    }
 }
 
 @MainActor
@@ -73,6 +89,8 @@ final class DiscoverDetailViewController: NSViewController {
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
     private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
     private let bookmarkButton = NSButton(title: "Save to Watchlist", target: nil, action: nil)
+    private let playButton = NSButton(title: "Play in Infuse on Apple TV", target: nil, action: nil)
+    private let contextLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let statusLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private var tmdbMetadata: TMDBMetadata?
     private var imdbLiteTitle: CargoIMDbLiteTitle?
@@ -130,7 +148,6 @@ final class DiscoverDetailViewController: NSViewController {
         backButton.controlSize = .small
         topBar.addArrangedSubview(backButton)
         topBar.addArrangedSubview(NSView())
-        let contextLabel = Theme.label(seed.kind == .series ? "Series" : "Movie", style: .caption, color: .secondaryLabelColor)
         topBar.addArrangedSubview(contextLabel)
         view.addSubview(topBar)
 
@@ -310,6 +327,10 @@ final class DiscoverDetailViewController: NSViewController {
         watchTrailerButton.target = self
         watchTrailerButton.action = #selector(openTrailer)
         watchTrailerButton.isHidden = true
+        playButton.bezelStyle = .rounded
+        playButton.controlSize = .small
+        playButton.target = self
+        playButton.action = #selector(playMovieOnAppleTV)
         searchButton.target = self
         searchButton.action = #selector(searchReleases)
         sendButton.target = self
@@ -324,13 +345,12 @@ final class DiscoverDetailViewController: NSViewController {
         imdbLinkButton.action = #selector(openIMDb)
         actionStack.addArrangedSubview(shareTheaterButton)
         actionStack.addArrangedSubview(shareEpisodeTheaterButton)
+        actionStack.addArrangedSubview(playButton)
         actionStack.addArrangedSubview(searchButton)
         actionStack.addArrangedSubview(sendButton)
         actionStack.addArrangedSubview(bookmarkButton)
         actionStack.addArrangedSubview(subscribeButton)
         actionStack.addArrangedSubview(watchTrailerButton)
-        actionStack.addArrangedSubview(tmdbLinkButton)
-        actionStack.addArrangedSubview(imdbLinkButton)
 
         linksStack.orientation = .horizontal
         linksStack.alignment = .centerY
@@ -338,7 +358,7 @@ final class DiscoverDetailViewController: NSViewController {
         linksStack.translatesAutoresizingMaskIntoConstraints = false
         linksStack.isHidden = true
 
-        for button in [triviaButton, connectionsButton] {
+        for button in [imdbLinkButton, tmdbLinkButton, triviaButton, connectionsButton] {
             button.bezelStyle = .inline
             button.controlSize = .small
             button.isHidden = true
@@ -358,10 +378,8 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func loadMetadata() {
-        guard coordinator.hasTMDBKey else {
-            statusLabel.stringValue = "Showing Chill catalog data. Add a TMDB key in Settings → Library for full title details."
-            return
-        }
+        guard seed.releaseReference == nil, seed.bookmarkHit == nil, seed.imdbLiteKey == nil,
+              resolvedIMDbID == nil, coordinator.hasTMDBKey else { return }
 
         statusLabel.stringValue = "Loading details from TMDB…"
         requestTask = Task { @MainActor [weak self] in
@@ -402,11 +420,14 @@ final class DiscoverDetailViewController: NSViewController {
     private func apply(seed: DiscoverTitle, metadata: TMDBMetadata?) {
         let title = metadata?.title.isEmpty == false ? metadata!.title : seed.title
         titleLabel.stringValue = title
+        contextLabel.stringValue = seed.releaseReference != nil && seed.releaseReference?.mediaType == nil
+            ? "Title" : seed.kind == .series ? "Series" : "Movie"
         var facts: [String] = []
         if let year = metadata?.year ?? seed.year { facts.append(String(year)) }
         if seed.kind == .series, let count = metadata?.episodeCounts.count, count > 0 {
             facts.append("\(count) seasons")
         }
+        if let context = seed.context { facts.append(context) }
         metadataLabel.stringValue = facts.joined(separator: "  ·  ")
 
         updateRatingsLabel()
@@ -424,9 +445,11 @@ final class DiscoverDetailViewController: NSViewController {
         sendButton.isHidden = onSend == nil
         refreshBookmarkButton()
         refreshSubscribeButton()
+        refreshPlaybackButton()
         tmdbLinkButton.title = "Open on TMDB"
         tmdbLinkButton.isHidden = metadata == nil && seed.bookmarkHit == nil
         imdbLinkButton.isHidden = seed.externalURL == nil && resolvedIMDbID == nil
+        updateLinksVisibility()
 
         rebuildDetailSections(metadata: metadata)
         if let imdbLiteTitle {
@@ -473,7 +496,7 @@ final class DiscoverDetailViewController: NSViewController {
             $0.removeFromSuperview()
         }
 
-        if seed.kind == .series {
+        if isSeries {
             if let loaded = imdbLiteTitle,
                let summaries = loaded.seasonSummaries,
                !summaries.isEmpty {
@@ -579,22 +602,37 @@ final class DiscoverDetailViewController: NSViewController {
 
     private func loadIMDbLiteEnrichmentIfNeeded() {
         guard imdbLiteTitle == nil, enrichmentTask == nil else { return }
-        let key: String? = seed.bookmarkHit?.id
+        let key = seed.bookmarkHit?.id ?? seed.imdbLiteKey
             ?? tmdbMetadata.map { "tmdb:\($0.mediaType.rawValue):\($0.tmdbID)" }
             ?? resolvedIMDbID
-        guard let key else { return }
+        let reference = seed.releaseReference
+        guard key != nil || reference != nil else { return }
         enrichmentTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            guard let loaded = try? await coordinator.imdbLiteTitle(key: key), !Task.isCancelled else { return }
+            var resolvedKey = key
+            if resolvedKey == nil, let reference,
+               let page = try? await coordinator.imdbLiteSearch(reference.searchRequest) {
+                resolvedKey = reference.uniqueHit(in: page)?.id
+            }
+            guard let resolvedKey, !Task.isCancelled,
+                  let loaded = try? await coordinator.imdbLiteTitle(key: resolvedKey), !Task.isCancelled else { return }
             self.imdbLiteTitle = loaded
             self.applyIMDbLitePresentation(loaded)
             self.rebuildDetailSections(metadata: self.tmdbMetadata)
             self.refreshBookmarkButton()
+            self.refreshSubscribeButton()
+            self.refreshPlaybackButton()
         }
+    }
+
+    private var isSeries: Bool {
+        imdbLiteTitle.map { $0.mediaType == "tv" } ?? (seed.kind == .series)
     }
 
     private func applyIMDbLitePresentation(_ loaded: CargoIMDbLiteTitle) {
         let presentation = CargoTitlePresentation(title: loaded)
+        titleLabel.stringValue = loaded.title
+        contextLabel.stringValue = isSeries ? "Series" : "Movie"
 
         let posterTarget = tmdbMetadata?.posterURL
             ?? seed.posterURL
@@ -621,7 +659,8 @@ final class DiscoverDetailViewController: NSViewController {
         }
 
         if !presentation.factPills.isEmpty {
-            metadataLabel.stringValue = presentation.factPills.joined(separator: "  ·  ")
+            metadataLabel.stringValue = (presentation.factPills + [seed.context].compactMap { $0 })
+                .joined(separator: "  ·  ")
         }
 
         updateRatingsLabel()
@@ -650,9 +689,13 @@ final class DiscoverDetailViewController: NSViewController {
         watchTrailerButton.isHidden = loaded.trailerURL == nil
         triviaButton.isHidden = loaded.triviaURL == nil
         connectionsButton.isHidden = loaded.connectionsURL == nil
-        linksStack.isHidden = triviaButton.isHidden && connectionsButton.isHidden
         tmdbLinkButton.isHidden = tmdbMetadata == nil && seed.bookmarkHit == nil && loaded.tmdbID <= 0
         imdbLinkButton.isHidden = seed.externalURL == nil && resolvedIMDbID == nil
+        updateLinksVisibility()
+    }
+
+    private func updateLinksVisibility() {
+        linksStack.isHidden = linksStack.arrangedSubviews.allSatisfy(\.isHidden)
     }
 
     private func makeWhereToWatchSection(
@@ -750,15 +793,43 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func matchingLibraryItem(metadata: TMDBMetadata?) -> LibraryItem? {
-        let candidateTitles = [seed.title, metadata?.title, imdbLiteTitle?.title]
-            .compactMap { $0 }
-            .map(TMDBClient.normalize)
-        let titles = Set(candidateTitles)
-        let candidates = coordinator.dashboardState.libraryItems.filter {
-            $0.kind == .show && titles.contains(TMDBClient.normalize($0.title))
+        let state = coordinator.dashboardState
+        let kind: LibraryItem.Kind = isSeries ? .show : .movie
+        let items = state.libraryItems.filter { $0.kind == kind }
+        if let id = seed.libraryItemID ?? seed.bookmarkHit?.libraryItemID,
+           let item = items.first(where: { $0.id == id }) {
+            return item
         }
-        let expectedYear = metadata?.year ?? imdbLiteTitle?.year ?? seed.year
-        return candidates.first(where: { $0.year == expectedYear }) ?? candidates.first
+        let tmdbID = imdbLiteTitle?.tmdbID ?? seed.bookmarkHit?.tmdbID ?? metadata?.tmdbID
+        if let tmdbID {
+            return items.first { state.metadata[$0.id]?.tmdbID == tmdbID }
+        }
+        let mediaType: CargoIMDbLiteMediaType = isSeries ? .tv : .movie
+        let reference = CargoTitleReference(
+            title: metadata?.title ?? seed.title, year: metadata?.year ?? seed.year, mediaType: mediaType
+        )
+        let matches = items.filter { reference.matches(title: $0.title, year: $0.year, mediaType: mediaType) }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private func refreshPlaybackButton() {
+        let item = matchingLibraryItem(metadata: tmdbMetadata)
+        playButton.isHidden = isSeries || item.flatMap { coordinator.dashboardState.metadata[$0.id] } == nil
+    }
+
+    @objc private func playMovieOnAppleTV() {
+        guard !isSeries, let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let command = CargoRemoteCommand.playLibraryItem(id: item.id)
+                if try await coordinator.executeRemoteIfNeeded(command) == false {
+                    _ = try await CargoRemoteController(coordinator: coordinator).execute(command, clientID: nil)
+                }
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 
     private func playLibraryEpisodeOnAppleTV(id: String, season: Int, episode: Int) async {
@@ -818,7 +889,10 @@ final class DiscoverDetailViewController: NSViewController {
 
     @objc private func searchReleases() {
         onBack()
-        coordinator.requestChillSearch(query: seed.searchQuery)
+        let query = imdbLiteTitle.map { title in
+            title.year.map { "\(title.title) \($0)" } ?? title.title
+        } ?? seed.searchQuery
+        coordinator.requestChillSearch(query: query)
     }
 
     @objc private func sendToPutIO() { onSend?() }
@@ -895,10 +969,10 @@ final class DiscoverDetailViewController: NSViewController {
 
     /// Series only. A subscription needs TMDB's ID, so the button waits for the TMDB lookup.
     private func refreshSubscribeButton() {
-        subscribeButton.isHidden = seed.kind != .series
+        subscribeButton.isHidden = !isSeries
         let subscribed = coordinator.dashboardSeriesSubscription(imdbID: resolvedIMDbID) != nil
         subscribeButton.title = subscribed ? "Unsubscribe" : "Subscribe"
-        subscribeButton.isEnabled = subscribed || (tmdbMetadata != nil && resolvedIMDbID != nil)
+        subscribeButton.isEnabled = subscribed || ((tmdbMetadata != nil || imdbLiteTitle != nil) && resolvedIMDbID != nil)
     }
 
     @objc private func toggleSubscription() {
@@ -907,9 +981,10 @@ final class DiscoverDetailViewController: NSViewController {
             do {
                 if let existing = coordinator.dashboardSeriesSubscription(imdbID: resolvedIMDbID) {
                     try await coordinator.unsubscribe(id: existing.id)
-                } else if let metadata = tmdbMetadata, let imdbID = resolvedIMDbID {
+                } else if let tmdbID = imdbLiteTitle?.tmdbID ?? tmdbMetadata?.tmdbID, let imdbID = resolvedIMDbID {
                     try await coordinator.subscribeSeries(
-                        imdbID: imdbID, tmdbID: metadata.tmdbID, title: metadata.title, year: metadata.year ?? seed.year
+                        imdbID: imdbID, tmdbID: tmdbID, title: imdbLiteTitle?.title ?? tmdbMetadata?.title ?? seed.title,
+                        year: imdbLiteTitle?.year ?? tmdbMetadata?.year ?? seed.year
                     )
                 }
             } catch {

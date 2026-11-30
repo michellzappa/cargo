@@ -425,23 +425,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private func showDetail(for hit: CargoIMDbLiteSearchHit) {
         dismissDetail()
-        let seed = DiscoverTitle(
-            id: hit.id,
-            title: hit.title,
-            year: hit.year,
-            kind: hit.mediaType == .tv ? .series : .movie,
-            posterURL: hit.posterURL.flatMap(URL.init(string:)),
-            overview: hit.overview,
-            rating: hit.tmdbRating,
-            genres: [],
-            networks: [],
-            imdbID: hit.imdbID,
-            externalURL: hit.imdbID.flatMap { URL(string: "https://www.imdb.com/title/\($0)/") },
-            searchQuery: hit.year.map { "\(hit.title) \($0)" } ?? hit.title,
-            bookmarkHit: hit
-        )
         let detail = DiscoverDetailViewController(
-            seed: seed,
+            seed: DiscoverTitle(hit: hit),
             coordinator: coordinator,
             onBack: { [weak self] in self?.dismissDetail() },
             onPersonSelected: { [weak self] id, name in
