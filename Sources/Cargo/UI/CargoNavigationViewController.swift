@@ -110,6 +110,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     }
 
     func select(_ page: Page) {
+        let previousPage = selectedPage
         selectedPage = page
         let controller = pages[page] ?? {
             let controller = page.makeViewController(coordinator: coordinator)
@@ -136,7 +137,19 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         if let row = sidebarRows.firstIndex(of: .page(page)), sidebarTableView.selectedRow != row {
             sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
+        if previousPage != page {
+            updateSidebarIcon(for: previousPage, isSelected: false)
+        }
+        updateSidebarIcon(for: page, isSelected: true)
         onSelectionChange?(page, controller.subtitle)
+    }
+
+    private func updateSidebarIcon(for page: Page, isSelected: Bool) {
+        guard let row = sidebarRows.firstIndex(of: .page(page)),
+              let cell = sidebarTableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView else {
+            return
+        }
+        cell.setSelectedIcon(isSelected)
     }
 
     var currentPage: PageViewController? { pages[selectedPage] }
@@ -367,6 +380,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? SidebarCellView
                 ?? SidebarCellView(identifier: identifier)
             cell.configure(title: page.title, symbol: page.symbolName, count: page.count(in: coordinator))
+            cell.setSelectedIcon(page == selectedPage)
             return cell
         }
     }
@@ -404,7 +418,7 @@ private final class SidebarHeaderCellView: NSTableCellView {
     }
 }
 
-/// Source-list row: icon, title, muted count (no accent pill — matches Finder/Mail).
+/// Sidebar row with a gold background behind the selected icon.
 private final class SidebarCellView: NSTableCellView {
     private let iconView = NSImageView()
     private let titleLabel = Theme.label(style: .body)
@@ -413,7 +427,8 @@ private final class SidebarCellView: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        iconView.contentTintColor = Theme.accentColor
+        iconView.wantsLayer = true
+        iconView.layer?.cornerRadius = 5
         iconView.translatesAutoresizingMaskIntoConstraints = false
         countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -437,6 +452,11 @@ private final class SidebarCellView: NSTableCellView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func setSelectedIcon(_ isSelected: Bool) {
+        iconView.contentTintColor = isSelected ? .black : Theme.accentColor
+        iconView.layer?.backgroundColor = isSelected ? Theme.selectedIconBackground.cgColor : nil
+    }
 
     func configure(title: String, symbol: String, count: Int) {
         iconView.image = Theme.symbol(symbol, pointSize: 14, weight: .regular)

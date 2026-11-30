@@ -74,12 +74,16 @@ final class ModernPillControl: NSSegmentedControl {
 
         for (index, rect) in rects.enumerated() {
             let isSelected = index == selectedSegment
-            let fillColor = isSelected
-                ? Theme.accentColor.withAlphaComponent(0.12)
-                : NSColor.controlBackgroundColor.withAlphaComponent(0.58)
-            let borderColor = isSelected
-                ? Theme.accentColor.withAlphaComponent(0.30)
-                : NSColor.separatorColor.withAlphaComponent(0.30)
+            let image = image(forSegment: index)
+            let fillColor: NSColor
+            let borderColor: NSColor
+            if isSelected {
+                fillColor = image == nil ? Theme.accentColor.withAlphaComponent(0.12) : Theme.selectedIconBackground
+                borderColor = image == nil ? Theme.accentColor.withAlphaComponent(0.30) : Theme.selectedIconBackground
+            } else {
+                fillColor = NSColor.controlBackgroundColor.withAlphaComponent(0.58)
+                borderColor = NSColor.separatorColor.withAlphaComponent(0.30)
+            }
 
             fillColor.setFill()
             NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
@@ -91,8 +95,8 @@ final class ModernPillControl: NSSegmentedControl {
             border.stroke()
 
             let foreground = isSelected ? Theme.accentColor : NSColor.secondaryLabelColor
-            if let image = image(forSegment: index) {
-                let configuration = NSImage.SymbolConfiguration(paletteColors: [foreground])
+            if let image {
+                let configuration = NSImage.SymbolConfiguration(paletteColors: [isSelected ? .black : foreground])
                 let icon = image.withSymbolConfiguration(configuration) ?? image
                 icon.draw(in: NSRect(
                     x: rect.midX - icon.size.width / 2, y: rect.midY - icon.size.height / 2,

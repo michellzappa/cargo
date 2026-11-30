@@ -31,6 +31,7 @@ enum CargoMacAppearance: String, CaseIterable {
 
 /// Shared label styles, badge view and formatters so pages don't hand-roll fonts and colors.
 enum Theme {
+    static let selectedIconBackground = NSColor(cgColor: CargoBrand.yellow) ?? .systemYellow
     static let accentColor = NSColor(named: "CargoAccent") ?? NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return NSColor(cgColor: isDark ? CargoBrand.yellow : CargoBrand.yellowOnLight) ?? .systemYellow
