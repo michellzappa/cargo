@@ -1,0 +1,177 @@
+import struct CargoRemoteKit.CargoRemotePlaybackSession
+import Foundation
+import XCTest
+@testable import Cargo
+
+final class PlaybackTests: XCTestCase {
+    @MainActor
+    func testNativeHLSAdvertisesAPlayableSubtitleRendition() async throws {
+        guard let ffmpeg = TheaterMediaEngine.ffmpegPath() else {
+            throw XCTSkip("FFmpeg is required for the native HLS fixture.")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoPlaybackHLSTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let movie = directory.appendingPathComponent("Fixture.mkv")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: ffmpeg)
+        process.arguments = [
+            "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=2",
+            "-c:v", "libx264", movie.path
+        ]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        try "1\n00:00:00,250 --> 00:00:01,750\nTest caption\n".write(
+            to: directory.appendingPathComponent("Fixture.en.srt"), atomically: true, encoding: .utf8
+        )
+
+        let coordinator = CargoCoordinator(
+            store: CargoStore(stateURL: directory.appendingPathComponent("state.json")),
+            client: UnconfiguredPutIOClient(),
+            chillClient: UnconfiguredChillClient()
+        )
+        coordinator.state.settings.libraryRootPath = directory.path
+        coordinator.state.libraryItems = [
+            LibraryItem(id: "fixture", kind: .movie, title: "Fixture", year: nil,
+                        relativePath: movie.lastPathComponent, sizeBytes: 1, addedAt: Date(), episodes: [:])
+        ]
+        let router = CargoRemoteAPIRouter(
+            controller: CargoRemoteController(coordinator: coordinator),
+            token: "test-token",
+            playbackSessions: CargoPlaybackSessionStore(mediaEngine: TheaterMediaEngine(cacheRoot: directory.appendingPathComponent("cache")))
+        )
+
+        func get(_ uri: String) async -> CargoAPIResponse {
+            await router.handle(CargoAPIRequest(method: "GET", uri: uri, headers: [:], body: Data()))
+        }
+
+        func playlistEntry(in playlist: String) throws -> String {
+            let entry = playlist.split(whereSeparator: \.isNewline).first { $0.hasPrefix("/v1/playback/stream/") }
+            return String(try XCTUnwrap(entry))
+        }
+
+        let creation = await router.handle(CargoAPIRequest(
+            method: "POST", uri: "/v1/playback/sessions", headers: ["authorization": "Bearer test-token"],
+            body: Data(#"{"libraryItemID":"fixture"}"#.utf8)
+        ))
+        XCTAssertEqual(creation.statusCode, 200)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let playback = try XCTUnwrap(decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackSession>.self, from: creation.body).data)
+        XCTAssertEqual(playback.mode.rawValue, "hls")
+        XCTAssertEqual(playback.subtitleTracks.count, 1)
+
+        let master = await get(playback.playbackURL)
+        XCTAssertEqual(master.statusCode, 200)
+        let masterPlaylist = String(decoding: master.body, as: UTF8.self)
+        let video = await get(try playlistEntry(in: masterPlaylist))
+        let videoSegment = await get(try playlistEntry(in: String(decoding: video.body, as: UTF8.self)))
+        XCTAssertEqual(videoSegment.statusCode, 200)
+        XCTAssertNotNil(videoSegment.fileSlice)
+
+        let rendition = try XCTUnwrap(masterPlaylist.components(separatedBy: "URI=\"").dropFirst().first)
+        let subtitlePlaylistURL = try XCTUnwrap(rendition.split(separator: "\"").first.map(String.init))
+        XCTAssertTrue(subtitlePlaylistURL.contains(".m3u8?"))
+        let subtitlePlaylist = await get(subtitlePlaylistURL)
+        XCTAssertEqual(subtitlePlaylist.statusCode, 200)
+        let subtitle = await get(try playlistEntry(in: String(decoding: subtitlePlaylist.body, as: UTF8.self)))
+        XCTAssertEqual(subtitle.statusCode, 200)
+        let cues = String(decoding: subtitle.body, as: UTF8.self)
+        XCTAssertTrue(cues.contains("X-TIMESTAMP-MAP="))
+        XCTAssertTrue(cues.contains("Test caption"))
+
+        let revocation = await router.handle(CargoAPIRequest(
+            method: "POST", uri: "/v1/playback/sessions/revoke", headers: ["authorization": "Bearer test-token"],
+            body: try JSONEncoder().encode(["id": playback.id])
+        ))
+        XCTAssertEqual(revocation.statusCode, 200)
+    }
+
+    @MainActor
+    func testPrivatePlaybackStreamsRangesAndRevokesAccess() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoPlaybackTests-\(UUID().uuidString)", isDirectory: true)
+        let library = directory.appendingPathComponent("Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let contents = Data("abcdefghijklmnopqrstuvwxyz".utf8)
+        try contents.write(to: library.appendingPathComponent("Fixture.mp4"))
+        let outside = directory.appendingPathComponent("Outside.mp4")
+        try contents.write(to: outside)
+        try FileManager.default.createSymbolicLink(at: library.appendingPathComponent("Escape.mp4"), withDestinationURL: outside)
+        let coordinator = CargoCoordinator(
+            store: CargoStore(stateURL: directory.appendingPathComponent("state.json")),
+            client: UnconfiguredPutIOClient(),
+            chillClient: UnconfiguredChillClient()
+        )
+        coordinator.state.settings.libraryRootPath = library.path
+        coordinator.state.libraryItems = [
+            LibraryItem(id: "fixture", kind: .movie, title: "Fixture", year: nil,
+                        relativePath: "Fixture.mp4", sizeBytes: Int64(contents.count), addedAt: Date(), episodes: [:]),
+            LibraryItem(id: "escape", kind: .movie, title: "Escape", year: nil,
+                        relativePath: "Escape.mp4", sizeBytes: Int64(contents.count), addedAt: Date(), episodes: [:])
+        ]
+        let router = CargoRemoteAPIRouter(
+            controller: CargoRemoteController(coordinator: coordinator),
+            token: "test-token",
+            playbackSessions: CargoPlaybackSessionStore(mediaEngine: TheaterMediaEngine(cacheRoot: directory.appendingPathComponent("cache")))
+        )
+        let server = CargoHTTPServer(configuration: .init(host: "127.0.0.1", port: 0)) { request in
+            await router.handle(request)
+        }
+        try server.start()
+        defer { server.stop() }
+
+        let port = try XCTUnwrap(server.localAddress?.port)
+        let baseURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+
+        func request(
+            _ path: String, method: String = "GET", json: [String: String]? = nil,
+            authorized: Bool = false, range: String? = nil
+        ) async throws -> (Data, HTTPURLResponse) {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: path, relativeTo: baseURL)?.absoluteURL))
+            request.httpMethod = method
+            if authorized { request.setValue("Bearer test-token", forHTTPHeaderField: "Authorization") }
+            if let range { request.setValue(range, forHTTPHeaderField: "Range") }
+            if let json {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONEncoder().encode(json)
+            }
+            let (body, response) = try await URLSession.shared.data(for: request)
+            return (body, try XCTUnwrap(response as? HTTPURLResponse))
+        }
+
+        let sessions = "/v1/playback/sessions"
+        let (_, unauthorized) = try await request(sessions, method: "POST", json: ["libraryItemID": "fixture"])
+        XCTAssertEqual(unauthorized.statusCode, 401)
+        let (_, rejected) = try await request(sessions, method: "POST", json: ["libraryItemID": "escape"], authorized: true)
+        XCTAssertFalse((200..<300).contains(rejected.statusCode))
+
+        let (body, created) = try await request(sessions, method: "POST", json: ["libraryItemID": "fixture"], authorized: true)
+        XCTAssertTrue((200..<300).contains(created.statusCode))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let session = try XCTUnwrap(decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackSession>.self, from: body).data)
+        XCTAssertTrue(coordinator.state.theaterShares.isEmpty)
+        XCTAssertTrue(session.playbackURL.hasPrefix("/v1/playback/stream/"))
+
+        let (headerBody, head) = try await request(session.playbackURL, method: "HEAD")
+        XCTAssertEqual(head.statusCode, 200)
+        XCTAssertEqual(head.value(forHTTPHeaderField: "Content-Length"), String(contents.count))
+        XCTAssertTrue(headerBody.isEmpty)
+
+        let (rangeBody, partial) = try await request(session.playbackURL, range: "bytes=4-9")
+        XCTAssertEqual(partial.statusCode, 206)
+        XCTAssertEqual(partial.value(forHTTPHeaderField: "Content-Range"), "bytes 4-9/26")
+        XCTAssertEqual(rangeBody, Data("efghij".utf8))
+
+        let (_, revoked) = try await request(sessions + "/revoke", method: "POST", json: ["id": session.id], authorized: true)
+        XCTAssertTrue((200..<300).contains(revoked.statusCode))
+        let (_, expired) = try await request(session.playbackURL)
+        XCTAssertFalse((200..<300).contains(expired.statusCode))
+    }
+}

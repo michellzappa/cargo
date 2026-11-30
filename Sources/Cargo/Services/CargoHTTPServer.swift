@@ -145,11 +145,16 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
 
     fileprivate func write(_ response: CargoAPIResponse, context: ChannelHandlerContext) {
         var headers = HTTPHeaders()
-        headers.add(name: "Content-Type", value: "application/json; charset=utf-8")
-        headers.add(name: "Content-Length", value: String(response.body.count))
-        headers.add(name: "Cache-Control", value: "no-store")
-        headers.add(name: "Connection", value: "close")
-        headers.add(name: "X-Request-ID", value: response.requestID)
+        headers.add(name: "Content-Type", value: response.contentType)
+        for (name, value) in response.headers {
+            headers.replaceOrAdd(name: name, value: value)
+        }
+        if headers["Content-Length"].isEmpty {
+            headers.add(name: "Content-Length", value: String(response.fileSlice?.length ?? Int64(response.body.count)))
+        }
+        headers.replaceOrAdd(name: "Cache-Control", value: "no-store")
+        headers.replaceOrAdd(name: "Connection", value: "close")
+        headers.replaceOrAdd(name: "X-Request-ID", value: response.requestID)
 
         let head = HTTPResponseHead(
             version: .http1_1,
@@ -158,12 +163,30 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
         )
         context.write(wrapOutboundOut(.head(head)), promise: nil)
 
-        var buffer = context.channel.allocator.buffer(capacity: response.body.count)
-        buffer.writeBytes(response.body)
-        context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: nil)
         let writer = CargoHTTPResponseWriter(handler: self, context: context)
-        context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { [writer] _ in
-            writer.close()
+        if let slice = response.fileSlice {
+            do {
+                let handle = try NIOFileHandle(path: slice.fileURL.path)
+                let start = Int(clamping: slice.offset)
+                let end = Int(clamping: slice.offset + slice.length)
+                let region = FileRegion(fileHandle: handle, readerIndex: start, endIndex: end)
+                context.write(wrapOutboundOut(.body(.fileRegion(region))), promise: nil)
+                context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { [writer] _ in
+                    try? handle.close()
+                    writer.close()
+                }
+            } catch {
+                writer.close()
+            }
+        } else {
+            if !response.body.isEmpty {
+                var buffer = context.channel.allocator.buffer(capacity: response.body.count)
+                buffer.writeBytes(response.body)
+                context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: nil)
+            }
+            context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { [writer] _ in
+                writer.close()
+            }
         }
     }
 
@@ -186,12 +209,15 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
     private func status(for code: Int) -> HTTPResponseStatus {
         switch code {
         case 200: .ok
+        case 206: .partialContent
         case 400: .badRequest
         case 401: .unauthorized
         case 404: .notFound
         case 405: .methodNotAllowed
         case 409: .conflict
         case 413: .payloadTooLarge
+        case 416: .rangeNotSatisfiable
+        case 503: .serviceUnavailable
         default: .internalServerError
         }
     }

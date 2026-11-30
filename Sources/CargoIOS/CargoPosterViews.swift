@@ -396,6 +396,9 @@ struct CargoTitleDetailView: View {
     @State private var releaseSearchQuery: String?
     @State private var showingTrailer = false
     @State private var bookmarkFeedback = 0
+    @State private var openingPlaybackItemID: String?
+    @State private var playingMovie: CargoRemotePlaybackSession?
+    @State private var playbackError: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let detail: CargoTitleDetail
@@ -477,6 +480,32 @@ struct CargoTitleDetailView: View {
             guard let key, !Task.isCancelled,
                   let loaded = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
             enrichment = loaded
+        }
+        .task(id: openingPlaybackItemID) {
+            guard let itemID = openingPlaybackItemID else { return }
+            defer { openingPlaybackItemID = nil }
+            do {
+                let session = try await model.startPlayback(itemID: itemID)
+                guard !Task.isCancelled else {
+                    Task { await model.closePlayback(session) }
+                    return
+                }
+                playingMovie = session
+            } catch {
+                if !Task.isCancelled { playbackError = error.localizedDescription }
+            }
+        }
+        .fullScreenCover(item: $playingMovie) { session in
+            CargoIOSMoviePlayerView(session: session) { playingMovie = nil }
+                .onDisappear { Task { await model.closePlayback(session) } }
+        }
+        .alert("Can’t Play Movie", isPresented: Binding(
+            get: { playbackError != nil },
+            set: { if !$0 { playbackError = nil } }
+        )) {
+            Button("OK") { playbackError = nil }
+        } message: {
+            Text(playbackError ?? "")
         }
     }
 
@@ -766,6 +795,12 @@ struct CargoTitleDetailView: View {
             ? [GridItem(.flexible())]
             : [GridItem(.adaptive(minimum: 150, maximum: 224), spacing: 8, alignment: .leading)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+            if model.isConnected, let item = resolvedLibraryItem, item.kind == .movie {
+                titleAction(openingPlaybackItemID != nil ? "Opening Player…" : "Play on iPhone", icon: "play.fill") {
+                    openingPlaybackItemID = item.id
+                }
+                .disabled(openingPlaybackItemID != nil)
+            }
             if let action = detail.action, !hasReleaseAction {
                 titleAction(actionLabel(for: action), icon: actionSymbol(for: action)) {
                     performAction(action)

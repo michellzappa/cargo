@@ -9,6 +9,11 @@ import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteSeason
 import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
 import struct CargoRemoteKit.CargoIMDbLiteTitle
+import enum CargoRemoteKit.CargoRemotePlaybackMode
+import enum CargoRemoteKit.CargoRemotePlaybackSubtitleSource
+import struct CargoRemoteKit.CargoRemotePlaybackSession
+import struct CargoRemoteKit.CargoRemotePlaybackSessionRequest
+import struct CargoRemoteKit.CargoRemotePlaybackSessionRevocation
 import Foundation
 import os
 
@@ -23,12 +28,35 @@ struct CargoAPIRequest: Sendable {
             .first
             .map(String.init) ?? uri
     }
+
+    func queryValue(named name: String) -> String? {
+        URLComponents(string: "http://cargo.local\(uri)")?.queryItems?.first(where: { $0.name == name })?.value
+    }
 }
 
 struct CargoAPIResponse: Sendable {
     let statusCode: Int
     let requestID: String
     let body: Data
+    let contentType: String
+    let headers: [String: String]
+    let fileSlice: TheaterFileSlice?
+
+    init(
+        statusCode: Int,
+        requestID: String,
+        body: Data,
+        contentType: String = "application/json; charset=utf-8",
+        headers: [String: String] = [:],
+        fileSlice: TheaterFileSlice? = nil
+    ) {
+        self.statusCode = statusCode
+        self.requestID = requestID
+        self.body = body
+        self.contentType = contentType
+        self.headers = headers
+        self.fileSlice = fileSlice
+    }
 }
 
 struct CargoAPIError: Codable, Equatable, Sendable {
@@ -111,6 +139,7 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case metadataUnavailable
     case titleNotFound
     case personNotFound
+    case playbackUnavailable(String)
     case methodNotAllowed
     case requestTooLarge
     case internalFailure
@@ -135,6 +164,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "title_not_found", "No title matches that IMDb or TMDB ID.")
         case .personNotFound:
             (404, "person_not_found", "No person matches that TMDB ID.")
+        case .playbackUnavailable(let message):
+            (503, "playback_unavailable", message)
         case .methodNotAllowed:
             (405, "method_not_allowed", "The HTTP method is not supported for this route.")
         case .requestTooLarge:
@@ -156,18 +187,21 @@ final class CargoRemoteAPIRouter {
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
     private let presenceRegistry: CargoRemotePresenceRegistry
+    private let playbackSessions: CargoPlaybackSessionStore
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
 
     init(
         controller: CargoRemoteControlling,
         token: String,
         eventFeed: CargoRemoteEventFeed = CargoRemoteEventFeed(),
-        presenceRegistry: CargoRemotePresenceRegistry = CargoRemotePresenceRegistry()
+        presenceRegistry: CargoRemotePresenceRegistry = CargoRemotePresenceRegistry(),
+        playbackSessions: CargoPlaybackSessionStore = CargoPlaybackSessionStore()
     ) {
         self.controller = controller
         self.token = token
         self.eventFeed = eventFeed
         self.presenceRegistry = presenceRegistry
+        self.playbackSessions = playbackSessions
         self.encoder = JSONEncoder()
         self.encoder.dateEncodingStrategy = .iso8601
         self.encoder.outputFormatting = [.sortedKeys]
@@ -178,7 +212,9 @@ final class CargoRemoteAPIRouter {
         let requestID = UUID().uuidString.lowercased()
         let response: CargoAPIResponse
         do {
-            guard isAuthorized(request) || isPublicDiscovery(request) else {
+            // Playback URLs use a short-lived capability in the query. `path`
+            // strips that query before request logging.
+            guard isAuthorized(request) || isPublicDiscovery(request) || isPlaybackStreamRequest(request) else {
                 throw CargoRemoteAPIError.unauthorized
             }
             response = try await route(request, requestID: requestID)
@@ -259,6 +295,15 @@ final class CargoRemoteAPIRouter {
         case "/v1/theater":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(controller.snapshot(clientID: clientID).theaterShares, requestID: requestID)
+        case "/v1/playback/sessions":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await createPlaybackSession(request, requestID: requestID)
+        case "/v1/playback/sessions/revoke":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await revokePlaybackSession(request, requestID: requestID)
+        case let path where path.hasPrefix("/v1/playback/stream/"):
+            guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await playbackStream(request, requestID: requestID)
         case "/v1/discover/catalog":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(controller.snapshot(clientID: clientID).chillCatalog, requestID: requestID)
@@ -336,6 +381,199 @@ final class CargoRemoteAPIRouter {
             throw CargoRemoteAPIError.badRequest("Expected a valid IMDb Lite request.")
         }
         return payload
+    }
+
+    private func createPlaybackSession(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 4096,
+              let payload = try? decoder.decode(CargoRemotePlaybackSessionRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON Library movie ID.")
+        }
+        guard let provider = controller as? CargoRemotePlaybackProviding else {
+            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot start iPhone playback.")
+        }
+
+        do {
+            let target = try provider.playbackTarget(itemID: payload.libraryItemID)
+            let session = try await playbackSessions.create(from: target)
+            return success(session, requestID: requestID)
+        } catch let error as CargoPlaybackError {
+            switch error {
+            case .movieNotFound:
+                throw CargoRemoteAPIError.commandTargetNotFound("the selected Library movie")
+            case .libraryUnavailable, .fileUnavailable, .unsupportedFormat(_):
+                throw CargoRemoteAPIError.playbackUnavailable(error.localizedDescription)
+            }
+        }
+    }
+
+    private func revokePlaybackSession(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 4096,
+              let payload = try? decoder.decode(CargoRemotePlaybackSessionRevocation.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a playback session ID.")
+        }
+        await playbackSessions.revoke(id: payload.id)
+        return success(payload, requestID: requestID)
+    }
+
+    private func playbackStream(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard let sessionID = request.queryValue(named: "session"),
+              let record = await playbackSessions.record(for: sessionID) else {
+            throw CargoRemoteAPIError.playbackUnavailable("This playback session has expired. Start the movie again from Library.")
+        }
+        let resource = String(request.path.dropFirst("/v1/playback/stream/".count))
+
+        if resource == "master.m3u8" {
+            guard record.mode == .hls else { throw CargoRemoteAPIError.notFound }
+            return dataResponse(
+                statusCode: 200,
+                requestID: requestID,
+                data: Data(masterPlaylist(for: record).utf8),
+                contentType: "application/vnd.apple.mpegurl"
+            )
+        }
+
+        if resource == "playlist.m3u8" {
+            guard record.mode == .hls,
+                  let playlistURL = await playbackSessions.hlsFileURL(for: record.id, name: "playlist.m3u8"),
+                  let original = try? String(contentsOf: playlistURL, encoding: .utf8) else {
+                throw CargoRemoteAPIError.playbackUnavailable("The resident could not load the HLS playlist.")
+            }
+            let rewritten = original.components(separatedBy: .newlines).map { line -> String in
+                let name = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard Self.isSafeHLSSegmentName(name) else { return line }
+                return "/v1/playback/stream/\(name)?session=\(record.id)"
+            }.joined(separator: "\n")
+            return dataResponse(
+                statusCode: 200,
+                requestID: requestID,
+                data: Data(rewritten.utf8),
+                contentType: "application/vnd.apple.mpegurl"
+            )
+        }
+
+        if resource.hasPrefix("subtitles/"), resource.hasSuffix(".m3u8") {
+            let trackID = String(resource.dropFirst("subtitles/".count).dropLast(".m3u8".count))
+            guard let playlist = await playbackSessions.subtitlePlaylist(for: record.id, trackID: trackID) else {
+                throw CargoRemoteAPIError.notFound
+            }
+            return dataResponse(statusCode: 200, requestID: requestID, data: Data(playlist.utf8), contentType: "application/vnd.apple.mpegurl")
+        }
+
+        if resource.hasPrefix("subtitles/"), resource.hasSuffix(".vtt") {
+            let trackID = String(resource.dropFirst("subtitles/".count).dropLast(".vtt".count))
+            guard let data = await playbackSessions.webVTTData(for: record.id, trackID: trackID) else {
+                throw CargoRemoteAPIError.notFound
+            }
+            return dataResponse(statusCode: 200, requestID: requestID, data: data, contentType: "text/vtt; charset=utf-8")
+        }
+
+        if resource.hasPrefix("media."), record.mode == .direct,
+           resource == "media.\(record.fileURL.pathExtension.lowercased())" {
+            return try fileResponse(
+                request,
+                requestID: requestID,
+                fileURL: record.fileURL,
+                contentType: Self.mediaContentType(for: record.fileURL)
+            )
+        }
+
+        guard record.mode == .hls,
+              Self.isSafeHLSSegmentName(resource),
+              let fileURL = await playbackSessions.hlsFileURL(for: record.id, name: resource) else {
+            throw CargoRemoteAPIError.notFound
+        }
+        return try fileResponse(request, requestID: requestID, fileURL: fileURL, contentType: "video/mp2t")
+    }
+
+    private func masterPlaylist(for record: CargoPlaybackSessionRecord) -> String {
+        var lines = ["#EXTM3U", "#EXT-X-VERSION:3"]
+        if !record.subtitleTracks.isEmpty {
+            for track in record.subtitleTracks {
+                let name = track.label
+                    .replacingOccurrences(of: "\\", with: "\\\\")
+                    .replacingOccurrences(of: "\"", with: "\\\"")
+                let language = track.language.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+                lines.append(
+                    "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",NAME=\"\(name)\",LANGUAGE=\"\(language)\",DEFAULT=NO,AUTOSELECT=YES,URI=\"/v1/playback/stream/subtitles/\(track.id).m3u8?session=\(record.id)\""
+                )
+            }
+            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000,SUBTITLES=\"captions\"")
+        } else {
+            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000")
+        }
+        lines.append("/v1/playback/stream/playlist.m3u8?session=\(record.id)")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func isSafeHLSSegmentName(_ name: String) -> Bool {
+        name.range(of: #"^seg_[0-9]{5}\.ts$"#, options: .regularExpression) != nil
+    }
+
+    private func fileResponse(
+        _ request: CargoAPIRequest,
+        requestID: String,
+        fileURL: URL,
+        contentType: String
+    ) throws -> CargoAPIResponse {
+        let size = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        guard size > 0 else {
+            throw CargoRemoteAPIError.playbackUnavailable("This media file is empty or unavailable.")
+        }
+        var headers = playbackHeaders
+        headers["Accept-Ranges"] = "bytes"
+
+        switch TheaterByteRange.parse(header: request.headers["range"], fileSize: size) {
+        case .unsatisfiable:
+            headers["Content-Range"] = "bytes */\(size)"
+            return CargoAPIResponse(statusCode: 416, requestID: requestID, body: Data(), contentType: contentType, headers: headers)
+        case .full(let offset, let length):
+            headers["Content-Length"] = String(length)
+            let slice = TheaterFileSlice(fileURL: fileURL, offset: offset, length: length, totalSize: size)
+            return CargoAPIResponse(
+                statusCode: 200,
+                requestID: requestID,
+                body: Data(),
+                contentType: contentType,
+                headers: headers,
+                fileSlice: request.method == "HEAD" ? nil : slice
+            )
+        case .partial(let offset, let length):
+            headers["Content-Range"] = "bytes \(offset)-\(offset + length - 1)/\(size)"
+            headers["Content-Length"] = String(length)
+            let slice = TheaterFileSlice(fileURL: fileURL, offset: offset, length: length, totalSize: size)
+            return CargoAPIResponse(
+                statusCode: 206,
+                requestID: requestID,
+                body: Data(),
+                contentType: contentType,
+                headers: headers,
+                fileSlice: request.method == "HEAD" ? nil : slice
+            )
+        }
+    }
+
+    private func dataResponse(statusCode: Int, requestID: String, data: Data, contentType: String) -> CargoAPIResponse {
+        var headers = playbackHeaders
+        headers["Content-Length"] = String(data.count)
+        return CargoAPIResponse(statusCode: statusCode, requestID: requestID, body: data, contentType: contentType, headers: headers)
+    }
+
+    private var playbackHeaders: [String: String] {
+        [
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            "X-Robots-Tag": "noindex, nofollow, noarchive"
+        ]
+    }
+
+    private static func mediaContentType(for fileURL: URL) -> String {
+        switch fileURL.pathExtension.lowercased() {
+        case "m4v": "video/x-m4v"
+        case "mov": "video/quicktime"
+        case "mp4": "video/mp4"
+        default: "application/octet-stream"
+        }
     }
 
     private func search(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
@@ -470,6 +708,11 @@ final class CargoRemoteAPIRouter {
 
     private func isPublicDiscovery(_ request: CargoAPIRequest) -> Bool {
         request.path == "/v1/discovery" && request.method == "GET"
+    }
+
+    private func isPlaybackStreamRequest(_ request: CargoAPIRequest) -> Bool {
+        (request.method == "GET" || request.method == "HEAD")
+            && request.path.hasPrefix("/v1/playback/stream/")
     }
 
     private func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
@@ -650,6 +893,37 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
 
     func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest) async throws -> CargoRemoteSnapshot {
         try await post("v1/imdb-lite/bookmark", body: request)
+    }
+
+    func createPlaybackSession(itemID: String) async throws -> CargoRemotePlaybackSession {
+        var playback: CargoRemotePlaybackSession = try await post(
+            "v1/playback/sessions",
+            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID)
+        )
+
+        // The resident returns only a relative playback route. Resolve it on
+        // the paired host so a malformed response cannot redirect AVPlayer.
+        guard let components = URLComponents(string: playback.playbackURL),
+              components.scheme == nil,
+              components.host == nil,
+              components.path.hasPrefix("/v1/playback/stream/"),
+              let queryItems = components.queryItems,
+              queryItems.count == 1,
+              queryItems[0].name == "session",
+              queryItems[0].value == playback.id,
+              let resolvedURL = URL(string: playback.playbackURL, relativeTo: baseURL)?.absoluteURL,
+              resolvedURL.scheme?.lowercased() == baseURL.scheme?.lowercased(),
+              resolvedURL.host?.lowercased() == baseURL.host?.lowercased(),
+              resolvedURL.port == baseURL.port else {
+            throw ClientError.malformedResponse
+        }
+        playback.playbackURL = resolvedURL.absoluteString
+        return playback
+    }
+
+    func revokePlaybackSession(id: String) async throws {
+        let payload = CargoRemotePlaybackSessionRevocation(id: id)
+        let _: CargoRemotePlaybackSessionRevocation = try await post("v1/playback/sessions/revoke", body: payload)
     }
 
     func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {

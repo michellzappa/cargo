@@ -870,6 +870,88 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
     }
 }
 
+public struct CargoRemotePlaybackSessionRequest: Codable, Equatable, Sendable {
+    /// Stable resident-side Library ID. Clients never send a local file path.
+    public let libraryItemID: String
+
+    public init(libraryItemID: String) {
+        self.libraryItemID = libraryItemID
+    }
+}
+
+public struct CargoRemotePlaybackSessionRevocation: Codable, Equatable, Sendable {
+    /// The short-lived capability returned when Cargo created the session.
+    public let id: String
+
+    public init(id: String) {
+        self.id = id
+    }
+}
+
+public enum CargoRemotePlaybackMode: String, Codable, Equatable, Sendable {
+    case direct
+    case hls
+}
+
+public enum CargoRemotePlaybackSubtitleSource: String, Codable, Equatable, Sendable {
+    case embedded
+    case sidecar
+}
+
+public struct CargoRemotePlaybackSubtitleTrack: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let label: String
+    public let language: String
+    public let source: CargoRemotePlaybackSubtitleSource
+
+    public init(id: String, label: String, language: String, source: CargoRemotePlaybackSubtitleSource) {
+        self.id = id
+        self.label = label
+        self.language = language
+        self.source = source
+    }
+}
+
+/// A temporary, single-movie playback grant. `id` is an opaque capability;
+/// it only grants access to the selected movie and expires automatically.
+public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    /// Absolute URL supplied by the paired client after it resolves the resident's relative path.
+    public var playbackURL: String
+    public let expiresAt: Date
+    public let durationSeconds: Double?
+    public let mode: CargoRemotePlaybackMode
+    public let containerFormat: String
+    public let videoCodec: String?
+    public let audioCodec: String?
+    public let subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
+
+    public init(
+        id: String,
+        title: String,
+        playbackURL: String,
+        expiresAt: Date,
+        durationSeconds: Double?,
+        mode: CargoRemotePlaybackMode,
+        containerFormat: String,
+        videoCodec: String?,
+        audioCodec: String?,
+        subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
+    ) {
+        self.id = id
+        self.title = title
+        self.playbackURL = playbackURL
+        self.expiresAt = expiresAt
+        self.durationSeconds = durationSeconds
+        self.mode = mode
+        self.containerFormat = containerFormat
+        self.videoCodec = videoCodec
+        self.audioCodec = audioCodec
+        self.subtitleTracks = subtitleTracks
+    }
+}
+
 public enum CargoWatchlistProgress: String, Codable, Sendable {
     case wanted, submissionUncertain, transferring, available, syncing, inInbox, inLibrary, libraryOffline, failed
 
@@ -1966,6 +2048,37 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
             throw ClientError.invalidRequest
         }
         return try await post("v1/imdb-lite/bookmark", body: request)
+    }
+
+    public func createPlaybackSession(itemID: String) async throws -> CargoRemotePlaybackSession {
+        var playback: CargoRemotePlaybackSession = try await post(
+            "v1/playback/sessions",
+            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID)
+        )
+
+        // The resident returns only a relative playback route. Resolve it on
+        // the paired host so a malformed response cannot redirect AVPlayer.
+        guard let components = URLComponents(string: playback.playbackURL),
+              components.scheme == nil,
+              components.host == nil,
+              components.path.hasPrefix("/v1/playback/stream/"),
+              let queryItems = components.queryItems,
+              queryItems.count == 1,
+              queryItems[0].name == "session",
+              queryItems[0].value == playback.id,
+              let resolvedURL = URL(string: playback.playbackURL, relativeTo: baseURL)?.absoluteURL,
+              resolvedURL.scheme?.lowercased() == baseURL.scheme?.lowercased(),
+              resolvedURL.host?.lowercased() == baseURL.host?.lowercased(),
+              resolvedURL.port == baseURL.port else {
+            throw ClientError.malformedResponse
+        }
+        playback.playbackURL = resolvedURL.absoluteString
+        return playback
+    }
+
+    public func revokePlaybackSession(id: String) async throws {
+        let payload = CargoRemotePlaybackSessionRevocation(id: id)
+        let _: CargoRemotePlaybackSessionRevocation = try await post("v1/playback/sessions/revoke", body: payload)
     }
 
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {

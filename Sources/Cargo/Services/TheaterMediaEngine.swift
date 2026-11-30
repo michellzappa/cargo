@@ -465,6 +465,38 @@ actor TheaterMediaEngine {
         }
     }
 
+    private nonisolated static func firstVideoPacketPTS(ffprobe: String, segmentURL: URL) -> Int64? {
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: ffprobe)
+        process.arguments = [
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_packets",
+            "-show_entries", "packet=pts",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            "-read_intervals", "%+#1",
+            segmentURL.path
+        ]
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0,
+                  let text = String(data: data, encoding: .utf8),
+                  let pts = text.split(whereSeparator: \.isNewline)
+                    .compactMap({ Int64($0.trimmingCharacters(in: .whitespaces)) }).first else {
+                return nil
+            }
+            let wrap = Int64(1) << 33
+            return ((pts % wrap) + wrap) % wrap
+        } catch {
+            return nil
+        }
+    }
+
     // MARK: - On-demand HLS transcoding / remuxing
 
     func ensureHLSSession(token: String, itemIndex: Int = 0, videoURL: URL) async -> URL? {
@@ -551,6 +583,18 @@ actor TheaterMediaEngine {
             .appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
             .appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: fileURL.path) ? fileURL : nil
+    }
+
+    /// Returns the first H.264 packet timestamp in the HLS transport stream.
+    /// HLS WebVTT renditions use this 90 kHz MPEG-TS clock in X-TIMESTAMP-MAP.
+    func firstHLSPacketPTS(token: String, itemIndex: Int = 0) async -> Int64? {
+        guard let ffprobe = Self.ffprobePath() else { return nil }
+        let directory = cacheDirectory(for: token).appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
+        let segment = directory.appendingPathComponent("seg_00000.ts")
+        guard FileManager.default.fileExists(atPath: segment.path) else { return nil }
+        return await Task.detached(priority: .utility) {
+            Self.firstVideoPacketPTS(ffprobe: ffprobe, segmentURL: segment)
+        }.value
     }
 
     func cleanupSession(token: String) {

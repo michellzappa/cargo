@@ -35,6 +35,7 @@ final class CargoClientModel {
 
     private(set) var hasSavedToken = false
     private var api: CargoRemoteAPIClient?
+    @ObservationIgnored private var playbackClients: [String: CargoRemoteAPIClient] = [:]
     private var presence: CargoRemotePresence?
     private var eventRevision: UInt64?
     private var pollTask: Task<Void, Never>?
@@ -261,6 +262,22 @@ final class CargoClientModel {
         guard let result = try? await api.execute(.refreshSubscriptionSchedule(onlyIfMissing: true)),
               self.api === api, !Task.isCancelled else { return }
         updateSnapshot(result)
+    }
+
+    func startPlayback(itemID: String) async throws -> CargoRemotePlaybackSession {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let session = try await api.createPlaybackSession(itemID: itemID)
+        guard self.api === api, isConnected else {
+            try? await api.revokePlaybackSession(id: session.id)
+            throw WatchlistConnectionError.offline
+        }
+        playbackClients[session.id] = api
+        return session
+    }
+
+    func closePlayback(_ session: CargoRemotePlaybackSession) async {
+        guard let api = playbackClients.removeValue(forKey: session.id) else { return }
+        try? await api.revokePlaybackSession(id: session.id)
     }
 
     func seriesSubscribeAction(imdbID: String?, tmdbID: Int?, title: String, year: Int?) -> CargoTitleDetailAction? {

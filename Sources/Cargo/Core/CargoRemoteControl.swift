@@ -1961,3 +1961,38 @@ final class CargoRemoteController: CargoRemoteControlling {
         return response
     }
 }
+
+extension CargoRemoteController: CargoRemotePlaybackProviding {
+    func playbackTarget(itemID: String) throws -> CargoRemotePlaybackTarget {
+        guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }),
+              item.kind == .movie else {
+            throw CargoPlaybackError.movieNotFound
+        }
+        guard let root = coordinator.libraryRootURL(),
+              FileManager.default.fileExists(atPath: root.path) else {
+            throw CargoPlaybackError.libraryUnavailable
+        }
+
+        let startedScope = root.startAccessingSecurityScopedResource()
+        let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
+        let fileURL = root.appendingPathComponent(item.relativePath).standardizedFileURL.resolvingSymlinksInPath()
+        guard fileURL.path.hasPrefix(resolvedRoot.path + "/"),
+              FileManager.default.fileExists(atPath: fileURL.path) else {
+            if startedScope { root.stopAccessingSecurityScopedResource() }
+            throw CargoPlaybackError.fileUnavailable
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+            if startedScope { root.stopAccessingSecurityScopedResource() }
+            throw CargoPlaybackError.fileUnavailable
+        }
+
+        return CargoRemotePlaybackTarget(
+            libraryItemID: item.id,
+            title: item.displayTitle,
+            fileURL: fileURL,
+            scopeRoot: root,
+            didStartSecurityScope: startedScope
+        )
+    }
+}

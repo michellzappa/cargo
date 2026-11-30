@@ -1,0 +1,265 @@
+import CargoRemoteKit
+import Foundation
+
+struct CargoRemotePlaybackTarget: Sendable {
+    let libraryItemID: String
+    let title: String
+    let fileURL: URL
+    let scopeRoot: URL
+    let didStartSecurityScope: Bool
+}
+
+enum CargoPlaybackError: LocalizedError, Sendable {
+    case movieNotFound
+    case libraryUnavailable
+    case fileUnavailable
+    case unsupportedFormat(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .movieNotFound:
+            "Cargo could not find this movie in the resident Library. Refresh and try again."
+        case .libraryUnavailable:
+            "The resident Library drive is unavailable. Reconnect it and try again."
+        case .fileUnavailable:
+            "This movie file is missing or no longer available on the resident."
+        case .unsupportedFormat(let detail):
+            detail
+        }
+    }
+}
+
+@MainActor
+protocol CargoRemotePlaybackProviding: AnyObject {
+    func playbackTarget(itemID: String) throws -> CargoRemotePlaybackTarget
+}
+
+struct CargoPlaybackSessionRecord: Sendable {
+    let id: String
+    let engineToken: String
+    let title: String
+    let fileURL: URL
+    let scopeRoot: URL
+    let didStartSecurityScope: Bool
+    let expiresAt: Date
+    let probe: TheaterMediaProbe
+    let mode: CargoRemotePlaybackMode
+    let subtitleTracks: [TheaterSubtitleTrack]
+    let hlsTimestampPTS: Int64?
+}
+
+actor CargoPlaybackSessionStore {
+    static let sessionLifetime: TimeInterval = 6 * 60 * 60
+
+    private let mediaEngine: TheaterMediaEngine
+    private let now: () -> Date
+    private var sessions: [String: CargoPlaybackSessionRecord] = [:]
+
+    init(mediaEngine: TheaterMediaEngine = .shared, now: @escaping () -> Date = Date.init) {
+        self.mediaEngine = mediaEngine
+        self.now = now
+    }
+
+    func create(from target: CargoRemotePlaybackTarget) async throws -> CargoRemotePlaybackSession {
+        let probe = await mediaEngine.probe(fileURL: target.fileURL)
+        let discoveredTracks = await mediaEngine.subtitleTracks(for: target.fileURL)
+        let safeTracks = discoveredTracks.filter { track in
+            guard track.source == .sidecar, let path = track.localPath else { return true }
+            let sidecar = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+            let root = target.scopeRoot.resolvingSymlinksInPath().standardizedFileURL
+            return sidecar.path.hasPrefix(root.path + "/")
+        }
+
+        let ext = target.fileURL.pathExtension.lowercased()
+        // AVPlayer handles H.264 and AAC/MP3 in QuickTime containers reliably.
+        // Theater's browser-oriented WebM check is intentionally broader.
+        let nativeContainer = ["mp4", "m4v", "mov"].contains(ext)
+        let canPlayDirectly = nativeContainer && probe.isDirectPlayCompatible
+        let hasSidecarTracks = safeTracks.contains { $0.source == .sidecar }
+        let needsHLS = !canPlayDirectly || hasSidecarTracks
+        let canUseHLS = TheaterMediaEngine.ffmpegPath() != nil
+
+        guard canPlayDirectly || canUseHLS else {
+            releaseScope(for: target)
+            throw CargoPlaybackError.unsupportedFormat(
+                "Cargo cannot play this \(probe.containerFormat.uppercased()) file on iPhone. Install FFmpeg on the resident Mac to remux or transcode it."
+            )
+        }
+
+        let mode: CargoRemotePlaybackMode = needsHLS && canUseHLS ? .hls : .direct
+        let availableTracks = mode == .direct
+            ? safeTracks.filter { $0.source == .embedded }
+            : safeTracks
+
+        if needsHLS, mode == .hls {
+            let hlsToken = TheaterToken.generate()
+            guard await mediaEngine.ensureHLSSession(token: hlsToken, videoURL: target.fileURL) != nil else {
+                releaseScope(for: target)
+                throw CargoPlaybackError.unsupportedFormat(
+                    "Cargo could not prepare this file for iPhone playback. Check the file codecs and FFmpeg on the resident."
+                )
+            }
+            let timestampPTS = availableTracks.isEmpty ? nil : await mediaEngine.firstHLSPacketPTS(token: hlsToken)
+            let sessionTracks = timestampPTS == nil ? [] : availableTracks
+            return makeSession(
+                target: target,
+                engineToken: hlsToken,
+                probe: probe,
+                mode: mode,
+                tracks: sessionTracks,
+                hlsTimestampPTS: timestampPTS
+            )
+        }
+
+        return makeSession(
+            target: target,
+            engineToken: TheaterToken.generate(),
+            probe: probe,
+            mode: mode,
+            tracks: availableTracks,
+            hlsTimestampPTS: nil
+        )
+    }
+
+    func record(for id: String) -> CargoPlaybackSessionRecord? {
+        pruneExpired()
+        guard let record = sessions[id], record.expiresAt > now() else { return nil }
+        return record
+    }
+
+    func revoke(id: String) async {
+        guard let record = sessions.removeValue(forKey: id) else { return }
+        await release(record)
+    }
+
+    func hlsFileURL(for id: String, name: String) async -> URL? {
+        guard let record = record(for: id), record.mode == .hls else { return nil }
+        return await mediaEngine.hlsFileURL(token: record.engineToken, name: name)
+    }
+
+    func subtitlePlaylist(for id: String, trackID: String) -> String? {
+        guard let record = record(for: id), record.mode == .hls,
+              record.subtitleTracks.contains(where: { $0.id == trackID }) else { return nil }
+        let duration = max(1, Int(ceil(record.probe.durationSeconds ?? 7_200)))
+        return [
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXT-X-TARGETDURATION:\(duration)",
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXTINF:\(duration).0,",
+            "/v1/playback/stream/subtitles/\(trackID).vtt?session=\(record.id)",
+            "#EXT-X-ENDLIST",
+            ""
+        ].joined(separator: "\n")
+    }
+
+    func webVTTData(for id: String, trackID: String) async -> Data? {
+        guard let record = record(for: id), record.mode == .hls,
+              let timestamp = record.hlsTimestampPTS,
+              let track = record.subtitleTracks.first(where: { $0.id == trackID }),
+              let source = await mediaEngine.webVTTData(
+                for: track,
+                videoURL: record.fileURL,
+                token: record.engineToken
+              ) else { return nil }
+        return Self.addTimestampMap(to: source, pts: timestamp)
+    }
+
+    private func makeSession(
+        target: CargoRemotePlaybackTarget,
+        engineToken: String,
+        probe: TheaterMediaProbe,
+        mode: CargoRemotePlaybackMode,
+        tracks: [TheaterSubtitleTrack],
+        hlsTimestampPTS: Int64?
+    ) -> CargoRemotePlaybackSession {
+        let id = TheaterToken.generate()
+        let expiresAt = now().addingTimeInterval(Self.sessionLifetime)
+        sessions[id] = CargoPlaybackSessionRecord(
+            id: id,
+            engineToken: engineToken,
+            title: target.title,
+            fileURL: target.fileURL,
+            scopeRoot: target.scopeRoot,
+            didStartSecurityScope: target.didStartSecurityScope,
+            expiresAt: expiresAt,
+            probe: probe,
+            mode: mode,
+            subtitleTracks: tracks,
+            hlsTimestampPTS: hlsTimestampPTS
+        )
+        let resource = mode == .hls ? "master.m3u8" : "media.\(target.fileURL.pathExtension.lowercased())"
+        let playbackURL = "/v1/playback/stream/\(resource)?session=\(id)"
+        let remoteTracks = tracks.map { track in
+            CargoRemotePlaybackSubtitleTrack(
+                id: track.id,
+                label: track.label,
+                language: track.language,
+                source: track.source == .embedded ? .embedded : .sidecar
+            )
+        }
+        scheduleExpiry(id: id)
+        return CargoRemotePlaybackSession(
+            id: id,
+            title: target.title,
+            playbackURL: playbackURL,
+            expiresAt: expiresAt,
+            durationSeconds: probe.durationSeconds,
+            mode: mode,
+            containerFormat: probe.containerFormat,
+            videoCodec: probe.videoCodec,
+            audioCodec: probe.audioCodec,
+            subtitleTracks: remoteTracks
+        )
+    }
+
+    private func scheduleExpiry(id: String) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.sessionLifetime))
+            guard !Task.isCancelled else { return }
+            await self?.expire(id: id)
+        }
+    }
+
+    private func expire(id: String) async {
+        guard let record = sessions[id], record.expiresAt <= now() else { return }
+        sessions.removeValue(forKey: id)
+        await release(record)
+    }
+
+    private func pruneExpired() {
+        let expired = sessions.values.filter { $0.expiresAt <= now() }
+        for record in expired {
+            sessions.removeValue(forKey: record.id)
+            Task { await release(record) }
+        }
+    }
+
+    private func release(_ record: CargoPlaybackSessionRecord) async {
+        await mediaEngine.cleanupSession(token: record.engineToken)
+        if record.didStartSecurityScope {
+            record.scopeRoot.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    private func releaseScope(for target: CargoRemotePlaybackTarget) {
+        if target.didStartSecurityScope {
+            target.scopeRoot.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    private static func addTimestampMap(to data: Data, pts: Int64) -> Data? {
+        guard var text = String(data: data, encoding: .utf8) else { return nil }
+        text = text
+            .replacingOccurrences(of: "\u{FEFF}", with: "")
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var lines = text.components(separatedBy: "\n")
+        guard let headerIndex = lines.firstIndex(where: { $0.hasPrefix("WEBVTT") }) else { return nil }
+        lines.removeAll(where: { $0.hasPrefix("X-TIMESTAMP-MAP=") })
+        let refreshedHeader = lines.firstIndex(where: { $0.hasPrefix("WEBVTT") }) ?? headerIndex
+        lines.insert("X-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:\(pts)", at: refreshedHeader + 1)
+        return Data(lines.joined(separator: "\n").utf8)
+    }
+}
