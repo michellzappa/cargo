@@ -321,14 +321,26 @@ final class CargoClientModel {
         let hasIMDbID = normalizedIMDbID.map { $0.hasPrefix("tt") && $0.count > 2 } ?? false
         let hasTMDBID = tmdbID.map { $0 > 0 } ?? false
         guard hasIMDbID || hasTMDBID else { return nil }
-        let alreadySubscribed = snapshot?.subscriptions.contains { subscription in
-            guard case .series(let currentIMDbID, let currentTMDBID, _, _) = subscription.kind else { return false }
-            let imdbMatches = hasIMDbID && currentIMDbID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedIMDbID
-            let tmdbMatches = hasTMDBID && currentTMDBID == tmdbID
-            return imdbMatches || tmdbMatches
-        } ?? false
-        guard !alreadySubscribed else { return nil }
         return .subscribeSeries(imdbID: hasIMDbID ? normalizedIMDbID : nil, tmdbID: hasTMDBID ? tmdbID : nil, title: title, year: year)
+    }
+
+    func seriesSubscription(imdbID: String?, tmdbID: Int?) -> CargoRemoteSubscription? {
+        let normalizedIMDbID = imdbID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return snapshot?.subscriptions.first { subscription in
+            guard case .series(let currentIMDbID, let currentTMDBID, _, _) = subscription.kind else { return false }
+            let imdbMatches = normalizedIMDbID?.hasPrefix("tt") == true
+                && currentIMDbID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedIMDbID
+            let tmdbMatches = (tmdbID ?? 0) > 0 && currentTMDBID == tmdbID
+            return imdbMatches || tmdbMatches
+        }
+    }
+
+    func toggleSeriesSubscription(imdbID: String?, tmdbID: Int?, title: String, year: Int?) async {
+        if let existing = seriesSubscription(imdbID: imdbID, tmdbID: tmdbID) {
+            await execute(.removeSubscription(id: existing.id))
+        } else {
+            await subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year)
+        }
     }
 
     func subscribeSeries(imdbID: String?, tmdbID: Int?, title: String, year: Int?) async {

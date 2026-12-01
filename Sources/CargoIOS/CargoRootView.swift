@@ -677,16 +677,13 @@ struct CargoLibraryView: View {
             }
             .disabled(!model.isConnected || openingPlayback != nil)
         }
-        if item.kind == .show,
-           let action = model.seriesSubscribeAction(
+        if item.kind == .show {
+            CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
                imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
                tmdbID: item.metadata?.tmdbID,
                title: item.title,
                year: item.year
-           ), case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
-            Button("Subscribe · New episodes only", systemImage: "dot.radiowaves.up.forward") {
-                Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-            }
+            ))
         }
         if item.kind == .movie, item.metadata != nil {
             Button("Play in Infuse on Apple TV", systemImage: "appletv") {
@@ -1345,16 +1342,12 @@ struct CargoDiscoverView: View {
 
     @ViewBuilder private func seriesMenu(_ series: CargoRemoteSeries) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: series) }
-        if let action = model.seriesSubscribeAction(
+        CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
             imdbID: series.imdbID,
             tmdbID: series.tmdbID,
             title: series.title,
             year: series.year
-        ), case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
-            Button("Subscribe · New episodes only", systemImage: "dot.radiowaves.up.forward") {
-                Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-            }
-        }
+        ))
         Button("Search Releases", systemImage: "magnifyingglass") { search(series.title, year: series.year) }
             .disabled(!model.isConnected)
         CargoCopyAction(title: "Copy Title", value: series.title)
@@ -1851,12 +1844,10 @@ struct CargoWatchlistView: View {
         Button("View Details", systemImage: "info.circle") { selectedItem = item }
         let type = item.titleType?.lowercased() ?? ""
         let isSeries = item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series")
-        if isSeries,
-           let action = model.seriesSubscribeAction(imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year),
-           case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
-            Button("Subscribe · New episodes only", systemImage: "dot.radiowaves.up.forward") {
-                Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-            }
+        if isSeries {
+            CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
+                imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
+            ))
         }
         Button("Search in Cargo", systemImage: "magnifyingglass") { directReleaseItem = item }
             .disabled(!model.isConnected)

@@ -22,6 +22,15 @@ import struct CargoRemoteKit.CargoIMDbLiteSeason
 import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
 
 final class CargoTests: XCTestCase {
+    func testYouTubeTrailerUsesEmbeddedPlayerAndIdentifiesCargo() throws {
+        let watchPage = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc_123-X&feature=share"))
+        let request = try XCTUnwrap(CargoTrailerEmbed.playbackRequest(for: watchPage, bundleID: "app.cargo.Cargo"))
+        XCTAssertEqual(request.url?.absoluteString, "https://www.youtube.com/embed/abc_123-X?autoplay=1&playsinline=1")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://app.cargo.cargo")
+        let invalid = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abc%0A"))
+        XCTAssertNil(CargoTrailerEmbed.playbackRequest(for: invalid, bundleID: nil))
+    }
+
     @MainActor
     func testUndoQueueCancelsPendingActionsAndAllowsRescheduling() async throws {
         let queue = CargoUndoQueue(delay: .milliseconds(50))

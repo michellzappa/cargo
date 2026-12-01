@@ -17,7 +17,7 @@ struct CargoRemotePlaybackTarget: Sendable {
 }
 
 enum CargoPlaybackError: LocalizedError, Sendable {
-    case movieNotFound
+    case libraryItemNotFound
     case episodeNotFound
     case episodeRequired
     case libraryUnavailable
@@ -26,7 +26,7 @@ enum CargoPlaybackError: LocalizedError, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .movieNotFound:
+        case .libraryItemNotFound:
             "Cargo could not find this item in the resident Library. Refresh and try again."
         case .episodeNotFound:
             "Cargo could not find this episode in the resident Library. Refresh and try again."

@@ -90,6 +90,8 @@ final class PlaybackTests: XCTestCase {
         let regularID = CargoRemotePlaybackProgress.episodeID(
             libraryItemID: "show:fixture", season: 1, episode: 1
         )
+        XCTAssertEqual(specialID, "show:fixture:S00E01")
+        XCTAssertEqual(regularID, "show:fixture:S01E01")
         let saved = CargoStore(stateURL: stateURL).snapshot().playbackProgress
         XCTAssertEqual(saved[specialID]?.positionSeconds, 12.5)
         XCTAssertEqual(saved[regularID]?.positionSeconds, 7.25)

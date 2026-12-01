@@ -424,7 +424,7 @@ final class CargoRemoteAPIRouter {
             return success(session, requestID: requestID)
         } catch let error as CargoPlaybackError {
             switch error {
-            case .movieNotFound:
+            case .libraryItemNotFound:
                 throw CargoRemoteAPIError.commandTargetNotFound("the selected Library item")
             case .episodeNotFound:
                 throw CargoRemoteAPIError.commandTargetNotFound("the selected Library episode")

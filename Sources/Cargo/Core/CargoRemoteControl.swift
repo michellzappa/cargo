@@ -1977,7 +1977,7 @@ final class CargoRemoteController: CargoRemoteControlling {
 extension CargoRemoteController: CargoRemotePlaybackProviding {
     func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget {
         guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }) else {
-            throw CargoPlaybackError.movieNotFound
+            throw CargoPlaybackError.libraryItemNotFound
         }
         guard let root = coordinator.libraryRootURL(),
               FileManager.default.fileExists(atPath: root.path) else {
@@ -1993,7 +1993,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
         let selectedEpisodeURL: URL?
         switch item.kind {
         case .movie:
-            guard season == nil, episode == nil else { throw CargoPlaybackError.movieNotFound }
+            guard season == nil, episode == nil else { throw CargoPlaybackError.libraryItemNotFound }
             selectedEpisodeURL = nil
         case .show:
             guard let season, let episode else { throw CargoPlaybackError.episodeRequired }

@@ -1006,7 +1006,8 @@ final class DiscoverDetailViewController: NSViewController {
 
     @objc private func openTrailer() {
         guard let url = imdbLiteTitle?.trailerURL else { return }
-        let trailer = CargoTrailerWindowController(url: url)
+        guard let request = CargoTrailerEmbed.playbackRequest(for: url, bundleID: Bundle.main.bundleIdentifier) else { return }
+        let trailer = CargoTrailerWindowController(request: request)
         presentAsSheet(trailer)
     }
 
@@ -1014,10 +1015,10 @@ final class DiscoverDetailViewController: NSViewController {
 
 @MainActor
 private final class CargoTrailerWindowController: NSViewController {
-    private let url: URL
+    private let request: URLRequest
 
-    init(url: URL) {
-        self.url = url
+    init(request: URLRequest) {
+        self.request = request
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -1030,7 +1031,7 @@ private final class CargoTrailerWindowController: NSViewController {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         let done = NSButton(title: "Done", target: self, action: #selector(close))
         done.bezelStyle = .rounded
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 500))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 450))
         for child in [webView, done] {
             child.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(child)
@@ -1045,7 +1046,7 @@ private final class CargoTrailerWindowController: NSViewController {
         ])
         preferredContentSize = container.frame.size
         view = container
-        webView.load(URLRequest(url: url))
+        webView.load(request)
     }
 
     @objc private func close() { dismiss(self) }

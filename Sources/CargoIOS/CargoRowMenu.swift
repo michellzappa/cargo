@@ -28,6 +28,21 @@ struct CargoCopyAction: View {
     }
 }
 
+struct CargoSeriesSubscriptionMenuAction: View {
+    @Environment(CargoClientModel.self) private var model
+    let action: CargoTitleDetailAction?
+
+    var body: some View {
+        if case .subscribeSeries(let imdbID, let tmdbID, let title, let year)? = action {
+            let subscribed = model.seriesSubscription(imdbID: imdbID, tmdbID: tmdbID) != nil
+            Button(subscribed ? "Unsubscribe" : "Subscribe",
+                   systemImage: subscribed ? "minus.circle" : "dot.radiowaves.up.forward") {
+                Task { await model.toggleSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+            }
+        }
+    }
+}
+
 struct CargoRowConfirmation {
     let title: String
     let detail: String

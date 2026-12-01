@@ -396,6 +396,7 @@ struct CargoTitleDetailView: View {
     @State private var releaseSearchQuery: String?
     @State private var showingTrailer = false
     @State private var bookmarkFeedback = 0
+    @State private var changingSubscription = false
     @State private var openingPlayback: CargoPlaybackRequest?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -756,9 +757,12 @@ struct CargoTitleDetailView: View {
             .navigationTitle(enrichment?.title ?? detail.title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showingTrailer) {
-                if let url = enrichment?.trailerURL {
+                if let request = trailerRequest {
                     NavigationStack {
-                        CargoTrailerWebView(url: url)
+                        CargoTrailerWebView(request: request)
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(.black)
                             .navigationTitle("Trailer")
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
@@ -836,19 +840,42 @@ struct CargoTitleDetailView: View {
                 .accessibilityHint(saved ? "Removes this title from your watchlist" : "Adds this title to your watchlist")
                 .disabled(!model.isConnected)
             }
-            if enrichment?.trailerURL != nil {
+            if trailerRequest != nil {
                 titleAction("Watch Trailer", icon: "play.rectangle") { showingTrailer = true }
             }
-            if let subscribeSeries = detail.subscribeSeries {
-                titleAction("Subscribe", icon: "dot.radiowaves.left.and.right") {
-                    onAction(subscribeSeries)
-                    dismiss()
+            if case .subscribeSeries(let imdbID, let tmdbID, let title, let year)? = seriesSubscriptionAction {
+                let subscribed = model.seriesSubscription(imdbID: imdbID, tmdbID: tmdbID) != nil
+                titleAction(subscribed ? "Unsubscribe" : "Subscribe",
+                            icon: subscribed ? "minus.circle" : "dot.radiowaves.left.and.right") {
+                    changingSubscription = true
+                    Task {
+                        await model.toggleSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year)
+                        changingSubscription = false
+                    }
                 }
-                .accessibilityHint("Follows new episodes only")
+                .disabled(changingSubscription || !model.isConnected)
+                .accessibilityHint(subscribed ? "Stops following this series" : "Follows new episodes only")
             }
         }
         .controlSize(.regular)
         .sensoryFeedback(.success, trigger: bookmarkFeedback)
+    }
+
+    private var seriesSubscriptionAction: CargoTitleDetailAction? {
+        if let enrichment, enrichment.mediaType == "tv" {
+            if let action = model.seriesSubscribeAction(
+                imdbID: enrichment.imdbID, tmdbID: enrichment.tmdbID,
+                title: enrichment.title, year: enrichment.year
+            ) {
+                return action
+            }
+        }
+        return detail.subscribeSeries
+    }
+
+    private var trailerRequest: URLRequest? {
+        guard let url = enrichment?.trailerURL else { return nil }
+        return CargoTrailerEmbed.playbackRequest(for: url, bundleID: Bundle.main.bundleIdentifier)
     }
 
     @ViewBuilder
@@ -1063,14 +1090,15 @@ struct CargoWatchedControl: View {
 }
 
 private struct CargoTrailerWebView: UIViewRepresentable {
-    let url: URL
+    let request: URLRequest
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.load(URLRequest(url: url))
+        webView.load(request)
         return webView
     }
 
