@@ -30,7 +30,7 @@ extension SettingsWindowController {
             )),
             SettingsPage("About", symbol: "info.circle", controller: AboutPage(
                 appName: "Cargo",
-                tagline: "Put.io → SSD → Infuse, without touching it.",
+                tagline: "A movie and TV library for Mac and iPhone.",
                 links: [("GitHub", URL(string: "https://github.com/michellzappa/cargo")!)]
             ))
         ])
