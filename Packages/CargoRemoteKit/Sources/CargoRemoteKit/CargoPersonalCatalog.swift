@@ -6,13 +6,20 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
     public let imdbID: String?
     public let title: String
     public let year: Int?
+    public let posterURL: String?
 
-    public init(mediaType: CargoIMDbLiteMediaType, tmdbID: Int?, imdbID: String?, title: String, year: Int?) {
+    public init(mediaType: CargoIMDbLiteMediaType, tmdbID: Int?, imdbID: String?, title: String, year: Int?,
+                posterURL: String? = nil) {
         self.mediaType = mediaType
         self.tmdbID = tmdbID
         self.imdbID = imdbID
         self.title = title
         self.year = year
+        self.posterURL = posterURL
+    }
+
+    public func withPoster(_ url: String?) -> Self {
+        .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbID, title: title, year: year, posterURL: posterURL ?? url)
     }
 
     public var key: String? {
@@ -39,7 +46,7 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
 
     public func merging(_ other: Self) -> Self {
         .init(mediaType: mediaType, tmdbID: tmdbID ?? other.tmdbID, imdbID: imdbKey ?? other.imdbKey,
-              title: title, year: year ?? other.year)
+              title: title, year: year ?? other.year, posterURL: posterURL ?? other.posterURL)
     }
 
     public func validated() -> Self? {
@@ -47,7 +54,12 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
         guard mediaType != .all, key != nil, !name.isEmpty, name.count <= 300,
               tmdbID.map({ $0 > 0 }) ?? true, imdbID == nil || imdbKey != nil,
               year.map({ (1800...3000).contains($0) }) ?? true else { return nil }
-        return .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbKey, title: name, year: year)
+        let poster = posterURL.flatMap { value -> String? in
+            guard let url = URL(string: value), url.scheme == "https", url.host == "image.tmdb.org",
+                  url.port == nil, url.user == nil, url.password == nil else { return nil }
+            return value
+        }
+        return .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbKey, title: name, year: year, posterURL: poster)
     }
 }
 
@@ -77,15 +89,12 @@ public struct CargoPersonalEpisode: Codable, Equatable, Sendable {
 public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
     public var title: CargoPersonalTitle
     public var episode: CargoPersonalEpisode?
-    public var rating: Int?
     public var isWatched: Bool?
     public var updatedAt: Date
 
-    public init(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, rating: Int? = nil,
-                isWatched: Bool? = nil, updatedAt: Date) {
+    public init(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, isWatched: Bool? = nil, updatedAt: Date) {
         self.title = title
         self.episode = episode
-        self.rating = rating
         self.isWatched = isWatched
         self.updatedAt = updatedAt
     }
@@ -130,16 +139,39 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
     public func entry(for title: CargoPersonalTitle, episode: CargoPersonalEpisode? = nil) -> CargoPersonalMediaEntry? {
         entries.first { $0.matches(title: title, episode: episode) }
     }
+
+    /// A title is either on the Watchlist, watched, or neither. Watched wins.
+    public func isWatched(_ title: CargoPersonalTitle, episode: CargoPersonalEpisode? = nil) -> Bool {
+        entry(for: title, episode: episode)?.isWatched == true
+    }
+
+    /// Watched movies and series, newest first.
+    public var watchedTitles: [CargoPersonalMediaEntry] {
+        entries.filter { $0.episode == nil && $0.isWatched == true }.sorted { $0.updatedAt > $1.updatedAt }
+    }
 }
 
 public enum CargoPersonalCatalogChange: Codable, Equatable, Sendable {
-    case setRating(title: CargoPersonalTitle, rating: Int?)
     case setWatched(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, watched: Bool, requestID: UUID)
     case recordRewatch(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, requestID: UUID)
     case removeViewingEvent(id: UUID)
 }
 
+extension CargoIMDbLiteSearchHit {
+    public var personalTitle: CargoPersonalTitle {
+        .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbID, title: title, year: year, posterURL: posterURL)
+    }
+}
+
 extension CargoRemoteLibraryItem {
+    public var personalTitle: CargoPersonalTitle? {
+        guard let metadata, let mediaType = CargoIMDbLiteMediaType(rawValue: metadata.mediaType), mediaType != .all else {
+            return nil
+        }
+        return .init(mediaType: mediaType, tmdbID: metadata.tmdbID, imdbID: metadata.imdbID, title: title, year: year,
+                     posterURL: metadata.posterURL)
+    }
+
     public func contains(_ title: CargoPersonalTitle, episode: CargoPersonalEpisode? = nil) -> Bool {
         guard let metadata, let mediaType = CargoIMDbLiteMediaType(rawValue: metadata.mediaType),
               title.matches(.init(mediaType: mediaType, tmdbID: metadata.tmdbID, imdbID: metadata.imdbID,

@@ -873,8 +873,13 @@ final class CargoWatchedButton: NSButton {
             perform(.setWatched(title: titleIdentity, episode: episode, watched: true, requestID: UUID()))
             return
         }
+        // A whole series has no single watch to log again.
+        var choices = [("Mark Unwatched", #selector(markUnwatched))]
+        if episode != nil || titleIdentity.mediaType == .movie {
+            choices.append(("Log Another Watch", #selector(recordRewatch)))
+        }
         let menu = NSMenu()
-        for (title, action) in [("Mark Unwatched", #selector(markUnwatched)), ("Log Another Watch", #selector(recordRewatch))] {
+        for (title, action) in choices {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             menu.addItem(item)

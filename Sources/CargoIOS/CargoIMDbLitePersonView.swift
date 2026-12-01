@@ -215,7 +215,11 @@ struct CargoIMDbLitePersonView: View {
                             title: credit.title.title,
                             subtitle: titleSubtitle(credit.title),
                             posterURL: credit.title.posterURL,
-                            badge: badge(for: credit.title)
+                            marks: CargoTitleMark.marks(
+                                for: credit.title.personalTitle, catalog: model.snapshot?.personalCatalog,
+                                onWatchlist: model.isIMDbLiteBookmarked(credit.title) || credit.title.isWatchlisted,
+                                inLibrary: credit.title.libraryItemID != nil
+                            )
                         )
                     }
                     .buttonStyle(.plain)
@@ -288,10 +292,6 @@ struct CargoIMDbLitePersonView: View {
         )
     }
 
-    private func badge(for hit: CargoIMDbLiteSearchHit) -> String? {
-        CargoDiscoverRowPresentation.status(for: hit, isSaved: model.isIMDbLiteBookmarked(hit))?.label
-    }
-
     @ViewBuilder
     private func creditMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
         Button("Find Releases", systemImage: "magnifyingglass") {
@@ -299,11 +299,7 @@ struct CargoIMDbLitePersonView: View {
         }
         .disabled(!model.isConnected)
 
-        let isSaved = model.isIMDbLiteBookmarked(hit)
-        Button(isSaved ? "Remove from Watchlist" : "Save to Watchlist", systemImage: isSaved ? "bookmark.slash" : "bookmark") {
-            Task { await model.setIMDbLiteBookmark(hit, isSaved: !isSaved) }
-        }
-        .disabled(!model.isConnected)
+        CargoTitleStateMenu(title: hit.personalTitle, hit: hit)
 
         if let libraryItem = libraryItem(for: hit) {
             Button("Open in Library", systemImage: "film.stack") {

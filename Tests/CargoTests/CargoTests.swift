@@ -511,7 +511,6 @@ final class CargoTests: XCTestCase {
         let first = UUID()
         let second = UUID()
         let date = Date(timeIntervalSince1970: 123)
-        try coordinator.applyPersonalCatalogChange(.setRating(title: imdb, rating: 4), now: date)
         try coordinator.applyPersonalCatalogChange(.setWatched(title: movie, episode: nil, watched: true, requestID: first), now: date)
         try coordinator.applyPersonalCatalogChange(.setWatched(title: movie, episode: nil, watched: true, requestID: first), now: date)
         try coordinator.applyPersonalCatalogChange(.recordRewatch(title: movie, episode: nil, requestID: second), now: date)
@@ -524,11 +523,47 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(restarted.personalCatalog.viewingHistory.count, 2)
         XCTAssertEqual(restarted.personalCatalog.viewingHistory.first?.episode?.label, "S01E02 · Second")
         XCTAssertTrue(restarted.personalCatalog.viewingHistory.contains { $0.id == second && $0.watchedAt == date })
-        XCTAssertEqual(restarted.personalCatalog.entry(for: movie)?.rating, 4)
         XCTAssertEqual(restarted.personalCatalog.entry(for: imdb)?.isWatched, true)
         XCTAssertEqual(restarted.personalCatalog.entry(for: show, episode: episode)?.isWatched, true)
-        XCTAssertThrowsError(try coordinator.applyPersonalCatalogChange(.setRating(title: movie, rating: 7)))
-        XCTAssertThrowsError(try coordinator.applyPersonalCatalogChange(.recordRewatch(title: show, episode: nil, requestID: UUID())))
+        XCTAssertThrowsError(try coordinator.applyPersonalCatalogChange(
+            .setWatched(title: movie, episode: episode, watched: true, requestID: UUID())
+        ))
+    }
+
+    @MainActor
+    func testWatchedAndWatchlistExcludeEachOther() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let coordinator = CargoCoordinator(
+            store: CargoStore(stateURL: directory.appendingPathComponent("state.json")), client: StubPutIOClient()
+        )
+        let hit = CargoIMDbLiteSearchHit(
+            tmdbID: 603, imdbID: "tt0133093", mediaType: .movie, title: "Fixture", year: 1999, overview: nil,
+            posterURL: "https://image.tmdb.org/t/p/w500/example.jpg", tmdbRating: nil, libraryItemID: nil,
+            isWatchlisted: false
+        )
+        try await coordinator.setIMDbLiteBookmark(hit, isSaved: true)
+        try coordinator.applyPersonalCatalogChange(
+            .setWatched(title: hit.personalTitle, episode: nil, watched: true, requestID: UUID())
+        )
+        XCTAssertTrue(coordinator.state.imdbLiteBookmarks.isEmpty)
+        XCTAssertEqual(coordinator.state.personalCatalog.watchedTitles.first?.title.posterURL, hit.posterURL)
+
+        try await coordinator.setIMDbLiteBookmark(hit, isSaved: true)
+        XCTAssertFalse(coordinator.state.personalCatalog.isWatched(hit.personalTitle))
+        XCTAssertEqual(coordinator.state.personalCatalog.viewingHistory.count, 1)
+
+        let show = CargoPersonalTitle(mediaType: .tv, tmdbID: 25, imdbID: nil, title: "Series", year: 2022)
+        let episodes = [CargoPersonalEpisode(season: 1, episode: 1), CargoPersonalEpisode(season: 1, episode: 2)]
+        try coordinator.applyPersonalCatalogChange(
+            .setWatched(title: show, episode: nil, watched: true, requestID: UUID()), airedEpisodes: episodes
+        )
+        XCTAssertTrue(coordinator.state.personalCatalog.isWatched(show, episode: episodes[1]))
+        try coordinator.applyPersonalCatalogChange(
+            .setWatched(title: show, episode: episodes[1], watched: false, requestID: UUID())
+        )
+        XCTAssertFalse(coordinator.state.personalCatalog.isWatched(show))
+        XCTAssertTrue(coordinator.state.personalCatalog.isWatched(show, episode: episodes[0]))
     }
 
     @MainActor

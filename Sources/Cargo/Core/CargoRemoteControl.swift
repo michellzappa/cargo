@@ -1571,6 +1571,15 @@ final class CargoRemoteController: CargoRemoteControlling {
             }
             if exists { return snapshot(clientID: clientID) }
             nextState.imdbLiteBookmarks.insert(CargoIMDbLiteBookmark(title: title, savedAt: Date()), at: 0)
+            // Watchlist and watched exclude each other. History stays.
+            let target = title.personalTitle
+            for index in nextState.personalCatalog.entries.indices {
+                let entry = nextState.personalCatalog.entries[index]
+                if entry.episode == nil, entry.title.matches(target), entry.isWatched == true {
+                    nextState.personalCatalog.entries[index].isWatched = false
+                    nextState.personalCatalog.entries[index].updatedAt = Date()
+                }
+            }
         } else {
             guard exists else { return snapshot(clientID: clientID) }
             nextState.imdbLiteBookmarks.removeAll { $0.id == titleKey }
@@ -1661,7 +1670,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         case .cancelLibraryTrash(let id):
             try coordinator.cancelLocalLibraryTrash(id: id)
         case .editPersonalCatalog(let change):
-            try coordinator.applyPersonalCatalogChange(change)
+            try await coordinator.applyPersonalCatalogChangeLoadingEpisodes(change)
         case .refresh:
             await coordinator.refreshFromPutIO(force: true)
         case .searchChill(let query):
@@ -1915,6 +1924,29 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
         let position = min(update.positionSeconds, duration ?? 86_400)
         var nextState = coordinator.state
         let progress: CargoRemotePlaybackProgress?
+        // Mark watched once, when playback first passes the end mark.
+        let endMark = 0.9
+        let wasPastEnd = duration.map { total in
+            (nextState.playbackProgress[session.progressID]?.positionSeconds ?? 0) >= total * endMark
+        } ?? false
+        let isPastEnd = update.completed || duration.map { position >= $0 * endMark } == true
+        if isPastEnd, !wasPastEnd, let meta = nextState.metadata[item.id],
+           let mediaType = CargoIMDbLiteMediaType(rawValue: meta.mediaType.rawValue) {
+            let title = CargoPersonalTitle(
+                mediaType: mediaType, tmdbID: meta.tmdbID, imdbID: meta.imdbID, title: item.title, year: item.year,
+                posterURL: meta.posterURL?.absoluteString
+            )
+            let episode = session.season.flatMap { season in
+                session.episode.map { CargoPersonalEpisode(season: season, episode: $0) }
+            }
+            if !nextState.personalCatalog.isWatched(title, episode: episode) {
+                // A title Cargo cannot identify must not stop the progress save.
+                try? CargoCoordinator.apply(
+                    .setWatched(title: title, episode: episode, watched: true, requestID: UUID()),
+                    source: .playback, to: &nextState
+                )
+            }
+        }
         if update.completed || position == 0 {
             nextState.playbackProgress.removeValue(forKey: session.progressID)
             progress = nil

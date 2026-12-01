@@ -8,6 +8,32 @@ final class CargoPosterArtworkView: NSView {
     private var loadTask: Task<Void, Never>? { didSet { updateAppearance() } }
     private var isPoster = true
     private var image: NSImage? { didSet { updateAppearance() } }
+    private let markStack = NSStackView()
+    private let markSize: CGFloat
+
+    /// State icons in the top right corner.
+    var marks: [CargoTitleMark] = [] {
+        didSet {
+            guard marks != oldValue else { return }
+            markStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            marks.forEach { markStack.addArrangedSubview(markView($0)) }
+            toolTip = marks.isEmpty ? nil : marks.map(\.label).joined(separator: ", ")
+        }
+    }
+
+    private func markView(_ mark: CargoTitleMark) -> NSView {
+        let icon = NSImageView()
+        icon.image = Theme.symbol(mark.symbolName, pointSize: markSize * 0.5, weight: .semibold)
+        icon.contentTintColor = .white
+        icon.wantsLayer = true
+        icon.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.7).cgColor
+        icon.layer?.cornerRadius = markSize / 2
+        icon.setAccessibilityLabel(mark.label)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.widthAnchor.constraint(equalToConstant: markSize).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: markSize).isActive = true
+        return icon
+    }
 
     private func updateAppearance() {
         placeholder.isHidden = image != nil || !isPoster || loadTask != nil
@@ -16,6 +42,7 @@ final class CargoPosterArtworkView: NSView {
 
     init(cornerRadius: CGFloat, placeholderSize: CGFloat) {
         self.cornerRadius = cornerRadius
+        markSize = placeholderSize < 20 ? 15 : 24
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
@@ -33,6 +60,16 @@ final class CargoPosterArtworkView: NSView {
             placeholder.trailingAnchor.constraint(equalTo: trailingAnchor),
             placeholder.topAnchor.constraint(equalTo: topAnchor),
             placeholder.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+
+        markStack.orientation = .vertical
+        markStack.spacing = 3
+        markStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(markStack)
+        let inset: CGFloat = placeholderSize < 20 ? 2 : 6
+        NSLayoutConstraint.activate([
+            markStack.topAnchor.constraint(equalTo: topAnchor, constant: inset),
+            markStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset)
         ])
     }
 

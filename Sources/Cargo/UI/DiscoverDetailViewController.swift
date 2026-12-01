@@ -81,12 +81,10 @@ final class DiscoverDetailViewController: NSViewController {
     private let genreLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchTrailerButton])
+    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, watchTrailerButton])
     private lazy var actionStack = CargoWrappingView(views: [
         playButton, playMenuButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
     ])
-    private lazy var personalActions = CargoWrappingView(views: [ratingButton, watchedButton])
-    private let ratingButton = NSButton(title: "Your Rating", target: nil, action: nil)
     private let watchedButton = CargoWatchedButton()
     private let sectionsStack = NSStackView()
     private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
@@ -95,7 +93,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let searchButton = NSButton(title: "Find Releases", target: nil, action: nil)
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
     private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
-    private let bookmarkButton = NSButton(title: "Save to Watchlist", target: nil, action: nil)
+    private let bookmarkButton = NSButton(title: "Add to Watchlist", target: nil, action: nil)
     private let playButton = NSButton(title: "Play in Infuse on Apple TV", target: nil, action: nil)
     private let playMenuButton = NSButton(title: "", target: nil, action: nil)
     private let contextLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
@@ -182,7 +180,6 @@ final class DiscoverDetailViewController: NSViewController {
         contentStack.addArrangedSubview(heroCard)
         contentStack.addArrangedSubview(primaryActions)
         contentStack.addArrangedSubview(actionStack)
-        contentStack.addArrangedSubview(personalActions)
         contentStack.addArrangedSubview(statusLabel)
         contentStack.addArrangedSubview(castSkeleton)
         contentStack.addArrangedSubview(sectionsStack)
@@ -207,7 +204,6 @@ final class DiscoverDetailViewController: NSViewController {
             heroCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
             primaryActions.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             actionStack.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
-            personalActions.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             statusLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
             castSkeleton.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             sectionsStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32)
@@ -301,8 +297,7 @@ final class DiscoverDetailViewController: NSViewController {
             searchButton,
             sendButton,
             bookmarkButton,
-            subscribeButton,
-            ratingButton
+            subscribeButton
         ] {
             button.bezelStyle = .rounded
             button.controlSize = .small
@@ -337,16 +332,12 @@ final class DiscoverDetailViewController: NSViewController {
         bookmarkButton.action = #selector(toggleBookmark)
         subscribeButton.target = self
         subscribeButton.action = #selector(toggleSubscription)
-        for (button, icon) in [(searchButton, "magnifyingglass"), (ratingButton, "star")] {
-            button.image = Theme.symbol(icon, pointSize: 12)
-            button.imagePosition = .imageLeading
-        }
-        for button in [searchButton, bookmarkButton, watchTrailerButton] {
+        searchButton.image = Theme.symbol("magnifyingglass", pointSize: 12)
+        searchButton.imagePosition = .imageLeading
+        for button in [searchButton, bookmarkButton, watchedButton, watchTrailerButton] {
             button.controlSize = .regular
             button.bezelStyle = .rounded
         }
-        ratingButton.target = self
-        ratingButton.action = #selector(showRatingMenu(_:))
     }
 
     private func configureSections() {
@@ -573,7 +564,11 @@ final class DiscoverDetailViewController: NSViewController {
             }
 
             if let recs = imdbLiteTitle.recommendations, !recs.isEmpty {
-                let strip = RecommendationStripView(recommendations: recs, onSelect: onTitleSelected)
+                let strip = RecommendationStripView(
+                    recommendations: recs,
+                    marks: { [coordinator] hit in coordinator.titleMarks(for: hit.personalTitle, inLibrary: hit.libraryItemID != nil) },
+                    onSelect: onTitleSelected
+                )
                 sectionsStack.addArrangedSubview(strip)
                 strip.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
@@ -707,47 +702,15 @@ final class DiscoverDetailViewController: NSViewController {
 
     @objc private func refreshPersonalActions() {
         refreshPlaybackButton()
+        refreshBookmarkButton()
+        defer { primaryActions.refreshLayout() }
         guard let title = personalTitle else {
-            personalActions.isHidden = true
+            watchedButton.isHidden = true
             return
         }
-        personalActions.isHidden = false
-        let entry = coordinator.dashboardState.personalCatalog.entry(for: title)
-        ratingButton.title = entry?.rating.map { "Your Rating · \($0) / 5" } ?? "Your Rating"
-        watchedButton.isHidden = title.mediaType != .movie
-        if title.mediaType == .movie { watchedButton.configure(title: title, episode: nil, coordinator: coordinator) }
-        personalActions.refreshLayout()
-    }
-
-    @objc private func showRatingMenu(_ sender: NSButton) {
-        guard let title = personalTitle else { return }
-        let rating = coordinator.dashboardState.personalCatalog.entry(for: title)?.rating
-        let menu = NSMenu()
-        for value in (1...5).reversed() {
-            let item = NSMenuItem(title: value == 1 ? "1 star" : "\(value) stars", action: #selector(setRating(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = value
-            item.state = rating == value ? .on : .off
-            menu.addItem(item)
-        }
-        if rating != nil {
-            menu.addItem(.separator())
-            let clear = NSMenuItem(title: "Clear Rating", action: #selector(setRating(_:)), keyEquivalent: "")
-            clear.target = self
-            menu.addItem(clear)
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
-    }
-
-    @objc private func setRating(_ sender: NSMenuItem) {
-        guard let title = personalTitle else { return }
-        Task { @MainActor in
-            do {
-                try await coordinator.editPersonalCatalog(.setRating(title: title, rating: sender.tag == 0 ? nil : sender.tag))
-            } catch {
-                NSAlert(error: error).runModal()
-            }
-        }
+        watchedButton.isHidden = false
+        watchedButton.configure(title: title, episode: nil, coordinator: coordinator)
+        watchedButton.controlSize = .regular
     }
 
     private func makeWhereToWatchSection(
@@ -1063,9 +1026,13 @@ final class DiscoverDetailViewController: NSViewController {
         }
         bookmarkButton.isHidden = false
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
-        bookmarkButton.title = isSaved ? "Remove from Watchlist" : "Save to Watchlist"
-        bookmarkButton.toolTip = isSaved ? "Remove this title from your watchlist" : "Add this title to your watchlist"
-        bookmarkButton.image = Theme.symbol(isSaved ? "bookmark.slash" : "bookmark", pointSize: 12, weight: .medium)
+        let listed = coordinator.isOnWatchlist(hit.personalTitle)
+        // An imported IMDb title is on the Watchlist but Cargo cannot remove it.
+        bookmarkButton.isEnabled = isSaved || !listed
+        bookmarkButton.title = isSaved || listed ? "On Watchlist" : "Add to Watchlist"
+        bookmarkButton.toolTip = isSaved ? "Remove this title from your Watchlist"
+            : listed ? "This title is on your IMDb Watchlist" : "Add this title to your Watchlist"
+        bookmarkButton.image = Theme.symbol(isSaved || listed ? "bookmark.fill" : "bookmark", pointSize: 12, weight: .medium)
         bookmarkButton.imagePosition = .imageLeading
     }
 
@@ -1075,10 +1042,7 @@ final class DiscoverDetailViewController: NSViewController {
         bookmarkButton.isEnabled = false
         Task { @MainActor [weak self] in
             guard let self else { return }
-            defer {
-                self.bookmarkButton.isEnabled = true
-                self.refreshBookmarkButton()
-            }
+            defer { self.refreshBookmarkButton() }
             do {
                 try await coordinator.setIMDbLiteBookmark(hit, isSaved: nextSaved)
             } catch {
@@ -1229,7 +1193,10 @@ private final class RecommendationStripView: NSView {
     private let scrollView = NSScrollView()
     private let cardsStack = NSStackView()
 
-    init(recommendations: [CargoIMDbLiteSearchHit], onSelect: ((CargoIMDbLiteSearchHit) -> Void)?) {
+    init(
+        recommendations: [CargoIMDbLiteSearchHit], marks: (CargoIMDbLiteSearchHit) -> [CargoTitleMark],
+        onSelect: ((CargoIMDbLiteSearchHit) -> Void)?
+    ) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         setContentHuggingPriority(.required, for: .vertical)
@@ -1248,7 +1215,7 @@ private final class RecommendationStripView: NSView {
         cardsStack.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         for hit in recommendations {
-            cardsStack.addArrangedSubview(RecommendationCardView(hit: hit, onSelect: onSelect))
+            cardsStack.addArrangedSubview(RecommendationCardView(hit: hit, marks: marks(hit), onSelect: onSelect))
         }
 
         scrollView.documentView = cardsStack
@@ -1292,13 +1259,14 @@ private final class RecommendationCardView: NSView {
 
     private var isInteractive: Bool { onSelect != nil }
 
-    init(hit: CargoIMDbLiteSearchHit, onSelect: ((CargoIMDbLiteSearchHit) -> Void)?) {
+    init(hit: CargoIMDbLiteSearchHit, marks: [CargoTitleMark], onSelect: ((CargoIMDbLiteSearchHit) -> Void)?) {
         self.hit = hit
         self.onSelect = onSelect
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
         posterView.load(hit.posterURL.flatMap(URL.init(string:)))
+        posterView.marks = marks
         addSubview(posterView)
 
         let titleLabel = Theme.label(hit.title, style: .rowTitle, lineBreak: .byTruncatingTail, wraps: false)
