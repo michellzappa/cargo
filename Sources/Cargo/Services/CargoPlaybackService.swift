@@ -67,6 +67,9 @@ struct CargoPlaybackSessionRecord: Sendable {
     let mode: CargoRemotePlaybackMode
     let subtitleTracks: [TheaterSubtitleTrack]
     let hlsTimestampPTS: Int64?
+    /// Set when Cargo transcodes with fixed-length segments. The playlist
+    /// is then a finished timeline, so the player can scrub and seek.
+    let hlsPlan: CargoHLSPlan?
 }
 
 actor CargoPlaybackSessionStore {
@@ -155,7 +158,23 @@ actor CargoPlaybackSessionStore {
 
     func hlsFileURL(for id: String, name: String) async -> URL? {
         guard let record = record(for: id), record.mode == .hls else { return nil }
+        if let plan = record.hlsPlan, let index = CargoHLSPlan.segmentIndex(fromName: name) {
+            guard index < plan.count else { return nil }
+            return await mediaEngine.hlsSegmentURL(token: record.engineToken, index: index, videoURL: record.fileURL)
+        }
         return await mediaEngine.hlsFileURL(token: record.engineToken, name: name)
+    }
+
+    /// The playlist for the session. A planned stream gets the whole
+    /// timeline as a finished playlist. Other streams get ffmpeg's playlist
+    /// with its segment lines pointed at the resident API.
+    func hlsPlaylist(for id: String) async -> String? {
+        guard let record = record(for: id), record.mode == .hls else { return nil }
+        let url = { (name: String) in "/v1/playback/stream/\(name)?session=\(record.id)" }
+        if let plan = record.hlsPlan { return plan.playlist(url: url) }
+        guard let playlistURL = await mediaEngine.hlsFileURL(token: record.engineToken, name: "playlist.m3u8"),
+              let original = try? String(contentsOf: playlistURL, encoding: .utf8) else { return nil }
+        return CargoHLSPlan.rewrite(original, url: url)
     }
 
     func subtitlePlaylist(for id: String, trackID: String) -> String? {
@@ -212,7 +231,8 @@ actor CargoPlaybackSessionStore {
             probe: probe,
             mode: mode,
             subtitleTracks: tracks,
-            hlsTimestampPTS: hlsTimestampPTS
+            hlsTimestampPTS: hlsTimestampPTS,
+            hlsPlan: mode == .hls && !probe.canCopyVideoIntoHLS ? CargoHLSPlan(duration: probe.durationSeconds) : nil
         )
         let resource = mode == .hls ? "master.m3u8" : "media.\(target.fileURL.pathExtension.lowercased())"
         let playbackURL = "/v1/playback/stream/\(resource)?session=\(id)"

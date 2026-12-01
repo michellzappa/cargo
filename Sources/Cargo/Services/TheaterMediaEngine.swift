@@ -92,13 +92,18 @@ actor TheaterMediaEngine {
         let token: String
         let directory: URL
         let process: Process
+        /// Index of the first segment this ffmpeg run writes.
+        let startSegment: Int
+        let usesHardwareEncoder: Bool
         var lastTouched: Date
         var finished: Bool = false
 
-        init(token: String, directory: URL, process: Process) {
+        init(token: String, directory: URL, process: Process, startSegment: Int, usesHardwareEncoder: Bool) {
             self.token = token
             self.directory = directory
             self.process = process
+            self.startSegment = startSegment
+            self.usesHardwareEncoder = usesHardwareEncoder
             self.lastTouched = Date()
         }
     }
@@ -754,6 +759,80 @@ actor TheaterMediaEngine {
         return FileManager.default.fileExists(atPath: fileURL.path) ? fileURL : nil
     }
 
+    /// Returns the segment file for `index`, started on demand.
+    ///
+    /// ffmpeg writes segments in order. A request for a segment that is near
+    /// the ffmpeg run waits for it. A request far ahead of the run, or before
+    /// it, restarts ffmpeg at that segment. Only transcoded streams restart,
+    /// because only they have the fixed segment layout of `CargoHLSPlan`.
+    func hlsSegmentURL(
+        token: String,
+        itemIndex: Int = 0,
+        index: Int,
+        videoURL: URL,
+        timeout: Duration = .seconds(45)
+    ) async -> URL? {
+        let name = CargoHLSPlan.segmentName(index)
+        if let ready = hlsFileURL(token: token, itemIndex: itemIndex, name: name) { return ready }
+        guard let ffmpeg = Self.ffmpegPath() else { return nil }
+        let probed = await probe(fileURL: videoURL)
+        let key = "\(token):\(itemIndex)"
+        let directory = cacheDirectory(for: token).appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
+
+        func restart(useHardwareEncoder: Bool) -> Bool {
+            if let old = hlsSessions.removeValue(forKey: key), old.process.isRunning {
+                old.process.terminate()
+            }
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return startFFmpegHLS(
+                ffmpeg: ffmpeg,
+                sessionKey: key,
+                token: token,
+                videoURL: videoURL,
+                outputDir: directory,
+                probe: probed,
+                useHardwareEncoder: useHardwareEncoder,
+                startSegment: index
+            )
+        }
+
+        if !probed.canCopyVideoIntoHLS {
+            let lookahead = 6
+            var near = false
+            if let session = hlsSessions[key], session.process.isRunning, index >= session.startSegment {
+                var frontier = session.startSegment
+                while frontier < index,
+                      FileManager.default.fileExists(atPath: directory.appendingPathComponent(CargoHLSPlan.segmentName(frontier)).path) {
+                    frontier += 1
+                }
+                near = index - frontier <= lookahead
+            }
+            if !near {
+                let hardware = hlsSessions[key]?.usesHardwareEncoder ?? true
+                guard restart(useHardwareEncoder: hardware) else { return nil }
+            }
+        }
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        var retriedInSoftware = false
+        while clock.now < deadline {
+            if let ready = hlsFileURL(token: token, itemIndex: itemIndex, name: name) { return ready }
+            if Task.isCancelled { return nil }
+            guard let session = hlsSessions[key] else { return nil }
+            if !session.process.isRunning {
+                if let ready = hlsFileURL(token: token, itemIndex: itemIndex, name: name) { return ready }
+                // A failed hardware encode gets one software retry.
+                guard !probed.canCopyVideoIntoHLS, session.usesHardwareEncoder, !retriedInSoftware,
+                      session.process.terminationStatus != 0,
+                      restart(useHardwareEncoder: false) else { return nil }
+                retriedInSoftware = true
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        return nil
+    }
+
     /// Returns the first H.264 packet timestamp in the HLS transport stream.
     /// HLS WebVTT renditions use this 90 kHz MPEG-TS clock in X-TIMESTAMP-MAP.
     func firstHLSPacketPTS(token: String, itemIndex: Int = 0) async -> Int64? {
@@ -808,12 +887,21 @@ actor TheaterMediaEngine {
         videoURL: URL,
         outputDir: URL,
         probe: TheaterMediaProbe,
-        useHardwareEncoder: Bool
+        useHardwareEncoder: Bool,
+        startSegment: Int = 0
     ) -> Bool {
+        let segmentSeconds = CargoHLSPlan.segmentSeconds
+        let startTime = Double(startSegment * segmentSeconds)
         var args: [String] = [
             "-hide_banner",
             "-loglevel", "error",
-            "-y",
+            "-y"
+        ]
+        // A restart at a later segment seeks the input to that segment.
+        if startSegment > 0 {
+            args += ["-ss", String(format: "%.3f", startTime)]
+        }
+        args += [
             "-i", videoURL.path,
             "-map", "0:v:0?",
             "-map", "0:a:0?"
@@ -826,7 +914,8 @@ actor TheaterMediaEngine {
                 "-c:v", "h264_videotoolbox",
                 "-b:v", "6000k",
                 "-pix_fmt", "yuv420p",
-                "-g", "96"
+                "-g", "1000",
+                "-force_key_frames", "expr:gte(t,n_forced*\(segmentSeconds))"
             ]
         } else {
             args += [
@@ -834,7 +923,9 @@ actor TheaterMediaEngine {
                 "-preset", "veryfast",
                 "-crf", "21",
                 "-pix_fmt", "yuv420p",
-                "-g", "96"
+                "-g", "1000",
+                "-sc_threshold", "0",
+                "-force_key_frames", "expr:gte(t,n_forced*\(segmentSeconds))"
             ]
         }
 
@@ -846,10 +937,15 @@ actor TheaterMediaEngine {
 
         let segmentPattern = outputDir.appendingPathComponent("seg_%05d.ts").path
         let playlistPath = outputDir.appendingPathComponent("playlist.m3u8").path
+        // The forced key frames above cut every segment at the same length.
+        // `CargoHLSPlan` relies on that layout.
+        if startSegment > 0 {
+            args += ["-output_ts_offset", String(format: "%.3f", startTime), "-start_number", String(startSegment)]
+        }
         args += [
             "-sn",
             "-f", "hls",
-            "-hls_time", "4",
+            "-hls_time", String(segmentSeconds),
             "-hls_list_size", "0",
             "-hls_playlist_type", "event",
             "-hls_flags", "independent_segments+temp_file",
@@ -863,7 +959,13 @@ actor TheaterMediaEngine {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
 
-        let session = ActiveHLSSession(token: token, directory: outputDir, process: process)
+        let session = ActiveHLSSession(
+            token: token,
+            directory: outputDir,
+            process: process,
+            startSegment: startSegment,
+            usesHardwareEncoder: useHardwareEncoder
+        )
         process.terminationHandler = { _ in
             session.finished = true
         }

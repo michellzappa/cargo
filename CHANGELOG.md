@@ -61,6 +61,18 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   clears the series.
 - Playback in Cargo marks a movie or episode watched at 90 percent.
 
+### Fixed
+
+- You can now scrub and seek in the player on iPhone, iPad and Apple TV for
+  files that Cargo converts on the fly (most MKV files with HEVC or other
+  non-H.264 video). Before, the player treated them as a live stream and
+  hid the scrub bar. Update the Mac app first. Older iPhone and Apple TV
+  apps get the fix with it.
+- MKV files with H.264 video are still copied piece by piece. You can seek
+  only within the part that is ready, until the copy finishes.
+- Watched on the title page now looks like Play and Add to Watchlist. On an
+  episode row it looks like Play.
+
 ### Removed
 
 - Removed Infuse from Mac, iPhone and iPad. Cargo no longer offers to play in

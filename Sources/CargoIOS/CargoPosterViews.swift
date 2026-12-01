@@ -1041,12 +1041,15 @@ struct CargoTitleDetailView: View {
     }
 }
 
+/// Mark Watched, or the Watched menu. It looks like the Play button beside
+/// it: `.card` on the title page, `.row` on an episode row.
 struct CargoWatchedControl: View {
     @Environment(CargoClientModel.self) private var model
     @State private var watchedFeedback = 0
 
     let title: CargoPersonalTitle
     let episode: CargoPersonalEpisode?
+    var style: CargoPlayButton.Style = .card
 
     var body: some View {
         let watched = model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == true
@@ -1065,15 +1068,32 @@ struct CargoWatchedControl: View {
                         }
                     }
                 } label: {
-                    Label("Watched", systemImage: "checkmark.circle.fill")
+                    label("Watched", systemImage: "checkmark.circle.fill")
                 }
             } else {
-                Button("Mark Watched", systemImage: "checkmark.circle") { setWatched(true) }
+                Button { setWatched(true) } label: {
+                    label("Mark Watched", systemImage: "checkmark.circle")
+                }
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.glass)
+        .buttonBorderShape(style == .card ? .roundedRectangle(radius: 12) : .automatic)
+        .controlSize(style == .row ? .small : .regular)
         .disabled(!model.isConnected)
         .sensoryFeedback(.success, trigger: watchedFeedback)
+    }
+
+    @ViewBuilder
+    private func label(_ text: String, systemImage: String) -> some View {
+        if style == .card {
+            Label(text, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+        } else {
+            Label(text, systemImage: systemImage)
+        }
     }
 
     private func setWatched(_ watched: Bool) {
