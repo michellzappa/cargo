@@ -228,8 +228,10 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         column.resizingMask = .autoresizingMask
         sidebarTableView.addTableColumn(column)
         sidebarTableView.headerView = nil
-        sidebarTableView.style = .sourceList
-        sidebarTableView.selectionHighlightStyle = .regular
+        // Draw selection in the row background to keep the system accent out
+        // of the sidebar's focus and selection layers.
+        sidebarTableView.style = .plain
+        sidebarTableView.selectionHighlightStyle = .none
         sidebarTableView.rowHeight = 28
         sidebarTableView.backgroundColor = .clear
         sidebarTableView.allowsEmptySelection = false
@@ -274,8 +276,8 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         root.addSubview(scrollView)
         root.addSubview(footer)
         NSLayoutConstraint.activate([
-            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             scrollView.topAnchor.constraint(equalTo: root.topAnchor),
             footer.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: 8),
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
@@ -454,8 +456,23 @@ private final class SidebarHeaderCellView: NSTableCellView {
     }
 }
 
-private final class SidebarSelectionRowView: CargoSelectionRowView {
-    override var emphasizedSelectionColor: NSColor { .labelColor }
+private final class SidebarSelectionRowView: NSTableRowView {
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+
+    override var isSelected: Bool {
+        didSet { needsDisplay = true }
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        guard isSelected else { return }
+        let rect = bounds.insetBy(dx: 2, dy: 1)
+        guard !rect.isEmpty else { return }
+        let highlight = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
+        let increasedContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        NSColor.labelColor.withAlphaComponent(increasedContrast ? 0.26 : 0.14).setFill()
+        highlight.fill()
+    }
 }
 
 private final class SidebarCellView: NSTableCellView {

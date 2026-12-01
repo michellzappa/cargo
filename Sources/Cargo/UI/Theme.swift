@@ -94,13 +94,12 @@ enum Theme {
 /// Draws Cargo's table selection with a legible fill in both appearances.
 class CargoSelectionRowView: NSTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
-    var emphasizedSelectionColor: NSColor { Theme.accentColor }
 
     override func drawSelection(in dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 2, dy: 1)
         guard !rect.isEmpty else { return }
         let shape = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
-        let color = isEmphasized ? emphasizedSelectionColor : NSColor.labelColor
+        let color = isEmphasized ? Theme.accentColor : NSColor.labelColor
         let increasedContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         color.withAlphaComponent(isEmphasized ? 0.24 : 0.10).setFill()
         shape.fill()
