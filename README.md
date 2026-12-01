@@ -50,7 +50,7 @@ xcodebuild test -project Cargo.xcodeproj -scheme Cargo -derivedDataPath build/De
 xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedDataIOS CODE_SIGNING_ALLOWED=NO
 ```
 
-The experimental `CargoTVOS` scheme builds the Apple TV client. Install the tvOS component in Xcode and choose an Apple TV simulator or a device paired with Xcode. On first launch, enter the resident pairing link. The TV app shows Library, search, Continue Watching, and a player for movies and episodes.
+The `CargoTVOS` scheme builds the Apple TV client. It needs tvOS 26. Install the tvOS component in Xcode and choose an Apple TV simulator or a device paired with Xcode. On first launch, scan the pairing code with Cargo on your iPhone, or enter the code on the Mac. The TV app has Home (Continue Watching, Recently Added, Movies, TV Shows), Library, Search and Settings, title pages with a backdrop and a row of episode stills, and the system player for movies and episodes. The title page reads backdrop, runtime and genres from the resident title endpoint (`v1/imdb-lite/title`), so the Library snapshot does not change.
 
 ### Apple TV Top Shelf
 

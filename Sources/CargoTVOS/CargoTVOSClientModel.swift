@@ -5,7 +5,6 @@ import Security
 import TVServices
 import UIKit
 
-typealias CargoTVOSContinueWatchingItem = CargoContinueWatchingEntry
 
 @MainActor
 @Observable
@@ -23,6 +22,14 @@ final class CargoTVOSClientModel {
     var screenName: String
     /// Library item the Top Shelf asked to open. The Library tab consumes it.
     var pendingTitleID: String?
+    var actionError: String?
+    /// True while a token is saved. The TV then reconnects and never shows pairing.
+    private(set) var hasSavedResident: Bool
+    private(set) var lastRefreshAt: Date?
+    /// The title or episode whose playback start is in flight. A second click waits.
+    private(set) var pendingPlaybackKey: String?
+    /// Title details from the resident (backdrop, runtime, genres), by title key.
+    private(set) var titleDetails: [String: CargoIMDbLiteTitle] = [:]
     let codePairing = CargoTVOSCodePairing()
 
     @ObservationIgnored private var isAppActive = true
@@ -61,6 +68,9 @@ final class CargoTVOSClientModel {
         clientID = UserDefaults.standard.string(forKey: "clientID").flatMap(UUID.init) ?? UUID()
         UserDefaults.standard.set(clientID.uuidString, forKey: "clientID")
         screenName = Self.storedScreenName()
+        residentName = UserDefaults.standard.string(forKey: "residentName")
+        hasSavedResident = CargoSharedCredentialStore().read() != nil
+            || (!address.isEmpty && CargoTVOSCredentials().readToken()?.isEmpty == false)
         lastCommandID = UserDefaults.standard.string(forKey: "lastPlayerCommandID").flatMap(UUID.init)
         codePairing.onApproved = { [weak self] address, token in
             guard let self else { return nil }
@@ -84,10 +94,93 @@ final class CargoTVOSClientModel {
         } ?? []
     }
 
-    var continueWatching: [CargoTVOSContinueWatchingItem] { snapshot?.continueWatching ?? [] }
+    var recentlyAdded: [CargoRemoteLibraryItem] {
+        (snapshot?.library ?? []).sorted { $0.addedAt > $1.addedAt }
+    }
+
+    var continueWatching: [CargoContinueWatchingEntry] { snapshot?.continueWatching ?? [] }
+
+    // MARK: Episodes and next up (the rule lives in CargoRemoteKit)
+
+    func libraryEpisodes(of item: CargoRemoteLibraryItem) -> [CargoEpisodeKey] {
+        snapshot?.libraryEpisodes(of: item) ?? []
+    }
+
+    func isWatched(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil) -> Bool {
+        snapshot?.isWatched(item, episode: episode) == true
+    }
+
+    func nextUp(for item: CargoRemoteLibraryItem) -> CargoNextUp {
+        snapshot?.nextUp(for: item) ?? .init(episode: nil, progress: nil, date: nil)
+    }
+
+    /// The episode after the one that plays now, when it is on the SSD.
+    func nextEpisode(after controller: CargoTVOSPlayerController) -> CargoEpisodeKey? {
+        guard let season = controller.session.season, let episode = controller.session.episode,
+              let item = snapshot?.library.first(where: { $0.id == controller.itemID }) else { return nil }
+        let current = CargoEpisodeKey(season: season, episode: episode)
+        return libraryEpisodes(of: item).first { $0 > current }
+    }
+
+    func libraryItem(id: String) -> CargoRemoteLibraryItem? {
+        snapshot?.library.first { $0.id == id }
+    }
+
+    // MARK: Title details and title state
+
+    func details(for item: CargoRemoteLibraryItem) -> CargoIMDbLiteTitle? {
+        item.personalTitle?.key.flatMap { titleDetails[$0] }
+    }
+
+    /// Loads backdrop, runtime and genres once per title from the resident's
+    /// title endpoint, the one the iPhone title page uses.
+    func loadDetails(for item: CargoRemoteLibraryItem) async {
+        guard let key = item.personalTitle?.key, titleDetails[key] == nil,
+              let api, isConnected,
+              let result = try? await api.imdbLiteTitle(key: key),
+              result.tmdbID == item.metadata?.tmdbID else { return }
+        titleDetails[key] = result
+    }
+
+    func isOnWatchlist(_ item: CargoRemoteLibraryItem) -> Bool {
+        item.personalTitle.map { snapshot?.isOnWatchlist($0) == true } ?? false
+    }
+
+    /// The Watchlist action for a title: nil when Cargo cannot change it, for
+    /// example a title from the imported IMDb watchlist.
+    func watchlistAction(for item: CargoRemoteLibraryItem) -> (saved: Bool, hit: CargoIMDbLiteSearchHit)? {
+        guard let title = item.personalTitle, let hit = title.watchlistHit, let snapshot else { return nil }
+        let saved = snapshot.isBookmarked(hit)
+        guard saved || !snapshot.isOnWatchlist(title) else { return nil }
+        return (saved, hit)
+    }
+
+    func setWatched(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, watched: Bool) async {
+        guard let api, isConnected, let title = item.personalTitle else { return }
+        do {
+            snapshot = try await api.execute(.editPersonalCatalog(.setWatched(
+                title: title, episode: episode?.personalEpisode, watched: watched, requestID: UUID()
+            )))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    func setOnWatchlist(_ item: CargoRemoteLibraryItem, saved: Bool) async {
+        guard let api, isConnected, let hit = item.personalTitle?.watchlistHit else { return }
+        do {
+            snapshot = try await api.setIMDbLiteBookmark(
+                CargoIMDbLiteBookmarkRequest(key: hit.id, title: saved ? hit : nil, isSaved: saved)
+            )
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    // MARK: Connection
 
     func restoreConnection() async {
-        guard api == nil else { return }
+        guard api == nil, hasSavedResident else { return }
         migrateCredentialsToSharedGroup()
         let stored = sharedCredentials.read()
         let address = stored?.address ?? residentAddress
@@ -145,7 +238,10 @@ final class CargoTVOSClientModel {
             residentAddress = baseURL.absoluteString
             residentName = remotePresence.residentName
             pairingInput = residentAddress
+            hasSavedResident = true
+            lastRefreshAt = Date()
             UserDefaults.standard.set(residentAddress, forKey: "residentAddress")
+            UserDefaults.standard.set(remotePresence.residentName, forKey: "residentName")
             startPolling()
             startScreen()
             reloadTopShelfIfChanged()
@@ -171,7 +267,12 @@ final class CargoTVOSClientModel {
         residentName = nil
         residentAddress = ""
         pairingInput = ""
+        hasSavedResident = false
+        lastRefreshAt = nil
+        titleDetails = [:]
+        connectionError = nil
         UserDefaults.standard.removeObject(forKey: "residentAddress")
+        UserDefaults.standard.removeObject(forKey: "residentName")
         credentials.deleteToken()
         sharedCredentials.delete()
         TVTopShelfContentProvider.topShelfContentDidChange()
@@ -185,6 +286,7 @@ final class CargoTVOSClientModel {
             presence = newPresence
             residentName = newPresence.residentName
             snapshot = newSnapshot
+            lastRefreshAt = Date()
             connectionError = nil
             reloadTopShelfIfChanged()
         } catch {
@@ -224,6 +326,19 @@ final class CargoTVOSClientModel {
         })?.positionSeconds,
               position > 0, position <= 86_400 else { return nil }
         return position
+    }
+
+    static func playbackKey(itemID: String, episode: CargoEpisodeKey?) -> String {
+        episode.map { "\(itemID):\($0.label)" } ?? itemID
+    }
+
+    /// Plays from a click on the TV. A second click while the first start
+    /// is in flight does nothing. `startAt: 0` starts over.
+    func play(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, startAt: Double? = nil) async {
+        guard pendingPlaybackKey == nil else { return }
+        pendingPlaybackKey = Self.playbackKey(itemID: item.id, episode: episode)
+        defer { pendingPlaybackKey = nil }
+        await startPlayback(itemID: item.id, season: episode?.season, episode: episode?.episode, startAt: startAt)
     }
 
     func startPlayback(
@@ -298,6 +413,8 @@ final class CargoTVOSClientModel {
         }
         try? await connection.api.revokePlaybackSession(id: session.id)
         TVTopShelfContentProvider.topShelfContentDidChange()
+        // The resident marked the title watched or moved the position. Read it now.
+        await refresh()
     }
 
     func stopPlayback() {
@@ -407,27 +524,13 @@ final class CargoTVOSClientModel {
         reportPlayerState(force: true)
     }
 
-    private func playNextEpisode() async {
-        guard let controller = playerController,
-              let season = controller.session.season, let episode = controller.session.episode,
-              let item = snapshot?.library.first(where: { $0.id == controller.itemID }) else {
+    func playNextEpisode() async {
+        guard let controller = playerController, let next = nextEpisode(after: controller) else {
             commandError = ("No next episode.", Date().addingTimeInterval(6))
             reportPlayerState(force: true)
             return
         }
-        var next: (Int, Int)?
-        if let following = item.episodes[season]?.sorted().first(where: { $0 > episode }) {
-            next = (season, following)
-        } else if let nextSeason = item.episodes.keys.sorted().first(where: { $0 > season }),
-                  let first = item.episodes[nextSeason]?.min() {
-            next = (nextSeason, first)
-        }
-        guard let next else {
-            commandError = ("No next episode.", Date().addingTimeInterval(6))
-            reportPlayerState(force: true)
-            return
-        }
-        await startPlayback(itemID: item.id, season: next.0, episode: next.1, startAt: 0)
+        await startPlayback(itemID: controller.itemID, season: next.season, episode: next.episode, startAt: 0)
     }
 
     // MARK: Player state
@@ -502,6 +605,7 @@ final class CargoTVOSClientModel {
                 do {
                     self.presence = try await api.heartbeatPresence(clientID: self.clientID)
                     self.snapshot = try await api.snapshot()
+                    self.lastRefreshAt = Date()
                     self.connectionError = nil
                     self.reloadTopShelfIfChanged()
                 } catch {

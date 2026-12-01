@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 @main
@@ -5,12 +6,18 @@ struct CargoTVOSApp: App {
     @State private var model = CargoTVOSClientModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // AsyncImage reads through the shared URL cache. A larger cache keeps
+        // posters and backdrops when a row scrolls back into view.
+        URLCache.shared = URLCache(memoryCapacity: 96 << 20, diskCapacity: 512 << 20)
+    }
+
     var body: some Scene {
         WindowGroup {
             CargoTVOSRootView()
                 .environment(model)
                 .preferredColorScheme(.dark)
-                .tint(.cargoTVOSAccent)
+                .cargoScreenBackground()
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     model.setAppActive(phase == .active)
                 }
@@ -19,8 +26,4 @@ struct CargoTVOSApp: App {
                 }
         }
     }
-}
-
-extension Color {
-    static let cargoTVOSAccent = Color(red: 245 / 255, green: 185 / 255, blue: 66 / 255)
 }
