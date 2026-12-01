@@ -3,10 +3,17 @@ import Foundation
 import UIKit
 import Observation
 import Security
+import UIKit
 
 @MainActor
 @Observable
 final class CargoClientModel {
+    /// The platform this client reports to the resident. The Devices list
+    /// uses it to tell an iPad from an iPhone.
+    static var presencePlatform: String {
+        UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS"
+    }
+
     enum ConnectionState: Equatable {
         case disconnected
         case connecting
@@ -65,7 +72,7 @@ final class CargoClientModel {
     }
 
     @ObservationIgnored private var playbackConnections: [String: PlaybackConnection] = [:]
-    private var presence: CargoRemotePresence?
+    private(set) var presence: CargoRemotePresence?
     private var eventRevision: UInt64?
     private var pollTask: Task<Void, Never>?
     private var restoreAttempted = false
@@ -199,7 +206,7 @@ final class CargoClientModel {
             let registration = CargoRemotePresenceRegistration(
                 id: clientID,
                 name: name.isEmpty ? defaultClientName : name,
-                platform: "iOS"
+                platform: Self.presencePlatform
             )
             let remotePresence = try await remote.registerPresence(registration)
             let remoteSnapshot = try await remote.snapshot()
@@ -249,6 +256,23 @@ final class CargoClientModel {
         } catch {
             fail(error.localizedDescription)
         }
+    }
+
+    /// Re-reads who is connected. The Devices list calls it while it is visible.
+    func refreshPresence() async {
+        guard let api, isConnected else { return }
+        guard let fresh = try? await api.presence(), self.api === api else { return }
+        presence = fresh
+    }
+
+    /// The Devices list: the resident, connected devices and known screens.
+    var deviceList: [CargoDeviceListItem] {
+        guard let presence else { return [] }
+        return CargoDeviceListItem.build(
+            presence: presence,
+            players: snapshot?.players ?? [],
+            thisDeviceID: clientID
+        )
     }
 
     func libraryTrashPlan(itemID: String) async -> CargoLibraryTrashPlan? {
@@ -558,7 +582,7 @@ final class CargoClientModel {
                 do {
                     currentPresence = try await api.heartbeatPresence(clientID: clientID)
                 } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
-                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "iOS")
+                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: Self.presencePlatform)
                     currentPresence = try await api.registerPresence(registration)
                     guard self.api === api, !Task.isCancelled else { return }
                     eventRevision = nil

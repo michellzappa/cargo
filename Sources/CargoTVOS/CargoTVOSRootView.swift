@@ -86,6 +86,16 @@ private struct CargoTVOSSettingsView: View {
                         Label("Forget Resident", systemImage: "trash")
                     }
                 }
+                Section("Devices") {
+                    let items = model.deviceList
+                    if items.isEmpty {
+                        Text("No devices yet.").foregroundStyle(.secondary)
+                    }
+                    ForEach(items) { item in
+                        CargoDeviceRow(item: item, iconSize: 64)
+                            .focusable()
+                    }
+                }
                 Section("Screen") {
                     TextField("Screen Name", text: $screenNameDraft)
                         .onSubmit { Task { await model.setScreenName(screenNameDraft) } }
@@ -95,6 +105,12 @@ private struct CargoTVOSSettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .task {
+                while !Task.isCancelled {
+                    await model.refreshPresence()
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
             .onAppear { screenNameDraft = model.screenName }
             .onDisappear { Task { await model.setScreenName(screenNameDraft) } }
             .confirmationDialog("Forget this Cargo resident?", isPresented: $confirmForget) {

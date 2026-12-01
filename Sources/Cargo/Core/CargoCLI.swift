@@ -13,6 +13,7 @@ import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
 import enum CargoRemoteKit.CargoRemotePlayerAction
 import struct CargoRemoteKit.CargoRemotePlayerCommandRequest
+import struct CargoRemoteKit.CargoRemotePlayerState
 import Foundation
 
 /// Terminal and agent access to Cargo: `Cargo --cli <command>`, installed as
@@ -73,6 +74,7 @@ enum CargoCLI {
       imdb-lite recent [--type movie|tv] [--page <n>]
       imdb-lite trending [page] | people <name> | person <id>
       imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
+      devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
       players                  the player state of every connected screen
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
@@ -184,6 +186,8 @@ enum CargoCLI {
             return try await status()
         case "state":
             return try await residentSnapshot()
+        case "devices":
+            return filtered(try await devices(), options: options)
         case "players":
             return filtered(try await residentData(path: "/v1/players"), options: options)
         case "player":
@@ -428,6 +432,31 @@ enum CargoCLI {
         guard let search = request.validated() else { throw Failure(message: "Provide a title or IMDb ID.") }
         let body = try encoder.encode(search)
         return try await residentData(path: "/v1/imdb-lite/search", method: "POST", body: body)
+    }
+
+    /// The Devices list from Settings, as JSON.
+    private static func devices() async throws -> [[String: Any]] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let presenceJSON = try await residentData(path: "/v1/presence")
+        let playersJSON = try await residentData(path: "/v1/players")
+        let presence = try decoder.decode(CargoRemotePresence.self, from: JSONSerialization.data(withJSONObject: presenceJSON))
+        let players = try decoder.decode([CargoRemotePlayerState].self, from: JSONSerialization.data(withJSONObject: playersJSON))
+        let now = Date()
+        return CargoDeviceListItem.build(presence: presence, players: players, thisDeviceID: nil, thisDeviceTag: "This Mac").map { item in
+            var entry: [String: Any] = [
+                "id": item.id,
+                "name": item.name,
+                "kind": item.kind.title,
+                "role": item.role.title,
+                "status": item.status.rawValue,
+                "detail": item.detailText(now: now)
+            ]
+            if item.isResident { entry["resident"] = true }
+            if let text = item.nowPlayingText { entry["nowPlaying"] = text }
+            if let progress = item.progress { entry["progress"] = progress }
+            return entry
+        }
     }
 
     private static func residentData(path: String, method: String = "GET", body: Data? = nil) async throws -> Any {

@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoRemoteKnownScreen
 import enum CargoRemoteKit.CargoDiscoverChart
 import struct CargoRemoteKit.CargoDiscoverStreamer
 import struct CargoRemoteKit.CargoIMDbLiteGenre
@@ -195,6 +196,9 @@ final class CargoCoordinator {
         self.state = store.snapshot()
         self.knownScreens = CargoKnownScreens(screens: self.state.knownScreens)
         self.appleTVPlayback = AppleTVPlaybackService()
+        self.remotePresenceRegistry.knownScreens = { [knownScreens = self.knownScreens] in
+            knownScreens.sorted().map { CargoRemoteKnownScreen(id: $0.id, name: $0.name, lastSeenAt: $0.lastSeenAt) }
+        }
         self.knownScreens.onChange = { [weak self] screens in
             guard let self else { return }
             self.state.knownScreens = screens

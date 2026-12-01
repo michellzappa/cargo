@@ -142,8 +142,8 @@ final class DevicesPage: CargoPage {
     private let devicesStack: NSStackView = {
         let stack = NSStackView()
         stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
+        stack.alignment = .width
+        stack.spacing = 8
         return stack
     }()
     private var devicesSignature = ""
@@ -156,6 +156,7 @@ final class DevicesPage: CargoPage {
     }()
     private let screenCodeField = SettingsForm.textField(placeholder: "6-digit code", width: 110)
     private lazy var approveCodeButton = SettingsForm.button("Approve", target: self, action: #selector(approveEnteredCode))
+    private var devicesTimer: Timer?
 
     override func build() {
         section("Resident API")
@@ -517,32 +518,50 @@ final class DevicesPage: CargoPage {
         serverURLField.stringValue = address
     }
 
-    /// One line per device: connected controllers and screens, then known
-    /// screens that are offline.
+    /// One card per device: the resident Mac, connected controllers and
+    /// screens, then known screens that are offline.
     private func refreshDevicesList() {
-        let screens = coordinator.knownScreens.sorted()
-        let screenIDs = Set(screens.map(\.id))
-        let peers = coordinator.remotePresenceRegistry.snapshot().clients
-        var lines: [String] = peers.map { peer in
-            "\(peer.name)  ·  \(screenIDs.contains(peer.id) ? "Screen" : "Controller")  ·  \(peer.platform)  ·  Connected"
-        }
-        let connected = Set(peers.map(\.id))
-        for screen in screens where !connected.contains(screen.id) {
-            lines.append("\(screen.name)  ·  Screen  ·  Offline")
-        }
-        let signature = lines.joined(separator: "\n")
+        let presence = coordinator.remotePresenceRegistry.snapshot()
+        let items = CargoDeviceListItem.build(
+            presence: presence,
+            players: coordinator.playerRegistry?.players() ?? [],
+            thisDeviceID: nil,
+            thisDeviceTag: "This Mac"
+        )
+        let now = Date()
+        let signature = items.map { item in
+            [item.id, item.name, item.detailText(now: now), item.nowPlayingText ?? "", String(Int((item.progress ?? 0) * 200))]
+                .joined(separator: "|")
+        }.joined(separator: "\n")
         guard signature != devicesSignature else { return }
         devicesSignature = signature
         for view in devicesStack.arrangedSubviews {
             devicesStack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        if lines.isEmpty {
-            devicesStack.addArrangedSubview(SettingsForm.caption("No device has connected to this resident yet."))
+        for item in items {
+            devicesStack.addArrangedSubview(CargoDeviceRowView(item: item, now: now))
         }
-        for line in lines {
-            devicesStack.addArrangedSubview(NSTextField(labelWithString: line))
+        if items.count == 1 {
+            devicesStack.addArrangedSubview(SettingsForm.caption("No other device has connected to this resident yet."))
         }
+    }
+
+    // The relative times ("2 hr. ago") age without any notification, so a
+    // timer redraws them while the page is on screen.
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        refreshDevicesList()
+        devicesTimer?.invalidate()
+        devicesTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshDevicesList() }
+        }
+    }
+
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        devicesTimer?.invalidate()
+        devicesTimer = nil
     }
 
     private func refreshScreens(devices: [AppleTVDevice]) {
