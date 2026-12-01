@@ -50,7 +50,9 @@ CI, mz-mini and the laptop build the same code.
   here on purpose. Never go back to `path: ../housekit`.
 - `Sources/CargoShared/CargoBrand.swift` defines the play mark and gold tint.
   After editing the mark, regenerate the checked-in Mac and iOS icons on
-  mz-mini from the repository root.
+  mz-mini from the repository root. The same script also renders the tvOS
+  brand assets (`Resources/TVAssets.xcassets`: the layered App Icon and the
+  two Top Shelf images) and writes their `Contents.json` files.
 
   ```bash
   mkdir -p build/icons
