@@ -22,6 +22,14 @@ final class CargoRemotePlayerRegistry {
     /// Called when player state changes, so the event revision can advance.
     var onChange: (() -> Void)?
 
+    /// A screen stays suspended after this many seconds without a poll.
+    static let suspendedAfterSeconds: TimeInterval = 30
+
+    /// True for screens whose queue must survive a lapsed presence lease, so a
+    /// woken screen can still take the command that woke it.
+    var keepsQueue: @MainActor (UUID) -> Bool = { _ in false }
+    private var lastPollAt: [UUID: Date] = [:]
+
     init(presence: CargoRemotePresenceRegistry) {
         self.presence = presence
     }
@@ -99,6 +107,25 @@ final class CargoRemotePlayerRegistry {
         after: UUID?,
         wait: TimeInterval
     ) async -> CargoRemotePlayerCommand? {
+        lastPollAt[screenID] = Date()
+        let command = await waitForCommand(for: screenID, after: after, wait: wait)
+        lastPollAt[screenID] = Date()
+        return command
+    }
+
+    /// True when the screen holds no poll and its last poll (or, without one,
+    /// its connect time) is older than 30 s.
+    func isSuspended(_ screenID: UUID, connectedAt: Date, now: Date = Date()) -> Bool {
+        if !(waiters[screenID] ?? [:]).isEmpty { return false }
+        let last = lastPollAt[screenID] ?? connectedAt
+        return now.timeIntervalSince(last) > Self.suspendedAfterSeconds
+    }
+
+    private func waitForCommand(
+        for screenID: UUID,
+        after: UUID?,
+        wait: TimeInterval
+    ) async -> CargoRemotePlayerCommand? {
         if let after, let queue = queues[screenID], let index = queue.firstIndex(where: { $0.id == after }) {
             queues[screenID] = Array(queue.dropFirst(index + 1))
         }
@@ -153,7 +180,8 @@ final class CargoRemotePlayerRegistry {
         let connected = Set(presence.snapshot(now: now).clients.map(\.id))
         let gone = states.keys.filter { !connected.contains($0) }
         for id in gone { states.removeValue(forKey: id) }
-        for id in queues.keys where !connected.contains(id) { queues.removeValue(forKey: id) }
+        for id in queues.keys where !connected.contains(id) && !keepsQueue(id) { queues.removeValue(forKey: id) }
+        for id in lastPollAt.keys where !connected.contains(id) { lastPollAt.removeValue(forKey: id) }
         if !gone.isEmpty { onChange?() }
     }
 }

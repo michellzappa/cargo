@@ -72,9 +72,13 @@ cargoctl imdb-lite season 125935 1
 cargoctl players
 cargoctl player "Living Room" play movie:Arrival-2016 1:12:04
 cargoctl player "Living Room" pause
+cargoctl screens
+cargoctl wake "Living Room"
 ```
 
 `cargoctl players` lists the player state of each connected screen. `cargoctl player <screen-name-or-id> <command>` sends one command: `play ITEM [S E] [AT]`, `pause`, `resume`, `seek S`, `skip S`, `subtitle ID`, `off`, `audio ID`, `next` or `stop`. A screen that does not take the command within 60 seconds drops it. `cargo-mcp` offers both as `cargo_players` and `cargo_player`.
+
+The resident remembers every Apple TV screen that registered with it. `cargoctl screens` lists them with their online state and the Apple TV that wakes each. A `play` command for an offline or suspended screen is accepted when an Apple TV is linked: the resident wakes that Apple TV, opens Cargo (`app.cargo.CargoTVOS`) over Companion, and the screen takes the queued command. Pair the Apple TV in Settings > Apple TV. The link matches the screen name to the Apple TV name by default. Settings > Apple TV > Screens lets you pick another Apple TV or none. `cargoctl wake <screen>` wakes a screen on request. `cargo-mcp` offers `cargo_screens` and `cargo_wake`. Other commands to an offline screen still fail.
 
 `cargoctl discover` runs the same query as the Discover page. `cargo-mcp` exposes Cargo commands to local MCP clients over stdio, including `cargo_discover` and `cargo_discover_streamers`. Configure the client to run `~/.local/bin/cargo-mcp`. The [standalone IMDb Lite tool](imdb-lite/README.md) provides title search and metadata from the terminal.
 

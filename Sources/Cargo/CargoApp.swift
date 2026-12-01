@@ -183,7 +183,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 token: token,
                 eventFeed: remoteAPIEventFeed,
                 presenceRegistry: coordinator.remotePresenceRegistry,
-                playerRegistry: remotePlayerRegistry
+                playerRegistry: remotePlayerRegistry,
+                knownScreens: coordinator.knownScreens,
+                waker: coordinator.screenWaker
             )
             let configuration = CargoHTTPServer.Configuration(
                 host: scope.bindHost,

@@ -77,6 +77,8 @@ enum CargoCLI {
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
                                The command expires after 60 s if the screen does not take it.
+      screens                  the Apple TV screens Cargo knows: online state and the Apple TV that wakes each
+      wake <screen-name-or-id> wake the screen's Apple TV over Companion and open Cargo on it
       search-releases <query>  search Chill through the resident
       local [key]              Cargo's state file, with local paths and settings
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
@@ -184,6 +186,10 @@ enum CargoCLI {
             return filtered(try await residentData(path: "/v1/players"), options: options)
         case "player":
             return try await player(Array(arguments.dropFirst()))
+        case "screens":
+            return filtered(try await residentData(path: "/v1/screens"), options: options)
+        case "wake":
+            return try await wake(Array(arguments.dropFirst()))
         case "personal-catalog":
             return try await residentSnapshot()["personalCatalog"] ?? [:]
         case "pending-trash":
@@ -505,6 +511,32 @@ enum CargoCLI {
             issuedByName: "cargoctl"
         ))
         return try await residentData(path: "/v1/players/commands", method: "POST", body: body)
+    }
+
+    private static func wake(_ arguments: [String]) async throws -> Any {
+        guard arguments.count == 1 else {
+            throw Failure(message: "Use cargoctl wake <screen-name-or-id>. Run cargoctl screens for the names.")
+        }
+        guard let screens = try await residentData(path: "/v1/screens") as? [[String: Any]] else {
+            throw Failure(message: "The resident API returned unexpected screen data.")
+        }
+        let value = arguments[0]
+        let known = screens.compactMap { screen -> (id: UUID, name: String)? in
+            guard let raw = screen["id"] as? String, let id = UUID(uuidString: raw),
+                  let name = screen["name"] as? String else { return nil }
+            return (id, name)
+        }
+        let match = UUID(uuidString: value).flatMap { id in known.first { $0.id == id } }
+        let byName = known.filter { $0.name.caseInsensitiveCompare(value) == .orderedSame }
+        if match == nil, byName.count > 1 {
+            throw Failure(message: "More than one screen is named \(value). Use its ID from cargoctl screens.")
+        }
+        guard let target = match ?? byName.first else {
+            let names = known.map(\.name).joined(separator: ", ")
+            throw Failure(message: "No known screen is named \(value).\(names.isEmpty ? "" : " Known: \(names).")")
+        }
+        let body = try JSONSerialization.data(withJSONObject: ["target": target.id.uuidString])
+        return try await residentData(path: "/v1/screens/wake", method: "POST", body: body)
     }
 
     /// A screen ID, or the name of a connected client (case-insensitive).

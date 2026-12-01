@@ -99,6 +99,11 @@ final class CargoCoordinator {
     var playerRegistry: CargoRemotePlayerRegistry?
     let subtitles = SubtitleService()
     let appleTVPlayback: AppleTVPlaybackService
+    /// tvOS screens the resident remembers, persisted in state.json.
+    let knownScreens: CargoKnownScreens
+    private(set) lazy var screenWaker = CargoCompanionWaker(service: appleTVPlayback) { [weak self] kind, title, detail in
+        self?.recordHistory(kind: kind, title: title, detail: detail)
+    }
     let imdbWatchlistService = IMDbWatchlistService()
     var putIOClient: PutIOClient {
         didSet { putIOConnectionGeneration = UUID() }
@@ -187,7 +192,14 @@ final class CargoCoordinator {
             self.chillClient = UnconfiguredChillClient()
         }
         self.state = store.snapshot()
+        self.knownScreens = CargoKnownScreens(screens: self.state.knownScreens)
         self.appleTVPlayback = AppleTVPlaybackService()
+        self.knownScreens.onChange = { [weak self] screens in
+            guard let self else { return }
+            self.state.knownScreens = screens
+            self.persistQuietly()
+            self.scheduleChangeNotification()
+        }
         self.appleTVPlayback.onChange = { [weak self] in
             self?.scheduleChangeNotification()
         }

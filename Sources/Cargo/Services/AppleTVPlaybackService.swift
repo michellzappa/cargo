@@ -113,6 +113,43 @@ final class AppleTVPlaybackService {
         return .sent
     }
 
+    /// The bundle ID of the Cargo tvOS app.
+    static let cargoTVBundleID = "app.cargo.CargoTVOS"
+
+    /// Wakes one Apple TV and opens Cargo on it over Companion. It connects to
+    /// the device when the manager has another one (the manager holds one
+    /// Companion session), presses the wake button, then launches the app.
+    /// Launching an app also wakes a sleeping TV, so the button is a second path.
+    func wakeAndLaunchCargo(deviceID: String, deviceName: String) async -> CargoWakeOutcome {
+        start()
+        guard let device = manager.discoveredDevices.first(where: { $0.id == deviceID }) else {
+            return .deviceNotFound(deviceName)
+        }
+        if !(isConnected && manager.connectedDeviceID == device.id) {
+            manager.connect(to: device)
+            notifyChange()
+        }
+        let deadline = Date().addingTimeInterval(20)
+        while true {
+            switch manager.connectionStatus {
+            case .connected:
+                manager.pressButton(.wake)
+                try? await Task.sleep(for: .seconds(1))
+                manager.launchApp(bundleID: Self.cargoTVBundleID)
+                return .launched(deviceName: device.name)
+            case .pairing:
+                return .needsPairing(device.name)
+            case .error(let message):
+                return .failed("Companion could not connect to \(device.name): \(message)")
+            default:
+                guard Date() < deadline else {
+                    return .failed("Companion did not connect to \(device.name) within 20 s.")
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+
     private func notifyChange() {
         onChange?()
     }
