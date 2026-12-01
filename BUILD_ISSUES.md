@@ -16,7 +16,7 @@ Cargo now stores the selected SSD folder as a security-scoped bookmark and uses 
 
 ## Resumable downloads
 
-Settled: downloads stream into `<name>.part` in `_Inbox`, resume with a `Range` request, and only rename to the final name once complete, so partials never appear in the Infuse library. Interrupted jobs re-queue themselves up to eight times. Still open: cancellation, and SSD removal mid-write (the `.part` then lives on a vanished volume).
+Settled: downloads stream into `<name>.part` in `_Inbox`, resume with a `Range` request, and only rename to the final name once complete, so partials never appear in the media library. Interrupted jobs re-queue themselves up to eight times. Still open: cancellation, and SSD removal mid-write (the `.part` then lives on a vanished volume).
 
 ## Media identification
 

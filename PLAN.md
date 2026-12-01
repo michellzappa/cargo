@@ -2,7 +2,7 @@
 
 ## Product definition
 
-Cargo is a quiet, local-first Put.io manager for a Mac that has a removable media SSD shared to Infuse on Apple TV.
+Cargo is a quiet, local-first Put.io manager for a Mac that has a removable media SSD shared to Cargo on Apple TV.
 
 The core promise is: **make it obvious what is happening in Put.io, and make bringing completed media home safe and repeatable.**
 
@@ -48,7 +48,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 ### 3. Library organization
 
 - [x] Store configurable staging, Movies, and TV Shows folder names.
-- [ ] Treat the selected SSD folder as the existing Infuse library root; do not reorganize existing content automatically.
+- [ ] Treat the selected SSD folder as the existing library root; do not reorganize existing content automatically.
 - [ ] Inspect the existing root and learn/confirm its current Movies and TV Shows folders.
 - [x] Identify common movie and episode filename patterns, using the filename as the initial signal.
 - [x] Show a proposed destination from the configured library layout before moving anything.
@@ -56,7 +56,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 - [x] Ignore non-video Inbox files and sidecars such as subtitles, artwork, metadata, and archives.
 - [x] Remove ignored Inbox sidecars and empty nested folders after their final media is organized, while preserving `_Inbox` itself.
 - [x] Apply conservative movie and TV episode rename rules during explicit Inbox organization.
-- [ ] Confirm finer rename and reorganization rules with the existing Infuse folder layout.
+- [ ] Confirm finer rename and reorganization rules with the existing library folder layout.
 - [x] Move verified files from hidden `_Inbox` into the chosen existing destination after an explicit Organize action.
 - [x] Leave ambiguous or unsupported files in `_Inbox` with an explanation instead of guessing.
 - [x] Refuse to overwrite an existing destination; smarter duplicate detection (same title, better quality) is still open.
@@ -158,7 +158,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 
 ## Local library sorting decision
 
-Sorting is a workflow stage after download, not part of the Put.io transfer view. Cargo should use the selected SSD folder as the source of truth for the existing Infuse library:
+Sorting is a workflow stage after download, not part of the Put.io transfer view. Cargo should use the selected SSD folder as the source of truth for the existing library:
 
 1. Download the completed Put.io file into hidden `_Inbox` staging.
 2. Inspect the filename and Put.io folder context.

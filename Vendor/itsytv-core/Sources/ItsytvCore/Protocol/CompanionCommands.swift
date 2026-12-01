@@ -189,7 +189,7 @@ extension CompanionConnection {
             completion: completion
         )
     }
-    /// Launch a URL scheme on the Apple TV, such as `infuse://...`.
+    /// Launch a URL scheme on the Apple TV, such as an app URL.
     /// Companion distinguishes URL launches from bundle-ID launches by the
     /// `_urlS` content key; sending a URL as `_bundleID` is silently ignored.
     func launchURL(_ url: String, completion: ((Swift.Error?) -> Void)? = nil) {

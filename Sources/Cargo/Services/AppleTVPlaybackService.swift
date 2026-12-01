@@ -3,18 +3,11 @@ import ItsytvCore
 import Observation
 
 /// The small Apple TV surface Cargo needs: discover/pair a TV, wake it and
-/// open Cargo on it. `play(metadata:)` sends an Infuse library deep link. No
-/// UI calls it. Only the `playLibraryItem` and `playLibraryEpisode` commands
-/// do, until #54 removes them. The Companion protocol calls its URL field
+/// open Cargo on it. The Companion protocol calls its URL field
 /// `_bundleID`; ItsytvCore exposes that wire value as `launchApp(bundleID:)`,
 /// and tvOS accepts both bundle identifiers and app URLs there.
 @MainActor
 final class AppleTVPlaybackService {
-    enum PlayResult {
-        case sent
-        case needsSetup
-    }
-
     let manager = AppleTVManager()
     var onChange: (() -> Void)?
     private var hasStarted = false
@@ -87,32 +80,6 @@ final class AppleTVPlaybackService {
     func disconnect() {
         manager.disconnect()
         notifyChange()
-    }
-
-    func play(metadata: TMDBMetadata) -> PlayResult {
-        play(metadata: metadata, season: nil, episode: nil)
-    }
-
-    func play(metadata: TMDBMetadata, season: Int?, episode: Int?) -> PlayResult {
-        start()
-        // A saved device ID is not proof that the current Companion session is
-        // alive. Returning `.sent` here used to make the phone button appear
-        // to work while the command was merely queued or dropped.
-        guard isConnected else {
-            return .needsSetup
-        }
-
-        let kind = metadata.mediaType == .movie ? "movie" : "series"
-        // Firecore documents `?play` as the autoplay flag for TMDB deep links.
-        let suffix: String
-        if let season, let episode, metadata.mediaType == .tv {
-            suffix = "-\(season)-\(episode)"
-        } else {
-            suffix = ""
-        }
-        let deepLink = "infuse://\(kind)/\(metadata.tmdbID)\(suffix)?play"
-        manager.launchURL(deepLink)
-        return .sent
     }
 
     /// The bundle ID of the Cargo tvOS app.

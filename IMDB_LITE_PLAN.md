@@ -14,7 +14,7 @@ Use the existing `CargoIOS` SwiftUI app and Cargo resident to deliver the first 
 - [ ] Follow-up · Browse by production company ([#34](https://github.com/michellzappa/cargo/issues/34))
 - [ ] Follow-up · Recent, genre, and actor discovery ([#37](https://github.com/michellzappa/cargo/issues/37))
 - [ ] Product direction · Own watchlists, preferences, and viewing history ([#35](https://github.com/michellzappa/cargo/issues/35))
-- [ ] Playback · Verify Infuse and scope a tvOS client if needed ([#36](https://github.com/michellzappa/cargo/issues/36))
+- [ ] Playback · Verify playback and scope a tvOS client if needed ([#36](https://github.com/michellzappa/cargo/issues/36))
 
 ## Ownership and integration
 
@@ -35,7 +35,7 @@ The existing iOS app already has a watchlist detail action that searches release
 1. Open a watchlist title in the paired Cargo iOS app and select Search Releases. Reuse `POST /v1/discover/search`, including the title's year. Show the release candidates and their existing quality metadata.
 2. Explicitly select a release and reuse the resident `sendChillRelease` path, which calls Chill's transfer handoff and refreshes Put.io. Confirm Cargo's existing automatic sync setting on the test host, or use its existing Inbox actions. Carry the selected title identity into the acknowledgement where needed for reliable status.
 3. Observe the accepted transfer, the available Put.io file, the Cargo sync job, any Inbox review, and final indexed library entry. Reopen the title from Watchlist and Library and verify the status agrees with the Mac.
-4. Test with stubs first. For the private-network smoke test, use a fixture or explicitly selected media and confirm the existing Infuse setup can see the organized file. See [Cargo search API](Sources/Cargo/Services/CargoRemoteAPI.swift) and [Chill transfer handoff](Sources/Cargo/Services/CargoCoordinator%2BChill.swift).
+4. Test with stubs first. For the private-network smoke test, use a fixture or explicitly selected media and confirm Cargo can see the organized file. See [Cargo search API](Sources/Cargo/Services/CargoRemoteAPI.swift) and [Chill transfer handoff](Sources/Cargo/Services/CargoCoordinator%2BChill.swift).
 
 ## Later · CLI, metadata, and HTTP API
 

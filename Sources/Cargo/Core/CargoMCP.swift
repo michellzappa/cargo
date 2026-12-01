@@ -533,8 +533,8 @@ enum CargoMCP {
             sendChillRelease {url, title?}, addTransfer {url}, cancelTransfer {id: int}, retryTransfer {id: int},
             cleanFinishedTransfers, requestExtraction {remoteFileID}, deleteRemoteFile {remoteFileID},
             enqueueLocalSync {remoteFileID}, organizeLocalJob {id: uuid}, refreshWatchlist,
-            refreshPersonalWatchlist {url?}, clearFailedJobs, clearHistory, playLibraryItem {id},
-            playLibraryEpisode {id, season, episode}, refreshSubscriptionSchedule,
+            refreshPersonalWatchlist {url?}, clearFailedJobs, clearHistory,
+            refreshSubscriptionSchedule,
             addSeriesSubscription {imdbID?, tmdbID?, title, year?, backfill?} (at least one title ID),
             addFeedSubscription {url, title, keywords?, unwantedKeywords?, backfill?}, removeSubscription {id: uuid},
             setSubscriptionPaused {id: uuid, paused}, setEpisodeLedgerState {imdbID, season, episode, state}.

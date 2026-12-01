@@ -400,7 +400,7 @@ final class TheaterRouter {
         let warning: String?
         if !probe.isDirectPlayCompatible && !ffmpegAvailable {
             warning = share.allowDownload
-                ? "This \(probe.containerFormat.uppercased()) file may not play in all browsers because ffmpeg is not installed on the host Mac. You can download it below to watch in VLC or Infuse."
+                ? "This \(probe.containerFormat.uppercased()) file may not play in all browsers because ffmpeg is not installed on the host Mac. You can download it below to watch in VLC."
                 : "This \(probe.containerFormat.uppercased()) file may not play in all browsers because ffmpeg is not installed on the host Mac."
         } else {
             warning = nil

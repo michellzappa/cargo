@@ -3,7 +3,7 @@ import CargoRemoteKit
 import Foundation
 
 /// The bits of TMDB Cargo uses: resolve an IMDb id, search a title, and read
-/// how many episodes a season has. Free v3 API key; Infuse uses the same data,
+/// how many episodes a season has. Free v3 API key,
 /// so titles and years line up with the Apple TV.
 struct TMDBMetadata: Codable, Sendable, Equatable {
     enum MediaType: String, Codable, Sendable { case movie, tv }

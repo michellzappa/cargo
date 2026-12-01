@@ -5,7 +5,7 @@ import Foundation
 /// 1. Put.io's own subtitles for the remote file (already matched to the release),
 ///    fetched while the remote copy still exists and parked until the file is organized;
 /// 2. OpenSubtitles through EasySubsKit — hash match first, filename second.
-/// Result lands as `Video.srt` beside the video, which is what Infuse reads.
+/// Result lands as `Video.srt` beside the video, which is what players read.
 @MainActor
 final class SubtitleService {
     enum Outcome: Equatable {
