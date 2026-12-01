@@ -42,6 +42,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_companion-link._tcp</string>
+		<string>_cargo._tcp</string>
 	</array>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>

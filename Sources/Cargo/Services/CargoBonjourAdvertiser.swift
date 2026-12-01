@@ -8,6 +8,7 @@ import enum CargoRemoteKit.CargoBonjour
 @MainActor
 final class CargoBonjourAdvertiser {
     private var service: NetService?
+    private let delegate = PublishLogger()
     private var published: (id: UUID, name: String, port: Int)?
 
     var isAdvertising: Bool { service != nil }
@@ -22,6 +23,7 @@ final class CargoBonjourAdvertiser {
         stop()
         let service = NetService(domain: "", type: "\(CargoBonjour.serviceType).", name: name, port: Int32(port))
         service.setTXTRecord(NetService.data(fromTXTRecord: Self.txtRecord(id: id, name: name)))
+        service.delegate = delegate
         service.publish()
         self.service = service
         published = (id, name, port)
@@ -39,5 +41,17 @@ final class CargoBonjourAdvertiser {
             CargoBonjour.nameKey: Data(name.utf8),
             CargoBonjour.apiKey: Data("v1".utf8)
         ]
+    }
+}
+
+/// Logs the publish result. macOS refuses to publish a service type that is
+/// not in `NSBonjourServices`, and it reports that only through the delegate.
+private final class PublishLogger: NSObject, NetServiceDelegate {
+    func netServiceDidPublish(_ sender: NetService) {
+        NSLog("Cargo Bonjour: published %@ on port %ld", sender.name, sender.port)
+    }
+
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        NSLog("Cargo Bonjour: could not publish %@: %@", sender.name, errorDict.description)
     }
 }
