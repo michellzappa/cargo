@@ -516,6 +516,7 @@ struct CargoLibraryView: View {
     @State private var filter: CargoLibraryFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
+    @State private var openingPlayback: CargoMoviePlaybackRequest?
     @State private var isVisible = false
     @State private var theaterSelection: CargoTheaterShareSelection?
     @State private var trashConfirmation: CargoRowConfirmation?
@@ -601,6 +602,7 @@ struct CargoLibraryView: View {
             }
             .sheet(item: $theaterSelection) { selection in CargoTheaterShareSheet(selection: selection) }
             .cargoConfirm($trashConfirmation)
+            .cargoMoviePlayback($openingPlayback)
         }
     }
 
@@ -662,6 +664,12 @@ struct CargoLibraryView: View {
 
     @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
+        if item.kind == .movie {
+            Button("Play on iPhone", systemImage: "play.fill") {
+                openingPlayback = .init(itemID: item.id)
+            }
+            .disabled(!model.isConnected || openingPlayback != nil)
+        }
         if item.kind == .show,
            let action = model.seriesSubscribeAction(
                imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),

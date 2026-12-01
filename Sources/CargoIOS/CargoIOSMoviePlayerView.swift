@@ -5,6 +5,53 @@ import CoreMedia
 import SwiftUI
 import UIKit
 
+struct CargoMoviePlaybackRequest: Equatable {
+    let itemID: String
+}
+
+extension View {
+    func cargoMoviePlayback(_ request: Binding<CargoMoviePlaybackRequest?>) -> some View {
+        modifier(CargoMoviePlaybackPresentation(request: request))
+    }
+}
+
+private struct CargoMoviePlaybackPresentation: ViewModifier {
+    @Environment(CargoClientModel.self) private var model
+    @Binding var request: CargoMoviePlaybackRequest?
+    @State private var session: CargoRemotePlaybackSession?
+    @State private var error: String?
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: request) {
+                guard let opening = request else { return }
+                defer { if request == opening { request = nil } }
+                do {
+                    let loaded = try await model.startPlayback(itemID: opening.itemID)
+                    guard !Task.isCancelled else {
+                        Task { await model.closePlayback(loaded) }
+                        return
+                    }
+                    session = loaded
+                } catch {
+                    if !Task.isCancelled { self.error = error.localizedDescription }
+                }
+            }
+            .fullScreenCover(item: $session) { loaded in
+                CargoIOSMoviePlayerView(session: loaded) { session = nil }
+                    .onDisappear { Task { await model.closePlayback(loaded) } }
+            }
+            .alert("Can’t Play Movie", isPresented: Binding(
+                get: { error != nil },
+                set: { if !$0 { error = nil } }
+            )) {
+                Button("OK") { error = nil }
+            } message: {
+                Text(error ?? "")
+            }
+    }
+}
+
 struct CargoIOSMoviePlayerView: View {
     let session: CargoRemotePlaybackSession
     var onClose: () -> Void = {}
