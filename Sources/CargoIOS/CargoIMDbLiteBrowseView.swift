@@ -8,6 +8,7 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var scope = CargoDiscoverScope.titles
     @State private var lookup = CargoDiscoverLookup()
     @FocusState private var searchFocused: Bool
+    @State private var searchPresented = false
     @State private var browser = CargoDiscoverBrowser()
     @Binding var requestedGenre: CargoIMDbLiteGenre?
     @State private var cachedAt: Date?
@@ -38,6 +39,20 @@ struct CargoIMDbLiteBrowseView: View {
         }
         .navigationTitle("Discover")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(
+            text: $query, isPresented: $searchPresented,
+            placement: .navigationBarDrawer(displayMode: .always), prompt: Text(scope.prompt)
+        )
+        .searchScopes(Binding(get: { scope }, set: { changeScope($0) }), activation: .onSearchPresentation) {
+            ForEach(CargoDiscoverScope.allCases) { choice in
+                Text(choice.label).tag(choice)
+            }
+        }
+        .searchFocused($searchFocused)
+        .onSubmit(of: .search, submitSearch)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .onChange(of: searchPresented) { _, _ in leaveDismissedSearch() }
         .toolbar {
             if scope == .titles {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -98,6 +113,7 @@ struct CargoIMDbLiteBrowseView: View {
                 }
             } else {
                 requestLookup(debounce: true)
+                leaveDismissedSearch()
             }
         }
         .cargoPlayback($openingPlayback)
@@ -116,54 +132,10 @@ struct CargoIMDbLiteBrowseView: View {
         }
     }
 
+    @ViewBuilder
     private var searchControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(CargoDiscoverScope.allCases) { choice in
-                        Button { changeScope(choice) } label: {
-                            Label(choice.label, systemImage: scope == choice ? "checkmark" : choice.symbol)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(scope.label)
-                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                }
-                .accessibilityLabel("Search scope")
-                .accessibilityValue(scope.label)
-
-                TextField(scope.prompt, text: $query)
-                    .focused($searchFocused)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .onSubmit(submitSearch)
-                    .accessibilityLabel("Search \(scope.label)")
-
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
-                }
-
-                Button(action: submitSearch) {
-                    Image(systemName: "magnifyingglass")
-                        .frame(minWidth: 30, minHeight: 34)
-                }
-                .buttonStyle(.bordered)
-                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.isConnected)
-                .accessibilityLabel("Search")
-
-            }
-
-            if scope == .titles {
+        if scope == .titles {
+            VStack(alignment: .leading, spacing: 8) {
                 Picker("Kind", selection: Binding(get: { browser.kind }, set: { changeKind($0) })) {
                     ForEach(CargoDiscoverKind.allCases) { kind in
                         Text(kind.title).tag(kind)
@@ -178,15 +150,15 @@ struct CargoIMDbLiteBrowseView: View {
                 }
                 chipsRow
             }
-
-            if !model.isConnected {
-                Label("Connect to your Cargo resident to search.", systemImage: "network.slash")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+
+        if !model.isConnected {
+            Label("Connect to your Cargo resident to search.", systemImage: "network.slash")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var sourceMenu: some View {
@@ -535,8 +507,13 @@ struct CargoIMDbLiteBrowseView: View {
         lookup.clear()
         scope = choice
         query = choice == .titles ? browser.searchText : ""
-        if choice != .titles { searchFocused = true }
         if choice == .titles, !hasSearched, !isSearching { requestTitlePage(1) }
+    }
+
+    /// The scope bar shows only while search is open. Cancel goes back to Titles,
+    /// so a People or Companies scope cannot hide the title list.
+    private func leaveDismissedSearch() {
+        if !searchPresented, query.isEmpty, scope != .titles { changeScope(.titles) }
     }
 
     private func submitSearch() {
