@@ -594,7 +594,7 @@ enum TheaterWebPlayer {
               if (video.canPlayType('application/vnd.apple.mpegurl')) {
                 video.src = cfg.hlsURL;
               } else if (window.Hls && window.Hls.isSupported()) {
-                const hls = new Hls({ maxBufferLength: 30, backBufferLength: 30 });
+                const hls = new Hls({ maxBufferLength: 120, maxMaxBufferLength: 240, maxBufferSize: 150 * 1000 * 1000, backBufferLength: 30, startFragPrefetch: true, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 20000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 4000 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 4000 } } } });
                 hls.loadSource(cfg.hlsURL);
                 hls.attachMedia(video);
                 hls.on(Hls.Events.MANIFEST_PARSED, () => hideLoading());

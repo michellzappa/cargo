@@ -7,6 +7,8 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
+- Theater streams in the browser now buffer up to 2 minutes ahead and retry
+  a slow segment 6 times. This helps on slow or uneven links.
 - Play is now one button on Mac, iPhone and iPad. With no Apple TV screen it
   plays on this device. With a screen it asks where to play. A saved position
   adds Resume and Start from Beginning. Long-press and right-click menus offer
