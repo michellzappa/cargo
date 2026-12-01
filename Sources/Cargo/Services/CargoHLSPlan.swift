@@ -8,21 +8,52 @@ import Foundation
 /// every `segmentSeconds`. Every segment then has a known length, so the
 /// resident can publish the whole timeline at once as a finished (VOD)
 /// playlist and make the segments on demand.
+///
+/// A copied stream (H.264 in MKV) has no forced key frames. There the plan
+/// comes from a scan of the source key frames (`CargoVODHLS`), so segments
+/// have different lengths. The playlist, names and request checks are the
+/// same for both layouts.
 struct CargoHLSPlan: Equatable, Sendable {
     static let segmentSeconds = 4
     /// A tail shorter than this joins the segment before it.
     private static let minimumTail = 1.0
 
+    /// One segment of a key frame layout.
+    struct Segment: Equatable, Sendable {
+        /// Playlist time of the segment start. Segment 0 starts at 0.
+        let start: Double
+        /// Playlist length (the `EXTINF` value).
+        let length: Double
+        /// Source time of the first key frame of the segment.
+        let seekTime: Double
+        /// Length of the media in the segment, in source seconds.
+        let mediaLength: Double
+        /// Number of video packets in the segment. `nil` for the last one.
+        let packetCount: Int?
+    }
+
     let duration: Double
+    /// Set for copied video. `nil` means fixed segments of `segmentSeconds`.
+    let keyframeSegments: [Segment]?
 
     init?(duration: Double?) {
         guard let duration, duration.isFinite, duration > 0 else { return nil }
         self.duration = duration
+        self.keyframeSegments = nil
+    }
+
+    init?(duration: Double, keyframeSegments: [Segment]) {
+        guard duration.isFinite, duration > 0, !keyframeSegments.isEmpty else { return nil }
+        self.duration = duration
+        self.keyframeSegments = keyframeSegments
     }
 
     var segmentSeconds: Int { Self.segmentSeconds }
 
+    var isKeyframeLayout: Bool { keyframeSegments != nil }
+
     var count: Int {
+        if let keyframeSegments { return keyframeSegments.count }
         let full = Int(duration) / segmentSeconds
         let tail = duration - Double(full * segmentSeconds)
         if full == 0 { return 1 }
@@ -30,11 +61,13 @@ struct CargoHLSPlan: Equatable, Sendable {
     }
 
     func startTime(of index: Int) -> Double {
-        Double(index * segmentSeconds)
+        if let keyframeSegments { return keyframeSegments[index].start }
+        return Double(index * segmentSeconds)
     }
 
     func length(of index: Int) -> Double {
-        index == count - 1 ? duration - startTime(of: index) : Double(segmentSeconds)
+        if let keyframeSegments { return keyframeSegments[index].length }
+        return index == count - 1 ? duration - startTime(of: index) : Double(segmentSeconds)
     }
 
     static func segmentName(_ index: Int) -> String {

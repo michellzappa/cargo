@@ -76,11 +76,17 @@ actor CargoPlaybackSessionStore {
     static let sessionLifetime: TimeInterval = 6 * 60 * 60
 
     private let mediaEngine: TheaterMediaEngine
+    private let vodHLS: CargoVODHLS
     private let now: () -> Date
     private var sessions: [String: CargoPlaybackSessionRecord] = [:]
 
-    init(mediaEngine: TheaterMediaEngine = .shared, now: @escaping () -> Date = Date.init) {
+    init(
+        mediaEngine: TheaterMediaEngine = .shared,
+        vodHLS: CargoVODHLS = .shared,
+        now: @escaping () -> Date = Date.init
+    ) {
         self.mediaEngine = mediaEngine
+        self.vodHLS = vodHLS
         self.now = now
     }
 
@@ -117,6 +123,26 @@ actor CargoPlaybackSessionStore {
 
         if needsHLS, mode == .hls {
             let hlsToken = TheaterToken.generate()
+            // Copied video: scan the key frames and serve a finished playlist.
+            // A failed or slow scan falls back to ffmpeg's own playlist.
+            if probe.canCopyVideoIntoHLS,
+               let vod = await vodHLS.prepare(
+                   token: hlsToken,
+                   source: target.fileURL,
+                   durationSeconds: probe.durationSeconds,
+                   audioCodec: probe.audioCodec,
+                   cacheRoot: mediaEngine.cacheRoot
+               ) {
+                return makeSession(
+                    target: target,
+                    engineToken: hlsToken,
+                    probe: probe,
+                    mode: mode,
+                    tracks: availableTracks,
+                    hlsTimestampPTS: vod.timestampPTS,
+                    hlsPlan: vod.plan
+                )
+            }
             guard await mediaEngine.ensureHLSSession(token: hlsToken, videoURL: target.fileURL) != nil else {
                 releaseScope(for: target)
                 throw CargoPlaybackError.unsupportedFormat(
@@ -160,6 +186,9 @@ actor CargoPlaybackSessionStore {
         guard let record = record(for: id), record.mode == .hls else { return nil }
         if let plan = record.hlsPlan, let index = CargoHLSPlan.segmentIndex(fromName: name) {
             guard index < plan.count else { return nil }
+            if plan.isKeyframeLayout {
+                return await vodHLS.segmentURL(token: record.engineToken, index: index)
+            }
             return await mediaEngine.hlsSegmentURL(token: record.engineToken, index: index, videoURL: record.fileURL)
         }
         return await mediaEngine.hlsFileURL(token: record.engineToken, name: name)
@@ -212,7 +241,8 @@ actor CargoPlaybackSessionStore {
         probe: TheaterMediaProbe,
         mode: CargoRemotePlaybackMode,
         tracks: [TheaterSubtitleTrack],
-        hlsTimestampPTS: Int64?
+        hlsTimestampPTS: Int64?,
+        hlsPlan: CargoHLSPlan? = nil
     ) -> CargoRemotePlaybackSession {
         let id = TheaterToken.generate()
         let expiresAt = now().addingTimeInterval(Self.sessionLifetime)
@@ -232,7 +262,7 @@ actor CargoPlaybackSessionStore {
             mode: mode,
             subtitleTracks: tracks,
             hlsTimestampPTS: hlsTimestampPTS,
-            hlsPlan: mode == .hls && !probe.canCopyVideoIntoHLS ? CargoHLSPlan(duration: probe.durationSeconds) : nil
+            hlsPlan: hlsPlan ?? (mode == .hls && !probe.canCopyVideoIntoHLS ? CargoHLSPlan(duration: probe.durationSeconds) : nil)
         )
         let resource = mode == .hls ? "master.m3u8" : "media.\(target.fileURL.pathExtension.lowercased())"
         let playbackURL = "/v1/playback/stream/\(resource)?session=\(id)"
@@ -284,6 +314,7 @@ actor CargoPlaybackSessionStore {
     }
 
     private func release(_ record: CargoPlaybackSessionRecord) async {
+        await vodHLS.release(token: record.engineToken)
         await mediaEngine.cleanupSession(token: record.engineToken)
         if record.didStartSecurityScope {
             record.scopeRoot.stopAccessingSecurityScopedResource()

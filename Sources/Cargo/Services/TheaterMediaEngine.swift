@@ -123,7 +123,7 @@ actor TheaterMediaEngine {
 
     private var probeCache: [String: CachedProbe] = [:]
     private var hlsSessions: [String: ActiveHLSSession] = [:]
-    private let cacheRoot: URL
+    let cacheRoot: URL
 
     init(cacheRoot: URL? = nil) {
         if let cacheRoot {

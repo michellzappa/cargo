@@ -216,6 +216,12 @@ final class SubscriptionsPageViewController: PageViewController {
                 run { try await self.coordinator.setSubscriptionPausedFromDashboard(id: subscription.id, paused: !subscription.paused) }
             }
         ]
+        if let tmdbID = subscription.tmdbID, let url = URL(string: "https://www.themoviedb.org/tv/\(tmdbID)") {
+            actions.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(url) })
+        }
+        if let imdbID = subscription.imdbID, let url = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
+            actions.append(RowAction(title: "Open on IMDb") { NSWorkspace.shared.open(url) })
+        }
         if let feedURL = subscription.feedURL {
             actions.append(copyAction("Copy Feed URL", feedURL))
         }

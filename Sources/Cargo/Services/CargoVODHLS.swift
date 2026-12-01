@@ -1,0 +1,523 @@
+import CryptoKit
+import Foundation
+import OSLog
+
+// On-demand VOD HLS for files whose H.264 video is copied (MKV and other
+// containers that AVPlayer cannot open).
+//
+// The resident scans the video keyframes once. The scan gives the segment
+// layout for `CargoHLSPlan`, so the stream has one finished playlist like
+// the transcoded streams. Each MPEG-TS segment is made with ffmpeg when the
+// player asks for it. AVPlayer sees a finite stream with an exact duration
+// and can seek.
+
+/// One video keyframe. `packet` is the index of the packet in file order.
+struct CargoVODKeyframe: Codable, Equatable, Sendable {
+    let pts: Double
+    let packet: Int
+}
+
+/// The keyframe index of one file. It is cached on disk.
+struct CargoVODIndex: Codable, Equatable, Sendable {
+    let path: String
+    let size: Int64
+    let mtime: Double
+    let packetCount: Int
+    let keyframes: [CargoVODKeyframe]
+}
+
+/// Pure functions: segment grouping, cache keys, scan parsing, ffmpeg arguments.
+enum CargoVODPlanner {
+    static let targetSegmentSeconds = 6.0
+    static let minimumSegmentSeconds = 2.0
+    /// Constant added to every source timestamp in the TS output. It keeps
+    /// all DTS values positive. The WebVTT `X-TIMESTAMP-MAP` uses it too.
+    static let timestampOffsetSeconds = 1.0
+    static var timestampOffsetPTS: Int64 { Int64(timestampOffsetSeconds * 90_000) }
+
+    /// Group keyframes into segments of about `target` seconds.
+    /// A segment ends at the keyframe nearest to `target` seconds after its
+    /// start. No segment is shorter than `minimum`. A last segment shorter than `minimum` joins
+    /// the one before it. Durations sum to `totalDuration`.
+    static func segments(
+        keyframes: [CargoVODKeyframe],
+        totalDuration: Double,
+        target: Double = targetSegmentSeconds,
+        minimum: Double = minimumSegmentSeconds
+    ) -> [CargoHLSPlan.Segment] {
+        guard totalDuration > 0 else { return [] }
+        // Keep keyframes that rise strictly and lie inside the file.
+        var usable: [CargoVODKeyframe] = []
+        for keyframe in keyframes where keyframe.pts >= 0 && keyframe.pts < totalDuration {
+            if let last = usable.last, keyframe.pts <= last.pts || keyframe.packet <= last.packet { continue }
+            usable.append(keyframe)
+        }
+        guard let first = usable.first else { return [] }
+
+        // Cut at the keyframe nearest to `target` seconds after the segment start.
+        var cuts: [CargoVODKeyframe] = [first]
+        var previous: CargoVODKeyframe?
+        var position = 1
+        while position < usable.count {
+            let keyframe = usable[position]
+            let start = cuts[cuts.count - 1].pts
+            let distance = keyframe.pts - start
+            if distance >= target {
+                if let earlier = previous,
+                   earlier.pts - start >= minimum,
+                   target - (earlier.pts - start) < distance - target {
+                    cuts.append(earlier)
+                    previous = nil
+                    continue
+                }
+                cuts.append(keyframe)
+                previous = nil
+            } else {
+                previous = keyframe
+            }
+            position += 1
+        }
+        if cuts.count > 1, totalDuration - cuts[cuts.count - 1].pts < minimum {
+            cuts.removeLast()
+        }
+
+        var result: [CargoHLSPlan.Segment] = []
+        for (i, cut) in cuts.enumerated() {
+            let start = i == 0 ? 0 : cut.pts
+            let isLast = i == cuts.count - 1
+            let endPlaylist = isLast ? totalDuration : cuts[i + 1].pts
+            result.append(CargoHLSPlan.Segment(
+                start: start,
+                length: endPlaylist - start,
+                seekTime: cut.pts,
+                mediaLength: endPlaylist - cut.pts,
+                packetCount: isLast ? nil : cuts[i + 1].packet - cut.packet
+            ))
+        }
+        return result
+    }
+
+    /// Cache key from the path, size and modification time.
+    static func cacheKey(path: String, size: Int64, mtime: Double) -> String {
+        let text = "\(path)|\(size)|\(Int64((mtime * 1000).rounded()))"
+        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Parse `ffprobe -show_entries packet=pts_time,flags -of csv=p=0` output.
+    static func parseScan(_ text: String) -> (keyframes: [CargoVODKeyframe], packetCount: Int) {
+        var keyframes: [CargoVODKeyframe] = []
+        var packets = 0
+        text.enumerateLines { line, _ in
+            guard !line.isEmpty else { return }
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            let flags = fields.count > 1 ? fields[1] : ""
+            if flags.contains("K"), !flags.contains("D"), let pts = Double(fields[0]) {
+                keyframes.append(CargoVODKeyframe(pts: pts, packet: packets))
+            }
+            packets += 1
+        }
+        return (keyframes, packets)
+    }
+
+    /// Audio codecs that Apple devices play from MPEG-TS without a transcode.
+    static func canCopyAudio(codec: String?) -> Bool {
+        guard let codec else { return true }
+        return ["aac", "ac3", "eac3", "mp3"].contains(codec.lowercased())
+    }
+
+    /// Duration of one packet of copied audio. Zero when the audio is transcoded.
+    static func audioFrameSeconds(codec: String?, copyAudio: Bool) -> Double {
+        guard copyAudio, let codec else { return 0 }
+        switch codec.lowercased() {
+        case "ac3", "eac3": return 0.032
+        case "aac": return 0.0213
+        case "mp3": return 0.026
+        default: return 0
+        }
+    }
+
+    /// The ffmpeg arguments that make one segment.
+    ///
+    /// Video starts on the keyframe and stops after `packetCount` packets.
+    /// Copied audio packets cross the segment edge, so the cut is moved by half
+    /// a packet. A packet whose start lies before the edge by more than half a
+    /// packet goes to the earlier segment. All others go to the later segment.
+    /// No packet is lost or doubled. `-output_ts_offset` keeps source
+    /// timestamps plus `timestampOffsetSeconds`.
+    static func ffmpegArguments(
+        source: String,
+        output: String,
+        segment: CargoHLSPlan.Segment,
+        copyAudio: Bool,
+        audioFrame: Double = 0
+    ) -> [String] {
+        let seek = max(0, segment.seekTime - audioFrame / 2)
+        // `-t` counts from `-ss`. The end edge lies half a packet after the next keyframe.
+        let length = segment.mediaLength + (audioFrame > 0 ? audioFrame - 0.0005 : 0)
+        var args = [
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", String(format: "%.6f", seek),
+            "-i", source,
+            "-t", String(format: "%.6f", length),
+            "-map", "0:v:0", "-map", "0:a:0?",
+            "-c:v", "copy"
+        ]
+        if let packets = segment.packetCount {
+            args += ["-frames:v", String(packets)]
+        }
+        if copyAudio {
+            args += ["-c:a", "copy"]
+        } else {
+            args += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
+        }
+        args += [
+            "-copypriorss", "0",
+            "-sn", "-dn",
+            "-output_ts_offset", String(format: "%.6f", seek + timestampOffsetSeconds),
+            "-muxdelay", "0", "-muxpreload", "0",
+            "-f", "mpegts",
+            output
+        ]
+        return args
+    }
+}
+
+/// Runs the scan and the on-demand segment jobs.
+actor CargoVODHLS {
+    static let shared = CargoVODHLS()
+
+    struct Prepared: Sendable {
+        let plan: CargoHLSPlan
+        let timestampPTS: Int64
+    }
+
+    private struct Session {
+        let directory: URL
+        let source: URL
+        let segments: [CargoHLSPlan.Segment]
+        let copyAudio: Bool
+        let audioFrame: Double
+        let ffmpeg: String
+        var lastTouched: Date
+        var lastDemand: Int
+        var running: [Int: Process] = [:]
+        var queued: [Int] = []
+        var waiters: [Int: [CheckedContinuation<Bool, Never>]] = [:]
+    }
+
+    static let maxJobsPerSession = 2
+    static let prefetchCount = 2
+    static let idleLimit: TimeInterval = 30 * 60
+    /// How long session creation waits for a scan before it falls back.
+    static let scanBudget: TimeInterval = 40
+
+    private let logger = Logger(subsystem: "app.cargo.Cargo", category: "vod-hls")
+    private let indexDirectory: URL
+    private var sessions: [String: Session] = [:]
+    private var scans: [String: Task<CargoVODIndex?, Never>] = [:]
+
+    init(indexDirectory: URL? = nil) {
+        if let indexDirectory {
+            self.indexDirectory = indexDirectory
+        } else {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            self.indexDirectory = caches.appendingPathComponent("Cargo/vod-index", isDirectory: true)
+        }
+    }
+
+    // MARK: - Session
+
+    func owns(token: String) -> Bool { sessions[token] != nil }
+
+    /// Build the plan and make segment 0.
+    /// Returns `nil` when the caller must use the EVENT HLS path.
+    func prepare(
+        token: String,
+        source: URL,
+        durationSeconds: Double?,
+        audioCodec: String?,
+        cacheRoot: URL
+    ) async -> Prepared? {
+        pruneIdle()
+        guard let ffmpeg = TheaterMediaEngine.ffmpegPath(),
+              let ffprobe = TheaterMediaEngine.ffprobePath(),
+              let duration = durationSeconds, duration > 0,
+              let index = await index(for: source, ffprobe: ffprobe, budget: Self.scanBudget) else { return nil }
+
+        let segments = CargoVODPlanner.segments(
+            keyframes: index.keyframes,
+            totalDuration: duration
+        )
+        guard let plan = CargoHLSPlan(duration: duration, keyframeSegments: segments) else { return nil }
+
+        let directory = cacheRoot
+            .appendingPathComponent(token, isDirectory: true)
+            .appendingPathComponent("hls-0", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+        sessions[token] = Session(
+            directory: directory,
+            source: source,
+            segments: segments,
+            copyAudio: CargoVODPlanner.canCopyAudio(codec: audioCodec),
+            audioFrame: CargoVODPlanner.audioFrameSeconds(
+                codec: audioCodec,
+                copyAudio: CargoVODPlanner.canCopyAudio(codec: audioCodec)
+            ),
+            ffmpeg: ffmpeg,
+            lastTouched: Date(),
+            lastDemand: 0
+        )
+        guard await segmentURL(token: token, index: 0) != nil else {
+            release(token: token)
+            return nil
+        }
+        logger.info("VOD HLS ready: \(segments.count, privacy: .public) segments")
+        return Prepared(plan: plan, timestampPTS: CargoVODPlanner.timestampOffsetPTS)
+    }
+
+    func release(token: String) {
+        guard let session = sessions.removeValue(forKey: token) else { return }
+        for process in session.running.values where process.isRunning { process.terminate() }
+        for list in session.waiters.values { for waiter in list { waiter.resume(returning: false) } }
+    }
+
+    func releaseAll() {
+        for token in Array(sessions.keys) { release(token: token) }
+    }
+
+    // MARK: - Files
+
+    /// The segment file. Makes the segment when it is missing.
+    func segmentURL(token: String, index: Int) async -> URL? {
+        guard var session = sessions[token], index >= 0, index < session.segments.count else { return nil }
+        session.lastTouched = Date()
+        sessions[token] = session
+        let url = session.directory.appendingPathComponent(CargoHLSPlan.segmentName(index))
+        let alreadyThere = FileManager.default.fileExists(atPath: url.path)
+        noteDemand(token: token, index: index, startPrefetch: alreadyThere)
+        if alreadyThere { return url }
+        let ok = await produce(token: token, index: index)
+        return ok && FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func noteDemand(token: String, index: Int, startPrefetch: Bool) {
+        guard var session = sessions[token] else { return }
+        let previous = session.lastDemand
+        session.lastDemand = index
+        // A seek away from the play position drops the queued prefetches.
+        if index < previous || index > previous + Self.prefetchCount + 1 {
+            session.queued.removeAll()
+        }
+        sessions[token] = session
+        for next in (index + 1)...(index + Self.prefetchCount) where next < session.segments.count {
+            enqueue(token: token, index: next, front: false, pump: startPrefetch)
+        }
+    }
+
+    private func isDone(_ session: Session, _ index: Int) -> Bool {
+        let name = CargoHLSPlan.segmentName(index)
+        return FileManager.default.fileExists(atPath: session.directory.appendingPathComponent(name).path)
+    }
+
+    private func enqueue(token: String, index: Int, front: Bool, pump shouldPump: Bool) {
+        guard var session = sessions[token],
+              !isDone(session, index),
+              session.running[index] == nil,
+              !session.queued.contains(index) else { return }
+        if front { session.queued.insert(index, at: 0) } else { session.queued.append(index) }
+        sessions[token] = session
+        if shouldPump { pump(token: token) }
+    }
+
+    /// Wait for segment `index`. Returns `false` when the job fails.
+    private func produce(token: String, index: Int) async -> Bool {
+        guard let session = sessions[token] else { return false }
+        if isDone(session, index) { return true }
+        return await withCheckedContinuation { continuation in
+            guard var current = sessions[token] else {
+                continuation.resume(returning: false)
+                return
+            }
+            current.waiters[index, default: []].append(continuation)
+            // A demanded segment goes ahead of the prefetches.
+            if let position = current.queued.firstIndex(of: index) {
+                current.queued.remove(at: position)
+            }
+            if current.running[index] == nil { current.queued.insert(index, at: 0) }
+            sessions[token] = current
+            pump(token: token)
+        }
+    }
+
+    private func pump(token: String) {
+        while let session = sessions[token],
+              session.running.count < Self.maxJobsPerSession,
+              let index = session.queued.first {
+            var updated = session
+            updated.queued.removeFirst()
+            if isDone(updated, index) {
+                sessions[token] = updated
+                finish(token: token, index: index, success: true)
+                continue
+            }
+            let segment = updated.segments[index]
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: updated.ffmpeg)
+            let name = CargoHLSPlan.segmentName(index)
+            let finalURL = updated.directory.appendingPathComponent(name)
+            let tempURL = updated.directory.appendingPathComponent(name + ".part")
+            process.arguments = CargoVODPlanner.ffmpegArguments(
+                source: updated.source.path,
+                output: tempURL.path,
+                segment: segment,
+                copyAudio: updated.copyAudio,
+                audioFrame: updated.audioFrame
+            )
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            process.terminationHandler = { [weak self] finished in
+                let ok = finished.terminationStatus == 0
+                    && ((try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int) ?? 0) > 0
+                if ok {
+                    try? FileManager.default.removeItem(at: finalURL)
+                    try? FileManager.default.moveItem(at: tempURL, to: finalURL)
+                } else {
+                    try? FileManager.default.removeItem(at: tempURL)
+                }
+                Task { await self?.finish(token: token, index: index, success: ok) }
+            }
+            do {
+                try process.run()
+                updated.running[index] = process
+                sessions[token] = updated
+            } catch {
+                sessions[token] = updated
+                logger.error("VOD ffmpeg failed to start: \(error.localizedDescription, privacy: .public)")
+                finish(token: token, index: index, success: false)
+            }
+        }
+    }
+
+    private func finish(token: String, index: Int, success: Bool) {
+        guard var session = sessions[token] else { return }
+        session.running.removeValue(forKey: index)
+        let waiters = session.waiters.removeValue(forKey: index) ?? []
+        sessions[token] = session
+        for waiter in waiters { waiter.resume(returning: success) }
+        pump(token: token)
+    }
+
+    private func pruneIdle() {
+        let cutoff = Date().addingTimeInterval(-Self.idleLimit)
+        for (token, session) in sessions where session.lastTouched < cutoff {
+            release(token: token)
+        }
+    }
+
+    // MARK: - Keyframe index
+
+    /// Load the cached index or scan the file. Waits at most `budget` seconds.
+    /// A scan that outlasts the budget keeps running and fills the cache.
+    func index(for source: URL, ffprobe: String, budget: TimeInterval) async -> CargoVODIndex? {
+        let values = try? source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        guard let size = values?.fileSize, let modified = values?.contentModificationDate else { return nil }
+        let path = source.path
+        let mtime = modified.timeIntervalSince1970
+        let key = CargoVODPlanner.cacheKey(path: path, size: Int64(size), mtime: mtime)
+        let cacheURL = indexDirectory.appendingPathComponent("\(key).json")
+
+        if let data = try? Data(contentsOf: cacheURL),
+           let cached = try? JSONDecoder().decode(CargoVODIndex.self, from: data),
+           cached.path == path, cached.size == Int64(size), !cached.keyframes.isEmpty {
+            return cached
+        }
+
+        let task: Task<CargoVODIndex?, Never>
+        if let running = scans[key] {
+            task = running
+        } else {
+            let directory = indexDirectory
+            task = Task.detached(priority: .utility) {
+                let started = Date()
+                guard let scanned = Self.scan(source: source, ffprobe: ffprobe, size: Int64(size), mtime: mtime),
+                      !scanned.keyframes.isEmpty else { return nil }
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                if let data = try? JSONEncoder().encode(scanned) {
+                    try? data.write(to: cacheURL, options: .atomic)
+                }
+                Self.pruneOldIndexes(in: directory)
+                Logger(subsystem: "app.cargo.Cargo", category: "vod-hls")
+                    .info("keyframe scan took \(Date().timeIntervalSince(started), privacy: .public) s")
+                return scanned
+            }
+            scans[key] = task
+            Task { [weak self] in
+                _ = await task.value
+                await self?.scanFinished(key: key)
+            }
+        }
+        return await withTaskGroup(of: CargoVODIndex?.self) { group in
+            group.addTask { await task.value }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(budget))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func scanFinished(key: String) { scans.removeValue(forKey: key) }
+
+    /// Read video packets only. No decode.
+    nonisolated static func scan(source: URL, ffprobe: String, size: Int64, mtime: Double) -> CargoVODIndex? {
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: ffprobe)
+        process.arguments = [
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time,flags",
+            "-of", "csv=p=0",
+            source.path
+        ]
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return nil }
+            let parsed = CargoVODPlanner.parseScan(text)
+            return CargoVODIndex(
+                path: source.path,
+                size: size,
+                mtime: mtime,
+                packetCount: parsed.packetCount,
+                keyframes: parsed.keyframes
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    private nonisolated static func pruneOldIndexes(in directory: URL) {
+        let cutoff = Date().addingTimeInterval(-180 * 24 * 3600)
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        for file in files where file.pathExtension == "json" {
+            if let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+               date < cutoff {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+}
