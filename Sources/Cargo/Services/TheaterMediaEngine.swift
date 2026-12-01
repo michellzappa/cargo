@@ -531,6 +531,8 @@ actor TheaterMediaEngine {
     /// Current state of the browser stream for a file. Starts the copy when it is missing.
     func streamState(for videoURL: URL) async -> StreamState {
         let probed = await probe(fileURL: videoURL)
+        // ffprobe could not read the file: nothing to convert, serve the bytes as they are.
+        if probed.videoCodec == nil && probed.durationSeconds == nil { return .original }
         if probed.isDirectPlayCompatible, Self.hasFastStart(videoURL) {
             return .original
         }
