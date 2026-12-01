@@ -3,9 +3,16 @@ on:
   push:
     branches: [main]
   pull_request:
+# A pull request run gives way to the next push; a run on main finishes.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
-    runs-on: macos-26
+    # mz's Mac mini (self-hosted runner, label mz-mini): GitHub's hosted Mac
+    # runners ran short on 2026-12-01 and main runs failed with "not
+    # acquired". A fork's pull request stays on GitHub's Mac.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'mz-mini' || 'macos-26' }}
     defaults:
       run:
         working-directory: app
@@ -17,7 +24,7 @@ jobs:
         with:
           repository: michellzappa/easysubs
           path: easysubs
-      - run: brew install xcodegen
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
       - run: xcodegen generate
       - name: Stamp build identity
         run: |
