@@ -836,9 +836,9 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(CargoNavigationDestination.secondaryDestinations, expectedSecondary)
         XCTAssertEqual(CargoNavigationDestination.compactPrimary, expectedPrimary)
         XCTAssertEqual(CargoNavigationDestination.compactMore, expectedSecondary + [.settings])
-        XCTAssertEqual(CargoNavigationDestination.macSidebarOrder, expectedPrimary + expectedSecondary)
+        XCTAssertEqual(CargoNavigationDestination.macSidebarOrder, expectedPrimary + expectedSecondary.filter { $0 != .chill })
         XCTAssertEqual(
-            CargoNavigationDestination.compactAll.filter { $0 != .settings },
+            CargoNavigationDestination.compactAll.filter { $0 != .settings && $0 != .chill },
             CargoNavigationDestination.macSidebarOrder
         )
         XCTAssertEqual(CargoNavigationDestination.defaultDestination, .discover)

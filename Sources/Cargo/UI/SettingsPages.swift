@@ -119,7 +119,7 @@ private final class CargoGeneralControls: NSObject {
     init(coordinator: CargoCoordinator) {
         self.coordinator = coordinator
         super.init()
-        for page in CargoStartPage.allCases {
+        for page in CargoStartPage.allCases where page != .chill {
             startPagePopup.addItem(withTitle: page.displayName)
             startPagePopup.lastItem?.representedObject = page
         }

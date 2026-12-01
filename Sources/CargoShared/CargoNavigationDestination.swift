@@ -82,16 +82,19 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     static let secondaryDestinations: [Self] = allCases.filter { $0.section == .secondary }
     static let systemDestinations: [Self] = allCases.filter { $0.section == .system }
 
+    /// Chill is a release search window on Mac. It has no sidebar page. iPhone still lists it until its Discover rework.
+    static let macHiddenDestinations: Set<Self> = [.chill]
+
     /// Grouped sections rendered directly in the macOS sidebar.
     static var macSidebarSections: [(section: CargoNavigationSection, items: [Self])] {
         [
             (.primary, primaryDestinations),
-            (.secondary, secondaryDestinations)
+            (.secondary, secondaryDestinations.filter { !macHiddenDestinations.contains($0) })
         ]
     }
 
-    /// Flat macOS sidebar order matching the shared registry.
-    static var macSidebarOrder: [Self] { primaryDestinations + secondaryDestinations }
+    /// Flat macOS sidebar order matching the shared registry, without hidden destinations.
+    static var macSidebarOrder: [Self] { macSidebarSections.flatMap(\.items) }
 
     /// Primary tabs rendered directly in the iPhone tab bar (plus a 4th More hub tab).
     static var compactPrimary: [Self] { primaryDestinations }

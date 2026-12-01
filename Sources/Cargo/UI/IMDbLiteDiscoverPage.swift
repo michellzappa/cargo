@@ -1,13 +1,13 @@
 import AppKit
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteGenre
-import enum CargoRemoteKit.CargoIMDbLiteMediaType
+import enum CargoRemoteKit.CargoDiscoverKind
+import enum CargoRemoteKit.CargoDiscoverQuerySource
 import struct CargoRemoteKit.CargoIMDbLitePerson
 import struct CargoRemoteKit.CargoIMDbLitePersonCredit
 import struct CargoRemoteKit.CargoIMDbLitePersonSummary
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteSearchPage
-import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 
 /// Native macOS Discover page backed by the same IMDb Lite TMDB endpoints as iPhone.
 @MainActor
@@ -18,21 +18,20 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private var scope = CargoDiscoverScope.titles
     private let lookup = CargoDiscoverLookup()
-    private var mediaType: CargoIMDbLiteMediaType = .all
+    private let browser = CargoDiscoverBrowser()
     private var viewMode: ViewMode = .posters
 
     private var titleResults: [CargoIMDbLiteSearchHit] = []
     private var nextTitlePage: Int?
     private var paginationCheckPending = false
-    private var source: CargoDiscoverSource = .trending
     private var hasRequestedTitles = false
     private var cachedAt: Date?
     private var genreTask: Task<Void, Never>?
 
-    private var submittedQuery: String {
-        if case .search(let query) = source { return query }
-        return ""
-    }
+    private var submittedQuery: String { browser.searchText }
+    private var menuSignature: [CargoDiscoverSourceGroup] = []
+    private var chipSignature: [CargoDiscoverChip] = []
+    private var streamerTasks: [CargoDiscoverKind: Task<Void, Never>] = [:]
 
     private var selectedPerson: CargoIMDbLitePerson?
     private var selectedPersonName: String?
@@ -53,6 +52,26 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return picker
     }()
 
+    private lazy var kindSegment: NSSegmentedControl = {
+        let control = modernFilterSegments(labels: CargoDiscoverKind.allCases.map(\.title), action: #selector(kindChanged(_:)))
+        control.selectedSegment = CargoDiscoverKind.allCases.firstIndex(of: browser.kind) ?? 0
+        return control
+    }()
+
+    private lazy var sourcePopup: NSPopUpButton = {
+        let popup = modernFilterPopup(width: 190, symbolName: "square.stack")
+        popup.setAccessibilityLabel("Source")
+        return popup
+    }()
+
+    private lazy var chipsStack: NSStackView = {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 6
+        stack.setContentHuggingPriority(.required, for: .horizontal)
+        return stack
+    }()
+
     private lazy var filterButton = barButton("Filters", action: #selector(showFilters(_:)))
     private let freshnessLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let paginationLabel = Theme.label("Loading more titles…", style: .caption, color: .secondaryLabelColor)
@@ -60,6 +79,13 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private lazy var resetFilterButton: NSButton = {
         let button = barButton("Back to People", action: #selector(backToPeople))
+        button.controlSize = .regular
+        button.isHidden = true
+        return button
+    }()
+
+    private lazy var browsePersonButton: NSButton = {
+        let button = barButton("Browse Titles", action: #selector(browsePerson))
         button.controlSize = .regular
         button.isHidden = true
         return button
@@ -92,12 +118,13 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     deinit {
         activeTask?.cancel()
         genreTask?.cancel()
+        streamerTasks.values.forEach { $0.cancel() }
     }
 
     override func headerAccessories() -> [NSView]? {
         [
-            scopePicker, searchField, filterButton, viewModeSegment, resetFilterButton,
-            freshnessLabel, paginationLabel, retryTitlesButton
+            kindSegment, scopePicker, searchField, sourcePopup, filterButton, viewModeSegment, resetFilterButton,
+            browsePersonButton, chipsStack, freshnessLabel, paginationLabel, retryTitlesButton
         ]
     }
 
@@ -121,6 +148,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         lookup.onChange = { [weak self] in self?.reload() }
         reload()
         loadInitialTitlesIfAvailable()
+        loadGenres()
+        loadStreamers(for: browser.kind)
     }
 
     override var subtitle: String {
@@ -134,8 +163,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return lookup.query.isEmpty ? scope.emptyPrompt : "\(scope.label) matching “\(lookup.query)”"
         }
         if isLoading { return "Loading titles…" }
-        let heading = submittedQuery.isEmpty ? source.heading : "Search \"\(submittedQuery)\""
-        return "\(heading) · \(titleResults.count) titles"
+        return "\(browser.heading) · \(titleResults.count) titles"
     }
 
     override var emptyState: EmptyState {
@@ -164,9 +192,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return EmptyState(
             symbol: "sparkles",
             title: "No titles found",
-            detail: submittedQuery.isEmpty
-                ? source.heading
-                : "No TMDB results for \"\(submittedQuery)\"."
+            detail: browser.emptyDetail
         )
     }
 
@@ -200,13 +226,16 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     override func refreshAccessories() {
         let isTitlesMode = scope == .titles
         let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
+        kindSegment.isHidden = !isTitlesMode
+        kindSegment.selectedSegment = CargoDiscoverKind.allCases.firstIndex(of: browser.kind) ?? 0
+        sourcePopup.isHidden = !isTitlesMode
+        refreshSourceMenu()
+        refreshChips()
         filterButton.isHidden = !isTitlesMode
-        filterButton.isEnabled = genreTask == nil
-        let filter = [source.filterName, mediaType == .all || source.mediaTypes.isEmpty ? nil : mediaType.title]
-            .compactMap { $0 }.joined(separator: " · ")
-        filterButton.title = filter.isEmpty ? "Filters" : filter + " ▾"
-        filterButton.setAccessibilityLabel(filter.isEmpty ? "Filters" : "Filters, " + filter)
-        freshnessLabel.stringValue = cachedAt.map(CargoDiscoverSource.cacheLabel(fetchedAt:)) ?? ""
+        let activeFilters = browser.chips.filter { $0.kind != .source }.count
+        filterButton.title = activeFilters == 0 ? "Filters" : "Filters (\(activeFilters))"
+        browsePersonButton.isHidden = selectedPerson == nil
+        freshnessLabel.stringValue = cachedAt.map(CargoDiscoverBrowser.cacheLabel(fetchedAt:)) ?? ""
         freshnessLabel.isHidden = !isTitlesMode || cachedAt == nil
         viewModeSegment.isHidden = !isTitlesMode && !inPersonDetail
         resetFilterButton.isHidden = !inPersonDetail
@@ -252,8 +281,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
 
         let rows = titleResults.map { titleRow(for: $0) }
-        let heading = submittedQuery.isEmpty ? source.heading : "Results for \"\(submittedQuery)\""
-        return [ListSection(title: heading, rows: rows)]
+        return [ListSection(title: browser.heading, rows: rows)]
     }
 
     private var shouldShowPosterGrid: Bool {
@@ -275,7 +303,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let openDetails = RowAction(title: "View Details") { [weak self] in
             self?.showDetail(for: hit)
         }
-        let searchReleases = RowAction(title: "Search Releases") { [weak self] in
+        let searchReleases = RowAction(title: "Find Releases") { [weak self] in
             self?.coordinator.requestChillSearch(query: chillQuery)
         }
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
@@ -447,19 +475,11 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         isLoading = true
         reload()
 
-        let request = source.request(mediaType: mediaType, page: page)
+        let query = browser.query(page: page)
         activeTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
             do {
-                let response: CargoIMDbLiteSearchPage
-                switch request {
-                case .trending(let page):
-                    response = try await coordinator.imdbLiteTrending(page: page)
-                case .recent(let recent):
-                    response = try await coordinator.imdbLiteRecent(recent)
-                case .search(let search):
-                    response = try await coordinator.imdbLiteSearch(search)
-                }
+                let response = try await coordinator.discover(query)
                 guard !Task.isCancelled else { return }
                 if append {
                     var seen = Set(titleResults.map(\.id))
@@ -517,22 +537,122 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     func browse(genre: CargoIMDbLiteGenre) {
-        selectSource(.genre(genre))
+        returnToTitles()
+        browser.setGenre(id: genre.id, name: genre.name)
+        reloadTitlesFromBrowser()
     }
 
-    private func selectSource(_ newSource: CargoDiscoverSource) {
+    private func selectSource(_ newSource: CargoDiscoverQuerySource) {
+        returnToTitles()
+        browser.select(newSource)
+        reloadTitlesFromBrowser()
+    }
+
+    private func returnToTitles() {
         dismissDetail()
         scope = .titles
         scopePicker.selectItem(at: CargoDiscoverScope.titles.rawValue)
         selectedPerson = nil
         selectedPersonName = nil
-        source = newSource
         lookup.clear()
-        if newSource != .trending {
-            mediaType = newSource.defaultMediaType(keeping: mediaType)
-        }
-        searchField.stringValue = submittedQuery
+    }
+
+    private func reloadTitlesFromBrowser() {
+        searchField.stringValue = browser.searchText
         loadTitles(page: 1, append: false)
+    }
+
+    private func refreshSourceMenu() {
+        let groups = browser.sourceGroups
+        guard groups != menuSignature else { return }
+        menuSignature = groups
+        let menu = NSMenu()
+        for group in groups {
+            menu.addItem(NSMenuItem.sectionHeader(title: group.title))
+            for entry in group.items {
+                let item = NSMenuItem(title: entry.title, action: #selector(chooseSource(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = entry.source
+                item.state = entry.isSelected ? .on : .off
+                menu.addItem(item)
+            }
+        }
+        sourcePopup.menu = menu
+        if let selected = menu.items.first(where: { $0.state == .on }) { sourcePopup.select(selected) }
+    }
+
+    private func refreshChips() {
+        let chips = browser.chips
+        guard chips != chipSignature else { return }
+        chipSignature = chips
+        chipsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (index, chip) in chips.enumerated() {
+            let button = NSButton(title: chip.label + " ✕", target: self, action: #selector(removeChip(_:)))
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+            button.tag = index
+            button.setAccessibilityLabel("Remove \(chip.label)")
+            chipsStack.addArrangedSubview(button)
+        }
+        if !chips.isEmpty {
+            let clear = NSButton(title: "Clear", target: self, action: #selector(clearAll))
+            clear.bezelStyle = .inline
+            clear.controlSize = .small
+            chipsStack.addArrangedSubview(clear)
+        }
+        chipsStack.isHidden = chips.isEmpty
+    }
+
+    private func loadGenres() {
+        genreTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let genres = try? await coordinator.imdbLiteGenres(), !Task.isCancelled {
+                browser.setGenres(genres)
+            }
+            genreTask = nil
+        }
+    }
+
+    private func loadStreamers(for kind: CargoDiscoverKind) {
+        streamerTasks[kind]?.cancel()
+        streamerTasks[kind] = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let list = try? await coordinator.discoverStreamers(kind: kind), !Task.isCancelled {
+                browser.setStreamers(list, for: kind)
+                refreshAccessories()
+            }
+            streamerTasks[kind] = nil
+        }
+    }
+
+    @objc private func kindChanged(_ sender: NSSegmentedControl) {
+        let kind = CargoDiscoverKind.allCases[min(max(sender.selectedSegment, 0), CargoDiscoverKind.allCases.count - 1)]
+        guard kind != browser.kind else { return }
+        browser.setKind(kind)
+        if browser.streamers[kind] == nil { loadStreamers(for: kind) }
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func chooseSource(_ sender: NSMenuItem) {
+        guard let source = sender.representedObject as? CargoDiscoverQuerySource else { return }
+        selectSource(source)
+    }
+
+    @objc private func removeChip(_ sender: NSButton) {
+        let chips = browser.chips
+        guard chips.indices.contains(sender.tag) else { return }
+        browser.remove(chips[sender.tag])
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func clearAll() {
+        browser.clear()
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func browsePerson() {
+        guard let person = selectedPerson else { return }
+        selectSource(.person(id: person.id, name: person.name))
     }
 
     @objc private func changeScope(_ sender: NSPopUpButton) {
@@ -545,7 +665,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         selectedPersonName = nil
         loadError = nil
         scope = choice
-        searchField.stringValue = scope == .titles ? submittedQuery : ""
+        searchField.stringValue = scope == .titles ? browser.searchText : ""
         lookup.clear()
         if scope == .titles { loadInitialTitlesIfAvailable() }
         view.window?.makeFirstResponder(searchField)
@@ -554,81 +674,78 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     @objc private func showFilters(_ sender: NSButton) {
         let menu = NSMenu()
-        func add(_ title: String, action: Selector, value: Any? = nil, selected: Bool = false) {
+        func add(_ title: String, to menu: NSMenu, action: Selector, value: Any? = nil, selected: Bool = false) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             item.representedObject = value
             item.state = selected ? .on : .off
             menu.addItem(item)
         }
-
-        add("Trending Movies", action: #selector(selectFeed(_:)), value: false, selected: source == .trending)
-        add("Recent", action: #selector(selectFeed(_:)), value: true, selected: source == .recent)
-        add("Choose Genre…", action: #selector(promptGenres))
-        if source.mediaTypes.count > 1 {
-            menu.addItem(.separator())
-            for type in source.mediaTypes {
-                add(type.title, action: #selector(selectMediaType(_:)), value: type, selected: mediaType == type)
-            }
+        func submenu(_ title: String) -> NSMenu {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: title)
+            item.submenu = sub
+            menu.addItem(item)
+            return sub
         }
-        if source.filterName != nil {
+
+        let genreMenu = submenu("Genre")
+        add("Any genre", to: genreMenu, action: #selector(chooseGenre(_:)), selected: browser.filters.genreID == nil)
+        for genre in browser.kindGenres {
+            add(genre.name, to: genreMenu, action: #selector(chooseGenre(_:)), value: genre,
+                selected: browser.filters.genreID == genre.id)
+        }
+        let yearMenu = submenu("Year")
+        for preset in CargoDiscoverYearPreset.allCases {
+            add(preset.title, to: yearMenu, action: #selector(chooseYear(_:)), value: preset,
+                selected: browser.yearPreset == preset)
+        }
+        let ratingMenu = submenu("Minimum rating")
+        for rating in CargoDiscoverBrowser.ratingChoices {
+            add(rating.map { "\(Int($0))+" } ?? "Any rating", to: ratingMenu, action: #selector(chooseRating(_:)),
+                value: rating ?? 0, selected: browser.filters.minRating == rating)
+        }
+        menu.addItem(.separator())
+        add("Hide titles in Library", to: menu, action: #selector(toggleHideLibrary), selected: browser.filters.hideInLibrary)
+        add("Hide titles on Watchlist", to: menu, action: #selector(toggleHideWatchlist), selected: browser.filters.hideOnWatchlist)
+        if browser.hasActiveState {
             menu.addItem(.separator())
-            add("Clear Filter", action: #selector(clearFilter))
+            add("Clear", to: menu, action: #selector(clearAll))
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
     }
 
-    @objc private func clearFilter() { selectSource(.trending) }
-
-    @objc private func selectFeed(_ sender: NSMenuItem) {
-        selectSource(sender.representedObject as? Bool == true ? .recent : .trending)
+    @objc private func chooseGenre(_ sender: NSMenuItem) {
+        let genre = sender.representedObject as? CargoIMDbLiteGenre
+        browser.setGenre(id: genre?.id, name: genre?.name)
+        reloadTitlesFromBrowser()
     }
 
-    @objc private func selectMediaType(_ sender: NSMenuItem) {
-        guard let type = sender.representedObject as? CargoIMDbLiteMediaType, mediaType != type else { return }
-        mediaType = type
-        loadTitles(page: 1, append: false)
+    @objc private func chooseYear(_ sender: NSMenuItem) {
+        guard let preset = sender.representedObject as? CargoDiscoverYearPreset else { return }
+        browser.setYear(preset)
+        reloadTitlesFromBrowser()
     }
 
-    @objc private func promptGenres() {
-        guard genreTask == nil else { return }
-        genreTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer {
-                genreTask = nil
-                refreshAccessories()
-            }
-            do {
-                let genres = try await coordinator.imdbLiteGenres()
-                guard !Task.isCancelled, scope == .titles, view.window != nil else { return }
-                let menu = NSMenu()
-                if genres.isEmpty {
-                    menu.addItem(withTitle: "No genres found", action: nil, keyEquivalent: "")
-                }
-                for genre in genres {
-                    let suffix = genre.mediaTypes.count == 1 ? " (\(genre.mediaTypes[0].title))" : ""
-                    let item = NSMenuItem(title: genre.name + suffix, action: #selector(chooseGenre(_:)), keyEquivalent: "")
-                    item.target = self
-                    item.representedObject = genre
-                    if case .genre(let selected) = source, selected.id == genre.id { item.state = .on }
-                    menu.addItem(item)
-                }
-                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: filterButton.bounds.maxY), in: filterButton)
-            } catch {
-                guard !Task.isCancelled, scope == .titles, view.window != nil else { return }
-                NSAlert(error: error).runModal()
-            }
-        }
-        refreshAccessories()
+    @objc private func chooseRating(_ sender: NSMenuItem) {
+        let value = sender.representedObject as? Double ?? 0
+        browser.setMinRating(value > 0 ? value : nil)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func toggleHideLibrary() {
+        browser.setHideInLibrary(!browser.filters.hideInLibrary)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func toggleHideWatchlist() {
+        browser.setHideOnWatchlist(!browser.filters.hideOnWatchlist)
+        reloadTitlesFromBrowser()
     }
 
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
         viewMode = ViewMode(rawValue: sender.selectedSegment) ?? .posters
         reload()
-    }
-
-    @objc private func chooseGenre(_ sender: NSMenuItem) {
-        if let genre = sender.representedObject as? CargoIMDbLiteGenre { browse(genre: genre) }
     }
 
     @objc private func backToPeople() {
@@ -645,7 +762,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let query = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         dismissDetail()
         if scope == .titles {
-            selectSource(query.isEmpty ? .trending : .search(query))
+            browser.searchText = query
+            reloadTitlesFromBrowser()
         } else {
             searchLookup(text: query, debounce: false)
         }
@@ -672,7 +790,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         guard let field = notification.object as? NSSearchField, field === searchField else { return }
         if scope == .titles {
             if field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !submittedQuery.isEmpty {
-                selectSource(.trending)
+                browser.searchText = ""
+                reloadTitlesFromBrowser()
             }
         } else {
             searchLookup(text: field.stringValue, debounce: true)

@@ -14,11 +14,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate {
     private let refreshItem = NSToolbarItem(itemIdentifier: ToolbarID.refresh)
     private var refreshing = false
     private var searchWindowController: CargoSearchWindowController?
+    private let releaseSearchWindowController: ReleaseSearchWindowController
     var openSettings: (() -> Void)?
 
     init(coordinator: CargoCoordinator) {
         self.coordinator = coordinator
         self.navigation = CargoNavigationViewController(coordinator: coordinator)
+        self.releaseSearchWindowController = ReleaseSearchWindowController(coordinator: coordinator)
 
         let window = NSWindow(contentViewController: navigation)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]

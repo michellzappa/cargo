@@ -61,7 +61,7 @@ enum CargoDiscoverSource: Equatable {
     }
 
     static func cacheLabel(fetchedAt: Date) -> String {
-        "Cached results from \(fetchedAt.formatted(date: .abbreviated, time: .shortened))"
+        CargoDiscoverBrowser.cacheLabel(fetchedAt: fetchedAt)
     }
 }
 
