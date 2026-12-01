@@ -2,10 +2,17 @@ import CargoRemoteKit
 import Foundation
 import Observation
 import Security
+import UIKit
 
 @MainActor
 @Observable
 final class CargoClientModel {
+    /// The platform this client reports to the resident. The Devices list
+    /// uses it to tell an iPad from an iPhone.
+    static var presencePlatform: String {
+        UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS"
+    }
+
     enum ConnectionState: Equatable {
         case disconnected
         case connecting
@@ -198,7 +205,7 @@ final class CargoClientModel {
             let registration = CargoRemotePresenceRegistration(
                 id: clientID,
                 name: name.isEmpty ? defaultClientName : name,
-                platform: "iOS"
+                platform: Self.presencePlatform
             )
             let remotePresence = try await remote.registerPresence(registration)
             let remoteSnapshot = try await remote.snapshot()
@@ -574,7 +581,7 @@ final class CargoClientModel {
                 do {
                     currentPresence = try await api.heartbeatPresence(clientID: clientID)
                 } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
-                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "iOS")
+                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: Self.presencePlatform)
                     currentPresence = try await api.registerPresence(registration)
                     guard self.api === api, !Task.isCancelled else { return }
                     eventRevision = nil
