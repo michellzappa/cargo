@@ -664,7 +664,7 @@ final class FilesPageViewController: PageViewController {
                 isSeparatorBefore: true,
                 confirmation: .init(
                     message: "Delete “\(file.displayPath)” from Put.io?",
-                    detail: "It goes to Put.io's trash; empty the trash in Settings → Put.io to free the space. Local copies are not affected.",
+                    detail: "It goes to Put.io's trash; empty the trash in Settings → Sources to free the space. Local copies are not affected.",
                     button: "Delete",
                     pluralMessage: "Delete %d files from Put.io?"
                 )
@@ -713,7 +713,7 @@ final class FilesPageViewController: PageViewController {
                 isSeparatorBefore: true,
                 confirmation: .init(
                     message: "Delete “\(archive.displayPath)” from Put.io?",
-                    detail: "It goes to Put.io's trash; empty the trash in Settings → Put.io to free the space.",
+                    detail: "It goes to Put.io's trash; empty the trash in Settings → Sources to free the space.",
                     button: "Delete",
                     pluralMessage: "Delete %d files from Put.io?"
                 )
@@ -1745,7 +1745,7 @@ final class LibraryPageViewController: PageViewController {
                 case .needsSetup:
                     let alert = NSAlert()
                     alert.messageText = "Pair an Apple TV first"
-                    alert.informativeText = "Open Settings → Apple TV, pair the TV running Infuse, then try again."
+                    alert.informativeText = "Open Settings → Devices, pair the TV running Infuse, then try again."
                     alert.addButton(withTitle: "OK")
                     alert.runModal()
                 }

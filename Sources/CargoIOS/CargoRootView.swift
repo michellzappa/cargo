@@ -1542,88 +1542,98 @@ struct CargoInboxView: View {
 
 struct CargoSettingsView: View {
     @Environment(CargoClientModel.self) private var model
+    @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
     @State private var watchlistURL = ""
 
     var body: some View {
         Form {
-                Section("Connection") {
-                    Label(model.connectionState.label, systemImage: "network")
-                    LabeledContent("Resident", value: model.residentAddress)
-                    if let snapshot = model.snapshot {
-                        LabeledContent("Updated", value: snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))
-                    }
+            Section("Resident") {
+                Label(model.connectionState.label, systemImage: "network")
+                LabeledContent("Address", value: model.residentAddress)
+                if let snapshot = model.snapshot {
+                    LabeledContent("Updated", value: snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))
                 }
-                Section("My Watchlist") {
-                    TextField("https://www.imdb.com/user/…/watchlist/", text: $watchlistURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    Button("Save and refresh") {
-                        model.setWatchlistURL(watchlistURL)
-                        Task { await model.updatePersonalWatchlist() }
-                    }
-                    Text("Leave blank to use the resident watchlist. A personal IMDb list applies only to this device.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    if let snapshot = model.snapshot, !snapshot.watchlistStatus.isEmpty {
-                        Text(snapshot.watchlistStatus)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Section("About") {
-                    LabeledContent("Version", value: CargoAppInfo.version)
-                    LabeledContent("Build", value: CargoAppInfo.build)
-                    LabeledContent("Commit", value: CargoAppInfo.commit)
-                }
-                Section {
-                    Picker(
-                        "Default Screen",
-                        selection: Binding(
-                            get: { model.defaultScreenID },
-                            set: { id in
-                                model.setDefaultScreen(model.playTargets.first { $0.target == id.map(CargoPlayTarget.screen) })
-                            }
-                        )
-                    ) {
-                        Text("Automatic").tag(UUID?.none)
-                        ForEach(model.playTargets.filter { $0.target != .thisDevice }) { screen in
-                            if case .screen(let id) = screen.target { Text(screen.name).tag(UUID?.some(id)) }
-                        }
-                    }
-                } header: {
-                    Text("Play")
-                } footer: {
-                    Text("Automatic uses the last screen you played on.")
-                }
-                Section("Startup") {
-                    Picker(
-                        "Start in",
-                        selection: Binding(
-                            get: { model.startTab },
-                            set: { model.setStartTab($0) }
-                        )
-                    ) {
-                        ForEach(CargoNavigationDestination.compactAll) { tab in
-                            Text(tab.title).tag(tab)
-                        }
-                    }
-                }
-                if let disk = model.snapshot?.disk {
-                    Section("Put.io storage") {
-                        CargoDiskStatusView(disk: disk)
-                    }
-                }
-                Section {
-                    Button("Refresh") { Task { await model.refresh() } }
-                    Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
-                }
+                Button("Refresh") { Task { await model.refresh() } }
+                Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
                 if let lastError = model.lastError {
-                    Section("Last error") { Text(lastError).foregroundStyle(.secondary) }
+                    Text(lastError).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Settings")
-            .onAppear { watchlistURL = model.watchlistURL }
+            Section("This Device") {
+                Picker(
+                    "Start in",
+                    selection: Binding(
+                        get: { model.startTab },
+                        set: { model.setStartTab($0) }
+                    )
+                ) {
+                    ForEach(CargoNavigationDestination.compactAll) { tab in
+                        Text(tab.title).tag(tab)
+                    }
+                }
+                TextField("https://www.imdb.com/user/…/watchlist/", text: $watchlistURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                Button("Save Watchlist and Refresh") {
+                    model.setWatchlistURL(watchlistURL)
+                    Task { await model.updatePersonalWatchlist() }
+                }
+                Text("Leave the watchlist blank to use the resident watchlist. A personal IMDb list applies only to this device.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if let snapshot = model.snapshot, !snapshot.watchlistStatus.isEmpty {
+                    Text(snapshot.watchlistStatus)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Picker(
+                    "Default Screen",
+                    selection: Binding(
+                        get: { model.defaultScreenID },
+                        set: { id in
+                            model.setDefaultScreen(model.playTargets.first { $0.target == id.map(CargoPlayTarget.screen) })
+                        }
+                    )
+                ) {
+                    Text("Automatic").tag(UUID?.none)
+                    ForEach(model.playTargets.filter { $0.target != .thisDevice }) { screen in
+                        if case .screen(let id) = screen.target { Text(screen.name).tag(UUID?.some(id)) }
+                    }
+                }
+            } header: {
+                Text("Play")
+            } footer: {
+                Text("Automatic uses the last screen you played on.")
+            }
+            Section {
+                Picker("Subtitles", selection: $subtitlePreferenceValue) {
+                    Text("System").tag(CargoPlaybackSubtitlePreference.system.storageValue)
+                    Text("Off").tag(CargoPlaybackSubtitlePreference.off.storageValue)
+                    if case .language(let code) = CargoPlaybackSubtitlePreference(storageValue: subtitlePreferenceValue) {
+                        Text(Locale.current.localizedString(forLanguageCode: code) ?? code).tag(subtitlePreferenceValue)
+                    }
+                }
+            } header: {
+                Text("Subtitles")
+            } footer: {
+                Text("Applies to playback on this iPhone. Pick a language in the player to set one.")
+            }
+            if let disk = model.snapshot?.disk {
+                Section("Put.io storage") {
+                    CargoDiskStatusView(disk: disk)
+                }
+            }
+            Section("About") {
+                LabeledContent("Version", value: CargoAppInfo.version)
+                LabeledContent("Build", value: CargoAppInfo.build)
+                LabeledContent("Commit", value: CargoAppInfo.commit)
+            }
+        }
+        .navigationTitle("Settings")
+        .onAppear { watchlistURL = model.watchlistURL }
     }
 }
 
