@@ -69,6 +69,9 @@ final class DiscoverDetailViewController: NSViewController {
     private let contentStack = NSStackView()
     private let heroCard = NSVisualEffectView()
     private let backdropView = NSImageView()
+    private let factsSkeleton = TitleDetailSkeleton(height: 20, widths: [56, 64, 47])
+    private let synopsisSkeleton = TitleDetailSkeleton(height: 52, widths: [0, 0, 144], vertical: true)
+    private let castSkeleton = TitleDetailSkeleton(height: 86, widths: [58, 58, 58])
     private let titleLabel = Theme.label(style: .pageTitle, wraps: true)
     private let originalTitleLabel = Theme.label(style: .caption, color: .secondaryLabelColor, wraps: true)
     private let taglineLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
@@ -101,6 +104,7 @@ final class DiscoverDetailViewController: NSViewController {
     private var ratingsTask: Task<Void, Never>?
     private var enrichmentTask: Task<Void, Never>?
     private var omdbRatings: OMDBRatings?
+    private var pendingDetailRequests = 0
 
     init(
         seed: DiscoverTitle,
@@ -178,6 +182,7 @@ final class DiscoverDetailViewController: NSViewController {
         contentStack.addArrangedSubview(actionStack)
         contentStack.addArrangedSubview(personalActions)
         contentStack.addArrangedSubview(statusLabel)
+        contentStack.addArrangedSubview(castSkeleton)
         contentStack.addArrangedSubview(sectionsStack)
 
         let backdropAspect = backdropView.heightAnchor.constraint(equalTo: backdropView.widthAnchor, multiplier: 9.0 / 16.0)
@@ -202,6 +207,7 @@ final class DiscoverDetailViewController: NSViewController {
             actionStack.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             personalActions.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             statusLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32),
+            castSkeleton.widthAnchor.constraint(equalTo: heroCard.widthAnchor),
             sectionsStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor, constant: -32)
         ])
     }
@@ -231,6 +237,7 @@ final class DiscoverDetailViewController: NSViewController {
         backdropView.wantsLayer = true
         backdropView.layer?.cornerRadius = 12
         backdropView.layer?.masksToBounds = true
+        backdropView.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
         backdropView.translatesAutoresizingMaskIntoConstraints = false
         backdropView.isHidden = true
 
@@ -262,7 +269,9 @@ final class DiscoverDetailViewController: NSViewController {
             metadataLabel,
             ratingsLabel,
             genreLabel,
+            factsSkeleton,
             overviewLabel,
+            synopsisSkeleton,
             awardsLabel
         ])
         copyStack.orientation = .vertical
@@ -270,6 +279,8 @@ final class DiscoverDetailViewController: NSViewController {
         copyStack.spacing = 5
         copyStack.setCustomSpacing(9, after: genreLabel)
         copyStack.translatesAutoresizingMaskIntoConstraints = false
+        factsSkeleton.widthAnchor.constraint(equalTo: copyStack.widthAnchor).isActive = true
+        synopsisSkeleton.widthAnchor.constraint(equalTo: copyStack.widthAnchor).isActive = true
 
         heroCard.addSubview(copyStack)
         NSLayoutConstraint.activate([
@@ -340,9 +351,10 @@ final class DiscoverDetailViewController: NSViewController {
         guard seed.releaseReference == nil, seed.bookmarkHit == nil, seed.imdbLiteKey == nil,
               resolvedIMDbID == nil, coordinator.hasTMDBKey else { return }
 
-        statusLabel.stringValue = "Loading details from TMDB…"
+        beginLoadingDetails()
         requestTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { finishLoadingDetails() }
             do {
                 let metadata = try await coordinator.fetchDiscoverMetadata(
                     title: seed.title,
@@ -395,6 +407,7 @@ final class DiscoverDetailViewController: NSViewController {
         genreLabel.stringValue = genres.isEmpty ? seed.networks.joined(separator: "  ·  ") : genres.joined(separator: "  ·  ")
         genreLabel.isHidden = genreLabel.stringValue.isEmpty
         overviewLabel.stringValue = metadata?.overview ?? seed.overview ?? "No synopsis available."
+        updateDetailSkeleton()
 
         shareTheaterButton.title = seed.kind == .series ? "Share Series in Theater…" : "Share in Theater…"
         shareTheaterButton.isHidden = onShareInTheater == nil
@@ -565,8 +578,10 @@ final class DiscoverDetailViewController: NSViewController {
             ?? resolvedIMDbID
         let reference = seed.releaseReference
         guard key != nil || reference != nil else { return }
+        beginLoadingDetails()
         enrichmentTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { finishLoadingDetails() }
             var resolvedKey = key
             if resolvedKey == nil, let reference,
                let page = try? await coordinator.imdbLiteSearch(reference.searchRequest) {
@@ -582,6 +597,27 @@ final class DiscoverDetailViewController: NSViewController {
             self.refreshPlaybackButton()
             self.refreshPersonalActions()
         }
+    }
+
+    private func beginLoadingDetails() {
+        pendingDetailRequests += 1
+        updateDetailSkeleton()
+    }
+
+    private func finishLoadingDetails() {
+        pendingDetailRequests -= 1
+        updateDetailSkeleton()
+    }
+
+    private func updateDetailSkeleton() {
+        let isLoading = pendingDetailRequests > 0 && imdbLiteTitle == nil
+        let synopsis = tmdbMetadata?.overview ?? seed.overview
+        let hasSynopsis = synopsis?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        backdropView.isHidden = !isLoading && imdbLiteTitle?.backdropURL.flatMap(URL.init(string:)) == nil
+        factsSkeleton.isHidden = !isLoading
+        synopsisSkeleton.isHidden = !isLoading || hasSynopsis
+        overviewLabel.isHidden = isLoading && !hasSynopsis
+        castSkeleton.isHidden = !isLoading
     }
 
     private var isSeries: Bool {
@@ -1011,6 +1047,35 @@ final class DiscoverDetailViewController: NSViewController {
         presentAsSheet(trailer)
     }
 
+}
+
+private final class TitleDetailSkeleton: NSView {
+    private let widths: [CGFloat]
+    private let vertical: Bool
+
+    init(height: CGFloat, widths: [CGFloat], vertical: Bool = false) {
+        self.widths = widths
+        self.vertical = vertical
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isHidden = true
+        heightAnchor.constraint(equalToConstant: height).isActive = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.quaternaryLabelColor.setFill()
+        var offset: CGFloat = 0
+        for width in widths {
+            let rect = vertical
+                ? NSRect(x: 0, y: bounds.maxY - offset - 12, width: width == 0 ? bounds.width : min(bounds.width, width), height: 12)
+                : NSRect(x: offset, y: 0, width: width, height: bounds.height)
+            NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+            offset += vertical ? 20 : width + 8
+        }
+    }
 }
 
 @MainActor

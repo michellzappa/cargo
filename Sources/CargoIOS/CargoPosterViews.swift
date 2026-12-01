@@ -90,10 +90,6 @@ struct CargoBackdropImage: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                } else {
-                    Image(systemName: "film")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(.tertiary)
                 }
             }
             .overlay {
@@ -399,6 +395,7 @@ struct CargoTitleDetailView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var enrichment: CargoIMDbLiteTitle?
+    @State private var finishedEnrichmentID: String?
     @State private var releaseSearchQuery: String?
     @State private var showingTrailer = false
     @State private var bookmarkFeedback = 0
@@ -414,6 +411,11 @@ struct CargoTitleDetailView: View {
 
     private var enrichmentTaskID: String {
         "\(detail.id)|\(detail.enrichmentKey ?? "")|\(model.isConnected)"
+    }
+
+    private var isLoadingDetails: Bool {
+        model.isConnected && enrichment == nil && finishedEnrichmentID != enrichmentTaskID
+            && (detail.enrichmentKey != nil || detail.releaseReference != nil)
     }
 
     private var presentation: CargoTitlePresentation? {
@@ -484,7 +486,11 @@ struct CargoTitleDetailView: View {
             }
         }
         .task(id: enrichmentTaskID) {
+            let requestID = enrichmentTaskID
             enrichment = nil
+            defer {
+                if !Task.isCancelled { finishedEnrichmentID = requestID }
+            }
             guard model.isConnected else { return }
             var key = detail.enrichmentKey
             if key == nil, let reference = detail.releaseReference,
@@ -503,6 +509,12 @@ struct CargoTitleDetailView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if let backdropURL = enrichment?.backdropURL, !backdropURL.isEmpty {
                         CargoBackdropImage(urlString: backdropURL)
+                    } else if isLoadingDetails {
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(.quaternary)
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .frame(maxWidth: .infinity, maxHeight: 190)
+                            .accessibilityHidden(true)
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -552,6 +564,13 @@ struct CargoTitleDetailView: View {
                                 }
                             }
                         }
+                    } else if isLoadingDetails {
+                        HStack(spacing: 8) {
+                            detailSkeleton(width: 56, height: 22)
+                            detailSkeleton(width: 64, height: 22)
+                            detailSkeleton(width: 47, height: 22)
+                        }
+                        .accessibilityHidden(true)
                     }
 
                     if let ratings = presentation?.ratings, !ratings.isEmpty {
@@ -580,6 +599,28 @@ struct CargoTitleDetailView: View {
                         Text(overview)
                             .font(.body)
                             .foregroundStyle(.secondary)
+                    } else if isLoadingDetails {
+                        VStack(alignment: .leading, spacing: 8) {
+                            detailSkeleton(height: 12)
+                            detailSkeleton(height: 12)
+                            detailSkeleton(width: 144, height: 12)
+                        }
+                        .accessibilityHidden(true)
+                    }
+
+                    if isLoadingDetails {
+                        VStack(alignment: .leading, spacing: 8) {
+                            detailSkeleton(width: 80, height: 14)
+                            HStack(spacing: 12) {
+                                ForEach(0..<3) { _ in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        detailSkeleton(width: 58, height: 77)
+                                        detailSkeleton(width: 48, height: 8)
+                                    }
+                                }
+                            }
+                        }
+                        .accessibilityHidden(true)
                     }
 
                     if let genres = presentation?.genreOptions, !genres.isEmpty {
@@ -865,6 +906,12 @@ struct CargoTitleDetailView: View {
         }
         .controlSize(.regular)
         .sensoryFeedback(.success, trigger: bookmarkFeedback)
+    }
+
+    private func detailSkeleton(width: CGFloat? = nil, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: min(height / 2, 8))
+            .fill(.quaternary)
+            .frame(width: width, height: height)
     }
 
     private var seriesSubscriptionAction: CargoTitleDetailAction? {
