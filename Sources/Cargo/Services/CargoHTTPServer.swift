@@ -84,6 +84,7 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
     private var requestBody = ByteBuffer()
     private var requestBodyBytes = 0
     private var responseStarted = false
+    private var responderTask: Task<Void, Never>?
 
     init(responder: @escaping CargoHTTPServer.Responder) {
         self.responder = responder
@@ -124,11 +125,20 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
             )
             let responder = self.responder
             let writer = CargoHTTPResponseWriter(handler: self, context: context)
-            Task {
+            // Long-poll routes wait inside the responder. The task is kept so
+            // `channelInactive` can cancel it when the client disconnects.
+            responderTask = Task {
                 let response = await responder(request)
+                guard !Task.isCancelled else { return }
                 writer.write(response)
             }
         }
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        responderTask?.cancel()
+        responderTask = nil
+        context.fireChannelInactive()
     }
 
     func errorCaught(context: ChannelHandlerContext, error: Error) {

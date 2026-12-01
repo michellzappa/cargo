@@ -347,6 +347,61 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_players",
+            description: "The player state of every connected screen (Apple TV, iPhone): status, title, position, tracks and the screen ID.",
+            properties: listOptions,
+            required: [],
+            arguments: { input in ["players"] + options(input) }
+        ),
+        Tool(
+            name: "cargo_player",
+            description: "Send one player command to a screen by name or ID. The screen takes it within a second or the command expires after 60 s. Read the result with cargo_players.",
+            properties: [
+                "screen": ["type": "string", "description": "Screen name or ID from cargo_players."],
+                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop"]],
+                "item": ["type": "string", "description": "Library item ID for play (movie:... / show:...)."],
+                "season": ["type": "integer", "minimum": 1, "description": "Season for play, with episode."],
+                "episode": ["type": "integer", "minimum": 1, "description": "Episode for play, with season."],
+                "start_at": ["type": "string", "description": "Start time for play, in seconds, mm:ss or h:mm:ss."],
+                "seconds": ["type": "string", "description": "Time for seek (seconds, mm:ss or h:mm:ss) or offset for skip (negative goes back)."],
+                "track": ["type": "string", "description": "Track ID for subtitle or audio. Use off for subtitle to hide subtitles."]
+            ],
+            required: ["screen", "action"],
+            arguments: { input in
+                guard let screen = input["screen"] as? String, let action = input["action"] as? String else {
+                    throw InvalidArguments(message: "screen and action are required.")
+                }
+                func text(_ key: String) -> String? {
+                    if let value = input[key] as? String { return value }
+                    if let value = input[key] as? Int { return String(value) }
+                    if let value = input[key] as? Double { return String(value) }
+                    return nil
+                }
+                var args = ["player", screen]
+                switch action {
+                case "play":
+                    guard let item = text("item") else { throw InvalidArguments(message: "play requires item.") }
+                    args += ["play", item]
+                    if let season = text("season"), let episode = text("episode") { args += [season, episode] }
+                    else if text("season") != nil || text("episode") != nil {
+                        throw InvalidArguments(message: "play needs season and episode together.")
+                    }
+                    if let start = text("start_at") { args.append(start) }
+                case "seek", "skip":
+                    guard let seconds = text("seconds") else { throw InvalidArguments(message: "\(action) requires seconds.") }
+                    args += [action, seconds]
+                case "subtitle", "audio":
+                    guard let track = text("track") else { throw InvalidArguments(message: "\(action) requires track.") }
+                    args += [action, track]
+                case "pause", "resume", "next", "stop":
+                    args.append(action)
+                default:
+                    throw InvalidArguments(message: "Unknown player action \(action).")
+                }
+                return args
+            }
+        ),
+        Tool(
             name: "cargo_state",
             description: "The resident's whole snapshot, including the latest Chill search results. Large; prefer cargo_list.",
             properties: [:],
