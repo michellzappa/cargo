@@ -154,7 +154,7 @@ targets:
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
   CargoTVOSTopShelf:
-    type: tv-app-extension
+    type: app-extension
     platform: tvOS
     deploymentTarget: "26.0"
     sources:
