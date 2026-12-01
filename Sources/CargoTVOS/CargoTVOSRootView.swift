@@ -41,14 +41,20 @@ struct CargoTVOSRootView: View {
 
 private struct CargoTVOSHomeView: View {
     @Environment(CargoTVOSClientModel.self) private var model
+    @State private var tab = 0
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             CargoTVOSLibraryView()
                 .tabItem { Label("Library", systemImage: "rectangle.stack.fill") }
+                .tag(0)
 
             CargoTVOSSettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                .tag(1)
+        }
+        .onChange(of: model.pendingTitleID) { _, id in
+            if id != nil { tab = 0 }
         }
         .overlay(alignment: .topTrailing) {
             if let connectionError = model.connectionError {

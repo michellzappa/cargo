@@ -134,11 +134,33 @@ targets:
     dependencies:
       - package: CargoRemoteKit
         product: CargoRemoteKit
+      - target: CargoTVOSTopShelf
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.cargo.CargoTVOS
+        CODE_SIGN_ENTITLEMENTS: Resources/CargoTVOS.entitlements
         PRODUCT_NAME: Cargo
         INFOPLIST_FILE: Resources/CargoTVOS-Info.plist
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        CODE_SIGN_STYLE: Automatic
+  CargoTVOSTopShelf:
+    type: tv-app-extension
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources/CargoTVOSTopShelf
+    dependencies:
+      - package: CargoRemoteKit
+        product: CargoRemoteKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.cargo.CargoTVOS.TopShelf
+        PRODUCT_NAME: CargoTVOSTopShelf
+        INFOPLIST_FILE: Resources/CargoTVOSTopShelf-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/CargoTVOSTopShelf.entitlements
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete

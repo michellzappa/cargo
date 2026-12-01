@@ -52,6 +52,12 @@ xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator 
 
 The experimental `CargoTVOS` scheme builds the Apple TV client. Install the tvOS component in Xcode and choose an Apple TV simulator or a device paired with Xcode. On first launch, enter the resident pairing link. The TV app shows Library, search, Continue Watching, and a player for movies and episodes.
 
+### Apple TV Top Shelf
+
+When Cargo sits in the top row of the Apple TV Home Screen, the Top Shelf shows live Library content: Now Playing (a title playing or paused on any Cargo screen), Continue Watching (with a progress bar) and Recently Added (newest 12 titles). Select a poster to open the title in Cargo. Press play on it to start playback with the normal resume rule. These actions use `cargo://title?id=` and `cargo://play?id=` links.
+
+The `CargoTVOSTopShelf` extension reads the resident address, client ID and token from a shared Keychain access group (`$(AppIdentifierPrefix)app.cargo.CargoTVOS.shared`). The app copies an existing token into that group on launch. If the resident does not answer within 5 seconds, tvOS shows the static Top Shelf image. A signed device build needs the Keychain Sharing capability on both App IDs (`app.cargo.CargoTVOS` and `app.cargo.CargoTVOS.TopShelf`). Automatic signing registers it.
+
 For a signed Mac install at `~/Applications/Cargo.app`, set your Apple Development team in `project.yml` and run `./scripts/build-app.sh`. Keep the signing identity and install path stable so the app retains its Keychain and folder permissions. The script also installs `cargoctl` and `cargo-mcp` to `~/.local/bin`.
 
 See [AGENTS.md](AGENTS.md) for development and release instructions and [CHANGELOG.md](CHANGELOG.md) for version history.
