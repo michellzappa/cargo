@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 
@@ -101,6 +102,19 @@ actor TheaterMediaEngine {
             self.lastTouched = Date()
         }
     }
+
+    /// Where the browser player gets the bytes for one video file.
+    enum StreamState: Sendable, Equatable {
+        /// The original file already plays in a browser and starts fast. No copy is made.
+        case original
+        /// One shared, streamlined MP4 copy (faststart) exists for this file.
+        case ready(URL)
+        case preparing
+        case failed
+    }
+
+    private var preparing: [String: Task<URL?, Never>] = [:]
+    private var failedStreams: Set<String> = []
 
     private var probeCache: [String: CachedProbe] = [:]
     private var hlsSessions: [String: ActiveHLSSession] = [:]
@@ -497,6 +511,161 @@ actor TheaterMediaEngine {
         }
     }
 
+    // MARK: - One streamlined MP4 per video file (Theater web player)
+
+    /// Stable key for one video file. A changed file gets a new key, so a stale copy is never served.
+    nonisolated static func streamKey(for fileURL: URL) -> String {
+        let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = values?.fileSize ?? 0
+        let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let digest = SHA256.hash(data: Data("\(fileURL.standardizedFileURL.path)|\(size)|\(mtime)".utf8))
+        return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private var streamsRoot: URL { cacheRoot.appendingPathComponent("streams", isDirectory: true) }
+
+    private func streamFile(key: String) -> URL {
+        streamsRoot.appendingPathComponent(key, isDirectory: true).appendingPathComponent("stream.mp4")
+    }
+
+    /// Current state of the browser stream for a file. Starts the copy when it is missing.
+    func streamState(for videoURL: URL) async -> StreamState {
+        let probed = await probe(fileURL: videoURL)
+        // ffprobe could not read the file: nothing to convert, serve the bytes as they are.
+        if probed.videoCodec == nil && probed.durationSeconds == nil { return .original }
+        if probed.isDirectPlayCompatible, Self.hasFastStart(videoURL) {
+            return .original
+        }
+        guard Self.ffmpegPath() != nil else {
+            // No ffmpeg: serve the original and let the browser try.
+            return .original
+        }
+        let key = Self.streamKey(for: videoURL)
+        let file = streamFile(key: key)
+        if FileManager.default.fileExists(atPath: file.path) { return .ready(file) }
+        if failedStreams.contains(key) { return .failed }
+        startPreparing(videoURL: videoURL, key: key, probe: probed)
+        return .preparing
+    }
+
+    /// Starts the shared copy in the background so it is ready before the first viewer arrives.
+    func prepareStream(for videoURL: URL) async {
+        _ = await streamState(for: videoURL)
+    }
+
+    /// Waits until the copy exists. Used to run copies one at a time for a folder share.
+    func prepareStreamAndWait(for videoURL: URL) async {
+        if case .preparing = await streamState(for: videoURL),
+           let task = preparing[Self.streamKey(for: videoURL)] {
+            _ = await task.value
+        }
+    }
+
+    private func startPreparing(videoURL: URL, key: String, probe: TheaterMediaProbe) {
+        guard preparing[key] == nil, let ffmpeg = Self.ffmpegPath() else { return }
+        let output = streamFile(key: key)
+        let logger = self.logger
+        let task = Task.detached(priority: .utility) { () -> URL? in
+            try? FileManager.default.createDirectory(
+                at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let partial = output.deletingLastPathComponent().appendingPathComponent("stream.partial.mp4")
+            for hardware in [true, false] {
+                try? FileManager.default.removeItem(at: partial)
+                if Self.runMP4Copy(ffmpeg: ffmpeg, input: videoURL, output: partial, probe: probe, hardware: hardware) {
+                    do {
+                        try FileManager.default.moveItem(at: partial, to: output)
+                        return output
+                    } catch {
+                        break
+                    }
+                }
+                if probe.canCopyVideoIntoHLS { break }
+            }
+            try? FileManager.default.removeItem(at: partial)
+            logger.error("theater mp4 copy failed for \(key, privacy: .public)")
+            return nil
+        }
+        preparing[key] = task
+        Task { [weak self] in
+            let result = await task.value
+            await self?.finishPreparing(key: key, succeeded: result != nil)
+        }
+    }
+
+    private func finishPreparing(key: String, succeeded: Bool) {
+        preparing[key] = nil
+        if !succeeded { failedStreams.insert(key) }
+    }
+
+    private nonisolated static func runMP4Copy(
+        ffmpeg: String,
+        input: URL,
+        output: URL,
+        probe: TheaterMediaProbe,
+        hardware: Bool
+    ) -> Bool {
+        var args = ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path,
+                    "-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn"]
+        if probe.canCopyVideoIntoHLS {
+            args += ["-c:v", "copy"]
+        } else if hardware {
+            args += ["-c:v", "h264_videotoolbox", "-b:v", "6000k", "-pix_fmt", "yuv420p", "-g", "96"]
+        } else {
+            args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-g", "96"]
+        }
+        if probe.canCopyAudioIntoHLS || ["aac", "mp3"].contains(probe.audioCodec ?? "") && (probe.audioChannels ?? 2) <= 2 {
+            args += ["-c:a", "copy"]
+        } else {
+            args += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
+        }
+        args += ["-movflags", "+faststart", "-f", "mp4", output.path]
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: ffmpeg)
+        process.arguments = args
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+
+    /// True when the `moov` atom comes before `mdat`, so playback starts without reading the whole file.
+    nonisolated static func hasFastStart(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        var offset: UInt64 = 0
+        for _ in 0..<64 {
+            guard (try? handle.seek(toOffset: offset)) != nil,
+                  let header = try? handle.read(upToCount: 16), header.count >= 8 else { return false }
+            let bytes = [UInt8](header)
+            var size = UInt64(bytes[0]) << 24 | UInt64(bytes[1]) << 16 | UInt64(bytes[2]) << 8 | UInt64(bytes[3])
+            let type = String(decoding: bytes[4..<8], as: UTF8.self)
+            if type == "moov" { return true }
+            if type == "mdat" { return false }
+            if size == 1 {
+                guard bytes.count >= 16 else { return false }
+                size = bytes[8..<16].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            }
+            guard size >= 8 else { return false }
+            offset += size
+        }
+        return false
+    }
+
+    /// Removes every shared copy whose key is not in `keep`. Called when shares end or the app starts.
+    func pruneStreams(keeping keep: Set<String>) {
+        let dirs = (try? FileManager.default.contentsOfDirectory(
+            at: streamsRoot, includingPropertiesForKeys: nil)) ?? []
+        for dir in dirs where !keep.contains(dir.lastPathComponent) && preparing[dir.lastPathComponent] == nil {
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
     // MARK: - On-demand HLS transcoding / remuxing
 
     func ensureHLSSession(token: String, itemIndex: Int = 0, videoURL: URL) async -> URL? {
@@ -615,7 +784,11 @@ actor TheaterMediaEngine {
             }
         }
         hlsSessions.removeAll()
-        try? FileManager.default.removeItem(at: cacheRoot)
+        // Keep `streams/`: the shared MP4 copies outlive the app for active shares.
+        let entries = (try? FileManager.default.contentsOfDirectory(at: cacheRoot, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries where entry.lastPathComponent != "streams" {
+            try? FileManager.default.removeItem(at: entry)
+        }
     }
 
     private func pruneIdleSessions() {

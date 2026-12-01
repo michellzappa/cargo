@@ -95,6 +95,14 @@ extension CargoCoordinator: TheaterShareStore {
             }
         }
 
+        // Make one streamlined MP4 per video file now, one at a time, so the link is ready for viewers.
+        let files = discovered.map(\.fileURL)
+        Task.detached(priority: .utility) {
+            for file in files {
+                await TheaterMediaEngine.shared.prepareStreamAndWait(for: file)
+            }
+        }
+
         return share
     }
 
@@ -209,6 +217,7 @@ extension CargoCoordinator: TheaterShareStore {
         recheckPendingLibraryTrash()
         recordHistory(kind: .info, title: "Revoked Theater link", detail: title)
         Task { await TheaterMediaEngine.shared.cleanupSession(token: token) }
+        pruneTheaterStreams()
     }
 
     func revokeTheaterShare(idOrToken: String) throws {
@@ -231,6 +240,7 @@ extension CargoCoordinator: TheaterShareStore {
         try persist()
         recheckPendingLibraryTrash()
         Task { await TheaterMediaEngine.shared.cleanupSession(token: token) }
+        pruneTheaterStreams()
     }
 
     func deleteTheaterShare(idOrToken: String) throws {
@@ -311,6 +321,20 @@ extension CargoCoordinator: TheaterShareStore {
         for share in state.theaterShares where share.status(at: now) != .active {
             let token = share.token
             Task { await TheaterMediaEngine.shared.cleanupSession(token: token) }
+        }
+        pruneTheaterStreams()
+    }
+
+    /// Keeps the shared MP4 copies of files that an active share still serves. Removes the rest.
+    func pruneTheaterStreams() {
+        let now = Date()
+        let roots = state.theaterShares
+            .filter { $0.status(at: now) == .active }
+            .compactMap { resolveFileURL(for: $0) }
+        Task.detached(priority: .utility) {
+            let keep = Set(roots.flatMap { TheaterMediaEngine.discoverPlayableItems(at: $0) }
+                .map { TheaterMediaEngine.streamKey(for: $0.fileURL) })
+            await TheaterMediaEngine.shared.pruneStreams(keeping: keep)
         }
     }
 

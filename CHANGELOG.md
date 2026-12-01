@@ -7,8 +7,10 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
-- Theater streams in the browser now buffer up to 2 minutes ahead and retry
-  a slow segment 6 times. This helps on slow or uneven links.
+- Theater makes one streamlined MP4 copy per movie when you create a link, and
+  all links to that movie share it. The browser plays it with seeking and no
+  live conversion. The copy goes away when no active link needs it. A page
+  that opens before the copy is ready reloads itself until it is.
 - Play is now one button on Mac, iPhone and iPad. With no Apple TV screen it
   plays on this device. With a screen it asks where to play. A saved position
   adds Resume and Start from Beginning. Long-press and right-click menus offer

@@ -7,7 +7,7 @@ import Foundation
 /// - Minimal tracking: no cookies, no analytics, no localStorage fingerprinting.
 /// - Works for both single files (movies) and multi-file folders/series with season/episode navigation.
 /// - Displays compact TMDB poster and metadata (year, rating, short overview) when available.
-/// - Native HTML5 playback with Safari HLS and on-demand hls.js for MKV/HLS streams.
+/// - Native HTML5 playback of one streamlined MP4 per file (HTTP Range).
 /// - Built-in subtitles (sidecar + embedded), live timing nudge, size toggle, and drag-and-drop `.srt`/`.vtt`.
 enum TheaterWebPlayer {
     struct PageContext: Sendable {
@@ -24,7 +24,6 @@ enum TheaterWebPlayer {
         let fileSizeBytes: Int64
         let durationSeconds: Double?
         let resolutionLabel: String?
-        let useHLS: Bool
         let directPlayWarning: String?
         let allowDownload: Bool
         let expiresAt: Date?
@@ -141,12 +140,8 @@ enum TheaterWebPlayer {
 
         let nextURLValue = nextItem.map { "/watch/\(escapeJS(context.token))?item=\($0.index)" } ?? ""
         let configJSON = """
-        {"token":"\(escapeJS(context.token))","itemIndex":\(itemIndex),"useHLS":\(context.useHLS ? "true" : "false"),"hlsURL":"/watch/\(escapeJS(context.token))/hls/\(itemIndex)/playlist.m3u8","streamURL":"/watch/\(escapeJS(context.token))/stream\(itemQuery)","beaconURL":"/watch/\(escapeJS(context.token))/beacon","nextURL":"\(nextURLValue)"}
+        {"token":"\(escapeJS(context.token))","itemIndex":\(itemIndex),"streamURL":"/watch/\(escapeJS(context.token))/stream\(itemQuery)","beaconURL":"/watch/\(escapeJS(context.token))/beacon","nextURL":"\(nextURLValue)"}
         """
-
-        let hlsScriptTag = context.useHLS
-            ? #"<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>"#
-            : ""
 
         let eyebrowText = isCollection
             ? "Private Screening · \(context.allItems.count) Files"
@@ -510,7 +505,6 @@ enum TheaterWebPlayer {
               .meta-poster { width: 64px; height: 96px; }
             }
           </style>
-          \(hlsScriptTag)
         </head>
         <body>
           <div class="backdrop" style="\(posterGlowStyle)"></div>
@@ -586,28 +580,7 @@ enum TheaterWebPlayer {
             }
 
             function startPlayback() {
-              if (!cfg.useHLS) {
-                video.src = cfg.streamURL;
-                return;
-              }
-              showLoading('Preparing stream…');
-              if (video.canPlayType('application/vnd.apple.mpegurl')) {
-                video.src = cfg.hlsURL;
-              } else if (window.Hls && window.Hls.isSupported()) {
-                const hls = new Hls({ maxBufferLength: 120, maxMaxBufferLength: 240, maxBufferSize: 150 * 1000 * 1000, backBufferLength: 30, startFragPrefetch: true, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 20000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 4000 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 4000 } } } });
-                hls.loadSource(cfg.hlsURL);
-                hls.attachMedia(video);
-                hls.on(Hls.Events.MANIFEST_PARSED, () => hideLoading());
-                hls.on(Hls.Events.ERROR, (_, data) => {
-                  if (data.fatal) {
-                    statusText.textContent = 'Stream error: try refreshing or downloading the file.';
-                    hideLoading();
-                  }
-                });
-              } else {
-                video.src = cfg.streamURL;
-                statusText.textContent = 'Browser lacks HLS support; attempting direct playback.';
-              }
+              video.src = cfg.streamURL;
             }
 
             video.addEventListener('loadedmetadata', hideLoading);
@@ -932,7 +905,7 @@ enum TheaterWebPlayer {
         """
     }
 
-    static func renderStatusPage(title: String, message: String) -> String {
+    static func renderStatusPage(title: String, message: String, refreshSeconds: Int? = nil) -> String {
         """
         <!doctype html>
         <html lang="en" class="dark">
@@ -943,6 +916,7 @@ enum TheaterWebPlayer {
           <meta name="theme-color" content="#08090c">
           <meta name="robots" content="noindex, nofollow, noarchive">
           <meta name="referrer" content="no-referrer">
+          \(refreshSeconds.map { "<meta http-equiv=\"refresh\" content=\"\($0)\">" } ?? "")
           <title>\(escapeHTML(title)) · Theater</title>
           <style>
             :root { color-scheme: dark; }

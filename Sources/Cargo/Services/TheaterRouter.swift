@@ -293,12 +293,34 @@ final class TheaterRouter {
             guard request.method == "GET" || request.method == "HEAD" else {
                 return .text(405, "Method not allowed")
             }
-            return serveMediaFile(
-                fileURL: activeItem.fileURL,
-                request: request,
-                asAttachment: false,
-                downloadFilename: nil
-            )
+            switch await mediaEngine.streamState(for: activeItem.fileURL) {
+            case .original:
+                return serveMediaFile(
+                    fileURL: activeItem.fileURL,
+                    request: request,
+                    asAttachment: false,
+                    downloadFilename: nil
+                )
+            case .ready(let copy):
+                return serveMediaFile(
+                    fileURL: copy,
+                    request: request,
+                    asAttachment: false,
+                    downloadFilename: nil,
+                    contentTypeOverride: "video/mp4"
+                )
+            case .preparing:
+                var headers = TheaterHTTPResponse.baseSecurityHeaders
+                headers["Retry-After"] = "5"
+                return TheaterHTTPResponse(
+                    statusCode: 503,
+                    contentType: "text/plain; charset=utf-8",
+                    headers: headers,
+                    body: .data(Data("Stream is being prepared.".utf8))
+                )
+            case .failed:
+                return .text(500, "Stream could not be prepared.")
+            }
         }
 
         if subPath == ["download"] {
@@ -320,31 +342,6 @@ final class TheaterRouter {
                 asAttachment: true,
                 downloadFilename: activeItem.fileName
             )
-        }
-
-        // /watch/<token>/hls/<itemIndex>/<file> OR /watch/<token>/hls/<file>
-        if subPath.first == "hls" {
-            guard request.method == "GET" || request.method == "HEAD" else {
-                return .text(405, "Method not allowed")
-            }
-            if subPath.count == 3, let hlsIndex = Int(subPath[1]), playableItems.indices.contains(hlsIndex) {
-                return await handleHLS(
-                    token: share.token,
-                    itemIndex: hlsIndex,
-                    fileURL: playableItems[hlsIndex].fileURL,
-                    fileName: subPath[2],
-                    request: request
-                )
-            }
-            if subPath.count == 2 {
-                return await handleHLS(
-                    token: share.token,
-                    itemIndex: activeItem.index,
-                    fileURL: activeItem.fileURL,
-                    fileName: subPath[1],
-                    request: request
-                )
-            }
         }
 
         // /watch/<token>/subtitles/<id>.vtt
@@ -396,7 +393,14 @@ final class TheaterRouter {
         let probe = await mediaEngine.probe(fileURL: activeItem.fileURL)
         let subtitles = await mediaEngine.subtitleTracks(for: activeItem.fileURL)
         let ffmpegAvailable = TheaterMediaEngine.ffmpegPath() != nil
-        let useHLS = !probe.isDirectPlayCompatible && ffmpegAvailable
+        let streamState = await mediaEngine.streamState(for: activeItem.fileURL)
+        if streamState == .preparing {
+            return .html(503, TheaterWebPlayer.renderStatusPage(
+                title: "Getting the movie ready",
+                message: "Cargo is preparing a smooth copy for streaming. This page reloads on its own.",
+                refreshSeconds: 5
+            ))
+        }
         let warning: String?
         if !probe.isDirectPlayCompatible && !ffmpegAvailable {
             warning = share.allowDownload
@@ -420,7 +424,6 @@ final class TheaterRouter {
             fileSizeBytes: probe.fileSizeBytes,
             durationSeconds: probe.durationSeconds,
             resolutionLabel: probe.resolutionLabel,
-            useHLS: useHLS,
             directPlayWarning: warning,
             allowDownload: share.allowDownload,
             expiresAt: share.expiresAt,
@@ -500,41 +503,6 @@ final class TheaterRouter {
             scheme = "http"
         }
         return "\(scheme)://\(host)"
-    }
-
-    private func handleHLS(
-        token: String,
-        itemIndex: Int,
-        fileURL: URL,
-        fileName: String,
-        request: TheaterHTTPRequest
-    ) async -> TheaterHTTPResponse {
-        if fileName == "playlist.m3u8" {
-            guard let dir = await mediaEngine.ensureHLSSession(token: token, itemIndex: itemIndex, videoURL: fileURL) else {
-                return .text(503, "HLS stream could not start.")
-            }
-            let playlistURL = dir.appendingPathComponent("playlist.m3u8")
-            guard let data = try? Data(contentsOf: playlistURL) else {
-                return .text(503, "Playlist not ready yet.")
-            }
-            return TheaterHTTPResponse(
-                statusCode: 200,
-                contentType: "application/vnd.apple.mpegurl",
-                headers: TheaterHTTPResponse.baseSecurityHeaders,
-                body: request.method == "HEAD" ? .empty : .data(data)
-            )
-        }
-
-        guard let segmentURL = await mediaEngine.hlsFileURL(token: token, itemIndex: itemIndex, name: fileName) else {
-            return .text(404, "Segment not found.")
-        }
-        return serveMediaFile(
-            fileURL: segmentURL,
-            request: request,
-            asAttachment: false,
-            downloadFilename: nil,
-            contentTypeOverride: "video/mp2t"
-        )
     }
 
     private func handleSubtitleVTT(
