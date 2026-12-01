@@ -16,15 +16,17 @@ struct CargoTVOSRootView: View {
             get: { model.playbackSession },
             set: { model.playbackSession = $0 }
         )) { session in
+            if let controller = model.playerController, controller.session.id == session.id {
             CargoTVOSPlayerView(
-                session: session,
+                controller: controller,
                 startPosition: model.playbackStartPosition,
                 onCheckpoint: { position, completed in
                     await model.savePlaybackPosition(session, position: position, completed: completed)
                 },
                 onFinish: { await model.closePlayback(session) },
-                onClose: { model.playbackSession = nil }
+                onClose: { model.stopPlayback(sessionID: session.id) }
             )
+            }
         }
         .alert("Can’t Play This Title", isPresented: Binding(
             get: { model.playbackError != nil },
@@ -135,10 +137,18 @@ private struct CargoTVOSHomeView: View {
 private struct CargoTVOSSettingsView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var confirmForget = false
+    @State private var screenNameDraft = ""
 
     var body: some View {
         NavigationStack {
             List {
+                Section("This Screen") {
+                    TextField("Screen Name", text: $screenNameDraft)
+                        .onSubmit { Task { await model.setScreenName(screenNameDraft) } }
+                    Text("Controllers show this name.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Section("Resident") {
                     LabeledContent("Connected", value: model.residentName ?? "Cargo")
                     LabeledContent("Address", value: model.residentAddress)
@@ -155,6 +165,8 @@ private struct CargoTVOSSettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .onAppear { screenNameDraft = model.screenName }
+            .onDisappear { Task { await model.setScreenName(screenNameDraft) } }
             .confirmationDialog("Forget this Cargo resident?", isPresented: $confirmForget) {
                 Button("Forget Resident", role: .destructive) {
                     Task { await model.forgetResident() }

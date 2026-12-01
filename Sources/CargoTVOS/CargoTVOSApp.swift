@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct CargoTVOSApp: App {
     @State private var model = CargoTVOSClientModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +11,9 @@ struct CargoTVOSApp: App {
                 .environment(model)
                 .preferredColorScheme(.dark)
                 .tint(.cargoTVOSAccent)
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    model.setAppActive(phase == .active)
+                }
                 .onOpenURL { url in
                     Task { await model.connect(pairingURL: url) }
                 }
