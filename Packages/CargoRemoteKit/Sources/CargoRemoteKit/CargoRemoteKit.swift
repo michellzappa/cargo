@@ -159,17 +159,53 @@ public struct CargoRemotePeer: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A tvOS screen the resident remembers, online or not.
+public struct CargoRemoteKnownScreen: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let lastSeenAt: Date
+
+    public init(id: UUID, name: String, lastSeenAt: Date) {
+        self.id = id
+        self.name = name
+        self.lastSeenAt = lastSeenAt
+    }
+}
+
 public struct CargoRemotePresence: Codable, Equatable, Sendable {
     public let residentName: String
     public let revision: UInt64
     public let generatedAt: Date
     public let clients: [CargoRemotePeer]
+    /// Screens the resident remembers, so a client can list the offline ones.
+    /// Older residents omit it.
+    public let knownScreens: [CargoRemoteKnownScreen]
 
-    public init(residentName: String, revision: UInt64, generatedAt: Date, clients: [CargoRemotePeer]) {
+    public init(
+        residentName: String,
+        revision: UInt64,
+        generatedAt: Date,
+        clients: [CargoRemotePeer],
+        knownScreens: [CargoRemoteKnownScreen] = []
+    ) {
         self.residentName = residentName
         self.revision = revision
         self.generatedAt = generatedAt
         self.clients = clients
+        self.knownScreens = knownScreens
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case residentName, revision, generatedAt, clients, knownScreens
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        residentName = try c.decode(String.self, forKey: .residentName)
+        revision = try c.decode(UInt64.self, forKey: .revision)
+        generatedAt = try c.decode(Date.self, forKey: .generatedAt)
+        clients = try c.decode([CargoRemotePeer].self, forKey: .clients)
+        knownScreens = try c.decodeIfPresent([CargoRemoteKnownScreen].self, forKey: .knownScreens) ?? []
     }
 }
 

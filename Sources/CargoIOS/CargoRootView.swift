@@ -1554,6 +1554,11 @@ struct CargoSettingsView: View {
                 if let snapshot = model.snapshot {
                     LabeledContent("Updated", value: snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))
                 }
+                NavigationLink {
+                    CargoDevicesView()
+                } label: {
+                    LabeledContent("Devices", value: model.deviceList.isEmpty ? "" : "\(model.deviceList.filter(\.isOnline).count) online")
+                }
                 Button("Refresh") { Task { await model.refresh() } }
                 Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
                 if let lastError = model.lastError {
@@ -1645,6 +1650,33 @@ struct CargoSettingsView: View {
         }
         .navigationTitle("Settings")
         .onAppear { watchlistURL = model.watchlistURL }
+    }
+}
+
+/// Who is connected to the resident: Macs, iPhones and Apple TVs.
+struct CargoDevicesView: View {
+    @Environment(CargoClientModel.self) private var model
+
+    var body: some View {
+        List {
+            let items = model.deviceList
+            if items.isEmpty {
+                ContentUnavailableView("No devices", systemImage: "network",
+                                       description: Text("Connect to the resident to see its devices."))
+            }
+            ForEach(items) { item in
+                CargoDeviceRow(item: item)
+            }
+        }
+        .refreshable { await model.refreshPresence() }
+        .task {
+            while !Task.isCancelled {
+                await model.refreshPresence()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+        .navigationTitle("Devices")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

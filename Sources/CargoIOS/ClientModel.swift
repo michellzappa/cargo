@@ -64,7 +64,7 @@ final class CargoClientModel {
     }
 
     @ObservationIgnored private var playbackConnections: [String: PlaybackConnection] = [:]
-    private var presence: CargoRemotePresence?
+    private(set) var presence: CargoRemotePresence?
     private var eventRevision: UInt64?
     private var pollTask: Task<Void, Never>?
     private var restoreAttempted = false
@@ -248,6 +248,23 @@ final class CargoClientModel {
         } catch {
             fail(error.localizedDescription)
         }
+    }
+
+    /// Re-reads who is connected. The Devices list calls it while it is visible.
+    func refreshPresence() async {
+        guard let api, isConnected else { return }
+        guard let fresh = try? await api.presence(), self.api === api else { return }
+        presence = fresh
+    }
+
+    /// The Devices list: the resident, connected devices and known screens.
+    var deviceList: [CargoDeviceListItem] {
+        guard let presence else { return [] }
+        return CargoDeviceListItem.build(
+            presence: presence,
+            players: snapshot?.players ?? [],
+            thisDeviceID: clientID
+        )
     }
 
     func libraryTrashPlan(itemID: String) async -> CargoLibraryTrashPlan? {

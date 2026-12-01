@@ -41,7 +41,7 @@ final class CargoTVOSClientModel {
     @ObservationIgnored private var lastCommandID: UUID?
 
     private var api: CargoRemoteAPIClient?
-    private var presence: CargoRemotePresence?
+    private(set) var presence: CargoRemotePresence?
     private var pollTask: Task<Void, Never>?
     private var playbackConnections: [String: PlaybackConnection] = [:]
     private let clientID: UUID
@@ -195,6 +195,23 @@ final class CargoTVOSClientModel {
         } catch {
             connectionError = error.localizedDescription
         }
+    }
+
+    /// Re-reads who is connected. The Devices list calls it while it is visible.
+    func refreshPresence() async {
+        guard let api, let fresh = try? await api.presence(), self.api === api else { return }
+        presence = fresh
+    }
+
+    /// The Devices list: the resident, connected devices and known screens.
+    var deviceList: [CargoDeviceListItem] {
+        guard let presence else { return [] }
+        return CargoDeviceListItem.build(
+            presence: presence,
+            players: snapshot?.players ?? [],
+            thisDeviceID: clientID,
+            thisDeviceTag: "This Apple TV"
+        )
     }
 
     func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {

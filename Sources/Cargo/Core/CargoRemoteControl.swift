@@ -38,6 +38,35 @@ struct CargoRemotePresence: Codable, Equatable, Sendable {
     let revision: UInt64
     let generatedAt: Date
     let clients: [CargoRemotePeer]
+    /// Screens the resident remembers, so a client can list the offline ones.
+    let knownScreens: [CargoRemoteKnownScreen]
+
+    init(
+        residentName: String,
+        revision: UInt64,
+        generatedAt: Date,
+        clients: [CargoRemotePeer],
+        knownScreens: [CargoRemoteKnownScreen] = []
+    ) {
+        self.residentName = residentName
+        self.revision = revision
+        self.generatedAt = generatedAt
+        self.clients = clients
+        self.knownScreens = knownScreens
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case residentName, revision, generatedAt, clients, knownScreens
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        residentName = try c.decode(String.self, forKey: .residentName)
+        revision = try c.decode(UInt64.self, forKey: .revision)
+        generatedAt = try c.decode(Date.self, forKey: .generatedAt)
+        clients = try c.decode([CargoRemotePeer].self, forKey: .clients)
+        knownScreens = try c.decodeIfPresent([CargoRemoteKnownScreen].self, forKey: .knownScreens) ?? []
+    }
 }
 
 /// Deliberately unauthenticated, low-information response used only to find
@@ -61,6 +90,9 @@ final class CargoRemotePresenceRegistry {
     private struct Entry {
         var peer: CargoRemotePeer
     }
+
+    /// The screens the resident remembers. The coordinator sets it.
+    var knownScreens: () -> [CargoRemoteKnownScreen] = { [] }
 
     private let residentName: String
     private let leaseDuration: TimeInterval
@@ -127,7 +159,8 @@ final class CargoRemotePresenceRegistry {
             residentName: residentName,
             revision: revision,
             generatedAt: now,
-            clients: entries.values.map(\.peer).sorted { $0.connectedAt < $1.connectedAt }
+            clients: entries.values.map(\.peer).sorted { $0.connectedAt < $1.connectedAt },
+            knownScreens: knownScreens()
         )
     }
 
