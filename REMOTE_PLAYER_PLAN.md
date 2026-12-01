@@ -1,0 +1,213 @@
+# Remote player plan
+
+Status: decided 2026-12-01. Build issues are listed at the end.
+
+## Goal
+
+Cargo plays the Library on a TV, and a phone controls it. The Cargo app on
+Apple TV stays open as the household screen. The phone selects a title,
+starts it on the TV, and pauses, seeks or changes subtitles from the couch.
+
+The setup is mz's, but nothing in it is specific to mz. It works for any
+household with these parts:
+
+- One always-on Mac with a media folder (the **resident**).
+- One or more Apple TVs with Cargo installed (**screens**).
+- One or more iPhones or Macs with Cargo installed (**controllers**).
+
+Put.io, Chill, Tailscale, TMDB ratings and Theater are optional. A user with
+only a folder of movies and an Apple TV must get a working remote player.
+
+## Decisions
+
+1. **The Apple TV app is a full browser and a receiver.** It shows the same
+   Discover, Watchlist and Library as the iPhone. When a controller sends a
+   play command, the TV opens the player on top of the current screen.
+2. **Infuse is retired.** Cargo on Apple TV is the only TV player. Infuse
+   stays until the retirement gate below passes, then its code and settings
+   are removed.
+3. **The iPhone remote is a mini player and a sheet.** The tab bar stays
+   Discover, Watchlist, Library, More. A Now Playing bar shows above the tab
+   bar while any screen plays. A tap opens the full remote sheet.
+4. **Commands go through the resident.** A controller never talks to a
+   screen directly.
+5. **The resident is the authority** for playback state, progress, viewing
+   history and the device list.
+
+## Roles
+
+| Role | Device | Does |
+| --- | --- | --- |
+| Resident | Mac (mz: mz-mini) | Holds the Library, serves streams, keeps progress and history, relays commands, wakes screens. |
+| Screen | Apple TV, iPhone | Plays a stream, executes player commands, reports player state. |
+| Controller | iPhone, Mac | Browses, picks a screen, sends player commands, shows Now Playing. |
+
+An iPhone is a controller and also a screen ("This iPhone"). A Mac client
+is a controller only.
+
+## Command path
+
+Controllers and screens already pair with the resident, register presence
+and poll the revisioned event feed. The remote player adds one channel on
+the same connection.
+
+- **Player state.** Each screen posts its state to the resident on every
+  change and every 5 s while it plays: `idle`, `loading`, `playing`,
+  `paused`, `ended` or `failed`, plus item, season, episode, position,
+  duration, subtitle track, audio track and the available tracks. The
+  resident publishes all screens in the snapshot as `players`.
+- **Player commands.** A controller posts a command for one screen ID. The
+  resident queues it for that screen. The screen holds a long-poll request
+  open (25 s) and receives the command at once. A command that is not
+  delivered in 60 s expires and the controller shows "Living Room did not
+  respond".
+- **Commands:** `play(itemID, season?, episode?, startAt?)`, `pause`,
+  `resume`, `seek(seconds)`, `skip(seconds)`, `setSubtitle(trackID|off)`,
+  `setAudio(trackID)`, `nextEpisode`, `stop`.
+- **Latency target:** a command shows on a screen in less than 500 ms on the
+  local network.
+- **Progress:** screens keep sending progress through the existing
+  `/v1/playback/progress` route. Player state does not replace it.
+
+Why the resident and not phone to TV direct: one pairing and one token per
+device, it works away from the local network over Tailscale, the resident
+already knows presence and progress, and a second Mac or a future web
+controller gets the remote with no extra work.
+
+The CLI comes first, as in `AGENTS.md`: `cargoctl players` lists screens
+and their state, and `cargoctl player <screen> <command>` sends a command.
+`cargo-mcp` exposes both.
+
+## Always open
+
+tvOS suspends an app in the background and lets the TV sleep. Cargo cannot
+keep a connection open in that state. The resident closes the gap with the
+Companion connection it already has through ItsytvCore:
+
+1. A controller sends `play` to a screen that is offline or suspended.
+2. The resident wakes that Apple TV and launches `app.cargo.CargoTVOS`
+   over Companion.
+3. The Cargo TV app starts, connects, and receives the queued command.
+
+So the Companion pairing stays after Infuse is gone. Its job changes from
+"send an Infuse deep link" to "wake the TV and open Cargo". The Apple TV
+remote and the Siri Remote keep working inside the Cargo player as usual.
+
+## Infuse retirement gate
+
+Remove Infuse only when all of these are true:
+
+- Cargo on Apple TV plays, seeks and resumes a movie and a TV episode.
+- The resident's format check (from #47) covers every container and codec
+  in the Library. Each file plays direct, plays after a remux, or is
+  listed as unsupported with a reason.
+- No file that Infuse plays today is unsupported in Cargo.
+- Embedded and sidecar subtitles show on the TV.
+
+Then remove the Infuse deep-link code, the `playLibraryItem` and
+`playLibraryEpisode` Infuse path, and the "Infuse on Apple TV" settings.
+Issue #36 records the go decision.
+
+## Surfaces
+
+### iPhone
+
+- **Tabs:** Discover, Watchlist, Library, More. The Pipeline pages
+  (Chill, Subscriptions, Transfers, Inbox, Put.io Files, Theater, History)
+  and Settings stay in More.
+- **Play target.** The app keeps one current screen. The default is the
+  last screen used that is online, else This iPhone. The title card shows one
+  primary button with the target in its label, for example "Play on Living
+  Room". A menu next to it lists the other screens. A long-press on a poster
+  shows the same choices.
+- **Resume.** The same prompt on every screen: "Resume at 1:12:04" or
+  "Start from Beginning". The resident's progress decides it.
+- **Mini player.** It shows above the tab bar while any screen plays or is
+  paused: artwork, title, screen name, play/pause.
+- **Remote sheet.** Screen picker, artwork, scrubber with elapsed and
+  remaining time, back 10 s, play/pause, forward 30 s, subtitle and audio
+  pickers, Next Episode for series, Stop. Haptics on each command.
+- **Lock screen.** Later: a Live Activity for the current screen. Not in
+  the first build.
+
+### Apple TV
+
+- **Tabs:** Home (Continue Watching, Recently Added, Watchlist titles in the
+  Library), Discover, Watchlist, Library, Search, Settings.
+- A play command from a controller opens the full-screen player from any
+  tab. When playback stops, the TV returns to the tab it showed before.
+- The TV shows a short banner when a controller takes over: "Playing from
+  mz's iPhone".
+
+### Mac
+
+- The sidebar keeps Catalog and Pipeline. The Library title card uses the
+  same play target button as iPhone.
+- The menu bar menu shows the current screen with play/pause when a screen
+  plays.
+
+## Settings map
+
+Settings are grouped by job, not by provider. Each platform shows only what
+that device owns. The resident owns everything shared.
+
+### Resident Mac
+
+| Page | Holds |
+| --- | --- |
+| Library | Library folder, Movies and TV Shows folder names, TMDB and OMDb keys. |
+| Sources | Put.io, Chill, subscription feeds, IMDb watchlist URL. Each is optional. Today these are separate Put.io and Chill pages. |
+| Automation | Transfer, import, organize and cleanup steps (unchanged). |
+| Playback | FFmpeg and FFprobe paths, remux policy, default subtitle and audio language, subtitle style, "mark as watched" threshold. |
+| Devices | Pair a device, list of paired devices with role (screen, controller), rename, revoke, wake method per Apple TV (Companion pairing), network scope, token rotation. Merges today's Remote Access and Apple TV pages. |
+| Theater | Unchanged. |
+| General, About | Unchanged. |
+
+### iPhone (More → Settings)
+
+- Resident: name, address, status, Forget.
+- This device: name, "Use as a screen" (on by default).
+- Default screen: Automatic (last used) or a fixed screen.
+- Subtitles: overrides of the resident defaults for this device.
+- Haptics.
+
+### Apple TV
+
+- Resident: name, address, status, Forget.
+- Screen name, for example "Living Room". Controllers show this name.
+- Start on: Home or Library.
+- Subtitle style overrides.
+
+## Pairing a screen
+
+Typing a pairing link on a TV is slow. The TV pairs with a code instead:
+
+1. The TV finds the resident on the local network or on Tailscale and shows
+   a 6-digit code.
+2. On a paired iPhone or on the resident, the user selects
+   **Devices → Add a Screen** and enters the code.
+3. The resident sends the TV its own token. The token never appears in a
+   URL.
+
+This also closes the open plan item "replace long-lived bearer tokens in
+pairing URLs with one-time exchange codes". The pairing link stays as a
+fallback for phones and Macs.
+
+## Non-goals
+
+- User profiles. One household shares one progress and history.
+- AirPlay as the transport. Cargo streams to its own player.
+- Volume control. The TV or the HDMI receiver owns volume.
+- Playing on screens that do not run Cargo.
+
+## Build order
+
+1. #48 Player channel on the resident: state, commands, long-poll, snapshot
+   `players`, `cargoctl` and MCP. Builds on #9.
+2. #49 Apple TV screen: register as a screen, run commands, report state,
+   screen name. Builds on the tvOS client.
+3. #50 iPhone remote: play target, mini player, remote sheet.
+4. #51 Wake and launch Cargo on Apple TV over Companion.
+5. #52 Settings regroup on Mac, iPhone and Apple TV.
+6. #53 Code pairing for screens.
+7. #54 Infuse retirement after the gate passes.
