@@ -178,80 +178,125 @@ public enum CargoDeepLink: Equatable, Sendable {
     }
 }
 
-// MARK: - Top Shelf content
+// MARK: - Top Shelf cache
 
-public struct CargoTopShelfEntry: Equatable, Identifiable, Sendable {
-    public let id: String
+/// One poster on the Top Shelf.
+public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
+    public let libraryItemID: String
     public let title: String
-    public let posterURL: URL?
+    public let season: Int?
+    public let episode: Int?
+    /// A TMDB https poster URL.
+    public let posterURL: URL
     /// 0...1, or nil for a title with no progress bar.
     public let progress: Double?
-    public let display: CargoDeepLink
-    public let play: CargoDeepLink
+
+    public var id: String { libraryItemID }
+
+    public init(libraryItemID: String, title: String, season: Int? = nil, episode: Int? = nil, posterURL: URL, progress: Double? = nil) {
+        self.libraryItemID = libraryItemID
+        self.title = title
+        self.season = season
+        self.episode = episode
+        self.posterURL = posterURL
+        self.progress = progress
+    }
+
+    public var display: CargoDeepLink { .title(id: libraryItemID) }
+    public var play: CargoDeepLink {
+        let hasEpisode = season != nil && episode != nil
+        return .play(id: libraryItemID, season: hasEpisode ? season : nil, episode: hasEpisode ? episode : nil)
+    }
 }
 
-public struct CargoTopShelfSection: Equatable, Sendable {
-    public let title: String
-    public let entries: [CargoTopShelfEntry]
-}
-
-public enum CargoTopShelfContent {
+/// The file the app writes and the Top Shelf extension reads. The extension
+/// makes no network call.
+public struct CargoTopShelfCache: Codable, Equatable, Sendable {
+    public static let maxItems = 20
     public static let recentlyAddedLimit = 12
+    public static let appGroup = "group.app.cargo.CargoTVOS"
 
-    /// Now Playing, Continue Watching and Recently Added. Empty sections are
-    /// dropped. A title in Now Playing is not repeated in Continue Watching.
-    public static func sections(from snapshot: CargoRemoteSnapshot) -> [CargoTopShelfSection] {
+    public var items: [CargoTopShelfItem]
+    public var updatedAt: Date
+
+    public init(items: [CargoTopShelfItem], updatedAt: Date = Date()) {
+        self.items = items
+        self.updatedAt = updatedAt
+    }
+
+    /// Order: playing or paused titles, Continue Watching, Recently Added. One
+    /// item per title (the first wins). Items without an https poster drop out.
+    /// At most `maxItems`.
+    public static func ordered(nowPlaying: [CargoTopShelfItem], continueWatching: [CargoTopShelfItem], recentlyAdded: [CargoTopShelfItem]) -> [CargoTopShelfItem] {
+        var seen = Set<String>()
+        var result: [CargoTopShelfItem] = []
+        for item in nowPlaying + continueWatching + recentlyAdded {
+            guard item.posterURL.scheme?.lowercased() == "https", seen.insert(item.libraryItemID).inserted else { continue }
+            result.append(item)
+            if result.count == maxItems { break }
+        }
+        return result
+    }
+
+    public init(snapshot: CargoRemoteSnapshot, now: Date = Date()) {
+        func item(_ library: CargoRemoteLibraryItem, season: Int?, episode: Int?, progress: Double?) -> CargoTopShelfItem? {
+            guard let url = library.metadata?.posterURL.flatMap(URL.init(string:)) else { return nil }
+            return CargoTopShelfItem(libraryItemID: library.id, title: library.title, season: season, episode: episode, posterURL: url, progress: progress)
+        }
         let libraryByID = Dictionary(snapshot.library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var sections: [CargoTopShelfSection] = []
-
-        var seenNowPlaying = Set<String>()
-        var nowPlaying: [CargoTopShelfEntry] = []
-        let active = snapshot.players
+        let playing = snapshot.players
             .filter { [.playing, .paused, .loading].contains($0.status) }
             .sorted { $0.updatedAt > $1.updatedAt }
-        for player in active {
-            guard let itemID = player.libraryItemID, let item = libraryByID[itemID] else { continue }
-            let key = progressKey(itemID, player.season, player.episode)
-            guard seenNowPlaying.insert(key).inserted else { continue }
-            var fraction: Double?
-            if let duration = player.durationSeconds, duration > 0, player.positionSeconds > 0 {
-                fraction = min(max(player.positionSeconds / duration, 0), 1)
+            .compactMap { player -> CargoTopShelfItem? in
+                guard let id = player.libraryItemID, let library = libraryByID[id] else { return nil }
+                var fraction: Double?
+                if let duration = player.durationSeconds, duration > 0, player.positionSeconds > 0 {
+                    fraction = min(max(player.positionSeconds / duration, 0), 1)
+                }
+                return item(library, season: player.season, episode: player.episode, progress: fraction)
             }
-            nowPlaying.append(entry(item, id: "now:" + key, season: player.season, episode: player.episode, progress: fraction))
+        let resume = snapshot.continueWatching.compactMap {
+            item($0.libraryItem, season: $0.season, episode: $0.episode, progress: $0.fraction ?? ($0.isUpNext ? nil : 0.01))
         }
-        if !nowPlaying.isEmpty { sections.append(CargoTopShelfSection(title: "Now Playing", entries: nowPlaying)) }
-
-        let resume = snapshot.continueWatching
-            .filter { !seenNowPlaying.contains(progressKey($0.libraryItem.id, $0.season, $0.episode)) }
-            .map { entry($0.libraryItem, id: "continue:" + $0.id, season: $0.season, episode: $0.episode, progress: $0.fraction ?? ($0.isUpNext ? nil : 0.01)) }
-        if !resume.isEmpty { sections.append(CargoTopShelfSection(title: "Continue Watching", entries: resume)) }
-
         let recent = snapshot.library
             .sorted { $0.addedAt > $1.addedAt }
-            .prefix(recentlyAddedLimit)
-            .map { entry($0, id: "recent:" + $0.id, season: nil, episode: nil, progress: nil) }
-        if !recent.isEmpty { sections.append(CargoTopShelfSection(title: "Recently Added", entries: recent)) }
+            .prefix(Self.recentlyAddedLimit)
+            .compactMap { item($0, season: nil, episode: nil, progress: nil) }
+        self.init(items: Self.ordered(nowPlaying: playing, continueWatching: resume, recentlyAdded: recent), updatedAt: now)
+    }
+}
 
-        return sections
+/// The cache file in the App Group container.
+public struct CargoTopShelfCacheStore: Sendable {
+    private let fileURL: URL?
+
+    public init(fileURL: URL? = FileManager.default
+        .containerURL(forSecurityApplicationGroupIdentifier: CargoTopShelfCache.appGroup)?
+        .appendingPathComponent("topshelf.json")) {
+        self.fileURL = fileURL
     }
 
-    private static func progressKey(_ id: String, _ season: Int?, _ episode: Int?) -> String {
-        guard let season, let episode else { return id }
-        return CargoRemotePlaybackProgress.episodeID(libraryItemID: id, season: season, episode: episode)
+    public func read() -> CargoTopShelfCache? {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(CargoTopShelfCache.self, from: data)
     }
 
-    private static func entry(
-        _ item: CargoRemoteLibraryItem, id: String, season: Int?, episode: Int?, progress: Double?
-    ) -> CargoTopShelfEntry {
-        let hasEpisode = season != nil && episode != nil
-        return CargoTopShelfEntry(
-            id: id,
-            title: item.title,
-            posterURL: item.metadata?.posterURL.flatMap(URL.init(string:)),
-            progress: progress,
-            display: .title(id: item.id),
-            play: .play(id: item.id, season: hasEpisode ? season : nil, episode: hasEpisode ? episode : nil)
-        )
+    /// Returns true when the items changed and the file was written.
+    @discardableResult
+    public func write(_ cache: CargoTopShelfCache) -> Bool {
+        guard let fileURL else { return false }
+        if let existing = read(), existing.items == cache.items { return false }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(cache) else { return false }
+        return (try? data.write(to: fileURL, options: .atomic)) != nil
+    }
+
+    public func clear() {
+        guard let fileURL else { return }
+        try? FileManager.default.removeItem(at: fileURL)
     }
 }
 
@@ -324,26 +369,5 @@ public struct CargoSharedCredentialStore: Sendable {
 
     public func delete() {
         SecItemDelete(baseQuery() as CFDictionary)
-    }
-}
-
-extension CargoRemoteAPIClient {
-    /// A client for the Top Shelf extension: every request ends within `timeout` seconds.
-    public static func topShelf(credentials: CargoSharedCredentials, timeout: TimeInterval = 5) -> CargoRemoteAPIClient? {
-        guard var components = URLComponents(string: credentials.address),
-              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              components.host != nil else { return nil }
-        components.path = ""
-        components.query = nil
-        components.fragment = nil
-        guard let baseURL = components.url else { return nil }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
-        configuration.waitsForConnectivity = false
-        return CargoRemoteAPIClient(
-            baseURL: baseURL, token: credentials.token, clientID: credentials.clientID,
-            session: URLSession(configuration: configuration)
-        )
     }
 }

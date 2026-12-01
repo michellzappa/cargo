@@ -51,7 +51,7 @@ final class CargoTVOSClientModel {
     private let credentials = CargoTVOSCredentials()
     private let sharedCredentials = CargoSharedCredentialStore()
     private var pendingLink: CargoDeepLink?
-    private var lastTopShelfSignature: String?
+    private let topShelfCache = CargoTopShelfCacheStore()
 
     private struct PlaybackConnection {
         let api: CargoRemoteAPIClient
@@ -244,7 +244,7 @@ final class CargoTVOSClientModel {
             UserDefaults.standard.set(remotePresence.residentName, forKey: "residentName")
             startPolling()
             startScreen()
-            reloadTopShelfIfChanged()
+            writeTopShelfCache()
             consumePendingLink()
         } catch {
             if registeredPresence { _ = try? await remote.unregisterPresence(clientID: clientID) }
@@ -275,6 +275,7 @@ final class CargoTVOSClientModel {
         UserDefaults.standard.removeObject(forKey: "residentName")
         credentials.deleteToken()
         sharedCredentials.delete()
+        topShelfCache.clear()
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
@@ -288,7 +289,7 @@ final class CargoTVOSClientModel {
             snapshot = newSnapshot
             lastRefreshAt = Date()
             connectionError = nil
-            reloadTopShelfIfChanged()
+            writeTopShelfCache()
         } catch {
             connectionError = error.localizedDescription
         }
@@ -607,7 +608,7 @@ final class CargoTVOSClientModel {
                     self.snapshot = try await api.snapshot()
                     self.lastRefreshAt = Date()
                     self.connectionError = nil
-                    self.reloadTopShelfIfChanged()
+                    self.writeTopShelfCache()
                 } catch {
                     self.connectionError = error.localizedDescription
                 }
@@ -643,16 +644,14 @@ final class CargoTVOSClientModel {
         }
     }
 
-    /// Asks tvOS to reload the Top Shelf when the Library count or any progress changes.
-    private func reloadTopShelfIfChanged() {
+    /// Writes the Top Shelf poster cache from the snapshot. Asks tvOS to reload
+    /// the Top Shelf only when the posters change. The extension reads the
+    /// cache and makes no network call.
+    private func writeTopShelfCache() {
         guard let snapshot else { return }
-        let progress = snapshot.playbackProgress
-            .map { "\($0.id):\(Int($0.positionSeconds))" }.sorted().joined(separator: ",")
-        let signature = "\(snapshot.library.count)|\(progress)"
-        guard signature != lastTopShelfSignature else { return }
-        let first = lastTopShelfSignature == nil
-        lastTopShelfSignature = signature
-        if !first { TVTopShelfContentProvider.topShelfContentDidChange() }
+        if topShelfCache.write(CargoTopShelfCache(snapshot: snapshot)) {
+            TVTopShelfContentProvider.topShelfContentDidChange()
+        }
     }
 
     // MARK: Credentials
