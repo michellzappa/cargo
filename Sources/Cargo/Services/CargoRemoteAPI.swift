@@ -1137,6 +1137,16 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/playback/progress", body: update)
     }
 
+    /// A controller sends one command to one screen.
+    func sendPlayerCommand(
+        target: UUID, action: CargoRemotePlayerAction, issuedByName: String? = nil
+    ) async throws -> CargoRemotePlayerCommand {
+        try await post(
+            "v1/players/commands",
+            body: CargoRemotePlayerCommandRequest(target: target, action: action, issuedByName: issuedByName)
+        )
+    }
+
     func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
         let body = try encoder.encode(command)
         return try await request(
