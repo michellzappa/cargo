@@ -144,3 +144,44 @@ private final class CargoQRScannerController: UIViewController, AVCaptureMetadat
         }
     }
 }
+
+/// The scanner sheet, the approval dialog and the result notice. A modifier of
+/// its own keeps the root view body small enough to type-check.
+struct CargoScreenPairingPresenter: ViewModifier {
+    @Environment(CargoClientModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: Binding(
+                get: { model.showScreenScanner },
+                set: { model.showScreenScanner = $0 }
+            )) {
+                CargoScreenScannerSheet()
+            }
+            .alert(
+                "Add \(model.screenApproval?.screenName ?? "this TV") as a screen?",
+                isPresented: Binding(
+                    get: { model.screenApproval != nil },
+                    set: { if !$0 { model.screenApproval = nil } }
+                ),
+                presenting: model.screenApproval
+            ) { item in
+                Button("Add Screen") { Task { await model.approveScreen(item) } }
+                Button("Deny", role: .destructive) { Task { await model.denyScreen(item) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { item in
+                Text("The code on the TV is \(item.code).")
+            }
+            .alert(
+                "Cargo",
+                isPresented: Binding(
+                    get: { model.pairingNotice != nil },
+                    set: { if !$0 { model.pairingNotice = nil } }
+                )
+            ) {
+                Button("OK") { model.pairingNotice = nil }
+            } message: {
+                Text(model.pairingNotice ?? "")
+            }
+    }
+}

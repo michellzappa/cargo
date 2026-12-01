@@ -55,37 +55,7 @@ struct CargoRootView: View {
             .padding(.bottom, model.isConnected || model.hasSavedResident ? 72 : 16)
         }
         .sensoryFeedback(.success, trigger: undoFeedback)
-        .sheet(isPresented: Binding(
-            get: { model.showScreenScanner },
-            set: { model.showScreenScanner = $0 }
-        )) {
-            CargoScreenScannerSheet()
-        }
-        .alert(
-            "Add \(model.screenApproval?.screenName ?? "this TV") as a screen?",
-            isPresented: Binding(
-                get: { model.screenApproval != nil },
-                set: { if !$0 { model.screenApproval = nil } }
-            ),
-            presenting: model.screenApproval
-        ) { item in
-            Button("Add Screen") { Task { await model.approveScreen(item) } }
-            Button("Deny", role: .destructive) { Task { await model.denyScreen(item) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { item in
-            Text("The code on the TV is \(item.code).")
-        }
-        .alert(
-            "Cargo",
-            isPresented: Binding(
-                get: { model.pairingNotice != nil },
-                set: { if !$0 { model.pairingNotice = nil } }
-            )
-        ) {
-            Button("OK") { model.pairingNotice = nil }
-        } message: {
-            Text(model.pairingNotice ?? "")
-        }
+        .modifier(CargoScreenPairingPresenter())
         .alert(
             "Cargo",
             isPresented: Binding(
