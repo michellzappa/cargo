@@ -573,14 +573,19 @@ actor TheaterMediaEngine {
         let output = streamFile(key: key)
         let logger = self.logger
         let task = Task.detached(priority: .utility) { () -> URL? in
-            try? FileManager.default.createDirectory(
-                at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let partial = output.deletingLastPathComponent().appendingPathComponent("stream.partial.mp4")
+            // Write outside `streams/` so a prune can never remove a copy that is still being made.
+            let work = output.deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("work", isDirectory: true)
+            try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            let partial = work.appendingPathComponent("\(key).partial.mp4")
             for hardware in [true, false] {
                 try? FileManager.default.removeItem(at: partial)
                 if Self.runMP4Copy(ffmpeg: ffmpeg, input: videoURL, output: partial, probe: probe, hardware: hardware) {
                     do {
+                        try FileManager.default.createDirectory(
+                            at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
                         try FileManager.default.moveItem(at: partial, to: output)
+                        logger.info("theater mp4 copy ready \(key, privacy: .public)")
                         return output
                     } catch {
                         break
@@ -668,7 +673,9 @@ actor TheaterMediaEngine {
     func pruneStreams(keeping keep: Set<String>) {
         let dirs = (try? FileManager.default.contentsOfDirectory(
             at: streamsRoot, includingPropertiesForKeys: nil)) ?? []
+        logger.info("prune streams: keep=\(keep.sorted().joined(separator: ","), privacy: .public) dirs=\(dirs.map(\.lastPathComponent).joined(separator: ","), privacy: .public) preparing=\(self.preparing.keys.sorted().joined(separator: ","), privacy: .public)")
         for dir in dirs where !keep.contains(dir.lastPathComponent) && preparing[dir.lastPathComponent] == nil {
+            logger.info("prune streams: removing \(dir.lastPathComponent, privacy: .public)")
             try? FileManager.default.removeItem(at: dir)
         }
     }
