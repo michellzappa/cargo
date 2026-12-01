@@ -7,6 +7,11 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
+- MKV and other files whose video Cargo copies now play as a full-length stream
+  on iPhone and Apple TV. The player shows the real duration, not "Live", and
+  you can seek ahead. The first play of a big file scans its key frames (about
+  45 s for an 8 GB movie). If the scan takes more than 40 s, that play uses the
+  old live stream, and the next play starts at once.
 - Theater makes one streamlined MP4 copy per movie when you create a link, and
   all links to that movie share it. The browser plays it with seeking and no
   live conversion. The copy goes away when no active link needs it. A page

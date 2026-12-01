@@ -1200,6 +1200,10 @@ final class WatchlistPageViewController: PageViewController {
             RowAction(title: "Refresh Watchlist") { [weak self] in
                 guard let self else { return }
                 Task { _ = await self.coordinator.refreshIMDbWatchlist() }
+            },
+            RowAction(title: "Open Watchlist on IMDb") { [weak self] in
+                guard let self, let url = URL(string: coordinator.state.settings.imdbWatchlistURL) else { return }
+                NSWorkspace.shared.open(url)
             }
         ]
     }
@@ -1235,6 +1239,13 @@ final class WatchlistPageViewController: PageViewController {
                 }
                 var menu = [open] + coordinator.playRowActions(state.libraryItems.first { $0.id == hit.libraryItemID })
                     + [search] + coordinator.titleStateActions(hit.personalTitle, hit: hit)
+                if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
+                    menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
+                }
+                if let imdbID = hit.imdbID, imdbID.hasPrefix("tt"),
+                   let imdbURL = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
+                    menu.append(RowAction(title: "Open on IMDb") { NSWorkspace.shared.open(imdbURL) })
+                }
                 if let libraryID = hit.libraryItemID,
                    let library = state.libraryItems.first(where: { $0.id == libraryID }),
                    let root = coordinator.libraryRootURL() {
@@ -1278,12 +1289,23 @@ final class WatchlistPageViewController: PageViewController {
             let search = RowAction(title: "Search in Cargo") {
                 self.coordinator.requestChillSearch(query: chillQuery)
             }
+            let browserSearch = RowAction(title: "Open Chill in Browser") {
+                var components = URLComponents(string: "https://chill.institute/search")
+                components?.queryItems = [URLQueryItem(name: "q", value: chillQuery)]
+                if let url = components?.url { NSWorkspace.shared.open(url) }
+            }
+            let imdb = RowAction(title: "Open on IMDb", isEnabled: item.id.hasPrefix("tt")) {
+                if let url = URL(string: "https://www.imdb.com/title/\(item.id)/") { NSWorkspace.shared.open(url) }
+            }
             let added = item.addedAt.map { "Added \(Formatters.date.string(from: $0))" } ?? item.id
             let meta = state.metadata[item.id]
             let open = RowAction(title: "View Title") { [weak self] in self?.openWatchlistTitle(item) }
             let personal = item.personalTitle(metadata: meta)
             var menu = [open] + coordinator.playRowActions(state.libraryItem(matching: item))
-                + [search] + coordinator.titleStateActions(personal)
+                + [search] + coordinator.titleStateActions(personal) + [browserSearch, imdb]
+            if let meta {
+                menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
+            }
             if let library = state.libraryItem(matching: item), let root = coordinator.libraryRootURL() {
                 menu.append(RowAction(title: "Reveal in Library") {
                     NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(library.relativePath)])
@@ -1783,6 +1805,9 @@ final class LibraryPageViewController: PageViewController {
                 menu.insert(subscriptionAction(for: meta), at: 1)
             }
             if let primary { menu.insert(primary, at: 0) }
+            if let meta {
+                menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
+            }
             menu.append(RowAction(title: "Get Subtitles") { [weak self] in
                 guard let self else { return }
                 run {
@@ -1793,6 +1818,11 @@ final class LibraryPageViewController: PageViewController {
                         : "Saved \(result.saved) subtitle\(result.saved == 1 ? "" : "s")" + (result.failed > 0 ? " · \(result.failed) not found" : "")
                     alert.runModal()
                 }
+            })
+            menu.append(RowAction(title: "Search on IMDb") {
+                var components = URLComponents(string: "https://www.imdb.com/find/")
+                components?.queryItems = [URLQueryItem(name: "q", value: item.displayTitle), URLQueryItem(name: "s", value: "tt")]
+                if let url = components?.url { NSWorkspace.shared.open(url) }
             })
             menu.append(copyAction("Copy Path", url.path))
             menu.append(trashAction(for: item))
