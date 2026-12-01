@@ -3,6 +3,13 @@ import struct CargoRemoteKit.CargoPersonalTitle
 import struct CargoRemoteKit.CargoPersonalEpisode
 import Foundation
 import XCTest
+import struct CargoRemoteKit.CargoDiscoverStreamer
+import struct CargoRemoteKit.CargoDiscoverQuery
+import struct CargoRemoteKit.CargoDiscoverFilters
+import enum CargoRemoteKit.CargoDiscoverKind
+import enum CargoRemoteKit.CargoDiscoverChart
+import enum CargoRemoteKit.CargoDiscoverQuerySource
+import struct CargoRemoteKit.CargoDiscoverStreamersRequest
 @testable import Cargo
 import struct CargoRemoteKit.CargoIMDbLiteTitle
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
@@ -2095,6 +2102,12 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
         searchClientID = clientID
         return CargoIMDbLiteSearchPage(results: [], nextPage: request.page + 1)
     }
+
+    func discover(_ query: CargoDiscoverQuery, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        CargoIMDbLiteSearchPage(results: [], nextPage: nil)
+    }
+
+    func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] { [] }
 
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
         companyQuery = query

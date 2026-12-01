@@ -1,3 +1,10 @@
+import struct CargoRemoteKit.CargoDiscoverQuery
+import struct CargoRemoteKit.CargoDiscoverFilters
+import struct CargoRemoteKit.CargoDiscoverStreamersRequest
+import enum CargoRemoteKit.CargoDiscoverKind
+import enum CargoRemoteKit.CargoDiscoverChart
+import enum CargoRemoteKit.CargoDiscoverQuerySource
+import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
@@ -50,6 +57,12 @@ enum CargoCLI {
       state                    the whole snapshot
       personal-catalog         ratings, watched state, and viewing history
       pending-trash            library items waiting to move to Trash
+      discover [--kind movie|tv] [--source trending|new|top|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>]
+               [--genre <id>] [--from <year>] [--to <year>] [--min-rating <x>] [--hide-library] [--hide-watchlist]
+               [--search <text>] [--page <n>]
+                               one Discover list. Charts (movies only): moviemeter, top250, rt, trakt, yts
+      discover streamers [--kind movie|tv]
+                               streaming services for the resident's region, with their IDs
       imdb-lite <title-key>    title details by IMDb ID or typed TMDB ID
       imdb-lite season <tmdb-id> <season>
       imdb-lite search <title-or-id> [--type all|movie|tv] [--page <n>]
@@ -175,6 +188,8 @@ enum CargoCLI {
             return try await residentSnapshot()["personalCatalog"] ?? [:]
         case "pending-trash":
             return try await residentSnapshot()["pendingLibraryTrash"] ?? []
+        case "discover":
+            return try await discover(Array(arguments.dropFirst()))
         case "imdb-lite":
             return try await imdbLite(Array(arguments.dropFirst()))
         case "search-releases":
@@ -199,6 +214,86 @@ enum CargoCLI {
     }
 
     // MARK: - Resident API
+
+    /// Builds a `CargoDiscoverQuery` from flags. Pure, so tests can call it.
+    static func discoverQuery(from arguments: [String]) throws -> CargoDiscoverQuery {
+        var query = CargoDiscoverQuery()
+        var values = arguments[...]
+        func value(_ flag: String) throws -> String {
+            guard let raw = values.popFirst() else { throw Failure(message: "\(flag) needs a value.") }
+            return raw
+        }
+        func number<T: LosslessStringConvertible>(_ flag: String, as _: T.Type) throws -> T {
+            guard let parsed = T(try value(flag)) else { throw Failure(message: "\(flag) needs a number.") }
+            return parsed
+        }
+        while let flag = values.popFirst() {
+            switch flag {
+            case "--kind":
+                guard let kind = CargoDiscoverKind(rawValue: try value(flag)) else {
+                    throw Failure(message: "--kind needs movie or tv.")
+                }
+                query.kind = kind
+            case "--source": query.source = try discoverSource(try value(flag))
+            case "--genre": query.filters.genreID = try number(flag, as: Int.self)
+            case "--from": query.filters.yearFrom = try number(flag, as: Int.self)
+            case "--to": query.filters.yearTo = try number(flag, as: Int.self)
+            case "--min-rating": query.filters.minRating = try number(flag, as: Double.self)
+            case "--hide-library": query.filters.hideInLibrary = true
+            case "--hide-watchlist": query.filters.hideOnWatchlist = true
+            case "--search": query.searchText = try value(flag)
+            case "--page": query.page = try number(flag, as: Int.self)
+            default: throw Failure(message: "Unknown discover option \(flag). Run cargoctl help.")
+            }
+        }
+        guard let valid = query.validated() else {
+            throw Failure(message: "Use a valid page, year range and rating. Charts need --kind movie.")
+        }
+        return valid
+    }
+
+    private static func discoverSource(_ raw: String) throws -> CargoDiscoverQuerySource {
+        let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
+        let argument = parts.count == 2 ? parts[1] : nil
+        func id() throws -> Int {
+            guard let id = argument.flatMap(Int.init), id > 0 else { throw Failure(message: "Use \(parts[0]):<positive id>.") }
+            return id
+        }
+        switch parts.first {
+        case "trending": return .trending
+        case "new": return .new
+        case "top": return .topRated
+        case "chart":
+            guard let chart = argument.flatMap(CargoDiscoverChart.init(name:)) else {
+                throw Failure(message: "Use chart:moviemeter, top250, rt, trakt, or yts.")
+            }
+            return .chart(chart)
+        case "streamer": return .streamer(providerID: try id(), name: "")
+        case "genre": return .genre(id: try id(), name: "")
+        case "company": return .company(CargoIMDbLiteCompany(id: try id(), name: "", logoURL: nil, originCountry: nil))
+        case "person": return .person(id: try id(), name: "")
+        default:
+            throw Failure(message: "--source needs trending, new, top, chart:<name>, streamer:<id>, genre:<id>, company:<id>, or person:<id>.")
+        }
+    }
+
+    private static func discover(_ arguments: [String]) async throws -> Any {
+        let encoder = JSONEncoder()
+        if arguments.first == "streamers" {
+            var kind = CargoDiscoverKind.movie
+            var rest = arguments.dropFirst()
+            while let flag = rest.popFirst() {
+                guard flag == "--kind", let raw = rest.popFirst(), let parsed = CargoDiscoverKind(rawValue: raw) else {
+                    throw Failure(message: "Use cargoctl discover streamers [--kind movie|tv].")
+                }
+                kind = parsed
+            }
+            let body = try encoder.encode(CargoDiscoverStreamersRequest(kind: kind))
+            return try await residentData(path: "/v1/discover/streamers", method: "POST", body: body)
+        }
+        let body = try encoder.encode(try discoverQuery(from: arguments))
+        return try await residentData(path: "/v1/discover/query", method: "POST", body: body)
+    }
 
     private static func imdbLite(_ arguments: [String]) async throws -> Any {
         guard let action = arguments.first else {

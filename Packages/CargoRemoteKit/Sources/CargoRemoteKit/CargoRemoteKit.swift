@@ -809,7 +809,7 @@ public struct CargoIMDbLitePeoplePage: Codable, Equatable, Sendable {
     }
 }
 
-public struct CargoIMDbLiteCompany: Codable, Equatable, Identifiable, Sendable {
+public struct CargoIMDbLiteCompany: Codable, Hashable, Identifiable, Sendable {
     public let id: Int
     public let name: String
     public let logoURL: String?
@@ -2216,7 +2216,7 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await request(url: baseURL.appendingPathComponent(path))
     }
 
-    private func post<Body: Encodable & Sendable, Payload: Codable & Sendable>(_ path: String, body: Body) async throws -> Payload {
+    func post<Body: Encodable & Sendable, Payload: Codable & Sendable>(_ path: String, body: Body) async throws -> Payload {
         try await request(url: baseURL.appendingPathComponent(path), method: "POST", body: encoder.encode(body))
     }
 

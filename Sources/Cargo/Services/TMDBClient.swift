@@ -275,7 +275,8 @@ struct TMDBClient: Sendable {
         let genres: [Genre]
     }
 
-    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, now: Date = Date()) async throws -> CargoIMDbLiteSearchPage {
+    /// The Recent window: the last 90 days up to `now`, as UTC `yyyy-MM-dd` dates.
+    static func recentWindow(now: Date = Date()) -> (start: String, end: String) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let formatter = DateFormatter()
@@ -283,8 +284,14 @@ struct TMDBClient: Sendable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        let start = formatter.string(from: calendar.date(byAdding: .day, value: -90, to: now) ?? now)
-        let end = formatter.string(from: now)
+        return (formatter.string(from: calendar.date(byAdding: .day, value: -90, to: now) ?? now), formatter.string(from: now))
+    }
+
+    /// The TMDB watch region: the resident's region, else US.
+    static var watchRegion: String { Locale.current.region?.identifier ?? "US" }
+
+    func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, now: Date = Date()) async throws -> CargoIMDbLiteSearchPage {
+        let (start, end) = Self.recentWindow(now: now)
         let dateField = request.mediaType == .movie ? "primary_release_date" : "first_air_date"
         let envelope: IMDbLiteSearchEnvelope = try await get("discover/\(request.mediaType.rawValue)", [
             "\(dateField).gte": start, "\(dateField).lte": end, "sort_by": "\(dateField).desc",
@@ -457,7 +464,7 @@ struct TMDBClient: Sendable {
         return envelope.results.compactMap(\.remoteCompany).filter { seen.insert($0.id).inserted }
     }
 
-    private static func nextIMDbLitePage(after page: Int, total: Int) -> Int? {
+    static func nextIMDbLitePage(after page: Int, total: Int) -> Int? {
         page < min(500, total) ? page + 1 : nil
     }
 
@@ -858,8 +865,7 @@ struct TMDBClient: Sendable {
 
         private var extractedWatchProviders: [CargoIMDbLiteWatchProvider]? {
             let results = watchProviders?.results ?? [:]
-            let regionCode = Locale.current.region?.identifier ?? "US"
-            let region = results[regionCode] ?? results["US"]
+            let region = results[TMDBClient.watchRegion] ?? results["US"]
             let groups: [(String, [WatchProvidersEnvelope.Provider]?)] = [
                 ("stream", region?.flatrate),
                 ("rent", region?.rent),
@@ -1023,7 +1029,7 @@ struct TMDBClient: Sendable {
         )
     }
 
-    private func get<T: Decodable>(_ path: String, _ query: [String: String]) async throws -> T {
+    func get<T: Decodable>(_ path: String, _ query: [String: String]) async throws -> T {
         guard !apiKey.isEmpty else { throw ClientError.missingKey }
         var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "api_key", value: apiKey)] + query.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -1039,7 +1045,7 @@ struct TMDBClient: Sendable {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    private struct FindEnvelope: Decodable {
+    struct FindEnvelope: Decodable {
         let movieResults: [Result]
         let tvResults: [Result]
         enum CodingKeys: String, CodingKey { case movieResults = "movie_results", tvResults = "tv_results" }
@@ -1061,8 +1067,10 @@ struct TMDBClient: Sendable {
         let adult: Bool?
         let character: String?
         let job: String?
+        let genreIDs: [Int]?
         enum CodingKeys: String, CodingKey {
             case id, title, name, overview, adult, character, job
+            case genreIDs = "genre_ids"
             case mediaType = "media_type"
             case originalTitle = "original_title"
             case originalName = "original_name"

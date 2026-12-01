@@ -1,0 +1,249 @@
+import Foundation
+
+/// Discover shows Movies or TV. It never shows both at once.
+public enum CargoDiscoverKind: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case movie
+    case tv
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .movie: "Movies"
+        case .tv: "TV"
+        }
+    }
+
+    public var mediaType: CargoIMDbLiteMediaType {
+        switch self {
+        case .movie: .movie
+        case .tv: .tv
+        }
+    }
+}
+
+/// The Chill movie charts. The raw value is the stable wire name.
+public enum CargoDiscoverChart: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case imdbMovieMeter
+    case imdbTop250
+    case rottenTomatoes
+    case trakt
+    case yts
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .imdbMovieMeter: "IMDb MovieMeter"
+        case .imdbTop250: "IMDb Top 250"
+        case .rottenTomatoes: "Rotten Tomatoes"
+        case .trakt: "Trakt"
+        case .yts: "YTS"
+        }
+    }
+
+    /// Accepts the wire name or a short form such as `top250` or `rt`.
+    public init?(name: String) {
+        let key = name.lowercased().filter { $0.isLetter || $0.isNumber }
+        switch key {
+        case "imdbmoviemeter", "moviemeter", "meter": self = .imdbMovieMeter
+        case "imdbtop250", "top250", "imdb": self = .imdbTop250
+        case "rottentomatoes", "rt", "tomatoes": self = .rottenTomatoes
+        case "trakt": self = .trakt
+        case "yts": self = .yts
+        default: return nil
+        }
+    }
+}
+
+public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
+    case trending
+    /// Movies: released in the last 90 days. TV: first aired in the last 90 days.
+    case new
+    case topRated
+    /// Movies only.
+    case chart(CargoDiscoverChart)
+    case streamer(providerID: Int, name: String)
+    case genre(id: Int, name: String)
+    case company(CargoIMDbLiteCompany)
+    case person(id: Int, name: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, chart, id, name, company
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try c.decode(String.self, forKey: .type)
+        switch type {
+        case "trending": self = .trending
+        case "new": self = .new
+        case "topRated": self = .topRated
+        case "chart": self = .chart(try c.decode(CargoDiscoverChart.self, forKey: .chart))
+        case "streamer":
+            self = .streamer(providerID: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
+        case "genre":
+            self = .genre(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
+        case "company": self = .company(try c.decode(CargoIMDbLiteCompany.self, forKey: .company))
+        case "person":
+            self = .person(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown Discover source \(type).")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .trending: try c.encode("trending", forKey: .type)
+        case .new: try c.encode("new", forKey: .type)
+        case .topRated: try c.encode("topRated", forKey: .type)
+        case .chart(let chart):
+            try c.encode("chart", forKey: .type)
+            try c.encode(chart, forKey: .chart)
+        case .streamer(let id, let name):
+            try c.encode("streamer", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(name, forKey: .name)
+        case .genre(let id, let name):
+            try c.encode("genre", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(name, forKey: .name)
+        case .company(let company):
+            try c.encode("company", forKey: .type)
+            try c.encode(company, forKey: .company)
+        case .person(let id, let name):
+            try c.encode("person", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(name, forKey: .name)
+        }
+    }
+}
+
+public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
+    public var genreID: Int?
+    public var yearFrom: Int?
+    public var yearTo: Int?
+    public var minRating: Double?
+    public var hideInLibrary: Bool
+    public var hideOnWatchlist: Bool
+
+    public init(
+        genreID: Int? = nil, yearFrom: Int? = nil, yearTo: Int? = nil, minRating: Double? = nil,
+        hideInLibrary: Bool = false, hideOnWatchlist: Bool = false
+    ) {
+        self.genreID = genreID
+        self.yearFrom = yearFrom
+        self.yearTo = yearTo
+        self.minRating = minRating
+        self.hideInLibrary = hideInLibrary
+        self.hideOnWatchlist = hideOnWatchlist
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        genreID = try c.decodeIfPresent(Int.self, forKey: .genreID)
+        yearFrom = try c.decodeIfPresent(Int.self, forKey: .yearFrom)
+        yearTo = try c.decodeIfPresent(Int.self, forKey: .yearTo)
+        minRating = try c.decodeIfPresent(Double.self, forKey: .minRating)
+        hideInLibrary = try c.decodeIfPresent(Bool.self, forKey: .hideInLibrary) ?? false
+        hideOnWatchlist = try c.decodeIfPresent(Bool.self, forKey: .hideOnWatchlist) ?? false
+    }
+
+    public var isEmpty: Bool { self == CargoDiscoverFilters() }
+
+    /// The same filters without the two flags the resident applies after it adds library status.
+    public var providerFilters: CargoDiscoverFilters {
+        var copy = self
+        copy.hideInLibrary = false
+        copy.hideOnWatchlist = false
+        return copy
+    }
+}
+
+/// One Discover request: a kind, one source, filters, optional search text and a page.
+/// The resident resolves it to a `CargoIMDbLiteSearchPage` for Mac, iPhone, `cargoctl` and MCP.
+public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
+    public var kind: CargoDiscoverKind
+    public var source: CargoDiscoverQuerySource
+    public var filters: CargoDiscoverFilters
+    public var searchText: String
+    public var page: Int
+
+    public init(
+        kind: CargoDiscoverKind = .movie,
+        source: CargoDiscoverQuerySource = .trending,
+        filters: CargoDiscoverFilters = .init(),
+        searchText: String = "",
+        page: Int = 1
+    ) {
+        self.kind = kind
+        self.source = source
+        self.filters = filters
+        self.searchText = searchText
+        self.page = page
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(CargoDiscoverKind.self, forKey: .kind)
+        source = try c.decodeIfPresent(CargoDiscoverQuerySource.self, forKey: .source) ?? .trending
+        filters = try c.decodeIfPresent(CargoDiscoverFilters.self, forKey: .filters) ?? .init()
+        searchText = try c.decodeIfPresent(String.self, forKey: .searchText) ?? ""
+        page = try c.decodeIfPresent(Int.self, forKey: .page) ?? 1
+    }
+
+    /// The query with trimmed text, or nil when a field is out of range.
+    public func validated() -> Self? {
+        let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...500).contains(page), text.count <= 300 else { return nil }
+        if let genreID = filters.genreID, genreID <= 0 { return nil }
+        if let from = filters.yearFrom, !(1870...2200).contains(from) { return nil }
+        if let to = filters.yearTo, !(1870...2200).contains(to) { return nil }
+        if let from = filters.yearFrom, let to = filters.yearTo, from > to { return nil }
+        if let rating = filters.minRating, !(0...10).contains(rating) { return nil }
+        switch source {
+        case .trending, .new, .topRated: break
+        case .chart: guard kind == .movie else { return nil }
+        case .streamer(let id, _), .genre(let id, _), .person(let id, _): guard id > 0 else { return nil }
+        case .company(let company): guard company.id > 0 else { return nil }
+        }
+        var copy = self
+        copy.searchText = text
+        return copy
+    }
+}
+
+/// A streaming service TMDB lists for the resident's region.
+public struct CargoDiscoverStreamer: Codable, Hashable, Identifiable, Sendable {
+    public let providerID: Int
+    public let name: String
+    public let logoURL: String?
+
+    public var id: Int { providerID }
+
+    public init(providerID: Int, name: String, logoURL: String?) {
+        self.providerID = providerID
+        self.name = name
+        self.logoURL = logoURL
+    }
+}
+
+public struct CargoDiscoverStreamersRequest: Codable, Hashable, Sendable {
+    public let kind: CargoDiscoverKind
+
+    public init(kind: CargoDiscoverKind) {
+        self.kind = kind
+    }
+}
+
+extension CargoRemoteAPIClient {
+    public func discover(_ query: CargoDiscoverQuery) async throws -> CargoIMDbLiteSearchPage {
+        guard let query = query.validated() else { throw ClientError.invalidRequest }
+        return try await post("v1/discover/query", body: query)
+    }
+
+    public func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
+        try await post("v1/discover/streamers", body: CargoDiscoverStreamersRequest(kind: kind))
+    }
+}

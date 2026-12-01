@@ -1,3 +1,5 @@
+import enum CargoRemoteKit.CargoDiscoverChart
+import struct CargoRemoteKit.CargoDiscoverStreamer
 import struct CargoRemoteKit.CargoIMDbLiteGenre
 import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 
@@ -26,6 +28,13 @@ struct CargoBackgroundCycleSummary: Sendable {
 final class CargoCoordinator {
     let imdbLitePageCache = CargoIMDbLiteCache<CargoIMDbLiteProviderPageKey, CargoIMDbLiteSearchPage>(
         capacity: 64, lifetime: 300, fallbackLifetime: 86_400
+    )
+    let discoverStreamerCache = CargoIMDbLiteCache<String, [CargoDiscoverStreamer]>(
+        capacity: 4, lifetime: 86_400, fallbackLifetime: 604_800
+    )
+    /// Chill charts mapped to TMDB hits, one list per chart.
+    let discoverChartCache = CargoIMDbLiteCache<CargoDiscoverChart, [CargoDiscoverListEntry]>(
+        capacity: 8, lifetime: 3_600, fallbackLifetime: 86_400
     )
     let imdbLiteGenreCache = CargoIMDbLiteCache<String, [CargoIMDbLiteGenre]>(
         capacity: 1, lifetime: 86_400, fallbackLifetime: 86_400

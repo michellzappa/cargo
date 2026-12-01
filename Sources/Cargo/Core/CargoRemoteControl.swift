@@ -1409,6 +1409,8 @@ protocol CargoRemoteControlling: AnyObject {
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre]
     func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
+    func discover(_ query: CargoDiscoverQuery, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
+    func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer]
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany]
     func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson
@@ -1420,7 +1422,7 @@ protocol CargoRemoteControlling: AnyObject {
 /// The single application-facing boundary for future resident API transports.
 @MainActor
 final class CargoRemoteController: CargoRemoteControlling {
-    private let coordinator: CargoCoordinator
+    let coordinator: CargoCoordinator
     private let imdbLiteClient: TMDBClient?
 
     init(coordinator: CargoCoordinator, imdbLiteClient: TMDBClient? = nil) {
@@ -1741,7 +1743,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         )
     }
 
-    private func imdbLiteLibraryStatus(_ hits: [CargoIMDbLiteSearchHit], clientID: UUID?) -> [CargoIMDbLiteSearchHit] {
+    func imdbLiteLibraryStatus(_ hits: [CargoIMDbLiteSearchHit], clientID: UUID?) -> [CargoIMDbLiteSearchHit] {
         guard !hits.isEmpty else { return [] }
         let state = coordinator.state
         func typedKey(_ metadata: TMDBMetadata) -> String {
@@ -1779,7 +1781,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         }
     }
 
-    private func imdbLiteProvider() throws -> TMDBClient {
+    func imdbLiteProvider() throws -> TMDBClient {
         if let imdbLiteClient { return imdbLiteClient }
         guard let apiKey = coordinator.keychain.readTMDBKey(), !apiKey.isEmpty else {
             throw CargoRemoteAPIError.metadataUnavailable

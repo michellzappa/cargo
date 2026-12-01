@@ -1,3 +1,7 @@
+import struct CargoRemoteKit.CargoDiscoverQuery
+import enum CargoRemoteKit.CargoDiscoverKind
+import struct CargoRemoteKit.CargoDiscoverStreamer
+import struct CargoRemoteKit.CargoDiscoverStreamersRequest
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteGenre
@@ -387,6 +391,15 @@ final class CargoRemoteAPIRouter {
                 throw CargoRemoteAPIError.badRequest("Choose Movies or TV and a valid page.")
             }
             return success(try await controller.imdbLiteRecent(payload, clientID: clientID), requestID: requestID)
+        case "/v1/discover/query":
+            let payload = try imdbLiteRequest(CargoDiscoverQuery.self, from: request)
+            guard let query = payload.validated() else {
+                throw CargoRemoteAPIError.badRequest("Choose Movies or TV, one source that fits it, and a valid page.")
+            }
+            return success(try await controller.discover(query, clientID: clientID), requestID: requestID)
+        case "/v1/discover/streamers":
+            let payload = try imdbLiteRequest(CargoDiscoverStreamersRequest.self, from: request)
+            return success(try await controller.discoverStreamers(kind: payload.kind), requestID: requestID)
         case "/v1/imdb-lite/companies":
             let payload = try imdbLiteRequest(CargoAPISearchRequest.self, from: request)
             let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1072,6 +1085,14 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
 
     func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {
         try await post("v1/imdb-lite/genres", body: [String: String]())
+    }
+
+    func discover(_ query: CargoDiscoverQuery) async throws -> CargoIMDbLiteSearchPage {
+        try await post("v1/discover/query", body: query)
+    }
+
+    func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
+        try await post("v1/discover/streamers", body: CargoDiscoverStreamersRequest(kind: kind))
     }
 
     func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest) async throws -> CargoIMDbLiteSearchPage {

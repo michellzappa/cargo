@@ -151,6 +151,48 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_discover",
+            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, a Chill chart for movies, a streamer, genre, company or person), add filters, or search inside the kind. Returns titles with Library and Watchlist status.",
+            properties: [
+                "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
+                "source": ["type": "string", "description": "trending, new, top, chart:<moviemeter|top250|rt|trakt|yts> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, or person:<id>. Defaults to trending."],
+                "genre": ["type": "integer", "minimum": 1, "description": "Genre filter (TMDB genre ID)."],
+                "from": ["type": "integer", "description": "First year."],
+                "to": ["type": "integer", "description": "Last year."],
+                "min_rating": ["type": "number", "minimum": 0, "maximum": 10, "description": "Minimum TMDB rating."],
+                "hide_library": ["type": "boolean", "description": "Hide titles already in the Library."],
+                "hide_watchlist": ["type": "boolean", "description": "Hide titles on the Watchlist."],
+                "search": ["type": "string", "description": "Narrow the list by title."],
+                "page": ["type": "integer", "minimum": 1, "maximum": 500]
+            ],
+            required: [],
+            arguments: { input in
+                var args = ["discover"]
+                for (key, flag) in [("kind", "--kind"), ("source", "--source"), ("search", "--search")] {
+                    if let value = input[key] as? String { args += [flag, value] }
+                }
+                for (key, flag) in [("genre", "--genre"), ("from", "--from"), ("to", "--to"), ("page", "--page")] {
+                    if let value = input[key] as? Int { args += [flag, String(value)] }
+                }
+                if let rating = input["min_rating"] as? Double { args += ["--min-rating", String(rating)] }
+                else if let rating = input["min_rating"] as? Int { args += ["--min-rating", String(rating)] }
+                if input["hide_library"] as? Bool == true { args.append("--hide-library") }
+                if input["hide_watchlist"] as? Bool == true { args.append("--hide-watchlist") }
+                return args
+            }
+        ),
+        Tool(
+            name: "cargo_discover_streamers",
+            description: "List the streaming services Discover offers for the resident's region (Netflix, Apple TV+, Disney+ and others), with the provider IDs that cargo_discover takes as streamer:<id>.",
+            properties: ["kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."]],
+            required: [],
+            arguments: { input in
+                var args = ["discover", "streamers"]
+                if let kind = input["kind"] as? String { args += ["--kind", kind] }
+                return args
+            }
+        ),
+        Tool(
             name: "cargo_imdb_lite_people",
             description: "Find people by name, or open a person's biography and filmography by TMDB person ID.",
             properties: ["query": ["type": "string"], "id": ["type": "integer", "minimum": 1]],
