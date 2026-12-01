@@ -1,3 +1,4 @@
+import AVFoundation
 import struct CargoRemoteKit.CargoRemotePlaybackSession
 import Foundation
 import XCTest
@@ -82,6 +83,19 @@ final class PlaybackTests: XCTestCase {
         let cues = String(decoding: subtitle.body, as: UTF8.self)
         XCTAssertTrue(cues.contains("X-TIMESTAMP-MAP="))
         XCTAssertTrue(cues.contains("Test caption"))
+
+        let server = CargoHTTPServer(configuration: .init(host: "127.0.0.1", port: 0)) { request in
+            await router.handle(request)
+        }
+        try server.start()
+        defer { server.stop() }
+        let port = try XCTUnwrap(server.localAddress?.port)
+        let streamURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)\(playback.playbackURL)"))
+        let asset = AVURLAsset(url: streamURL)
+        let isPlayable = try await asset.load(.isPlayable)
+        XCTAssertTrue(isPlayable)
+        let subtitles = try await asset.loadMediaSelectionGroup(for: .legible)
+        XCTAssertEqual(subtitles?.options.count, 1)
 
         let revocation = await router.handle(CargoAPIRequest(
             method: "POST", uri: "/v1/playback/sessions/revoke", headers: ["authorization": "Bearer test-token"],

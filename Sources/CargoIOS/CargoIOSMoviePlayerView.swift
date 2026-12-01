@@ -10,8 +10,16 @@ struct CargoIOSMoviePlayerView: View {
     var onClose: () -> Void = {}
 
     @State private var player: AVPlayer?
+    @State private var subtitleGroup: AVMediaSelectionGroup?
+    @State private var subtitleTracks: [CargoIOSSubtitleTrack] = []
     @State private var ready = false
     @State private var failure: String?
+    @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
+    private var subtitlePreferenceValue = "system"
+
+    private var subtitlePreference: CargoPlaybackSubtitlePreference {
+        CargoPlaybackSubtitlePreference(storageValue: subtitlePreferenceValue)
+    }
 
     var body: some View {
         NavigationStack {
@@ -48,6 +56,41 @@ struct CargoIOSMoviePlayerView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done", action: onClose)
                 }
+                if let subtitleGroup {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Section("Subtitle preference") {
+                                Button {
+                                    chooseSubtitlePreference(.system)
+                                } label: {
+                                    subtitlePreferenceLabel("System default", selected: subtitlePreference == .system)
+                                }
+                                Button {
+                                    chooseSubtitlePreference(.off)
+                                } label: {
+                                    subtitlePreferenceLabel("Off", selected: subtitlePreference == .off)
+                                }
+                                .disabled(!subtitleGroup.allowsEmptySelection)
+
+                                ForEach(subtitleTracks) { track in
+                                    Button {
+                                        chooseSubtitlePreference(.language(track.languageCode))
+                                    } label: {
+                                        subtitlePreferenceLabel(
+                                            track.title,
+                                            selected: subtitlePreference == .language(track.languageCode)
+                                        )
+                                    }
+                                }
+                            }
+                            if UIAccessibility.isClosedCaptioningEnabled {
+                                Text("iPhone caption settings take priority when playback opens.")
+                            }
+                        } label: {
+                            Label("Subtitles", systemImage: "captions.bubble")
+                        }
+                    }
+                }
             }
         }
         .task {
@@ -56,15 +99,37 @@ struct CargoIOSMoviePlayerView: View {
                 failure = "The resident returned an invalid playback address."
                 return
             }
-            let item = AVPlayerItem(url: url)
+            let asset = AVURLAsset(url: url)
+            let loadedSubtitleGroup = try? await asset.loadMediaSelectionGroup(for: .legible)
+            guard !Task.isCancelled else { return }
+
+            let item = AVPlayerItem(asset: asset)
             applySubtitleStyle(to: item)
             let newPlayer = AVPlayer(playerItem: item)
             newPlayer.allowsExternalPlayback = false
+            subtitleGroup = loadedSubtitleGroup
+            subtitleTracks = Self.subtitleTracks(in: loadedSubtitleGroup)
             player = newPlayer
+
+            // The automatic track is chosen by AVFoundation. Apply a saved
+            // explicit choice only when caption accessibility is not active.
+            if subtitlePreference != .system, let loadedSubtitleGroup {
+                applySubtitlePreference(
+                    subtitlePreference,
+                    to: item,
+                    in: loadedSubtitleGroup,
+                    allowAccessibilityOverride: false
+                )
+            }
             newPlayer.play()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.closedCaptioningStatusDidChangeNotification)) { _ in
-            if let item = player?.currentItem { applySubtitleStyle(to: item) }
+            if let item = player?.currentItem {
+                applySubtitleStyle(to: item)
+                if UIAccessibility.isClosedCaptioningEnabled, let subtitleGroup {
+                    item.selectMediaOptionAutomatically(in: subtitleGroup)
+                }
+            }
         }
         .onDisappear {
             player?.pause()
@@ -84,12 +149,83 @@ struct CargoIOSMoviePlayerView: View {
             ], textSelector: "::cue").map { [$0] }
     }
 
+    private func chooseSubtitlePreference(_ preference: CargoPlaybackSubtitlePreference) {
+        // AVPlayerItem.mediaSelectionDidChangeNotification reports a selection
+        // change but not its source. Persist only this explicit menu action.
+        subtitlePreferenceValue = preference.storageValue
+        guard let item = player?.currentItem, let subtitleGroup else { return }
+        applySubtitlePreference(
+            preference,
+            to: item,
+            in: subtitleGroup,
+            allowAccessibilityOverride: true
+        )
+    }
+
+    private func applySubtitlePreference(
+        _ preference: CargoPlaybackSubtitlePreference,
+        to item: AVPlayerItem,
+        in group: AVMediaSelectionGroup,
+        allowAccessibilityOverride: Bool
+    ) {
+        guard allowAccessibilityOverride || !UIAccessibility.isClosedCaptioningEnabled else { return }
+
+        let resolved = preference.resolved(for: group.options.map(\.extendedLanguageTag))
+        switch resolved {
+        case .system:
+            item.selectMediaOptionAutomatically(in: group)
+        case .off:
+            if group.allowsEmptySelection {
+                item.select(nil, in: group)
+            } else {
+                item.selectMediaOptionAutomatically(in: group)
+            }
+        case let .language(languageCode):
+            guard let option = group.options.first(where: {
+                CargoPlaybackSubtitlePreference.languageCode(from: $0.extendedLanguageTag) == languageCode
+            }) else {
+                item.selectMediaOptionAutomatically(in: group)
+                return
+            }
+            item.select(option, in: group)
+        }
+    }
+
+    @ViewBuilder
+    private func subtitlePreferenceLabel(_ title: String, selected: Bool) -> some View {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
+
+    private static func subtitleTracks(in group: AVMediaSelectionGroup?) -> [CargoIOSSubtitleTrack] {
+        guard let group else { return [] }
+        var seenLanguages = Set<String>()
+        return group.options.compactMap { option in
+            guard let languageCode = CargoPlaybackSubtitlePreference.languageCode(from: option.extendedLanguageTag),
+                  seenLanguages.insert(languageCode).inserted
+            else {
+                return nil
+            }
+            return CargoIOSSubtitleTrack(languageCode: languageCode, title: option.displayName)
+        }
+    }
+
     private func showFailure() {
         player?.pause()
         failure = session.expiresAt <= Date()
             ? "Playback expired. Close the player and open the movie again."
             : "Check the connection to your Cargo Mac, then open the movie again."
     }
+}
+
+private struct CargoIOSSubtitleTrack: Identifiable {
+    let languageCode: String
+    let title: String
+
+    var id: String { languageCode }
 }
 
 private struct CargoAVKitMoviePlayer: UIViewControllerRepresentable {
