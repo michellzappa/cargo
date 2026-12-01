@@ -18,6 +18,8 @@
 	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CargoKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)app.cargo.CargoTVOS.shared</string>
 	<key>CargoCommit</key>
 	<string>$(CARGO_COMMIT)</string>
 	<key>CFBundleURLTypes</key>

@@ -15,7 +15,7 @@ struct CargoTVOSApp: App {
                     model.setAppActive(phase == .active)
                 }
                 .onOpenURL { url in
-                    Task { await model.connect(pairingURL: url) }
+                    Task { await model.handle(url: url) }
                 }
         }
     }

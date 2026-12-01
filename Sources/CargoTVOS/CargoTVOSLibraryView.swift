@@ -4,6 +4,7 @@ import SwiftUI
 struct CargoTVOSLibraryView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var searchText = ""
+    @State private var openedTitleID: String?
 
     private let columns = [GridItem(.adaptive(minimum: 205, maximum: 255), spacing: 34)]
 
@@ -85,6 +86,16 @@ struct CargoTVOSLibraryView: View {
             .scrollIndicators(.hidden)
             .searchable(text: $searchText, prompt: "Search movies and shows")
             .navigationTitle("Cargo")
+            .navigationDestination(item: $openedTitleID) { id in
+                if let item = model.libraryItems.first(where: { $0.id == id }) {
+                    CargoTVOSTitleDetailView(item: item)
+                }
+            }
+            .onChange(of: model.pendingTitleID, initial: true) { _, id in
+                guard let id else { return }
+                model.pendingTitleID = nil
+                openedTitleID = id
+            }
         }
     }
 }

@@ -2,16 +2,10 @@ import CargoRemoteKit
 import Foundation
 import Observation
 import Security
+import TVServices
 import UIKit
 
-struct CargoTVOSContinueWatchingItem: Identifiable {
-    let libraryItem: CargoRemoteLibraryItem
-    let progress: CargoRemotePlaybackProgress
-
-    var id: String { progress.id }
-    var season: Int? { progress.season }
-    var episode: Int? { progress.episode }
-}
+typealias CargoTVOSContinueWatchingItem = CargoContinueWatchingEntry
 
 @MainActor
 @Observable
@@ -27,6 +21,8 @@ final class CargoTVOSClientModel {
     var playbackStartPosition: Double?
     var playerController: CargoTVOSPlayerController?
     var screenName: String
+    /// Library item the Top Shelf asked to open. The Library tab consumes it.
+    var pendingTitleID: String?
     let codePairing = CargoTVOSCodePairing()
 
     @ObservationIgnored private var isAppActive = true
@@ -46,6 +42,9 @@ final class CargoTVOSClientModel {
     private var playbackConnections: [String: PlaybackConnection] = [:]
     private let clientID: UUID
     private let credentials = CargoTVOSCredentials()
+    private let sharedCredentials = CargoSharedCredentialStore()
+    private var pendingLink: CargoDeepLink?
+    private var lastTopShelfSignature: String?
 
     private struct PlaybackConnection {
         let api: CargoRemoteAPIClient
@@ -85,24 +84,15 @@ final class CargoTVOSClientModel {
         } ?? []
     }
 
-    var continueWatching: [CargoTVOSContinueWatchingItem] {
-        guard let snapshot else { return [] }
-        let libraryByID = Dictionary(uniqueKeysWithValues: snapshot.library.map { ($0.id, $0) })
-        return snapshot.playbackProgress
-            .filter { $0.positionSeconds > 0 && $0.positionSeconds <= 86_400 }
-            .compactMap { progress in
-                guard let item = libraryByID[progress.libraryItemID] else { return nil }
-                if let duration = progress.durationSeconds, duration > 0,
-                   progress.positionSeconds >= duration - 30 { return nil }
-                return CargoTVOSContinueWatchingItem(libraryItem: item, progress: progress)
-            }
-            .sorted { $0.progress.updatedAt > $1.progress.updatedAt }
-    }
+    var continueWatching: [CargoTVOSContinueWatchingItem] { snapshot?.continueWatching ?? [] }
 
     func restoreConnection() async {
-        guard api == nil, !residentAddress.isEmpty,
-              let token = credentials.readToken(), !token.isEmpty else { return }
-        await connect(address: residentAddress, token: token)
+        guard api == nil else { return }
+        migrateCredentialsToSharedGroup()
+        let stored = sharedCredentials.read()
+        let address = stored?.address ?? residentAddress
+        guard !address.isEmpty, let token = stored?.token ?? credentials.readToken(), !token.isEmpty else { return }
+        await connect(address: address, token: token)
     }
 
     func connectFromPairingInput() async {
@@ -110,7 +100,7 @@ final class CargoTVOSClientModel {
         if let link = CargoPairingLink(parsing: value) {
             await connect(address: link.serverURL, token: link.token)
         } else {
-            await connect(address: value, token: credentials.readToken() ?? "")
+            await connect(address: value, token: sharedCredentials.read()?.token ?? credentials.readToken() ?? "")
         }
     }
 
@@ -147,7 +137,7 @@ final class CargoTVOSClientModel {
             )
             registeredPresence = true
             let remoteSnapshot = try await remote.snapshot()
-            try credentials.saveToken(token)
+            try saveCredentials(address: baseURL.absoluteString, token: token)
 
             api = remote
             presence = remotePresence
@@ -158,6 +148,8 @@ final class CargoTVOSClientModel {
             UserDefaults.standard.set(residentAddress, forKey: "residentAddress")
             startPolling()
             startScreen()
+            reloadTopShelfIfChanged()
+            consumePendingLink()
         } catch {
             if registeredPresence { _ = try? await remote.unregisterPresence(clientID: clientID) }
             connectionError = error.localizedDescription
@@ -181,6 +173,8 @@ final class CargoTVOSClientModel {
         pairingInput = ""
         UserDefaults.standard.removeObject(forKey: "residentAddress")
         credentials.deleteToken()
+        sharedCredentials.delete()
+        TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
     func refresh() async {
@@ -192,6 +186,7 @@ final class CargoTVOSClientModel {
             residentName = newPresence.residentName
             snapshot = newSnapshot
             connectionError = nil
+            reloadTopShelfIfChanged()
         } catch {
             connectionError = error.localizedDescription
         }
@@ -302,6 +297,7 @@ final class CargoTVOSClientModel {
             reportPlayerState(force: true)
         }
         try? await connection.api.revokePlaybackSession(id: session.id)
+        TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
     func stopPlayback() {
@@ -309,6 +305,7 @@ final class CargoTVOSClientModel {
         playbackStartPosition = nil
         playerController = nil
         reportPlayerState(force: true)
+        TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
     func stopPlayback(sessionID: String) {
@@ -506,11 +503,71 @@ final class CargoTVOSClientModel {
                     self.presence = try await api.heartbeatPresence(clientID: self.clientID)
                     self.snapshot = try await api.snapshot()
                     self.connectionError = nil
+                    self.reloadTopShelfIfChanged()
                 } catch {
                     self.connectionError = error.localizedDescription
                 }
             }
         }
+    }
+
+    // MARK: Deep links and Top Shelf
+
+    /// Routes a `cargo://` URL: pairing links connect, Top Shelf links open or play a title.
+    func handle(url: URL) async {
+        if let link = CargoDeepLink(parsing: url) {
+            pendingLink = link
+            consumePendingLink()
+        } else {
+            await connect(pairingURL: url)
+        }
+    }
+
+    private func consumePendingLink() {
+        guard let link = pendingLink, isConnected else { return }
+        pendingLink = nil
+        switch link {
+        case let .title(id):
+            guard snapshot?.library.contains(where: { $0.id == id }) == true else { return }
+            pendingTitleID = id
+        case let .play(id, season, episode):
+            guard snapshot?.library.contains(where: { $0.id == id }) == true else {
+                playbackError = "This title is no longer in your Library."
+                return
+            }
+            Task { await startPlayback(itemID: id, season: season, episode: episode) }
+        }
+    }
+
+    /// Asks tvOS to reload the Top Shelf when the Library count or any progress changes.
+    private func reloadTopShelfIfChanged() {
+        guard let snapshot else { return }
+        let progress = snapshot.playbackProgress
+            .map { "\($0.id):\(Int($0.positionSeconds))" }.sorted().joined(separator: ",")
+        let signature = "\(snapshot.library.count)|\(progress)"
+        guard signature != lastTopShelfSignature else { return }
+        let first = lastTopShelfSignature == nil
+        lastTopShelfSignature = signature
+        if !first { TVTopShelfContentProvider.topShelfContentDidChange() }
+    }
+
+    // MARK: Credentials
+
+    private func saveCredentials(address: String, token: String) throws {
+        let shared = CargoSharedCredentials(address: address, clientID: clientID, token: token)
+        if sharedCredentials.save(shared) {
+            credentials.deleteToken()
+        } else {
+            // No shared group (unsigned build): keep the private item so the app still reconnects.
+            try credentials.saveToken(token)
+        }
+    }
+
+    /// Copies a token from the old private item to the shared group. Keeps the old item as a fallback.
+    private func migrateCredentialsToSharedGroup() {
+        guard sharedCredentials.read() == nil, !residentAddress.isEmpty,
+              let token = credentials.readToken(), !token.isEmpty else { return }
+        sharedCredentials.save(CargoSharedCredentials(address: residentAddress, clientID: clientID, token: token))
     }
 
     private static func baseURL(from value: String) -> URL? {
