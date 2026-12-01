@@ -282,10 +282,7 @@ struct CargoIMDbLitePersonView: View {
     }
 
     private func badge(for hit: CargoIMDbLiteSearchHit) -> String? {
-        if hit.libraryItemID != nil { return "In Library" }
-        if model.isIMDbLiteBookmarked(hit) { return "Saved in Cargo" }
-        if hit.isWatchlisted { return "IMDb Watchlist" }
-        return nil
+        CargoDiscoverRowPresentation.status(for: hit, isSaved: model.isIMDbLiteBookmarked(hit))?.label
     }
 
     @ViewBuilder

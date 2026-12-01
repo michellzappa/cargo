@@ -1515,7 +1515,7 @@ struct CargoWatchlistView: View {
     private var savedBookmarks: [(bookmark: CargoIMDbLiteBookmark, badge: String)] {
         sort.ordered(model.snapshot?.imdbLiteBookmarks ?? [], date: { $0.savedAt }, title: { $0.title.title }).compactMap { bookmark in
             let inLibrary = bookmark.title.libraryItemID != nil
-            let badge = inLibrary ? "In Library" : "Saved in Cargo"
+            let badge = inLibrary ? "In Library" : "In Watchlist"
             let matches: Bool
             switch filter {
             case .all: matches = true
@@ -1637,7 +1637,7 @@ struct CargoWatchlistView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     if !savedBookmarks.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Saved in Cargo")
+                            Text("Saved Titles")
                                 .font(.title3.weight(.semibold))
                             CargoPosterGrid {
                                 ForEach(savedBookmarks, id: \.bookmark.id) { entry in
@@ -1686,7 +1686,7 @@ struct CargoWatchlistView: View {
         } else {
             List {
                 if !savedBookmarks.isEmpty {
-                    Section("Saved in Cargo") {
+                    Section("Saved Titles") {
                         ForEach(savedBookmarks, id: \.bookmark.id) { entry in
                             Button { selectedSavedBookmark = entry.bookmark } label: {
                                 CargoMediaLine(
@@ -1808,7 +1808,7 @@ struct CargoWatchlistView: View {
             rating: hit.tmdbRating,
             ratingSource: hit.tmdbRating == nil ? nil : "TMDB",
             overview: hit.overview,
-            metadataLine: hit.libraryItemID != nil ? "In Library" : "Saved in Cargo",
+            metadataLine: hit.libraryItemID != nil ? "In Library" : "In Watchlist",
             action: model.isConnected ? .searchReleases(query: query) : nil,
             subscribeSeries: hit.mediaType == .tv
                 ? model.seriesSubscribeAction(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)

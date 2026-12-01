@@ -952,7 +952,7 @@ final class DiscoverDetailViewController: NSViewController {
         }
         bookmarkButton.isHidden = false
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
-        bookmarkButton.title = isSaved ? "Saved to Watchlist" : "Save to Watchlist"
+        bookmarkButton.title = isSaved ? "Remove from Watchlist" : "Save to Watchlist"
         bookmarkButton.toolTip = isSaved ? "Remove this title from your watchlist" : "Add this title to your watchlist"
         bookmarkButton.image = Theme.symbol(isSaved ? "bookmark.slash" : "bookmark", pointSize: 12, weight: .medium)
         bookmarkButton.imagePosition = .imageLeading

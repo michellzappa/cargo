@@ -41,16 +41,20 @@ struct CargoPosterImage: View {
     var cornerRadius: CGFloat = 12
 
     @State private var image: UIImage?
+    @State private var loadedURL: String?
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
             .fill(.quaternary)
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
             .overlay {
-                if let image {
+                if loadedURL == urlString, let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
+                } else if urlString != nil, loadedURL != urlString {
+                    LinearGradient(colors: [.clear, .white.opacity(0.06), .clear],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else {
                     Image(systemName: "film.stack")
                         .font(.system(size: 28, weight: .light))
@@ -58,11 +62,13 @@ struct CargoPosterImage: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .accessibilityHidden(true)
             .task(id: urlString) {
-                image = nil
-                guard let data = await CargoPosterImageCache.shared.data(for: urlString),
-                      !Task.isCancelled else { return }
-                image = UIImage(data: data)
+                guard loadedURL != urlString else { return }
+                let data = await CargoPosterImageCache.shared.data(for: urlString)
+                guard !Task.isCancelled else { return }
+                image = data.flatMap { UIImage(data: $0) }
+                loadedURL = urlString
             }
     }
 }
@@ -829,7 +835,7 @@ struct CargoTitleDetailView: View {
             }
             if let hit = resolvedBookmarkHit {
                 let saved = model.isIMDbLiteBookmarked(hit)
-                titleAction(saved ? "Saved to Watchlist" : "Save to Watchlist", icon: saved ? "bookmark.fill" : "bookmark") {
+                titleAction(saved ? "Remove from Watchlist" : "Save to Watchlist", icon: saved ? "bookmark.slash" : "bookmark") {
                     Task {
                         await model.setIMDbLiteBookmark(hit, isSaved: !saved)
                         if model.isIMDbLiteBookmarked(hit) != saved {

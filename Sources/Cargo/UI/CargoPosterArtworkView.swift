@@ -5,14 +5,13 @@ final class CargoPosterArtworkView: NSView {
     private let placeholder = NSImageView()
     private let cornerRadius: CGFloat
     private var posterURL: URL?
-    private var loadTask: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>? { didSet { updateAppearance() } }
     private var isPoster = true
+    private var image: NSImage? { didSet { updateAppearance() } }
 
-    private var image: NSImage? {
-        didSet {
-            placeholder.isHidden = image != nil || !isPoster
-            needsDisplay = true
-        }
+    private func updateAppearance() {
+        placeholder.isHidden = image != nil || !isPoster || loadTask != nil
+        needsDisplay = true
     }
 
     init(cornerRadius: CGFloat, placeholderSize: CGFloat) {
@@ -47,8 +46,7 @@ final class CargoPosterArtworkView: NSView {
     func load(_ url: URL?, asPoster: Bool = true) {
         if isPoster != asPoster {
             isPoster = asPoster
-            placeholder.isHidden = image != nil || !isPoster
-            needsDisplay = true
+            updateAppearance()
         }
         guard posterURL != url else { return }
         posterURL = url
@@ -72,6 +70,11 @@ final class CargoPosterArtworkView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if isPoster, loadTask != nil,
+           let gradient = NSGradient(colors: [.clear, NSColor.labelColor.withAlphaComponent(0.06), .clear]) {
+            gradient.draw(in: NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius), angle: 45)
+            return
+        }
         guard let image, image.size.width > 0, image.size.height > 0, !bounds.isEmpty else { return }
 
         let horizontalScale = bounds.width / image.size.width

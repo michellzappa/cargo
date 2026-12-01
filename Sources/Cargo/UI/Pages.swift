@@ -1719,7 +1719,7 @@ final class WatchlistPageViewController: PageViewController {
                     hit.mediaType == .movie ? "Movie" : "TV",
                     "Saved \(Formatters.date.string(from: bookmark.savedAt))"
                 ].joined(separator: " · ")
-                let badge: StatusBadge = hit.libraryItemID != nil ? .success("In Library") : .highlight("Saved in Cargo")
+                let badge: StatusBadge = hit.libraryItemID != nil ? .success("In Library") : .highlight("In Watchlist")
                 return ListRow(
                     id: "saved-\(bookmark.id)",
                     title: hit.year.map { "\(hit.title) (\($0))" } ?? hit.title,
@@ -1730,7 +1730,7 @@ final class WatchlistPageViewController: PageViewController {
                     menuActions: menu
                 )
             }
-            result.append(ListSection(title: "Saved in Cargo", rows: savedRows))
+            result.append(ListSection(title: "Saved Titles", rows: savedRows))
         }
 
         let visible = state.imdbWatchlistItems.filter { item in

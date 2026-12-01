@@ -9,8 +9,7 @@ enum CargoDiscoverRowStatus: Equatable, Sendable {
     var label: String {
         switch self {
         case .inLibrary: "In Library"
-        case .savedInCargo: "Saved in Cargo"
-        case .imdbWatchlist: "IMDb Watchlist"
+        case .savedInCargo, .imdbWatchlist: "In Watchlist"
         }
     }
 }
