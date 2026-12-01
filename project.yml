@@ -131,6 +131,8 @@ targets:
     sources:
       - path: Sources/CargoTVOS
       - path: Sources/CargoShared
+      - path: Resources/TVAssets.xcassets
+        buildPhase: resources
     dependencies:
       - package: CargoRemoteKit
         product: CargoRemoteKit
@@ -139,6 +141,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.cargo.CargoTVOS
         PRODUCT_NAME: Cargo
         INFOPLIST_FILE: Resources/CargoTVOS-Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
