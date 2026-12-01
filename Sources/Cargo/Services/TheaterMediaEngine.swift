@@ -518,12 +518,14 @@ actor TheaterMediaEngine {
 
     // MARK: - One streamlined MP4 per video file (Theater web player)
 
-    /// Stable key for one video file. A changed file gets a new key, so a stale copy is never served.
+    /// Stable key for one video file. It uses the file name, size and modified date, not the folder path,
+    /// because a share bookmark can resolve to a different path than the one used at creation.
+    /// A changed file gets a new key, so a stale copy is never served.
     nonisolated static func streamKey(for fileURL: URL) -> String {
         let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let size = values?.fileSize ?? 0
         let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-        let digest = SHA256.hash(data: Data("\(fileURL.standardizedFileURL.path)|\(size)|\(mtime)".utf8))
+        let digest = SHA256.hash(data: Data("\(fileURL.lastPathComponent)|\(size)|\(mtime)".utf8))
         return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
