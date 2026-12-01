@@ -7,6 +7,17 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- Added a new Discover on Mac and iPhone. A Movies | TV switch sits at the
+  top. One source menu offers Trending, New, Top rated, the five Chill movie
+  charts (IMDb MovieMeter, IMDb Top 250, Rotten Tomatoes, Trakt, YTS) and
+  the streamers that TMDB lists for your region. A Filters menu narrows the
+  list by genre, year, minimum rating, and titles in Library or on the
+  Watchlist. Removable chips show the active source and filters. Search runs
+  inside the chosen kind. Cargo remembers the last source for each kind. A
+  person page has Browse titles, and a company opens as a source.
+- Added `cargoctl discover` and `cargoctl discover streamers`, and the MCP
+  tools `cargo_discover` and `cargo_discover_streamers`. They run the same
+  query as the Discover page.
 - Added **Theater**, a private expiring streaming mode for single local video
   files or full TV series and folders. Share from Library (poster detail view
   or context menu), the new Theater sidebar page, `cargoctl theater`, or
@@ -49,6 +60,17 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
+- Release search is now called Find Releases. On Mac it opens in its own
+  window from any title, and on iPhone it is an action on each title.
+- Streamer lists now come from TMDB and need no Chill token. Chill only
+  supplies the five movie charts.
+- A saved start page of Chill now opens Discover.
+- The remote snapshot no longer carries the Chill catalog, and the
+  `refreshChillCatalog` and `sendChillMovie` commands are gone. Update the
+  iPhone app together with the Mac app. An older iPhone app cannot read the
+  new snapshot.
+- Removed the Chill page from the Mac sidebar and the Chill entry from the
+  iPhone More list. The Chill token setting stays.
 - Unified media rows and startup navigation across the macOS and iOS clients.
 - Made iOS filters consistent as leading toolbar controls with native menu
   selection state.

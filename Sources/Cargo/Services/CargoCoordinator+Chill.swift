@@ -1,6 +1,6 @@
 import Foundation
 
-// Chill Institute: token, catalog, search, handoff to Put.io.
+// Chill Institute: token, search, handoff to Put.io.
 // Stored state lives in CargoCoordinator.swift; this file holds the behaviour
 // for one concern so the core file stays readable.
 extension CargoCoordinator {
@@ -20,7 +20,6 @@ extension CargoCoordinator {
             let profile = try await chillClient.fetchProfile()
             let displayName = profile.username.isEmpty ? profile.userID : profile.username
             chillStatus = "Connected as \(displayName)"
-            Task { await refreshChillCatalog() }
         } catch {
             if chillClient is UnconfiguredChillClient {
                 chillStatus = "Not connected yet"
@@ -36,9 +35,6 @@ extension CargoCoordinator {
         chillSearchQuery = ""
         chillSearchResults = []
         chillSearchStatus = "Search Chill for a release"
-        chillCatalogMovies = []
-        chillCatalogShows = []
-        chillCatalogStatus = "Top movies and series appear here"
         chillStatus = "Not connected yet"
     }
 
@@ -82,102 +78,6 @@ extension CargoCoordinator {
             }
     }
 
-    func refreshChillCatalog() async {
-        if isRemoteClientMode {
-            _ = try? await remoteClientSession.execute(.refreshChillCatalog)
-            return
-        }
-        guard isChillConnected else {
-            chillCatalogMovies = []
-            chillCatalogShows = []
-            chillCatalogStatus = "Connect Chill in Settings → Chill"
-            return
-        }
-
-        chillCatalogStatus = "Loading top movies and series…"
-        do {
-            async let movies = fetchExpandedMovies()
-            async let shows = fetchExpandedTVShows()
-            chillCatalogMovies = try await movies
-            chillCatalogShows = try await shows
-            let movieCount = chillCatalogMovies.count
-            let showCount = chillCatalogShows.count
-            chillCatalogStatus = "\(movieCount) movies · \(showCount) series"
-        } catch {
-            chillCatalogMovies = []
-            chillCatalogShows = []
-            chillCatalogStatus = error.localizedDescription
-        }
-    }
-
-    /// Chill's aggregated movie catalog is intentionally short. Ask each
-    /// chart for its own catalog in parallel, then keep the first copy of
-    /// each title so the Discover page has a useful tail.
-    func fetchExpandedMovies() async throws -> [ChillMovie] {
-        let client = chillClient
-        let sources = ChillMovieCatalogSource.allCases
-        let batches = await withTaskGroup(of: (Int, [ChillMovie]?).self) { group in
-            for (index, source) in sources.enumerated() {
-                group.addTask {
-                    (index, try? await client.fetchMovies(source: source))
-                }
-            }
-
-            var results = Array(repeating: [ChillMovie](), count: sources.count)
-            for await (index, movies) in group {
-                results[index] = movies ?? []
-            }
-            return results
-        }
-
-        var seen = Set<String>()
-        let expanded = batches.flatMap { $0 }.filter { movie in
-            let title = movie.displayTitle
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-                .lowercased()
-                .split(whereSeparator: { $0.isWhitespace })
-                .joined(separator: " ")
-            let key = title.isEmpty ? "id:\(movie.id)" : "\(title)|\(movie.year)"
-            return seen.insert(key).inserted
-        }
-        if !expanded.isEmpty { return expanded }
-
-        // Preserve the previous aggregated behavior if the source-specific
-        // endpoint is unavailable for this account or API deployment.
-        return try await client.fetchMovies()
-    }
-
-    /// Chill's aggregated TV catalog is intentionally short. Ask each
-    /// provider for its own catalog in parallel, then keep the first copy of
-    /// each IMDb title so the provider/network filters have a useful tail.
-    func fetchExpandedTVShows() async throws -> [ChillTVShow] {
-        let client = chillClient
-        let sources = ChillTVCatalogSource.allCases
-        let batches = await withTaskGroup(of: (Int, [ChillTVShow]?).self) { group in
-            for (index, source) in sources.enumerated() {
-                group.addTask {
-                    (index, try? await client.fetchTVShows(source: source))
-                }
-            }
-
-            var results = Array(repeating: [ChillTVShow](), count: sources.count)
-            for await (index, shows) in group {
-                results[index] = shows ?? []
-            }
-            return results
-        }
-
-        var seen = Set<String>()
-        let expanded = batches.flatMap { $0 }.filter { show in
-            seen.insert(show.id).inserted
-        }
-        if !expanded.isEmpty { return expanded }
-
-        // Preserve the previous aggregated behavior if a provider-specific
-        // endpoint is unavailable for this account or API deployment.
-        return try await client.fetchTVShows()
-    }
-
     func requestChillSearch(query: String) {
         chillSearchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         chillSearchResults = []
@@ -192,11 +92,6 @@ extension CargoCoordinator {
 
     func sendChillRelease(url: String, title: String?) async throws {
         try await sendChillTransfer(url: url, title: title)
-    }
-
-    func sendChillMovie(_ movie: ChillMovie) async throws {
-        if try await executeRemoteIfNeeded(.sendChillMovie(id: movie.id)) { return }
-        try await sendChillTransfer(url: movie.link, title: movie.displayTitle)
     }
 
     func sendChillEpisode(imdbID: String, season: Int, episode: Int) async throws {

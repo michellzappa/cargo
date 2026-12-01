@@ -413,42 +413,6 @@ struct CargoRemoteSearchResult: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct CargoRemoteMovie: Codable, Equatable, Identifiable, Sendable {
-    let id: String
-    let title: String
-    let year: Int
-    let source: String?
-    let displayTitle: String
-    let link: String
-    let peers: Int64
-    let seeders: Int64
-    let size: Int64
-    let uploadedAt: String
-    let posterURL: String
-    let rating: Double
-    let externalURL: String
-    let overview: String
-    let genres: [String]
-
-    init(_ movie: ChillMovie) {
-        id = movie.id
-        title = movie.title
-        year = movie.year
-        source = movie.source?.displayName
-        displayTitle = movie.displayTitle
-        link = CargoRemoteLinkSanitizer.sanitize(movie.link)
-        peers = movie.peers
-        seeders = movie.seeders
-        size = movie.size
-        uploadedAt = movie.uploadedAt
-        posterURL = movie.posterURL
-        rating = movie.rating
-        externalURL = movie.externalURL
-        overview = movie.overview
-        genres = movie.genres
-    }
-}
-
 enum CargoRemoteLinkSanitizer {
     private static let sensitiveQueryNames = Set(["access_token", "download_token", "token"])
     private static let sensitiveFeedQuerySubstrings = [
@@ -605,57 +569,10 @@ struct CargoRemoteTheaterShare: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct CargoRemoteSeries: Codable, Equatable, Identifiable, Sendable {
-    let id: String
-    let imdbID: String
-    let tmdbID: Int?
-    let title: String
-    let year: Int
-    let source: String?
-    let posterURL: String
-    let rating: Double
-    let overview: String
-    let externalURL: String
-    let seasonCount: Int
-    let status: Int
-    let statusLabel: String
-    let networks: [String]
-
-    init(_ show: ChillTVShow) {
-        id = show.id
-        imdbID = show.imdbID
-        tmdbID = Self.tmdbID(from: show.externalURL)
-        title = show.title
-        year = show.year
-        source = show.source?.displayName
-        posterURL = show.posterURL
-        rating = show.rating
-        overview = show.overview
-        externalURL = show.externalURL
-        seasonCount = show.seasonCount
-        status = show.status
-        statusLabel = show.statusLabel
-        networks = show.networks
-    }
-
-    private static func tmdbID(from value: String) -> Int? {
-        guard let url = URL(string: value) else { return nil }
-        let parts = url.pathComponents.filter { $0 != "/" }
-        guard let tvIndex = parts.firstIndex(of: "tv"), parts.indices.contains(tvIndex + 1) else { return nil }
-        return Int(parts[tvIndex + 1])
-    }
-}
-
 struct CargoRemoteSearchState: Codable, Equatable, Sendable {
     let query: String
     let status: String
     let results: [CargoRemoteSearchResult]
-}
-
-struct CargoRemoteCatalogState: Codable, Equatable, Sendable {
-    let status: String
-    let movies: [CargoRemoteMovie]
-    let series: [CargoRemoteSeries]
 }
 
 struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
@@ -681,7 +598,6 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     var libraryTrashPlan: CargoLibraryTrashPlan?
     let history: [CargoRemoteHistoryEntry]
     let chillSearch: CargoRemoteSearchState
-    let chillCatalog: CargoRemoteCatalogState
     let watchlistStatus: String
     /// The URL belonging to the requesting client, or the resident URL when
     /// this snapshot is produced locally.
@@ -719,7 +635,6 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         libraryAvailable: Bool? = nil,
         history: [CargoRemoteHistoryEntry],
         chillSearch: CargoRemoteSearchState,
-        chillCatalog: CargoRemoteCatalogState,
         watchlistStatus: String,
         watchlistURL: String?,
         subscriptions: [CargoRemoteSubscription] = [],
@@ -751,7 +666,6 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         self.libraryAvailable = libraryAvailable
         self.history = history
         self.chillSearch = chillSearch
-        self.chillCatalog = chillCatalog
         self.watchlistStatus = watchlistStatus
         self.watchlistURL = watchlistURL
         self.subscriptions = subscriptions
@@ -768,7 +682,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
-        case chillSearch, chillCatalog, watchlistStatus, watchlistURL
+        case chillSearch, watchlistStatus, watchlistURL
         case imdbLiteBookmarks
         case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
@@ -798,7 +712,6 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         libraryTrashPlan = try c.decodeIfPresent(CargoLibraryTrashPlan.self, forKey: .libraryTrashPlan)
         history = try c.decode([CargoRemoteHistoryEntry].self, forKey: .history)
         chillSearch = try c.decode(CargoRemoteSearchState.self, forKey: .chillSearch)
-        chillCatalog = try c.decode(CargoRemoteCatalogState.self, forKey: .chillCatalog)
         watchlistStatus = try c.decode(String.self, forKey: .watchlistStatus)
         watchlistURL = try c.decodeIfPresent(String.self, forKey: .watchlistURL)
         subscriptions = try c.decodeIfPresent([CargoRemoteSubscription].self, forKey: .subscriptions) ?? []
@@ -966,42 +879,6 @@ extension ChillSearchResult {
     }
 }
 
-extension ChillMovie {
-    init(_ remote: CargoRemoteMovie) {
-        id = remote.id
-        title = remote.title
-        year = remote.year
-        source = nil
-        titlePretty = remote.displayTitle
-        link = remote.link
-        peers = remote.peers
-        seeders = remote.seeders
-        size = remote.size
-        uploadedAt = remote.uploadedAt
-        posterURL = remote.posterURL
-        rating = remote.rating
-        externalURL = remote.externalURL
-        overview = remote.overview
-        genres = remote.genres
-    }
-}
-
-extension ChillTVShow {
-    init(_ remote: CargoRemoteSeries) {
-        imdbID = remote.imdbID
-        title = remote.title
-        year = remote.year
-        source = nil
-        posterURL = remote.posterURL
-        rating = remote.rating
-        overview = remote.overview
-        externalURL = remote.externalURL
-        seasonCount = remote.seasonCount
-        status = remote.status
-        networks = remote.networks
-    }
-}
-
 /// Commands are transport-neutral. An HTTP adapter can decode this enum
 /// without knowing anything about AppKit, Keychain, or CargoCoordinator.
 enum CargoRemoteCommand: Codable, Equatable, Sendable {
@@ -1010,14 +887,12 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case confirmLibraryTrash(planID: UUID)
     case cancelLibraryTrash(id: UUID)
     case refresh
-    case refreshChillCatalog
     case searchChill(query: String)
     case sendChillResult(id: String)
     /// A release the client found through its own per-client search; the
     /// resident never held it, so the link travels with the command.
     case sendChillRelease(url: String, title: String?)
     case sendWatchlistRelease(imdbID: String, url: String, title: String, requestID: UUID)
-    case sendChillMovie(id: String)
     case addTransfer(url: String)
     case cancelTransfer(id: Int)
     case retryTransfer(id: Int)
@@ -1078,12 +953,10 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     private enum Kind: String, Codable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash
         case refresh
-        case refreshChillCatalog
         case searchChill
         case sendChillResult
         case sendChillRelease
         case sendWatchlistRelease
-        case sendChillMovie
         case addTransfer
         case cancelTransfer
         case retryTransfer
@@ -1126,8 +999,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             self = .cancelLibraryTrash(id: try values.decode(UUID.self, forKey: .requestID))
         case .refresh:
             self = .refresh
-        case .refreshChillCatalog:
-            self = .refreshChillCatalog
         case .searchChill:
             self = .searchChill(query: try values.decode(String.self, forKey: .query))
         case .sendChillResult:
@@ -1144,8 +1015,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
                 title: try values.decode(String.self, forKey: .title),
                 requestID: try values.decode(UUID.self, forKey: .requestID)
             )
-        case .sendChillMovie:
-            self = .sendChillMovie(id: try values.decode(String.self, forKey: .id))
         case .addTransfer:
             self = .addTransfer(url: try values.decode(String.self, forKey: .url))
         case .cancelTransfer:
@@ -1260,8 +1129,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(id, forKey: .requestID)
         case .refresh:
             try values.encode(Kind.refresh, forKey: .type)
-        case .refreshChillCatalog:
-            try values.encode(Kind.refreshChillCatalog, forKey: .type)
         case .searchChill(let query):
             try values.encode(Kind.searchChill, forKey: .type)
             try values.encode(query, forKey: .query)
@@ -1278,9 +1145,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(url, forKey: .url)
             try values.encode(title, forKey: .title)
             try values.encode(requestID, forKey: .requestID)
-        case .sendChillMovie(let id):
-            try values.encode(Kind.sendChillMovie, forKey: .type)
-            try values.encode(id, forKey: .id)
         case .addTransfer(let url):
             try values.encode(Kind.addTransfer, forKey: .type)
             try values.encode(url, forKey: .url)
@@ -1487,11 +1351,6 @@ final class CargoRemoteController: CargoRemoteControlling {
                 query: coordinator.chillSearchQuery,
                 status: coordinator.chillSearchStatus,
                 results: coordinator.chillSearchResults.map(CargoRemoteSearchResult.init)
-            ),
-            chillCatalog: CargoRemoteCatalogState(
-                status: coordinator.chillCatalogStatus,
-                movies: coordinator.chillCatalogMovies.map(CargoRemoteMovie.init),
-                series: coordinator.chillCatalogShows.map(CargoRemoteSeries.init)
             ),
             watchlistStatus: clientWatchlist?.status ?? coordinator.imdbWatchlistStatus,
             watchlistURL: clientID == nil ? state.settings.imdbWatchlistURL : clientWatchlist?.url,
@@ -1805,8 +1664,6 @@ final class CargoRemoteController: CargoRemoteControlling {
             try coordinator.applyPersonalCatalogChange(change)
         case .refresh:
             await coordinator.refreshFromPutIO(force: true)
-        case .refreshChillCatalog:
-            await coordinator.refreshChillCatalog()
         case .searchChill(let query):
             await coordinator.searchChill(query: query)
         case .sendChillResult(let id):
@@ -1821,11 +1678,6 @@ final class CargoRemoteController: CargoRemoteControlling {
                 throw CargoRemoteControlError.targetNotFound("watchlist title \(imdbID)")
             }
             try await coordinator.sendWatchlistRelease(for: item, url: url, title: title, requestID: requestID)
-        case .sendChillMovie(let id):
-            guard let movie = coordinator.chillCatalogMovies.first(where: { $0.id == id }) else {
-                throw CargoRemoteControlError.targetNotFound("Chill movie \(id)")
-            }
-            try await coordinator.sendChillMovie(movie)
         case .addTransfer(let url):
             try await coordinator.addTransfer(url: url)
         case .cancelTransfer(let id):

@@ -25,6 +25,8 @@ final class CargoClientModel {
     var snapshot: CargoRemoteSnapshot?
     var requestedLibraryItem: CargoRemoteLibraryItem?
     var requestedDiscoverGenre: CargoIMDbLiteGenre?
+    /// A Browse source (person) another screen asks Discover to open.
+    var requestedDiscoverSource: CargoDiscoverQuerySource?
     var connectionState: ConnectionState = .disconnected
     var residentAddress = ""
     var watchlistURL = ""
@@ -394,6 +396,16 @@ final class CargoClientModel {
     func searchIMDbLite(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         return try await api.searchIMDbLite(request)
+    }
+
+    func discover(_ query: CargoDiscoverQuery) async throws -> CargoIMDbLiteSearchPage {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discover(query)
+    }
+
+    func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discoverStreamers(kind: kind)
     }
 
     func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {

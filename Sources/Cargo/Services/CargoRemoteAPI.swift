@@ -356,9 +356,6 @@ final class CargoRemoteAPIRouter {
         case let path where path.hasPrefix("/v1/playback/stream/"):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await playbackStream(request, requestID: requestID)
-        case "/v1/discover/catalog":
-            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(currentSnapshot(clientID: clientID).chillCatalog, requestID: requestID)
         case "/v1/discover/search":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await search(request, requestID: requestID)

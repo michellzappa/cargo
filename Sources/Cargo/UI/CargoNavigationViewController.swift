@@ -7,7 +7,6 @@ private extension CargoStartPage {
         case .discover: .discover
         case .watchlist: .watchlist
         case .library: .library
-        case .chill: .discover
         case .subscriptions: .subscriptions
         case .transfers: .transfers
         case .inbox: .inbox

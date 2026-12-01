@@ -129,15 +129,6 @@ final class CargoCoordinator {
     var chillSearchStatus = "Search Chill for a release" {
         didSet { scheduleChangeNotification() }
     }
-    var chillCatalogMovies: [ChillMovie] = [] {
-        didSet { scheduleChangeNotification() }
-    }
-    var chillCatalogShows: [ChillTVShow] = [] {
-        didSet { scheduleChangeNotification() }
-    }
-    var chillCatalogStatus = "Top movies and series appear here" {
-        didSet { scheduleChangeNotification() }
-    }
     var imdbWatchlistStatus = "Not synced yet" {
         didSet { scheduleChangeNotification() }
     }
@@ -306,18 +297,6 @@ final class CargoCoordinator {
     var dashboardChillSearchQuery: String { chillSearchQuery }
     var dashboardChillSearchResults: [ChillSearchResult] { chillSearchResults }
     var dashboardChillSearchStatus: String { chillSearchStatus }
-
-    var dashboardChillCatalogMovies: [ChillMovie] {
-        remoteClientSession.snapshot?.chillCatalog.movies.map(ChillMovie.init) ?? chillCatalogMovies
-    }
-
-    var dashboardChillCatalogShows: [ChillTVShow] {
-        remoteClientSession.snapshot?.chillCatalog.series.map(ChillTVShow.init) ?? chillCatalogShows
-    }
-
-    var dashboardChillCatalogStatus: String {
-        remoteClientSession.snapshot?.chillCatalog.status ?? chillCatalogStatus
-    }
 
     var dashboardWatchlistStatus: String {
         remoteClientSession.snapshot?.watchlistStatus ?? imdbWatchlistStatus

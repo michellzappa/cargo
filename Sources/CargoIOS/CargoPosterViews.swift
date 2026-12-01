@@ -321,7 +321,6 @@ struct CargoMediaLine: View {
 }
 
 enum CargoTitleDetailAction: Equatable {
-    case sendMovie(id: String)
     case searchReleases(query: String)
     case playLibraryItem(id: String)
     case playLibraryEpisode(id: String, season: Int, episode: Int)
@@ -813,7 +812,7 @@ struct CargoTitleDetailView: View {
                 ScrollView {
                     CargoIMDbLiteChillSearchResultsView(query: query, returnTitle: nil) { releaseSearchQuery = nil }
                 }
-                .navigationTitle("Search Releases")
+                .navigationTitle("Find Releases")
             }
             .toolbar {
                 if embedsNavigationStack {
@@ -841,7 +840,7 @@ struct CargoTitleDetailView: View {
                 }
             }
             if model.isConnected || hasReleaseAction {
-                titleAction("Search Releases", icon: "magnifyingglass") {
+                titleAction("Find Releases", icon: "magnifyingglass") {
                     if let action = detail.action, hasReleaseAction {
                         performAction(action)
                     } else {
@@ -1042,17 +1041,15 @@ struct CargoTitleDetailView: View {
             if dismissesAfterSearch { dismiss() }
         case .playLibraryItem, .playLibraryEpisode:
             break
-        case .sendMovie, .subscribeSeries:
+        case .subscribeSeries:
             dismiss()
         }
     }
 
     private func actionLabel(for action: CargoTitleDetailAction) -> String {
         switch action {
-        case .sendMovie:
-            "Send to Put.io"
         case .searchReleases:
-            "Search Releases"
+            "Find Releases"
         case .playLibraryItem:
             "Play on Apple TV"
         case .playLibraryEpisode:
@@ -1064,7 +1061,6 @@ struct CargoTitleDetailView: View {
 
     private func actionSymbol(for action: CargoTitleDetailAction) -> String {
         switch action {
-        case .sendMovie: "arrow.down.circle"
         case .searchReleases: "magnifyingglass"
         case .playLibraryItem, .playLibraryEpisode: "appletv"
         case .subscribeSeries: "dot.radiowaves.left.and.right"

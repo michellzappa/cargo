@@ -485,7 +485,7 @@ enum CargoMCP {
             name: "cargo_command",
             description: """
             Send one command to the resident. The object has a type and that type's fields:
-            refresh, refreshChillCatalog, searchChill {query}, sendChillResult {id}, sendChillMovie {id},
+            refresh, searchChill {query}, sendChillResult {id},
             sendChillRelease {url, title?}, addTransfer {url}, cancelTransfer {id: int}, retryTransfer {id: int},
             cleanFinishedTransfers, requestExtraction {remoteFileID}, deleteRemoteFile {remoteFileID},
             enqueueLocalSync {remoteFileID}, organizeLocalJob {id: uuid}, refreshWatchlist,

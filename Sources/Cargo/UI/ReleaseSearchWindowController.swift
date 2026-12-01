@@ -9,7 +9,7 @@ final class ReleaseSearchWindowController: NSWindowController {
 
     init(coordinator: CargoCoordinator) {
         self.coordinator = coordinator
-        let controller = ReleaseSearchViewController(page: .chill, coordinator: coordinator)
+        let controller = ReleaseSearchViewController(page: .discover, coordinator: coordinator)
         let window = NSWindow(contentViewController: controller)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.title = "Find Releases"

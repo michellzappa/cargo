@@ -13,7 +13,6 @@ extension CargoNavigationDestination {
         case .watchlist:
             coordinator.dashboardIMDbLiteBookmarks.count + coordinator.dashboardState.imdbWatchlistItems.count
         case .library: coordinator.dashboardState.libraryItems.count
-        case .chill: coordinator.dashboardChillSearchResults.count
         case .subscriptions: coordinator.dashboardState.subscriptions.count
         case .transfers: coordinator.dashboardState.transfers.count
         case .inbox: coordinator.isRemoteClientMode
@@ -37,7 +36,6 @@ extension CargoNavigationDestination {
         case .discover: IMDbLiteDiscoverPageViewController(page: self, coordinator: coordinator)
         case .watchlist: WatchlistPageViewController(page: self, coordinator: coordinator)
         case .library: LibraryPageViewController(page: self, coordinator: coordinator)
-        case .chill: ReleaseSearchViewController(page: self, coordinator: coordinator)
         case .subscriptions: SubscriptionsPageViewController(page: self, coordinator: coordinator)
         case .transfers: TransfersPageViewController(page: self, coordinator: coordinator)
         case .inbox: InboxPageViewController(page: self, coordinator: coordinator)
