@@ -270,9 +270,11 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
 public struct CargoTopShelfCacheStore: Sendable {
     private let fileURL: URL?
 
+    /// tvOS lets an app write only to `Library/Caches` in the App Group
+    /// container. A write to the container root fails.
     public init(fileURL: URL? = FileManager.default
         .containerURL(forSecurityApplicationGroupIdentifier: CargoTopShelfCache.appGroup)?
-        .appendingPathComponent("topshelf.json")) {
+        .appendingPathComponent("Library/Caches/topshelf.json")) {
         self.fileURL = fileURL
     }
 
@@ -291,7 +293,14 @@ public struct CargoTopShelfCacheStore: Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(cache) else { return false }
-        return (try? data.write(to: fileURL, options: .atomic)) != nil
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try data.write(to: fileURL, options: .atomic)
+            return true
+        } catch {
+            NSLog("Cargo Top Shelf: could not write the cache: %@", error.localizedDescription)
+            return false
+        }
     }
 
     public func clear() {
