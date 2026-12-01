@@ -277,7 +277,16 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertTrue(snapshot.theaterShares.isEmpty)
         XCTAssertTrue(snapshot.subscriptionSchedule.isEmpty)
         XCTAssertTrue(snapshot.episodeLedger.isEmpty)
+        XCTAssertTrue(snapshot.playbackProgress.isEmpty)
         XCTAssertNil(snapshot.qualityProfile)
+
+        let progressJSON = String(decoding: json, as: UTF8.self).replacingOccurrences(
+            of: #""watchlistStatus":"Not synced yet""#,
+            with: #""watchlistStatus":"Not synced yet","playbackProgress":[{"libraryItemID":"movie:fixture","positionSeconds":12.5,"durationSeconds":100.0,"updatedAt":"2026-09-21T19:58:00Z"}]"#
+        )
+        let progressed = try decoder.decode(CargoRemoteSnapshot.self, from: Data(progressJSON.utf8))
+        XCTAssertEqual(progressed.playbackProgress.first?.libraryItemID, "movie:fixture")
+        XCTAssertEqual(progressed.playbackProgress.first?.positionSeconds, 12.5)
     }
 
     func testSnapshotCarriesDiskUsageAndDetailedSyncErrors() throws {

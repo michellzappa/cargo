@@ -7,6 +7,17 @@ import UIKit
 
 struct CargoMoviePlaybackRequest: Equatable {
     let itemID: String
+    var startPosition: Double? = nil
+
+    static func resumeTitle(position: Double) -> String {
+        let seconds = Int(position.rounded(.down))
+        let hours = seconds / 3600
+        let minutes = (seconds / 60) % 60
+        let time = hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, seconds % 60)
+            : String(format: "%d:%02d", minutes, seconds % 60)
+        return "Resume at \(time)"
+    }
 }
 
 extension View {
@@ -19,6 +30,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
     @Environment(CargoClientModel.self) private var model
     @Binding var request: CargoMoviePlaybackRequest?
     @State private var session: CargoRemotePlaybackSession?
+    @State private var startPosition: Double?
     @State private var error: String?
 
     func body(content: Content) -> some View {
@@ -32,14 +44,21 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                         Task { await model.closePlayback(loaded) }
                         return
                     }
+                    startPosition = opening.startPosition
                     session = loaded
                 } catch {
                     if !Task.isCancelled { self.error = error.localizedDescription }
                 }
             }
             .fullScreenCover(item: $session) { loaded in
-                CargoIOSMoviePlayerView(session: loaded) { session = nil }
-                    .onDisappear { Task { await model.closePlayback(loaded) } }
+                CargoIOSMoviePlayerView(
+                    session: loaded, startPosition: startPosition,
+                    onCheckpoint: { position, completed in
+                        await model.savePlaybackPosition(loaded, position: position, completed: completed)
+                    },
+                    onFinish: { await model.closePlayback(loaded) },
+                    onClose: { session = nil }
+                )
             }
             .alert("Can’t Play Movie", isPresented: Binding(
                 get: { error != nil },
@@ -54,12 +73,21 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
 
 struct CargoIOSMoviePlayerView: View {
     let session: CargoRemotePlaybackSession
-    var onClose: () -> Void = {}
+    let startPosition: Double?
+    let onCheckpoint: (Double, Bool) async -> Bool
+    let onFinish: () async -> Void
+    let onClose: () -> Void
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var player: AVPlayer?
     @State private var subtitleGroup: AVMediaSelectionGroup?
     @State private var subtitleTracks: [CargoIOSSubtitleTrack] = []
     @State private var ready = false
+    @State private var itemReady = false
+    @State private var resumeAttempt = 0
+    @State private var resumeFailed = false
+    @State private var completed = false
+    @State private var lastSavedPosition: Double?
     @State private var failure: String?
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
     private var subtitlePreferenceValue = "system"
@@ -75,8 +103,9 @@ struct CargoIOSMoviePlayerView: View {
                 if let player, let item = player.currentItem {
                     CargoAVKitMoviePlayer(player: player)
                         .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(ready)
                         .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
-                            if status == .readyToPlay { ready = true }
+                            if status == .readyToPlay { itemReady = true }
                             if status == .failed { showFailure() }
                         }
                         .onReceive(NotificationCenter.default.publisher(
@@ -85,12 +114,36 @@ struct CargoIOSMoviePlayerView: View {
                         ).receive(on: DispatchQueue.main)) { _ in
                             showFailure()
                         }
+                        .onReceive(NotificationCenter.default.publisher(
+                            for: AVPlayerItem.didPlayToEndTimeNotification,
+                            object: item
+                        ).receive(on: DispatchQueue.main)) { _ in
+                            completed = true
+                            checkpoint()
+                        }
                 }
                 if let failure {
                     ContentUnavailableView("Can’t Play Movie", systemImage: "exclamationmark.triangle", description: Text(failure))
                         .background(Color.black)
+                } else if resumeFailed {
+                    VStack(spacing: 12) {
+                        Text("The saved position is still buffering.")
+                        Button("Try Resume Again") {
+                            resumeFailed = false
+                            resumeAttempt += 1
+                        }
+                        .buttonStyle(.bordered)
+                        Button("Start from Beginning") {
+                            resumeFailed = false
+                            player?.seek(to: .zero)
+                            beginPlayback()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 } else if !ready {
-                    ProgressView("Opening Movie…")
+                    ProgressView(startPosition == nil ? "Opening Movie…" : "Preparing to Resume…")
                         .padding()
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                         .allowsHitTesting(false)
@@ -168,7 +221,13 @@ struct CargoIOSMoviePlayerView: View {
                     allowAccessibilityOverride: false
                 )
             }
-            newPlayer.play()
+        }
+        .task(id: itemReady ? resumeAttempt : nil) { if itemReady, !ready { await seekToStartPosition() } }
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
+            if player?.timeControlStatus == .playing { checkpoint() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { checkpoint() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.closedCaptioningStatusDidChangeNotification)) { _ in
             if let item = player?.currentItem {
@@ -179,8 +238,72 @@ struct CargoIOSMoviePlayerView: View {
             }
         }
         .onDisappear {
+            let report = checkpointPosition()
+            let didComplete = completed
             player?.pause()
             player?.replaceCurrentItem(with: nil)
+            Task {
+                if let report { _ = await onCheckpoint(report, didComplete) }
+                await onFinish()
+            }
+        }
+    }
+
+    private func seekToStartPosition() async {
+        guard let player, let item = player.currentItem else { return }
+        if let position = startPosition {
+            let target = CMTime(seconds: position, preferredTimescale: 600)
+            if session.mode == .hls {
+                let clock = ContinuousClock()
+                let deadline = clock.now.advanced(by: .seconds(15))
+                while !item.seekableTimeRanges.contains(where: {
+                    let range = $0.timeRangeValue
+                    return target >= range.start && target < range.end
+                }) {
+                    guard !Task.isCancelled else { return }
+                    if clock.now >= deadline {
+                        resumeFailed = true
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
+            let didSeek = await player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance)
+            guard !Task.isCancelled else { return }
+            guard didSeek else {
+                resumeFailed = true
+                return
+            }
+        }
+        beginPlayback()
+    }
+
+    private func beginPlayback() {
+        ready = true
+        player?.play()
+    }
+
+    private func checkpointPosition() -> Double? {
+        if completed { return 0 }
+        guard ready, let position = player?.currentTime().seconds,
+              position.isFinite, position >= 0 else { return nil }
+        if let lastSavedPosition {
+            guard abs(position - lastSavedPosition) >= 1 else { return nil }
+        } else if position < 3 {
+            // Opening a movie and backing out leaves its earlier position intact.
+            return nil
+        }
+        return position
+    }
+
+    private func checkpoint() {
+        guard let position = checkpointPosition() else { return }
+        let didComplete = completed
+        Task {
+            if await onCheckpoint(position, didComplete) {
+                lastSavedPosition = position
+            }
         }
     }
 

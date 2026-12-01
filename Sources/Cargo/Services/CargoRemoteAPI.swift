@@ -14,6 +14,8 @@ import enum CargoRemoteKit.CargoRemotePlaybackSubtitleSource
 import struct CargoRemoteKit.CargoRemotePlaybackSession
 import struct CargoRemoteKit.CargoRemotePlaybackSessionRequest
 import struct CargoRemoteKit.CargoRemotePlaybackSessionRevocation
+import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdate
+import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdateResult
 import Foundation
 import os
 
@@ -181,6 +183,13 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
 /// testable without starting Cargo or opening a port.
 @MainActor
 final class CargoRemoteAPIRouter {
+    private struct PlaybackWriter {
+        let sessionID: String
+        let expiresAt: Date
+        var lastUpdate: CargoRemotePlaybackProgressUpdate?
+        var lastResult: CargoRemotePlaybackProgressUpdateResult?
+    }
+
     private let controller: CargoRemoteControlling
     private let token: String
     private let encoder: JSONEncoder
@@ -188,6 +197,7 @@ final class CargoRemoteAPIRouter {
     private let eventFeed: CargoRemoteEventFeed
     private let presenceRegistry: CargoRemotePresenceRegistry
     private let playbackSessions: CargoPlaybackSessionStore
+    private var playbackWriters: [String: PlaybackWriter] = [:]
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
 
     init(
@@ -301,6 +311,9 @@ final class CargoRemoteAPIRouter {
         case "/v1/playback/sessions/revoke":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await revokePlaybackSession(request, requestID: requestID)
+        case "/v1/playback/progress":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await updatePlaybackProgress(request, requestID: requestID)
         case let path where path.hasPrefix("/v1/playback/stream/"):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await playbackStream(request, requestID: requestID)
@@ -395,6 +408,9 @@ final class CargoRemoteAPIRouter {
         do {
             let target = try provider.playbackTarget(itemID: payload.libraryItemID)
             let session = try await playbackSessions.create(from: target)
+            let now = Date()
+            playbackWriters = playbackWriters.filter { $0.value.expiresAt > now }
+            playbackWriters[target.libraryItemID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
             return success(session, requestID: requestID)
         } catch let error as CargoPlaybackError {
             switch error {
@@ -411,8 +427,46 @@ final class CargoRemoteAPIRouter {
               let payload = try? decoder.decode(CargoRemotePlaybackSessionRevocation.self, from: request.body) else {
             throw CargoRemoteAPIError.badRequest("Expected a playback session ID.")
         }
+        if let key = playbackWriters.first(where: { $0.value.sessionID == payload.id })?.key {
+            playbackWriters.removeValue(forKey: key)
+        }
         await playbackSessions.revoke(id: payload.id)
         return success(payload, requestID: requestID)
+    }
+
+    private func updatePlaybackProgress(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 4096,
+              let update = try? decoder.decode(CargoRemotePlaybackProgressUpdate.self, from: request.body),
+              !update.playbackSessionID.isEmpty,
+              update.playbackSessionID.count <= 128,
+              update.sequence > 0,
+              update.positionSeconds.isFinite,
+              update.positionSeconds >= 0,
+              update.positionSeconds <= 86_400 else {
+            throw CargoRemoteAPIError.badRequest("Expected a playback session ID, positive sequence, and valid movie position.")
+        }
+        guard let provider = controller as? CargoRemotePlaybackProviding else {
+            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot save iPhone playback progress.")
+        }
+        let ignored = CargoRemotePlaybackProgressUpdateResult(accepted: false, progress: nil)
+        guard let session = await playbackSessions.record(for: update.playbackSessionID),
+              var writer = playbackWriters[session.libraryItemID],
+              writer.sessionID == session.id else {
+            return success(ignored, requestID: requestID)
+        }
+        if update == writer.lastUpdate, let result = writer.lastResult {
+            return success(result, requestID: requestID)
+        }
+        if let previous = writer.lastUpdate, previous.completed || previous.sequence >= update.sequence {
+            return success(ignored, requestID: requestID)
+        }
+        let result = try provider.persistPlaybackProgress(update, for: session)
+        if result.accepted {
+            writer.lastUpdate = update
+            writer.lastResult = result
+            playbackWriters[session.libraryItemID] = writer
+        }
+        return success(result, requestID: requestID)
     }
 
     private func playbackStream(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
@@ -924,6 +978,10 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
     func revokePlaybackSession(id: String) async throws {
         let payload = CargoRemotePlaybackSessionRevocation(id: id)
         let _: CargoRemotePlaybackSessionRevocation = try await post("v1/playback/sessions/revoke", body: payload)
+    }
+
+    func updatePlaybackProgress(_ update: CargoRemotePlaybackProgressUpdate) async throws -> CargoRemotePlaybackProgressUpdateResult {
+        try await post("v1/playback/progress", body: update)
     }
 
     func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {

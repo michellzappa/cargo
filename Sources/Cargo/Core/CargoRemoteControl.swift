@@ -684,6 +684,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let subscriptionSchedule: [CargoRemoteKit.CargoRemoteSubscriptionSchedule]
     let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
     let theaterShares: [CargoRemoteTheaterShare]
+    let playbackProgress: [CargoRemotePlaybackProgress]
     let qualityProfile: QualityProfile?
     var theaterSharingEnabled: Bool?
     var createdTheaterLink: CargoRemoteTheaterLink?
@@ -717,6 +718,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         subscriptionSchedule: [CargoRemoteKit.CargoRemoteSubscriptionSchedule] = [],
         episodeLedger: [CargoRemoteEpisodeLedgerEntry] = [],
         theaterShares: [CargoRemoteTheaterShare] = [],
+        playbackProgress: [CargoRemotePlaybackProgress] = [],
         qualityProfile: QualityProfile? = nil,
         theaterSharingEnabled: Bool? = nil
     ) {
@@ -748,6 +750,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         self.subscriptionSchedule = subscriptionSchedule
         self.episodeLedger = episodeLedger
         self.theaterShares = theaterShares
+        self.playbackProgress = playbackProgress
         self.qualityProfile = qualityProfile
         self.theaterSharingEnabled = theaterSharingEnabled
     }
@@ -759,7 +762,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
         case imdbLiteBookmarks
-        case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, qualityProfile
+        case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
 
@@ -794,6 +797,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         subscriptionSchedule = try c.decodeIfPresent([CargoRemoteKit.CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
+        playbackProgress = try c.decodeIfPresent([CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? []
         qualityProfile = try c.decodeIfPresent(QualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
@@ -904,6 +908,10 @@ extension CargoRemoteSnapshot {
                 nextAttemptAt: $0.nextAttemptAt
             )
         }
+        state.playbackProgress = Dictionary(
+            playbackProgress.map { ($0.libraryItemID, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
         state.lastUpdated = lastUpdated
         return state
     }
@@ -1422,6 +1430,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         let bookmarks = zip(state.imdbLiteBookmarks, savedTitles).map { bookmark, title in
             CargoIMDbLiteBookmark(title: title, savedAt: bookmark.savedAt)
         }
+        let movieIDs = Set(state.libraryItems.lazy.filter { $0.kind == .movie }.map(\.id))
         return CargoRemoteSnapshot(
             generatedAt: Date(),
             lastUpdated: state.lastUpdated,
@@ -1486,6 +1495,9 @@ final class CargoRemoteController: CargoRemoteControlling {
                     fileExists: exists
                 )
             },
+            playbackProgress: state.playbackProgress.values
+                .filter { movieIDs.contains($0.libraryItemID) }
+                .sorted { $0.libraryItemID < $1.libraryItemID },
             qualityProfile: state.settings.qualityProfile,
             theaterSharingEnabled: state.settings.theaterEnabled
         )
@@ -1994,5 +2006,49 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             scopeRoot: root,
             didStartSecurityScope: startedScope
         )
+    }
+
+    func persistPlaybackProgress(
+        _ update: CargoRemotePlaybackProgressUpdate,
+        for session: CargoPlaybackSessionRecord
+    ) throws -> CargoRemotePlaybackProgressUpdateResult {
+        guard update.playbackSessionID == session.id,
+              let item = coordinator.state.libraryItems.first(where: { $0.id == session.libraryItemID }),
+              item.kind == .movie else {
+            return CargoRemotePlaybackProgressUpdateResult(accepted: false, progress: nil)
+        }
+        guard update.positionSeconds.isFinite,
+              update.positionSeconds >= 0,
+              update.positionSeconds <= 86_400 else {
+            throw CargoRemoteAPIError.badRequest("Playback position must be between zero and one day.")
+        }
+
+        let duration = session.probe.durationSeconds.flatMap { value in
+            value.isFinite && value > 0 ? value : nil
+        }
+        let position = min(update.positionSeconds, duration ?? 86_400)
+        var nextState = coordinator.state
+        let progress: CargoRemotePlaybackProgress?
+        if update.completed || position == 0 {
+            nextState.playbackProgress.removeValue(forKey: item.id)
+            progress = nil
+        } else {
+            let saved = CargoRemotePlaybackProgress(
+                libraryItemID: item.id,
+                positionSeconds: position,
+                durationSeconds: duration,
+                updatedAt: Date()
+            )
+            nextState.playbackProgress[item.id] = saved
+            progress = saved
+        }
+        nextState.lastUpdated = Date()
+        do {
+            try coordinator.store.replace(with: nextState)
+        } catch {
+            throw CargoRemoteAPIError.commandFailed("Cargo could not save the movie position. Try again.")
+        }
+        coordinator.state = nextState
+        return CargoRemotePlaybackProgressUpdateResult(accepted: true, progress: progress)
     }
 }

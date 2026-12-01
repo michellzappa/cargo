@@ -769,7 +769,16 @@ struct CargoTitleDetailView: View {
             : [GridItem(.adaptive(minimum: 150, maximum: 224), spacing: 8, alignment: .leading)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
             if model.isConnected, let item = resolvedLibraryItem, item.kind == .movie {
-                titleAction(openingPlayback != nil ? "Opening Player…" : "Play on iPhone", icon: "play.fill") {
+                let position = model.playbackPosition(itemID: item.id)
+                if let position {
+                    titleAction(CargoMoviePlaybackRequest.resumeTitle(position: position), icon: "play.fill") {
+                        openingPlayback = .init(itemID: item.id, startPosition: position)
+                    }
+                    .accessibilityHint("Continues playback on this iPhone")
+                    .disabled(openingPlayback != nil)
+                }
+                let playTitle = position == nil ? "Play on iPhone" : "Start from Beginning"
+                titleAction(openingPlayback != nil ? "Opening Player…" : playTitle, icon: position == nil ? "play.fill" : "arrow.counterclockwise") {
                     openingPlayback = .init(itemID: item.id)
                 }
                 .disabled(openingPlayback != nil)

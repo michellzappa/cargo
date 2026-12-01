@@ -1,5 +1,8 @@
 import AVFoundation
+import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdate
+import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdateResult
 import struct CargoRemoteKit.CargoRemotePlaybackSession
+import struct CargoRemoteKit.CargoRemotePlaybackSessionRequest
 import Foundation
 import XCTest
 @testable import Cargo
@@ -117,8 +120,9 @@ final class PlaybackTests: XCTestCase {
         let outside = directory.appendingPathComponent("Outside.mp4")
         try contents.write(to: outside)
         try FileManager.default.createSymbolicLink(at: library.appendingPathComponent("Escape.mp4"), withDestinationURL: outside)
+        let stateURL = directory.appendingPathComponent("state.json")
         let coordinator = CargoCoordinator(
-            store: CargoStore(stateURL: directory.appendingPathComponent("state.json")),
+            store: CargoStore(stateURL: stateURL),
             client: UnconfiguredPutIOClient(),
             chillClient: UnconfiguredChillClient()
         )
@@ -173,6 +177,61 @@ final class PlaybackTests: XCTestCase {
         XCTAssertTrue(coordinator.state.theaterShares.isEmpty)
         XCTAssertTrue(session.playbackURL.hasPrefix("/v1/playback/stream/"))
 
+        func report(_ sequence: UInt64, position: Double, completed: Bool = false, sessionID: String = "") async throws -> CargoRemotePlaybackProgressUpdateResult {
+            let update = CargoRemotePlaybackProgressUpdate(
+                playbackSessionID: sessionID.isEmpty ? session.id : sessionID,
+                sequence: sequence,
+                positionSeconds: position,
+                completed: completed
+            )
+            let response = await router.handle(CargoAPIRequest(
+                method: "POST",
+                uri: "/v1/playback/progress",
+                headers: ["authorization": "Bearer test-token"],
+                body: try JSONEncoder().encode(update)
+            ))
+            XCTAssertEqual(response.statusCode, 200)
+            return try XCTUnwrap(decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackProgressUpdateResult>.self, from: response.body).data)
+        }
+
+        let saved = try await report(2, position: 12.5)
+        XCTAssertTrue(saved.accepted)
+        XCTAssertEqual(saved.progress?.libraryItemID, "fixture")
+        XCTAssertEqual(saved.progress?.positionSeconds, 12.5)
+        let repeated = try await report(2, position: 12.5)
+        XCTAssertEqual(repeated, saved)
+        let delayed = try await report(1, position: 8)
+        XCTAssertFalse(delayed.accepted)
+        XCTAssertEqual(CargoStore(stateURL: stateURL).snapshot().playbackProgress["fixture"]?.positionSeconds, 12.5)
+        let snapshotResponse = await router.handle(CargoAPIRequest(
+            method: "GET", uri: "/v1/state", headers: ["authorization": "Bearer test-token"], body: Data()
+        ))
+        let snapshot = try XCTUnwrap(decoder.decode(CargoAPIEnvelope<CargoRemoteSnapshot>.self, from: snapshotResponse.body).data)
+        XCTAssertEqual(snapshot.playbackProgress.first?.libraryItemID, "fixture")
+
+        // A newer session supersedes writes still in flight from an older play.
+        let newerBody = try JSONEncoder().encode(CargoRemotePlaybackSessionRequest(libraryItemID: "fixture"))
+        let newerResponse = await router.handle(CargoAPIRequest(
+            method: "POST", uri: "/v1/playback/sessions", headers: ["authorization": "Bearer test-token"], body: newerBody
+        ))
+        let newerSession = try XCTUnwrap(decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackSession>.self, from: newerResponse.body).data)
+        let stale = try await report(3, position: 24, sessionID: session.id)
+        XCTAssertFalse(stale.accepted)
+        XCTAssertEqual(coordinator.state.playbackProgress["fixture"]?.positionSeconds, 12.5)
+
+        let completedUpdate = CargoRemotePlaybackProgressUpdate(
+            playbackSessionID: newerSession.id, sequence: 1, positionSeconds: 30, completed: true
+        )
+        let completedResponse = await router.handle(CargoAPIRequest(
+            method: "POST", uri: "/v1/playback/progress", headers: ["authorization": "Bearer test-token"],
+            body: try JSONEncoder().encode(completedUpdate)
+        ))
+        let completed = try XCTUnwrap(decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackProgressUpdateResult>.self, from: completedResponse.body).data)
+        XCTAssertTrue(completed.accepted)
+        XCTAssertNil(completed.progress)
+        XCTAssertNil(CargoStore(stateURL: stateURL).snapshot().playbackProgress["fixture"])
+        XCTAssertTrue(coordinator.state.history.isEmpty, "Playback progress must not invent a watch event.")
+
         let (headerBody, head) = try await request(session.playbackURL, method: "HEAD")
         XCTAssertEqual(head.statusCode, 200)
         XCTAssertEqual(head.value(forHTTPHeaderField: "Content-Length"), String(contents.count))
@@ -185,6 +244,8 @@ final class PlaybackTests: XCTestCase {
 
         let (_, revoked) = try await request(sessions + "/revoke", method: "POST", json: ["id": session.id], authorized: true)
         XCTAssertTrue((200..<300).contains(revoked.statusCode))
+        let (_, newerRevoked) = try await request(sessions + "/revoke", method: "POST", json: ["id": newerSession.id], authorized: true)
+        XCTAssertTrue((200..<300).contains(newerRevoked.statusCode))
         let (_, expired) = try await request(session.playbackURL)
         XCTAssertFalse((200..<300).contains(expired.statusCode))
     }

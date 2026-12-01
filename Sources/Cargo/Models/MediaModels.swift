@@ -1,4 +1,5 @@
 import struct CargoRemoteKit.CargoPersonalCatalog
+import struct CargoRemoteKit.CargoRemotePlaybackProgress
 
 import struct CargoRemoteKit.CargoIMDbLiteBookmark
 import Foundation
@@ -569,6 +570,8 @@ struct CargoState: Codable, Sendable {
     var episodeLedger: [EpisodeLedgerEntry]
     /// Private expiring Theater screening links owned by this Mac.
     var theaterShares: [TheaterShare]
+    /// Movie positions keyed by the stable resident Library item ID.
+    var playbackProgress: [String: CargoRemotePlaybackProgress]
     var settings: CargoSettings
     var lastUpdated: Date
 
@@ -599,6 +602,7 @@ struct CargoState: Codable, Sendable {
         subscriptions: [Subscription] = [],
         episodeLedger: [EpisodeLedgerEntry] = [],
         theaterShares: [TheaterShare] = [],
+        playbackProgress: [String: CargoRemotePlaybackProgress] = [:],
         settings: CargoSettings = .default,
         lastUpdated: Date
     ) {
@@ -628,6 +632,7 @@ struct CargoState: Codable, Sendable {
         self.subscriptions = subscriptions
         self.episodeLedger = episodeLedger
         self.theaterShares = theaterShares
+        self.playbackProgress = playbackProgress
         self.settings = settings
         self.lastUpdated = lastUpdated
     }
@@ -664,6 +669,7 @@ struct CargoState: Codable, Sendable {
         subscriptions = try container.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? []
         episodeLedger = try container.decodeIfPresent([EpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try container.decodeIfPresent([TheaterShare].self, forKey: .theaterShares) ?? []
+        playbackProgress = try container.decodeIfPresent([String: CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? [:]
         settings = try container.decodeIfPresent(CargoSettings.self, forKey: .settings) ?? .default
         lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
     }
@@ -696,6 +702,7 @@ struct CargoState: Codable, Sendable {
         case subscriptions
         case episodeLedger
         case theaterShares
+        case playbackProgress
         case settings
         case lastUpdated
     }

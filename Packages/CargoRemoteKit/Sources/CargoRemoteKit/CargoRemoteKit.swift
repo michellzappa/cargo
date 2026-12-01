@@ -888,6 +888,50 @@ public struct CargoRemotePlaybackSessionRevocation: Codable, Equatable, Sendable
     }
 }
 
+/// A movie's last saved playback position on the resident.
+public struct CargoRemotePlaybackProgress: Codable, Equatable, Identifiable, Sendable {
+    public let libraryItemID: String
+    public let positionSeconds: Double
+    public let durationSeconds: Double?
+    public let updatedAt: Date
+
+    public var id: String { libraryItemID }
+
+    public init(libraryItemID: String, positionSeconds: Double, durationSeconds: Double?, updatedAt: Date) {
+        self.libraryItemID = libraryItemID
+        self.positionSeconds = positionSeconds
+        self.durationSeconds = durationSeconds
+        self.updatedAt = updatedAt
+    }
+}
+
+/// A sequenced report from one active playback session. The session ID lets
+/// the resident reject delayed writes from an older play of the same movie.
+public struct CargoRemotePlaybackProgressUpdate: Codable, Equatable, Sendable {
+    public let playbackSessionID: String
+    public let sequence: UInt64
+    public let positionSeconds: Double
+    public let completed: Bool
+
+    public init(playbackSessionID: String, sequence: UInt64, positionSeconds: Double, completed: Bool = false) {
+        self.playbackSessionID = playbackSessionID
+        self.sequence = sequence
+        self.positionSeconds = positionSeconds
+        self.completed = completed
+    }
+}
+
+/// Small acknowledgment so progress writes do not rebuild or return a full snapshot.
+public struct CargoRemotePlaybackProgressUpdateResult: Codable, Equatable, Sendable {
+    public let accepted: Bool
+    public let progress: CargoRemotePlaybackProgress?
+
+    public init(accepted: Bool, progress: CargoRemotePlaybackProgress?) {
+        self.accepted = accepted
+        self.progress = progress
+    }
+}
+
 public enum CargoRemotePlaybackMode: String, Codable, Equatable, Sendable {
     case direct
     case hls
@@ -1402,6 +1446,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Active and past Theater share links from the resident.
     /// Defaults to empty when decoding snapshots from older residents.
     public let theaterShares: [CargoRemoteTheaterShare]
+    /// Saved movie positions. Older residents decode as an empty list.
+    public var playbackProgress: [CargoRemotePlaybackProgress]
     public let qualityProfile: CargoRemoteQualityProfile?
     public let theaterSharingEnabled: Bool?
     public let createdTheaterLink: CargoRemoteTheaterLink?
@@ -1412,7 +1458,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
-        case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, qualityProfile
+        case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
 
@@ -1447,6 +1493,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         subscriptionSchedule = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
+        playbackProgress = try c.decodeIfPresent([CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? []
         qualityProfile = try c.decodeIfPresent(CargoRemoteQualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
@@ -2079,6 +2126,12 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     public func revokePlaybackSession(id: String) async throws {
         let payload = CargoRemotePlaybackSessionRevocation(id: id)
         let _: CargoRemotePlaybackSessionRevocation = try await post("v1/playback/sessions/revoke", body: payload)
+    }
+
+    public func updatePlaybackProgress(
+        _ update: CargoRemotePlaybackProgressUpdate
+    ) async throws -> CargoRemotePlaybackProgressUpdateResult {
+        try await post("v1/playback/progress", body: update)
     }
 
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {

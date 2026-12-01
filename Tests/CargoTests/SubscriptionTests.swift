@@ -136,6 +136,7 @@ final class SubscriptionTests: XCTestCase {
         let reloaded = CargoStore(stateURL: stateURL).snapshot()
         XCTAssertTrue(reloaded.subscriptions.isEmpty)
         XCTAssertTrue(reloaded.episodeLedger.isEmpty)
+        XCTAssertTrue(reloaded.playbackProgress.isEmpty)
         XCTAssertEqual(reloaded.settings.qualityProfile, .default)
         XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.appendingPathExtension("corrupt").path))
     }

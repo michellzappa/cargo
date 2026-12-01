@@ -32,10 +32,15 @@ enum CargoPlaybackError: LocalizedError, Sendable {
 @MainActor
 protocol CargoRemotePlaybackProviding: AnyObject {
     func playbackTarget(itemID: String) throws -> CargoRemotePlaybackTarget
+    func persistPlaybackProgress(
+        _ update: CargoRemotePlaybackProgressUpdate,
+        for session: CargoPlaybackSessionRecord
+    ) throws -> CargoRemotePlaybackProgressUpdateResult
 }
 
 struct CargoPlaybackSessionRecord: Sendable {
     let id: String
+    let libraryItemID: String
     let engineToken: String
     let title: String
     let fileURL: URL
@@ -178,6 +183,7 @@ actor CargoPlaybackSessionStore {
         let expiresAt = now().addingTimeInterval(Self.sessionLifetime)
         sessions[id] = CargoPlaybackSessionRecord(
             id: id,
+            libraryItemID: target.libraryItemID,
             engineToken: engineToken,
             title: target.title,
             fileURL: target.fileURL,

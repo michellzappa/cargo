@@ -35,7 +35,13 @@ final class CargoClientModel {
 
     private(set) var hasSavedToken = false
     private var api: CargoRemoteAPIClient?
-    @ObservationIgnored private var playbackClients: [String: CargoRemoteAPIClient] = [:]
+    private struct PlaybackConnection {
+        let api: CargoRemoteAPIClient
+        let itemID: String
+        var sequence: UInt64 = 0
+    }
+
+    @ObservationIgnored private var playbackConnections: [String: PlaybackConnection] = [:]
     private var presence: CargoRemotePresence?
     private var eventRevision: UInt64?
     private var pollTask: Task<Void, Never>?
@@ -271,13 +277,37 @@ final class CargoClientModel {
             try? await api.revokePlaybackSession(id: session.id)
             throw WatchlistConnectionError.offline
         }
-        playbackClients[session.id] = api
+        playbackConnections[session.id] = PlaybackConnection(api: api, itemID: itemID)
         return session
     }
 
     func closePlayback(_ session: CargoRemotePlaybackSession) async {
-        guard let api = playbackClients.removeValue(forKey: session.id) else { return }
-        try? await api.revokePlaybackSession(id: session.id)
+        guard let connection = playbackConnections.removeValue(forKey: session.id) else { return }
+        try? await connection.api.revokePlaybackSession(id: session.id)
+    }
+
+    func playbackPosition(itemID: String) -> Double? {
+        guard let position = snapshot?.playbackProgress.first(where: { $0.libraryItemID == itemID })?.positionSeconds,
+              position > 0, position <= 86_400 else { return nil }
+        return position
+    }
+
+    @discardableResult
+    func savePlaybackPosition(_ session: CargoRemotePlaybackSession, position: Double, completed: Bool) async -> Bool {
+        guard var connection = playbackConnections[session.id] else { return false }
+        connection.sequence += 1
+        playbackConnections[session.id] = connection
+        let update = CargoRemotePlaybackProgressUpdate(
+            playbackSessionID: session.id, sequence: connection.sequence, positionSeconds: position, completed: completed
+        )
+        guard let result = try? await connection.api.updatePlaybackProgress(update), result.accepted else { return false }
+        if playbackConnections[session.id]?.sequence == connection.sequence, api === connection.api {
+            snapshot?.playbackProgress.removeAll { $0.libraryItemID == connection.itemID }
+            if let progress = result.progress {
+                snapshot?.playbackProgress.append(progress)
+            }
+        }
+        return true
     }
 
     func seriesSubscribeAction(imdbID: String?, tmdbID: Int?, title: String, year: Int?) -> CargoTitleDetailAction? {

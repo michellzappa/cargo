@@ -665,7 +665,14 @@ struct CargoLibraryView: View {
     @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
         if item.kind == .movie {
-            Button("Play on iPhone", systemImage: "play.fill") {
+            let position = model.playbackPosition(itemID: item.id)
+            if let position {
+                Button(CargoMoviePlaybackRequest.resumeTitle(position: position), systemImage: "play.fill") {
+                    openingPlayback = .init(itemID: item.id, startPosition: position)
+                }
+                .disabled(!model.isConnected || openingPlayback != nil)
+            }
+            Button(position == nil ? "Play on iPhone" : "Start from Beginning", systemImage: position == nil ? "play.fill" : "arrow.counterclockwise") {
                 openingPlayback = .init(itemID: item.id)
             }
             .disabled(!model.isConnected || openingPlayback != nil)
