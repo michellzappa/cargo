@@ -816,8 +816,6 @@ final class CargoRemoteAPIRouter {
             switch error {
             case .targetNotFound(let target):
                 throw CargoRemoteAPIError.commandTargetNotFound(target)
-            case .appleTVUnavailable(let status):
-                throw CargoRemoteAPIError.commandFailed(status)
             }
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo rejected the command.")

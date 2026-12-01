@@ -1701,8 +1701,6 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case refreshPersonalWatchlist(url: String?)
     case clearFailedJobs
     case clearHistory
-    case playLibraryItem(id: String)
-    case playLibraryEpisode(id: String, season: Int, episode: Int)
     case createTheaterShare(libraryItemID: String, season: Int?, episode: Int?, title: String?, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
     case updateTheaterShare(idOrToken: String, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
     case revokeTheaterShare(idOrToken: String)
@@ -1725,7 +1723,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash
         case refresh, searchChill, sendChillResult, sendChillRelease, sendWatchlistRelease
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
-        case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory, playLibraryItem, playLibraryEpisode
+        case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, refreshTheaterExposure
     }
@@ -1766,13 +1764,6 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .refreshPersonalWatchlist: self = .refreshPersonalWatchlist(url: try values.decodeIfPresent(String.self, forKey: .url))
         case .clearFailedJobs: self = .clearFailedJobs
         case .clearHistory: self = .clearHistory
-        case .playLibraryItem: self = .playLibraryItem(id: try values.decode(String.self, forKey: .id))
-        case .playLibraryEpisode:
-            self = .playLibraryEpisode(
-                id: try values.decode(String.self, forKey: .id),
-                season: try values.decode(Int.self, forKey: .season),
-                episode: try values.decode(Int.self, forKey: .episode)
-            )
         case .createTheaterShare:
             self = .createTheaterShare(
                 libraryItemID: try values.decode(String.self, forKey: .libraryItemID),
@@ -1873,12 +1864,6 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .refreshPersonalWatchlist(let url): try type(.refreshPersonalWatchlist); try values.encodeIfPresent(url, forKey: .url)
         case .clearFailedJobs: try type(.clearFailedJobs)
         case .clearHistory: try type(.clearHistory)
-        case .playLibraryItem(let id): try type(.playLibraryItem); try values.encode(id, forKey: .id)
-        case .playLibraryEpisode(let id, let season, let episode):
-            try type(.playLibraryEpisode)
-            try values.encode(id, forKey: .id)
-            try values.encode(season, forKey: .season)
-            try values.encode(episode, forKey: .episode)
         case .createTheaterShare(let id, let season, let episode, let title, let days, let views, let viewers, let download):
             try type(.createTheaterShare)
             try values.encode(id, forKey: .libraryItemID)

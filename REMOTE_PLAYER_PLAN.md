@@ -23,9 +23,8 @@ only a folder of movies and an Apple TV must get a working remote player.
 1. **The Apple TV app is a full browser and a receiver.** It shows the same
    Discover, Watchlist and Library as the iPhone. When a controller sends a
    play command, the TV opens the player on top of the current screen.
-2. **Infuse is retired.** Cargo on Apple TV is the only TV player. Infuse
-   stays until the retirement gate below passes, then its code and settings
-   are removed.
+2. **Infuse is retired (done 2026-12-01).** Cargo on Apple TV is the only
+   TV player. The Infuse code and settings are removed.
 3. **The iPhone remote is a mini player and a sheet.** The tab bar stays
    Discover, Watchlist, Library, More. A Now Playing bar shows above the tab
    bar while any screen plays. A tap opens the full remote sheet.
@@ -89,29 +88,16 @@ Companion connection it already has through ItsytvCore:
    over Companion.
 3. The Cargo TV app starts, connects, and receives the queued command.
 
-So the Companion pairing stays after Infuse is gone. Its job changes from
-"send an Infuse deep link" to "wake the TV and open Cargo". The Apple TV
+So the Companion pairing stays after Infuse is gone. Its job changed from
+sending a deep link to the old player to waking the TV and opening Cargo. The Apple TV
 remote and the Siri Remote keep working inside the Cargo player as usual.
 
-## Infuse retirement gate
+## Infuse retirement (done 2026-12-01)
 
-Remove Infuse only when all of these are true:
-
-- Cargo on Apple TV plays, seeks and resumes a movie and a TV episode.
-- The resident's format check (from #47) covers every container and codec
-  in the Library. Each file plays direct, plays after a remux, or is
-  listed as unsupported with a reason.
-- No file that Infuse plays today is unsupported in Cargo.
-- Embedded and sidecar subtitles show on the TV.
-
-Then remove the Infuse deep-link code, the `playLibraryItem` and
-`playLibraryEpisode` Infuse path, and the "Infuse on Apple TV" settings.
-Issue #36 records the go decision.
-
-Update 2026-12-01: mz removed Infuse from the Mac, iPhone and iPad playback
-UI before this gate was checked. The resident still has the deep link code and
-the `playLibraryItem` and `playLibraryEpisode` commands (CLI, MCP, old
-clients). #54 tracks their removal.
+mz waived the retirement gate on 2026-12-01 and removed Infuse (#54). The
+Mac, iPhone and iPad playback UI, the resident deep-link code, and the
+`playLibraryItem` and `playLibraryEpisode` commands (resident, CLI, MCP and
+CargoRemoteKit) are gone. Companion only wakes an Apple TV and opens Cargo.
 
 ## Surfaces
 
@@ -232,4 +218,4 @@ resident that Bonjour cannot reach.
 4. #51 Wake and launch Cargo on Apple TV over Companion.
 5. #52 Settings regroup on Mac, iPhone and Apple TV.
 6. #53 Code pairing for screens.
-7. #54 Infuse retirement after the gate passes.
+7. #54 Infuse retirement. Done 2026-12-01.

@@ -415,7 +415,7 @@ public final class AppleTVManager {
         }
     }
 
-    /// Launch a URL scheme on the Apple TV, such as `infuse://...`.
+    /// Launch a URL scheme on the Apple TV, such as an app URL.
     public func launchURL(_ url: String) {
         performOrQueueCompanionCommand { [weak self] in
             self?.connection?.launchURL(url)

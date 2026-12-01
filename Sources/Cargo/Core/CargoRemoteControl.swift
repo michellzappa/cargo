@@ -940,8 +940,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case refreshPersonalWatchlist(url: String?)
     case clearFailedJobs
     case clearHistory
-    case playLibraryItem(id: String)
-    case playLibraryEpisode(id: String, season: Int, episode: Int)
     case addSeriesSubscription(imdbID: String?, tmdbID: Int?, title: String, year: Int?, backfill: SubscriptionBackfillPolicy?)
     case refreshSubscriptionSchedule(onlyIfMissing: Bool = false)
     case addFeedSubscription(url: String, title: String, keywords: [String], unwantedKeywords: [String], backfill: SubscriptionBackfillPolicy?)
@@ -1004,8 +1002,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case refreshPersonalWatchlist
         case clearFailedJobs
         case clearHistory
-        case playLibraryItem
-        case playLibraryEpisode
         case addSeriesSubscription
         case refreshSubscriptionSchedule
         case addFeedSubscription
@@ -1076,14 +1072,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             self = .clearFailedJobs
         case .clearHistory:
             self = .clearHistory
-        case .playLibraryItem:
-            self = .playLibraryItem(id: try values.decode(String.self, forKey: .id))
-        case .playLibraryEpisode:
-            self = .playLibraryEpisode(
-                id: try values.decode(String.self, forKey: .id),
-                season: try values.decode(Int.self, forKey: .season),
-                episode: try values.decode(Int.self, forKey: .episode)
-            )
         case .addSeriesSubscription:
             self = .addSeriesSubscription(
                 imdbID: try values.decodeIfPresent(String.self, forKey: .imdbID),
@@ -1215,14 +1203,6 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(Kind.clearFailedJobs, forKey: .type)
         case .clearHistory:
             try values.encode(Kind.clearHistory, forKey: .type)
-        case .playLibraryItem(let id):
-            try values.encode(Kind.playLibraryItem, forKey: .type)
-            try values.encode(id, forKey: .id)
-        case .playLibraryEpisode(let id, let season, let episode):
-            try values.encode(Kind.playLibraryEpisode, forKey: .type)
-            try values.encode(id, forKey: .id)
-            try values.encode(season, forKey: .season)
-            try values.encode(episode, forKey: .episode)
         case .addSeriesSubscription(let imdbID, let tmdbID, let title, let year, let backfill):
             try values.encode(Kind.addSeriesSubscription, forKey: .type)
             try values.encodeIfPresent(imdbID, forKey: .imdbID)
@@ -1285,14 +1265,11 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
 
 enum CargoRemoteControlError: LocalizedError, Equatable, Sendable {
     case targetNotFound(String)
-    case appleTVUnavailable(String)
 
     var errorDescription: String? {
         switch self {
         case .targetNotFound(let target):
             "Cargo could not find \(target). Refresh and try again."
-        case .appleTVUnavailable(let status):
-            "Apple TV playback is unavailable: \(status)"
         }
     }
 }
@@ -1759,36 +1736,6 @@ final class CargoRemoteController: CargoRemoteControlling {
             coordinator.clearFailedJobs()
         case .clearHistory:
             coordinator.clearHistory()
-        case .playLibraryItem(let id):
-            guard let metadata = coordinator.state.metadata[id] else {
-                throw CargoRemoteControlError.targetNotFound("library metadata for \(id)")
-            }
-            guard coordinator.state.libraryItems.contains(where: { $0.id == id && $0.kind == .movie }) else {
-                throw CargoRemoteControlError.targetNotFound("library item \(id)")
-            }
-            switch coordinator.appleTVPlayback.play(metadata: metadata) {
-            case .sent:
-                break
-            case .needsSetup:
-                throw CargoRemoteControlError.appleTVUnavailable(coordinator.appleTVPlayback.statusText)
-            }
-        case .playLibraryEpisode(let id, let season, let episode):
-            guard let metadata = coordinator.state.metadata[id], metadata.mediaType == .tv else {
-                throw CargoRemoteControlError.targetNotFound("TV metadata for \(id)")
-            }
-            guard let item = coordinator.state.libraryItems.first(where: { $0.id == id && $0.kind == .show }) else {
-                throw CargoRemoteControlError.targetNotFound("TV library item \(id)")
-            }
-            guard item.episodes[season, default: []].contains(episode) else {
-                let label = String(format: "S%02dE%02d", season, episode)
-                throw CargoRemoteControlError.targetNotFound("episode \(label)")
-            }
-            switch coordinator.appleTVPlayback.play(metadata: metadata, season: season, episode: episode) {
-            case .sent:
-                break
-            case .needsSetup:
-                throw CargoRemoteControlError.appleTVUnavailable(coordinator.appleTVPlayback.statusText)
-            }
         case .addSeriesSubscription(let imdbID, let tmdbID, let title, let year, let backfill):
             try await coordinator.subscribeSeriesFromRemote(
                 imdbID: imdbID,
