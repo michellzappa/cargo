@@ -18,26 +18,18 @@ struct CargoRootView: View {
         .animation(.default, value: model.isConnected)
         .task { await model.restoreConnection() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, !model.isConnected {
-                Task { await model.restoreConnection() }
-            }
+            model.setActive(phase == .active)
         }
         .onChange(of: model.lastError) { _, message in
             withAnimation {
-                toast = message.map(CargoToast.init(message:))
+                toast = model.hasSavedResident ? nil : message.map(CargoToast.init(message:))
             }
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 if let toast {
                     CargoToastView(message: toast.message, symbol: "exclamationmark.triangle.fill", tint: .orange) {
-                        if !model.isConnected && model.hasSavedResident {
-                            Button("Retry") {
-                                withAnimation { self.toast = nil }
-                                Task { await model.retrySavedConnection() }
-                            }
-                            .font(.footnote.weight(.semibold))
-                        }
+                        EmptyView()
                     }
                     .task(id: toast.id) {
                         try? await Task.sleep(for: .seconds(4))
@@ -155,7 +147,6 @@ private enum CargoCompactRootTab: Hashable {
 
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
-    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
     @State private var morePath: [CargoNavigationDestination] = []
     @State private var discoverGenre: CargoIMDbLiteGenre?
@@ -187,6 +178,11 @@ struct CargoDashboardView: View {
                 .tag(CargoCompactRootTab.more)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !model.isConnected {
+                CargoResidentConnectionBanner()
+            }
+        }
         .onAppear { applyStartDestination(model.startTab) }
         .onChange(of: model.startTab) { _, tab in applyStartDestination(tab) }
         .onChange(of: model.requestedDiscoverGenre) { _, genre in
@@ -197,9 +193,6 @@ struct CargoDashboardView: View {
         }
         .onChange(of: model.requestedLibraryItem?.id) { _, id in
             if id != nil { selectedTab = .primary(.library) }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            model.setActive(phase == .active)
         }
     }
 
@@ -235,6 +228,42 @@ struct CargoDashboardView: View {
         case .settings: CargoSettingsView()
         case .discover, .watchlist, .library: EmptyView()
         }
+    }
+}
+
+private struct CargoResidentConnectionBanner: View {
+    @Environment(CargoClientModel.self) private var model
+
+    private var isConnecting: Bool { model.connectionState == .connecting }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if isConnecting {
+                ProgressView()
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "network.slash")
+                    .foregroundStyle(Color.cargoAccent)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isConnecting ? "Connecting to Mac…" : "Mac disconnected")
+                    .font(.subheadline.weight(.semibold))
+                if model.snapshot != nil {
+                    Text("Showing saved data")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            if !isConnecting {
+                Button("Retry") { Task { await model.retrySavedConnection() } }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.regularMaterial)
     }
 }
 

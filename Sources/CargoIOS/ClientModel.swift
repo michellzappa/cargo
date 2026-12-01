@@ -135,6 +135,7 @@ final class CargoClientModel {
     }
 
     func retrySavedConnection() async {
+        guard connectionState != .connecting else { return }
         restoreAttempted = false
         await restoreConnection()
     }
@@ -482,9 +483,11 @@ final class CargoClientModel {
 
     func setActive(_ active: Bool) {
         if active {
-            if isConnected {
+            if api != nil {
                 startPolling()
-                Task { await refresh() }
+                Task { await pollOnce() }
+            } else if hasSavedResident {
+                Task { await retrySavedConnection() }
             }
         } else {
             pollTask?.cancel()
@@ -506,24 +509,33 @@ final class CargoClientModel {
     private func pollOnce() async {
         guard let api else { return }
         do {
+            let currentPresence: CargoRemotePresence
             do {
-                presence = try await api.heartbeatPresence(clientID: clientID)
+                currentPresence = try await api.heartbeatPresence(clientID: clientID)
             } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
                 let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "iOS")
-                presence = try await api.registerPresence(registration)
+                currentPresence = try await api.registerPresence(registration)
+                guard self.api === api, !Task.isCancelled else { return }
                 eventRevision = nil
             }
+            guard self.api === api, !Task.isCancelled else { return }
             let event = try await api.events(since: eventRevision)
+            guard self.api === api, !Task.isCancelled else { return }
             eventRevision = event.revision
             if event.changed {
                 if let eventSnapshot = event.snapshot {
                     updateSnapshot(eventSnapshot)
                 } else {
-                    updateSnapshot(try await api.snapshot())
+                    let updated = try await api.snapshot()
+                    guard self.api === api, !Task.isCancelled else { return }
+                    updateSnapshot(updated)
                 }
             }
-            connectionState = .connected(presence?.residentName ?? "Cargo")
+            presence = currentPresence
+            connectionState = .connected(currentPresence.residentName)
+            lastError = nil
         } catch {
+            guard self.api === api, !Task.isCancelled else { return }
             fail("Connection lost: \(error.localizedDescription)")
         }
     }
