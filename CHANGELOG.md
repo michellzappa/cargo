@@ -18,6 +18,31 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 - Delete, remove, trash and unsubscribe no longer ask first. The item fades
   out at once, and Undo brings it back for 6 seconds. Remove from Watchlist
   and Mark Watched also take the poster out of its list at once.
+- The Apple TV app has a new look. Every screen is dark, buttons are glass
+  capsules, and the Cargo gold marks the main action, progress bars and the
+  selected season. Content starts at the safe-area edge with no second
+  margin inside it, and rows scroll to the edge of the screen.
+- The Apple TV has four tabs: Home, Library, Search and Settings. Home shows
+  Continue Watching, Recently Added, Movies and TV Shows. Library shows every
+  title in a grid, filtered by kind and sorted by title or date added.
+- Continue Watching on Apple TV lists each title once. After you finish an
+  episode, the next one shows there as Up Next.
+- A title page on Apple TV shows the backdrop, runtime, rating and genres.
+  The main button resumes or plays the next episode. Start Over, Watchlist
+  and Watched sit beside it. Select the description to read all of it.
+- Episodes on Apple TV are a row of stills. Every episode can take focus, so
+  the page scrolls to all of them. An episode that is not in the Library is
+  dimmed. If TMDB has no data for a season, Cargo still lists the episodes on
+  your Mac.
+- The Apple TV player uses the system controls only. The info panel shows
+  the title, and you pick subtitles and audio there. Near the end of an
+  episode, the player offers the next one.
+- A paired Apple TV no longer shows the pairing code when your Mac is
+  asleep. It says it cannot reach the Mac, offers Try Again and Forget, and
+  tries again every 15 seconds.
+- On Apple TV, Play/Pause on a focused poster or episode starts it. A long
+  press opens Play, Start Over, Watchlist and Watched.
+- The Apple TV app needs tvOS 26.
 - A title is now on the Watchlist, watched, or neither. Mark Watched removes
   it from the Watchlist. Add to Watchlist on a watched title clears the watched
   state and keeps the viewing history. The Watchlist page has To Watch and

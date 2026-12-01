@@ -4,9 +4,7 @@ import SwiftUI
 /// Watchlist and Watched state for a title, and the menu buttons that change it.
 extension CargoClientModel {
     func isOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
-        guard let snapshot, !snapshot.personalCatalog.isWatched(title) else { return false }
-        return snapshot.imdbLiteBookmarks.contains { $0.title.personalTitle.matches(title) }
-            || title.imdbID.map { id in snapshot.watchlist.contains { $0.id == id } } == true
+        snapshot?.isOnWatchlist(title) ?? false
     }
 
     func isWatched(_ title: CargoPersonalTitle) -> Bool {
@@ -14,10 +12,8 @@ extension CargoClientModel {
     }
 
     func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false) -> [CargoTitleMark] {
-        CargoTitleMark.marks(
-            for: title, catalog: snapshot?.personalCatalog,
-            onWatchlist: title.map(isOnWatchlist) ?? false, inLibrary: inLibrary
-        )
+        snapshot?.titleMarks(for: title, inLibrary: inLibrary)
+            ?? CargoTitleMark.marks(for: title, catalog: nil, onWatchlist: false, inLibrary: inLibrary)
     }
 
     func setWatched(_ title: CargoPersonalTitle, _ watched: Bool) async {

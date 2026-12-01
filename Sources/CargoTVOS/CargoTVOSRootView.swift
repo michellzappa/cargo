@@ -7,6 +7,8 @@ struct CargoTVOSRootView: View {
         Group {
             if model.isConnected {
                 CargoTVOSHomeView()
+            } else if model.hasSavedResident {
+                CargoTVOSReconnectView()
             } else {
                 CargoTVOSPairingView()
             }
@@ -17,15 +19,20 @@ struct CargoTVOSRootView: View {
             set: { model.playbackSession = $0 }
         )) { session in
             if let controller = model.playerController, controller.session.id == session.id {
-            CargoTVOSPlayerView(
-                controller: controller,
-                startPosition: model.playbackStartPosition,
-                onCheckpoint: { position, completed in
-                    await model.savePlaybackPosition(session, position: position, completed: completed)
-                },
-                onFinish: { await model.closePlayback(session) },
-                onClose: { model.stopPlayback(sessionID: session.id) }
-            )
+                let item = model.libraryItem(id: controller.itemID)
+                CargoTVOSPlayerView(
+                    controller: controller,
+                    startPosition: model.playbackStartPosition,
+                    artworkURL: item?.posterImageURL,
+                    overview: item?.kind == .movie ? item?.metadata?.overview : nil,
+                    nextEpisode: model.nextEpisode(after: controller),
+                    onCheckpoint: { position, completed in
+                        await model.savePlaybackPosition(session, position: position, completed: completed)
+                    },
+                    onPlayNext: { Task { await model.playNextEpisode() } },
+                    onFinish: { await model.closePlayback(session) },
+                    onClose: { model.stopPlayback(sessionID: session.id) }
+                )
             }
         }
         .alert("Can’t Play This Title", isPresented: Binding(
@@ -36,41 +43,18 @@ struct CargoTVOSRootView: View {
         } message: {
             Text(model.playbackError ?? "")
         }
+        .alert("Can’t Save the Change", isPresented: Binding(
+            get: { model.actionError != nil },
+            set: { if !$0 { model.actionError = nil } }
+        )) {
+            Button("OK") { model.actionError = nil }
+        } message: {
+            Text(model.actionError ?? "")
+        }
     }
 }
 
-private struct CargoTVOSHomeView: View {
-    @Environment(CargoTVOSClientModel.self) private var model
-    @State private var tab = 0
-
-    var body: some View {
-        TabView(selection: $tab) {
-            CargoTVOSLibraryView()
-                .tabItem { Label("Library", systemImage: "rectangle.stack.fill") }
-                .tag(0)
-
-            CargoTVOSSettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-                .tag(1)
-        }
-        .onChange(of: model.pendingTitleID) { _, id in
-            if id != nil { tab = 0 }
-        }
-        .overlay(alignment: .topTrailing) {
-            if let connectionError = model.connectionError {
-                Label(connectionError, systemImage: "wifi.exclamationmark")
-                    .font(.caption)
-                    .padding(12)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 16)
-                    .padding(.trailing, 40)
-            }
-        }
-        .task { await model.refresh() }
-    }
-}
-
-private struct CargoTVOSSettingsView: View {
+struct CargoTVOSSettingsView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var confirmForget = false
     @State private var screenNameDraft = ""

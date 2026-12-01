@@ -3,35 +3,133 @@ import Security
 
 // MARK: - Continue Watching (one rule for the app and the Top Shelf)
 
+/// One episode of a show, ordered by season, then episode.
+public struct CargoEpisodeKey: Hashable, Comparable, Sendable {
+    public let season: Int
+    public let episode: Int
+
+    public init(season: Int, episode: Int) {
+        self.season = season
+        self.episode = episode
+    }
+
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        (lhs.season, lhs.episode) < (rhs.season, rhs.episode)
+    }
+
+    /// "S2 E4".
+    public var label: String { "S\(season) E\(episode)" }
+    public var personalEpisode: CargoPersonalEpisode { .init(season: season, episode: episode) }
+}
+
+/// What a title plays next: a resume point, the next episode after the last
+/// watched one, or the start.
+public struct CargoNextUp: Equatable, Sendable {
+    public let episode: CargoEpisodeKey?
+    public let progress: CargoRemotePlaybackProgress?
+    /// When the person last played or finished something of this title.
+    public let date: Date?
+
+    public init(episode: CargoEpisodeKey?, progress: CargoRemotePlaybackProgress?, date: Date?) {
+        self.episode = episode
+        self.progress = progress
+        self.date = date
+    }
+
+    public var resumePosition: Double? { progress?.positionSeconds }
+}
+
+/// One entry per title: a saved position, or the next episode after a
+/// finished one (Up Next).
 public struct CargoContinueWatchingEntry: Identifiable, Sendable {
     public let libraryItem: CargoRemoteLibraryItem
-    public let progress: CargoRemotePlaybackProgress
+    public let nextUp: CargoNextUp
 
-    public var id: String { progress.id }
-    public var season: Int? { progress.season }
-    public var episode: Int? { progress.episode }
+    public var id: String { libraryItem.id }
+    public var season: Int? { nextUp.episode?.season }
+    public var episode: Int? { nextUp.episode?.episode }
+    public var progress: CargoRemotePlaybackProgress? { nextUp.progress }
+    public var isUpNext: Bool { nextUp.progress == nil }
 
-    /// 0...1. A progress row with no known duration counts as barely started.
-    public var fraction: Double {
-        guard let duration = progress.durationSeconds, duration > 0 else { return 0.01 }
+    /// 0...1, or nil when Cargo does not know the duration or the entry is Up Next.
+    public var fraction: Double? {
+        guard let progress, let duration = progress.durationSeconds, duration > 0 else { return nil }
         return min(max(progress.positionSeconds / duration, 0), 1)
     }
 }
 
 extension CargoRemoteSnapshot {
-    /// In-progress titles, most recent first. Drops rows with a bad position
-    /// and rows within 30 seconds of the end.
+    /// Up Next entries stay this long after the last finished episode.
+    public static let upNextWindow: TimeInterval = 30 * 86_400
+
+    /// Saved positions and Up Next episodes, most recent first, one entry per title.
     public var continueWatching: [CargoContinueWatchingEntry] {
-        let libraryByID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return playbackProgress
-            .filter { $0.positionSeconds > 0 && $0.positionSeconds <= 86_400 }
-            .compactMap { progress in
-                guard let item = libraryByID[progress.libraryItemID] else { return nil }
-                if let duration = progress.durationSeconds, duration > 0,
-                   progress.positionSeconds >= duration - 30 { return nil }
-                return CargoContinueWatchingEntry(libraryItem: item, progress: progress)
+        let since = Date().addingTimeInterval(-Self.upNextWindow)
+        return library
+            .compactMap { item -> CargoContinueWatchingEntry? in
+                let next = nextUp(for: item)
+                if next.progress != nil { return .init(libraryItem: item, nextUp: next) }
+                guard item.kind == .show, next.episode != nil, let date = next.date, date > since else { return nil }
+                return .init(libraryItem: item, nextUp: next)
             }
-            .sorted { $0.progress.updatedAt > $1.progress.updatedAt }
+            .sorted { ($0.nextUp.date ?? .distantPast) > ($1.nextUp.date ?? .distantPast) }
+    }
+
+    /// The episodes on the SSD, in order. Specials (season 0) stay out.
+    public func libraryEpisodes(of item: CargoRemoteLibraryItem) -> [CargoEpisodeKey] {
+        item.episodes
+            .filter { $0.key > 0 }
+            .flatMap { season, episodes in episodes.map { CargoEpisodeKey(season: season, episode: $0) } }
+            .sorted()
+    }
+
+    public func isWatched(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil) -> Bool {
+        guard let title = item.personalTitle else { return false }
+        return personalCatalog.isWatched(title, episode: episode?.personalEpisode)
+    }
+
+    /// Saved positions that are valid and not within 30 seconds of the end.
+    public func activeProgress(itemID: String) -> [CargoRemotePlaybackProgress] {
+        playbackProgress.filter { progress in
+            guard progress.libraryItemID == itemID,
+                  progress.positionSeconds > 0, progress.positionSeconds <= 86_400 else { return false }
+            if let duration = progress.durationSeconds, duration > 0,
+               progress.positionSeconds >= duration - 30 { return false }
+            return true
+        }
+    }
+
+    public func nextUp(for item: CargoRemoteLibraryItem) -> CargoNextUp {
+        let progress = activeProgress(itemID: item.id)
+        if item.kind == .movie {
+            let saved = progress.first { $0.season == nil }
+            return .init(episode: nil, progress: saved, date: saved?.updatedAt)
+        }
+        let episodes = libraryEpisodes(of: item)
+        let latestProgress = progress
+            .filter { $0.season != nil && $0.episode != nil }
+            .max { $0.updatedAt < $1.updatedAt }
+        var lastWatched: (key: CargoEpisodeKey, date: Date)?
+        if let title = item.personalTitle {
+            lastWatched = personalCatalog.entries
+                .filter { $0.isWatched == true && $0.title.matches(title) }
+                .compactMap { entry in
+                    entry.episode.map { (key: CargoEpisodeKey(season: $0.season, episode: $0.episode), date: entry.updatedAt) }
+                }
+                .max { $0.date < $1.date }
+        }
+        if let latestProgress, let season = latestProgress.season, let episode = latestProgress.episode,
+           lastWatched.map({ latestProgress.updatedAt >= $0.date }) ?? true {
+            return .init(
+                episode: .init(season: season, episode: episode), progress: latestProgress, date: latestProgress.updatedAt
+            )
+        }
+        if let lastWatched,
+           let next = episodes.first(where: { $0 > lastWatched.key && !isWatched(item, episode: $0) }) {
+            return .init(episode: next, progress: nil, date: lastWatched.date)
+        }
+        let first = episodes.first { !isWatched(item, episode: $0) } ?? episodes.first
+        return .init(episode: first, progress: nil, date: nil)
     }
 }
 
@@ -125,7 +223,7 @@ public enum CargoTopShelfContent {
 
         let resume = snapshot.continueWatching
             .filter { !seenNowPlaying.contains(progressKey($0.libraryItem.id, $0.season, $0.episode)) }
-            .map { entry($0.libraryItem, id: "continue:" + $0.id, season: $0.season, episode: $0.episode, progress: $0.fraction) }
+            .map { entry($0.libraryItem, id: "continue:" + $0.id, season: $0.season, episode: $0.episode, progress: $0.fraction ?? ($0.isUpNext ? nil : 0.01)) }
         if !resume.isEmpty { sections.append(CargoTopShelfSection(title: "Continue Watching", entries: resume)) }
 
         let recent = snapshot.library

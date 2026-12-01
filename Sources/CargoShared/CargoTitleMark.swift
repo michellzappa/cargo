@@ -50,3 +50,24 @@ extension CargoPersonalTitle {
         )
     }
 }
+
+/// Watchlist state from a resident snapshot. iPhone, iPad and Apple TV read it here.
+extension CargoRemoteKit.CargoRemoteSnapshot {
+    /// On the Watchlist: a Cargo save or an imported IMDb watchlist row. A watched title is never on it.
+    func isOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
+        guard !personalCatalog.isWatched(title) else { return false }
+        return imdbLiteBookmarks.contains { $0.title.personalTitle.matches(title) }
+            || title.imdbID.map { id in watchlist.contains { $0.id == id } } == true
+    }
+
+    /// True when Cargo saved the title itself, so Cargo can also remove it.
+    func isBookmarked(_ hit: CargoIMDbLiteSearchHit) -> Bool {
+        imdbLiteBookmarks.contains { $0.id == hit.id }
+    }
+
+    func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false) -> [CargoTitleMark] {
+        CargoTitleMark.marks(
+            for: title, catalog: personalCatalog, onWatchlist: title.map(isOnWatchlist) ?? false, inLibrary: inLibrary
+        )
+    }
+}

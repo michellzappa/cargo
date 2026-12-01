@@ -3,22 +3,31 @@ import CargoRemoteKit
 import Combine
 import CoreMedia
 import SwiftUI
+import UIKit
 
+/// The full-screen player. The system player UI owns the transport bar,
+/// scrubbing, the info panel and the subtitle and audio menus. Cargo adds
+/// the title metadata, the Next Episode action near the end, and its
+/// panels for a failure or a resume that cannot seek yet.
 struct CargoTVOSPlayerView: View {
     let controller: CargoTVOSPlayerController
     let startPosition: Double?
+    let artworkURL: URL?
+    let overview: String?
+    let nextEpisode: CargoEpisodeKey?
     let onCheckpoint: (Double, Bool) async -> Bool
+    let onPlayNext: () -> Void
     let onFinish: () async -> Void
     let onClose: () -> Void
 
     @State private var isPreparingResume = false
     @State private var resumeFailed = false
     @State private var lastSavedPosition: Double?
+    @State private var showsUpNext = false
 
     private var session: CargoRemotePlaybackSession { controller.session }
     private var player: AVPlayer? { controller.player }
     private var subtitleGroup: AVMediaSelectionGroup? { controller.subtitleGroup }
-    private var subtitleOptions: [AVMediaSelectionOption] { controller.subtitleOptions }
     private var isReady: Bool {
         get { controller.isReady }
         nonmutating set { controller.isReady = newValue }
@@ -37,9 +46,9 @@ struct CargoTVOSPlayerView: View {
         CargoPlaybackSubtitlePreference(storageValue: subtitlePreferenceValue)
     }
 
-    private var playbackTitle: String {
-        guard let season = session.season, let episode = session.episode else { return session.title }
-        return "\(session.title)  ·  \(String(format: "S%02d E%02d", season, episode))"
+    private var episodeSubtitle: String? {
+        guard let season = session.season, let episode = session.episode else { return nil }
+        return "Season \(season), Episode \(episode)"
     }
 
     var body: some View {
@@ -47,58 +56,40 @@ struct CargoTVOSPlayerView: View {
             Color.black.ignoresSafeArea()
 
             if let player {
-                VideoPlayer(player: player)
-                    .ignoresSafeArea()
-                    .onReceive(NotificationCenter.default.publisher(
-                        for: AVPlayerItem.didPlayToEndTimeNotification,
-                        object: player.currentItem
-                    )) { _ in
-                        completed = true
-                        checkpoint()
-                        Task {
-                            try? await Task.sleep(for: .seconds(3))
-                            if completed { onClose() }
-                        }
-                    }
-                    .onReceive(NotificationCenter.default.publisher(
-                        for: AVPlayerItem.failedToPlayToEndTimeNotification,
-                        object: player.currentItem
-                    )) { _ in
-                        failure = player.currentItem?.error?.localizedDescription ?? "The video could not be played."
-                    }
-            }
-
-            VStack(spacing: 0) {
-                HStack(spacing: 24) {
-                    Button(action: onClose) {
-                        Label("Done", systemImage: "xmark")
-                    }
-                    .buttonStyle(.bordered)
-
-                    Text(playbackTitle)
-                        .font(.headline)
-                        .lineLimit(1)
-
-                    Spacer()
-
-                    if subtitleGroup != nil {
-                        subtitleMenu
+                CargoTVOSSystemPlayer(
+                    player: player,
+                    nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
+                    onPlayNext: onPlayNext
+                )
+                .ignoresSafeArea()
+                .onReceive(NotificationCenter.default.publisher(
+                    for: AVPlayerItem.didPlayToEndTimeNotification,
+                    object: player.currentItem
+                )) { _ in
+                    completed = true
+                    checkpoint()
+                    // Back to the title page. Its main button now offers the next episode.
+                    Task {
+                        try? await Task.sleep(for: .seconds(3))
+                        if completed { onClose() }
                     }
                 }
-                .padding(.horizontal, 56)
-                .padding(.top, 36)
-
-                Spacer()
+                .onReceive(NotificationCenter.default.publisher(
+                    for: AVPlayerItem.failedToPlayToEndTimeNotification,
+                    object: player.currentItem
+                )) { _ in
+                    failure = player.currentItem?.error?.localizedDescription ?? "The video could not be played."
+                }
             }
 
             if let banner = controller.bannerText {
                 VStack {
                     Text(banner)
-                        .font(.headline)
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 14)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.top, 120)
+                        .font(.cargoMetadata)
+                        .padding(.horizontal, 32)
+                        .padding(.vertical, 16)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(.top, 40)
                     Spacer()
                 }
                 .transition(.opacity)
@@ -109,45 +100,53 @@ struct CargoTVOSPlayerView: View {
                 VStack(spacing: 18) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.largeTitle)
-                        .foregroundStyle(Color.cargoTVOSAccent)
+                        .foregroundStyle(CargoTVOSTheme.accent)
                     Text("Can’t Play This Title")
-                        .font(.title2.weight(.semibold))
+                        .font(.cargoSection)
                     Text(failure)
-                        .font(.body)
+                        .font(.cargoBody)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: 700)
+                        .frame(maxWidth: 800)
                     Button("Done", action: onClose)
-                        .buttonStyle(.borderedProminent)
+                        .cargoPrimaryButtonStyle()
                 }
-                .padding(48)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .padding(56)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
             } else if resumeFailed {
                 VStack(spacing: 20) {
                     Text("The saved position is still buffering.")
-                        .font(.title3)
-                    Button("Try Resume Again") {
-                        resumeFailed = false
-                        Task { await seekAndPlay() }
+                        .font(.cargoSection)
+                    HStack(spacing: 28) {
+                        Button("Try Resume Again") {
+                            resumeFailed = false
+                            Task { await seekAndPlay() }
+                        }
+                        .cargoPrimaryButtonStyle()
+                        Button("Start Over") {
+                            resumeFailed = false
+                            Task { await startFromBeginning() }
+                        }
+                        .cargoSecondaryButtonStyle()
                     }
-                    .buttonStyle(.borderedProminent)
-                    Button("Start from Beginning") {
-                        resumeFailed = false
-                        Task { await startFromBeginning() }
-                    }
-                    .buttonStyle(.bordered)
                 }
-                .padding(42)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                .padding(56)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
             } else if !isReady {
-                ProgressView(isPreparingResume ? "Preparing to Resume…" : "Opening Cargo Stream…")
-                    .padding(26)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                VStack(spacing: 24) {
+                    ProgressView()
+                    Text(isPreparingResume ? "Preparing to Resume…" : "Opening \(session.title)…")
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .task(id: session.id) { await preparePlayer() }
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            updateUpNext()
         }
         .onDisappear {
             let report = checkpointPosition()
@@ -161,46 +160,46 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
-    private var subtitleMenu: some View {
-        Menu {
-            Button {
-                chooseSubtitle(.system)
-            } label: {
-                subtitleLabel("System default", selected: subtitlePreference == .system)
-            }
-            Button {
-                chooseSubtitle(.off)
-            } label: {
-                subtitleLabel("Off", selected: subtitlePreference == .off)
-            }
-            .disabled(!(subtitleGroup?.allowsEmptySelection ?? false))
-
-            ForEach(subtitleOptions.indices, id: \.self) { index in
-                let option = subtitleOptions[index]
-                if let languageCode = CargoPlaybackSubtitlePreference.languageCode(from: option.extendedLanguageTag) {
-                    Button {
-                        chooseSubtitle(.language(languageCode))
-                    } label: {
-                        subtitleLabel(
-                            option.displayName,
-                            selected: subtitlePreference == .language(languageCode)
-                        )
-                    }
-                }
-            }
-        } label: {
-            Label("Subtitles", systemImage: "captions.bubble")
+    /// Offers the next episode in the last 45 seconds, as the TV app does.
+    private func updateUpNext() {
+        guard nextEpisode != nil, isReady, failure == nil, let duration = controller.durationSeconds else {
+            if showsUpNext { showsUpNext = false }
+            return
         }
-        .buttonStyle(.bordered)
+        let show = duration - controller.positionSeconds <= 45
+        if show != showsUpNext { showsUpNext = show }
     }
 
-    @ViewBuilder
-    private func subtitleLabel(_ title: String, selected: Bool) -> some View {
-        if selected {
-            Label(title, systemImage: "checkmark")
-        } else {
-            Text(title)
+    /// Title, episode, description and poster for the info panel and the
+    /// system Now Playing.
+    private func applyExternalMetadata(to item: AVPlayerItem) async {
+        var metadata = [Self.metadataItem(.commonIdentifierTitle, value: session.title as NSString)]
+        if let episodeSubtitle {
+            metadata.append(Self.metadataItem(.iTunesMetadataTrackSubTitle, value: episodeSubtitle as NSString))
         }
+        if let overview, !overview.isEmpty {
+            metadata.append(Self.metadataItem(.commonIdentifierDescription, value: overview as NSString))
+        }
+        item.externalMetadata = metadata
+        guard let artworkURL,
+              let loaded = try? await URLSession.shared.data(from: artworkURL),
+              (loaded.1 as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled else { return }
+        let data = loaded.0
+        let artwork = Self.metadataItem(.commonIdentifierArtwork, value: data as NSData, dataType: kCMMetadataBaseDataType_JPEG as String)
+        item.externalMetadata = metadata + [artwork]
+    }
+
+    private static func metadataItem(
+        _ identifier: AVMetadataIdentifier,
+        value: NSCopying & NSObjectProtocol,
+        dataType: String? = nil
+    ) -> AVMetadataItem {
+        let item = AVMutableMetadataItem()
+        item.identifier = identifier
+        item.value = value
+        item.extendedLanguageTag = "und"
+        if let dataType { item.dataType = dataType }
+        return item
     }
 
     private func preparePlayer() async {
@@ -223,6 +222,7 @@ struct CargoTVOSPlayerView: View {
         if subtitlePreference != .system, let group {
             applySubtitlePreference(subtitlePreference, to: item, in: group)
         }
+        Task { await applyExternalMetadata(to: item) }
         await seekAndPlay()
     }
 
@@ -289,12 +289,6 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
-    private func chooseSubtitle(_ preference: CargoPlaybackSubtitlePreference) {
-        subtitlePreferenceValue = preference.storageValue
-        guard let item = player?.currentItem, let subtitleGroup else { return }
-        applySubtitlePreference(preference, to: item, in: subtitleGroup)
-    }
-
     private func applySubtitlePreference(
         _ preference: CargoPlaybackSubtitlePreference,
         to item: AVPlayerItem,
@@ -318,6 +312,33 @@ struct CargoTVOSPlayerView: View {
                 return
             }
             item.select(option, in: group)
+        }
+    }
+}
+
+/// `AVPlayerViewController` with no Cargo controls drawn over it. Next
+/// Episode is a system contextual action.
+private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
+    let player: AVPlayer
+    let nextEpisodeTitle: String?
+    let onPlayNext: () -> Void
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player { controller.player = player }
+        if let nextEpisodeTitle {
+            guard controller.contextualActions.first?.title != nextEpisodeTitle else { return }
+            let action = UIAction(title: nextEpisodeTitle, image: UIImage(systemName: "forward.end.fill")) { _ in
+                onPlayNext()
+            }
+            controller.contextualActions = [action]
+        } else if !controller.contextualActions.isEmpty {
+            controller.contextualActions = []
         }
     }
 }

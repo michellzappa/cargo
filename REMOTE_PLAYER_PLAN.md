@@ -138,7 +138,9 @@ clients). #54 tracks their removal.
 ### Apple TV
 
 - **Tabs:** Home (Continue Watching, Recently Added, Watchlist titles in the
-  Library), Discover, Watchlist, Library, Search, Settings.
+  Library), Discover, Watchlist, Library, Search, Settings. Status: Home
+  (Continue Watching, Recently Added, Movies, TV Shows), Library, Search and
+  Settings are built (#72). Discover, Watchlist and Start On stay with #62.
 - A play command from a controller opens the full-screen player from any
   tab. When playback stops, the TV returns to the tab it showed before.
 - The TV shows a short banner when a controller takes over: "Playing from
