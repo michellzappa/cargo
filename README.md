@@ -24,7 +24,7 @@ An IMDb watchlist URL and an OpenSubtitles account are optional. To use Infuse p
 
 A pairing link includes a credential for the resident. Share it only with trusted devices.
 
-On iPhone, open a movie’s Library title card or long-press its poster and choose **Play on iPhone**. After you stop partway through a movie, Cargo offers **Resume** at the saved position and **Start from Beginning**.
+On iPhone, open a movie’s Library title card or choose an episode in a show you have in Library. Select **Play on iPhone**. After you stop partway through, Cargo offers **Resume** at the saved position and **Start from Beginning**.
 
 ## From release to library
 
@@ -49,6 +49,8 @@ swift test --package-path Packages/CargoRemoteKit
 xcodebuild test -project Cargo.xcodeproj -scheme Cargo -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
 xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedDataIOS CODE_SIGNING_ALLOWED=NO
 ```
+
+The experimental `CargoTVOS` scheme builds the Apple TV client. Install the tvOS component in Xcode and choose an Apple TV simulator or a device paired with Xcode. On first launch, enter the resident pairing link. The TV app shows Library, search, Continue Watching, and a player for movies and episodes.
 
 For a signed Mac install at `~/Applications/Cargo.app`, set your Apple Development team in `project.yml` and run `./scripts/build-app.sh`. Keep the signing identity and install path stable so the app retains its Keychain and folder permissions. The script also installs `cargoctl` and `cargo-mcp` to `~/.local/bin`.
 

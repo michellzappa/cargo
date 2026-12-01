@@ -6,6 +6,7 @@ let package = Package(
     name: "CargoRemoteKit",
     platforms: [
         .iOS(.v17),
+        .tvOS(.v17),
         .macOS(.v14)
     ],
     products: [

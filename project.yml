@@ -124,6 +124,25 @@ targets:
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
+  CargoTVOS:
+    type: application
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources/CargoTVOS
+      - path: Sources/CargoShared
+    dependencies:
+      - package: CargoRemoteKit
+        product: CargoRemoteKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.cargo.CargoTVOS
+        PRODUCT_NAME: Cargo
+        INFOPLIST_FILE: Resources/CargoTVOS-Info.plist
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        CODE_SIGN_STYLE: Automatic
 schemes:
   Cargo:
     build:
@@ -144,6 +163,14 @@ schemes:
     build:
       targets:
         CargoIOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  CargoTVOS:
+    build:
+      targets:
+        CargoTVOS: all
     run:
       config: Debug
     archive:
