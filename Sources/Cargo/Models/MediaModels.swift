@@ -570,7 +570,7 @@ struct CargoState: Codable, Sendable {
     var episodeLedger: [EpisodeLedgerEntry]
     /// Private expiring Theater screening links owned by this Mac.
     var theaterShares: [TheaterShare]
-    /// Movie positions keyed by the stable resident Library item ID.
+    /// Movie and episode positions keyed by their stable playback IDs.
     var playbackProgress: [String: CargoRemotePlaybackProgress]
     var settings: CargoSettings
     var lastUpdated: Date

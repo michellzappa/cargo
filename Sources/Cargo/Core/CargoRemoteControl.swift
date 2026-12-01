@@ -909,7 +909,7 @@ extension CargoRemoteSnapshot {
             )
         }
         state.playbackProgress = Dictionary(
-            playbackProgress.map { ($0.libraryItemID, $0) },
+            playbackProgress.map { ($0.id, $0) },
             uniquingKeysWith: { _, latest in latest }
         )
         state.lastUpdated = lastUpdated
@@ -1430,7 +1430,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         let bookmarks = zip(state.imdbLiteBookmarks, savedTitles).map { bookmark, title in
             CargoIMDbLiteBookmark(title: title, savedAt: bookmark.savedAt)
         }
-        let movieIDs = Set(state.libraryItems.lazy.filter { $0.kind == .movie }.map(\.id))
+        let libraryIDs = Set(state.libraryItems.map(\.id))
         return CargoRemoteSnapshot(
             generatedAt: Date(),
             lastUpdated: state.lastUpdated,
@@ -1496,8 +1496,8 @@ final class CargoRemoteController: CargoRemoteControlling {
                 )
             },
             playbackProgress: state.playbackProgress.values
-                .filter { movieIDs.contains($0.libraryItemID) }
-                .sorted { $0.libraryItemID < $1.libraryItemID },
+                .filter { libraryIDs.contains($0.libraryItemID) }
+                .sorted { $0.id < $1.id },
             qualityProfile: state.settings.qualityProfile,
             theaterSharingEnabled: state.settings.theaterEnabled
         )
@@ -1975,9 +1975,8 @@ final class CargoRemoteController: CargoRemoteControlling {
 }
 
 extension CargoRemoteController: CargoRemotePlaybackProviding {
-    func playbackTarget(itemID: String) throws -> CargoRemotePlaybackTarget {
-        guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }),
-              item.kind == .movie else {
+    func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget {
+        guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }) else {
             throw CargoPlaybackError.movieNotFound
         }
         guard let root = coordinator.libraryRootURL(),
@@ -1986,22 +1985,45 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
         }
 
         let startedScope = root.startAccessingSecurityScopedResource()
+        var keepScope = false
+        defer {
+            if startedScope && !keepScope { root.stopAccessingSecurityScopedResource() }
+        }
+
+        let selectedEpisodeURL: URL?
+        switch item.kind {
+        case .movie:
+            guard season == nil, episode == nil else { throw CargoPlaybackError.movieNotFound }
+            selectedEpisodeURL = nil
+        case .show:
+            guard let season, let episode else { throw CargoPlaybackError.episodeRequired }
+            selectedEpisodeURL = coordinator.episodeFileURL(for: item, season: season, episode: episode)
+            guard selectedEpisodeURL != nil else { throw CargoPlaybackError.episodeNotFound }
+        }
         let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
-        let fileURL = root.appendingPathComponent(item.relativePath).standardizedFileURL.resolvingSymlinksInPath()
+        let fileURL = (selectedEpisodeURL ?? root.appendingPathComponent(item.relativePath))
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
         guard fileURL.path.hasPrefix(resolvedRoot.path + "/"),
               FileManager.default.fileExists(atPath: fileURL.path) else {
-            if startedScope { root.stopAccessingSecurityScopedResource() }
             throw CargoPlaybackError.fileUnavailable
         }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            if startedScope { root.stopAccessingSecurityScopedResource() }
             throw CargoPlaybackError.fileUnavailable
         }
 
+        keepScope = true
         return CargoRemotePlaybackTarget(
             libraryItemID: item.id,
-            title: item.displayTitle,
+            season: season,
+            episode: episode,
+            title: season.flatMap { season in
+                episode.map { episode in
+                    "\(item.displayTitle) · \(String(format: "S%02dE%02d", season, episode))"
+                }
+            } ?? item.displayTitle,
             fileURL: fileURL,
             scopeRoot: root,
             didStartSecurityScope: startedScope
@@ -2014,7 +2036,8 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
     ) throws -> CargoRemotePlaybackProgressUpdateResult {
         guard update.playbackSessionID == session.id,
               let item = coordinator.state.libraryItems.first(where: { $0.id == session.libraryItemID }),
-              item.kind == .movie else {
+              (item.kind == .movie && session.season == nil && session.episode == nil
+                || item.kind == .show && session.season != nil && session.episode != nil) else {
             return CargoRemotePlaybackProgressUpdateResult(accepted: false, progress: nil)
         }
         guard update.positionSeconds.isFinite,
@@ -2030,23 +2053,25 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
         var nextState = coordinator.state
         let progress: CargoRemotePlaybackProgress?
         if update.completed || position == 0 {
-            nextState.playbackProgress.removeValue(forKey: item.id)
+            nextState.playbackProgress.removeValue(forKey: session.progressID)
             progress = nil
         } else {
             let saved = CargoRemotePlaybackProgress(
                 libraryItemID: item.id,
+                season: session.season,
+                episode: session.episode,
                 positionSeconds: position,
                 durationSeconds: duration,
                 updatedAt: Date()
             )
-            nextState.playbackProgress[item.id] = saved
+            nextState.playbackProgress[session.progressID] = saved
             progress = saved
         }
         nextState.lastUpdated = Date()
         do {
             try coordinator.store.replace(with: nextState)
         } catch {
-            throw CargoRemoteAPIError.commandFailed("Cargo could not save the movie position. Try again.")
+            throw CargoRemoteAPIError.commandFailed("Cargo could not save the playback position. Try again.")
         }
         coordinator.state = nextState
         return CargoRemotePlaybackProgressUpdateResult(accepted: true, progress: progress)

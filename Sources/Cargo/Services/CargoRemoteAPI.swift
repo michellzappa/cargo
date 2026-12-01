@@ -399,23 +399,37 @@ final class CargoRemoteAPIRouter {
     private func createPlaybackSession(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
         guard request.body.count <= 4096,
               let payload = try? decoder.decode(CargoRemotePlaybackSessionRequest.self, from: request.body) else {
-            throw CargoRemoteAPIError.badRequest("Expected a JSON Library movie ID.")
+            throw CargoRemoteAPIError.badRequest("Expected a JSON Library item ID and optional season and episode.")
+        }
+        guard !payload.libraryItemID.isEmpty,
+              (payload.season == nil) == (payload.episode == nil),
+              payload.season.map({ (0...999).contains($0) }) ?? true,
+              payload.episode.map({ (1...9999).contains($0) }) ?? true else {
+            throw CargoRemoteAPIError.badRequest("Season and episode must be supplied together with a valid episode number.")
         }
         guard let provider = controller as? CargoRemotePlaybackProviding else {
-            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot start iPhone playback.")
+            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot start playback.")
         }
 
         do {
-            let target = try provider.playbackTarget(itemID: payload.libraryItemID)
+            let target = try provider.playbackTarget(
+                itemID: payload.libraryItemID,
+                season: payload.season,
+                episode: payload.episode
+            )
             let session = try await playbackSessions.create(from: target)
             let now = Date()
             playbackWriters = playbackWriters.filter { $0.value.expiresAt > now }
-            playbackWriters[target.libraryItemID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
+            playbackWriters[target.progressID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
             return success(session, requestID: requestID)
         } catch let error as CargoPlaybackError {
             switch error {
             case .movieNotFound:
-                throw CargoRemoteAPIError.commandTargetNotFound("the selected Library movie")
+                throw CargoRemoteAPIError.commandTargetNotFound("the selected Library item")
+            case .episodeNotFound:
+                throw CargoRemoteAPIError.commandTargetNotFound("the selected Library episode")
+            case .episodeRequired:
+                throw CargoRemoteAPIError.badRequest(error.localizedDescription)
             case .libraryUnavailable, .fileUnavailable, .unsupportedFormat(_):
                 throw CargoRemoteAPIError.playbackUnavailable(error.localizedDescription)
             }
@@ -443,14 +457,14 @@ final class CargoRemoteAPIRouter {
               update.positionSeconds.isFinite,
               update.positionSeconds >= 0,
               update.positionSeconds <= 86_400 else {
-            throw CargoRemoteAPIError.badRequest("Expected a playback session ID, positive sequence, and valid movie position.")
+            throw CargoRemoteAPIError.badRequest("Expected a playback session ID, positive sequence, and valid playback position.")
         }
         guard let provider = controller as? CargoRemotePlaybackProviding else {
-            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot save iPhone playback progress.")
+            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot save playback progress.")
         }
         let ignored = CargoRemotePlaybackProgressUpdateResult(accepted: false, progress: nil)
         guard let session = await playbackSessions.record(for: update.playbackSessionID),
-              var writer = playbackWriters[session.libraryItemID],
+              var writer = playbackWriters[session.progressID],
               writer.sessionID == session.id else {
             return success(ignored, requestID: requestID)
         }
@@ -464,7 +478,7 @@ final class CargoRemoteAPIRouter {
         if result.accepted {
             writer.lastUpdate = update
             writer.lastResult = result
-            playbackWriters[session.libraryItemID] = writer
+            playbackWriters[session.progressID] = writer
         }
         return success(result, requestID: requestID)
     }
@@ -949,10 +963,14 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/imdb-lite/bookmark", body: request)
     }
 
-    func createPlaybackSession(itemID: String) async throws -> CargoRemotePlaybackSession {
+    func createPlaybackSession(
+        itemID: String,
+        season: Int? = nil,
+        episode: Int? = nil
+    ) async throws -> CargoRemotePlaybackSession {
         var playback: CargoRemotePlaybackSession = try await post(
             "v1/playback/sessions",
-            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID)
+            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode)
         )
 
         // The resident returns only a relative playback route. Resolve it on

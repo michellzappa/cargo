@@ -1,4 +1,5 @@
 import AVFoundation
+import struct CargoRemoteKit.CargoRemotePlaybackProgress
 import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdate
 import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdateResult
 import struct CargoRemoteKit.CargoRemotePlaybackSession
@@ -8,6 +9,92 @@ import XCTest
 @testable import Cargo
 
 final class PlaybackTests: XCTestCase {
+    @MainActor
+    func testTVPlaybackStreamsSelectedEpisodeAndKeepsPerEpisodeProgress() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoTVPlaybackTests-\(UUID().uuidString)", isDirectory: true)
+        let library = directory.appendingPathComponent("Library", isDirectory: true)
+        let showFolder = library.appendingPathComponent("TV Shows/Fixture", isDirectory: true)
+        try FileManager.default.createDirectory(at: showFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let contents = Data("episode playback fixture".utf8)
+        try contents.write(to: showFolder.appendingPathComponent("Fixture S00E01.mp4"))
+        try contents.write(to: showFolder.appendingPathComponent("Fixture S01E01.mp4"))
+
+        let stateURL = directory.appendingPathComponent("state.json")
+        let coordinator = CargoCoordinator(
+            store: CargoStore(stateURL: stateURL),
+            client: UnconfiguredPutIOClient(),
+            chillClient: UnconfiguredChillClient()
+        )
+        coordinator.state.settings.libraryRootPath = library.path
+        coordinator.state.libraryItems = [
+            LibraryItem(
+                id: "show:fixture", kind: .show, title: "Fixture", year: nil,
+                relativePath: "TV Shows/Fixture", sizeBytes: Int64(contents.count * 2),
+                addedAt: Date(), episodes: [0: [1], 1: [1]]
+            )
+        ]
+        let router = CargoRemoteAPIRouter(
+            controller: CargoRemoteController(coordinator: coordinator),
+            token: "test-token",
+            playbackSessions: CargoPlaybackSessionStore(mediaEngine: TheaterMediaEngine(cacheRoot: directory.appendingPathComponent("cache")))
+        )
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        func start(season: Int, episode: Int) async throws -> CargoRemotePlaybackSession {
+            let request = CargoRemotePlaybackSessionRequest(
+                libraryItemID: "show:fixture", season: season, episode: episode
+            )
+            let response = await router.handle(CargoAPIRequest(
+                method: "POST", uri: "/v1/playback/sessions",
+                headers: ["authorization": "Bearer test-token"],
+                body: try JSONEncoder().encode(request)
+            ))
+            XCTAssertEqual(response.statusCode, 200)
+            return try XCTUnwrap(
+                decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackSession>.self, from: response.body).data
+            )
+        }
+
+        func report(_ session: CargoRemotePlaybackSession, sequence: UInt64, position: Double) async throws {
+            let update = CargoRemotePlaybackProgressUpdate(
+                playbackSessionID: session.id, sequence: sequence, positionSeconds: position
+            )
+            let response = await router.handle(CargoAPIRequest(
+                method: "POST", uri: "/v1/playback/progress",
+                headers: ["authorization": "Bearer test-token"],
+                body: try JSONEncoder().encode(update)
+            ))
+            XCTAssertEqual(response.statusCode, 200)
+            let result = try XCTUnwrap(
+                decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackProgressUpdateResult>.self, from: response.body).data
+            )
+            XCTAssertTrue(result.accepted)
+        }
+
+        let special = try await start(season: 0, episode: 1)
+        XCTAssertEqual(special.season, 0)
+        XCTAssertEqual(special.episode, 1)
+        XCTAssertTrue(special.title.contains("S00E01"))
+        try await report(special, sequence: 1, position: 12.5)
+
+        let regular = try await start(season: 1, episode: 1)
+        try await report(regular, sequence: 1, position: 7.25)
+
+        let specialID = CargoRemotePlaybackProgress.episodeID(
+            libraryItemID: "show:fixture", season: 0, episode: 1
+        )
+        let regularID = CargoRemotePlaybackProgress.episodeID(
+            libraryItemID: "show:fixture", season: 1, episode: 1
+        )
+        let saved = CargoStore(stateURL: stateURL).snapshot().playbackProgress
+        XCTAssertEqual(saved[specialID]?.positionSeconds, 12.5)
+        XCTAssertEqual(saved[regularID]?.positionSeconds, 7.25)
+    }
+
     @MainActor
     func testNativeHLSAdvertisesAPlayableSubtitleRendition() async throws {
         guard let ffmpeg = TheaterMediaEngine.ffmpegPath() else {

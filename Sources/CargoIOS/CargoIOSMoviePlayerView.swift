@@ -5,8 +5,10 @@ import CoreMedia
 import SwiftUI
 import UIKit
 
-struct CargoMoviePlaybackRequest: Equatable {
+struct CargoPlaybackRequest: Equatable {
     let itemID: String
+    var season: Int? = nil
+    var episode: Int? = nil
     var startPosition: Double? = nil
 
     static func resumeTitle(position: Double) -> String {
@@ -20,15 +22,42 @@ struct CargoMoviePlaybackRequest: Equatable {
     }
 }
 
+struct CargoEpisodePlaybackButtons: View {
+    @Environment(CargoClientModel.self) private var model
+    let itemID: String
+    let season: Int
+    let episode: Int
+    let onPlay: (CargoPlaybackRequest) -> Void
+
+    var body: some View {
+        let position = model.playbackPosition(itemID: itemID, season: season, episode: episode)
+        if model.isConnected {
+            if let position {
+                Button(CargoPlaybackRequest.resumeTitle(position: position), systemImage: "play.fill") {
+                    onPlay(.init(itemID: itemID, season: season, episode: episode, startPosition: position))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            Button(position == nil ? "Play on iPhone" : "Start from Beginning",
+                   systemImage: position == nil ? "play.fill" : "arrow.counterclockwise") {
+                onPlay(.init(itemID: itemID, season: season, episode: episode))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+}
+
 extension View {
-    func cargoMoviePlayback(_ request: Binding<CargoMoviePlaybackRequest?>) -> some View {
+    func cargoPlayback(_ request: Binding<CargoPlaybackRequest?>) -> some View {
         modifier(CargoMoviePlaybackPresentation(request: request))
     }
 }
 
 private struct CargoMoviePlaybackPresentation: ViewModifier {
     @Environment(CargoClientModel.self) private var model
-    @Binding var request: CargoMoviePlaybackRequest?
+    @Binding var request: CargoPlaybackRequest?
     @State private var session: CargoRemotePlaybackSession?
     @State private var startPosition: Double?
     @State private var error: String?
@@ -39,7 +68,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                 guard let opening = request else { return }
                 defer { if request == opening { request = nil } }
                 do {
-                    let loaded = try await model.startPlayback(itemID: opening.itemID)
+                    let loaded = try await model.startPlayback(opening)
                     guard !Task.isCancelled else {
                         Task { await model.closePlayback(loaded) }
                         return
@@ -60,7 +89,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                     onClose: { session = nil }
                 )
             }
-            .alert("Can’t Play Movie", isPresented: Binding(
+            .alert("Can’t Start Playback", isPresented: Binding(
                 get: { error != nil },
                 set: { if !$0 { error = nil } }
             )) {
@@ -123,7 +152,7 @@ struct CargoIOSMoviePlayerView: View {
                         }
                 }
                 if let failure {
-                    ContentUnavailableView("Can’t Play Movie", systemImage: "exclamationmark.triangle", description: Text(failure))
+                    ContentUnavailableView("Can’t Start Playback", systemImage: "exclamationmark.triangle", description: Text(failure))
                         .background(Color.black)
                 } else if resumeFailed {
                     VStack(spacing: 12) {
@@ -143,7 +172,7 @@ struct CargoIOSMoviePlayerView: View {
                     .padding()
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 } else if !ready {
-                    ProgressView(startPosition == nil ? "Opening Movie…" : "Preparing to Resume…")
+                    ProgressView(startPosition == nil ? "Opening Player…" : "Preparing to Resume…")
                         .padding()
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                         .allowsHitTesting(false)
@@ -386,8 +415,8 @@ struct CargoIOSMoviePlayerView: View {
     private func showFailure() {
         player?.pause()
         failure = session.expiresAt <= Date()
-            ? "Playback expired. Close the player and open the movie again."
-            : "Check the connection to your Cargo Mac, then open the movie again."
+            ? "Playback expired. Close the player and open the title again."
+            : "Check the connection to your Cargo Mac, then open the title again."
     }
 }
 

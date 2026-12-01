@@ -396,7 +396,7 @@ struct CargoTitleDetailView: View {
     @State private var releaseSearchQuery: String?
     @State private var showingTrailer = false
     @State private var bookmarkFeedback = 0
-    @State private var openingPlayback: CargoMoviePlaybackRequest?
+    @State private var openingPlayback: CargoPlaybackRequest?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let detail: CargoTitleDetail
@@ -442,6 +442,15 @@ struct CargoTitleDetailView: View {
         return items.first { $0.metadata?.tmdbID == hit.tmdbID && $0.metadata?.mediaType == hit.mediaType.rawValue }
     }
 
+    private var libraryEpisodes: [CargoTitleDetailEpisode] {
+        guard let item = resolvedLibraryItem, item.kind == .show else { return detail.episodes }
+        return item.episodes.keys.sorted().flatMap { season in
+            item.episodes[season, default: []].sorted().map {
+                CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: $0)
+            }
+        }
+    }
+
     private var hasReleaseAction: Bool {
         if case .searchReleases? = detail.action { return true }
         return false
@@ -479,7 +488,7 @@ struct CargoTitleDetailView: View {
                   let loaded = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
             enrichment = loaded
         }
-        .cargoMoviePlayback($openingPlayback)
+        .cargoPlayback($openingPlayback)
     }
 
     private var detailContent: some View {
@@ -619,25 +628,37 @@ struct CargoTitleDetailView: View {
                             seasons: seasonSummaries,
                             nextEpisode: enrichment.nextEpisodeToAir,
                             ownedEpisodesBySeason: ownedEpisodesBySeason(for: enrichment),
+                            libraryShow: resolvedLibraryItem,
                             personalTitle: personalTitle,
+                            onPlay: { openingPlayback = $0 },
                             onAction: performAction
                         )
-                    } else if !detail.episodes.isEmpty {
+                    } else if !libraryEpisodes.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Episodes")
                                 .font(.headline)
-                            ForEach(detail.episodes) { episode in
-                                Button {
-                                    performAction(.playLibraryEpisode(
-                                        id: episode.libraryItemID,
+                            ForEach(libraryEpisodes) { episode in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(episode.label)
+                                        .font(.subheadline.weight(.semibold))
+                                    CargoEpisodePlaybackButtons(
+                                        itemID: episode.libraryItemID,
                                         season: episode.season,
-                                        episode: episode.episode
-                                    ))
-                                } label: {
-                                    Label("Play \(episode.label) in Infuse on Apple TV", systemImage: "play.fill")
-                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        episode: episode.episode,
+                                        onPlay: { openingPlayback = $0 }
+                                    )
+                                    if model.snapshot?.appleTV?.connected == true, resolvedLibraryItem?.metadata != nil {
+                                        Button("Play on Apple TV", systemImage: "appletv") {
+                                            performAction(.playLibraryEpisode(
+                                                id: episode.libraryItemID,
+                                                season: episode.season,
+                                                episode: episode.episode
+                                            ))
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
                                 }
-                                .buttonStyle(.bordered)
                             }
                         }
                     }
@@ -771,7 +792,7 @@ struct CargoTitleDetailView: View {
             if model.isConnected, let item = resolvedLibraryItem, item.kind == .movie {
                 let position = model.playbackPosition(itemID: item.id)
                 if let position {
-                    titleAction(CargoMoviePlaybackRequest.resumeTitle(position: position), icon: "play.fill") {
+                    titleAction(CargoPlaybackRequest.resumeTitle(position: position), icon: "play.fill") {
                         openingPlayback = .init(itemID: item.id, startPosition: position)
                     }
                     .accessibilityHint("Continues playback on this iPhone")
@@ -946,7 +967,7 @@ struct CargoTitleDetailView: View {
 
     private func ownedEpisodesBySeason(for enrichment: CargoIMDbLiteTitle) -> [Int: Set<Int>] {
         var result: [Int: Set<Int>] = [:]
-        for episode in detail.episodes {
+        for episode in libraryEpisodes {
             result[episode.season, default: []].insert(episode.episode)
         }
         if enrichment.tmdbID > 0, let library = model.snapshot?.library {

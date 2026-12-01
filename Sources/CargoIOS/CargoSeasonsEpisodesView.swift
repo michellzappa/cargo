@@ -42,7 +42,9 @@ struct CargoSeasonsEpisodesView: View {
     let seasons: [CargoIMDbLiteSeasonSummary]
     let nextEpisode: CargoIMDbLiteEpisodeStub?
     let ownedEpisodesBySeason: [Int: Set<Int>]
+    let libraryShow: CargoRemoteLibraryItem?
     let personalTitle: CargoPersonalTitle?
+    let onPlay: (CargoPlaybackRequest) -> Void
     let onAction: (CargoTitleDetailAction) -> Void
 
     @State private var selectedSeasonNumber: Int
@@ -57,7 +59,9 @@ struct CargoSeasonsEpisodesView: View {
         seasons: [CargoIMDbLiteSeasonSummary],
         nextEpisode: CargoIMDbLiteEpisodeStub?,
         ownedEpisodesBySeason: [Int: Set<Int>],
+        libraryShow: CargoRemoteLibraryItem?,
         personalTitle: CargoPersonalTitle?,
+        onPlay: @escaping (CargoPlaybackRequest) -> Void,
         onAction: @escaping (CargoTitleDetailAction) -> Void
     ) {
         let sortedSeasons = seasons.sorted { $0.seasonNumber < $1.seasonNumber }
@@ -66,7 +70,9 @@ struct CargoSeasonsEpisodesView: View {
         self.seasons = sortedSeasons
         self.nextEpisode = nextEpisode
         self.ownedEpisodesBySeason = ownedEpisodesBySeason
+        self.libraryShow = libraryShow
         self.personalTitle = personalTitle
+        self.onPlay = onPlay
         self.onAction = onAction
         self._selectedSeasonNumber = State(
             initialValue: Self.initialSeasonNumber(
@@ -178,7 +184,9 @@ struct CargoSeasonsEpisodesView: View {
                             episode: episode,
                             isOwnedInLibrary: ownedEpisodesBySeason[episode.seasonNumber]?.contains(episode.episodeNumber) ?? false,
                             isConnected: model.isConnected,
+                            localLibraryID: episode.libraryItemID ?? libraryItemID(for: episode),
                             personalTitle: personalTitle,
+                            onPlay: onPlay,
                             onAction: onAction
                         )
                     }
@@ -254,6 +262,12 @@ struct CargoSeasonsEpisodesView: View {
         return "\(base) (\(owned))"
     }
 
+    private func libraryItemID(for episode: CargoIMDbLiteEpisode) -> String? {
+        guard let libraryShow, libraryShow.kind == .show,
+              libraryShow.episodes[episode.seasonNumber, default: []].contains(episode.episodeNumber) else { return nil }
+        return libraryShow.id
+    }
+
     private func performSeasonLoad(for targetSeason: Int, force: Bool) async {
         if !force, loadedSeasons[targetSeason] != nil {
             if selectedSeasonNumber == targetSeason {
@@ -321,7 +335,9 @@ private struct CargoEpisodeRow: View {
     let episode: CargoIMDbLiteEpisode
     let isOwnedInLibrary: Bool
     let isConnected: Bool
+    let localLibraryID: String?
     let personalTitle: CargoPersonalTitle?
+    let onPlay: (CargoPlaybackRequest) -> Void
     let onAction: (CargoTitleDetailAction) -> Void
 
     @State private var isOverviewExpanded = false
@@ -417,7 +433,13 @@ private struct CargoEpisodeRow: View {
                 .controlSize(.small)
             }
 
-            if let libraryID = episode.libraryItemID {
+            if let libraryID = localLibraryID {
+                CargoEpisodePlaybackButtons(
+                    itemID: libraryID,
+                    season: episode.seasonNumber,
+                    episode: episode.episodeNumber,
+                    onPlay: onPlay
+                )
                 Button("Play in Infuse on Apple TV", systemImage: "play.fill") {
                     onAction(.playLibraryEpisode(
                         id: libraryID,

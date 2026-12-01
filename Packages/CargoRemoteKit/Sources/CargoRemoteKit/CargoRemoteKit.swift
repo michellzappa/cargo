@@ -873,9 +873,14 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
 public struct CargoRemotePlaybackSessionRequest: Codable, Equatable, Sendable {
     /// Stable resident-side Library ID. Clients never send a local file path.
     public let libraryItemID: String
+    /// Set with `episode` to play one TV episode from a show Library item.
+    public let season: Int?
+    public let episode: Int?
 
-    public init(libraryItemID: String) {
+    public init(libraryItemID: String, season: Int? = nil, episode: Int? = nil) {
         self.libraryItemID = libraryItemID
+        self.season = season
+        self.episode = episode
     }
 }
 
@@ -888,17 +893,37 @@ public struct CargoRemotePlaybackSessionRevocation: Codable, Equatable, Sendable
     }
 }
 
-/// A movie's last saved playback position on the resident.
+/// A movie or TV episode's last saved playback position on the resident.
 public struct CargoRemotePlaybackProgress: Codable, Equatable, Identifiable, Sendable {
     public let libraryItemID: String
+    public let season: Int?
+    public let episode: Int?
     public let positionSeconds: Double
     public let durationSeconds: Double?
     public let updatedAt: Date
 
-    public var id: String { libraryItemID }
+    /// Movie progress keeps the original Library ID. Episode progress has a
+    /// stable per-episode key so a show can retain progress for every episode.
+    public var id: String {
+        guard let season, let episode else { return libraryItemID }
+        return Self.episodeID(libraryItemID: libraryItemID, season: season, episode: episode)
+    }
 
-    public init(libraryItemID: String, positionSeconds: Double, durationSeconds: Double?, updatedAt: Date) {
+    public static func episodeID(libraryItemID: String, season: Int, episode: Int) -> String {
+        "\(libraryItemID):S\(String(format: "%02d", season))E\(String(format: "%02d", episode))"
+    }
+
+    public init(
+        libraryItemID: String,
+        season: Int? = nil,
+        episode: Int? = nil,
+        positionSeconds: Double,
+        durationSeconds: Double?,
+        updatedAt: Date
+    ) {
         self.libraryItemID = libraryItemID
+        self.season = season
+        self.episode = episode
         self.positionSeconds = positionSeconds
         self.durationSeconds = durationSeconds
         self.updatedAt = updatedAt
@@ -906,7 +931,7 @@ public struct CargoRemotePlaybackProgress: Codable, Equatable, Identifiable, Sen
 }
 
 /// A sequenced report from one active playback session. The session ID lets
-/// the resident reject delayed writes from an older play of the same movie.
+/// the resident reject delayed writes from an older play of the same item.
 public struct CargoRemotePlaybackProgressUpdate: Codable, Equatable, Sendable {
     public let playbackSessionID: String
     public let sequence: UInt64
@@ -956,11 +981,14 @@ public struct CargoRemotePlaybackSubtitleTrack: Codable, Equatable, Identifiable
     }
 }
 
-/// A temporary, single-movie playback grant. `id` is an opaque capability;
-/// it only grants access to the selected movie and expires automatically.
+/// A temporary playback grant. `id` is an opaque capability; it only grants
+/// access to the selected movie or episode and expires automatically.
 public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let title: String
+    /// Present when this session streams one episode from a TV show.
+    public let season: Int?
+    public let episode: Int?
     /// Absolute URL supplied by the paired client after it resolves the resident's relative path.
     public var playbackURL: String
     public let expiresAt: Date
@@ -974,6 +1002,8 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
     public init(
         id: String,
         title: String,
+        season: Int? = nil,
+        episode: Int? = nil,
         playbackURL: String,
         expiresAt: Date,
         durationSeconds: Double?,
@@ -985,6 +1015,8 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
     ) {
         self.id = id
         self.title = title
+        self.season = season
+        self.episode = episode
         self.playbackURL = playbackURL
         self.expiresAt = expiresAt
         self.durationSeconds = durationSeconds
@@ -1446,7 +1478,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Active and past Theater share links from the resident.
     /// Defaults to empty when decoding snapshots from older residents.
     public let theaterShares: [CargoRemoteTheaterShare]
-    /// Saved movie positions. Older residents decode as an empty list.
+    /// Saved movie and episode positions. Older residents decode as an empty list.
     public var playbackProgress: [CargoRemotePlaybackProgress]
     public let qualityProfile: CargoRemoteQualityProfile?
     public let theaterSharingEnabled: Bool?
@@ -2097,10 +2129,14 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/imdb-lite/bookmark", body: request)
     }
 
-    public func createPlaybackSession(itemID: String) async throws -> CargoRemotePlaybackSession {
+    public func createPlaybackSession(
+        itemID: String,
+        season: Int? = nil,
+        episode: Int? = nil
+    ) async throws -> CargoRemotePlaybackSession {
         var playback: CargoRemotePlaybackSession = try await post(
             "v1/playback/sessions",
-            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID)
+            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode)
         )
 
         // The resident returns only a relative playback route. Resolve it on

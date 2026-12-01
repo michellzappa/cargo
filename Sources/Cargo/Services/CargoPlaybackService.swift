@@ -3,14 +3,23 @@ import Foundation
 
 struct CargoRemotePlaybackTarget: Sendable {
     let libraryItemID: String
+    let season: Int?
+    let episode: Int?
     let title: String
     let fileURL: URL
     let scopeRoot: URL
     let didStartSecurityScope: Bool
+
+    var progressID: String {
+        guard let season, let episode else { return libraryItemID }
+        return CargoRemotePlaybackProgress.episodeID(libraryItemID: libraryItemID, season: season, episode: episode)
+    }
 }
 
 enum CargoPlaybackError: LocalizedError, Sendable {
     case movieNotFound
+    case episodeNotFound
+    case episodeRequired
     case libraryUnavailable
     case fileUnavailable
     case unsupportedFormat(String)
@@ -18,7 +27,11 @@ enum CargoPlaybackError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .movieNotFound:
-            "Cargo could not find this movie in the resident Library. Refresh and try again."
+            "Cargo could not find this item in the resident Library. Refresh and try again."
+        case .episodeNotFound:
+            "Cargo could not find this episode in the resident Library. Refresh and try again."
+        case .episodeRequired:
+            "Select a season and episode to play from a TV show."
         case .libraryUnavailable:
             "The resident Library drive is unavailable. Reconnect it and try again."
         case .fileUnavailable:
@@ -31,7 +44,7 @@ enum CargoPlaybackError: LocalizedError, Sendable {
 
 @MainActor
 protocol CargoRemotePlaybackProviding: AnyObject {
-    func playbackTarget(itemID: String) throws -> CargoRemotePlaybackTarget
+    func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget
     func persistPlaybackProgress(
         _ update: CargoRemotePlaybackProgressUpdate,
         for session: CargoPlaybackSessionRecord
@@ -41,6 +54,9 @@ protocol CargoRemotePlaybackProviding: AnyObject {
 struct CargoPlaybackSessionRecord: Sendable {
     let id: String
     let libraryItemID: String
+    let season: Int?
+    let episode: Int?
+    let progressID: String
     let engineToken: String
     let title: String
     let fileURL: URL
@@ -101,7 +117,7 @@ actor CargoPlaybackSessionStore {
             guard await mediaEngine.ensureHLSSession(token: hlsToken, videoURL: target.fileURL) != nil else {
                 releaseScope(for: target)
                 throw CargoPlaybackError.unsupportedFormat(
-                    "Cargo could not prepare this file for iPhone playback. Check the file codecs and FFmpeg on the resident."
+                    "Cargo could not prepare this file for playback. Check the file codecs and FFmpeg on the resident."
                 )
             }
             let timestampPTS = availableTracks.isEmpty ? nil : await mediaEngine.firstHLSPacketPTS(token: hlsToken)
@@ -184,6 +200,9 @@ actor CargoPlaybackSessionStore {
         sessions[id] = CargoPlaybackSessionRecord(
             id: id,
             libraryItemID: target.libraryItemID,
+            season: target.season,
+            episode: target.episode,
+            progressID: target.progressID,
             engineToken: engineToken,
             title: target.title,
             fileURL: target.fileURL,
@@ -209,6 +228,8 @@ actor CargoPlaybackSessionStore {
         return CargoRemotePlaybackSession(
             id: id,
             title: target.title,
+            season: target.season,
+            episode: target.episode,
             playbackURL: playbackURL,
             expiresAt: expiresAt,
             durationSeconds: probe.durationSeconds,
