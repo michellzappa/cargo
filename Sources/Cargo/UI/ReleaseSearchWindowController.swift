@@ -56,7 +56,7 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
             return EmptyState(
                 symbol: "magnifyingglass",
                 title: "Connect Chill to find releases",
-                detail: "Add your Chill token in Settings → Chill."
+                detail: "Add your Chill token in Settings → Sources."
             )
         }
         if coordinator.dashboardChillSearchQuery.isEmpty {

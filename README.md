@@ -17,10 +17,10 @@ The Mac sidebar groups these pages under **Catalog** and **Pipeline**. On iPhone
 
 1. On a Mac running macOS 14 or later, open Cargo and choose a library folder in **Settings → Library**. Cargo keeps access to that folder with a macOS bookmark.
 2. Add a TMDB API key in **Settings → Library** for Discover and title metadata. Add an OMDb API key there if you want additional ratings when available.
-3. Connect Put.io in **Settings → Put.io** if you use transfers. Add a Chill token in **Settings → Chill** for release search. Use **Settings → Automation** to choose which transfer and import steps Cargo runs for you.
-4. To pair a device, select **Settings → Remote Access → Copy pairing link** on the resident. Open that link on the other Mac or iPhone, or paste it into Cargo’s connection screen. Use your trusted local network or a Tailscale connection. The iPhone app requires iOS 17 or later.
+3. Connect Put.io in **Settings → Sources** if you use transfers. Add a Chill token in **Settings → Sources** for release search. Use **Settings → Automation** to choose which transfer and import steps Cargo runs for you.
+4. To pair a device, select **Settings → Devices → Copy pairing link** on the resident. Open that link on the other Mac or iPhone, or paste it into Cargo’s connection screen. Use your trusted local network or a Tailscale connection. The iPhone app requires iOS 17 or later.
 
-An IMDb watchlist URL and an OpenSubtitles account are optional. To use Infuse playback, configure **Settings → Apple TV** on the resident. FFmpeg and FFprobe on the resident let Cargo convert library formats such as MKV for iPhone playback and Theater.
+An IMDb watchlist URL (**Settings → Sources**) and an OpenSubtitles account (**Settings → Playback**) are optional. To wake an Apple TV or use Infuse playback, pair the Apple TV in **Settings → Devices** on the resident. FFmpeg and FFprobe on the resident let Cargo convert library formats such as MKV for iPhone playback and Theater.
 
 A pairing link includes a credential for the resident. Share it only with trusted devices.
 

@@ -142,15 +142,8 @@ private struct CargoTVOSSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("This Screen") {
-                    TextField("Screen Name", text: $screenNameDraft)
-                        .onSubmit { Task { await model.setScreenName(screenNameDraft) } }
-                    Text("Controllers show this name.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
                 Section("Resident") {
-                    LabeledContent("Connected", value: model.residentName ?? "Cargo")
+                    LabeledContent("Name", value: model.residentName ?? "Cargo")
                     LabeledContent("Address", value: model.residentAddress)
                     Button {
                         Task { await model.refresh() }
@@ -162,6 +155,13 @@ private struct CargoTVOSSettingsView: View {
                     } label: {
                         Label("Forget Resident", systemImage: "trash")
                     }
+                }
+                Section("Screen") {
+                    TextField("Screen Name", text: $screenNameDraft)
+                        .onSubmit { Task { await model.setScreenName(screenNameDraft) } }
+                    Text("Controllers show this name.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Settings")

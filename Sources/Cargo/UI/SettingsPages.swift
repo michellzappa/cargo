@@ -4,22 +4,21 @@ import HouseKit
 import ItsytvCore
 
 extension SettingsWindowController {
-    /// Put.io · Chill · Library · Automation · Remote Access · Apple TV · General · About.
+    /// Library · Sources · Automation · Playback · Devices · Theater · General · About.
     static func cargo(
         coordinator: CargoCoordinator,
-        remoteAccessPage: ((RemoteAccessPage) -> Void)? = nil
+        devicesPage: ((DevicesPage) -> Void)? = nil
     ) -> SettingsWindowController {
-        let remoteAccess = RemoteAccessPage(coordinator: coordinator)
-        remoteAccessPage?(remoteAccess)
+        let devices = DevicesPage(coordinator: coordinator)
+        devicesPage?(devices)
         let generalControls = CargoGeneralControls(coordinator: coordinator)
         return SettingsWindowController(appName: "Cargo", pages: [
-            SettingsPage("Put.io", symbol: "icloud.and.arrow.down", controller: PutIOPage(coordinator: coordinator)),
-            SettingsPage("Chill", symbol: "sparkles", controller: ChillPage(coordinator: coordinator)),
             SettingsPage("Library", symbol: "externaldrive", controller: LibraryPage(coordinator: coordinator)),
+            SettingsPage("Sources", symbol: "icloud.and.arrow.down", controller: SourcesPage(coordinator: coordinator)),
             SettingsPage("Automation", symbol: "gearshape.2", controller: AutomationPage(coordinator: coordinator)),
-            SettingsPage("Remote Access", symbol: "network", controller: remoteAccess),
+            SettingsPage("Playback", symbol: "play.rectangle", controller: PlaybackPage(coordinator: coordinator)),
+            SettingsPage("Devices", symbol: "network", controller: devices),
             SettingsPage("Theater", symbol: "popcorn", controller: TheaterSettingsPage(coordinator: coordinator)),
-            SettingsPage("Apple TV", symbol: "appletv", controller: AppleTVPage(coordinator: coordinator)),
             SettingsPage("General", symbol: "gearshape", controller: GeneralPage(
                 launchAtLogin: (
                     get: { coordinator.state.settings.launchAtLoginEnabled },
@@ -34,147 +33,6 @@ extension SettingsWindowController {
                 links: [("GitHub", URL(string: "https://github.com/michellzappa/cargo")!)]
             ))
         ])
-    }
-}
-
-// MARK: - Apple TV
-
-final class AppleTVPage: CargoPage {
-    private let devicePopup = SettingsForm.popup()
-    private let pinField = SettingsForm.textField(placeholder: "4-digit PIN", width: 120)
-    private let connectionLabel = SettingsForm.caption("")
-    private lazy var refreshButton = SettingsForm.button("Refresh", target: self, action: #selector(refreshDevices))
-    private lazy var connectButton = SettingsForm.button("Connect", target: self, action: #selector(connect))
-    private lazy var submitPINButton = SettingsForm.button("Submit PIN", target: self, action: #selector(submitPIN))
-    private lazy var disconnectButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnect))
-    private let screensStack: NSStackView = {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        return stack
-    }()
-    private var screensSignature = ""
-
-    override func build() {
-        section("Screens")
-        row(nil, screensStack)
-        note("Apple TV screens that run Cargo. When a play command targets an offline screen, Cargo wakes the Apple TV chosen here over Companion and opens Cargo on it. Automatic matches the screen name to the Apple TV name. Pair the Apple TV below first.")
-
-        section("Infuse on Apple TV")
-        coordinator.appleTVPlayback.start()
-        row("Apple TV", [devicePopup, connectButton, refreshButton])
-        row("Status", connectionLabel)
-        row("Pairing PIN", [pinField, submitPINButton])
-        row(nil, disconnectButton)
-        note("Cargo discovers Apple TVs on this Mac's local network. Choose one, tap Connect, then enter the four-digit PIN shown on the TV. Pairing credentials are kept in the system Keychain. Library actions use Infuse's TMDB deep links, so the media must already be in the Infuse library.")
-        row(nil, statusLabel)
-    }
-
-    override func refresh() {
-        let service = coordinator.appleTVPlayback
-        let devices = service.devices
-        let selectedID = service.manager.connectedDeviceID ?? service.manager.lastConnectedDeviceID
-
-        devicePopup.removeAllItems()
-        if devices.isEmpty {
-            devicePopup.addItem(withTitle: "Looking for Apple TVs…")
-            devicePopup.isEnabled = false
-            connectButton.isEnabled = false
-        } else {
-            for device in devices {
-                devicePopup.addItem(withTitle: device.name)
-                devicePopup.lastItem?.representedObject = device
-            }
-            devicePopup.isEnabled = true
-            connectButton.isEnabled = true
-            if let selectedID,
-               let index = devices.firstIndex(where: { $0.id == selectedID }) {
-                devicePopup.selectItem(at: index)
-            }
-        }
-        refreshScreens(devices: devices)
-        connectionLabel.stringValue = service.statusText
-        connectionLabel.textColor = service.isConnected ? .systemGreen : .secondaryLabelColor
-        disconnectButton.isEnabled = service.manager.connectionStatus != .disconnected
-        submitPINButton.isEnabled = service.manager.connectionStatus == .pairing
-    }
-
-    private func refreshScreens(devices: [AppleTVDevice]) {
-        let screens = coordinator.knownScreens.sorted()
-        let signature = screens.map { "\($0.id)|\($0.name)|\($0.wakeLink)" }.joined(separator: ";")
-            + "#" + devices.map { "\($0.id)|\($0.name)" }.joined(separator: ";")
-        guard signature != screensSignature else { return }
-        screensSignature = signature
-        for view in screensStack.arrangedSubviews {
-            screensStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-        if screens.isEmpty {
-            screensStack.addArrangedSubview(SettingsForm.caption("No Apple TV screen has connected to Cargo yet."))
-            return
-        }
-        for screen in screens {
-            let popup = SettingsForm.popup()
-            popup.identifier = NSUserInterfaceItemIdentifier(screen.id.uuidString)
-            popup.addItem(withTitle: "Automatic (match by name)")
-            popup.lastItem?.representedObject = CargoScreenWakeLink.automatic
-            popup.addItem(withTitle: "None")
-            popup.lastItem?.representedObject = CargoScreenWakeLink.none
-            var links: [CargoScreenWakeLink] = [.automatic, .none]
-            var choices = devices.map { (id: $0.id, name: $0.name) }
-            if case .device(let id, let name) = screen.wakeLink, !choices.contains(where: { $0.id == id }) {
-                choices.append((id, "\(name) (not visible)"))
-            }
-            for choice in choices {
-                let link = CargoScreenWakeLink.device(id: choice.id, name: choice.name)
-                popup.addItem(withTitle: choice.name)
-                popup.lastItem?.representedObject = link
-                links.append(link)
-            }
-            if case .device(let id, _) = screen.wakeLink,
-               let index = links.firstIndex(where: { if case .device(let other, _) = $0 { other == id } else { false } }) {
-                popup.selectItem(at: index)
-            } else if let index = links.firstIndex(of: screen.wakeLink) {
-                popup.selectItem(at: index)
-            }
-            popup.target = self
-            popup.action = #selector(screenLinkChanged(_:))
-            let label = NSTextField(labelWithString: screen.name)
-            label.setContentHuggingPriority(.required, for: .horizontal)
-            let line = NSStackView(views: [label, popup])
-            line.orientation = .horizontal
-            line.spacing = 8
-            screensStack.addArrangedSubview(line)
-        }
-    }
-
-    @objc private func screenLinkChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw),
-              let link = sender.selectedItem?.representedObject as? CargoScreenWakeLink else { return }
-        coordinator.knownScreens.setWakeLink(link, for: id)
-    }
-
-    @objc private func refreshDevices() {
-        coordinator.appleTVPlayback.refresh()
-        refresh()
-    }
-
-    @objc private func connect() {
-        guard let device = devicePopup.selectedItem?.representedObject as? AppleTVDevice else { return }
-        coordinator.appleTVPlayback.connect(to: device)
-        connectionLabel.stringValue = "Connecting to \(device.name)…"
-    }
-
-    @objc private func submitPIN() {
-        coordinator.appleTVPlayback.submitPIN(pinField.stringValue)
-        pinField.stringValue = ""
-        connectionLabel.stringValue = coordinator.appleTVPlayback.statusText
-    }
-
-    @objc private func disconnect() {
-        coordinator.appleTVPlayback.disconnect()
-        refresh()
     }
 }
 
@@ -233,9 +91,9 @@ private final class CargoGeneralControls: NSObject {
     }
 }
 
-// MARK: - Remote Access
+// MARK: - Devices
 
-final class RemoteAccessPage: CargoPage {
+final class DevicesPage: CargoPage {
     private let scopePopup = SettingsForm.popup()
     private let endpointLabel = SettingsForm.caption("")
     private let tokenLabel = SettingsForm.caption("")
@@ -265,6 +123,29 @@ final class RemoteAccessPage: CargoPage {
     private lazy var disconnectClientButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectClient))
     private lazy var findTailscaleButton = SettingsForm.button("Find servers", target: self, action: #selector(findTailscaleServers))
     private var discoveredTailscaleServers: [CargoTailscaleServer] = []
+    private let devicePopup = SettingsForm.popup()
+    private let pinField = SettingsForm.textField(placeholder: "4-digit PIN", width: 120)
+    private let connectionLabel = SettingsForm.caption("")
+    private lazy var refreshButton = SettingsForm.button("Refresh", target: self, action: #selector(refreshAppleTVs))
+    private lazy var connectButton = SettingsForm.button("Connect", target: self, action: #selector(connectAppleTV))
+    private lazy var submitPINButton = SettingsForm.button("Submit PIN", target: self, action: #selector(submitPIN))
+    private lazy var disconnectButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectAppleTV))
+    private let screensStack: NSStackView = {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        return stack
+    }()
+    private var screensSignature = ""
+    private let devicesStack: NSStackView = {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        return stack
+    }()
+    private var devicesSignature = ""
 
     override func build() {
         section("Resident API")
@@ -277,8 +158,30 @@ final class RemoteAccessPage: CargoPage {
         row("Network", scopePopup)
         row("Endpoint", endpointLabel)
         row("Token", [tokenLabel, copyTokenButton, rotateTokenButton])
-        row("Pair a client", copyPairingLinkButton)
         note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall and rotate the token if another device has seen it.")
+
+        section("Pair a device")
+        row("Pairing link", copyPairingLinkButton)
+        note("Open the link on another Mac or iPhone, or paste it into Cargo's connection screen. The link includes the resident token. Share it only with trusted devices.")
+
+        section("Devices")
+        row(nil, devicesStack)
+        note("Controllers are Macs and iPhones that connect to this resident. Screens are Apple TVs that run Cargo.")
+
+        section("Screens")
+        row(nil, screensStack)
+        note("When a play command targets an offline screen, Cargo wakes the Apple TV chosen here over Companion and opens Cargo on it. Automatic matches the screen name to the Apple TV name. Pair the Apple TV below first.")
+
+        section("Apple TV pairing")
+        coordinator.appleTVPlayback.start()
+        row("Apple TV", [devicePopup, connectButton, refreshButton])
+        row("Status", connectionLabel)
+        row("Pairing PIN", [pinField, submitPINButton])
+        row(nil, disconnectButton)
+        note("Cargo discovers Apple TVs on this Mac's local network. Choose one, tap Connect, then enter the four-digit PIN shown on the TV. Pairing credentials are kept in the system Keychain.")
+
+        section("Infuse (legacy)")
+        note("Library actions on Apple TV use Infuse's TMDB deep links, so the media must already be in the Infuse library. This uses the Apple TV pairing above.")
 
         section("Connect to another Cargo")
         tailscalePopup.addItem(withTitle: "Tailscale servers…")
@@ -344,6 +247,33 @@ final class RemoteAccessPage: CargoPage {
         } else {
             clientsLabel.stringValue = localPresence.clients.map(\.name).joined(separator: ", ")
         }
+
+        let service = coordinator.appleTVPlayback
+        let devices = service.devices
+        let selectedID = service.manager.connectedDeviceID ?? service.manager.lastConnectedDeviceID
+        devicePopup.removeAllItems()
+        if devices.isEmpty {
+            devicePopup.addItem(withTitle: "Looking for Apple TVs…")
+            devicePopup.isEnabled = false
+            connectButton.isEnabled = false
+        } else {
+            for device in devices {
+                devicePopup.addItem(withTitle: device.name)
+                devicePopup.lastItem?.representedObject = device
+            }
+            devicePopup.isEnabled = true
+            connectButton.isEnabled = true
+            if let selectedID,
+               let index = devices.firstIndex(where: { $0.id == selectedID }) {
+                devicePopup.selectItem(at: index)
+            }
+        }
+        refreshScreens(devices: devices)
+        refreshDevicesList()
+        connectionLabel.stringValue = service.statusText
+        connectionLabel.textColor = service.isConnected ? .systemGreen : .secondaryLabelColor
+        disconnectButton.isEnabled = service.manager.connectionStatus != .disconnected
+        submitPINButton.isEnabled = service.manager.connectionStatus == .pairing
     }
 
     @objc private func scopeChanged() {
@@ -506,76 +436,113 @@ final class RemoteAccessPage: CargoPage {
         serverURLField.stringValue = address
     }
 
-    @objc private func remoteSessionDidChange(_ notification: Notification) { refresh() }
-    @objc private func remotePresenceDidChange(_ notification: Notification) { refresh() }
-}
-
-// MARK: - Chill
-
-final class ChillPage: CargoPage, NSTextFieldDelegate {
-    private let accountLabel = SettingsForm.caption("")
-    private let tokenField: NSSecureTextField = {
-        let field = NSSecureTextField()
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        field.placeholderString = "Paste the token from chill.institute"
-        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        return field
-    }()
-    private lazy var saveButton = SettingsForm.button("Save & Test", target: self, action: #selector(saveToken))
-    private lazy var disconnectButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnect))
-
-    override func build() {
-        section("Account")
-        row("Status", accountLabel)
-        row("Token", [tokenField, saveButton, disconnectButton])
-        row(nil, SettingsForm.button("Get a token…", target: self, action: #selector(openTokenPage)))
-        note("Chill searches releases and hands the selected link to Put.io. The token is stored in Keychain; Cargo does not manage indexers or files on Chill.")
-        row(nil, statusLabel)
-        tokenField.delegate = self
-    }
-
-    override func refresh() {
-        accountLabel.stringValue = coordinator.chillStatus
-        disconnectButton.isHidden = !coordinator.isChillConnected
-        if !isEditing(tokenField) {
-            tokenField.stringValue = coordinator.chillStatus.contains("Token saved") || coordinator.isChillConnected
-                ? "••••••••••••••••"
-                : ""
+    /// One line per device: connected controllers and screens, then known
+    /// screens that are offline.
+    private func refreshDevicesList() {
+        let screens = coordinator.knownScreens.sorted()
+        let screenIDs = Set(screens.map(\.id))
+        let peers = coordinator.remotePresenceRegistry.snapshot().clients
+        var lines: [String] = peers.map { peer in
+            "\(peer.name)  ·  \(screenIDs.contains(peer.id) ? "Screen" : "Controller")  ·  \(peer.platform)  ·  Connected"
+        }
+        let connected = Set(peers.map(\.id))
+        for screen in screens where !connected.contains(screen.id) {
+            lines.append("\(screen.name)  ·  Screen  ·  Offline")
+        }
+        let signature = lines.joined(separator: "\n")
+        guard signature != devicesSignature else { return }
+        devicesSignature = signature
+        for view in devicesStack.arrangedSubviews {
+            devicesStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        if lines.isEmpty {
+            devicesStack.addArrangedSubview(SettingsForm.caption("No device has connected to this resident yet."))
+        }
+        for line in lines {
+            devicesStack.addArrangedSubview(NSTextField(labelWithString: line))
         }
     }
 
-    @objc private func openTokenPage() {
-        NSWorkspace.shared.open(URL(string: "https://chill.institute/auth/cli-token")!)
-    }
-
-    @objc private func saveToken() {
-        let value = tokenField.stringValue
-        guard !value.hasPrefix("••") else {
-            Task { await coordinator.verifyChillConnection() }
+    private func refreshScreens(devices: [AppleTVDevice]) {
+        let screens = coordinator.knownScreens.sorted()
+        let signature = screens.map { "\($0.id)|\($0.name)|\($0.wakeLink)" }.joined(separator: ";")
+            + "#" + devices.map { "\($0.id)|\($0.name)" }.joined(separator: ";")
+        guard signature != screensSignature else { return }
+        screensSignature = signature
+        for view in screensStack.arrangedSubviews {
+            screensStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        if screens.isEmpty {
+            screensStack.addArrangedSubview(SettingsForm.caption("No Apple TV screen has connected to Cargo yet."))
             return
         }
-        do {
-            try coordinator.saveChillToken(value)
-            tokenField.stringValue = "••••••••••••••••"
-            Task { await coordinator.verifyChillConnection() }
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
+        for screen in screens {
+            let popup = SettingsForm.popup()
+            popup.identifier = NSUserInterfaceItemIdentifier(screen.id.uuidString)
+            popup.addItem(withTitle: "Automatic (match by name)")
+            popup.lastItem?.representedObject = CargoScreenWakeLink.automatic
+            popup.addItem(withTitle: "None")
+            popup.lastItem?.representedObject = CargoScreenWakeLink.none
+            var links: [CargoScreenWakeLink] = [.automatic, .none]
+            var choices = devices.map { (id: $0.id, name: $0.name) }
+            if case .device(let id, let name) = screen.wakeLink, !choices.contains(where: { $0.id == id }) {
+                choices.append((id, "\(name) (not visible)"))
+            }
+            for choice in choices {
+                let link = CargoScreenWakeLink.device(id: choice.id, name: choice.name)
+                popup.addItem(withTitle: choice.name)
+                popup.lastItem?.representedObject = link
+                links.append(link)
+            }
+            if case .device(let id, _) = screen.wakeLink,
+               let index = links.firstIndex(where: { if case .device(let other, _) = $0 { other == id } else { false } }) {
+                popup.selectItem(at: index)
+            } else if let index = links.firstIndex(of: screen.wakeLink) {
+                popup.selectItem(at: index)
+            }
+            popup.target = self
+            popup.action = #selector(screenLinkChanged(_:))
+            let label = NSTextField(labelWithString: screen.name)
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            let line = NSStackView(views: [label, popup])
+            line.orientation = .horizontal
+            line.spacing = 8
+            screensStack.addArrangedSubview(line)
         }
     }
 
-    @objc private func disconnect() {
-        do {
-            try coordinator.removeChillToken()
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
+    @objc private func screenLinkChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw),
+              let link = sender.selectedItem?.representedObject as? CargoScreenWakeLink else { return }
+        coordinator.knownScreens.setWakeLink(link, for: id)
     }
 
-    func controlTextDidEndEditing(_ notification: Notification) {
-        guard notification.object as? NSTextField === tokenField else { return }
-        saveToken()
+    @objc private func refreshAppleTVs() {
+        coordinator.appleTVPlayback.refresh()
+        refresh()
     }
+
+    @objc private func connectAppleTV() {
+        guard let device = devicePopup.selectedItem?.representedObject as? AppleTVDevice else { return }
+        coordinator.appleTVPlayback.connect(to: device)
+        connectionLabel.stringValue = "Connecting to \(device.name)…"
+    }
+
+    @objc private func submitPIN() {
+        coordinator.appleTVPlayback.submitPIN(pinField.stringValue)
+        pinField.stringValue = ""
+        connectionLabel.stringValue = coordinator.appleTVPlayback.statusText
+    }
+
+    @objc private func disconnectAppleTV() {
+        coordinator.appleTVPlayback.disconnect()
+        refresh()
+    }
+
+    @objc private func remoteSessionDidChange(_ notification: Notification) { refresh() }
+    @objc private func remotePresenceDidChange(_ notification: Notification) { refresh() }
 }
 
 /// A form that re-reads coordinator state whenever it changes. Every control
@@ -626,30 +593,40 @@ class CargoPage: SettingsForm {
     }
 }
 
-// MARK: - Put.io
+// MARK: - Sources
 
-final class PutIOPage: CargoPage {
-    private lazy var connectButton = SettingsForm.button("Connect with Put.io…", target: self, action: #selector(connect))
-    private lazy var disconnectButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnect))
-    private let accountLabel = SettingsForm.caption("")
+/// Optional places Cargo gets media from: Put.io, Chill and an IMDb watchlist.
+final class SourcesPage: CargoPage, NSTextFieldDelegate {
+    private lazy var connectPutIOButton = SettingsForm.button("Connect with Put.io…", target: self, action: #selector(connectPutIO))
+    private lazy var disconnectPutIOButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectPutIO))
+    private let putIOAccountLabel = SettingsForm.caption("")
     private let storageLabel = SettingsForm.label("")
     private let trashLabel = SettingsForm.label("")
     private lazy var emptyTrashButton = SettingsForm.button("Empty Trash…", target: self, action: #selector(emptyTrash))
     private let intervalPopup = SettingsForm.popup()
     private var emptyingTrash = false
+    private let chillAccountLabel = SettingsForm.caption("")
+    private let tokenField: NSSecureTextField = {
+        let field = NSSecureTextField()
+        field.controlSize = .small
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.placeholderString = "Paste the token from chill.institute"
+        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        return field
+    }()
+    private lazy var saveChillButton = SettingsForm.button("Save & Test", target: self, action: #selector(saveToken))
+    private lazy var disconnectChillButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectChill))
+    private let watchlistURLField = SettingsForm.textField(placeholder: "https://www.imdb.com/user/…/watchlist/", width: 300)
+    private let watchlistStatusLabel = SettingsForm.caption("")
 
     override func build() {
-        section("Account")
-        row("Status", accountLabel)
-        row(nil, [connectButton, disconnectButton])
+        section("Put.io (optional)")
+        row("Status", putIOAccountLabel)
+        row(nil, [connectPutIOButton, disconnectPutIOButton])
         note("Authorization happens in the browser and returns through cargo://oauth/callback. The token lives in Keychain, never in the state file or logs.")
-
-        section("Storage")
         row("Disk", storageLabel)
         row("Trash", [trashLabel, emptyTrashButton])
         note("Files Cargo removes after a verified local copy skip the trash. Files you delete by hand go to the trash and still count against your quota until it is emptied.")
-
-        section("Polling")
         for minutes in CargoSettings.refreshIntervalChoices {
             intervalPopup.addItem(withTitle: minutes == 1 ? "1 minute" : "\(minutes) minutes")
             intervalPopup.lastItem?.tag = minutes
@@ -657,14 +634,28 @@ final class PutIOPage: CargoPage {
         intervalPopup.target = self
         intervalPopup.action = #selector(intervalChanged)
         row("Check Put.io every", intervalPopup)
+
+        section("Chill (optional)")
+        row("Status", chillAccountLabel)
+        row("Token", [tokenField, saveChillButton, disconnectChillButton])
+        row(nil, SettingsForm.button("Get a token…", target: self, action: #selector(openTokenPage)))
+        note("Chill searches releases and hands the selected link to Put.io. The token is stored in Keychain; Cargo does not manage indexers or files on Chill.")
+        tokenField.delegate = self
+
+        section("IMDb Watchlist (optional)")
+        watchlistURLField.delegate = self
+        let refresh = SettingsForm.button("Refresh", target: self, action: #selector(refreshWatchlistNow))
+        let open = SettingsForm.button("Edit on IMDb…", target: self, action: #selector(openWatchlist))
+        row("Public list URL", [watchlistURLField, refresh, open])
+        row(nil, watchlistStatusLabel)
         row(nil, statusLabel)
     }
 
     override func refresh() {
         let connected = coordinator.isConnected
-        connectButton.isHidden = connected
-        disconnectButton.isHidden = !connected
-        accountLabel.stringValue = coordinator.putIOStatus
+        connectPutIOButton.isHidden = connected
+        disconnectPutIOButton.isHidden = !connected
+        putIOAccountLabel.stringValue = coordinator.putIOStatus
         intervalPopup.selectItem(withTag: coordinator.state.settings.refreshIntervalMinutes)
         if let disk = coordinator.diskUsage {
             storageLabel.stringValue = "\(Formatters.bytes(disk.usedBytes)) used · \(Formatters.bytes(disk.availableBytes)) free of \(Formatters.bytes(disk.totalBytes))"
@@ -678,6 +669,15 @@ final class PutIOPage: CargoPage {
             trashLabel.stringValue = "—"
             emptyTrashButton.isEnabled = false
         }
+        chillAccountLabel.stringValue = coordinator.chillStatus
+        disconnectChillButton.isHidden = !coordinator.isChillConnected
+        if !isEditing(tokenField) {
+            tokenField.stringValue = coordinator.chillStatus.contains("Token saved") || coordinator.isChillConnected
+                ? "••••••••••••••••"
+                : ""
+        }
+        if !isEditing(watchlistURLField) { watchlistURLField.stringValue = coordinator.state.settings.imdbWatchlistURL }
+        watchlistStatusLabel.stringValue = coordinator.dashboardWatchlistStatus
     }
 
     @objc private func emptyTrash() {
@@ -705,7 +705,7 @@ final class PutIOPage: CargoPage {
         }
     }
 
-    @objc private func connect() {
+    @objc private func connectPutIO() {
         do {
             NSWorkspace.shared.open(try coordinator.beginPutIOAuthorization())
         } catch {
@@ -713,7 +713,7 @@ final class PutIOPage: CargoPage {
         }
     }
 
-    @objc private func disconnect() {
+    @objc private func disconnectPutIO() {
         do {
             try coordinator.removePutIOToken()
         } catch {
@@ -725,17 +725,74 @@ final class PutIOPage: CargoPage {
         let minutes = intervalPopup.selectedTag()
         save { $0.refreshIntervalMinutes = minutes }
     }
+
+    @objc private func openTokenPage() {
+        NSWorkspace.shared.open(URL(string: "https://chill.institute/auth/cli-token")!)
+    }
+
+    @objc private func saveToken() {
+        let value = tokenField.stringValue
+        guard !value.hasPrefix("••") else {
+            Task { await coordinator.verifyChillConnection() }
+            return
+        }
+        do {
+            try coordinator.saveChillToken(value)
+            tokenField.stringValue = "••••••••••••••••"
+            Task { await coordinator.verifyChillConnection() }
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    @objc private func disconnectChill() {
+        do {
+            try coordinator.removeChillToken()
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    @objc private func openWatchlist() {
+        commitWatchlistURL()
+        guard let url = URL(string: coordinator.state.settings.imdbWatchlistURL) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func refreshWatchlistNow() {
+        commitWatchlistURL()
+        Task { _ = await coordinator.refreshIMDbWatchlist() }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        if field === tokenField {
+            saveToken()
+        } else if field === watchlistURLField {
+            commitWatchlistURL()
+        }
+    }
+
+    private func commitWatchlistURL() {
+        let value = watchlistURLField.stringValue
+        guard value != coordinator.state.settings.imdbWatchlistURL else { return }
+        do {
+            try coordinator.saveIMDbWatchlistURL(value)
+            statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+    }
 }
 
 // MARK: - Library
+
 
 final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
     private let libraryPath = NSPathControl()
     private let stagingField = SettingsForm.textField(width: 220)
     private let moviesField = SettingsForm.textField(width: 220)
     private let tvShowsField = SettingsForm.textField(width: 220)
-    private let watchlistURLField = SettingsForm.textField(placeholder: "https://www.imdb.com/user/…/watchlist/", width: 300)
-    private let watchlistStatusLabel = SettingsForm.caption("")
     private let tmdbKeyField: NSSecureTextField = {
         let field = NSSecureTextField()
         field.controlSize = .small
@@ -754,19 +811,6 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         return field
     }()
     private let omdbStatusLabel = SettingsForm.caption("")
-    private let languagePopup = SettingsForm.popup()
-    private let osUsernameField = SettingsForm.textField(placeholder: "username", width: 180)
-    private let osAPIKeyField = SettingsForm.textField(placeholder: "API key", width: 300)
-    private let osPasswordField: NSSecureTextField = {
-        let field = NSSecureTextField()
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        field.placeholderString = "password"
-        field.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        return field
-    }()
-    private let osStatusLabel = SettingsForm.caption("")
-
     override func build() {
         section("Local library")
         // Pop-up path control: shows the chosen folder, click to choose, drop a folder to set.
@@ -785,13 +829,6 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
             row(title, field)
         }
 
-        section("IMDb Watchlist")
-        watchlistURLField.delegate = self
-        let refresh = SettingsForm.button("Refresh", target: self, action: #selector(refreshWatchlistNow))
-        let open = SettingsForm.button("Edit on IMDb…", target: self, action: #selector(openWatchlist))
-        row("Public list URL", [watchlistURLField, refresh, open])
-        row(nil, watchlistStatusLabel)
-
         section("TMDB")
         tmdbKeyField.delegate = self
         let getKey = SettingsForm.button("Get a key…", target: self, action: #selector(openTMDBSignup))
@@ -806,32 +843,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         row(nil, omdbStatusLabel)
         note("Optional. OMDb supplies IMDb, Rotten Tomatoes and Metacritic scores when a title has an IMDb id. The key is stored in Keychain.")
 
-        section("Subtitles")
-        for language in SubtitleLanguage.common {
-            languagePopup.addItem(withTitle: language.name)
-            languagePopup.lastItem?.representedObject = language.code
-        }
-        languagePopup.target = self
-        languagePopup.action = #selector(languageChanged)
-        row("Language", languagePopup)
-        osUsernameField.delegate = self
-        osPasswordField.delegate = self
-        osAPIKeyField.delegate = self
-        row("OpenSubtitles", [osUsernameField, osPasswordField])
-        let getOSKey = SettingsForm.button("Get a key…", target: self, action: #selector(openOpenSubtitles))
-        row("API key", [osAPIKeyField, getOSKey])
-        row(nil, osStatusLabel)
-        note("After a file is organized, Cargo saves Put.io's subtitle for it when there is one, else asks OpenSubtitles (the EasySubs engine: hash match first, filename second). Free account + API consumer key; the password lives in Keychain.")
         row(nil, statusLabel)
-    }
-
-    @objc private func languageChanged() {
-        guard let code = languagePopup.selectedItem?.representedObject as? String else { return }
-        save { $0.subtitleLanguage = code }
-    }
-
-    @objc private func openOpenSubtitles() {
-        NSWorkspace.shared.open(URL(string: "https://www.opensubtitles.com/en/consumers")!)
     }
 
     @objc private func retryMisses() {
@@ -853,8 +865,6 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         where !isEditing(field) {
             field.stringValue = value
         }
-        if !isEditing(watchlistURLField) { watchlistURLField.stringValue = settings.imdbWatchlistURL }
-        watchlistStatusLabel.stringValue = coordinator.dashboardWatchlistStatus
         let hasKey = coordinator.hasTMDBKey
         if !isEditing(tmdbKeyField) { tmdbKeyField.stringValue = hasKey ? "••••••••••••••••" : "" }
         let enriched = coordinator.state.metadata.count
@@ -866,14 +876,6 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         let hasOMDBKey = coordinator.hasOMDBKey
         if !isEditing(omdbKeyField) { omdbKeyField.stringValue = hasOMDBKey ? "••••••••••••••••" : "" }
         omdbStatusLabel.stringValue = hasOMDBKey ? "Key saved" : "No key · optional"
-        if let index = languagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == settings.subtitleLanguage }) {
-            languagePopup.selectItem(at: index)
-        }
-        if !isEditing(osUsernameField) { osUsernameField.stringValue = settings.openSubtitlesUsername }
-        if !isEditing(osAPIKeyField) { osAPIKeyField.stringValue = settings.openSubtitlesAPIKey }
-        let hasPassword = !(coordinator.openSubtitlesCredentials.password.isEmpty)
-        if !isEditing(osPasswordField) { osPasswordField.stringValue = hasPassword ? "••••••••" : "" }
-        osStatusLabel.stringValue = coordinator.openSubtitlesCredentials.isComplete ? "Ready" : "Put.io subtitles only until username, password and API key are set"
     }
 
     func pathControl(_ pathControl: NSPathControl, willDisplay openPanel: NSOpenPanel) {
@@ -903,37 +905,9 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         }
     }
 
-    @objc private func openWatchlist() {
-        commitWatchlistURL()
-        guard let url = URL(string: coordinator.state.settings.imdbWatchlistURL) else { return }
-        NSWorkspace.shared.open(url)
-    }
-
-    @objc private func refreshWatchlistNow() {
-        commitWatchlistURL()
-        Task { _ = await coordinator.refreshIMDbWatchlist() }
-    }
-
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
-        if field === watchlistURLField {
-            commitWatchlistURL()
-        } else if field === osUsernameField {
-            let value = osUsernameField.stringValue.trimmingCharacters(in: .whitespaces)
-            save { $0.openSubtitlesUsername = value }
-        } else if field === osAPIKeyField {
-            let value = osAPIKeyField.stringValue.trimmingCharacters(in: .whitespaces)
-            save { $0.openSubtitlesAPIKey = value }
-        } else if field === osPasswordField {
-            let value = osPasswordField.stringValue
-            guard !value.hasPrefix("••") else { return }
-            do {
-                try coordinator.saveOpenSubtitlesPassword(value)
-                statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
-            } catch {
-                statusLabel.stringValue = error.localizedDescription
-            }
-        } else if field === tmdbKeyField {
+        if field === tmdbKeyField {
             let value = tmdbKeyField.stringValue
             guard !value.hasPrefix("••") else { return }
             do {
@@ -957,17 +931,6 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         }
     }
 
-    private func commitWatchlistURL() {
-        let value = watchlistURLField.stringValue
-        guard value != coordinator.state.settings.imdbWatchlistURL else { return }
-        do {
-            try coordinator.saveIMDbWatchlistURL(value)
-            statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
-    }
-
     private func commitDirectoryNames() {
         let settings = coordinator.state.settings
         guard stagingField.stringValue != settings.stagingDirectoryName
@@ -983,6 +946,108 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         } catch {
             statusLabel.stringValue = error.localizedDescription
             refresh()
+        }
+    }
+}
+
+// MARK: - Playback
+
+/// How Cargo plays and prepares files: conversion tools and subtitles.
+/// FFmpeg and FFprobe have no path setting. Cargo finds them on its own, so
+/// this page shows what it found.
+final class PlaybackPage: CargoPage, NSTextFieldDelegate {
+    private let ffmpegLabel = SettingsForm.caption("")
+    private let ffprobeLabel = SettingsForm.caption("")
+    private let languagePopup = SettingsForm.popup()
+    private let osUsernameField = SettingsForm.textField(placeholder: "username", width: 180)
+    private let osAPIKeyField = SettingsForm.textField(placeholder: "API key", width: 300)
+    private let osPasswordField: NSSecureTextField = {
+        let field = NSSecureTextField()
+        field.controlSize = .small
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.placeholderString = "password"
+        field.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        return field
+    }()
+    private let osStatusLabel = SettingsForm.caption("")
+
+    override func build() {
+        section("Conversion tools")
+        row("FFmpeg", ffmpegLabel)
+        row("FFprobe", ffprobeLabel)
+        note("Cargo finds these tools on its own. They convert formats such as MKV for iPhone playback and Theater. Install them with brew install ffmpeg.")
+
+        section("Subtitles")
+        for language in SubtitleLanguage.common {
+            languagePopup.addItem(withTitle: language.name)
+            languagePopup.lastItem?.representedObject = language.code
+        }
+        languagePopup.target = self
+        languagePopup.action = #selector(languageChanged)
+        row("Language", languagePopup)
+        osUsernameField.delegate = self
+        osPasswordField.delegate = self
+        osAPIKeyField.delegate = self
+        row("OpenSubtitles", [osUsernameField, osPasswordField])
+        let getOSKey = SettingsForm.button("Get a key…", target: self, action: #selector(openOpenSubtitles))
+        row("API key", [osAPIKeyField, getOSKey])
+        row(nil, osStatusLabel)
+        note("After a file is organized, Cargo saves Put.io's subtitle for it when there is one, else asks OpenSubtitles (the EasySubs engine: hash match first, filename second). Free account + API consumer key; the password lives in Keychain.")
+
+    }
+
+    @objc private func languageChanged() {
+        guard let code = languagePopup.selectedItem?.representedObject as? String else { return }
+        save { $0.subtitleLanguage = code }
+    }
+
+    @objc private func openOpenSubtitles() {
+        NSWorkspace.shared.open(URL(string: "https://www.opensubtitles.com/en/consumers")!)
+    }
+
+    override func refresh() {
+        let settings = coordinator.state.settings
+        if let ffmpeg = TheaterMediaEngine.ffmpegPath() {
+            ffmpegLabel.stringValue = "Found · \(ffmpeg)"
+            ffmpegLabel.textColor = .systemGreen
+        } else {
+            ffmpegLabel.stringValue = "Not found"
+            ffmpegLabel.textColor = .secondaryLabelColor
+        }
+        if let ffprobe = TheaterMediaEngine.ffprobePath() {
+            ffprobeLabel.stringValue = "Found · \(ffprobe)"
+            ffprobeLabel.textColor = .systemGreen
+        } else {
+            ffprobeLabel.stringValue = "Not found"
+            ffprobeLabel.textColor = .secondaryLabelColor
+        }
+        if let index = languagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == settings.subtitleLanguage }) {
+            languagePopup.selectItem(at: index)
+        }
+        if !isEditing(osUsernameField) { osUsernameField.stringValue = settings.openSubtitlesUsername }
+        if !isEditing(osAPIKeyField) { osAPIKeyField.stringValue = settings.openSubtitlesAPIKey }
+        let hasPassword = !(coordinator.openSubtitlesCredentials.password.isEmpty)
+        if !isEditing(osPasswordField) { osPasswordField.stringValue = hasPassword ? "••••••••" : "" }
+        osStatusLabel.stringValue = coordinator.openSubtitlesCredentials.isComplete ? "Ready" : "Put.io subtitles only until username, password and API key are set"
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        if field === osUsernameField {
+            let value = osUsernameField.stringValue.trimmingCharacters(in: .whitespaces)
+            save { $0.openSubtitlesUsername = value }
+        } else if field === osAPIKeyField {
+            let value = osAPIKeyField.stringValue.trimmingCharacters(in: .whitespaces)
+            save { $0.openSubtitlesAPIKey = value }
+        } else if field === osPasswordField {
+            let value = osPasswordField.stringValue
+            guard !value.hasPrefix("••") else { return }
+            do {
+                try coordinator.saveOpenSubtitlesPassword(value)
+                statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
         }
     }
 }
