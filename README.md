@@ -66,7 +66,12 @@ cargoctl library
 cargoctl subscriptions
 cargoctl imdb-lite search "The Matrix" --type movie
 cargoctl imdb-lite season 125935 1
+cargoctl players
+cargoctl player "Living Room" play movie:Arrival-2016 1:12:04
+cargoctl player "Living Room" pause
 ```
+
+`cargoctl players` lists the player state of each connected screen. `cargoctl player <screen-name-or-id> <command>` sends one command: `play ITEM [S E] [AT]`, `pause`, `resume`, `seek S`, `skip S`, `subtitle ID`, `off`, `audio ID`, `next` or `stop`. A screen that does not take the command within 60 seconds drops it. `cargo-mcp` offers both as `cargo_players` and `cargo_player`.
 
 `cargo-mcp` exposes Cargo commands to local MCP clients over stdio. Configure the client to run `~/.local/bin/cargo-mcp`. The [standalone IMDb Lite tool](imdb-lite/README.md) provides title search and metadata from the terminal.
 

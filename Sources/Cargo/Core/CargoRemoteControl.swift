@@ -115,6 +115,12 @@ final class CargoRemotePresenceRegistry {
         return snapshot(now: now)
     }
 
+    /// The connected client with this ID, or nil when its lease expired.
+    func peer(id: UUID, now: Date = Date()) -> CargoRemotePeer? {
+        pruneExpired(now: now)
+        return entries[id]?.peer
+    }
+
     func snapshot(now: Date = Date()) -> CargoRemotePresence {
         pruneExpired(now: now)
         return CargoRemotePresence(
@@ -685,6 +691,8 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
     let theaterShares: [CargoRemoteTheaterShare]
     let playbackProgress: [CargoRemotePlaybackProgress]
+    /// Live player state per screen. The API router fills it from the player registry.
+    var players: [CargoRemotePlayerState] = []
     let qualityProfile: QualityProfile?
     var theaterSharingEnabled: Bool?
     var createdTheaterLink: CargoRemoteTheaterLink?
@@ -762,7 +770,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
         case imdbLiteBookmarks
-        case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, qualityProfile
+        case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
 
@@ -798,6 +806,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
         playbackProgress = try c.decodeIfPresent([CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? []
+        players = try c.decodeIfPresent([CargoRemotePlayerState].self, forKey: .players) ?? []
         qualityProfile = try c.decodeIfPresent(QualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)

@@ -278,6 +278,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertTrue(snapshot.subscriptionSchedule.isEmpty)
         XCTAssertTrue(snapshot.episodeLedger.isEmpty)
         XCTAssertTrue(snapshot.playbackProgress.isEmpty)
+        XCTAssertTrue(snapshot.players.isEmpty)
         XCTAssertNil(snapshot.qualityProfile)
 
         let progressJSON = String(decoding: json, as: UTF8.self).replacingOccurrences(

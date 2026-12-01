@@ -440,15 +440,6 @@ private struct CargoEpisodeRow: View {
                     episode: episode.episodeNumber,
                     onPlay: onPlay
                 )
-                Button("Play in Infuse on Apple TV", systemImage: "play.fill") {
-                    onAction(.playLibraryEpisode(
-                        id: libraryID,
-                        season: episode.seasonNumber,
-                        episode: episode.episodeNumber
-                    ))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             } else if episode.isAired {
                 let code = CargoTitlePresentation.formatEpisodeCode(
                     season: episode.seasonNumber,

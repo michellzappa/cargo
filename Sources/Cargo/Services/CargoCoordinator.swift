@@ -86,6 +86,8 @@ final class CargoCoordinator {
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
     var libraryTrashTask: Task<Void, Never>?
     let remotePresenceRegistry = CargoRemotePresenceRegistry()
+    /// Set by the app delegate. The Mac reads screens from it on the resident.
+    var playerRegistry: CargoRemotePlayerRegistry?
     let subtitles = SubtitleService()
     let appleTVPlayback: AppleTVPlaybackService
     let imdbWatchlistService = IMDbWatchlistService()

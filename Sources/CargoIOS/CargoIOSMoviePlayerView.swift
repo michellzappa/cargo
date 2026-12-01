@@ -23,29 +23,13 @@ struct CargoPlaybackRequest: Equatable {
 }
 
 struct CargoEpisodePlaybackButtons: View {
-    @Environment(CargoClientModel.self) private var model
     let itemID: String
     let season: Int
     let episode: Int
     let onPlay: (CargoPlaybackRequest) -> Void
 
     var body: some View {
-        let position = model.playbackPosition(itemID: itemID, season: season, episode: episode)
-        if model.isConnected {
-            if let position {
-                Button(CargoPlaybackRequest.resumeTitle(position: position), systemImage: "play.fill") {
-                    onPlay(.init(itemID: itemID, season: season, episode: episode, startPosition: position))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            Button(position == nil ? "Play on iPhone" : "Start from Beginning",
-                   systemImage: position == nil ? "play.fill" : "arrow.counterclockwise") {
-                onPlay(.init(itemID: itemID, season: season, episode: episode))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
+        CargoPlayControls(itemID: itemID, season: season, episode: episode, style: .row, onLocal: onPlay)
     }
 }
 

@@ -1,6 +1,7 @@
 import AppKit
 import WebKit
 import struct CargoRemoteKit.CargoPersonalTitle
+import struct CargoRemoteKit.CargoRemotePlayerState
 import enum CargoRemoteKit.CargoPersonalCatalogChange
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
@@ -82,7 +83,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchTrailerButton])
     private lazy var actionStack = CargoWrappingView(views: [
-        playButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
+        playButton, playMenuButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
     ])
     private lazy var personalActions = CargoWrappingView(views: [ratingButton, watchedButton])
     private let ratingButton = NSButton(title: "Your Rating", target: nil, action: nil)
@@ -96,6 +97,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
     private let bookmarkButton = NSButton(title: "Save to Watchlist", target: nil, action: nil)
     private let playButton = NSButton(title: "Play in Infuse on Apple TV", target: nil, action: nil)
+    private let playMenuButton = NSButton(title: "", target: nil, action: nil)
     private let contextLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let statusLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private var tmdbMetadata: TMDBMetadata?
@@ -320,6 +322,13 @@ final class DiscoverDetailViewController: NSViewController {
         playButton.controlSize = .small
         playButton.target = self
         playButton.action = #selector(playMovieOnAppleTV)
+        playMenuButton.image = Theme.symbol("chevron.down", pointSize: 10, weight: .semibold)
+        playMenuButton.imagePosition = .imageOnly
+        playMenuButton.bezelStyle = .rounded
+        playMenuButton.controlSize = .small
+        playMenuButton.target = self
+        playMenuButton.action = #selector(showPlayMenu(_:))
+        playMenuButton.setAccessibilityLabel("Choose screen")
         searchButton.target = self
         searchButton.action = #selector(searchReleases)
         sendButton.target = self
@@ -697,6 +706,7 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     @objc private func refreshPersonalActions() {
+        refreshPlaybackButton()
         guard let title = personalTitle else {
             personalActions.isHidden = true
             return
@@ -856,12 +866,77 @@ final class DiscoverDetailViewController: NSViewController {
 
     private func refreshPlaybackButton() {
         let item = matchingLibraryItem(metadata: tmdbMetadata)
-        playButton.isHidden = isSeries || item.flatMap { coordinator.dashboardState.metadata[$0.id] } == nil
+        let hasMetadata = item.flatMap { coordinator.dashboardState.metadata[$0.id] } != nil
+        let screens = coordinator.playScreens
+        if isSeries || item == nil {
+            playButton.isHidden = true
+            playMenuButton.isHidden = true
+        } else if let target = coordinator.currentPlayScreen {
+            playButton.title = "Play on \(target.screenName)"
+            playButton.isHidden = false
+            playMenuButton.isHidden = screens.count < 2 && !(hasMetadata && coordinator.infuseAvailable)
+        } else {
+            // No screen is online. Keep the Infuse action as before.
+            playButton.title = "Play in Infuse on Apple TV"
+            playButton.isHidden = !hasMetadata
+            playMenuButton.isHidden = true
+        }
         updateActionLayout()
     }
 
     @objc private func playMovieOnAppleTV() {
         guard !isSeries, let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
+        if let target = coordinator.currentPlayScreen {
+            playMovie(item, on: target)
+        } else {
+            playMovieInInfuse(item)
+        }
+    }
+
+    @objc private func showPlayMenu(_ sender: NSButton) {
+        guard let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
+        let menu = NSMenu()
+        let current = coordinator.currentPlayScreen
+        for screen in coordinator.playScreens where screen.screenID != current?.screenID {
+            let entry = NSMenuItem(title: "Play on \(screen.screenName)", action: #selector(playOnScreen(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = screen
+            menu.addItem(entry)
+        }
+        if coordinator.dashboardState.metadata[item.id] != nil, coordinator.infuseAvailable {
+            let entry = NSMenuItem(title: "Infuse on Apple TV", action: #selector(playInInfuse(_:)), keyEquivalent: "")
+            entry.target = self
+            menu.addItem(entry)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+    }
+
+    @objc private func playOnScreen(_ sender: NSMenuItem) {
+        guard let screen = sender.representedObject as? CargoRemotePlayerState,
+              let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
+        playMovie(item, on: screen)
+    }
+
+    @objc private func playInInfuse(_ sender: NSMenuItem) {
+        guard let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
+        playMovieInInfuse(item)
+    }
+
+    private func playMovie(_ item: LibraryItem, on screen: CargoRemotePlayerState) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await coordinator.sendPlayerAction(
+                    .play(libraryItemID: item.id, season: nil, episode: nil, startAt: nil), to: screen
+                )
+                refreshPlaybackButton()
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    private func playMovieInInfuse(_ item: LibraryItem) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {

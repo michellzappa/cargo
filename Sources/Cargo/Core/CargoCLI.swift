@@ -4,6 +4,8 @@ import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
 import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
+import enum CargoRemoteKit.CargoRemotePlayerAction
+import struct CargoRemoteKit.CargoRemotePlayerCommandRequest
 import Foundation
 
 /// Terminal and agent access to Cargo: `Cargo --cli <command>`, installed as
@@ -58,6 +60,10 @@ enum CargoCLI {
       imdb-lite recent [--type movie|tv] [--page <n>]
       imdb-lite trending [page] | people <name> | person <id>
       imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
+      players                  the player state of every connected screen
+      player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
+                               send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
+                               The command expires after 60 s if the screen does not take it.
       search-releases <query>  search Chill through the resident
       local [key]              Cargo's state file, with local paths and settings
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
@@ -161,6 +167,10 @@ enum CargoCLI {
             return try await status()
         case "state":
             return try await residentSnapshot()
+        case "players":
+            return filtered(try await residentData(path: "/v1/players"), options: options)
+        case "player":
+            return try await player(Array(arguments.dropFirst()))
         case "personal-catalog":
             return try await residentSnapshot()["personalCatalog"] ?? [:]
         case "pending-trash":
@@ -384,6 +394,124 @@ enum CargoCLI {
         let data = try JSONEncoder().encode(command)
         _ = try await residentData(path: "/v1/commands", method: "POST", body: data)
         return ["ok": true]
+    }
+
+    // MARK: - Player commands
+
+    private static func player(_ arguments: [String]) async throws -> Any {
+        guard arguments.count >= 2 else {
+            throw Failure(message: "Use cargoctl player <screen-name-or-id> <command>. Run cargoctl help for the commands.")
+        }
+        let action = try parsePlayerAction(Array(arguments.dropFirst()))
+        let target = try await resolveScreen(arguments[0])
+        let body = try JSONEncoder().encode(CargoRemotePlayerCommandRequest(
+            target: target,
+            action: action,
+            issuedByName: "cargoctl"
+        ))
+        return try await residentData(path: "/v1/players/commands", method: "POST", body: body)
+    }
+
+    /// A screen ID, or the name of a connected client (case-insensitive).
+    private static func resolveScreen(_ value: String) async throws -> UUID {
+        guard let presence = try await residentData(path: "/v1/presence") as? [String: Any],
+              let clients = presence["clients"] as? [[String: Any]] else {
+            throw Failure(message: "The resident API returned unexpected presence data.")
+        }
+        let screens = clients.compactMap { client -> (id: UUID, name: String)? in
+            guard let raw = client["id"] as? String, let id = UUID(uuidString: raw),
+                  let name = client["name"] as? String else { return nil }
+            return (id, name)
+        }
+        if let id = UUID(uuidString: value) { return id }
+        let matches = screens.filter { $0.name.caseInsensitiveCompare(value) == .orderedSame }
+        guard let match = matches.first else {
+            let known = screens.map(\.name).joined(separator: ", ")
+            throw Failure(message: "No connected screen is named \(value).\(known.isEmpty ? "" : " Connected: \(known).")")
+        }
+        guard matches.count == 1 else {
+            throw Failure(message: "More than one connected screen is named \(value). Use its ID from cargoctl players.")
+        }
+        return match.id
+    }
+
+    static func parsePlayerAction(_ arguments: [String]) throws -> CargoRemotePlayerAction {
+        guard let name = arguments.first else { throw Failure(message: "player needs a command.") }
+        let rest = Array(arguments.dropFirst())
+        func noArguments() throws {
+            guard rest.isEmpty else { throw Failure(message: "\(name) takes no arguments.") }
+        }
+        func oneTime() throws -> Double {
+            guard rest.count == 1, let seconds = parsePlayerTime(rest[0]) else {
+                throw Failure(message: "\(name) needs one time in seconds, mm:ss or h:mm:ss.")
+            }
+            return seconds
+        }
+        switch name {
+        case "play":
+            guard let item = rest.first else { throw Failure(message: "play needs a Library item ID.") }
+            let numbers = Array(rest.dropFirst())
+            func positive(_ value: String) throws -> Int {
+                guard let number = Int(value), number > 0 else {
+                    throw Failure(message: "Season and episode must be positive numbers.")
+                }
+                return number
+            }
+            func startTime(_ value: String) throws -> Double {
+                guard let seconds = parsePlayerTime(value), seconds >= 0 else {
+                    throw Failure(message: "The start time must be seconds, mm:ss or h:mm:ss.")
+                }
+                return seconds
+            }
+            switch numbers.count {
+            case 0:
+                return .play(libraryItemID: item, season: nil, episode: nil, startAt: nil)
+            case 1:
+                return .play(libraryItemID: item, season: nil, episode: nil, startAt: try startTime(numbers[0]))
+            case 2:
+                return .play(libraryItemID: item, season: try positive(numbers[0]), episode: try positive(numbers[1]), startAt: nil)
+            case 3:
+                return .play(
+                    libraryItemID: item,
+                    season: try positive(numbers[0]),
+                    episode: try positive(numbers[1]),
+                    startAt: try startTime(numbers[2])
+                )
+            default:
+                throw Failure(message: "Use play ITEM [S E] [AT].")
+            }
+        case "pause": try noArguments(); return .pause
+        case "resume": try noArguments(); return .resume
+        case "seek": return .seek(seconds: try oneTime())
+        case "skip":
+            guard rest.count == 1, let seconds = Double(rest[0]), seconds.isFinite else {
+                throw Failure(message: "skip needs a number of seconds. Use a negative number to go back.")
+            }
+            return .skip(seconds: seconds)
+        case "subtitle":
+            guard rest.count == 1, !rest[0].isEmpty else { throw Failure(message: "subtitle needs a track ID. Use off to hide subtitles.") }
+            return .setSubtitle(trackID: rest[0] == "off" ? nil : rest[0])
+        case "off": try noArguments(); return .setSubtitle(trackID: nil)
+        case "audio":
+            guard rest.count == 1, !rest[0].isEmpty else { throw Failure(message: "audio needs a track ID.") }
+            return .setAudio(trackID: rest[0])
+        case "next": try noArguments(); return .nextEpisode
+        case "stop": try noArguments(); return .stop
+        default:
+            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, or stop.")
+        }
+    }
+
+    /// Seconds, mm:ss or h:mm:ss.
+    static func parsePlayerTime(_ value: String) -> Double? {
+        let parts = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count) else { return nil }
+        var total = 0.0
+        for part in parts {
+            guard let number = Double(part), number.isFinite, number >= 0 else { return nil }
+            total = total * 60 + number
+        }
+        return total
     }
 
     // MARK: - Subscriptions and ledger commands

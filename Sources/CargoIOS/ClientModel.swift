@@ -32,6 +32,20 @@ final class CargoClientModel {
     var lastError: String?
     var actionError: String?
     let undoQueue = CargoUndoQueue()
+    /// Short message for a failed player command. It clears itself.
+    var playerError: String?
+    /// True while the remote sheet shows. The poll loop runs faster then.
+    var remoteSheetOpen = false
+    /// A fixed Default Screen from Settings. Nil means Automatic.
+    private(set) var defaultScreenID: UUID?
+    private(set) var defaultScreenName: String?
+    private var lastTarget: CargoPlayTarget = .thisDevice
+    private var sessionTarget: CargoPlayTarget?
+    @ObservationIgnored private var playerSyncDates: [UUID: Date] = [:]
+    @ObservationIgnored private var seekOverrides: [UUID: (seconds: Double, date: Date)] = [:]
+    @ObservationIgnored private var fastPollUntil = Date.distantPast
+    @ObservationIgnored private var lastHeartbeat = Date.distantPast
+    @ObservationIgnored private var playerErrorTask: Task<Void, Never>?
 
     private(set) var hasSavedToken = false
     private var api: CargoRemoteAPIClient?
@@ -59,6 +73,10 @@ final class CargoClientModel {
         clientID = UserDefaults.standard.string(forKey: "clientID").flatMap(UUID.init) ?? UUID()
         UserDefaults.standard.set(clientID.uuidString, forKey: "clientID")
         hasSavedToken = credentials.readToken() != nil
+        defaultScreenID = UserDefaults.standard.string(forKey: "defaultScreenID").flatMap(UUID.init)
+        defaultScreenName = UserDefaults.standard.string(forKey: "defaultScreenName")
+        lastTarget = UserDefaults.standard.string(forKey: "lastPlayTarget")
+            .flatMap(UUID.init).map(CargoPlayTarget.screen) ?? .thisDevice
         let applicationSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         snapshotCacheURL = applicationSupport.appendingPathComponent("CargoIOS/snapshot.json")
         snapshot = Self.readSnapshot(from: snapshotCacheURL)
@@ -495,11 +513,18 @@ final class CargoClientModel {
         }
     }
 
+    private var pollInterval: Duration {
+        if remoteSheetOpen { return .seconds(1) }
+        if !activePlayers.isEmpty || Date() < fastPollUntil { return .seconds(3) }
+        return .seconds(15)
+    }
+
     private func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(15))
+                guard let interval = self?.pollInterval else { return }
+                try? await Task.sleep(for: interval)
                 guard !Task.isCancelled, let self else { return }
                 await self.pollOnce()
             }
@@ -509,14 +534,19 @@ final class CargoClientModel {
     private func pollOnce() async {
         guard let api else { return }
         do {
-            let currentPresence: CargoRemotePresence
-            do {
-                currentPresence = try await api.heartbeatPresence(clientID: clientID)
-            } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
-                let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "iOS")
-                currentPresence = try await api.registerPresence(registration)
+            if Date().timeIntervalSince(lastHeartbeat) >= 14 {
+                let currentPresence: CargoRemotePresence
+                do {
+                    currentPresence = try await api.heartbeatPresence(clientID: clientID)
+                } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
+                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "iOS")
+                    currentPresence = try await api.registerPresence(registration)
+                    guard self.api === api, !Task.isCancelled else { return }
+                    eventRevision = nil
+                }
                 guard self.api === api, !Task.isCancelled else { return }
-                eventRevision = nil
+                presence = currentPresence
+                lastHeartbeat = Date()
             }
             guard self.api === api, !Task.isCancelled else { return }
             let event = try await api.events(since: eventRevision)
@@ -531,12 +561,155 @@ final class CargoClientModel {
                     updateSnapshot(updated)
                 }
             }
-            presence = currentPresence
-            connectionState = .connected(currentPresence.residentName)
+            connectionState = .connected(presence?.residentName ?? "Cargo")
             lastError = nil
         } catch {
             guard self.api === api, !Task.isCancelled else { return }
             fail("Connection lost: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: Play target and remote
+
+    /// Screens a controller can play on: online Apple TVs from the snapshot.
+    var onlineScreens: [CargoPlayScreen] {
+        (snapshot?.players ?? [])
+            .filter { $0.platform == "tvOS" }
+            .map { CargoPlayScreen(target: .screen($0.screenID), name: $0.screenName) }
+    }
+
+    var playTargets: [CargoPlayScreen] {
+        var list = [CargoPlayScreen(target: .thisDevice, name: "iPhone")]
+        list += onlineScreens
+        if let id = defaultScreenID, !list.contains(where: { $0.target == .screen(id) }) {
+            list.append(CargoPlayScreen(target: .screen(id), name: defaultScreenName ?? "Apple TV"))
+        }
+        return list
+    }
+
+    var currentTarget: CargoPlayTarget {
+        if let defaultScreenID {
+            return sessionTarget ?? .screen(defaultScreenID)
+        }
+        if case .screen = lastTarget, playTargets.contains(where: { $0.target == lastTarget }) {
+            return lastTarget
+        }
+        return .thisDevice
+    }
+
+    func name(of target: CargoPlayTarget) -> String {
+        playTargets.first { $0.target == target }?.name ?? "iPhone"
+    }
+
+    func setDefaultScreen(_ screen: CargoPlayScreen?) {
+        if case .screen(let id)? = screen?.target {
+            defaultScreenID = id
+            defaultScreenName = screen?.name
+            UserDefaults.standard.set(id.uuidString, forKey: "defaultScreenID")
+            UserDefaults.standard.set(screen?.name, forKey: "defaultScreenName")
+        } else {
+            defaultScreenID = nil
+            defaultScreenName = nil
+            UserDefaults.standard.removeObject(forKey: "defaultScreenID")
+            UserDefaults.standard.removeObject(forKey: "defaultScreenName")
+        }
+        sessionTarget = nil
+    }
+
+    private func choose(_ target: CargoPlayTarget) {
+        lastTarget = target
+        sessionTarget = target
+        switch target {
+        case .thisDevice: UserDefaults.standard.removeObject(forKey: "lastPlayTarget")
+        case .screen(let id): UserDefaults.standard.set(id.uuidString, forKey: "lastPlayTarget")
+        }
+    }
+
+    /// Play on a target. This iPhone runs `local`. A screen gets a `play` command.
+    func play(_ request: CargoPlaybackRequest, on target: CargoPlayTarget, local: (CargoPlaybackRequest) -> Void) {
+        choose(target)
+        switch target {
+        case .thisDevice:
+            local(request)
+        case .screen(let id):
+            let action = CargoRemotePlayerAction.play(
+                libraryItemID: request.itemID, season: request.season, episode: request.episode,
+                startAt: request.startPosition ?? 0
+            )
+            let screenName = name(of: target)
+            Task { await sendPlayerCommand(action, to: id, name: screenName) }
+        }
+    }
+
+    func infuseAvailable(itemID: String) -> Bool {
+        guard isConnected, snapshot?.appleTV?.connected == true else { return false }
+        return snapshot?.library.first { $0.id == itemID }?.metadata != nil
+    }
+
+    var activePlayers: [CargoRemotePlayerState] {
+        (snapshot?.players ?? [])
+            .filter { [.playing, .paused, .loading].contains($0.status) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// The player the mini player shows. The current target wins.
+    var featuredPlayer: CargoRemotePlayerState? {
+        let active = activePlayers
+        if case .screen(let id) = currentTarget, let match = active.first(where: { $0.screenID == id }) {
+            return match
+        }
+        return active.first
+    }
+
+    func posterURL(for player: CargoRemotePlayerState) -> String? {
+        guard let id = player.libraryItemID else { return nil }
+        return snapshot?.library.first { $0.id == id }?.metadata?.posterURL
+    }
+
+    /// Position now. It moves forward by local time while the screen plays.
+    func position(of player: CargoRemotePlayerState, at date: Date = Date()) -> Double {
+        var base = player.positionSeconds
+        var from = playerSyncDates[player.screenID] ?? player.updatedAt
+        if let override = seekOverrides[player.screenID], override.date >= from {
+            base = override.seconds
+            from = override.date
+        }
+        var value = base
+        if player.status == .playing { value += max(0, date.timeIntervalSince(from)) }
+        if let duration = player.durationSeconds { value = min(value, duration) }
+        return max(0, value)
+    }
+
+    func sendPlayerCommand(_ action: CargoRemotePlayerAction, to screenID: UUID, name: String) async {
+        guard let api, isConnected else {
+            showPlayerError("Connect to Cargo and try again.")
+            return
+        }
+        do {
+            _ = try await api.sendPlayerCommand(target: screenID, action: action, issuedByName: defaultClientName)
+            playerError = nil
+            fastPollUntil = Date().addingTimeInterval(20)
+            if case .seek(let seconds) = action { seekOverrides[screenID] = (seconds, Date()) }
+            try? await Task.sleep(for: .milliseconds(500))
+            if let fresh = try? await api.snapshot() { updateSnapshot(fresh) }
+        } catch CargoRemoteAPIClient.ClientError.api(let error) {
+            showPlayerError(error.message)
+        } catch {
+            showPlayerError("\(name) did not respond")
+        }
+    }
+
+    func command(_ action: CargoRemotePlayerAction, to player: CargoRemotePlayerState) async {
+        await sendPlayerCommand(action, to: player.screenID, name: player.screenName)
+    }
+
+    private func showPlayerError(_ message: String) {
+        playerError = message
+        playerErrorTask?.cancel()
+        playerErrorTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.playerError = nil
         }
     }
 
@@ -546,6 +719,11 @@ final class CargoClientModel {
     }
 
     private func updateSnapshot(_ value: CargoRemoteSnapshot) {
+        let previous = Dictionary(snapshot?.players.map { ($0.screenID, $0) } ?? [], uniquingKeysWith: { _, new in new })
+        let now = Date()
+        for player in value.players where previous[player.screenID] != player {
+            playerSyncDates[player.screenID] = now
+        }
         snapshot = value
         if let remoteURL = value.watchlistURL, !remoteURL.isEmpty, remoteURL != watchlistURL {
             watchlistURL = remoteURL
@@ -617,4 +795,16 @@ private struct CargoIOSCredentials {
 
         var errorDescription: String? { "Cargo could not save the resident token." }
     }
+}
+
+enum CargoPlayTarget: Hashable {
+    case thisDevice
+    case screen(UUID)
+}
+
+struct CargoPlayScreen: Identifiable, Equatable {
+    let target: CargoPlayTarget
+    let name: String
+
+    var id: CargoPlayTarget { target }
 }

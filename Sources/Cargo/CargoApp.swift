@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 import HouseKit
 import HouseKitSparkle
 
@@ -22,6 +23,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private lazy var remoteAPIController = CargoRemoteController(coordinator: coordinator)
     private let remoteAPIEventFeed = CargoRemoteEventFeed()
+    private lazy var remotePlayerRegistry = CargoRemotePlayerRegistry(presence: coordinator.remotePresenceRegistry)
     private var remoteAPIServer: CargoHTTPServer?
     private var remoteAPIToken: String?
     private var remoteAPIScope: CargoRemoteNetworkScope?
@@ -170,6 +172,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Background cycle
 
     private func startRemoteAPI() {
+        coordinator.playerRegistry = remotePlayerRegistry
         remoteAPIServer?.stop()
         remoteAPIServer = nil
         do {
@@ -179,7 +182,8 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 controller: remoteAPIController,
                 token: token,
                 eventFeed: remoteAPIEventFeed,
-                presenceRegistry: coordinator.remotePresenceRegistry
+                presenceRegistry: coordinator.remotePresenceRegistry,
+                playerRegistry: remotePlayerRegistry
             )
             let configuration = CargoHTTPServer.Configuration(
                 host: scope.bindHost,
@@ -373,6 +377,51 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if coordinator.lastPersistError != nil { parts.append("⚠︎ state not saved") }
         statusHeaderItem.title = parts.joined(separator: " · ")
         launchAtLoginItem.state = state.settings.launchAtLoginEnabled ? .on : .off
+        updateNowPlayingItems()
+    }
+
+    private static let nowPlayingTag = 7_100
+
+    /// A "Now Playing" section after the header while a screen plays.
+    private func updateNowPlayingItems() {
+        for item in statusMenu.items.filter({ $0.tag == Self.nowPlayingTag }) {
+            statusMenu.removeItem(item)
+        }
+        guard let screen = coordinator.nowPlayingScreen else { return }
+        var items: [NSMenuItem] = [.separator(), StatusMenu.sectionHeader("Now Playing")]
+        var title = screen.title ?? "Now Playing"
+        if let season = screen.season, let episode = screen.episode {
+            title += " · " + CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode)
+        }
+        let line = NSMenuItem(title: "\(title) · \(screen.screenName)", action: nil, keyEquivalent: "")
+        line.isEnabled = false
+        items.append(line)
+        if screen.status != .loading {
+            let toggle = NSMenuItem(
+                title: screen.status == .playing ? "Pause" : "Play",
+                action: #selector(toggleNowPlaying(_:)), keyEquivalent: ""
+            )
+            toggle.target = self
+            toggle.representedObject = screen.screenID
+            items.append(toggle)
+        }
+        for (offset, item) in items.enumerated() {
+            item.tag = Self.nowPlayingTag
+            statusMenu.insertItem(item, at: 1 + offset)
+        }
+    }
+
+    @objc func toggleNowPlaying(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let screen = coordinator.playScreens.first(where: { $0.screenID == id }) else { return }
+        let action: CargoRemotePlayerAction = screen.status == .playing ? .pause : .resume
+        Task { @MainActor [weak self] in
+            do {
+                try await self?.coordinator.sendPlayerAction(action, to: screen)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 
     // MARK: - Actions

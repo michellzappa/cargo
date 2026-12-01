@@ -16,6 +16,11 @@ import struct CargoRemoteKit.CargoRemotePlaybackSessionRequest
 import struct CargoRemoteKit.CargoRemotePlaybackSessionRevocation
 import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdate
 import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdateResult
+import struct CargoRemoteKit.CargoRemotePlayerCommand
+import struct CargoRemoteKit.CargoRemotePlayerCommandRequest
+import struct CargoRemoteKit.CargoRemotePlayerNextCommand
+import enum CargoRemoteKit.CargoRemotePlayerAction
+import struct CargoRemoteKit.CargoRemotePlayerState
 import Foundation
 import os
 
@@ -137,6 +142,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case notFound
     case commandTargetNotFound(String)
     case presencePeerNotFound(UUID)
+    case playerTargetOffline(UUID)
+    case playerQueueFull
     case commandFailed(String)
     case metadataUnavailable
     case titleNotFound
@@ -158,6 +165,10 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "command_target_not_found", "Cargo could not find \(target). Refresh and try again.")
         case .presencePeerNotFound(let id):
             (404, "presence_peer_not_found", "Cargo does not have a connected client with id \(id.uuidString.lowercased()).")
+        case .playerTargetOffline(let id):
+            (404, "player_target_offline", "Cargo has no connected screen with id \(id.uuidString.lowercased()). Pick a screen from cargoctl players.")
+        case .playerQueueFull:
+            (409, "player_queue_full", "The screen has too many commands waiting. Try again in a moment.")
         case .commandFailed(let message):
             (409, "command_failed", message)
         case .metadataUnavailable:
@@ -196,6 +207,7 @@ final class CargoRemoteAPIRouter {
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
     private let presenceRegistry: CargoRemotePresenceRegistry
+    private let playerRegistry: CargoRemotePlayerRegistry
     private let playbackSessions: CargoPlaybackSessionStore
     private var playbackWriters: [String: PlaybackWriter] = [:]
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
@@ -205,17 +217,28 @@ final class CargoRemoteAPIRouter {
         token: String,
         eventFeed: CargoRemoteEventFeed = CargoRemoteEventFeed(),
         presenceRegistry: CargoRemotePresenceRegistry = CargoRemotePresenceRegistry(),
+        playerRegistry: CargoRemotePlayerRegistry? = nil,
         playbackSessions: CargoPlaybackSessionStore = CargoPlaybackSessionStore()
     ) {
         self.controller = controller
         self.token = token
         self.eventFeed = eventFeed
         self.presenceRegistry = presenceRegistry
+        let players = playerRegistry ?? CargoRemotePlayerRegistry(presence: presenceRegistry)
+        self.playerRegistry = players
+        players.onChange = { [eventFeed] in eventFeed.publish() }
         self.playbackSessions = playbackSessions
         self.encoder = JSONEncoder()
         self.encoder.dateEncodingStrategy = .iso8601
         self.encoder.outputFormatting = [.sortedKeys]
         self.decoder.dateDecodingStrategy = .iso8601
+    }
+
+    /// The controller's snapshot plus the live player states of the registry.
+    private func currentSnapshot(clientID: UUID?) -> CargoRemoteSnapshot {
+        var snapshot = controller.snapshot(clientID: clientID)
+        snapshot.players = playerRegistry.players()
+        return snapshot
     }
 
     func handle(_ request: CargoAPIRequest) async -> CargoAPIResponse {
@@ -265,7 +288,7 @@ final class CargoRemoteAPIRouter {
             )
         case "/v1/state":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID), requestID: requestID)
+            return success(currentSnapshot(clientID: clientID), requestID: requestID)
         case "/v1/events":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try events(request, requestID: requestID, clientID: clientID)
@@ -281,30 +304,42 @@ final class CargoRemoteAPIRouter {
         case "/v1/presence/unregister":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try unregisterPresence(request, requestID: requestID)
+        case "/v1/players":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(playerRegistry.players(), requestID: requestID)
+        case "/v1/players/state":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try postPlayerState(request, requestID: requestID, clientID: clientID)
+        case "/v1/players/commands":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try postPlayerCommand(request, requestID: requestID, clientID: clientID)
+        case "/v1/players/commands/next":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await nextPlayerCommand(request, requestID: requestID, clientID: clientID)
         case "/v1/transfers":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).transfers, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).transfers, requestID: requestID)
         case "/v1/files":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).files, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).files, requestID: requestID)
         case "/v1/inbox":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).syncJobs, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).syncJobs, requestID: requestID)
         case "/v1/library":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).library, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).library, requestID: requestID)
         case "/v1/watchlist":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).watchlist, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).watchlist, requestID: requestID)
         case "/v1/subscriptions":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).subscriptions, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).subscriptions, requestID: requestID)
         case "/v1/ledger":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).episodeLedger, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).episodeLedger, requestID: requestID)
         case "/v1/theater":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).theaterShares, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).theaterShares, requestID: requestID)
         case "/v1/playback/sessions":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await createPlaybackSession(request, requestID: requestID)
@@ -319,7 +354,7 @@ final class CargoRemoteAPIRouter {
             return try await playbackStream(request, requestID: requestID)
         case "/v1/discover/catalog":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(controller.snapshot(clientID: clientID).chillCatalog, requestID: requestID)
+            return success(currentSnapshot(clientID: clientID).chillCatalog, requestID: requestID)
         case "/v1/discover/search":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await search(request, requestID: requestID)
@@ -672,7 +707,7 @@ final class CargoRemoteAPIRouter {
             since = nil
         }
         return success(
-            eventFeed.event(since: since, snapshot: controller.snapshot(clientID: clientID)),
+            eventFeed.event(since: since, snapshot: currentSnapshot(clientID: clientID)),
             requestID: requestID
         )
     }
@@ -701,6 +736,106 @@ final class CargoRemoteAPIRouter {
             }
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo rejected the command.")
+        }
+    }
+
+    // MARK: - Player channel
+
+    private func postPlayerState(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) throws -> CargoAPIResponse {
+        let peer = try connectedPeer(clientID, what: "A screen")
+        let state: CargoRemotePlayerState = try decodePresenceBody(
+            request,
+            message: "Expected a JSON player state."
+        )
+        guard state.positionSeconds.isFinite, state.positionSeconds >= 0, state.positionSeconds <= 86_400 * 2,
+              state.durationSeconds.map({ $0.isFinite && $0 >= 0 }) ?? true,
+              state.subtitleTracks.count <= 64, state.audioTracks.count <= 64,
+              (state.title?.count ?? 0) <= 500, (state.errorMessage?.count ?? 0) <= 500,
+              (state.libraryItemID?.count ?? 0) <= 256 else {
+            throw CargoRemoteAPIError.badRequest("The player state has an invalid position, duration, text, or track list.")
+        }
+        return success(playerRegistry.update(state, peer: peer), requestID: requestID)
+    }
+
+    private func postPlayerCommand(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) throws -> CargoAPIResponse {
+        guard request.body.count <= 8 * 1024 else { throw CargoRemoteAPIError.requestTooLarge }
+        let body: CargoRemotePlayerCommandRequest
+        do {
+            body = try decoder.decode(CargoRemotePlayerCommandRequest.self, from: request.body)
+        } catch {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON player command with a target and an action.")
+        }
+        try validate(body.action)
+        guard presenceRegistry.peer(id: body.target) != nil else {
+            throw CargoRemoteAPIError.playerTargetOffline(body.target)
+        }
+        let issuerName = body.issuedByName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = [issuerName, clientID.flatMap { presenceRegistry.peer(id: $0)?.name }, "cargoctl"]
+            .compactMap { $0 }
+            .first { !$0.isEmpty } ?? "cargoctl"
+        let command = CargoRemotePlayerCommand(
+            targetScreenID: body.target,
+            issuedByClientID: clientID,
+            issuedByName: String(name.prefix(120)),
+            issuedAt: Date(),
+            action: body.action
+        )
+        do {
+            try playerRegistry.enqueue(command)
+        } catch {
+            throw CargoRemoteAPIError.playerQueueFull
+        }
+        return success(command, requestID: requestID)
+    }
+
+    private func nextPlayerCommand(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {
+        let screen = try connectedPeer(clientID, what: "A screen")
+        var after: UUID?
+        if let raw = request.queryValue(named: "after"), !raw.isEmpty {
+            guard let parsed = UUID(uuidString: raw) else {
+                throw CargoRemoteAPIError.badRequest("The after value must be a command ID.")
+            }
+            after = parsed
+        }
+        var wait = 0
+        if let raw = request.queryValue(named: "wait") {
+            guard let parsed = Int(raw), parsed >= 0 else {
+                throw CargoRemoteAPIError.badRequest("The wait value must be a number of seconds.")
+            }
+            wait = min(parsed, CargoRemotePlayerRegistry.maximumWaitSeconds)
+        }
+        let command = await playerRegistry.next(for: screen.id, after: after, wait: TimeInterval(wait))
+        return success(CargoRemotePlayerNextCommand(command: command), requestID: requestID)
+    }
+
+    private func connectedPeer(_ clientID: UUID?, what: String) throws -> CargoRemotePeer {
+        guard let clientID else {
+            throw CargoRemoteAPIError.badRequest("\(what) must send the X-Cargo-Client-ID header.")
+        }
+        guard let peer = presenceRegistry.peer(id: clientID) else {
+            throw CargoRemoteAPIError.presencePeerNotFound(clientID)
+        }
+        return peer
+    }
+
+    private func validate(_ action: CargoRemotePlayerAction) throws {
+        let invalid = CargoRemoteAPIError.badRequest("The player command has an invalid value.")
+        switch action {
+        case .play(let id, let season, let episode, let startAt):
+            guard !id.isEmpty, id.count <= 256,
+                  (season == nil) == (episode == nil),
+                  (season ?? 1) > 0, (episode ?? 1) > 0,
+                  startAt.map({ $0.isFinite && $0 >= 0 && $0 <= 86_400 * 2 }) ?? true else { throw invalid }
+        case .seek(let seconds):
+            guard seconds.isFinite, seconds >= 0, seconds <= 86_400 * 2 else { throw invalid }
+        case .skip(let seconds):
+            guard seconds.isFinite, abs(seconds) <= 86_400 else { throw invalid }
+        case .setSubtitle(let id):
+            guard (id?.count ?? 0) <= 256, id?.isEmpty != true else { throw invalid }
+        case .setAudio(let id):
+            guard !id.isEmpty, id.count <= 256 else { throw invalid }
+        case .pause, .resume, .nextEpisode, .stop:
+            break
         }
     }
 
@@ -1000,6 +1135,16 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
 
     func updatePlaybackProgress(_ update: CargoRemotePlaybackProgressUpdate) async throws -> CargoRemotePlaybackProgressUpdateResult {
         try await post("v1/playback/progress", body: update)
+    }
+
+    /// A controller sends one command to one screen.
+    func sendPlayerCommand(
+        target: UUID, action: CargoRemotePlayerAction, issuedByName: String? = nil
+    ) async throws -> CargoRemotePlayerCommand {
+        try await post(
+            "v1/players/commands",
+            body: CargoRemotePlayerCommandRequest(target: target, action: action, issuedByName: issuedByName)
+        )
     }
 
     func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
