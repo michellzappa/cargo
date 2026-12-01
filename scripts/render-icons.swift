@@ -45,9 +45,10 @@ struct RenderIcons {
 
     // MARK: tvOS brand assets
 
-    private static let plateTop = CGColor(srgbRed: 42 / 255, green: 42 / 255, blue: 52 / 255, alpha: 1)
-    private static let plateBottom = CGColor(srgbRed: 14 / 255, green: 14 / 255, blue: 18 / 255, alpha: 1)
+    // The tvOS icon uses the iOS colors: a gold plate, a white disc and the
+    // dark play mark. The layers give tvOS its parallax depth.
     private static var info: [String: Any] { ["author": "xcode", "version": 1] }
+    private static let clear = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0)
 
     private static func renderTV(into catalog: URL) throws {
         let fm = FileManager.default
@@ -121,53 +122,50 @@ struct RenderIcons {
     }
 
     private static func drawPlate(in context: CGContext, width: CGFloat, height: CGFloat) {
-        let colors = [plateTop, plateBottom] as CFArray
-        if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 1]) {
-            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: height), end: CGPoint(x: 0, y: 0), options: [])
-        }
+        context.setFillColor(CargoBrand.yellow)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     }
 
-    // The ring sits in the middle layer. It has a soft glow for parallax depth.
-    private static func drawRing(in context: CGContext, center: CGPoint, diameter: CGFloat) {
-        let ring = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
-        context.saveGState()
-        context.setShadow(offset: .zero, blur: diameter * 0.12, color: rim.copy(alpha: 0.7))
-        context.setStrokeColor(CargoBrand.yellow)
-        context.setLineWidth(diameter * 0.045)
-        context.strokeEllipse(in: ring)
-        context.restoreGState()
-        context.setStrokeColor(CargoBrand.yellow)
-        context.setLineWidth(diameter * 0.045)
-        context.strokeEllipse(in: ring)
+    private static func discRect(center: CGPoint, diameter: CGFloat) -> CGRect {
+        CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
     }
 
-    private static func drawFront(in context: CGContext, center: CGPoint, diameter: CGFloat) {
-        let rect = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
-        CargoBrand.drawPlayMark(in: context, rect: rect, color: circle, playColor: play, playScale: 0.63 / 0.78)
+    // The white disc alone. A white play mark on the white disc leaves only the disc.
+    private static func drawDisc(in context: CGContext, center: CGPoint, diameter: CGFloat) {
+        CargoBrand.drawPlayMark(in: context, rect: discRect(center: center, diameter: diameter),
+                                color: circle, playColor: circle, playScale: 0.63 / 0.78)
+    }
+
+    // The play mark alone. A clear disc color leaves only the triangle.
+    private static func drawPlay(in context: CGContext, center: CGPoint, diameter: CGFloat) {
+        CargoBrand.drawPlayMark(in: context, rect: discRect(center: center, diameter: diameter),
+                                color: clear, playColor: play, playScale: 0.63 / 0.78)
     }
 
     private static func drawIconLayer(_ layer: TVLayer, in context: CGContext, width: CGFloat, height: CGFloat) {
         let center = CGPoint(x: width / 2, y: height / 2)
+        let diameter = height * 0.72
         switch layer {
         case .back: drawPlate(in: context, width: width, height: height)
-        case .middle: drawRing(in: context, center: center, diameter: height * 0.62)
-        case .front: drawFront(in: context, center: center, diameter: height * 0.5)
+        case .middle: drawDisc(in: context, center: center, diameter: diameter)
+        case .front: drawPlay(in: context, center: center, diameter: diameter)
         }
     }
 
     private static func drawTopShelf(in context: CGContext, width: CGFloat, height: CGFloat) {
         drawPlate(in: context, width: width, height: height)
+        let diameter = height * 0.5
         let center = CGPoint(x: width / 6 + height * 0.1, y: height / 2)
-        drawRing(in: context, center: center, diameter: height * 0.56)
-        drawFront(in: context, center: center, diameter: height * 0.45)
+        CargoBrand.drawPlayMark(in: context, rect: discRect(center: center, diameter: diameter),
+                                color: circle, playColor: play, playScale: 0.63 / 0.78)
 
         let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, height * 0.26, nil)
             ?? CTFontCreateWithName("HelveticaNeue-Bold" as CFString, height * 0.26, nil)
-        let attributes: [CFString: Any] = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: circle]
+        let attributes: [CFString: Any] = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: play]
         guard let text = CFAttributedStringCreate(nil, "Cargo" as CFString, attributes as CFDictionary) else { return }
         let line = CTLineCreateWithAttributedString(text)
         let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-        context.textPosition = CGPoint(x: center.x + height * 0.45, y: height / 2 - bounds.midY)
+        context.textPosition = CGPoint(x: center.x + height * 0.4, y: height / 2 - bounds.midY)
         CTLineDraw(line, context)
     }
 
