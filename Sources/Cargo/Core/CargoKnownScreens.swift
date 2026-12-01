@@ -3,7 +3,9 @@ import Foundation
 
 /// How the resident picks the Apple TV that wakes one screen.
 enum CargoScreenWakeLink: Codable, Equatable, Sendable {
-    /// Match the screen name to a Companion device name, case-insensitive.
+    /// Match the screen name to a Companion device name. Case, spaces and
+    /// punctuation do not count. With no name match and exactly one Apple TV
+    /// on the network, use that Apple TV.
     case automatic
     /// Never wake this screen.
     case none
@@ -57,13 +59,14 @@ extension CargoKnownScreen {
         case .automatic:
             let wanted = Self.normalized(name)
             guard !wanted.isEmpty,
-                  let match = devices.first(where: { Self.normalized($0.name) == wanted }) else { return nil }
+                  let match = devices.first(where: { Self.normalized($0.name) == wanted })
+                    ?? (devices.count == 1 ? devices.first : nil) else { return nil }
             return CargoWakeTarget(deviceID: match.id, deviceName: match.name)
         }
     }
 
     static func normalized(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        String(name.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
     }
 
     /// Decides what a player command does for one target screen.
@@ -153,7 +156,7 @@ enum CargoWakeOutcome: Equatable, Sendable {
         switch self {
         case .launched(let name): "Launched Cargo on \(name)."
         case .deviceNotFound(let name): "Apple TV \(name) is not visible on the network."
-        case .needsPairing(let name): "Apple TV \(name) is not paired. Pair it in Settings > Apple TV."
+        case .needsPairing(let name): "Apple TV \(name) is not paired. Pair it in Settings > Devices."
         case .failed(let reason): reason
         }
     }

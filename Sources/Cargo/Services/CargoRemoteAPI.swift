@@ -206,7 +206,7 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
         case .playerTargetOffline(let id):
             (404, "player_target_offline", "Cargo has no connected screen with id \(id.uuidString.lowercased()). Pick a screen from cargoctl players.")
         case .playerTargetNotLinked(let name):
-            (404, "player_target_offline", "\(name) is offline and no Apple TV is linked to wake it. Pair the Apple TV in Settings > Apple TV, then link it to this screen.")
+            (404, "player_target_offline", "\(name) is offline and no Apple TV is linked to wake it. Pair the Apple TV in Settings > Devices, then link it to this screen.")
         case .playerQueueFull:
             (409, "player_queue_full", "The screen has too many commands waiting. Try again in a moment.")
         case .pairingRateLimited:

@@ -72,7 +72,19 @@ final class ScreenWakeTests: XCTestCase {
     func testAutomaticLinkMatchesTheNameIgnoringCase() {
         let screen = CargoKnownScreen(id: screenID, name: "living room ", lastSeenAt: Date())
         XCTAssertEqual(screen.wakeTarget(devices: [livingRoom])?.deviceID, "AA:BB")
-        XCTAssertNil(screen.wakeTarget(devices: [CargoWakeDevice(id: "X", name: "Bedroom")]))
+        let bedroom = CargoWakeDevice(id: "X", name: "Bedroom")
+        XCTAssertNil(screen.wakeTarget(devices: [bedroom, CargoWakeDevice(id: "Y", name: "Den")]))
+    }
+
+    func testAutomaticLinkIgnoresSpacesAndPunctuation() {
+        let screen = CargoKnownScreen(id: screenID, name: "Apple TV", lastSeenAt: Date())
+        let appleTV = CargoWakeDevice(id: "AT", name: "AppleTV")
+        XCTAssertEqual(screen.wakeTarget(devices: [livingRoom, appleTV])?.deviceID, "AT")
+    }
+
+    func testAutomaticLinkUsesTheOnlyAppleTVWhenNoNameMatches() {
+        let screen = CargoKnownScreen(id: screenID, name: "Bedroom", lastSeenAt: Date())
+        XCTAssertEqual(screen.wakeTarget(devices: [livingRoom])?.deviceID, "AA:BB")
     }
 
     func testExplicitLinkWinsAndNoneDisablesWake() {
@@ -160,6 +172,6 @@ final class ScreenWakeTests: XCTestCase {
         let (unlinkedStatus, unlinked) = try await post(#"{"type":"play","libraryItemID":"movie:x"}"#)
         XCTAssertEqual(unlinkedStatus, 404)
         let message = (unlinked["error"] as? [String: Any])?["message"] as? String
-        XCTAssertTrue(message?.contains("Settings > Apple TV") == true)
+        XCTAssertTrue(message?.contains("Settings > Devices") == true)
     }
 }
