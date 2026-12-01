@@ -77,6 +77,8 @@ enum CargoCLI {
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
                                The command expires after 60 s if the screen does not take it.
+      pairing                  the screens that wait for approval, each with its 6-digit code
+      pairing approve <code>   let that screen join. pairing deny <code> turns it away.
       screens                  the Apple TV screens Cargo knows: online state and the Apple TV that wakes each
       wake <screen-name-or-id> wake the screen's Apple TV over Companion and open Cargo on it
       search-releases <query>  search Chill through the resident
@@ -186,6 +188,8 @@ enum CargoCLI {
             return filtered(try await residentData(path: "/v1/players"), options: options)
         case "player":
             return try await player(Array(arguments.dropFirst()))
+        case "pairing":
+            return try await pairing(Array(arguments.dropFirst()), options: options)
         case "screens":
             return filtered(try await residentData(path: "/v1/screens"), options: options)
         case "wake":
@@ -511,6 +515,19 @@ enum CargoCLI {
             issuedByName: "cargoctl"
         ))
         return try await residentData(path: "/v1/players/commands", method: "POST", body: body)
+    }
+
+    private static func pairing(_ arguments: [String], options: ListOptions) async throws -> Any? {
+        guard let action = arguments.first else {
+            return filtered(try await residentData(path: "/v1/pairing/requests"), options: options)
+        }
+        guard ["approve", "deny"].contains(action), arguments.count == 2 else {
+            throw Failure(message: "Use cargoctl pairing, cargoctl pairing approve <code> or cargoctl pairing deny <code>.")
+        }
+        let code = arguments[1].filter { $0.isASCII && $0.isNumber }
+        guard code.count == 6 else { throw Failure(message: "The code has 6 digits. Run cargoctl pairing to see it.") }
+        let body = try JSONSerialization.data(withJSONObject: ["code": code])
+        return try await residentData(path: "/v1/pairing/\(action)", method: "POST", body: body)
     }
 
     private static func wake(_ arguments: [String]) async throws -> Any {

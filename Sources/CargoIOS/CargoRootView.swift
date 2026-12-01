@@ -55,6 +55,37 @@ struct CargoRootView: View {
             .padding(.bottom, model.isConnected || model.hasSavedResident ? 72 : 16)
         }
         .sensoryFeedback(.success, trigger: undoFeedback)
+        .sheet(isPresented: Binding(
+            get: { model.showScreenScanner },
+            set: { model.showScreenScanner = $0 }
+        )) {
+            CargoScreenScannerSheet()
+        }
+        .alert(
+            "Add \(model.screenApproval?.screenName ?? "this TV") as a screen?",
+            isPresented: Binding(
+                get: { model.screenApproval != nil },
+                set: { if !$0 { model.screenApproval = nil } }
+            ),
+            presenting: model.screenApproval
+        ) { item in
+            Button("Add Screen") { Task { await model.approveScreen(item) } }
+            Button("Deny", role: .destructive) { Task { await model.denyScreen(item) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text("The code on the TV is \(item.code).")
+        }
+        .alert(
+            "Cargo",
+            isPresented: Binding(
+                get: { model.pairingNotice != nil },
+                set: { if !$0 { model.pairingNotice = nil } }
+            )
+        ) {
+            Button("OK") { model.pairingNotice = nil }
+        } message: {
+            Text(model.pairingNotice ?? "")
+        }
         .alert(
             "Cargo",
             isPresented: Binding(
@@ -1558,6 +1589,16 @@ struct CargoSettingsView: View {
                 if let lastError = model.lastError {
                     Text(lastError).foregroundStyle(.secondary)
                 }
+            }
+            Section {
+                Button("Scan Screen Code", systemImage: "qrcode.viewfinder") {
+                    model.showScreenScanner = true
+                }
+                .disabled(!model.isConnected)
+            } header: {
+                Text("Screens")
+            } footer: {
+                Text("An Apple TV that shows a QR code can join through this iPhone.")
             }
             Section("This Device") {
                 Picker(

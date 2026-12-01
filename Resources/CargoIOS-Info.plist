@@ -33,6 +33,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Cargo connects to your trusted resident Mac to show media status and send commands.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Cargo scans the QR code on your Apple TV to add it as a screen.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

@@ -2,6 +2,7 @@ import AppKit
 import EasySubsKit
 import HouseKit
 import ItsytvCore
+import enum CargoRemoteKit.CargoScreenPairingCode
 
 extension SettingsWindowController {
     /// Library · Sources · Automation · Playback · Devices · Theater · General · About.
@@ -146,6 +147,15 @@ final class DevicesPage: CargoPage {
         return stack
     }()
     private var devicesSignature = ""
+    private let pendingScreensStack: NSStackView = {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        return stack
+    }()
+    private let screenCodeField = SettingsForm.textField(placeholder: "6-digit code", width: 110)
+    private lazy var approveCodeButton = SettingsForm.button("Approve", target: self, action: #selector(approveEnteredCode))
 
     override func build() {
         section("Resident API")
@@ -163,6 +173,11 @@ final class DevicesPage: CargoPage {
         section("Pair a device")
         row("Pairing link", copyPairingLinkButton)
         note("Open the link on another Mac or iPhone, or paste it into Cargo's connection screen. The link includes the resident token. Share it only with trusted devices.")
+
+        section("Pending Screens")
+        row("Waiting", pendingScreensStack)
+        row("Add by code", [screenCodeField, approveCodeButton])
+        note("An Apple TV shows a 6-digit code and a QR code when it asks to join. Approve it here, or scan the QR code with Cargo on a paired iPhone. The TV finds this Mac only when Network is Local network.")
 
         section("Devices")
         row(nil, devicesStack)
@@ -205,6 +220,12 @@ final class DevicesPage: CargoPage {
         )
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(pendingScreensDidChange),
+            name: CargoScreenPairingStore.didChange,
+            object: coordinator.screenPairings
+        )
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(remotePresenceDidChange(_:)),
             name: CargoRemotePresenceRegistry.didChange,
             object: coordinator.remotePresenceRegistry
@@ -221,6 +242,7 @@ final class DevicesPage: CargoPage {
         endpointLabel.stringValue = settings.remoteNetworkScope == .localhost
             ? "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)"
             : "http://<this Mac's local address>:\(CargoHTTPServer.Configuration.defaultPort)"
+        rebuildPendingScreens()
         tokenLabel.stringValue = coordinator.remoteAPITokenExists ? "Saved in Keychain" : "Not created yet"
         if !isEditing(serverURLField) {
             serverURLField.stringValue = settings.remoteServerURL
@@ -274,6 +296,68 @@ final class DevicesPage: CargoPage {
         connectionLabel.textColor = service.isConnected ? .systemGreen : .secondaryLabelColor
         disconnectButton.isEnabled = service.manager.connectionStatus != .disconnected
         submitPINButton.isEnabled = service.manager.connectionStatus == .pairing
+    }
+
+    @objc private func pendingScreensDidChange() {
+        rebuildPendingScreens()
+    }
+
+    private func rebuildPendingScreens() {
+        for view in pendingScreensStack.arrangedSubviews {
+            pendingScreensStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        let pending = coordinator.screenPairings.pending()
+        if pending.isEmpty {
+            pendingScreensStack.addArrangedSubview(SettingsForm.caption("No screens are waiting"))
+            return
+        }
+        for item in pending {
+            let identifier = NSUserInterfaceItemIdentifier(item.requestID.uuidString)
+            let approve = SettingsForm.button("Approve", target: self, action: #selector(approvePending(_:)))
+            approve.identifier = identifier
+            let deny = SettingsForm.button("Deny", target: self, action: #selector(denyPending(_:)))
+            deny.identifier = identifier
+            let title = SettingsForm.label("\(item.screenName) · \(item.code)")
+            pendingScreensStack.addArrangedSubview(NSStackView(views: [title, approve, deny]))
+        }
+    }
+
+    @objc private func approvePending(_ sender: NSButton) {
+        decide(sender, approve: true)
+    }
+
+    @objc private func denyPending(_ sender: NSButton) {
+        decide(sender, approve: false)
+    }
+
+    private func decide(_ sender: NSButton, approve: Bool) {
+        guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw) else { return }
+        do {
+            let result = approve
+                ? try coordinator.screenPairings.approve(requestID: id, code: nil)
+                : try coordinator.screenPairings.deny(requestID: id, code: nil)
+            statusLabel.stringValue = approve ? "\(result.screenName) can join" : "\(result.screenName) was turned away"
+        } catch {
+            statusLabel.stringValue = "That request is gone. It may have expired."
+        }
+        rebuildPendingScreens()
+    }
+
+    @objc private func approveEnteredCode() {
+        let code = CargoScreenPairingCode.normalized(screenCodeField.stringValue)
+        guard CargoScreenPairingCode.isValid(code) else {
+            statusLabel.stringValue = "Enter the 6 digits shown on the TV"
+            return
+        }
+        do {
+            let result = try coordinator.screenPairings.approve(requestID: nil, code: code)
+            statusLabel.stringValue = "\(result.screenName) can join"
+            screenCodeField.stringValue = ""
+        } catch {
+            statusLabel.stringValue = "No waiting screen has that code"
+        }
+        rebuildPendingScreens()
     }
 
     @objc private func scopeChanged() {

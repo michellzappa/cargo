@@ -180,18 +180,34 @@ that device owns. The resident owns everything shared.
 
 ## Pairing a screen
 
-Typing a pairing link on a TV is slow. The TV pairs with a code instead:
+Typing a pairing link on a TV is slow. The TV pairs through a paired iPhone
+or the resident Mac instead. Status: built (#53).
 
-1. The TV finds the resident on the local network or on Tailscale and shows
-   a 6-digit code.
-2. On a paired iPhone or on the resident, the user selects
-   **Devices → Add a Screen** and enters the code.
-3. The resident sends the TV its own token. The token never appears in a
-   URL.
+1. The resident advertises `_cargo._tcp` on Bonjour when Network is Local
+   network. The TXT record holds the instance ID, the name and the API
+   version. It holds no secret.
+2. The unpaired TV browses Bonjour and asks the resident for a request
+   (`POST /v1/pairing/requests`, no token). The resident returns a request
+   ID, a 6-digit code and a 32-byte secret that only the TV keeps. A request
+   expires after 5 minutes. The resident limits each address to 5 requests a
+   minute and keeps at most 8 open requests.
+3. The TV shows a QR code and the code as text. The QR code carries
+   `cargo://approve-screen?resident=<instanceID>&request=<id>&code=<code>`.
+   It carries no secret and no token.
+4. On a paired iPhone, the Camera app opens the link in Cargo, or the user
+   scans in Cargo (Settings, Scan Screen Code). Cargo checks that the
+   resident ID matches its own resident, shows "Add <name> as a screen?" and
+   calls `POST /v1/pairing/approve` with its bearer token. On the Mac,
+   Settings, Remote Access lists the open requests with Approve and Deny, and
+   takes the 6-digit code. `cargoctl pairing` and `cargo_pairing` do the same.
+5. The TV polls `POST /v1/pairing/poll` every 2 s with its secret. After
+   approval, the first poll returns the token. Later polls return nothing.
 
-This also closes the open plan item "replace long-lived bearer tokens in
-pairing URLs with one-time exchange codes". The pairing link stays as a
-fallback for phones and Macs.
+The resident has one shared bearer token. The TV receives that token in the
+poll response, once, bound to its secret. It never appears in a QR code or a
+URL. Per-device tokens, so that one device can be revoked alone, stay an open
+item. The pairing link stays as a fallback for phones and Macs, and for a
+resident that Bonjour cannot reach.
 
 ## Non-goals
 

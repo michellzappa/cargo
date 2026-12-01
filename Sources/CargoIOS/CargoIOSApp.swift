@@ -15,7 +15,7 @@ struct CargoIOSApp: App {
                 .preferredColorScheme(.dark)
                 .tint(.cargoAccent)
                 .onOpenURL { url in
-                    Task { await model.connect(pairingURL: url) }
+                    Task { await model.handle(url: url) }
                 }
         }
     }

@@ -34,7 +34,7 @@ struct CargoPlayControls: View {
                 }
             }
             let hasOthers = model.playTargets.contains { $0.target != target }
-            if hasOthers || model.infuseAvailable(itemID: itemID) {
+            if hasOthers || model.infuseAvailable(itemID: itemID) || model.hasNoScreens {
                 Menu {
                     CargoPlayMenuItems(
                         itemID: itemID, season: season, episode: episode,
@@ -133,6 +133,11 @@ struct CargoPlayMenuItems: View {
                 Button("Play on \(screen.name)", systemImage: screen.target == .thisDevice ? "iphone" : "tv") {
                     play(nil, on: screen.target)
                 }
+            }
+        }
+        if model.hasNoScreens {
+            Button("Add a Screen", systemImage: "qrcode.viewfinder") {
+                model.showScreenScanner = true
             }
         }
         if model.infuseAvailable(itemID: itemID) {
