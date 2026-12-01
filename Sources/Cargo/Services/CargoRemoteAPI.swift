@@ -622,19 +622,13 @@ final class CargoRemoteAPIRouter {
 
         if resource == "playlist.m3u8" {
             guard record.mode == .hls,
-                  let playlistURL = await playbackSessions.hlsFileURL(for: record.id, name: "playlist.m3u8"),
-                  let original = try? String(contentsOf: playlistURL, encoding: .utf8) else {
+                  let playlist = await playbackSessions.hlsPlaylist(for: record.id) else {
                 throw CargoRemoteAPIError.playbackUnavailable("The resident could not load the HLS playlist.")
             }
-            let rewritten = original.components(separatedBy: .newlines).map { line -> String in
-                let name = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard Self.isSafeHLSSegmentName(name) else { return line }
-                return "/v1/playback/stream/\(name)?session=\(record.id)"
-            }.joined(separator: "\n")
             return dataResponse(
                 statusCode: 200,
                 requestID: requestID,
-                data: Data(rewritten.utf8),
+                data: Data(playlist.utf8),
                 contentType: "application/vnd.apple.mpegurl"
             )
         }
@@ -666,7 +660,7 @@ final class CargoRemoteAPIRouter {
         }
 
         guard record.mode == .hls,
-              Self.isSafeHLSSegmentName(resource),
+              CargoHLSPlan.segmentIndex(fromName: resource) != nil,
               let fileURL = await playbackSessions.hlsFileURL(for: record.id, name: resource) else {
             throw CargoRemoteAPIError.notFound
         }
@@ -691,10 +685,6 @@ final class CargoRemoteAPIRouter {
         }
         lines.append("/v1/playback/stream/playlist.m3u8?session=\(record.id)")
         return lines.joined(separator: "\n") + "\n"
-    }
-
-    private static func isSafeHLSSegmentName(_ name: String) -> Bool {
-        name.range(of: #"^seg_[0-9]{5}\.ts$"#, options: .regularExpression) != nil
     }
 
     private func fileResponse(

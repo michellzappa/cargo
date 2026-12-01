@@ -429,8 +429,7 @@ private struct CargoEpisodeRow: View {
             if episode.isAired, let personalTitle {
                 CargoWatchedControl(title: personalTitle, episode: .init(
                     season: episode.seasonNumber, episode: episode.episodeNumber, name: episode.title
-                ))
-                .controlSize(.small)
+                ), style: .row)
             }
 
             if let libraryID = localLibraryID {
