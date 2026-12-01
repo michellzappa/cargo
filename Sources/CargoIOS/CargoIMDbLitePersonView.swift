@@ -94,6 +94,12 @@ struct CargoIMDbLitePersonView: View {
                 personContent
             }
         }
+        .searchable(
+            text: $searchWithin, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Search within filmography"
+        )
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
         .cargoPlayback($openingPlayback)
         .navigationTitle(releaseSearchQuery == nil ? (person?.name ?? name) : "Find Releases")
         .navigationBarTitleDisplayMode(.inline)
@@ -158,10 +164,6 @@ struct CargoIMDbLitePersonView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Filmography")
                 .font(.title3.weight(.semibold))
-            TextField("Search within filmography", text: $searchWithin)
-                .textFieldStyle(.roundedBorder)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
             Picker("Media type", selection: $mediaType) {
                 ForEach([CargoIMDbLiteMediaType.all, .movie, .tv]) { type in
                     Text(type.title).tag(type)

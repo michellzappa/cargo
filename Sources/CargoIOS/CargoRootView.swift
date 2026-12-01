@@ -52,7 +52,8 @@ struct CargoRootView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.bottom, model.isConnected || model.hasSavedResident ? 72 : 16)
+            // Keep toasts above the tab bar, and above the mini player when it shows.
+            .padding(.bottom, model.isConnected || model.hasSavedResident ? (model.featuredPlayer == nil ? 72 : 128) : 16)
         }
         .sensoryFeedback(.success, trigger: undoFeedback)
         .modifier(CargoScreenPairingPresenter())
@@ -164,31 +165,25 @@ struct CargoDashboardView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TabView(selection: $selectedTab) {
-                ForEach(CargoNavigationDestination.compactPrimary) { destination in
+        TabView(selection: $selectedTab) {
+            ForEach(CargoNavigationDestination.compactPrimary) { destination in
+                Tab(destination.title, systemImage: destination.symbolName,
+                    value: CargoCompactRootTab.primary(destination)) {
                     primaryTabView(destination)
-                        .tabItem { Label(destination.title, systemImage: destination.symbolName) }
-                        .tag(CargoCompactRootTab.primary(destination))
                 }
+            }
 
+            Tab("More", systemImage: "ellipsis.circle", value: CargoCompactRootTab.more) {
                 NavigationStack(path: $morePath) {
                     CargoMoreHubView()
                         .navigationDestination(for: CargoNavigationDestination.self) { destination in
                             secondaryDestinationView(destination)
                         }
                 }
-                .tabItem { Label("More", systemImage: "ellipsis.circle") }
-                .badge(moreBadgeCount)
-                .tag(CargoCompactRootTab.more)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let player = model.featuredPlayer {
-                    CargoMiniPlayer(player: player) { showRemote = true }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
+            .badge(moreBadgeCount)
         }
+        .modifier(CargoMiniPlayerAccessory(player: model.featuredPlayer) { showRemote = true })
         .animation(.default, value: model.featuredPlayer?.screenID)
         .sheet(isPresented: $showRemote) {
             if let id = model.featuredPlayer?.screenID {
@@ -247,6 +242,34 @@ struct CargoDashboardView: View {
         case .history: CargoHistoryView()
         case .settings: CargoSettingsView()
         case .discover, .watchlist, .library: EmptyView()
+        }
+    }
+}
+
+/// Pins the mini player above the tab bar while a screen plays.
+private struct CargoMiniPlayerAccessory: ViewModifier {
+    let player: CargoRemotePlayerState?
+    let onOpen: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: player != nil) {
+                if let player {
+                    CargoMiniPlayer(player: player, onOpen: onOpen)
+                }
+            }
+        } else {
+            // iOS 26.0 cannot hide the system accessory: it shows an empty bar.
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if let player {
+                    CargoMiniPlayer(player: player, onOpen: onOpen)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
         }
     }
 }
@@ -1093,7 +1116,7 @@ struct CargoWatchlistView: View {
             Group {
                 if showsWatched { watchedContent } else { watchlistContent }
             }
-            .safeAreaInset(edge: .top) {
+            .safeAreaBar(edge: .top) {
                 Picker("Show", selection: $showsWatched) {
                     Text("To Watch").tag(false)
                     Text("Watched").tag(true)
@@ -1101,7 +1124,6 @@ struct CargoWatchlistView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 .padding(.vertical, 6)
-                .background(.bar)
             }
             .sheet(item: $selectedWatched) { detail in
                 CargoTitleDetailView(detail: detail, dismissesAfterSearch: false) { action in
@@ -2082,7 +2104,6 @@ struct CargoHistoryView: View {
             .pickerStyle(.segmented)
 
             if showingViews {
-                TextField("Find a watched title", text: $query)
                 if views.isEmpty {
                     ContentUnavailableView("No viewing history", systemImage: "clock",
                                            description: Text("Mark a title or episode as watched to log it here."))
@@ -2103,6 +2124,7 @@ struct CargoHistoryView: View {
                 }
             }
         }
+        .modifier(CargoHistorySearch(isActive: showingViews, query: $query))
         .refreshable { await model.refresh() }
         .navigationTitle("History")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
@@ -2144,6 +2166,23 @@ struct CargoHistoryView: View {
                 }
             }
             .disabled(!model.isConnected)
+        }
+    }
+}
+
+/// The search field belongs to the viewing history only, not to Activity.
+private struct CargoHistorySearch: ViewModifier {
+    let isActive: Bool
+    @Binding var query: String
+
+    func body(content: Content) -> some View {
+        if isActive {
+            content.searchable(
+                text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Find a watched title"
+            )
+        } else {
+            content
         }
     }
 }

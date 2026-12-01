@@ -919,9 +919,8 @@ struct CargoTitleDetailView: View {
         return CargoTrailerEmbed.playbackRequest(for: url, bundleID: Bundle.main.bundleIdentifier)
     }
 
-    @ViewBuilder
     private func titleAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        let button = Button(action: action) {
+        Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.subheadline.weight(.semibold))
                 .multilineTextAlignment(.leading)
@@ -929,12 +928,7 @@ struct CargoTitleDetailView: View {
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
         }
         .buttonBorderShape(.roundedRectangle(radius: 12))
-
-        if #available(iOS 26, *) {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered)
-        }
+        .buttonStyle(.glass)
     }
 
     private func capsuleChip(_ text: String) -> some View {
