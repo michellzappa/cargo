@@ -207,6 +207,12 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
             updateEmptyState()
             return
         }
+        // Rows that only leave fade out. Anything else rebuilds the table.
+        if let removed = CargoRemovals.indexes(from: oldRenderKey, to: newRenderKey), !newRenderKey.isEmpty {
+            tableView.removeRows(at: removed, withAnimation: .effectFade)
+            updateEmptyState()
+            return
+        }
         tableView.reloadData()
         if let selectedID, let index = items.firstIndex(where: {
             if case .row(let row) = $0 { return row.id == selectedID }
@@ -387,6 +393,19 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
               let template = first.menuActions.first(where: { $0.isDestructive && $0.isEnabled })
         else { return }
         perform(template, on: rows)
+    }
+}
+
+enum CargoRemovals {
+    /// The old positions that disappeared, when `new` is `old` minus some items.
+    static func indexes<Key: Equatable>(from old: [Key], to new: [Key]) -> IndexSet? {
+        guard new.count < old.count else { return nil }
+        var removed = IndexSet()
+        var next = 0
+        for (index, key) in old.enumerated() {
+            if next < new.count, new[next] == key { next += 1 } else { removed.insert(index) }
+        }
+        return next == new.count ? removed : nil
     }
 }
 

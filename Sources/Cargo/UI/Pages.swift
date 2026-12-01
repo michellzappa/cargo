@@ -497,7 +497,7 @@ final class TransfersPageViewController: PageViewController {
 
     override func sections() -> [ListSection] {
         let state = coordinator.dashboardState
-        let rows = state.transfers.map { transfer -> ListRow in
+        let rows = state.transfers.filter { !coordinator.undoQueue.hides(.transfer($0.id)) }.map { transfer -> ListRow in
             let isActive = transfer.status == .downloading || transfer.status == .waiting
             let displayName = LibraryOrganizer.displayTitle(for: transfer.name)
             let posterURL = transfer.posterURL.flatMap(URL.init(string:))
@@ -513,13 +513,7 @@ final class TransfersPageViewController: PageViewController {
             }
             actions.append(RowAction(
                 title: isActive ? "Cancel Transfer" : "Remove Transfer",
-                isDestructive: true,
-                confirmation: .init(
-                    message: "\(isActive ? "Cancel" : "Remove") “\(displayName)”?",
-                    detail: isActive ? "The download stops and is removed from Put.io." : "Files already in Put.io are kept.",
-                    button: isActive ? "Cancel Transfer" : "Remove",
-                    pluralMessage: isActive ? "Cancel %d transfers?" : "Remove %d transfers?"
-                )
+                isDestructive: true
             ) { [weak self] in
                 self?.runWithUndo(.transfer(transfer.id)) { try await $0.cancelTransfer(id: transfer.id) }
             })
@@ -629,7 +623,7 @@ final class FilesPageViewController: PageViewController {
             return ListRow(id: "folder-\(folder.id)", title: folder.name, details: ["Folder"],
                            primaryAction: open, menuActions: [open])
         }
-        let rows = state.remoteFiles.filter(\.isMediaFile).map { file -> ListRow in
+        let rows = state.remoteFiles.filter { $0.isMediaFile && !coordinator.undoQueue.hides(.putIOFile($0.id)) }.map { file -> ListRow in
             let job = state.localJobs
                 .filter { $0.remoteFileID == file.id }
                 .max { $0.updatedAt < $1.updatedAt }
@@ -663,16 +657,10 @@ final class FilesPageViewController: PageViewController {
                 }
             }
             let delete = RowAction(
-                title: "Delete from Put.io…",
+                title: "Delete from Put.io",
                 isDestructive: true,
                 isEnabled: !deleted,
-                isSeparatorBefore: true,
-                confirmation: .init(
-                    message: "Delete “\(file.displayPath)” from Put.io?",
-                    detail: "It goes to Put.io's trash; empty the trash in Settings → Sources to free the space. Local copies are not affected.",
-                    button: "Delete",
-                    pluralMessage: "Delete %d files from Put.io?"
-                )
+                isSeparatorBefore: true
             ) { [weak self] in
                 self?.runWithUndo(.putIOFile(file.id)) { _ = try await $0.deleteRemoteFile(remoteFileID: file.id) }
             }
@@ -707,21 +695,15 @@ final class FilesPageViewController: PageViewController {
                 ]
             )
         }
-        let archives = state.remoteFiles.filter(\.isArchive).map { archive -> ListRow in
+        let archives = state.remoteFiles.filter { $0.isArchive && !coordinator.undoQueue.hides(.putIOFile($0.id)) }.map { archive -> ListRow in
             let requested = state.requestedExtractionFileIDs.contains(archive.id)
             let extract = RowAction(title: requested ? "Extracting…" : "Extract on Put.io", isEnabled: !requested) { [weak self] in
                 self?.run { try await self?.coordinator.requestExtraction(remoteFileID: archive.id) }
             }
             let delete = RowAction(
-                title: "Delete from Put.io…",
+                title: "Delete from Put.io",
                 isDestructive: true,
-                isSeparatorBefore: true,
-                confirmation: .init(
-                    message: "Delete “\(archive.displayPath)” from Put.io?",
-                    detail: "It goes to Put.io's trash; empty the trash in Settings → Sources to free the space.",
-                    button: "Delete",
-                    pluralMessage: "Delete %d files from Put.io?"
-                )
+                isSeparatorBefore: true
             ) { [weak self] in
                 self?.runWithUndo(.putIOFile(archive.id)) { _ = try await $0.deleteRemoteFile(remoteFileID: archive.id) }
             }
@@ -850,6 +832,7 @@ final class InboxPageViewController: PageViewController {
                 if let destination = job.destination { result[destination] = job }
             }
         let inbox = coordinator.inboxListing
+            .filter { !coordinator.undoQueue.hides(.inboxFile($0.path)) }
             .map { InboxEntry(sourceURL: $0, job: pendingByDestination[$0.path]) }
             .map { entry -> ListRow in
                 let exists = FileManager.default.fileExists(atPath: entry.sourceURL.path)
@@ -892,12 +875,12 @@ final class InboxPageViewController: PageViewController {
                             title: "Move to Trash",
                             isDestructive: true,
                             isEnabled: exists,
-                            isSeparatorBefore: true,
-                            confirmation: .init(message: "Move “\(entry.name)” to Trash?", detail: "The file is removed from the Inbox.", button: "Move to Trash", pluralMessage: "Move %d files to Trash?")
+                            isSeparatorBefore: true
                         ) { [weak self] in
-                            guard let self else { return }
-                            run { try FileManager.default.trashItem(at: entry.sourceURL, resultingItemURL: nil) }
-                            reload()
+                            self?.runWithUndo(.inboxFile(entry.sourceURL.path)) { coordinator in
+                                try FileManager.default.trashItem(at: entry.sourceURL, resultingItemURL: nil)
+                                coordinator.refreshInboxListing()
+                            }
                         }
                     ]
                 )
@@ -1233,6 +1216,7 @@ final class WatchlistPageViewController: PageViewController {
         let visibleSaved = sortedSaved(
             state.imdbLiteBookmarks.filter { bookmark in
                 if state.personalCatalog.isWatched(bookmark.title.personalTitle) { return false }
+                if coordinator.undoQueue.hides(.leaveToWatch(bookmark.title.personalTitle.listKey)) { return false }
                 let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, bookmark: bookmark)
                 let inLibrary = bookmark.title.libraryItemID != nil
                 switch filter {
@@ -1288,7 +1272,9 @@ final class WatchlistPageViewController: PageViewController {
         }
 
         let visible = state.imdbWatchlistItems.filter { item in
-            if state.personalCatalog.isWatched(item.personalTitle(metadata: state.metadata[item.id])) { return false }
+            let personal = item.personalTitle(metadata: state.metadata[item.id])
+            if state.personalCatalog.isWatched(personal) { return false }
+            if coordinator.undoQueue.hides(.leaveToWatch(personal.listKey)) { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             let status = status(for: item, state: state).text
             switch filter {
@@ -1345,7 +1331,8 @@ final class WatchlistPageViewController: PageViewController {
 
     private func watchedRows(state: CargoState) -> [ListRow] {
         var entries = state.personalCatalog.watchedTitles.filter {
-            searchQuery.isEmpty || $0.title.title.localizedCaseInsensitiveContains(searchQuery)
+            !coordinator.undoQueue.hides(.leaveWatched($0.title.listKey))
+                && (searchQuery.isEmpty || $0.title.title.localizedCaseInsensitiveContains(searchQuery))
         }
         switch sort {
         case .year: entries.sort { ($0.title.year ?? 0) > ($1.title.year ?? 0) }
@@ -1600,13 +1587,10 @@ final class LibraryPageViewController: PageViewController {
                 self?.run { [weak self] in try await self?.coordinator.cancelLibraryTrash(id: pending.id) }
             }
         }
-        return RowAction(title: "Move to Trash…", isDestructive: true, isSeparatorBefore: true) { [weak self] in
-            guard let self else { return }
-            run {
-                let plan = try await self.coordinator.prepareLibraryTrash(itemID: item.id)
-                guard self.confirm("Move “\(plan.title)” to Trash?", detail: plan.confirmationDetail,
-                                   button: plan.actionTitle) else { return }
-                self.runWithUndo(.libraryTrash(item.id)) { try await $0.confirmLibraryTrash(planID: plan.id) }
+        return RowAction(title: "Move to Trash", isDestructive: true, isSeparatorBefore: true) { [weak self] in
+            self?.runWithUndo(.libraryTrash(item.id)) {
+                let plan = try await $0.prepareLibraryTrash(itemID: item.id)
+                try await $0.confirmLibraryTrash(planID: plan.id)
             }
         }
     }
@@ -1857,6 +1841,7 @@ final class LibraryPageViewController: PageViewController {
             )
         }
         let visible = state.libraryItems.filter { item in
+            guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             guard matchesSearch else { return false }
             switch tab {
@@ -1877,6 +1862,7 @@ final class LibraryPageViewController: PageViewController {
 
     private func remoteSections(state: CargoState) -> [ListSection] {
         let visible = state.libraryItems.filter { item in
+            guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             guard matchesSearch else { return false }
             switch tab {
@@ -2128,8 +2114,9 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         if showingViews {
             let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let events = state.personalCatalog.viewingHistory.filter {
-                query.isEmpty || $0.title.title.localizedCaseInsensitiveContains(query)
-                    || $0.episode?.label.localizedCaseInsensitiveContains(query) == true
+                !coordinator.undoQueue.hides(.viewingEntry($0.id))
+                    && (query.isEmpty || $0.title.title.localizedCaseInsensitiveContains(query)
+                        || $0.episode?.label.localizedCaseInsensitiveContains(query) == true)
             }.sorted { $0.watchedAt > $1.watchedAt }
             return [ListSection(rows: events.map { viewingRow($0, state: state) })]
         }
@@ -2168,10 +2155,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
             ))
         }
         let remove = RowAction(
-            title: "Remove Viewing Entry…", isDestructive: true,
-            confirmation: .init(message: "Remove this viewing entry?",
-                                detail: "This removes the watch logged on \(Formatters.dateTime.string(from: event.watchedAt)).",
-                                button: "Remove")
+            title: "Remove Viewing Entry", isDestructive: true
         ) { [weak self] in
             self?.runWithUndo(.viewingEntry(event.id)) { try await $0.editPersonalCatalog(.removeViewingEvent(id: event.id)) }
         }

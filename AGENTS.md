@@ -87,8 +87,12 @@ zip plus `SHA256SUMS` to GitHub Releases.
 - The App Store Tailscale binary acts as a CLI only when `SHLVL` is set.
   Cargo sets it. Plain HTTP to a tailnet name needs the `ts.net` ATS
   exception in `Info.plist`.
-- Deleting on Put.io cannot be undone. Keep remote deletion behind its
-  setting and a confirmation.
+- Emptying the Put.io trash cannot be undone. Keep Cargo's automatic remote
+  deletion behind its setting.
+- A delete the user starts has no confirmation dialog. `CargoUndoQueue` hides
+  the item at once, shows an Undo toast, and runs the action after 6 seconds.
+  A new delete action goes through the queue, and its list filters on
+  `hides(_:)`. Revoke Link and Clear Activity keep their dialogs.
 - The Put.io token and the OpenSubtitles password live in the Keychain.
   Never write them to the JSON state file or to logs.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and

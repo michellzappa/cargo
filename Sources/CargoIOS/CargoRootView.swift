@@ -368,14 +368,17 @@ struct CargoTransfersView: View {
     @AppStorage("cargo.sort.transfers") private var sort: CargoListSort = .newest
     @State private var showingAddTransfer = false
     @State private var selectedTitle: CargoTitleDetail?
-    @State private var confirmation: CargoRowConfirmation?
+
+    private var transfers: [CargoRemoteTransfer] {
+        (model.snapshot?.transfers ?? []).filter { !model.undoQueue.hides(.transfer($0.id)) }
+    }
 
     var body: some View {
         List {
-            if let snapshot = model.snapshot, snapshot.transfers.isEmpty {
+            if model.snapshot != nil, transfers.isEmpty {
                 ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
             }
-                ForEach(sort.ordered(model.snapshot?.transfers ?? [], date: { $0.updatedAt }, title: { name(for: $0) })) { transfer in
+                ForEach(sort.ordered(transfers, date: { $0.updatedAt }, title: { name(for: $0) })) { transfer in
                     let libraryItem = model.libraryMatch(for: transfer)
                     transferRow(transfer, libraryItem: libraryItem)
                         .contextMenu { transferMenu(transfer, libraryItem: libraryItem) }
@@ -385,6 +388,7 @@ struct CargoTransfersView: View {
                         }
                 }
             }
+            .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Transfers")
             .toolbar {
@@ -408,7 +412,6 @@ struct CargoTransfersView: View {
             .sheet(item: $selectedTitle) { detail in
                 CargoTitleDetailView(detail: detail) { _ in }
             }
-            .cargoConfirm($confirmation)
             .cargoPlayback($openingPlayback)
     }
 
@@ -483,11 +486,7 @@ struct CargoTransfersView: View {
         let active = [.downloading, .waiting].contains(transfer.status)
         let title = active ? "Cancel Transfer" : "Remove Transfer"
         return Button(title, systemImage: active ? "xmark.circle" : "trash", role: .destructive) {
-            confirmation = CargoRowConfirmation(
-                title: "\(active ? "Cancel" : "Remove") “\(name(for: transfer))”?",
-                detail: active ? "The download stops and is removed from Put.io." : "Files already in Put.io are kept.",
-                button: active ? "Cancel Transfer" : "Remove"
-            ) { model.executeWithUndo(.transfer(transfer.id), command: .cancelTransfer(id: transfer.id)) }
+            model.executeWithUndo(.transfer(transfer.id), command: .cancelTransfer(id: transfer.id))
         }
         .disabled(!model.isConnected)
     }
@@ -566,13 +565,13 @@ struct CargoLibraryView: View {
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var isVisible = false
     @State private var theaterSelection: CargoTheaterShareSelection?
-    @State private var trashConfirmation: CargoRowConfirmation?
 
     private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
         let items = (model.snapshot?.library ?? []).filter { item in
-            switch filter {
+            guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
+            return switch filter {
             case .all: true
             case .movies: item.kind == .movie
             case .shows: item.kind == .show
@@ -586,6 +585,7 @@ struct CargoLibraryView: View {
     var body: some View {
         NavigationStack {
             libraryContent
+            .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
             .toolbar {
@@ -644,7 +644,6 @@ struct CargoLibraryView: View {
                 }
             }
             .sheet(item: $theaterSelection) { selection in CargoTheaterShareSheet(selection: selection) }
-            .cargoConfirm($trashConfirmation)
             .cargoPlayback($openingPlayback)
         }
     }
@@ -738,17 +737,8 @@ struct CargoLibraryView: View {
             }
             .disabled(!model.isConnected)
         } else {
-            Button("Move to Trash…", systemImage: "trash", role: .destructive) {
-                Task {
-                    guard let plan = await model.libraryTrashPlan(itemID: item.id) else { return }
-                    trashConfirmation = CargoRowConfirmation(
-                        title: "Move “\(plan.title)” to Trash?",
-                        detail: plan.confirmationDetail,
-                        button: plan.actionTitle
-                    ) {
-                        model.executeWithUndo(.libraryTrash(item.id), command: .confirmLibraryTrash(planID: plan.id))
-                    }
-                }
+            Button("Move to Trash", systemImage: "trash", role: .destructive) {
+                model.trashLibraryItemWithUndo(itemID: item.id)
             }
             .disabled(!model.isConnected)
         }
@@ -828,10 +818,11 @@ struct CargoLibraryView: View {
 struct CargoFilesView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.files") private var sort: CargoListSort = .newest
-    @State private var fileToDelete: CargoRemoteFile?
 
     private var files: [CargoRemoteFile] {
-        let items = (model.snapshot?.files ?? []).filter { [.folder, .video, .archive].contains($0.type) }
+        let items = (model.snapshot?.files ?? []).filter {
+            [.folder, .video, .archive].contains($0.type) && !model.undoQueue.hides(.putIOFile($0.id))
+        }
         return sort.ordered(items, date: { $0.createdAt }, title: { $0.name })
     }
 
@@ -849,6 +840,7 @@ struct CargoFilesView: View {
                     fileRow(file)
                 }
             }
+            .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle(model.snapshot?.canGoBackRemoteFolder == true
                 ? model.snapshot?.remoteFolderName ?? "Put.io Files"
@@ -869,23 +861,6 @@ struct CargoFilesView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-            }
-            .confirmationDialog(
-                "Delete this Put.io file?",
-                isPresented: Binding(
-                    get: { fileToDelete != nil },
-                    set: { if !$0 { fileToDelete = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button("Delete", role: .destructive) {
-                    if let file = fileToDelete {
-                        model.executeWithUndo(.putIOFile(file.id), command: .deleteRemoteFile(remoteFileID: file.id))
-                    }
-                    fileToDelete = nil
-                }
-            } message: {
-                Text("This moves \(fileToDelete?.name ?? "the file") to Put.io's trash. Local library files are not affected.")
             }
     }
 
@@ -932,7 +907,7 @@ struct CargoFilesView: View {
                     Task { await model.execute(.requestExtraction(remoteFileID: file.id)) }
                 }
                 .buttonStyle(.bordered)
-                Button(role: .destructive) { fileToDelete = file } label: {
+                Button(role: .destructive) { delete(file) } label: {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(.borderless)
@@ -977,7 +952,7 @@ struct CargoFilesView: View {
             }
             .disabled(job.map { $0.status != .failed } ?? false)
             .buttonStyle(.bordered)
-            Button(role: .destructive) { fileToDelete = file } label: {
+            Button(role: .destructive) { delete(file) } label: {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
@@ -994,9 +969,13 @@ struct CargoFilesView: View {
         }
     }
 
+    private func delete(_ file: CargoRemoteFile) {
+        model.executeWithUndo(.putIOFile(file.id), command: .deleteRemoteFile(remoteFileID: file.id))
+    }
+
     @ViewBuilder private func fileCommonActions(_ file: CargoRemoteFile) -> some View {
         CargoCopyAction(title: "Copy Name", value: file.name)
-        Button("Delete from Put.io…", systemImage: "trash", role: .destructive) { fileToDelete = file }
+        Button("Delete from Put.io", systemImage: "trash", role: .destructive) { delete(file) }
             .disabled(!model.isConnected)
     }
 }
@@ -1057,11 +1036,13 @@ struct CargoWatchlistView: View {
 
     private var watchedEntries: [CargoPersonalMediaEntry] {
         sort.ordered(model.snapshot?.personalCatalog.watchedTitles ?? [], date: { $0.updatedAt }, title: { $0.title.title })
+            .filter { !model.undoQueue.hides(.leaveWatched($0.title.listKey)) }
     }
 
     private var savedBookmarks: [CargoIMDbLiteBookmark] {
         sort.ordered(model.snapshot?.imdbLiteBookmarks ?? [], date: { $0.savedAt }, title: { $0.title.title }).filter { bookmark in
             if model.isWatched(bookmark.title.personalTitle) { return false }
+            if model.undoQueue.hides(.leaveToWatch(bookmark.title.personalTitle.listKey)) { return false }
             let inLibrary = bookmark.title.libraryItemID != nil
             switch filter {
             case .all: return true
@@ -1075,6 +1056,7 @@ struct CargoWatchlistView: View {
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
         sort.ordered(model.snapshot?.watchlist ?? [], date: { $0.addedAt }, title: { $0.title }).compactMap { item in
             if model.isWatched(item.personalTitle) { return nil }
+            if model.undoQueue.hides(.leaveToWatch(item.personalTitle.listKey)) { return nil }
             let status = status(for: item)
             let matches: Bool
             switch filter {
@@ -1093,6 +1075,7 @@ struct CargoWatchlistView: View {
             Group {
                 if showsWatched { watchedContent } else { watchlistContent }
             }
+            .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .safeAreaInset(edge: .top) {
                 Picker("Show", selection: $showsWatched) {
                     Text("To Watch").tag(false)
@@ -1785,7 +1768,6 @@ struct CargoDevicesView: View {
 struct CargoSubscriptionsView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest
-    @State private var confirmation: CargoRowConfirmation?
     @State private var refreshingSchedule = false
     @State private var selectedSeries: CargoTitleDetail?
     @State private var seriesReleaseQuery: String?
@@ -1793,6 +1775,7 @@ struct CargoSubscriptionsView: View {
     var body: some View {
         List {
             let subscriptions = sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })
+                .filter { !model.undoQueue.hides(.subscription($0.id)) }
             let agenda = model.snapshot?.subscriptionSchedule ?? []
             let byID = Dictionary(uniqueKeysWithValues: subscriptions.map { ($0.id, $0) })
             let upcoming = agenda.filter { $0.isUpcoming && byID[$0.subscriptionID] != nil }
@@ -1819,6 +1802,7 @@ struct CargoSubscriptionsView: View {
                                        description: Text("Follow a show to see upcoming episodes here."))
             }
         }
+            .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await refreshSchedule() }
             .task(id: model.isConnected) { await model.fillMissingSubscriptionSchedules() }
             .navigationTitle("Subscriptions")
@@ -1834,7 +1818,6 @@ struct CargoSubscriptionsView: View {
                     .accessibilityLabel("Refresh upcoming schedule")
                 }
             }
-            .cargoConfirm($confirmation)
             .sheet(item: $selectedSeries) { detail in
                 CargoTitleDetailView(detail: detail, dismissesAfterSearch: false) { action in
                     switch action {
@@ -1933,10 +1916,7 @@ struct CargoSubscriptionsView: View {
 
     private func unsubscribe(_ subscription: CargoRemoteSubscription) -> some View {
         Button("Unsubscribe", systemImage: "minus.circle", role: .destructive) {
-            confirmation = CargoRowConfirmation(title: "Unsubscribe from \(subscription.title)?",
-                detail: "Cargo stops following it. Files you already have stay where they are.", button: "Unsubscribe") {
-                Task { await model.execute(.removeSubscription(id: subscription.id)) }
-            }
+            model.executeWithUndo(.subscription(subscription.id), command: .removeSubscription(id: subscription.id))
         }
         .disabled(!model.isConnected)
     }
@@ -2062,14 +2042,14 @@ struct CargoHistoryView: View {
     @State private var showingViews = true
     @State private var query = ""
     @State private var selectedTitle: CargoTitleDetail?
-    @State private var confirmation: CargoRowConfirmation?
 
     private var views: [CargoViewingEvent] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let events = model.snapshot?.personalCatalog.viewingHistory ?? []
         return sort.ordered(events.filter {
-            text.isEmpty || $0.title.title.localizedCaseInsensitiveContains(text)
-                || $0.episode?.label.localizedCaseInsensitiveContains(text) == true
+            !model.undoQueue.hides(.viewingEntry($0.id))
+                && (text.isEmpty || $0.title.title.localizedCaseInsensitiveContains(text)
+                    || $0.episode?.label.localizedCaseInsensitiveContains(text) == true)
         }, date: { $0.watchedAt }, title: { $0.title.title })
     }
 
@@ -2103,10 +2083,10 @@ struct CargoHistoryView: View {
                 }
             }
         }
+        .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
         .refreshable { await model.refresh() }
         .navigationTitle("History")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
-        .cargoConfirm($confirmation)
         .sheet(item: $selectedTitle) { title in
             CargoTitleDetailView(detail: title) { _ in }
         }
@@ -2134,14 +2114,8 @@ struct CargoHistoryView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Remove Viewing Entry…", systemImage: "trash", role: .destructive) {
-                confirmation = CargoRowConfirmation(
-                    title: "Remove this viewing entry?",
-                    detail: event.watchedAt.formatted(date: .abbreviated, time: .shortened),
-                    button: "Remove"
-                ) {
-                    model.executeWithUndo(.viewingEntry(event.id), command: .editPersonalCatalog(.removeViewingEvent(id: event.id)))
-                }
+            Button("Remove Viewing Entry", systemImage: "trash", role: .destructive) {
+                model.executeWithUndo(.viewingEntry(event.id), command: .editPersonalCatalog(.removeViewingEvent(id: event.id)))
             }
             .disabled(!model.isConnected)
         }

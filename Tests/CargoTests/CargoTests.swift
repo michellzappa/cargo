@@ -64,6 +64,26 @@ final class CargoTests: XCTestCase {
         XCTAssertNil(queue.message)
     }
 
+    @MainActor
+    func testUndoQueueHidesItemsUntilTheActionFinishes() async throws {
+        let queue = CargoUndoQueue(delay: .milliseconds(10))
+        let file = CargoUndoAction.putIOFile(7)
+        queue.enqueue(file) {}
+        XCTAssertTrue(queue.hides(file))
+        queue.undoAll()
+        XCTAssertFalse(queue.hides(file))
+
+        let started = expectation(description: "Action runs")
+        queue.runNow(file) {
+            XCTAssertTrue(queue.hides(file))
+            started.fulfill()
+        }
+        XCTAssertTrue(queue.hides(file))
+        XCTAssertNil(queue.message)
+        await fulfillment(of: [started], timeout: 2)
+        while queue.hides(file) { await Task.yield() }
+    }
+
     func testDefaultCargoStoreIsIsolatedUnderXCTest() {
         let store = CargoStore()
         XCTAssertNotEqual(store.stateURL.standardizedFileURL, CargoStore.defaultStateURL.standardizedFileURL)

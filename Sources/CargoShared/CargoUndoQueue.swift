@@ -6,6 +6,12 @@ enum CargoUndoAction: Hashable {
     case transfer(Int)
     case putIOFile(Int)
     case viewingEntry(UUID)
+    case subscription(UUID)
+    case theaterRecord(String)
+    case inboxFile(String)
+    /// A title that leaves To Watch or Watched. These run at once, with no undo.
+    case leaveToWatch(String)
+    case leaveWatched(String)
 
     var pendingMessage: String {
         switch self {
@@ -13,6 +19,10 @@ enum CargoUndoAction: Hashable {
         case .transfer: "Removing transfer…"
         case .putIOFile: "Deleting from Put.io…"
         case .viewingEntry: "Removing viewing entry…"
+        case .subscription: "Unsubscribing…"
+        case .theaterRecord: "Deleting Theater record…"
+        case .inboxFile: "Moving to Trash…"
+        case .leaveToWatch, .leaveWatched: "Updating Watchlist…"
         }
     }
 }
@@ -24,6 +34,13 @@ final class CargoUndoQueue {
     @ObservationIgnored private var tasks: [CargoUndoAction: Task<Void, Never>] = [:]
     @ObservationIgnored var onChange: (() -> Void)?
     private(set) var pending: Set<CargoUndoAction> = []
+    private(set) var running: Set<CargoUndoAction> = []
+
+    /// Lists hide these items before the action finishes. An item comes back
+    /// after Undo, or when the action fails and the data still holds it.
+    var hidden: Set<CargoUndoAction> { pending.union(running) }
+
+    func hides(_ action: CargoUndoAction) -> Bool { pending.contains(action) || running.contains(action) }
 
     init(delay: Duration = .seconds(6)) {
         self.delay = delay
@@ -37,7 +54,7 @@ final class CargoUndoQueue {
     var undoLabel: String { pending.count > 1 ? "Undo All" : "Undo" }
 
     func enqueue(_ action: CargoUndoAction, perform: @escaping @MainActor () async -> Void) {
-        guard tasks[action] == nil else { return }
+        guard tasks[action] == nil, !running.contains(action) else { return }
         tasks[action] = Task { [weak self, delay] in
             do {
                 try await Task.sleep(for: delay)
@@ -46,11 +63,29 @@ final class CargoUndoQueue {
             }
             guard !Task.isCancelled, let self else { return }
             self.tasks[action] = nil
+            self.running.insert(action)
             self.pending.remove(action)
             self.onChange?()
             await perform()
+            self.finish(action)
         }
         pending.insert(action)
+        onChange?()
+    }
+
+    /// Hides the item and runs the action with no undo delay.
+    func runNow(_ action: CargoUndoAction, perform: @escaping @MainActor () async -> Void) {
+        guard !hides(action) else { return }
+        running.insert(action)
+        onChange?()
+        Task { [weak self] in
+            await perform()
+            self?.finish(action)
+        }
+    }
+
+    private func finish(_ action: CargoUndoAction) {
+        running.remove(action)
         onChange?()
     }
 

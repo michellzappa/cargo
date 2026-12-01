@@ -38,7 +38,13 @@ struct CargoTitleStateMenu: View {
                 if saved || !model.isOnWatchlist(title) {
                     Button(saved ? "Remove from Watchlist" : "Add to Watchlist",
                            systemImage: saved ? "bookmark.slash" : "bookmark") {
-                        Task { await model.setIMDbLiteBookmark(hit, isSaved: !saved) }
+                        if saved {
+                            model.undoQueue.runNow(.leaveToWatch(title.listKey)) { [model] in
+                                await model.setIMDbLiteBookmark(hit, isSaved: false)
+                            }
+                        } else {
+                            Task { await model.setIMDbLiteBookmark(hit, isSaved: true) }
+                        }
                     }
                     .disabled(!model.isConnected)
                 }
@@ -46,7 +52,9 @@ struct CargoTitleStateMenu: View {
             let watched = model.isWatched(title)
             Button(watched ? "Mark Unwatched" : "Mark Watched",
                    systemImage: watched ? "arrow.uturn.backward.circle" : "checkmark.circle") {
-                Task { await model.setWatched(title, !watched) }
+                model.undoQueue.runNow(watched ? .leaveWatched(title.listKey) : .leaveToWatch(title.listKey)) { [model] in
+                    await model.setWatched(title, !watched)
+                }
             }
             .disabled(!model.isConnected)
         }

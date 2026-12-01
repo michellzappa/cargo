@@ -28,12 +28,15 @@ extension CargoCoordinator {
             // A title from the imported IMDb list is already on the Watchlist.
             if saved || !isOnWatchlist(title) {
                 actions.append(RowAction(title: saved ? "Remove from Watchlist" : "Add to Watchlist") { [weak self] in
-                    self?.performTitleChange { try await $0.setIMDbLiteBookmark(hit, isSaved: !saved) }
+                    self?.performTitleChange(leaving: saved ? .leaveToWatch(title.listKey) : nil) {
+                        try await $0.setIMDbLiteBookmark(hit, isSaved: !saved)
+                    }
                 })
             }
         }
         actions.append(RowAction(title: watched ? "Mark Unwatched" : "Mark Watched") { [weak self] in
-            self?.performTitleChange {
+            let leaving: CargoUndoAction = watched ? .leaveWatched(title.listKey) : .leaveToWatch(title.listKey)
+            self?.performTitleChange(leaving: leaving) {
                 try await $0.editPersonalCatalog(.setWatched(
                     title: title, episode: nil, watched: !watched, requestID: UUID()
                 ))
@@ -42,10 +45,18 @@ extension CargoCoordinator {
         return actions
     }
 
-    private func performTitleChange(_ change: @escaping @MainActor (CargoCoordinator) async throws -> Void) {
-        Task { @MainActor [weak self] in
+    /// `leaving` hides the title from that list while the change runs.
+    private func performTitleChange(
+        leaving: CargoUndoAction?, _ change: @escaping @MainActor (CargoCoordinator) async throws -> Void
+    ) {
+        let operation: @MainActor () async -> Void = { [weak self] in
             guard let self else { return }
             do { try await change(self) } catch { NSAlert(error: error).runModal() }
+        }
+        if let leaving {
+            undoQueue.runNow(leaving, perform: operation)
+        } else {
+            Task { await operation() }
         }
     }
 }

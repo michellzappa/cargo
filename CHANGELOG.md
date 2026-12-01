@@ -15,6 +15,9 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 - On the Mac that holds the Library, This Mac opens the file in your default
   video app.
 - The iPhone and iPad app now needs iOS 26 or later.
+- Delete, remove, trash and unsubscribe no longer ask first. The item fades
+  out at once, and Undo brings it back for 6 seconds. Remove from Watchlist
+  and Mark Watched also take the poster out of its list at once.
 - A title is now on the Watchlist, watched, or neither. Mark Watched removes
   it from the Watchlist. Add to Watchlist on a watched title clears the watched
   state and keeps the viewing history. The Watchlist page has To Watch and

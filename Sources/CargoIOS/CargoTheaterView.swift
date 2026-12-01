@@ -23,7 +23,9 @@ struct CargoTheaterView: View {
     }
 
     private var shares: [CargoRemoteTheaterShare] {
-        let all = (model.snapshot?.theaterShares ?? []).sorted { $0.createdAt > $1.createdAt }
+        let all = (model.snapshot?.theaterShares ?? [])
+            .filter { !model.undoQueue.hides(.theaterRecord($0.token)) }
+            .sorted { $0.createdAt > $1.createdAt }
         switch filter {
         case .all: return all
         case .active: return all.filter { $0.status == .active }
@@ -59,6 +61,7 @@ struct CargoTheaterView: View {
                 }
             }
         }
+        .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
         .refreshable { await model.refresh() }
         .navigationTitle("Theater")
         .toolbar {
@@ -179,13 +182,7 @@ struct CargoTheaterView: View {
         }
 
         Button("Delete Record", systemImage: "trash", role: .destructive) {
-            confirmation = CargoRowConfirmation(
-                title: "Delete \"\(share.title)\"?",
-                detail: "This removes the Theater link record from the resident.",
-                button: "Delete"
-            ) {
-                Task { await model.execute(.deleteTheaterShare(idOrToken: share.token)) }
-            }
+            model.executeWithUndo(.theaterRecord(share.token), command: .deleteTheaterShare(idOrToken: share.token))
         }
         .disabled(!model.isConnected)
     }

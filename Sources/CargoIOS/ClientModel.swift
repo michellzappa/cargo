@@ -301,6 +301,18 @@ final class CargoClientModel {
     }
 
     func executeWithUndo(_ action: CargoUndoAction, command: CargoRemoteCommand) {
+        enqueueWithUndo(action) { await $0.execute(command) }
+    }
+
+    /// Prepares the plan after the undo delay, so the title hides at once.
+    func trashLibraryItemWithUndo(itemID: String) {
+        enqueueWithUndo(.libraryTrash(itemID)) { model in
+            guard let plan = await model.libraryTrashPlan(itemID: itemID) else { return }
+            await model.execute(.confirmLibraryTrash(planID: plan.id))
+        }
+    }
+
+    private func enqueueWithUndo(_ action: CargoUndoAction, perform: @escaping @MainActor (CargoClientModel) async -> Void) {
         guard let api, isConnected else {
             actionError = "Connect to Cargo and try again."
             return
@@ -311,7 +323,7 @@ final class CargoClientModel {
                 self.actionError = "Action canceled because the Cargo connection changed."
                 return
             }
-            await self.execute(command)
+            await perform(self)
         }
     }
 
