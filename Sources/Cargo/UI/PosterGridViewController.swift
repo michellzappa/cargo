@@ -155,7 +155,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
 }
 
 @MainActor
-private final class PosterGridItem: NSCollectionViewItem {
+private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
     private let posterView = CargoPosterArtworkView(cornerRadius: 6, placeholderSize: 28)
     private let titleLabel = Theme.label(style: .rowTitle, wraps: true)
     private let detailLabel = Theme.label(style: .detail, wraps: false)
@@ -206,8 +206,20 @@ private final class PosterGridItem: NSCollectionViewItem {
 
     private func installMenu() {
         let menu = NSMenu()
+        menu.delegate = self
+        menuNeedsUpdate(menu)
+        installMenu(menu, on: view)
+    }
+
+    /// Rebuilds on every open, so Play lists the screens that are online now.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
         for (index, action) in menuActions.enumerated() {
             if action.isSeparatorBefore { menu.addItem(.separator()) }
+            if let choices = action.choices {
+                menu.addItem(CargoClosureMenuItem.play(title: action.title, choices: choices()))
+                continue
+            }
             let item = NSMenuItem(title: action.title, action: #selector(performMenuAction(_:)), keyEquivalent: "")
             item.target = self
             item.tag = index
@@ -217,7 +229,6 @@ private final class PosterGridItem: NSCollectionViewItem {
             }
             menu.addItem(item)
         }
-        installMenu(menu, on: view)
     }
 
     private func installMenu(_ menu: NSMenu, on view: NSView) {

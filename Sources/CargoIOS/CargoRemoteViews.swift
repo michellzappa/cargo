@@ -1,12 +1,13 @@
 import CargoRemoteKit
 import SwiftUI
 
-// MARK: - Play controls
+// MARK: - Play control
 
-/// One primary "Play on <screen>" button and a menu for the other screens.
-/// Used on the title card, on episode rows and (as menu items) on long-press.
-struct CargoPlayControls: View {
-    enum Style { case card, row }
+/// The one Play control for a movie or an episode. With no screen it plays on
+/// this device. With a screen it asks where. A saved position adds the choice
+/// between Resume and Start from Beginning.
+struct CargoPlayButton: View {
+    enum Style { case card, row, menu }
 
     @Environment(CargoClientModel.self) private var model
     let itemID: String
@@ -18,33 +19,70 @@ struct CargoPlayControls: View {
 
     var body: some View {
         if model.isConnected {
-            let target = model.currentTarget
-            let name = model.name(of: target)
-            let position = model.playbackPosition(itemID: itemID, season: season, episode: episode)
-            if let position {
-                button(CargoPlaybackRequest.resumeTitle(position: position), icon: "play.fill") {
-                    play(position, on: target)
-                }
-                button("Start from Beginning", icon: "arrow.counterclockwise") {
-                    play(nil, on: target)
-                }
-            } else {
-                button(busy ? "Opening Player…" : "Play on \(name)", icon: "play.fill") {
-                    play(nil, on: target)
-                }
+            switch style {
+            case .card:
+                control
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .disabled(busy)
+            case .row:
+                control
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .disabled(busy)
+            case .menu:
+                control.disabled(busy)
             }
-            let hasOthers = model.playTargets.contains { $0.target != target }
-            if hasOthers || model.infuseAvailable(itemID: itemID) || model.hasNoScreens {
-                Menu {
-                    CargoPlayMenuItems(
-                        itemID: itemID, season: season, episode: episode,
-                        includeCurrent: false, onLocal: onLocal
-                    )
-                } label: {
-                    menuLabel(position == nil ? nil : name)
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
+        let position = model.playbackPosition(itemID: itemID, season: season, episode: episode)
+        let targets = model.orderedPlayTargets
+        if targets.count == 1, position == nil {
+            Button { play(nil, on: .thisDevice) } label: { label }
+        } else {
+            Menu {
+                if targets.count == 1 {
+                    resumeChoices(position, on: .thisDevice)
+                } else {
+                    ForEach(targets) { screen in
+                        if position != nil {
+                            Section(screen.name) { resumeChoices(position, on: screen.target) }
+                        } else {
+                            Button(screen.name, systemImage: screen.target == .thisDevice ? model.deviceSymbol : "tv") {
+                                play(nil, on: screen.target)
+                            }
+                        }
+                    }
                 }
-                .disabled(busy)
-                .accessibilityLabel("Choose screen")
+            } label: {
+                label
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        let title = busy ? "Opening Player…" : "Play"
+        if style == .card {
+            Label(title, systemImage: "play.fill")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+        } else {
+            Label(title, systemImage: "play.fill")
+        }
+    }
+
+    @ViewBuilder
+    private func resumeChoices(_ position: Double?, on target: CargoPlayTarget) -> some View {
+        if let position {
+            Button(CargoPlaybackRequest.resumeTitle(position: position), systemImage: "play.fill") {
+                play(position, on: target)
+            }
+            Button("Start from Beginning", systemImage: "arrow.counterclockwise") {
+                play(nil, on: target)
             }
         }
     }
@@ -55,107 +93,19 @@ struct CargoPlayControls: View {
             on: target, local: onLocal
         )
     }
-
-    @ViewBuilder
-    private func button(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        switch style {
-        case .card:
-            Button(action: action) {
-                Label(title, systemImage: icon)
-                    .font(.subheadline.weight(.semibold))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            }
-            .buttonBorderShape(.roundedRectangle(radius: 12))
-            .modifier(CargoCardButtonStyle())
-            .disabled(busy)
-        case .row:
-            Button(title, systemImage: icon, action: action)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(busy)
-        }
-    }
-
-    @ViewBuilder
-    private func menuLabel(_ name: String?) -> some View {
-        switch style {
-        case .card:
-            Label(name ?? "Screens", systemImage: "tv")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                .modifier(CargoCardButtonStyle())
-        case .row:
-            Label(name ?? "Screens", systemImage: "tv")
-                .font(.footnote.weight(.semibold))
-        }
-    }
 }
 
-private struct CargoCardButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.buttonStyle(.glass)
-        } else {
-            content.buttonStyle(.bordered)
-        }
-    }
-}
-
-/// Menu entries for every screen. Long-press menus use all screens. The
-/// controls menu leaves out the current screen, which has its own button.
-struct CargoPlayMenuItems: View {
-    @Environment(CargoClientModel.self) private var model
-    let itemID: String
-    var season: Int? = nil
-    var episode: Int? = nil
-    var includeCurrent = true
+/// Play in a long-press menu, for a title that is a movie in the Library.
+/// A series plays from its episode rows.
+struct CargoPlayMenuItem: View {
+    let item: CargoRemoteLibraryItem?
+    var busy = false
     let onLocal: (CargoPlaybackRequest) -> Void
 
     var body: some View {
-        let current = model.currentTarget
-        let position = model.playbackPosition(itemID: itemID, season: season, episode: episode)
-        let targets = model.playTargets
-            .filter { includeCurrent || $0.target != current }
-            .sorted { ($0.target == current ? 0 : 1) < ($1.target == current ? 0 : 1) }
-        ForEach(targets) { screen in
-            if let position {
-                Section(screen.name) {
-                    Button(CargoPlaybackRequest.resumeTitle(position: position), systemImage: "play.fill") {
-                        play(position, on: screen.target)
-                    }
-                    Button("Start from Beginning", systemImage: "arrow.counterclockwise") {
-                        play(nil, on: screen.target)
-                    }
-                }
-            } else {
-                Button("Play on \(screen.name)", systemImage: screen.target == .thisDevice ? "iphone" : "tv") {
-                    play(nil, on: screen.target)
-                }
-            }
+        if let item, item.kind == .movie {
+            CargoPlayButton(itemID: item.id, style: .menu, busy: busy, onLocal: onLocal)
         }
-        if model.hasNoScreens {
-            Button("Add a Screen", systemImage: "qrcode.viewfinder") {
-                model.showScreenScanner = true
-            }
-        }
-        if model.infuseAvailable(itemID: itemID) {
-            Button("Infuse on Apple TV", systemImage: "appletv") {
-                if let season, let episode {
-                    Task { await model.execute(.playLibraryEpisode(id: itemID, season: season, episode: episode)) }
-                } else {
-                    Task { await model.execute(.playLibraryItem(id: itemID)) }
-                }
-            }
-        }
-    }
-
-    private func play(_ position: Double?, on target: CargoPlayTarget) {
-        model.play(
-            .init(itemID: itemID, season: season, episode: episode, startPosition: position),
-            on: target, local: onLocal
-        )
     }
 }
 

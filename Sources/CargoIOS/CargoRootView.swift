@@ -363,6 +363,7 @@ private struct CargoToastView<Action: View>: View {
 }
 
 struct CargoTransfersView: View {
+    @State private var openingPlayback: CargoPlaybackRequest?
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.transfers") private var sort: CargoListSort = .newest
     @State private var showingAddTransfer = false
@@ -405,13 +406,10 @@ struct CargoTransfersView: View {
                 }
             }
             .sheet(item: $selectedTitle) { detail in
-                CargoTitleDetailView(detail: detail) { action in
-                    if case .playLibraryEpisode(let id, let season, let episode) = action {
-                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
-                    }
-                }
+                CargoTitleDetailView(detail: detail) { _ in }
             }
             .cargoConfirm($confirmation)
+            .cargoPlayback($openingPlayback)
     }
 
     private func name(for transfer: CargoRemoteTransfer) -> String {
@@ -463,6 +461,7 @@ struct CargoTransfersView: View {
         Button("View Title", systemImage: "info.circle") {
             selectedTitle = titleCard(for: transfer, libraryItem: libraryItem)
         }
+        CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
         retryAction(transfer)
         removeAction(transfer)
         if let libraryItem {
@@ -639,11 +638,7 @@ struct CargoLibraryView: View {
             }
             .sheet(item: $selectedDetail) { detail in
                 CargoTitleDetailView(detail: detail) { action in
-                    if case .playLibraryItem(let id) = action {
-                        Task { await model.execute(.playLibraryItem(id: id)) }
-                    } else if case .playLibraryEpisode(let id, let season, let episode) = action {
-                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
-                    } else if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
+                    if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
                         Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
                     }
                 }
@@ -715,10 +710,7 @@ struct CargoLibraryView: View {
     @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
         CargoTitleStateMenu(title: item.personalTitle)
-        if item.kind == .movie {
-            CargoPlayMenuItems(itemID: item.id, onLocal: { openingPlayback = $0 })
-                .disabled(!model.isConnected || openingPlayback != nil)
-        }
+        CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 }
         if item.kind == .show {
             CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
                imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
@@ -1048,6 +1040,7 @@ private enum CargoWatchlistFilter: String, CaseIterable, Identifiable {
 }
 
 struct CargoWatchlistView: View {
+    @State private var openingPlayback: CargoPlaybackRequest?
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.watchlist") private var sort: CargoListSort = .newest
     @State private var filter: CargoWatchlistFilter = .all
@@ -1117,10 +1110,6 @@ struct CargoWatchlistView: View {
                         watchedReleaseQuery = query
                     case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
                         Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-                    case .playLibraryItem(let id):
-                        Task { await model.execute(.playLibraryItem(id: id)) }
-                    case .playLibraryEpisode(let id, let season, let episode):
-                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
                     }
                 }
                 .sheet(isPresented: Binding(
@@ -1177,6 +1166,7 @@ struct CargoWatchlistView: View {
                     CargoWatchlistReleaseView(item: item, query: releaseQuery(for: item))
                 }
             }
+            .cargoPlayback($openingPlayback)
             .sheet(item: $directReleaseItem) { item in
                 CargoWatchlistReleaseView(item: item, query: releaseQuery(for: item))
             }
@@ -1188,10 +1178,6 @@ struct CargoWatchlistView: View {
                         savedDetailReleaseQuery = query
                     case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
                         Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-                    case .playLibraryItem(let id):
-                        Task { await model.execute(.playLibraryItem(id: id)) }
-                    case .playLibraryEpisode(let id, let season, let episode):
-                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
                     }
                 }
                 .sheet(isPresented: Binding(
@@ -1491,6 +1477,7 @@ struct CargoWatchlistView: View {
             .disabled(!model.isConnected)
         CargoTitleStateMenu(title: bookmark.title.personalTitle, hit: bookmark.title)
         if let libraryItem = bookmark.title.libraryItemID.flatMap({ id in model.snapshot?.library.first { $0.id == id } }) {
+            CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
             Button("Open in Library", systemImage: "film.stack") { model.requestedLibraryItem = libraryItem }
         }
     }
@@ -1508,6 +1495,7 @@ struct CargoWatchlistView: View {
         Button("Search in Cargo", systemImage: "magnifyingglass") { directReleaseItem = item }
             .disabled(!model.isConnected)
         if let library = model.libraryMatch(for: releaseQuery(for: item)) {
+            CargoPlayMenuItem(item: library, busy: openingPlayback != nil) { openingPlayback = $0 }
             Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = library }
         }
         CargoCopyAction(title: "Copy Title", value: item.title)
@@ -1731,7 +1719,7 @@ struct CargoSettingsView: View {
             } header: {
                 Text("Play")
             } footer: {
-                Text("Automatic uses the last screen you played on.")
+                Text("The Play menu lists this screen first, even while it sleeps. Automatic lists the last screen you played on first.")
             }
             Section {
                 Picker("Subtitles", selection: $subtitlePreferenceValue) {
@@ -1820,8 +1808,6 @@ struct CargoSubscriptionsView: View {
                     switch action {
                     case .searchReleases(let query):
                         seriesReleaseQuery = query
-                    case .playLibraryEpisode(let id, let season, let episode):
-                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
                     default:
                         break
                     }
@@ -2090,11 +2076,7 @@ struct CargoHistoryView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
         .cargoConfirm($confirmation)
         .sheet(item: $selectedTitle) { title in
-            CargoTitleDetailView(detail: title) { action in
-                if case .playLibraryEpisode(let id, let season, let episode) = action {
-                    Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
-                }
-            }
+            CargoTitleDetailView(detail: title) { _ in }
         }
     }
 

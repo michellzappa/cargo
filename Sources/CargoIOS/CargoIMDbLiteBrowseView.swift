@@ -19,6 +19,7 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var activeSearchID = UUID()
 
     @State private var selectedDetail: CargoTitleDetail?
+    @State private var openingPlayback: CargoPlaybackRequest?
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectionFeedback = 0
     @State private var releaseSearchQuery: String?
@@ -99,6 +100,7 @@ struct CargoIMDbLiteBrowseView: View {
                 requestLookup(debounce: true)
             }
         }
+        .cargoPlayback($openingPlayback)
         .sheet(item: $selectedDetail) { detail in
             CargoTitleDetailView(
                 detail: detail,
@@ -109,10 +111,6 @@ struct CargoIMDbLiteBrowseView: View {
                     releaseSearchQuery = query
                 case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
                     Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-                case .playLibraryItem(let id):
-                    Task { await model.execute(.playLibraryItem(id: id)) }
-                case .playLibraryEpisode(let id, let season, let episode):
-                    Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
                 }
             }
         }
@@ -512,6 +510,7 @@ struct CargoIMDbLiteBrowseView: View {
         CargoTitleStateMenu(title: hit.personalTitle, hit: hit)
 
         if let libraryItem = libraryItem(for: hit) {
+            CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
             Button("Open in Library", systemImage: "film.stack") {
                 model.requestedLibraryItem = libraryItem
             }

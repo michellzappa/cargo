@@ -83,7 +83,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, watchTrailerButton])
     private lazy var actionStack = CargoWrappingView(views: [
-        playButton, playMenuButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
+        playButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
     ])
     private let watchedButton = CargoWatchedButton()
     private let sectionsStack = NSStackView()
@@ -94,8 +94,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
     private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
     private let bookmarkButton = NSButton(title: "Add to Watchlist", target: nil, action: nil)
-    private let playButton = NSButton(title: "Play in Infuse on Apple TV", target: nil, action: nil)
-    private let playMenuButton = NSButton(title: "", target: nil, action: nil)
+    private let playButton = NSButton(title: "Play", target: nil, action: nil)
     private let contextLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let statusLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private var tmdbMetadata: TMDBMetadata?
@@ -316,14 +315,7 @@ final class DiscoverDetailViewController: NSViewController {
         playButton.bezelStyle = .rounded
         playButton.controlSize = .small
         playButton.target = self
-        playButton.action = #selector(playMovieOnAppleTV)
-        playMenuButton.image = Theme.symbol("chevron.down", pointSize: 10, weight: .semibold)
-        playMenuButton.imagePosition = .imageOnly
-        playMenuButton.bezelStyle = .rounded
-        playMenuButton.controlSize = .small
-        playMenuButton.target = self
-        playMenuButton.action = #selector(showPlayMenu(_:))
-        playMenuButton.setAccessibilityLabel("Choose screen")
+        playButton.action = #selector(playMovie(_:))
         searchButton.target = self
         searchButton.action = #selector(searchReleases)
         sendButton.target = self
@@ -485,11 +477,11 @@ final class DiscoverDetailViewController: NSViewController {
                         self.onBack()
                         self.coordinator.requestChillSearch(query: query)
                     },
-                    onPlayEpisode: { [weak self] id, season, episode in
-                        guard let self else { return }
-                        Task { @MainActor [weak self] in
-                            await self?.playLibraryEpisodeOnAppleTV(id: id, season: season, episode: episode)
-                        }
+                    onPlayEpisode: { [weak self] id, season, episode, anchor in
+                        guard let self,
+                              let item = coordinator.dashboardState.libraryItems.first(where: { $0.id == id })
+                        else { return }
+                        coordinator.play(item, season: season, episode: episode, from: anchor)
                     }
                 )
                 sectionsStack.addArrangedSubview(seasonsView)
@@ -828,122 +820,13 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func refreshPlaybackButton() {
-        let item = matchingLibraryItem(metadata: tmdbMetadata)
-        let hasMetadata = item.flatMap { coordinator.dashboardState.metadata[$0.id] } != nil
-        let screens = coordinator.playScreens
-        if isSeries || item == nil {
-            playButton.isHidden = true
-            playMenuButton.isHidden = true
-        } else if let target = coordinator.currentPlayScreen {
-            playButton.title = "Play on \(target.screenName)"
-            playButton.isHidden = false
-            playMenuButton.isHidden = screens.count < 2 && !(hasMetadata && coordinator.infuseAvailable)
-        } else {
-            // No screen is online. Keep the Infuse action as before.
-            playButton.title = "Play in Infuse on Apple TV"
-            playButton.isHidden = !hasMetadata
-            playMenuButton.isHidden = true
-        }
+        playButton.isHidden = isSeries || matchingLibraryItem(metadata: tmdbMetadata) == nil
         updateActionLayout()
     }
 
-    @objc private func playMovieOnAppleTV() {
+    @objc private func playMovie(_ sender: NSButton) {
         guard !isSeries, let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
-        if let target = coordinator.currentPlayScreen {
-            playMovie(item, on: target)
-        } else {
-            playMovieInInfuse(item)
-        }
-    }
-
-    @objc private func showPlayMenu(_ sender: NSButton) {
-        guard let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
-        let menu = NSMenu()
-        let current = coordinator.currentPlayScreen
-        for screen in coordinator.playScreens where screen.screenID != current?.screenID {
-            let entry = NSMenuItem(title: "Play on \(screen.screenName)", action: #selector(playOnScreen(_:)), keyEquivalent: "")
-            entry.target = self
-            entry.representedObject = screen
-            menu.addItem(entry)
-        }
-        if coordinator.dashboardState.metadata[item.id] != nil, coordinator.infuseAvailable {
-            let entry = NSMenuItem(title: "Infuse on Apple TV", action: #selector(playInInfuse(_:)), keyEquivalent: "")
-            entry.target = self
-            menu.addItem(entry)
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
-    }
-
-    @objc private func playOnScreen(_ sender: NSMenuItem) {
-        guard let screen = sender.representedObject as? CargoRemotePlayerState,
-              let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
-        playMovie(item, on: screen)
-    }
-
-    @objc private func playInInfuse(_ sender: NSMenuItem) {
-        guard let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
-        playMovieInInfuse(item)
-    }
-
-    private func playMovie(_ item: LibraryItem, on screen: CargoRemotePlayerState) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await coordinator.sendPlayerAction(
-                    .play(libraryItemID: item.id, season: nil, episode: nil, startAt: nil), to: screen
-                )
-                refreshPlaybackButton()
-            } catch {
-                NSAlert(error: error).runModal()
-            }
-        }
-    }
-
-    private func playMovieInInfuse(_ item: LibraryItem) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                let command = CargoRemoteCommand.playLibraryItem(id: item.id)
-                if try await coordinator.executeRemoteIfNeeded(command) == false {
-                    _ = try await CargoRemoteController(coordinator: coordinator).execute(command, clientID: nil)
-                }
-            } catch {
-                NSAlert(error: error).runModal()
-            }
-        }
-    }
-
-    private func playLibraryEpisodeOnAppleTV(id: String, season: Int, episode: Int) async {
-        if coordinator.isRemoteClientMode {
-            do {
-                try await coordinator.executeRemoteCommand(.playLibraryEpisode(id: id, season: season, episode: episode))
-            } catch {
-                NSAlert(error: error).runModal()
-            }
-            return
-        }
-
-        if let meta = coordinator.state.metadata[id] ?? tmdbMetadata {
-            switch coordinator.appleTVPlayback.play(metadata: meta, season: season, episode: episode) {
-            case .sent:
-                break
-            case .needsSetup:
-                let alert = NSAlert()
-                alert.messageText = "Pair an Apple TV first"
-                alert.informativeText = "Open Settings → Apple TV, pair the TV running Infuse, then try again."
-                alert.addButton(withTitle: "OK")
-                alert.runModal()
-            }
-        } else {
-            do {
-                _ = try await CargoRemoteController(coordinator: coordinator).execute(
-                    .playLibraryEpisode(id: id, season: season, episode: episode),
-                    clientID: nil
-                )
-            } catch {
-                NSAlert(error: error).runModal()
-            }
-        }
+        coordinator.play(item, from: sender)
     }
 
     private func loadPoster(_ url: URL?, into imageView: NSImageView) {

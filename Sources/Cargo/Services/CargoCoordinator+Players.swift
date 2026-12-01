@@ -28,12 +28,6 @@ extension CargoCoordinator {
         return active.first { $0.screenID == currentPlayScreen?.screenID } ?? active.first
     }
 
-    var infuseAvailable: Bool {
-        isRemoteClientMode
-            ? remoteClientSession.snapshot?.appleTV?.connected == true
-            : appleTVPlayback.isConnected
-    }
-
     func sendPlayerAction(_ action: CargoRemotePlayerAction, to screen: CargoRemotePlayerState) async throws {
         if case .play = action {
             UserDefaults.standard.set(screen.screenID.uuidString, forKey: Self.lastScreenKey)

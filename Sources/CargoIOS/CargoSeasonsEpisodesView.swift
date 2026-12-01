@@ -434,11 +434,12 @@ private struct CargoEpisodeRow: View {
             }
 
             if let libraryID = localLibraryID {
-                CargoEpisodePlaybackButtons(
+                CargoPlayButton(
                     itemID: libraryID,
                     season: episode.seasonNumber,
                     episode: episode.episodeNumber,
-                    onPlay: onPlay
+                    style: .row,
+                    onLocal: onPlay
                 )
             } else if episode.isAired {
                 let code = CargoTitlePresentation.formatEpisodeCode(

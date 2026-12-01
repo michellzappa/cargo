@@ -102,7 +102,7 @@ targets:
   CargoIOS:
     type: application
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.0"
     sources:
       - path: Sources/CargoIOS
       - path: Sources/CargoShared

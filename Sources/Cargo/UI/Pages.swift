@@ -505,7 +505,7 @@ final class TransfersPageViewController: PageViewController {
             let open = RowAction(title: "View Title") { [weak self] in
                 self?.openTransferTitle(transfer, displayName: displayName, posterURL: posterURL)
             }
-            var actions = [open]
+            var actions = [open] + coordinator.playRowActions(libraryItem(for: transfer, displayName: displayName, state: state))
             if transfer.status == .failed {
                 actions.append(RowAction(title: "Retry") { [weak self] in
                     self?.run { try await self?.coordinator.retryTransfer(id: transfer.id) }
@@ -543,13 +543,18 @@ final class TransfersPageViewController: PageViewController {
         return [ListSection(rows: rows)]
     }
 
-    private func openTransferTitle(_ transfer: RemoteTransfer, displayName: String, posterURL: URL?) {
+    private func libraryItem(for transfer: RemoteTransfer, displayName: String, state: CargoState) -> LibraryItem? {
         let reference = CargoTitleReference(releaseName: transfer.name, displayName: displayName)
-        let state = coordinator.dashboardState
         let matches = state.libraryItems.filter { item in
             reference.matches(title: item.title, year: item.year, mediaType: item.kind == .movie ? .movie : .tv)
         }
-        let item = matches.count == 1 ? matches.first : nil
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private func openTransferTitle(_ transfer: RemoteTransfer, displayName: String, posterURL: URL?) {
+        let reference = CargoTitleReference(releaseName: transfer.name, displayName: displayName)
+        let state = coordinator.dashboardState
+        let item = libraryItem(for: transfer, displayName: displayName, state: state)
         let metadata = item.flatMap { state.metadata[$0.id] }
         openTitleCard(DiscoverTitle(
             id: "transfer-\(transfer.id)", title: item?.title ?? reference.title, year: item?.year ?? reference.year,
@@ -1248,7 +1253,8 @@ final class WatchlistPageViewController: PageViewController {
                 let open = RowAction(title: "View Title") { [weak self] in
                     self?.openTitleCard(DiscoverTitle(hit: hit))
                 }
-                var menu = [open, search] + coordinator.titleStateActions(hit.personalTitle, hit: hit)
+                var menu = [open] + coordinator.playRowActions(state.libraryItems.first { $0.id == hit.libraryItemID })
+                    + [search] + coordinator.titleStateActions(hit.personalTitle, hit: hit)
                 if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
                     menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
                 }
@@ -1309,7 +1315,8 @@ final class WatchlistPageViewController: PageViewController {
             let meta = state.metadata[item.id]
             let open = RowAction(title: "View Title") { [weak self] in self?.openWatchlistTitle(item) }
             let personal = item.personalTitle(metadata: meta)
-            var menu = [open, search] + coordinator.titleStateActions(personal) + [browserSearch, imdb]
+            var menu = [open] + coordinator.playRowActions(state.libraryItem(matching: item))
+                + [search] + coordinator.titleStateActions(personal) + [browserSearch, imdb]
             if let meta {
                 menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
             }
@@ -1549,7 +1556,7 @@ final class LibraryPageViewController: PageViewController {
             title: coordinator.state.settings.hasLibraryRoot ? "Nothing in the library yet" : "No library folder",
             detail: coordinator.state.settings.hasLibraryRoot
                 ? "Organized media shows up here as Movies and TV Shows."
-                : "Choose the folder Infuse reads in Settings → Library."
+                : "Choose your library folder in Settings → Library."
         )
     }
 
@@ -1775,7 +1782,7 @@ final class LibraryPageViewController: PageViewController {
             case .show:
                 details.append("\(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))")
                 if let counts = meta?.episodeCounts, !counts.isEmpty {
-                    // Completeness per season, the thing Infuse never tells you.
+                    // Completeness per season.
                     if missing.isEmpty {
                         badge = .success("Complete")
                     } else {
@@ -1790,28 +1797,10 @@ final class LibraryPageViewController: PageViewController {
                 }
             }
             let reveal = RowAction(title: "Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            let playOnAppleTV = RowAction(title: "Play in Infuse on Apple TV", isEnabled: meta != nil) { [weak self] in
-                guard let self, let meta else { return }
-                switch self.coordinator.appleTVPlayback.play(metadata: meta) {
-                case .sent:
-                    break
-                case .needsSetup:
-                    let alert = NSAlert()
-                    alert.messageText = "Pair an Apple TV first"
-                    alert.informativeText = "Open Settings → Devices, pair the TV running Infuse, then try again."
-                    alert.addButton(withTitle: "OK")
-                    alert.runModal()
-                }
-            }
-            let playLocally = RowAction(title: "Play in Infuse on This Mac", isEnabled: item.kind == .movie) {
-                var components = URLComponents(string: "infuse://x-callback-url/play")
-                components?.queryItems = [URLQueryItem(name: "url", value: url.absoluteString)]
-                if let infuse = components?.url { NSWorkspace.shared.open(infuse) }
-            }
             let openDetail = RowAction(title: "View Details") { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
-            var menu = [reveal, playOnAppleTV, playLocally]
+            var menu = [reveal]
             if item.kind == .movie {
                 menu.append(RowAction(title: "Share in Theater…") { [weak self] in
                     self?.shareLibraryItemInTheater(item, singleEpisode: false)
@@ -1827,6 +1816,7 @@ final class LibraryPageViewController: PageViewController {
             menu.insert(openDetail, at: 0)
             let personal = item.personalTitle(metadata: meta)
             menu.insert(contentsOf: coordinator.titleStateActions(personal), at: 1)
+            menu.insert(contentsOf: coordinator.playRowActions(item), at: 1)
             if item.kind == .show {
                 menu.insert(subscriptionAction(for: meta), at: 1)
             }
@@ -1916,7 +1906,8 @@ final class LibraryPageViewController: PageViewController {
                 thumbnail: meta?.posterURL,
                 marks: coordinator.titleMarks(for: item.personalTitle(metadata: meta)),
                 primaryAction: openDetail,
-                menuActions: [openDetail] + coordinator.titleStateActions(item.personalTitle(metadata: meta)) + [shareInTheater, copyAction("Copy Relative Path", item.relativePath), trashAction(for: item)]
+                menuActions: [openDetail] + coordinator.playRowActions(item)
+                    + coordinator.titleStateActions(item.personalTitle(metadata: meta)) + [shareInTheater, copyAction("Copy Relative Path", item.relativePath), trashAction(for: item)]
             )
         }
         return [ListSection(rows: rows)]

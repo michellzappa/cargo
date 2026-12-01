@@ -309,7 +309,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
         let personal = hit.personalTitle
 
-        var menu = [openDetails, searchReleases] + coordinator.titleStateActions(personal, hit: hit)
+        let libraryItem = coordinator.dashboardState.libraryItems.first { $0.id == hit.libraryItemID }
+        var menu = [openDetails] + coordinator.playRowActions(libraryItem)
+            + [searchReleases] + coordinator.titleStateActions(personal, hit: hit)
         if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
             menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
         }

@@ -6,7 +6,7 @@ Cargo is a movie and TV library app for Mac and iPhone. Use it to find titles, k
 
 - **Discover.** Switch between Movies and TV, then pick one source: Trending, New, Top rated, a Chill movie chart (IMDb MovieMeter, IMDb Top 250, Rotten Tomatoes, Trakt, YTS), or a streamer such as Netflix or Disney+. Narrow the list with genre, year, minimum rating, and by hiding titles already in Library or on the Watchlist. Removable chips show the active source and filters. Search titles inside the chosen kind, or search people and production companies. Switch between posters and a list with short synopses and library status.
 - **Watchlist.** Save titles in Cargo and browse an imported IMDb watchlist. Open a title to see credits, seasons and episodes, and available ratings from TMDB, IMDb, Rotten Tomatoes, and Metacritic.
-- **Library.** Browse the movies and series on your resident Mac. Open a movie on iPhone, choose subtitles, and resume from a position saved on the Mac. You can also send playback to Infuse on a paired Apple TV.
+- **Library.** Browse the movies and series on your resident Mac. Press **Play** to watch on this device or on an Apple TV that runs Cargo. On iPhone and iPad, you can choose subtitles and resume from a position saved on the resident.
 - **Subscriptions.** Follow series and feeds. See upcoming episodes and track releases through the episode ledger.
 - **Pipeline.** Use **Find Releases** on any title (a window on Mac, an action on the title on iPhone) to search Chill, send a selected release to Put.io, and follow it through Transfers, Files, and Inbox. Cargo can resume downloads, identify and organize video files, and fetch subtitles.
 - **Theater and History.** Create an expiring screening link from the library. Use History to review viewing entries and transfer or sync activity.
@@ -18,13 +18,13 @@ The Mac sidebar groups these pages under **Catalog** and **Pipeline**. On iPhone
 1. On a Mac running macOS 14 or later, open Cargo and choose a library folder in **Settings → Library**. Cargo keeps access to that folder with a macOS bookmark.
 2. Add a TMDB API key in **Settings → Library** for Discover and title metadata. Add an OMDb API key there if you want additional ratings when available.
 3. Connect Put.io in **Settings → Sources** if you use transfers. Add a Chill token in **Settings → Sources** for release search. Use **Settings → Automation** to choose which transfer and import steps Cargo runs for you.
-4. To pair a device, select **Settings → Devices → Copy pairing link** on the resident. Open that link on the other Mac or iPhone, or paste it into Cargo’s connection screen. Use your trusted local network or a Tailscale connection. The iPhone app requires iOS 17 or later.
+4. To pair a device, select **Settings → Devices → Copy pairing link** on the resident. Open that link on the other Mac or iPhone, or paste it into Cargo’s connection screen. Use your trusted local network or a Tailscale connection. The iPhone and iPad app requires iOS 26 or later.
 
-An IMDb watchlist URL (**Settings → Sources**) and an OpenSubtitles account (**Settings → Playback**) are optional. To wake an Apple TV or use Infuse playback, pair the Apple TV in **Settings → Devices** on the resident. FFmpeg and FFprobe on the resident let Cargo convert library formats such as MKV for iPhone playback and Theater.
+An IMDb watchlist URL (**Settings → Sources**) and an OpenSubtitles account (**Settings → Playback**) are optional. To wake an Apple TV, pair the Apple TV in **Settings → Devices** on the resident. FFmpeg and FFprobe on the resident let Cargo convert library formats such as MKV for iPhone playback and Theater.
 
 A pairing link includes a credential for the resident. Share it only with trusted devices.
 
-On iPhone, open a movie’s Library title card or choose an episode in a show you have in Library. Select **Play on iPhone**. After you stop partway through, Cargo offers **Resume** at the saved position and **Start from Beginning**.
+On iPhone, open a movie’s Library title card or choose an episode in a show you have in Library. Select **Play**. If an Apple TV screen is available, choose **This iPhone**, **This iPad** or the screen. After you stop partway through, **Play** offers **Resume** at the saved position and **Start from Beginning**.
 
 ## From release to library
 

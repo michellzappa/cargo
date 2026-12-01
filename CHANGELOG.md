@@ -7,6 +7,14 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
+- Play is now one button on Mac, iPhone and iPad. With no Apple TV screen it
+  plays on this device. With a screen it asks where to play. A saved position
+  adds Resume and Start from Beginning. Long-press and right-click menus offer
+  the same Play, also on Transfers and Watchlist titles that are movies in your
+  Library.
+- On the Mac that holds the Library, This Mac opens the file in your default
+  video app.
+- The iPhone and iPad app now needs iOS 26 or later.
 - A title is now on the Watchlist, watched, or neither. Mark Watched removes
   it from the Watchlist. Add to Watchlist on a watched title clears the watched
   state and keeps the viewing history. The Watchlist page has To Watch and
@@ -18,6 +26,9 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Removed
 
+- Removed Infuse from Mac, iPhone and iPad. Cargo no longer offers to play in
+  Infuse on Apple TV or on this Mac. To play on a TV, open Cargo on the Apple
+  TV.
 - Removed your own star rating. TMDB, IMDb and critic ratings stay.
 
 ### Added

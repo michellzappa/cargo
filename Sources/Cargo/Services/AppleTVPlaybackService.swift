@@ -2,8 +2,10 @@ import Foundation
 import ItsytvCore
 import Observation
 
-/// The small Apple TV surface Cargo needs: discover/pair a TV and send an
-/// Infuse library deep link to it. The Companion protocol calls its URL field
+/// The small Apple TV surface Cargo needs: discover/pair a TV, wake it and
+/// open Cargo on it. `play(metadata:)` sends an Infuse library deep link. No
+/// UI calls it. Only the `playLibraryItem` and `playLibraryEpisode` commands
+/// do, until #54 removes them. The Companion protocol calls its URL field
 /// `_bundleID`; ItsytvCore exposes that wire value as `launchApp(bundleID:)`,
 /// and tvOS accepts both bundle identifiers and app URLs there.
 @MainActor

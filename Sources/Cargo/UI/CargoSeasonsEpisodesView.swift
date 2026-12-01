@@ -20,7 +20,7 @@ final class CargoSeasonsEpisodesView: NSView {
     private let coordinator: CargoCoordinator
     private let personalTitle: CargoPersonalTitle?
     private let onSearchEpisode: (String) -> Void
-    private let onPlayEpisode: ((String, Int, Int) -> Void)?
+    private let onPlayEpisode: ((String, Int, Int, NSView) -> Void)?
 
     private let mainStack = NSStackView()
     private let pillsScrollView = NSScrollView()
@@ -43,7 +43,7 @@ final class CargoSeasonsEpisodesView: NSView {
         coordinator: CargoCoordinator,
         personalTitle: CargoPersonalTitle?,
         onSearchEpisode: @escaping (String) -> Void,
-        onPlayEpisode: ((String, Int, Int) -> Void)? = nil
+        onPlayEpisode: ((String, Int, Int, NSView) -> Void)? = nil
     ) {
         self.tmdbID = tmdbID
         self.showTitle = showTitle
@@ -555,7 +555,7 @@ private final class EpisodeRowView: NSView {
         episode: CargoIMDbLiteEpisode,
         isOwnedInLibrary: Bool,
         onSearchEpisode: @escaping (String) -> Void,
-        onPlayEpisode: ((String, Int, Int) -> Void)?,
+        onPlayEpisode: ((String, Int, Int, NSView) -> Void)?,
         watchedControl: CargoWatchedButton?
     ) {
         super.init(frame: .zero)
@@ -682,7 +682,7 @@ private final class EpisodeRowView: NSView {
         episode: CargoIMDbLiteEpisode,
         isOwnedInLibrary: Bool,
         onSearchEpisode: @escaping (String) -> Void,
-        onPlayEpisode: ((String, Int, Int) -> Void)?,
+        onPlayEpisode: ((String, Int, Int, NSView) -> Void)?,
         watchedControl: CargoWatchedButton?
     ) -> NSStackView {
         let stack = NSStackView()
@@ -703,9 +703,12 @@ private final class EpisodeRowView: NSView {
 
         if let watchedControl { stack.addArrangedSubview(watchedControl) }
         if let libraryItemID = episode.libraryItemID, let onPlayEpisode {
-            let playButton = EpisodeActionButton(title: "Play on Apple TV") {
-                onPlayEpisode(libraryItemID, episode.seasonNumber, episode.episodeNumber)
+            weak var anchor: NSView?
+            let playButton = EpisodeActionButton(title: "Play") {
+                guard let anchor else { return }
+                onPlayEpisode(libraryItemID, episode.seasonNumber, episode.episodeNumber, anchor)
             }
+            anchor = playButton
             playButton.bezelStyle = .rounded
             playButton.controlSize = .small
             stack.addArrangedSubview(playButton)
