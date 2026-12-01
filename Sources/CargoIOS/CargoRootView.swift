@@ -45,6 +45,9 @@ struct CargoRootView: View {
                         withAnimation { self.toast = nil }
                     }
                 }
+                if let message = model.playerError {
+                    CargoToastView(message: message, symbol: "tv", tint: .orange) { EmptyView() }
+                }
                 if let message = model.undoQueue.message {
                     CargoToastView(message: message, symbol: "clock", tint: .accentColor) {
                         Button(model.undoQueue.undoLabel) {
@@ -159,6 +162,7 @@ struct CargoDashboardView: View {
     @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
     @State private var morePath: [CargoNavigationDestination] = []
     @State private var discoverGenre: CargoIMDbLiteGenre?
+    @State private var showRemote = false
 
     private var moreBadgeCount: Int {
         guard let snapshot = model.snapshot else { return 0 }
@@ -185,6 +189,19 @@ struct CargoDashboardView: View {
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }
                 .badge(moreBadgeCount)
                 .tag(CargoCompactRootTab.more)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let player = model.featuredPlayer {
+                    CargoMiniPlayer(player: player) { showRemote = true }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.default, value: model.featuredPlayer?.screenID)
+        .sheet(isPresented: $showRemote) {
+            if let id = model.featuredPlayer?.screenID {
+                CargoRemoteSheet(initialScreenID: id)
+                    .presentationDetents([.large])
             }
         }
         .onAppear { applyStartDestination(model.startTab) }
@@ -665,17 +682,8 @@ struct CargoLibraryView: View {
     @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
         if item.kind == .movie {
-            let position = model.playbackPosition(itemID: item.id)
-            if let position {
-                Button(CargoPlaybackRequest.resumeTitle(position: position), systemImage: "play.fill") {
-                    openingPlayback = .init(itemID: item.id, startPosition: position)
-                }
+            CargoPlayMenuItems(itemID: item.id, onLocal: { openingPlayback = $0 })
                 .disabled(!model.isConnected || openingPlayback != nil)
-            }
-            Button(position == nil ? "Play on iPhone" : "Start from Beginning", systemImage: position == nil ? "play.fill" : "arrow.counterclockwise") {
-                openingPlayback = .init(itemID: item.id)
-            }
-            .disabled(!model.isConnected || openingPlayback != nil)
         }
         if item.kind == .show {
             CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
@@ -684,12 +692,6 @@ struct CargoLibraryView: View {
                title: item.title,
                year: item.year
             ))
-        }
-        if item.kind == .movie, item.metadata != nil {
-            Button("Play in Infuse on Apple TV", systemImage: "appletv") {
-                Task { await model.execute(.playLibraryItem(id: item.id)) }
-            }
-            .disabled(!model.isConnected || model.snapshot?.appleTV?.connected != true)
         }
         if model.snapshot?.theaterSharingEnabled == true {
             Button(item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…", systemImage: "play.rectangle") {
@@ -775,9 +777,7 @@ struct CargoLibraryView: View {
             ratingSource: metadata == nil ? nil : "TMDB",
             overview: metadata?.overview,
             metadataLine: metadataLine,
-            action: item.kind == .movie && model.snapshot?.appleTV?.connected == true && metadata != nil
-                ? .playLibraryItem(id: item.id)
-                : nil,
+            action: nil,
             subscribeSeries: item.kind == .show && metadata?.mediaType == "tv"
                 ? model.seriesSubscribeAction(
                     imdbID: metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
@@ -786,7 +786,7 @@ struct CargoLibraryView: View {
                     year: item.year
                 )
                 : nil,
-            episodes: item.kind == .show && model.snapshot?.appleTV?.connected == true && metadata?.mediaType == "tv"
+            episodes: item.kind == .show && metadata?.mediaType == "tv"
                 ? item.episodes.keys.sorted().flatMap { season in
                     item.episodes[season, default: []].sorted().map { episode in
                         CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: episode)
@@ -2034,6 +2034,26 @@ struct CargoSettingsView: View {
                     LabeledContent("Version", value: CargoAppInfo.version)
                     LabeledContent("Build", value: CargoAppInfo.build)
                     LabeledContent("Commit", value: CargoAppInfo.commit)
+                }
+                Section {
+                    Picker(
+                        "Default Screen",
+                        selection: Binding(
+                            get: { model.defaultScreenID },
+                            set: { id in
+                                model.setDefaultScreen(model.playTargets.first { $0.target == id.map(CargoPlayTarget.screen) })
+                            }
+                        )
+                    ) {
+                        Text("Automatic").tag(UUID?.none)
+                        ForEach(model.playTargets.filter { $0.target != .thisDevice }) { screen in
+                            if case .screen(let id) = screen.target { Text(screen.name).tag(UUID?.some(id)) }
+                        }
+                    }
+                } header: {
+                    Text("Play")
+                } footer: {
+                    Text("Automatic uses the last screen you played on.")
                 }
                 Section("Startup") {
                     Picker(

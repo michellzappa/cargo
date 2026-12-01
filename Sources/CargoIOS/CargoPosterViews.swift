@@ -695,17 +695,6 @@ struct CargoTitleDetailView: View {
                                         episode: episode.episode,
                                         onPlay: { openingPlayback = $0 }
                                     )
-                                    if model.snapshot?.appleTV?.connected == true, resolvedLibraryItem?.metadata != nil {
-                                        Button("Play on Apple TV", systemImage: "appletv") {
-                                            performAction(.playLibraryEpisode(
-                                                id: episode.libraryItemID,
-                                                season: episode.season,
-                                                episode: episode.episode
-                                            ))
-                                        }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
-                                    }
                                 }
                             }
                         }
@@ -841,28 +830,14 @@ struct CargoTitleDetailView: View {
             : [GridItem(.adaptive(minimum: 150, maximum: 224), spacing: 8, alignment: .leading)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
             if model.isConnected, let item = resolvedLibraryItem, item.kind == .movie {
-                let position = model.playbackPosition(itemID: item.id)
-                if let position {
-                    titleAction(CargoPlaybackRequest.resumeTitle(position: position), icon: "play.fill") {
-                        openingPlayback = .init(itemID: item.id, startPosition: position)
-                    }
-                    .accessibilityHint("Continues playback on this iPhone")
-                    .disabled(openingPlayback != nil)
-                }
-                let playTitle = position == nil ? "Play on iPhone" : "Start from Beginning"
-                titleAction(openingPlayback != nil ? "Opening Player…" : playTitle, icon: position == nil ? "play.fill" : "arrow.counterclockwise") {
-                    openingPlayback = .init(itemID: item.id)
-                }
-                .disabled(openingPlayback != nil)
+                CargoPlayControls(
+                    itemID: item.id, style: .card, busy: openingPlayback != nil,
+                    onLocal: { openingPlayback = $0 }
+                )
             }
             if let action = detail.action, !hasReleaseAction {
                 titleAction(actionLabel(for: action), icon: actionSymbol(for: action)) {
                     performAction(action)
-                }
-            } else if model.isConnected, let item = resolvedLibraryItem,
-                      item.kind == .movie, item.metadata != nil {
-                titleAction("Play on Apple TV", icon: "appletv") {
-                    Task { await model.execute(.playLibraryItem(id: item.id)) }
                 }
             }
             if model.isConnected || hasReleaseAction {
