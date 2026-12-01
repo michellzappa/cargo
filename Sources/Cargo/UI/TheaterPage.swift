@@ -182,6 +182,7 @@ final class TheaterPageViewController: PageViewController {
         let now = Date()
         if coordinator.isRemoteClientMode {
             let remoteShares = (coordinator.remoteClientSession.snapshot?.theaterShares ?? [])
+                .filter { !coordinator.undoQueue.hides(.theaterRecord($0.token)) }
                 .sorted { $0.createdAt > $1.createdAt }
             let filtered = remoteShares.filter { share in
                 switch filter {
@@ -193,7 +194,9 @@ final class TheaterPageViewController: PageViewController {
             return [ListSection(rows: filtered.map { remoteRow(for: $0, now: now) })]
         }
 
-        let shares = coordinator.state.theaterShares.sorted { $0.createdAt > $1.createdAt }
+        let shares = coordinator.state.theaterShares
+            .filter { !coordinator.undoQueue.hides(.theaterRecord($0.token)) }
+            .sorted { $0.createdAt > $1.createdAt }
 
         let filtered = shares.filter { share in
             let exists = coordinator.resolveFileURL(for: share).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
@@ -284,7 +287,7 @@ final class TheaterPageViewController: PageViewController {
             })
         }
         actions.append(RowAction(title: "Delete Record", isDestructive: true, isSeparatorBefore: share.status != .active) { [weak self] in
-            self?.run { try await self?.coordinator.executeRemoteCommand(.deleteTheaterShare(idOrToken: share.token)) }
+            self?.runWithUndo(.theaterRecord(share.token)) { try await $0.executeRemoteCommand(.deleteTheaterShare(idOrToken: share.token)) }
         })
 
         return ListRow(
@@ -389,7 +392,7 @@ final class TheaterPageViewController: PageViewController {
             isDestructive: true,
             isSeparatorBefore: status != .active
         ) { [weak self] in
-            self?.run { try self?.coordinator.deleteTheaterShare(id: share.id) }
+            self?.runWithUndo(.theaterRecord(share.token)) { try $0.deleteTheaterShare(id: share.id) }
         })
 
         return ListRow(

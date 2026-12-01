@@ -58,6 +58,7 @@ final class SubscriptionsPageViewController: PageViewController {
 
     override func sections() -> [ListSection] {
         let subscriptions = coordinator.dashboardState.subscriptions
+            .filter { !coordinator.undoQueue.hides(.subscription($0.id)) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let series = subscriptions.filter { $0.imdbID != nil }
         let feeds = subscriptions.filter { $0.feedURL != nil }
@@ -227,16 +228,9 @@ final class SubscriptionsPageViewController: PageViewController {
         actions.append(RowAction(
             title: "Unsubscribe",
             isDestructive: true,
-            isSeparatorBefore: true,
-            confirmation: RowAction.Confirmation(
-                message: "Unsubscribe from \(subscription.title)?",
-                detail: "Cargo stops following it. Files you already have stay where they are.",
-                button: "Unsubscribe",
-                pluralMessage: "Unsubscribe from %d subscriptions?"
-            )
+            isSeparatorBefore: true
         ) { [weak self] in
-            guard let self else { return }
-            run { try await self.coordinator.unsubscribe(id: subscription.id) }
+            self?.runWithUndo(.subscription(subscription.id)) { try await $0.unsubscribe(id: subscription.id) }
         })
         return actions
     }

@@ -167,7 +167,11 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             undoToast.trailingAnchor.constraint(equalTo: contentContainer.view.trailingAnchor, constant: -16),
             undoToast.bottomAnchor.constraint(equalTo: contentContainer.view.bottomAnchor, constant: -16)
         ])
-        coordinator.undoQueue.onChange = { [weak self] in self?.updateUndoToast() }
+        coordinator.undoQueue.onChange = { [weak self] in
+            guard let self else { return }
+            updateUndoToast()
+            pages[selectedPage]?.reload()
+        }
         updateUndoToast()
     }
 

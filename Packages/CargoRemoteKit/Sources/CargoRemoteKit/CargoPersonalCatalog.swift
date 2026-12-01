@@ -42,6 +42,9 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
         return imdbKey.map { $0 == other.imdbKey } ?? false
     }
 
+    /// Identifies one list row while a change to it is still running.
+    public var listKey: String { key ?? title }
+
     public var displayTitle: String { year.map { "\(title) (\($0))" } ?? title }
 
     public func merging(_ other: Self) -> Self {

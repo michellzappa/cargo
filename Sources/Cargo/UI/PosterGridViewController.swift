@@ -114,6 +114,8 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         if !oldRenderKey.isEmpty, newRenderKey.starts(with: oldRenderKey) {
             let rows = oldRenderKey.count..<newRenderKey.count
             collectionView.insertItems(at: Set(rows.map { IndexPath(item: $0, section: 0) }))
+        } else if let removed = CargoRemovals.indexes(from: oldRenderKey, to: newRenderKey), !newRenderKey.isEmpty {
+            collectionView.animator().deleteItems(at: Set(removed.map { IndexPath(item: $0, section: 0) }))
         } else {
             collectionView.reloadData()
         }
