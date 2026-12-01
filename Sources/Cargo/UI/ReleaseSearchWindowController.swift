@@ -83,9 +83,6 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
 
     override func listActions() -> [RowAction] {
         [
-            RowAction(title: "Open Chill in Browser") {
-                NSWorkspace.shared.open(URL(string: "https://chill.institute/search")!)
-            },
             RowAction(title: "Refresh Results", isEnabled: !coordinator.dashboardChillSearchQuery.isEmpty) { [weak self] in
                 guard let self else { return }
                 Task { await self.coordinator.searchChill(query: self.coordinator.dashboardChillSearchQuery) }
@@ -108,10 +105,6 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
                 guard let self else { return }
                 self.run { try await self.coordinator.sendChillResult(result) }
             }
-            let open = RowAction(title: "Open Release Link", isEnabled: !result.link.isEmpty) {
-                guard let url = URL(string: result.link) else { return }
-                NSWorkspace.shared.open(url)
-            }
             let details = [result.indexer, result.displayTraits].filter { !$0.isEmpty }.joined(separator: " · ")
             return ListRow(
                 id: result.id,
@@ -119,7 +112,7 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
                 details: [details, result.title == result.releaseTitle ? nil : result.title].compactMap { $0 }.filter { !$0.isEmpty },
                 badge: result.seeders > 0 ? .success("\(result.seeders) seeders") : .neutral("No seeders"),
                 primaryAction: send,
-                menuActions: [send, open, copyAction("Copy Link", result.link)]
+                menuActions: [send, copyAction("Copy Link", result.link)]
             )
         }
         return [ListSection(rows: rows)]
