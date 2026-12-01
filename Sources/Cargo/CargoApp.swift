@@ -22,6 +22,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private lazy var remoteAPIController = CargoRemoteController(coordinator: coordinator)
     private let remoteAPIEventFeed = CargoRemoteEventFeed()
+    private lazy var remotePlayerRegistry = CargoRemotePlayerRegistry(presence: coordinator.remotePresenceRegistry)
     private var remoteAPIServer: CargoHTTPServer?
     private var remoteAPIToken: String?
     private var remoteAPIScope: CargoRemoteNetworkScope?
@@ -179,7 +180,8 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 controller: remoteAPIController,
                 token: token,
                 eventFeed: remoteAPIEventFeed,
-                presenceRegistry: coordinator.remotePresenceRegistry
+                presenceRegistry: coordinator.remotePresenceRegistry,
+                playerRegistry: remotePlayerRegistry
             )
             let configuration = CargoHTTPServer.Configuration(
                 host: scope.bindHost,

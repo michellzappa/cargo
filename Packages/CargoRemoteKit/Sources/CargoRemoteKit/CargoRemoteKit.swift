@@ -1480,6 +1480,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public let theaterShares: [CargoRemoteTheaterShare]
     /// Saved movie and episode positions. Older residents decode as an empty list.
     public var playbackProgress: [CargoRemotePlaybackProgress]
+    /// Live player state of each connected screen. Older residents decode as an empty list.
+    public var players: [CargoRemotePlayerState]
     public let qualityProfile: CargoRemoteQualityProfile?
     public let theaterSharingEnabled: Bool?
     public let createdTheaterLink: CargoRemoteTheaterLink?
@@ -1490,7 +1492,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
         case chillSearch, chillCatalog, watchlistStatus, watchlistURL
-        case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, qualityProfile
+        case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
 
@@ -1526,6 +1528,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
         playbackProgress = try c.decodeIfPresent([CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? []
+        players = try c.decodeIfPresent([CargoRemotePlayerState].self, forKey: .players) ?? []
         qualityProfile = try c.decodeIfPresent(CargoRemoteQualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
@@ -2174,6 +2177,41 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/commands", body: command)
     }
 
+    // MARK: Player channel
+
+    /// A screen posts its own state. The resident takes the screen ID from the client header.
+    public func postPlayerState(_ state: CargoRemotePlayerState) async throws -> CargoRemotePlayerState {
+        try await post("v1/players/state", body: state)
+    }
+
+    public func players() async throws -> [CargoRemotePlayerState] { try await get("v1/players") }
+
+    /// A controller sends one command to one screen.
+    public func sendPlayerCommand(
+        target: UUID,
+        action: CargoRemotePlayerAction,
+        issuedByName: String? = nil
+    ) async throws -> CargoRemotePlayerCommand {
+        try await post(
+            "v1/players/commands",
+            body: CargoRemotePlayerCommandRequest(target: target, action: action, issuedByName: issuedByName)
+        )
+    }
+
+    /// A screen long-polls for its next command. Pass the ID of the last command
+    /// it handled as `after`: the resident keeps a delivered command until then.
+    /// Returns nil when `wait` seconds (at most 25) pass with nothing queued.
+    public func nextPlayerCommand(after: UUID? = nil, wait: Int = 25) async throws -> CargoRemotePlayerCommand? {
+        let seconds = min(max(wait, 0), 25)
+        var components = URLComponents(url: baseURL.appendingPathComponent("v1/players/commands/next"), resolvingAgainstBaseURL: false)
+        var items = [URLQueryItem(name: "wait", value: String(seconds))]
+        if let after { items.append(URLQueryItem(name: "after", value: after.uuidString.lowercased())) }
+        components?.queryItems = items
+        guard let url = components?.url else { throw ClientError.invalidResponse }
+        let next: CargoRemotePlayerNextCommand = try await request(url: url, timeout: TimeInterval(seconds) + 15)
+        return next.command
+    }
+
     private func get<Payload: Codable & Sendable>(_ path: String) async throws -> Payload {
         try await request(url: baseURL.appendingPathComponent(path))
     }
@@ -2182,9 +2220,10 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await request(url: baseURL.appendingPathComponent(path), method: "POST", body: encoder.encode(body))
     }
 
-    private func request<Payload: Codable & Sendable>(url: URL, method: String = "GET", body: Data? = nil) async throws -> Payload {
+    private func request<Payload: Codable & Sendable>(url: URL, method: String = "GET", body: Data? = nil, timeout: TimeInterval? = nil) async throws -> Payload {
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if let timeout { request.timeoutInterval = timeout }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let clientID {
             request.setValue(clientID.uuidString, forHTTPHeaderField: "X-Cargo-Client-ID")
