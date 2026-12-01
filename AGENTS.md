@@ -107,6 +107,12 @@ its watched titles. Poster icons come from `CargoTitleMark`. Title menus come
 from `CargoTitleState.swift` (one for Mac, one for iOS). There is no user
 rating.
 
+- The Apple TV Top Shelf extension must use XcodeGen type `app-extension`
+  (links `_NSExtensionMain`). Type `tv-app-extension` links the legacy
+  `_TVExtensionMain`; tvOS 26 never runs it and shows the static banner.
+- On tvOS an app may write in the App Group container only under
+  `Library/Caches`. A write to the container root fails.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active
