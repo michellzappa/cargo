@@ -5,6 +5,12 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ## Unreleased
 
+### Added
+
+- iPhone and iPad: Share in Theater is now on the title page of a Library
+  movie or series, next to Play. It offers the same choices as the long-press
+  menu: the movie, the whole series, or one episode.
+
 ### Changed
 
 - MKV and other files whose video Cargo copies now play as a full-length stream

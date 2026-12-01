@@ -742,15 +742,9 @@ struct CargoLibraryView: View {
             ))
         }
         if model.snapshot?.theaterSharingEnabled == true {
-            Button(item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…", systemImage: "play.rectangle") {
-                theaterSelection = CargoTheaterShareSelection(item: item, singleEpisode: false)
-            }
-            .disabled(!model.isConnected)
-            if item.kind == .show, item.episodeCount > 0 {
-                Button("Share Episode in Theater…", systemImage: "play.rectangle") {
-                    theaterSelection = CargoTheaterShareSelection(item: item, singleEpisode: true)
-                }
-                .disabled(!model.isConnected)
+            ForEach(CargoTheaterShareSelection.choices(for: item), id: \.selection.id) { choice in
+                Button(choice.label, systemImage: "play.rectangle") { theaterSelection = choice.selection }
+                    .disabled(!model.isConnected)
             }
         }
         CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)

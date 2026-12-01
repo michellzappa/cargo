@@ -7,6 +7,18 @@ struct CargoTheaterShareSelection: Identifiable {
     let singleEpisode: Bool
 
     var id: String { "\(item.id):\(singleEpisode)" }
+
+    /// The share choices for a Library title. Menus and the title page both list these.
+    static func choices(for item: CargoRemoteLibraryItem) -> [(label: String, selection: CargoTheaterShareSelection)] {
+        var result = [(
+            label: item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…",
+            selection: CargoTheaterShareSelection(item: item, singleEpisode: false)
+        )]
+        if item.kind == .show, item.episodeCount > 0 {
+            result.append((label: "Share Episode in Theater…", selection: CargoTheaterShareSelection(item: item, singleEpisode: true)))
+        }
+        return result
+    }
 }
 
 struct CargoTheaterShareSheet: View {
