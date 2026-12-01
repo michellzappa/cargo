@@ -334,8 +334,6 @@ struct CargoMediaLine: View {
 
 enum CargoTitleDetailAction: Equatable {
     case searchReleases(query: String)
-    case playLibraryItem(id: String)
-    case playLibraryEpisode(id: String, season: Int, episode: Int)
     case subscribeSeries(imdbID: String?, tmdbID: Int?, title: String, year: Int?)
 }
 
@@ -696,11 +694,13 @@ struct CargoTitleDetailView: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(episode.label)
                                         .font(.subheadline.weight(.semibold))
-                                    CargoEpisodePlaybackButtons(
+                                    CargoPlayButton(
                                         itemID: episode.libraryItemID,
                                         season: episode.season,
                                         episode: episode.episode,
-                                        onPlay: { openingPlayback = $0 }
+                                        style: .row,
+                                        busy: openingPlayback != nil,
+                                        onLocal: { openingPlayback = $0 }
                                     )
                                 }
                             }
@@ -838,7 +838,7 @@ struct CargoTitleDetailView: View {
             : [GridItem(.adaptive(minimum: 150, maximum: 224), spacing: 8, alignment: .leading)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
             if model.isConnected, let item = resolvedLibraryItem, item.kind == .movie {
-                CargoPlayControls(
+                CargoPlayButton(
                     itemID: item.id, style: .card, busy: openingPlayback != nil,
                     onLocal: { openingPlayback = $0 }
                 )
@@ -1025,8 +1025,6 @@ struct CargoTitleDetailView: View {
         switch action {
         case .searchReleases:
             if dismissesAfterSearch { dismiss() }
-        case .playLibraryItem, .playLibraryEpisode:
-            break
         case .subscribeSeries:
             dismiss()
         }
@@ -1036,10 +1034,6 @@ struct CargoTitleDetailView: View {
         switch action {
         case .searchReleases:
             "Find Releases"
-        case .playLibraryItem:
-            "Play on Apple TV"
-        case .playLibraryEpisode:
-            "Play Episode on Apple TV"
         case .subscribeSeries:
             "Subscribe"
         }
@@ -1048,7 +1042,6 @@ struct CargoTitleDetailView: View {
     private func actionSymbol(for action: CargoTitleDetailAction) -> String {
         switch action {
         case .searchReleases: "magnifyingglass"
-        case .playLibraryItem, .playLibraryEpisode: "appletv"
         case .subscribeSeries: "dot.radiowaves.left.and.right"
         }
     }

@@ -108,6 +108,11 @@ Then remove the Infuse deep-link code, the `playLibraryItem` and
 `playLibraryEpisode` Infuse path, and the "Infuse on Apple TV" settings.
 Issue #36 records the go decision.
 
+Update 2026-12-01: mz removed Infuse from the Mac, iPhone and iPad playback
+UI before this gate was checked. The resident still has the deep link code and
+the `playLibraryItem` and `playLibraryEpisode` commands (CLI, MCP, old
+clients). #54 tracks their removal.
+
 ## Surfaces
 
 ### iPhone
@@ -115,11 +120,11 @@ Issue #36 records the go decision.
 - **Tabs:** Discover, Watchlist, Library, More. The Pipeline pages
   (Chill, Subscriptions, Transfers, Inbox, Put.io Files, Theater, History)
   and Settings stay in More.
-- **Play target.** The app keeps one current screen. The default is the
-  last screen used that is online, else This iPhone. The title card shows one
-  primary button with the target in its label, for example "Play on Living
-  Room". A menu next to it lists the other screens. A long-press on a poster
-  shows the same choices.
+- **Play target.** There is one **Play** button. With no screen it plays on
+  this device. With a screen it opens a menu: this device and each screen,
+  the current target first. The current target is the last one used that is
+  online, or the default screen from Settings. A long-press on a poster shows
+  the same choices.
 - **Resume.** The same prompt on every screen: "Resume at 1:12:04" or
   "Start from Beginning". The resident's progress decides it.
 - **Mini player.** It shows above the tab bar while any screen plays or is
@@ -141,8 +146,9 @@ Issue #36 records the go decision.
 
 ### Mac
 
-- The sidebar keeps Catalog and Pipeline. The Library title card uses the
-  same play target button as iPhone.
+- The sidebar keeps Catalog and Pipeline. The Library title card, episode rows
+  and row menus use the same single Play. This Mac (resident only) opens the
+  file in the default video app.
 - The menu bar menu shows the current screen with play/pause when a screen
   plays.
 

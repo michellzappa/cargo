@@ -1,5 +1,6 @@
 import CargoRemoteKit
 import Foundation
+import UIKit
 import Observation
 import Security
 
@@ -597,7 +598,7 @@ final class CargoClientModel {
     }
 
     var playTargets: [CargoPlayScreen] {
-        var list = [CargoPlayScreen(target: .thisDevice, name: "iPhone")]
+        var list = [CargoPlayScreen(target: .thisDevice, name: deviceName)]
         list += onlineScreens
         if let id = defaultScreenID, !list.contains(where: { $0.target == .screen(id) }) {
             list.append(CargoPlayScreen(target: .screen(id), name: defaultScreenName ?? "Apple TV"))
@@ -605,8 +606,15 @@ final class CargoClientModel {
         return list
     }
 
-    /// True when no Apple TV screen is known: only This iPhone plays.
-    var hasNoScreens: Bool { !playTargets.contains { $0.target != .thisDevice } }
+    /// The Play menu order: the current target first.
+    var orderedPlayTargets: [CargoPlayScreen] {
+        let current = currentTarget
+        return playTargets.filter { $0.target == current } + playTargets.filter { $0.target != current }
+    }
+
+    private var deviceName: String { "This \(UIDevice.current.model)" }
+
+    var deviceSymbol: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
 
     var currentTarget: CargoPlayTarget {
         if let defaultScreenID {
@@ -619,7 +627,7 @@ final class CargoClientModel {
     }
 
     func name(of target: CargoPlayTarget) -> String {
-        playTargets.first { $0.target == target }?.name ?? "iPhone"
+        playTargets.first { $0.target == target }?.name ?? deviceName
     }
 
     func setDefaultScreen(_ screen: CargoPlayScreen?) {
@@ -660,11 +668,6 @@ final class CargoClientModel {
             let screenName = name(of: target)
             Task { await sendPlayerCommand(action, to: id, name: screenName) }
         }
-    }
-
-    func infuseAvailable(itemID: String) -> Bool {
-        guard isConnected, snapshot?.appleTV?.connected == true else { return false }
-        return snapshot?.library.first { $0.id == itemID }?.metadata != nil
     }
 
     var activePlayers: [CargoRemotePlayerState] {

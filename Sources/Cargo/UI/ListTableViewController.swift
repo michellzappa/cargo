@@ -17,6 +17,8 @@ struct RowAction {
     var isEnabled = true
     var isSeparatorBefore = false
     var confirmation: Confirmation? = nil
+    /// Set for Play. The menu offers these instead of running `handler`.
+    var choices: (@MainActor () -> [CargoPlayChoice])? = nil
     let handler: @MainActor () -> Void
 
     static func separator() -> RowAction {
@@ -322,8 +324,9 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
             return
         }
         // Only actions every selected row offers, so a mixed selection can't do the wrong thing.
+        // Play takes one row.
         menuActions = first.menuActions.filter { action in
-            rows.allSatisfy { row in row.menuActions.contains { $0.title == action.title } }
+            (action.choices == nil || rows.count == 1) && rows.allSatisfy { row in row.menuActions.contains { $0.title == action.title } }
         }
         build(menu, from: menuActions, count: rows.count)
     }
@@ -333,6 +336,10 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
             if action.isSeparatorBefore {
                 menu.addItem(.separator())
                 if action.title.isEmpty { continue }
+            }
+            if let choices = action.choices {
+                menu.addItem(CargoClosureMenuItem.play(title: action.title, choices: choices()))
+                continue
             }
             let title = count > 1 ? "\(action.title)  (\(count))" : action.title
             let item = NSMenuItem(title: title, action: #selector(performMenuAction(_:)), keyEquivalent: "")

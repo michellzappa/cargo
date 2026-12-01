@@ -17,6 +17,7 @@ struct CargoIMDbLitePersonView: View {
     @State private var creditType: CreditType = .all
     @State private var sort: CreditSort = .newest
     @State private var releaseSearchQuery: String?
+    @State private var openingPlayback: CargoPlaybackRequest?
 
     private enum CreditType: String, CaseIterable, Identifiable {
         case all
@@ -93,6 +94,7 @@ struct CargoIMDbLitePersonView: View {
                 personContent
             }
         }
+        .cargoPlayback($openingPlayback)
         .navigationTitle(releaseSearchQuery == nil ? (person?.name ?? name) : "Find Releases")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(id)|\(model.isConnected)") {
@@ -302,6 +304,7 @@ struct CargoIMDbLitePersonView: View {
         CargoTitleStateMenu(title: hit.personalTitle, hit: hit)
 
         if let libraryItem = libraryItem(for: hit) {
+            CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
             Button("Open in Library", systemImage: "film.stack") {
                 model.requestedLibraryItem = libraryItem
             }
@@ -342,10 +345,6 @@ struct CargoIMDbLitePersonView: View {
             releaseSearchQuery = query
         case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
             Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-        case .playLibraryItem(let id):
-            Task { await model.execute(.playLibraryItem(id: id)) }
-        case .playLibraryEpisode(let id, let season, let episode):
-            Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
         }
     }
 }

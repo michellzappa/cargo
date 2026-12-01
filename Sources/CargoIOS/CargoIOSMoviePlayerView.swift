@@ -22,17 +22,6 @@ struct CargoPlaybackRequest: Equatable {
     }
 }
 
-struct CargoEpisodePlaybackButtons: View {
-    let itemID: String
-    let season: Int
-    let episode: Int
-    let onPlay: (CargoPlaybackRequest) -> Void
-
-    var body: some View {
-        CargoPlayControls(itemID: itemID, season: season, episode: episode, style: .row, onLocal: onPlay)
-    }
-}
-
 extension View {
     func cargoPlayback(_ request: Binding<CargoPlaybackRequest?>) -> some View {
         modifier(CargoMoviePlaybackPresentation(request: request))

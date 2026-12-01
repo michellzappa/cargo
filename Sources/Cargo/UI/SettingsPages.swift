@@ -195,9 +195,6 @@ final class DevicesPage: CargoPage {
         row(nil, disconnectButton)
         note("Cargo discovers Apple TVs on this Mac's local network. Choose one, tap Connect, then enter the four-digit PIN shown on the TV. Pairing credentials are kept in the system Keychain.")
 
-        section("Infuse (legacy)")
-        note("Library actions on Apple TV use Infuse's TMDB deep links, so the media must already be in the Infuse library. This uses the Apple TV pairing above.")
-
         section("Connect to another Cargo")
         tailscalePopup.addItem(withTitle: "Tailscale servers…")
         tailscalePopup.target = self
@@ -901,13 +898,13 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         libraryPath.pathStyle = .popUp
         libraryPath.controlSize = .small
         libraryPath.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        libraryPath.placeholderString = "Choose the folder Infuse reads…"
+        libraryPath.placeholderString = "Choose your media folder…"
         libraryPath.delegate = self
         libraryPath.target = self
         libraryPath.action = #selector(libraryPathChanged)
         libraryPath.widthAnchor.constraint(equalToConstant: 300).isActive = true
         row("Library folder", libraryPath)
-        note("The folder Infuse reads. Cargo never rearranges it; it only adds into the folders below.")
+        note("Your library folder. Cargo never rearranges it; it only adds into the folders below.")
         for (title, field) in [("Staging folder", stagingField), ("Movies folder", moviesField), ("TV Shows folder", tvShowsField)] {
             field.delegate = self
             row(title, field)
@@ -967,7 +964,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         openPanel.canChooseDirectories = true
         openPanel.allowsMultipleSelection = false
         openPanel.prompt = "Use as Library Root"
-        openPanel.message = "Choose the folder on the SSD that Infuse reads."
+        openPanel.message = "Choose your library folder on the SSD."
     }
 
     func pathControl(_ pathControl: NSPathControl, acceptDrop info: any NSDraggingInfo) -> Bool {
