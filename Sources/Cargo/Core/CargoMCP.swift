@@ -444,6 +444,27 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_screens",
+            description: "The Apple TV screens Cargo knows (even when offline): online and suspended state, and the Apple TV that wakes each.",
+            properties: listOptions,
+            required: [],
+            arguments: { input in ["screens"] + options(input) }
+        ),
+        Tool(
+            name: "cargo_wake",
+            description: "Wake a screen's Apple TV over Companion and open Cargo on it. Takes a screen name or ID from cargo_screens. The call waits until Companion launches the app, up to about 25 s.",
+            properties: [
+                "screen": ["type": "string", "description": "Screen name or ID from cargo_screens."]
+            ],
+            required: ["screen"],
+            arguments: { input in
+                guard let screen = input["screen"] as? String, !screen.isEmpty else {
+                    throw InvalidArguments(message: "screen is required.")
+                }
+                return ["wake", screen]
+            }
+        ),
+        Tool(
             name: "cargo_state",
             description: "The resident's whole snapshot, including the latest Chill search results. Large; prefer cargo_list.",
             properties: [:],

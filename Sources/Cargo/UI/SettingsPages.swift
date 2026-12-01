@@ -47,8 +47,20 @@ final class AppleTVPage: CargoPage {
     private lazy var connectButton = SettingsForm.button("Connect", target: self, action: #selector(connect))
     private lazy var submitPINButton = SettingsForm.button("Submit PIN", target: self, action: #selector(submitPIN))
     private lazy var disconnectButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnect))
+    private let screensStack: NSStackView = {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        return stack
+    }()
+    private var screensSignature = ""
 
     override func build() {
+        section("Screens")
+        row(nil, screensStack)
+        note("Apple TV screens that run Cargo. When a play command targets an offline screen, Cargo wakes the Apple TV chosen here over Companion and opens Cargo on it. Automatic matches the screen name to the Apple TV name. Pair the Apple TV below first.")
+
         section("Infuse on Apple TV")
         coordinator.appleTVPlayback.start()
         row("Apple TV", [devicePopup, connectButton, refreshButton])
@@ -81,10 +93,66 @@ final class AppleTVPage: CargoPage {
                 devicePopup.selectItem(at: index)
             }
         }
+        refreshScreens(devices: devices)
         connectionLabel.stringValue = service.statusText
         connectionLabel.textColor = service.isConnected ? .systemGreen : .secondaryLabelColor
         disconnectButton.isEnabled = service.manager.connectionStatus != .disconnected
         submitPINButton.isEnabled = service.manager.connectionStatus == .pairing
+    }
+
+    private func refreshScreens(devices: [AppleTVDevice]) {
+        let screens = coordinator.knownScreens.sorted()
+        let signature = screens.map { "\($0.id)|\($0.name)|\($0.wakeLink)" }.joined(separator: ";")
+            + "#" + devices.map { "\($0.id)|\($0.name)" }.joined(separator: ";")
+        guard signature != screensSignature else { return }
+        screensSignature = signature
+        for view in screensStack.arrangedSubviews {
+            screensStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        if screens.isEmpty {
+            screensStack.addArrangedSubview(SettingsForm.caption("No Apple TV screen has connected to Cargo yet."))
+            return
+        }
+        for screen in screens {
+            let popup = SettingsForm.popup()
+            popup.identifier = NSUserInterfaceItemIdentifier(screen.id.uuidString)
+            popup.addItem(withTitle: "Automatic (match by name)")
+            popup.lastItem?.representedObject = CargoScreenWakeLink.automatic
+            popup.addItem(withTitle: "None")
+            popup.lastItem?.representedObject = CargoScreenWakeLink.none
+            var links: [CargoScreenWakeLink] = [.automatic, .none]
+            var choices = devices.map { (id: $0.id, name: $0.name) }
+            if case .device(let id, let name) = screen.wakeLink, !choices.contains(where: { $0.id == id }) {
+                choices.append((id, "\(name) (not visible)"))
+            }
+            for choice in choices {
+                let link = CargoScreenWakeLink.device(id: choice.id, name: choice.name)
+                popup.addItem(withTitle: choice.name)
+                popup.lastItem?.representedObject = link
+                links.append(link)
+            }
+            if case .device(let id, _) = screen.wakeLink,
+               let index = links.firstIndex(where: { if case .device(let other, _) = $0 { other == id } else { false } }) {
+                popup.selectItem(at: index)
+            } else if let index = links.firstIndex(of: screen.wakeLink) {
+                popup.selectItem(at: index)
+            }
+            popup.target = self
+            popup.action = #selector(screenLinkChanged(_:))
+            let label = NSTextField(labelWithString: screen.name)
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            let line = NSStackView(views: [label, popup])
+            line.orientation = .horizontal
+            line.spacing = 8
+            screensStack.addArrangedSubview(line)
+        }
+    }
+
+    @objc private func screenLinkChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw),
+              let link = sender.selectedItem?.representedObject as? CargoScreenWakeLink else { return }
+        coordinator.knownScreens.setWakeLink(link, for: id)
     }
 
     @objc private func refreshDevices() {

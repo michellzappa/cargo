@@ -140,6 +140,25 @@ final class CargoRemoteEventFeed {
     }
 }
 
+struct CargoScreenInfo: Codable, Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let online: Bool
+    let suspended: Bool
+    let lastSeenAt: Date
+    /// `automatic`, `device` or `none`.
+    let wakeLink: String
+    /// The Companion Apple TV that wakes the screen, or nil when none is linked.
+    let appleTV: String?
+}
+
+struct CargoScreenWakeResult: Codable, Equatable, Sendable {
+    let screenID: UUID
+    let screenName: String
+    let appleTV: String
+    let message: String
+}
+
 enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case unauthorized
     case badRequest(String)
@@ -147,6 +166,7 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case commandTargetNotFound(String)
     case presencePeerNotFound(UUID)
     case playerTargetOffline(UUID)
+    case playerTargetNotLinked(String)
     case playerQueueFull
     case commandFailed(String)
     case metadataUnavailable
@@ -171,6 +191,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "presence_peer_not_found", "Cargo does not have a connected client with id \(id.uuidString.lowercased()).")
         case .playerTargetOffline(let id):
             (404, "player_target_offline", "Cargo has no connected screen with id \(id.uuidString.lowercased()). Pick a screen from cargoctl players.")
+        case .playerTargetNotLinked(let name):
+            (404, "player_target_offline", "\(name) is offline and no Apple TV is linked to wake it. Pair the Apple TV in Settings > Apple TV, then link it to this screen.")
         case .playerQueueFull:
             (409, "player_queue_full", "The screen has too many commands waiting. Try again in a moment.")
         case .commandFailed(let message):
@@ -213,6 +235,11 @@ final class CargoRemoteAPIRouter {
     private let presenceRegistry: CargoRemotePresenceRegistry
     private let playerRegistry: CargoRemotePlayerRegistry
     private let playbackSessions: CargoPlaybackSessionStore
+    private let knownScreens: CargoKnownScreens
+    private let waker: CargoScreenWaking?
+    private var wakeStartedAt: [UUID: Date] = [:]
+    /// A screen that a wake already targeted is not woken again for this long.
+    static let wakeCooldownSeconds: TimeInterval = 20
     private var playbackWriters: [String: PlaybackWriter] = [:]
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
 
@@ -222,8 +249,12 @@ final class CargoRemoteAPIRouter {
         eventFeed: CargoRemoteEventFeed = CargoRemoteEventFeed(),
         presenceRegistry: CargoRemotePresenceRegistry = CargoRemotePresenceRegistry(),
         playerRegistry: CargoRemotePlayerRegistry? = nil,
-        playbackSessions: CargoPlaybackSessionStore = CargoPlaybackSessionStore()
+        playbackSessions: CargoPlaybackSessionStore = CargoPlaybackSessionStore(),
+        knownScreens: CargoKnownScreens = CargoKnownScreens(),
+        waker: CargoScreenWaking? = nil
     ) {
+        self.knownScreens = knownScreens
+        self.waker = waker
         self.controller = controller
         self.token = token
         self.eventFeed = eventFeed
@@ -231,6 +262,7 @@ final class CargoRemoteAPIRouter {
         let players = playerRegistry ?? CargoRemotePlayerRegistry(presence: presenceRegistry)
         self.playerRegistry = players
         players.onChange = { [eventFeed] in eventFeed.publish() }
+        players.keepsQueue = { [knownScreens] in knownScreens.contains($0) }
         self.playbackSessions = playbackSessions
         self.encoder = JSONEncoder()
         self.encoder.dateEncodingStrategy = .iso8601
@@ -311,6 +343,12 @@ final class CargoRemoteAPIRouter {
         case "/v1/players":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(playerRegistry.players(), requestID: requestID)
+        case "/v1/screens":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(screenInfos(), requestID: requestID)
+        case "/v1/screens/wake":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await postScreenWake(request, requestID: requestID)
         case "/v1/players/state":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try postPlayerState(request, requestID: requestID, clientID: clientID)
@@ -776,8 +814,25 @@ final class CargoRemoteAPIRouter {
             throw CargoRemoteAPIError.badRequest("Expected a JSON player command with a target and an action.")
         }
         try validate(body.action)
-        guard presenceRegistry.peer(id: body.target) != nil else {
+        let peer = presenceRegistry.peer(id: body.target)
+        let known = knownScreens.screen(id: body.target)
+        let route = CargoKnownScreen.route(
+            action: body.action,
+            online: peer != nil,
+            suspended: peer.map { playerRegistry.isSuspended($0.id, connectedAt: $0.connectedAt) } ?? false,
+            known: known,
+            devices: waker?.wakeDevices ?? []
+        )
+        var wakeTarget: CargoWakeTarget?
+        switch route {
+        case .reject(.offline):
             throw CargoRemoteAPIError.playerTargetOffline(body.target)
+        case .reject(.notLinked):
+            throw CargoRemoteAPIError.playerTargetNotLinked(known?.name ?? body.target.uuidString.lowercased())
+        case .deliver:
+            break
+        case .deliverAndWake(let target):
+            wakeTarget = target
         }
         let issuerName = body.issuedByName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = [issuerName, clientID.flatMap { presenceRegistry.peer(id: $0)?.name }, "cargoctl"]
@@ -795,7 +850,62 @@ final class CargoRemoteAPIRouter {
         } catch {
             throw CargoRemoteAPIError.playerQueueFull
         }
+        if let wakeTarget, let known {
+            startWake(known, target: wakeTarget, force: false)
+        }
         return success(command, requestID: requestID)
+    }
+
+    // MARK: - Screens and wake
+
+    private func startWake(_ screen: CargoKnownScreen, target: CargoWakeTarget, force: Bool) {
+        guard let waker else { return }
+        let now = Date()
+        if !force, let started = wakeStartedAt[screen.id], now.timeIntervalSince(started) < Self.wakeCooldownSeconds {
+            return
+        }
+        wakeStartedAt[screen.id] = now
+        Task { @MainActor in _ = await waker.wake(target, screenName: screen.name) }
+    }
+
+    private func screenInfos(now: Date = Date()) -> [CargoScreenInfo] {
+        let devices = waker?.wakeDevices ?? []
+        return knownScreens.sorted().map { screen in
+            let peer = presenceRegistry.peer(id: screen.id, now: now)
+            let target = screen.wakeTarget(devices: devices)
+            let mode: String
+            switch screen.wakeLink {
+            case .automatic: mode = "automatic"
+            case .none: mode = "none"
+            case .device: mode = "device"
+            }
+            return CargoScreenInfo(
+                id: screen.id,
+                name: screen.name,
+                online: peer != nil,
+                suspended: peer.map { playerRegistry.isSuspended($0.id, connectedAt: $0.connectedAt, now: now) } ?? false,
+                lastSeenAt: peer?.lastSeenAt ?? screen.lastSeenAt,
+                wakeLink: mode,
+                appleTV: target?.deviceName
+            )
+        }
+    }
+
+    private func postScreenWake(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        struct Body: Decodable { let target: UUID }
+        guard request.body.count <= 1024, let body = try? decoder.decode(Body.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with a target screen ID.")
+        }
+        guard let screen = knownScreens.screen(id: body.target) else {
+            throw CargoRemoteAPIError.playerTargetOffline(body.target)
+        }
+        guard let waker, let target = screen.wakeTarget(devices: waker.wakeDevices) else {
+            throw CargoRemoteAPIError.playerTargetNotLinked(screen.name)
+        }
+        wakeStartedAt[screen.id] = Date()
+        let outcome = await waker.wake(target, screenName: screen.name)
+        guard outcome.succeeded else { throw CargoRemoteAPIError.commandFailed(outcome.message) }
+        return success(CargoScreenWakeResult(screenID: screen.id, screenName: screen.name, appleTV: target.deviceName, message: outcome.message), requestID: requestID)
     }
 
     private func nextPlayerCommand(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {
@@ -858,14 +968,15 @@ final class CargoRemoteAPIRouter {
         guard !name.isEmpty, name.count <= 120 else {
             throw CargoRemoteAPIError.badRequest("The Cargo client name must be between 1 and 120 characters.")
         }
-        return success(
-            presenceRegistry.register(CargoRemotePresenceRegistration(
-                id: registration.id,
-                name: name,
-                platform: registration.platform
-            )),
-            requestID: requestID
-        )
+        let presence = presenceRegistry.register(CargoRemotePresenceRegistration(
+            id: registration.id,
+            name: name,
+            platform: registration.platform
+        ))
+        if let peer = presence.clients.first(where: { $0.id == registration.id }) {
+            knownScreens.record(peer)
+        }
+        return success(presence, requestID: requestID)
     }
 
     private func heartbeatPresence(_ request: CargoAPIRequest, requestID: String) throws -> CargoAPIResponse {

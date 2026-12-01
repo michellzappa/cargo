@@ -576,6 +576,8 @@ struct CargoState: Codable, Sendable {
     var theaterShares: [TheaterShare]
     /// Movie and episode positions keyed by their stable playback IDs.
     var playbackProgress: [String: CargoRemotePlaybackProgress]
+    /// tvOS screens that registered with the resident, and the Apple TV that wakes each.
+    var knownScreens: [CargoKnownScreen] = []
     var settings: CargoSettings
     var lastUpdated: Date
 
@@ -607,6 +609,7 @@ struct CargoState: Codable, Sendable {
         episodeLedger: [EpisodeLedgerEntry] = [],
         theaterShares: [TheaterShare] = [],
         playbackProgress: [String: CargoRemotePlaybackProgress] = [:],
+        knownScreens: [CargoKnownScreen] = [],
         settings: CargoSettings = .default,
         lastUpdated: Date
     ) {
@@ -637,6 +640,7 @@ struct CargoState: Codable, Sendable {
         self.episodeLedger = episodeLedger
         self.theaterShares = theaterShares
         self.playbackProgress = playbackProgress
+        self.knownScreens = knownScreens
         self.settings = settings
         self.lastUpdated = lastUpdated
     }
@@ -674,6 +678,7 @@ struct CargoState: Codable, Sendable {
         episodeLedger = try container.decodeIfPresent([EpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try container.decodeIfPresent([TheaterShare].self, forKey: .theaterShares) ?? []
         playbackProgress = try container.decodeIfPresent([String: CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? [:]
+        knownScreens = try container.decodeIfPresent([CargoKnownScreen].self, forKey: .knownScreens) ?? []
         settings = try container.decodeIfPresent(CargoSettings.self, forKey: .settings) ?? .default
         lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
     }
@@ -707,6 +712,7 @@ struct CargoState: Codable, Sendable {
         case episodeLedger
         case theaterShares
         case playbackProgress
+        case knownScreens
         case settings
         case lastUpdated
     }
