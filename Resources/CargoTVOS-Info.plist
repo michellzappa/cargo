@@ -33,6 +33,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Cargo connects to your paired Cargo resident to browse and play your library.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_cargo._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

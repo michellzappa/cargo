@@ -2163,7 +2163,29 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return next.command
     }
 
-    private func get<Payload: Codable & Sendable>(_ path: String) async throws -> Payload {
+    /// A call that carries no token, for the public pairing routes.
+    static func publicPost<Body: Encodable & Sendable, Payload: Codable & Sendable>(
+        _ baseURL: URL, _ path: String, body: Body, session: URLSession
+    ) async throws -> Payload {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ClientError.invalidResponse }
+        let envelope: CargoAPIEnvelope<Payload>
+        do { envelope = try decoder.decode(CargoAPIEnvelope<Payload>.self, from: data) }
+        catch { throw ClientError.malformedResponse }
+        guard http.statusCode < 300, envelope.ok, let payload = envelope.data else {
+            throw ClientError.api(envelope.error ?? CargoAPIError(code: "invalid_response", message: "Cargo returned an unsuccessful response."))
+        }
+        return payload
+    }
+
+    func get<Payload: Codable & Sendable>(_ path: String) async throws -> Payload {
         try await request(url: baseURL.appendingPathComponent(path))
     }
 

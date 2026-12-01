@@ -55,6 +55,7 @@ struct CargoRootView: View {
             .padding(.bottom, model.isConnected || model.hasSavedResident ? 72 : 16)
         }
         .sensoryFeedback(.success, trigger: undoFeedback)
+        .modifier(CargoScreenPairingPresenter())
         .alert(
             "Cargo",
             isPresented: Binding(
@@ -1558,6 +1559,16 @@ struct CargoSettingsView: View {
                 if let lastError = model.lastError {
                     Text(lastError).foregroundStyle(.secondary)
                 }
+            }
+            Section {
+                Button("Scan Screen Code", systemImage: "qrcode.viewfinder") {
+                    model.showScreenScanner = true
+                }
+                .disabled(!model.isConnected)
+            } header: {
+                Text("Screens")
+            } footer: {
+                Text("An Apple TV that shows a QR code can join through this iPhone.")
             }
             Section("This Device") {
                 Picker(

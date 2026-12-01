@@ -444,6 +444,29 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_pairing",
+            description: "Screens (Apple TV) that wait to join, each with a 6-digit code and a name. Pass action approve or deny with the code to decide. Without an action it lists the open requests.",
+            properties: [
+                "action": ["type": "string", "enum": ["list", "approve", "deny"]],
+                "code": ["type": "string", "description": "The 6-digit code of the request, for approve or deny."]
+            ],
+            required: [],
+            arguments: { input in
+                let action = (input["action"] as? String) ?? "list"
+                switch action {
+                case "list":
+                    return ["pairing"]
+                case "approve", "deny":
+                    guard let code = input["code"] as? String, !code.isEmpty else {
+                        throw InvalidArguments(message: "\(action) requires code.")
+                    }
+                    return ["pairing", action, code]
+                default:
+                    throw InvalidArguments(message: "Unknown pairing action \(action).")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_screens",
             description: "The Apple TV screens Cargo knows (even when offline): online and suspended state, and the Apple TV that wakes each.",
             properties: listOptions,

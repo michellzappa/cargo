@@ -36,6 +36,12 @@ final class CargoClientModel {
     let undoQueue = CargoUndoQueue()
     /// Short message for a failed player command. It clears itself.
     var playerError: String?
+    /// A screen that waits for this iPhone to approve it. Set by a scan or a link.
+    var screenApproval: CargoPendingScreenPairing?
+    /// True while the in-app scanner shows.
+    var showScreenScanner = false
+    /// A short result message for the pairing flow.
+    var pairingNotice: String?
     /// True while the remote sheet shows. The poll loop runs faster then.
     var remoteSheetOpen = false
     /// A fixed Default Screen from Settings. Nil means Automatic.
@@ -599,6 +605,9 @@ final class CargoClientModel {
         return list
     }
 
+    /// True when no Apple TV screen is known: only This iPhone plays.
+    var hasNoScreens: Bool { !playTargets.contains { $0.target != .thisDevice } }
+
     var currentTarget: CargoPlayTarget {
         if let defaultScreenID {
             return sessionTarget ?? .screen(defaultScreenID)
@@ -763,6 +772,65 @@ final class CargoClientModel {
               let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               url.host != nil else { return nil }
         return url
+    }
+}
+
+// MARK: - Screen pairing
+
+extension CargoClientModel {
+    /// A link opened in Cargo: a screen approval or a resident pairing link.
+    func handle(url: URL) async {
+        if let link = CargoApproveScreenLink(parsing: url) {
+            await prepareApproval(link)
+        } else {
+            await connect(pairingURL: url)
+        }
+    }
+
+    /// Checks that the link names this iPhone's resident and a request that is still open.
+    func prepareApproval(_ link: CargoApproveScreenLink) async {
+        guard let api, isConnected else {
+            actionError = "Pair this iPhone with your Mac first. Then scan the code again."
+            return
+        }
+        do {
+            let discovery = try await CargoRemoteAPIClient.discover(at: api.baseURL)
+            guard discovery.instanceID == link.residentID else {
+                actionError = "This code is for a different Mac. This iPhone is paired with \(discovery.name)."
+                return
+            }
+            let pending = try await api.pendingScreenPairings()
+            guard let item = pending.first(where: { $0.requestID == link.requestID && $0.code == link.code }) else {
+                actionError = "This code expired. Ask the TV for a new one."
+                return
+            }
+            screenApproval = item
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    func approveScreen(_ item: CargoPendingScreenPairing) async {
+        screenApproval = nil
+        guard let api else { return }
+        do {
+            _ = try await api.approveScreenPairing(requestID: item.requestID, code: item.code)
+            pairingNotice = "\(item.screenName) is now a screen."
+            await refresh()
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    func denyScreen(_ item: CargoPendingScreenPairing) async {
+        screenApproval = nil
+        guard let api else { return }
+        do {
+            _ = try await api.denyScreenPairing(requestID: item.requestID, code: item.code)
+            pairingNotice = "\(item.screenName) was turned away."
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 }
 

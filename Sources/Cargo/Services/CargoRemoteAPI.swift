@@ -24,6 +24,14 @@ import struct CargoRemoteKit.CargoRemotePlayerCommand
 import struct CargoRemoteKit.CargoRemotePlayerCommandRequest
 import struct CargoRemoteKit.CargoRemotePlayerNextCommand
 import enum CargoRemoteKit.CargoRemotePlayerAction
+import struct CargoRemoteKit.CargoPendingScreenPairing
+import struct CargoRemoteKit.CargoScreenPairingDecision
+import struct CargoRemoteKit.CargoScreenPairingPoll
+import struct CargoRemoteKit.CargoScreenPairingRequest
+import struct CargoRemoteKit.CargoScreenPairingStatus
+import struct CargoRemoteKit.CargoScreenPairingTicket
+import enum CargoRemoteKit.CargoScreenPairingCode
+import enum CargoRemoteKit.CargoScreenPairingState
 import struct CargoRemoteKit.CargoRemotePlayerState
 import Foundation
 import os
@@ -33,6 +41,8 @@ struct CargoAPIRequest: Sendable {
     let uri: String
     let headers: [String: String]
     let body: Data
+    /// The peer's IP address, set by the HTTP server. Rate limits use it.
+    var remoteAddress: String? = nil
 
     var path: String {
         uri.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
@@ -168,6 +178,10 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case playerTargetOffline(UUID)
     case playerTargetNotLinked(String)
     case playerQueueFull
+    case pairingRateLimited
+    case pairingFull
+    case pairingNotFound
+    case pairingCodeMismatch
     case commandFailed(String)
     case metadataUnavailable
     case titleNotFound
@@ -195,6 +209,14 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "player_target_offline", "\(name) is offline and no Apple TV is linked to wake it. Pair the Apple TV in Settings > Apple TV, then link it to this screen.")
         case .playerQueueFull:
             (409, "player_queue_full", "The screen has too many commands waiting. Try again in a moment.")
+        case .pairingRateLimited:
+            (429, "pairing_rate_limited", "Too many pairing requests. Wait a minute and try again.")
+        case .pairingFull:
+            (429, "pairing_full", "Too many pairing requests are open. Wait for them to expire or deny them.")
+        case .pairingNotFound:
+            (404, "pairing_not_found", "No open pairing request matches. It may have expired.")
+        case .pairingCodeMismatch:
+            (409, "pairing_code_mismatch", "The code does not match that pairing request.")
         case .commandFailed(let message):
             (409, "command_failed", message)
         case .metadataUnavailable:
@@ -236,6 +258,7 @@ final class CargoRemoteAPIRouter {
     private let playerRegistry: CargoRemotePlayerRegistry
     private let playbackSessions: CargoPlaybackSessionStore
     private let knownScreens: CargoKnownScreens
+    private let screenPairings: CargoScreenPairingStore
     private let waker: CargoScreenWaking?
     private var wakeStartedAt: [UUID: Date] = [:]
     /// A screen that a wake already targeted is not woken again for this long.
@@ -251,9 +274,11 @@ final class CargoRemoteAPIRouter {
         playerRegistry: CargoRemotePlayerRegistry? = nil,
         playbackSessions: CargoPlaybackSessionStore = CargoPlaybackSessionStore(),
         knownScreens: CargoKnownScreens = CargoKnownScreens(),
+        screenPairings: CargoScreenPairingStore = CargoScreenPairingStore(),
         waker: CargoScreenWaking? = nil
     ) {
         self.knownScreens = knownScreens
+        self.screenPairings = screenPairings
         self.waker = waker
         self.controller = controller
         self.token = token
@@ -283,7 +308,7 @@ final class CargoRemoteAPIRouter {
         do {
             // Playback URLs use a short-lived capability in the query. `path`
             // strips that query before request logging.
-            guard isAuthorized(request) || isPublicDiscovery(request) || isPlaybackStreamRequest(request) else {
+            guard isAuthorized(request) || isPublicDiscovery(request) || isPublicPairing(request) || isPlaybackStreamRequest(request) else {
                 throw CargoRemoteAPIError.unauthorized
             }
             response = try await route(request, requestID: requestID)
@@ -340,6 +365,18 @@ final class CargoRemoteAPIRouter {
         case "/v1/presence/unregister":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try unregisterPresence(request, requestID: requestID)
+        case "/v1/pairing/requests":
+            switch request.method {
+            case "POST": return try createPairing(request, requestID: requestID)
+            case "GET": return success(screenPairings.pending(), requestID: requestID)
+            default: throw CargoRemoteAPIError.methodNotAllowed
+            }
+        case "/v1/pairing/poll":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try pollPairing(request, requestID: requestID)
+        case "/v1/pairing/approve", "/v1/pairing/deny":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try decidePairing(request, approve: request.path.hasSuffix("approve"), requestID: requestID)
         case "/v1/players":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(playerRegistry.players(), requestID: requestID)
@@ -1032,6 +1069,87 @@ final class CargoRemoteAPIRouter {
 
     private func isPublicDiscovery(_ request: CargoAPIRequest) -> Bool {
         request.path == "/v1/discovery" && request.method == "GET"
+    }
+
+    /// A screen has no token yet. These two routes are open and rate limited.
+    private func isPublicPairing(_ request: CargoAPIRequest) -> Bool {
+        request.method == "POST" && (request.path == "/v1/pairing/requests" || request.path == "/v1/pairing/poll")
+    }
+
+    private func createPairing(_ request: CargoAPIRequest, requestID: String) throws -> CargoAPIResponse {
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoScreenPairingRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON screen name.")
+        }
+        do {
+            let created = try screenPairings.create(
+                screenName: payload.screenName,
+                platform: payload.platform,
+                address: request.remoteAddress
+            )
+            logger.info("pairing requested \(created.requestID.uuidString.lowercased(), privacy: .public)")
+            let resident = presenceRegistry.snapshot()
+            return success(
+                CargoScreenPairingTicket(
+                    requestID: created.requestID,
+                    code: created.code,
+                    secret: created.secret,
+                    expiresAt: created.expiresAt,
+                    residentID: presenceRegistry.residentID,
+                    residentName: resident.residentName
+                ),
+                requestID: requestID
+            )
+        } catch CargoScreenPairingStore.StoreError.rateLimited {
+            throw CargoRemoteAPIError.pairingRateLimited
+        } catch CargoScreenPairingStore.StoreError.tooManyOpenRequests {
+            throw CargoRemoteAPIError.pairingFull
+        }
+    }
+
+    private func pollPairing(_ request: CargoAPIRequest, requestID: String) throws -> CargoAPIResponse {
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoScreenPairingPoll.self, from: request.body),
+              payload.secret.utf8.count <= 128 else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON request ID and secret.")
+        }
+        do {
+            let state = try screenPairings.poll(
+                requestID: payload.requestID,
+                secret: payload.secret,
+                address: request.remoteAddress
+            )
+            // The shared resident token goes only to the screen that holds the
+            // secret, once, in this response body.
+            return success(
+                CargoScreenPairingStatus(state: state, token: state == .approved ? token : nil),
+                requestID: requestID
+            )
+        } catch CargoScreenPairingStore.StoreError.rateLimited {
+            throw CargoRemoteAPIError.pairingRateLimited
+        }
+    }
+
+    private func decidePairing(_ request: CargoAPIRequest, approve: Bool, requestID: String) throws -> CargoAPIResponse {
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoScreenPairingDecision.self, from: request.body),
+              payload.requestID != nil || payload.code != nil else {
+            throw CargoRemoteAPIError.badRequest("Send a request ID or a 6-digit code.")
+        }
+        if let code = payload.code, !CargoScreenPairingCode.isValid(code) {
+            throw CargoRemoteAPIError.badRequest("The code has 6 digits.")
+        }
+        do {
+            let result = approve
+                ? try screenPairings.approve(requestID: payload.requestID, code: payload.code)
+                : try screenPairings.deny(requestID: payload.requestID, code: payload.code)
+            logger.info("pairing \(approve ? "approved" : "denied", privacy: .public) \(result.requestID.uuidString.lowercased(), privacy: .public)")
+            return success(result, requestID: requestID)
+        } catch CargoScreenPairingStore.DecisionError.notFound {
+            throw CargoRemoteAPIError.pairingNotFound
+        } catch CargoScreenPairingStore.DecisionError.codeMismatch {
+            throw CargoRemoteAPIError.pairingCodeMismatch
+        }
     }
 
     private func isPlaybackStreamRequest(_ request: CargoAPIRequest) -> Bool {

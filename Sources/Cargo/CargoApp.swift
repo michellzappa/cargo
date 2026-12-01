@@ -25,6 +25,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let remoteAPIEventFeed = CargoRemoteEventFeed()
     private lazy var remotePlayerRegistry = CargoRemotePlayerRegistry(presence: coordinator.remotePresenceRegistry)
     private var remoteAPIServer: CargoHTTPServer?
+    private let bonjour = CargoBonjourAdvertiser()
     private var remoteAPIToken: String?
     private var remoteAPIScope: CargoRemoteNetworkScope?
     private var theaterServer: TheaterHTTPServer?
@@ -116,6 +117,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         refreshTask?.cancel()
         remoteAPIServer?.stop()
+        bonjour.stop()
         theaterServer?.stop()
         Task {
             await TheaterMediaEngine.shared.stopAll()
@@ -175,6 +177,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.playerRegistry = remotePlayerRegistry
         remoteAPIServer?.stop()
         remoteAPIServer = nil
+        bonjour.stop()
         do {
             let token = try keychainStore.ensureRemoteAPIToken()
             let scope = coordinator.state.settings.remoteNetworkScope
@@ -185,6 +188,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 presenceRegistry: coordinator.remotePresenceRegistry,
                 playerRegistry: remotePlayerRegistry,
                 knownScreens: coordinator.knownScreens,
+                screenPairings: coordinator.screenPairings,
                 waker: coordinator.screenWaker
             )
             let configuration = CargoHTTPServer.Configuration(
@@ -198,9 +202,17 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             remoteAPIServer = server
             remoteAPIToken = token
             remoteAPIScope = scope
+            // Only a resident that listens beyond this Mac is findable.
+            bonjour.update(
+                enabled: scope == .localNetwork,
+                id: coordinator.remotePresenceRegistry.residentID,
+                name: coordinator.remotePresenceRegistry.snapshot().residentName,
+                port: CargoHTTPServer.Configuration.defaultPort
+            )
         } catch {
             remoteAPIToken = nil
             remoteAPIScope = nil
+            bonjour.stop()
             NSLog("Cargo remote API could not start: %@", error.localizedDescription)
         }
     }

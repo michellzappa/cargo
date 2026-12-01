@@ -27,6 +27,7 @@ final class CargoTVOSClientModel {
     var playbackStartPosition: Double?
     var playerController: CargoTVOSPlayerController?
     var screenName: String
+    let codePairing = CargoTVOSCodePairing()
 
     @ObservationIgnored private var isAppActive = true
     @ObservationIgnored private var commandTask: Task<Void, Never>?
@@ -62,6 +63,11 @@ final class CargoTVOSClientModel {
         UserDefaults.standard.set(clientID.uuidString, forKey: "clientID")
         screenName = Self.storedScreenName()
         lastCommandID = UserDefaults.standard.string(forKey: "lastPlayerCommandID").flatMap(UUID.init)
+        codePairing.onApproved = { [weak self] address, token in
+            guard let self else { return nil }
+            await self.connect(address: address, token: token)
+            return self.isConnected ? nil : (self.connectionError ?? "Cargo could not connect.")
+        }
     }
 
     private static func storedScreenName() -> String {

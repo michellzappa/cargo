@@ -121,7 +121,8 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
                 method: requestHead.method.rawValue,
                 uri: requestHead.uri,
                 headers: Self.headers(from: requestHead.headers),
-                body: Data(requestBody.readBytes(length: requestBody.readableBytes) ?? [])
+                body: Data(requestBody.readBytes(length: requestBody.readableBytes) ?? []),
+                remoteAddress: context.remoteAddress?.ipAddress
             )
             let responder = self.responder
             let writer = CargoHTTPResponseWriter(handler: self, context: context)
