@@ -410,6 +410,7 @@ struct CargoTitleDetailView: View {
     @State private var bookmarkFeedback = 0
     @State private var changingSubscription = false
     @State private var openingPlayback: CargoPlaybackRequest?
+    @State private var theaterSelection: CargoTheaterShareSelection?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let detail: CargoTitleDetail
@@ -511,6 +512,7 @@ struct CargoTitleDetailView: View {
             enrichment = loaded
         }
         .cargoPlayback($openingPlayback)
+        .sheet(item: $theaterSelection) { CargoTheaterShareSheet(selection: $0) }
     }
 
     private var detailContent: some View {
@@ -842,6 +844,12 @@ struct CargoTitleDetailView: View {
                     itemID: item.id, style: .card, busy: openingPlayback != nil,
                     onLocal: { openingPlayback = $0 }
                 )
+            }
+            if model.snapshot?.theaterSharingEnabled == true, let item = resolvedLibraryItem {
+                ForEach(CargoTheaterShareSelection.choices(for: item), id: \.selection.id) { choice in
+                    titleAction(choice.label, icon: "play.rectangle") { theaterSelection = choice.selection }
+                        .disabled(!model.isConnected)
+                }
             }
             if let action = detail.action, !hasReleaseAction {
                 titleAction(actionLabel(for: action), icon: actionSymbol(for: action)) {
