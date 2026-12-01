@@ -43,6 +43,11 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 - On Apple TV, Play/Pause on a focused poster or episode starts it. A long
   press opens Play, Start Over, Watchlist and Watched.
 - The Apple TV app needs tvOS 26.
+- The iPhone and iPad app uses more of the standard iOS 26 controls. Discover,
+  filmography and watch history have the system search field. In Discover,
+  Titles, People and Companies show under the field while you search. The mini
+  player sits in the system bar above the tabs (iOS 26.1 and later), and To
+  Watch and Watched no longer have their own background.
 - A title is now on the Watchlist, watched, or neither. Mark Watched removes
   it from the Watchlist. Add to Watchlist on a watched title clears the watched
   state and keeps the viewing history. The Watchlist page has To Watch and

@@ -127,57 +127,44 @@ struct CargoMiniPlayer: View {
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            if let error = model.playerError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-            }
-            HStack(spacing: 12) {
-                Button(action: onOpen) {
-                    HStack(spacing: 12) {
-                        CargoPosterImage(urlString: model.posterURL(for: player), cornerRadius: 6)
-                            .frame(width: 34)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(player.title ?? "Now Playing")
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
+        HStack(spacing: 12) {
+            Button(action: onOpen) {
+                HStack(spacing: 12) {
+                    CargoPosterImage(urlString: model.posterURL(for: player), cornerRadius: 6)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(player.title ?? "Now Playing")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .contentShape(Rectangle())
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Now playing on \(player.screenName)")
+            .accessibilityHint("Opens the remote")
+
+            if player.status == .loading {
+                ProgressView()
+            } else {
+                Button {
+                    haptic += 1
+                    Task { await model.command(player.status == .playing ? .pause : .resume, to: player) }
+                } label: {
+                    Image(systemName: player.status == .playing ? "pause.fill" : "play.fill")
+                        .font(.title3)
+                        .frame(width: 40, height: 36)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Now playing on \(player.screenName)")
-                .accessibilityHint("Opens the remote")
-
-                if player.status == .loading {
-                    ProgressView()
-                } else {
-                    Button {
-                        haptic += 1
-                        Task { await model.command(player.status == .playing ? .pause : .resume, to: player) }
-                    } label: {
-                        Image(systemName: player.status == .playing ? "pause.fill" : "play.fill")
-                            .font(.title3)
-                            .frame(width: 40, height: 40)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(player.status == .playing ? "Pause" : "Play")
-                }
+                .accessibilityLabel(player.status == .playing ? "Pause" : "Play")
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 4)
         .sensoryFeedback(.impact(weight: .light), trigger: haptic)
     }
 }
