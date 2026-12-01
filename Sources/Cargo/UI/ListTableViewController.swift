@@ -36,6 +36,7 @@ struct ListRow {
     /// Poster/artwork shown at the leading edge, loaded lazily.
     var thumbnail: URL? = nil
     var reservesPosterSlot = false
+    var marks: [CargoTitleMark] = []
     var primaryAction: RowAction? = nil
     var menuActions: [RowAction] = []
 }
@@ -77,6 +78,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         let details: [String]
         let summary: String?
         let badge: StatusBadge?
+        let marks: [CargoTitleMark]
         let progress: Double?
         let thumbnail: URL?
         let reservesPosterSlot: Bool
@@ -232,6 +234,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                 details: row.details,
                 summary: row.summary,
                 badge: row.badge,
+                marks: row.marks,
                 progress: row.progress,
                 thumbnail: row.thumbnail,
                 reservesPosterSlot: row.reservesPosterSlot,
@@ -507,6 +510,7 @@ private final class ListCellView: NSTableCellView {
         thumbnailLeading.constant = showsThumbnail ? 10 : 0
         thumbnailView.isHidden = !showsThumbnail
         thumbnailView.load(row.thumbnail, asPoster: row.reservesPosterSlot)
+        thumbnailView.marks = row.marks
         titleLabel.stringValue = row.title
         titleLabel.textColor = row.titleColor ?? Theme.LabelStyle.rowTitle.color
         badgeView.badge = row.badge

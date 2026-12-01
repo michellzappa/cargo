@@ -92,6 +92,15 @@ zip plus `SHA256SUMS` to GitHub Releases.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 
+## Watchlist and Watched
+
+A title is on the Watchlist, watched, or neither, and watched wins. The
+resident enforces this in `CargoCoordinator+PersonalCatalog.swift` and
+`setIMDbLiteBookmark`. The imported IMDb list is read only, so each view hides
+its watched titles. Poster icons come from `CargoTitleMark`. Title menus come
+from `CargoTitleState.swift` (one for Mac, one for iOS). There is no user
+rating.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active

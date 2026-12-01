@@ -18,6 +18,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         let title: String
         let detail: String?
         let thumbnail: URL?
+        let marks: [CargoTitleMark]
         let primaryAction: ActionRenderKey?
         let menuActions: [ActionRenderKey]
     }
@@ -99,6 +100,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
                 title: row.title,
                 detail: row.details.first,
                 thumbnail: row.thumbnail,
+                marks: row.marks,
                 primaryAction: row.primaryAction.map(key),
                 menuActions: row.menuActions.map(key)
             )
@@ -191,6 +193,7 @@ private final class PosterGridItem: NSCollectionViewItem {
 
     func configure(with row: ListRow) {
         posterView.load(row.thumbnail)
+        posterView.marks = row.marks
         action = row.primaryAction
         menuActions = row.menuActions
         titleLabel.stringValue = row.title

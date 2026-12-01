@@ -90,6 +90,7 @@ struct CargoTVOSLibraryView: View {
 }
 
 private struct CargoTVOSTitleCard: View {
+    @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
     var body: some View {
@@ -97,6 +98,9 @@ private struct CargoTVOSTitleCard: View {
             CargoTVOSPosterView(url: item.metadata?.posterURL, fallback: item.kind == .movie ? "film" : "tv")
                 .frame(width: 220, height: 325)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(alignment: .topTrailing) {
+                    CargoTVOSTitleMarks(item: item)
+                }
                 .overlay(alignment: .bottomLeading) {
                     Text(item.kind == .movie ? "MOVIE" : "SERIES")
                         .font(.caption2.weight(.bold))
@@ -229,5 +233,32 @@ struct CargoTVOSPosterView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+    }
+}
+
+/// Watched or On Watchlist, in the top right corner of a poster.
+struct CargoTVOSTitleMarks: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let item: CargoRemoteLibraryItem
+
+    private var marks: [CargoTitleMark] {
+        guard let snapshot = model.snapshot, let title = item.personalTitle else { return [] }
+        let listed = snapshot.imdbLiteBookmarks.contains { $0.title.personalTitle.matches(title) }
+            || title.imdbID.map { id in snapshot.watchlist.contains { $0.id == id } } == true
+        return CargoTitleMark.marks(for: title, catalog: snapshot.personalCatalog, onWatchlist: listed)
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(marks) { mark in
+                Image(systemName: mark.symbolName)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 46, height: 46)
+                    .background(.black.opacity(0.72), in: Circle())
+                    .accessibilityLabel(mark.label)
+            }
+        }
+        .padding(12)
     }
 }

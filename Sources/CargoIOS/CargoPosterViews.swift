@@ -113,15 +113,17 @@ struct CargoPosterCard: View {
     let subtitle: String?
     let posterURL: String?
     let badge: String?
+    let marks: [CargoTitleMark]
     let onOpen: (() -> Void)?
     let onOpenLibrary: (() -> Void)?
 
     init(title: String, subtitle: String? = nil, posterURL: String?, badge: String? = nil,
-         onOpen: (() -> Void)? = nil, onOpenLibrary: (() -> Void)? = nil) {
+         marks: [CargoTitleMark] = [], onOpen: (() -> Void)? = nil, onOpenLibrary: (() -> Void)? = nil) {
         self.title = title
         self.subtitle = subtitle
         self.posterURL = posterURL
         self.badge = badge
+        self.marks = marks
         self.onOpen = onOpen
         self.onOpenLibrary = onOpenLibrary
     }
@@ -136,18 +138,22 @@ struct CargoPosterCard: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if let onOpenLibrary {
-                Button(action: onOpenLibrary) {
-                    Image(systemName: "film.stack")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .frame(width: 44, height: 44)
-                        .background(Color.cargoAccent, in: Circle())
+            VStack(spacing: 6) {
+                // The Library button replaces the Library icon.
+                CargoTitleMarks(marks: onOpenLibrary == nil ? marks : marks.filter { $0 != .inLibrary })
+                if let onOpenLibrary {
+                    Button(action: onOpenLibrary) {
+                        Image(systemName: "film.stack")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.black)
+                            .frame(width: 44, height: 44)
+                            .background(Color.cargoAccent, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open in Library")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open in Library")
-                .padding(6)
             }
+            .padding(6)
         }
     }
 
@@ -250,6 +256,7 @@ struct CargoMediaLine: View {
     let badge: String?
     let progress: Double?
     let error: String?
+    let marks: [CargoTitleMark]
 
     init(
         title: String,
@@ -257,7 +264,8 @@ struct CargoMediaLine: View {
         posterURL: String? = nil,
         badge: String? = nil,
         progress: Double? = nil,
-        error: String? = nil
+        error: String? = nil,
+        marks: [CargoTitleMark] = []
     ) {
         self.title = title
         self.subtitle = subtitle
@@ -265,6 +273,7 @@ struct CargoMediaLine: View {
         self.badge = badge
         self.progress = progress
         self.error = error
+        self.marks = marks
     }
 
     var body: some View {
@@ -272,6 +281,9 @@ struct CargoMediaLine: View {
             CargoPosterImage(urlString: posterURL, cornerRadius: 8)
                 .frame(width: 56, height: 84)
                 .clipped()
+                .overlay(alignment: .topTrailing) {
+                    CargoTitleMarks(marks: marks, size: 18).padding(2)
+                }
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
@@ -584,10 +596,6 @@ struct CargoTitleDetailView: View {
 
                     titleActions
 
-                    if let title = personalTitle {
-                        personalActions(title)
-                    }
-
                     if let awards = presentation?.awards {
                         Label(awards, systemImage: "trophy")
                             .font(.caption)
@@ -775,7 +783,8 @@ struct CargoTitleDetailView: View {
                                                 posterURL: hit.posterURL,
                                                 badge: hit.tmdbRating.flatMap {
                                                     $0 > 0 ? $0.formatted(.number.precision(.fractionLength(1))) : nil
-                                                }
+                                                },
+                                                marks: model.titleMarks(for: hit.personalTitle, inLibrary: hit.libraryItemID != nil)
                                             )
                                             .frame(width: 112)
                                         }
@@ -850,7 +859,9 @@ struct CargoTitleDetailView: View {
             }
             if let hit = resolvedBookmarkHit {
                 let saved = model.isIMDbLiteBookmarked(hit)
-                titleAction(saved ? "Remove from Watchlist" : "Save to Watchlist", icon: saved ? "bookmark.slash" : "bookmark") {
+                let listed = model.isOnWatchlist(hit.personalTitle)
+                titleAction(saved || listed ? "On Watchlist" : "Add to Watchlist",
+                            icon: saved || listed ? "bookmark.fill" : "bookmark") {
                     Task {
                         await model.setIMDbLiteBookmark(hit, isSaved: !saved)
                         if model.isIMDbLiteBookmarked(hit) != saved {
@@ -858,8 +869,11 @@ struct CargoTitleDetailView: View {
                         }
                     }
                 }
-                .accessibilityHint(saved ? "Removes this title from your watchlist" : "Adds this title to your watchlist")
-                .disabled(!model.isConnected)
+                .accessibilityHint(saved ? "Removes this title from your Watchlist" : "Adds this title to your Watchlist")
+                .disabled(!model.isConnected || (listed && !saved))
+            }
+            if let title = personalTitle {
+                CargoWatchedControl(title: title, episode: nil)
             }
             if trailerRequest != nil {
                 titleAction("Watch Trailer", icon: "play.rectangle") { showingTrailer = true }
@@ -920,34 +934,6 @@ struct CargoTitleDetailView: View {
             button.buttonStyle(.glass)
         } else {
             button.buttonStyle(.bordered)
-        }
-    }
-
-    private func personalActions(_ title: CargoPersonalTitle) -> some View {
-        let rating = model.snapshot?.personalCatalog.entry(for: title)?.rating
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Your Activity").font(.headline)
-            HStack {
-                Menu {
-                    ForEach((1...5).reversed(), id: \.self) { value in
-                        Button(value == rating ? "\(value) stars · Selected" : "\(value) stars") {
-                            Task { await model.execute(.editPersonalCatalog(.setRating(title: title, rating: value))) }
-                        }
-                    }
-                    if rating != nil {
-                        Button("Clear Rating") {
-                            Task { await model.execute(.editPersonalCatalog(.setRating(title: title, rating: nil))) }
-                        }
-                    }
-                } label: {
-                    Label(rating.map { "Your Rating · \($0) / 5" } ?? "Your Rating", systemImage: "star")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!model.isConnected)
-                if title.mediaType == .movie {
-                    CargoWatchedControl(title: title, episode: nil)
-                }
-            }
         }
     }
 
@@ -1081,11 +1067,14 @@ struct CargoWatchedControl: View {
             if watched {
                 Menu {
                     Button("Mark Unwatched") { setWatched(false) }
-                    Button("Log Another Watch") {
-                        Task {
-                            await model.execute(.editPersonalCatalog(.recordRewatch(
-                                title: title, episode: episode, requestID: UUID()
-                            )))
+                    // A whole series has no single watch to log again.
+                    if episode != nil || title.mediaType == .movie {
+                        Button("Log Another Watch") {
+                            Task {
+                                await model.execute(.editPersonalCatalog(.recordRewatch(
+                                    title: title, episode: episode, requestID: UUID()
+                                )))
+                            }
                         }
                     }
                 } label: {
@@ -1150,4 +1139,24 @@ func cargoIMDbLiteKey(forExternalURL value: String?, expectedMediaType: String) 
           let id = Int(parts[1]), id > 0,
           expectedMediaType == "movie" || expectedMediaType == "tv" else { return nil }
     return "tmdb:\(expectedMediaType):\(id)"
+}
+
+/// State icons for the top right corner of a poster.
+struct CargoTitleMarks: View {
+    let marks: [CargoTitleMark]
+    var size: CGFloat = 28
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(marks) { mark in
+                Image(systemName: mark.symbolName)
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(.black.opacity(0.72), in: Circle())
+                    .accessibilityLabel(mark.label)
+            }
+        }
+        .allowsHitTesting(false)
+    }
 }

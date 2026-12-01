@@ -5,6 +5,21 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ## Unreleased
 
+### Changed
+
+- A title is now on the Watchlist, watched, or neither. Mark Watched removes
+  it from the Watchlist. Add to Watchlist on a watched title clears the watched
+  state and keeps the viewing history. The Watchlist page has To Watch and
+  Watched. Every title menu on Mac, iPhone and iPad offers both actions.
+  Posters show an icon in the top right corner, also on Apple TV.
+- Mark Watched on a series marks all aired episodes. One unwatched episode
+  clears the series.
+- Playback in Cargo marks a movie or episode watched at 90 percent.
+
+### Removed
+
+- Removed your own star rating. TMDB, IMDb and critic ratings stay.
+
 ### Added
 
 - Added a new Discover on Mac and iPhone. A Movies | TV switch sits at the

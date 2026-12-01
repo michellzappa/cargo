@@ -55,7 +55,7 @@ enum CargoCLI {
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
       state                    the whole snapshot
-      personal-catalog         ratings, watched state, and viewing history
+      personal-catalog         watched state and viewing history
       pending-trash            library items waiting to move to Trash
       discover [--kind movie|tv] [--source trending|new|top|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>]
                [--genre <id>] [--from <year>] [--to <year>] [--min-rating <x>] [--hide-library] [--hide-watchlist]

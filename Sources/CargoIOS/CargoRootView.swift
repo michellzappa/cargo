@@ -669,7 +669,8 @@ struct CargoLibraryView: View {
                                     title: item.title,
                                     subtitle: detail(for: item),
                                     posterURL: item.metadata?.posterURL,
-                                    badge: badge(for: item)
+                                    badge: badge(for: item),
+                                    marks: model.titleMarks(for: item.personalTitle)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -692,7 +693,8 @@ struct CargoLibraryView: View {
                                 title: item.title,
                                 subtitle: detail(for: item),
                                 posterURL: item.metadata?.posterURL,
-                                badge: badge(for: item)
+                                badge: badge(for: item),
+                                marks: model.titleMarks(for: item.personalTitle)
                             )
                         }
                         .buttonStyle(.plain)
@@ -711,6 +713,7 @@ struct CargoLibraryView: View {
 
     @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
+        CargoTitleStateMenu(title: item.personalTitle)
         if item.kind == .movie {
             CargoPlayMenuItems(itemID: item.id, onLocal: { openingPlayback = $0 })
                 .disabled(!model.isConnected || openingPlayback != nil)
@@ -1054,24 +1057,30 @@ struct CargoWatchlistView: View {
     @State private var selectedSavedBookmark: CargoIMDbLiteBookmark?
     @State private var directSavedRelease: CargoIMDbLiteBookmark?
     @State private var savedDetailReleaseQuery: String?
+    @State private var showsWatched = false
+    @State private var selectedWatched: CargoTitleDetail?
+    @State private var watchedReleaseQuery: String?
 
-    private var savedBookmarks: [(bookmark: CargoIMDbLiteBookmark, badge: String)] {
-        sort.ordered(model.snapshot?.imdbLiteBookmarks ?? [], date: { $0.savedAt }, title: { $0.title.title }).compactMap { bookmark in
+    private var watchedEntries: [CargoPersonalMediaEntry] {
+        sort.ordered(model.snapshot?.personalCatalog.watchedTitles ?? [], date: { $0.updatedAt }, title: { $0.title.title })
+    }
+
+    private var savedBookmarks: [CargoIMDbLiteBookmark] {
+        sort.ordered(model.snapshot?.imdbLiteBookmarks ?? [], date: { $0.savedAt }, title: { $0.title.title }).filter { bookmark in
+            if model.isWatched(bookmark.title.personalTitle) { return false }
             let inLibrary = bookmark.title.libraryItemID != nil
-            let badge = inLibrary ? "In Library" : "In Watchlist"
-            let matches: Bool
             switch filter {
-            case .all: matches = true
-            case .wanted: matches = !inLibrary
-            case .onPutIO, .inInbox: matches = false
-            case .inLibrary: matches = inLibrary
+            case .all: return true
+            case .wanted: return !inLibrary
+            case .onPutIO, .inInbox: return false
+            case .inLibrary: return inLibrary
             }
-            return matches ? (bookmark, badge) : nil
         }
     }
 
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
         sort.ordered(model.snapshot?.watchlist ?? [], date: { $0.addedAt }, title: { $0.title }).compactMap { item in
+            if model.isWatched(item.personalTitle) { return nil }
             let status = status(for: item)
             let matches: Bool
             switch filter {
@@ -1087,7 +1096,47 @@ struct CargoWatchlistView: View {
 
     var body: some View {
         NavigationStack {
-            watchlistContent
+            Group {
+                if showsWatched { watchedContent } else { watchlistContent }
+            }
+            .safeAreaInset(edge: .top) {
+                Picker("Show", selection: $showsWatched) {
+                    Text("To Watch").tag(false)
+                    Text("Watched").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+                .background(.bar)
+            }
+            .sheet(item: $selectedWatched) { detail in
+                CargoTitleDetailView(detail: detail, dismissesAfterSearch: false) { action in
+                    switch action {
+                    case .searchReleases(let query):
+                        watchedReleaseQuery = query
+                    case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
+                        Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+                    case .playLibraryItem(let id):
+                        Task { await model.execute(.playLibraryItem(id: id)) }
+                    case .playLibraryEpisode(let id, let season, let episode):
+                        Task { await model.execute(.playLibraryEpisode(id: id, season: season, episode: episode)) }
+                    }
+                }
+                .sheet(isPresented: Binding(
+                    get: { watchedReleaseQuery != nil },
+                    set: { if !$0 { watchedReleaseQuery = nil } }
+                )) {
+                    if let watchedReleaseQuery {
+                        NavigationStack {
+                            ScrollView {
+                                CargoIMDbLiteChillSearchResultsView(query: watchedReleaseQuery, returnTitle: "Done") {
+                                    self.watchedReleaseQuery = nil
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             .refreshable { await model.refresh() }
             .navigationTitle("My Watchlist")
             .toolbar {
@@ -1172,6 +1221,67 @@ struct CargoWatchlistView: View {
     }
 
     @ViewBuilder
+    private var watchedContent: some View {
+        if watchedEntries.isEmpty {
+            ContentUnavailableView("Nothing watched yet", systemImage: "checkmark.circle",
+                                   description: Text("Mark a title watched to list it here."))
+        } else if viewMode == .posters {
+            ScrollView {
+                CargoPosterGrid {
+                    ForEach(watchedEntries, id: \.title.key) { entry in
+                        Button { selectedWatched = detail(forWatched: entry.title) } label: {
+                            CargoPosterCard(
+                                title: entry.title.title,
+                                subtitle: entry.title.year.map(String.init),
+                                posterURL: entry.title.posterURL,
+                                marks: [.watched]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { CargoTitleStateMenu(title: entry.title) }
+                    }
+                }
+                .padding()
+            }
+        } else {
+            List(watchedEntries, id: \.title.key) { entry in
+                Button { selectedWatched = detail(forWatched: entry.title) } label: {
+                    CargoMediaLine(
+                        title: entry.title.title,
+                        subtitle: entry.title.year.map(String.init),
+                        posterURL: entry.title.posterURL,
+                        marks: [.watched]
+                    )
+                }
+                .buttonStyle(.plain)
+                .contextMenu { CargoTitleStateMenu(title: entry.title) }
+            }
+        }
+    }
+
+    private func detail(forWatched title: CargoPersonalTitle) -> CargoTitleDetail {
+        CargoTitleDetail(
+            id: "watched-\(title.key ?? title.title)",
+            title: title.title,
+            subtitle: [title.year.map(String.init), title.mediaType == .tv ? "TV" : "Movie"]
+                .compactMap { $0 }
+                .joined(separator: " · "),
+            posterURL: title.posterURL,
+            rating: nil,
+            ratingSource: nil,
+            overview: nil,
+            metadataLine: "Watched",
+            action: model.isConnected ? .searchReleases(query: title.displayTitle) : nil,
+            subscribeSeries: title.mediaType == .tv
+                ? model.seriesSubscribeAction(imdbID: title.imdbID, tmdbID: title.tmdbID, title: title.title, year: title.year)
+                : nil,
+            episodes: [],
+            imdbLiteKey: title.key,
+            bookmarkHit: title.watchlistHit
+        )
+    }
+
+    @ViewBuilder
     private var watchlistContent: some View {
         if viewMode == .posters {
             ScrollView {
@@ -1181,17 +1291,18 @@ struct CargoWatchlistView: View {
                             Text("Saved Titles")
                                 .font(.title3.weight(.semibold))
                             CargoPosterGrid {
-                                ForEach(savedBookmarks, id: \.bookmark.id) { entry in
-                                    Button { selectedSavedBookmark = entry.bookmark } label: {
+                                ForEach(savedBookmarks) { bookmark in
+                                    Button { selectedSavedBookmark = bookmark } label: {
                                         CargoPosterCard(
-                                            title: entry.bookmark.title.title,
-                                            subtitle: subtitle(for: entry.bookmark.title),
-                                            posterURL: entry.bookmark.title.posterURL,
-                                            badge: entry.badge
+                                            title: bookmark.title.title,
+                                            subtitle: subtitle(for: bookmark.title),
+                                            posterURL: bookmark.title.posterURL,
+                                            marks: model.titleMarks(for: bookmark.title.personalTitle,
+                                                                    inLibrary: bookmark.title.libraryItemID != nil)
                                         )
                                     }
                                     .buttonStyle(.plain)
-                                    .contextMenu { savedBookmarkMenu(entry.bookmark) }
+                                    .contextMenu { savedBookmarkMenu(bookmark) }
                                 }
                             }
                         }
@@ -1212,7 +1323,9 @@ struct CargoWatchlistView: View {
                                             title: entry.item.title,
                                             subtitle: subtitle(for: entry.item),
                                             posterURL: entry.item.metadata?.posterURL,
-                                            badge: entry.status
+                                            badge: entry.status == "In Library" ? nil : entry.status,
+                                            marks: model.titleMarks(for: entry.item.personalTitle,
+                                                                    inLibrary: entry.status == "In Library")
                                         )
                                     }
                                     .buttonStyle(.plain)
@@ -1228,17 +1341,18 @@ struct CargoWatchlistView: View {
             List {
                 if !savedBookmarks.isEmpty {
                     Section("Saved Titles") {
-                        ForEach(savedBookmarks, id: \.bookmark.id) { entry in
-                            Button { selectedSavedBookmark = entry.bookmark } label: {
+                        ForEach(savedBookmarks) { bookmark in
+                            Button { selectedSavedBookmark = bookmark } label: {
                                 CargoMediaLine(
-                                    title: entry.bookmark.title.title,
-                                    subtitle: subtitle(for: entry.bookmark.title),
-                                    posterURL: entry.bookmark.title.posterURL,
-                                    badge: entry.badge
+                                    title: bookmark.title.title,
+                                    subtitle: subtitle(for: bookmark.title),
+                                    posterURL: bookmark.title.posterURL,
+                                    marks: model.titleMarks(for: bookmark.title.personalTitle,
+                                                                    inLibrary: bookmark.title.libraryItemID != nil)
                                 )
                             }
                             .buttonStyle(.plain)
-                            .contextMenu { savedBookmarkMenu(entry.bookmark) }
+                            .contextMenu { savedBookmarkMenu(bookmark) }
                         }
                     }
                 }
@@ -1254,7 +1368,9 @@ struct CargoWatchlistView: View {
                                     title: entry.item.title,
                                     subtitle: subtitle(for: entry.item),
                                     posterURL: entry.item.metadata?.posterURL,
-                                    badge: entry.status
+                                    badge: entry.status == "In Library" ? nil : entry.status,
+                                            marks: model.titleMarks(for: entry.item.personalTitle,
+                                                                    inLibrary: entry.status == "In Library")
                                 )
                             }
                             .buttonStyle(.plain)
@@ -1349,7 +1465,7 @@ struct CargoWatchlistView: View {
             rating: hit.tmdbRating,
             ratingSource: hit.tmdbRating == nil ? nil : "TMDB",
             overview: hit.overview,
-            metadataLine: hit.libraryItemID != nil ? "In Library" : "In Watchlist",
+            metadataLine: hit.libraryItemID != nil ? "In Library" : "On Watchlist",
             action: model.isConnected ? .searchReleases(query: query) : nil,
             subscribeSeries: hit.mediaType == .tv
                 ? model.seriesSubscribeAction(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)
@@ -1372,10 +1488,7 @@ struct CargoWatchlistView: View {
         Button("View Details", systemImage: "info.circle") { selectedSavedBookmark = bookmark }
         Button("Find Releases", systemImage: "magnifyingglass") { directSavedRelease = bookmark }
             .disabled(!model.isConnected)
-        Button("Remove from Watchlist", systemImage: "bookmark.slash") {
-            Task { await model.setIMDbLiteBookmark(bookmark.title, isSaved: false) }
-        }
-        .disabled(!model.isConnected)
+        CargoTitleStateMenu(title: bookmark.title.personalTitle, hit: bookmark.title)
         if let libraryItem = bookmark.title.libraryItemID.flatMap({ id in model.snapshot?.library.first { $0.id == id } }) {
             Button("Open in Library", systemImage: "film.stack") { model.requestedLibraryItem = libraryItem }
         }
@@ -1383,6 +1496,7 @@ struct CargoWatchlistView: View {
 
     @ViewBuilder private func watchlistMenu(_ item: CargoRemoteWatchlistItem) -> some View {
         Button("View Details", systemImage: "info.circle") { selectedItem = item }
+        CargoTitleStateMenu(title: item.personalTitle)
         let type = item.titleType?.lowercased() ?? ""
         let isSeries = item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series")
         if isSeries {
@@ -1976,7 +2090,6 @@ struct CargoHistoryView: View {
     private func viewingRow(_ event: CargoViewingEvent) -> some View {
         let available = model.snapshot?.libraryAvailable != false
             && model.snapshot?.library.contains { $0.contains(event.title, episode: event.episode) } == true
-        let rating = model.snapshot?.personalCatalog.entry(for: event.title)?.rating
         return Button {
             selectedTitle = CargoTitleDetail(
                 id: event.id.uuidString, title: event.title.title, subtitle: event.title.year.map(String.init) ?? "",
@@ -1990,7 +2103,6 @@ struct CargoHistoryView: View {
                 Text(event.watchedAt, format: .dateTime.year().month().day().hour().minute())
                 Text(event.source == .manual ? "Logged manually" : "Playback")
                 Text(available ? "In Library" : "Unavailable")
-                if let rating { Text("Your Rating · \(rating) / 5") }
             }
             .font(.caption)
             .foregroundStyle(.secondary)

@@ -307,11 +307,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             self?.coordinator.requestChillSearch(query: chillQuery)
         }
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
-        let toggleSave = RowAction(title: isSaved ? "Remove from Watchlist" : "Save to Watchlist") { [weak self] in
-            self?.toggleBookmark(hit, isSaved: !isSaved)
-        }
+        let personal = hit.personalTitle
 
-        var menu = [openDetails, searchReleases, toggleSave]
+        var menu = [openDetails, searchReleases] + coordinator.titleStateActions(personal, hit: hit)
         if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
             menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
         }
@@ -331,7 +329,11 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let presentation: CargoDiscoverRowPresentation? = isListMode
             ? CargoDiscoverRowPresentation(hit: hit, isSaved: isSaved)
             : nil
-        let status = CargoDiscoverRowPresentation.status(for: hit, isSaved: isSaved)
+        let watched = coordinator.dashboardState.personalCatalog.isWatched(personal)
+        let marks = CargoTitleMark.marks(
+            for: personal, catalog: coordinator.dashboardState.personalCatalog,
+            onWatchlist: !watched && (isSaved || hit.isWatchlisted), inLibrary: hit.libraryItemID != nil
+        )
         let posterMetadata = [
             hit.mediaType == .movie ? "Movie" : "TV",
             hit.year.map(String.init),
@@ -351,21 +353,12 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             title: isListMode ? hit.title : (hit.year.map { "\(hit.title) (\($0))" } ?? hit.title),
             details: details,
             summary: presentation?.synopsis,
-            badge: badge(for: status),
             thumbnail: hit.posterURL.flatMap(URL.init(string:)),
             reservesPosterSlot: isListMode,
+            marks: marks,
             primaryAction: openDetails,
             menuActions: menu
         )
-    }
-
-    private func badge(for status: CargoDiscoverRowStatus?) -> StatusBadge? {
-        guard let status else { return nil }
-        return switch status {
-        case .inLibrary: .success(status.label)
-        case .savedInCargo: .highlight(status.label)
-        case .imdbWatchlist: .warning(status.label)
-        }
     }
 
     private func roleSummary(for credit: CargoIMDbLitePersonCredit) -> String? {
@@ -377,18 +370,6 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             values.append(credit.crewJobs.isEmpty ? "Crew" : credit.crewJobs.joined(separator: ", "))
         }
         return values.isEmpty ? nil : values.joined(separator: " / ")
-    }
-
-    private func toggleBookmark(_ hit: CargoIMDbLiteSearchHit, isSaved: Bool) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await coordinator.setIMDbLiteBookmark(hit, isSaved: isSaved)
-                reload()
-            } catch {
-                NSAlert(error: error).runModal()
-            }
-        }
     }
 
     private func showDetail(for hit: CargoIMDbLiteSearchHit) {

@@ -979,6 +979,16 @@ final class WatchlistPageViewController: PageViewController {
         }
     }
 
+    private enum Scope: Int {
+        case toWatch, watched
+    }
+
+    private var scope = Scope.toWatch {
+        didSet {
+            reload()
+        }
+    }
+
     /// The tabs above the list, by where a title is in the pipeline.
     enum Filter: Int, CaseIterable {
         case all, wanted, onPutIO, inLibrary
@@ -1001,9 +1011,13 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     override func leadingAccessoryView() -> NSView? {
+        let scopeControl = modernFilterSegments(labels: ["To Watch", "Watched"], action: #selector(scopeChanged(_:)))
+        scopeControl.selectedSegment = scope.rawValue
         let control = modernFilterSegments(labels: Filter.allCases.map(\.label), action: #selector(filterChanged(_:)))
         control.selectedSegment = filter.rawValue
-        let stack = NSStackView(views: [clearSearchButton, control])
+        statusFilterControl = control
+        control.isHidden = scope == .watched
+        let stack = NSStackView(views: [clearSearchButton, scopeControl, control])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
@@ -1022,11 +1036,18 @@ final class WatchlistPageViewController: PageViewController {
     override func refreshAccessories() {
         viewModeControl.selectedSegment = viewMode.rawValue
         clearSearchButton.isHidden = searchQuery.isEmpty
+        statusFilterControl?.isHidden = scope == .watched
     }
 
     @objc private func clearSearch() {
         searchQuery = ""
         reload()
+    }
+
+    private weak var statusFilterControl: NSSegmentedControl?
+
+    @objc private func scopeChanged(_ sender: NSSegmentedControl) {
+        scope = Scope(rawValue: sender.selectedSegment) ?? .toWatch
     }
 
     func focusSearchResult(id: String) {
@@ -1181,7 +1202,9 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     override var emptyState: EmptyState {
-        EmptyState(symbol: "star", title: "No Watchlist titles yet", detail: coordinator.dashboardWatchlistStatus)
+        scope == .watched
+            ? EmptyState(symbol: "checkmark.circle", title: "Nothing watched yet", detail: "Mark a title watched to list it here.")
+            : EmptyState(symbol: "bookmark", title: "No Watchlist titles yet", detail: coordinator.dashboardWatchlistStatus)
     }
 
     override func listActions() -> [RowAction] {
@@ -1199,10 +1222,12 @@ final class WatchlistPageViewController: PageViewController {
 
     override func sections() -> [ListSection] {
         let state = coordinator.dashboardState
+        if scope == .watched { return [ListSection(rows: watchedRows(state: state))] }
         var result: [ListSection] = []
 
         let visibleSaved = sortedSaved(
             state.imdbLiteBookmarks.filter { bookmark in
+                if state.personalCatalog.isWatched(bookmark.title.personalTitle) { return false }
                 let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, bookmark: bookmark)
                 let inLibrary = bookmark.title.libraryItemID != nil
                 switch filter {
@@ -1220,21 +1245,10 @@ final class WatchlistPageViewController: PageViewController {
                 let search = RowAction(title: "Search in Cargo") { [weak self] in
                     self?.coordinator.requestChillSearch(query: chillQuery)
                 }
-                let remove = RowAction(title: "Remove from Watchlist") { [weak self] in
-                    guard let self else { return }
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        do {
-                            try await coordinator.setIMDbLiteBookmark(hit, isSaved: false)
-                        } catch {
-                            NSAlert(error: error).runModal()
-                        }
-                    }
-                }
                 let open = RowAction(title: "View Title") { [weak self] in
                     self?.openTitleCard(DiscoverTitle(hit: hit))
                 }
-                var menu = [open, search, remove]
+                var menu = [open, search] + coordinator.titleStateActions(hit.personalTitle, hit: hit)
                 if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
                     menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
                 }
@@ -1254,13 +1268,12 @@ final class WatchlistPageViewController: PageViewController {
                     hit.mediaType == .movie ? "Movie" : "TV",
                     "Saved \(Formatters.date.string(from: bookmark.savedAt))"
                 ].joined(separator: " · ")
-                let badge: StatusBadge = hit.libraryItemID != nil ? .success("In Library") : .highlight("In Watchlist")
                 return ListRow(
                     id: "saved-\(bookmark.id)",
                     title: hit.year.map { "\(hit.title) (\($0))" } ?? hit.title,
                     details: [savedDetail],
-                    badge: badge,
                     thumbnail: hit.posterURL.flatMap(URL.init(string:)),
+                    marks: coordinator.titleMarks(for: hit.personalTitle, inLibrary: hit.libraryItemID != nil),
                     primaryAction: open,
                     menuActions: menu
                 )
@@ -1269,6 +1282,7 @@ final class WatchlistPageViewController: PageViewController {
         }
 
         let visible = state.imdbWatchlistItems.filter { item in
+            if state.personalCatalog.isWatched(item.personalTitle(metadata: state.metadata[item.id])) { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             let status = status(for: item, state: state).text
             switch filter {
@@ -1294,7 +1308,8 @@ final class WatchlistPageViewController: PageViewController {
             let added = item.addedAt.map { "Added \(Formatters.date.string(from: $0))" } ?? item.id
             let meta = state.metadata[item.id]
             let open = RowAction(title: "View Title") { [weak self] in self?.openWatchlistTitle(item) }
-            var menu = [open, search, browserSearch, imdb]
+            let personal = item.personalTitle(metadata: meta)
+            var menu = [open, search] + coordinator.titleStateActions(personal) + [browserSearch, imdb]
             if let meta {
                 menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
             }
@@ -1308,8 +1323,9 @@ final class WatchlistPageViewController: PageViewController {
                 id: item.id,
                 title: item.year.map { "\(item.title) (\($0))" } ?? item.title,
                 details: [[item.titleType, added].compactMap { $0 }.joined(separator: " · ")],
-                badge: status(for: item, state: state),
+                badge: status(for: item, state: state).text == "In Library" ? nil : status(for: item, state: state),
                 thumbnail: meta?.posterURL,
+                marks: coordinator.titleMarks(for: personal, inLibrary: state.libraryItem(matching: item) != nil),
                 primaryAction: open,
                 menuActions: menu
             )
@@ -1318,6 +1334,43 @@ final class WatchlistPageViewController: PageViewController {
             result.append(ListSection(title: visibleSaved.isEmpty ? nil : "Imported IMDb Watchlist", rows: rows))
         }
         return result
+    }
+
+    private func watchedRows(state: CargoState) -> [ListRow] {
+        var entries = state.personalCatalog.watchedTitles.filter {
+            searchQuery.isEmpty || $0.title.title.localizedCaseInsensitiveContains(searchQuery)
+        }
+        switch sort {
+        case .year: entries.sort { ($0.title.year ?? 0) > ($1.title.year ?? 0) }
+        case .title: entries.sort { $0.title.title.localizedStandardCompare($1.title.title) == .orderedAscending }
+        case .added, .status: break
+        }
+        return entries.map { entry in
+            let title = entry.title
+            let poster = (title.posterURL ?? state.knownPoster(for: title)).flatMap(URL.init(string:))
+            let query = title.year.map { "\(title.title) \($0)" } ?? title.title
+            let open = RowAction(title: "View Title") { [weak self] in
+                self?.openTitleCard(DiscoverTitle(
+                    id: title.key ?? title.title, title: title.title, year: title.year,
+                    kind: title.mediaType == .tv ? .series : .movie, posterURL: poster, overview: nil, rating: nil,
+                    genres: [], networks: [], imdbID: title.imdbID, externalURL: nil,
+                    searchQuery: query, imdbLiteKey: title.key
+                ))
+            }
+            let search = RowAction(title: "Search in Cargo") { [weak self] in
+                self?.coordinator.requestChillSearch(query: query)
+            }
+            return ListRow(
+                id: "watched-\(title.key ?? title.title)",
+                title: title.displayTitle,
+                details: [[title.mediaType == .tv ? "TV" : "Movie",
+                           "Watched \(Formatters.date.string(from: entry.updatedAt))"].joined(separator: " · ")],
+                thumbnail: poster,
+                marks: [.watched],
+                primaryAction: open,
+                menuActions: [open, search] + coordinator.titleStateActions(title) + [copyAction("Copy Title", title.title)]
+            )
+        }
     }
 
     private func sortedSaved(_ bookmarks: [CargoIMDbLiteBookmark]) -> [CargoIMDbLiteBookmark] {
@@ -1772,6 +1825,8 @@ final class LibraryPageViewController: PageViewController {
                 })
             }
             menu.insert(openDetail, at: 0)
+            let personal = item.personalTitle(metadata: meta)
+            menu.insert(contentsOf: coordinator.titleStateActions(personal), at: 1)
             if item.kind == .show {
                 menu.insert(subscriptionAction(for: meta), at: 1)
             }
@@ -1806,6 +1861,7 @@ final class LibraryPageViewController: PageViewController {
                 details: details,
                 badge: badge,
                 thumbnail: meta?.posterURL,
+                marks: coordinator.titleMarks(for: personal),
                 primaryAction: openDetail,
                 menuActions: menu
             )
@@ -1858,8 +1914,9 @@ final class LibraryPageViewController: PageViewController {
                 badge: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id }
                     .map { .warning($0.status.label) } ?? (item.kind == .show ? .neutral("Resident library") : nil),
                 thumbnail: meta?.posterURL,
+                marks: coordinator.titleMarks(for: item.personalTitle(metadata: meta)),
                 primaryAction: openDetail,
-                menuActions: [openDetail, shareInTheater, copyAction("Copy Relative Path", item.relativePath), trashAction(for: item)]
+                menuActions: [openDetail] + coordinator.titleStateActions(item.personalTitle(metadata: meta)) + [shareInTheater, copyAction("Copy Relative Path", item.relativePath), trashAction(for: item)]
             )
         }
         return [ListSection(rows: rows)]
@@ -2110,7 +2167,6 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
                                       title: item.title, year: item.year)) else { return false }
             return event.episode.map { item.episodes[$0.season, default: []].contains($0.episode) } ?? true
         }
-        let rating = state.personalCatalog.entry(for: title)?.rating
         let open = RowAction(title: "View Title") { [weak self] in
             guard let self else { return }
             openTitleCard(DiscoverTitle(
@@ -2131,8 +2187,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         let details = [
             event.episode?.label,
             Formatters.dateTime.string(from: event.watchedAt),
-            event.source == .manual ? "Logged manually" : "Playback",
-            rating.map { "Your Rating · \($0) / 5" }
+            event.source == .manual ? "Logged manually" : "Playback"
         ].compactMap { $0 }
         return ListRow(
             id: event.id.uuidString, title: title.displayTitle, details: details,

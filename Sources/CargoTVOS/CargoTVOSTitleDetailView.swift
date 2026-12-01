@@ -23,6 +23,9 @@ struct CargoTVOSTitleDetailView: View {
                     CargoTVOSPosterView(url: item.metadata?.posterURL, fallback: item.kind == .movie ? "film" : "tv")
                         .frame(width: 290, height: 430)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .overlay(alignment: .topTrailing) {
+                            CargoTVOSTitleMarks(item: item)
+                        }
 
                     VStack(alignment: .leading, spacing: 18) {
                         Text(item.title)

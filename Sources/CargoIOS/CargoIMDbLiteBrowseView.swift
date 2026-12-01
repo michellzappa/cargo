@@ -464,12 +464,6 @@ struct CargoIMDbLiteBrowseView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        if let status = presentation.status {
-                            Text(status.label)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -499,7 +493,7 @@ struct CargoIMDbLiteBrowseView: View {
             { model.requestedLibraryItem = item }
         }
         return CargoPosterCard(
-            title: hit.title, subtitle: subtitle(for: hit), posterURL: hit.posterURL, badge: cardBadge(for: hit),
+            title: hit.title, subtitle: subtitle(for: hit), posterURL: hit.posterURL, marks: marks(for: hit),
             onOpen: { selectedDetail = detail(for: hit) }, onOpenLibrary: openLibrary
         )
         .contextMenu { titleMenu(hit) }
@@ -515,11 +509,7 @@ struct CargoIMDbLiteBrowseView: View {
         }
         .disabled(!model.isConnected)
 
-        let isSaved = model.isIMDbLiteBookmarked(hit)
-        Button(isSaved ? "Remove from Watchlist" : "Save to Watchlist", systemImage: isSaved ? "bookmark.slash" : "bookmark") {
-            Task { await model.setIMDbLiteBookmark(hit, isSaved: !isSaved) }
-        }
-        .disabled(!model.isConnected)
+        CargoTitleStateMenu(title: hit.personalTitle, hit: hit)
 
         if let libraryItem = libraryItem(for: hit) {
             Button("Open in Library", systemImage: "film.stack") {
@@ -528,8 +518,11 @@ struct CargoIMDbLiteBrowseView: View {
         }
     }
 
-    private func cardBadge(for hit: CargoIMDbLiteSearchHit) -> String? {
-        CargoDiscoverRowPresentation.status(for: hit, isSaved: model.isIMDbLiteBookmarked(hit))?.label
+    private func marks(for hit: CargoIMDbLiteSearchHit) -> [CargoTitleMark] {
+        CargoTitleMark.marks(
+            for: hit.personalTitle, catalog: model.snapshot?.personalCatalog,
+            onWatchlist: model.isIMDbLiteBookmarked(hit) || hit.isWatchlisted, inLibrary: hit.libraryItemID != nil
+        )
     }
 
     private func startReleaseSearch(for hit: CargoIMDbLiteSearchHit) {
