@@ -1,0 +1,154 @@
+import AVFoundation
+import CargoRemoteKit
+import Foundation
+import Observation
+
+/// Owns the AVPlayer of one playback session. The player view draws it. The
+/// client model reaches it to run remote player commands and to report state.
+@MainActor
+@Observable
+final class CargoTVOSPlayerController {
+    let session: CargoRemotePlaybackSession
+    let itemID: String
+    var player: AVPlayer?
+    var subtitleGroup: AVMediaSelectionGroup?
+    var audioGroup: AVMediaSelectionGroup?
+    var isReady = false
+    var completed = false
+    var failure: String?
+    var bannerText: String?
+
+    @ObservationIgnored private var bannerTask: Task<Void, Never>?
+
+    init(session: CargoRemotePlaybackSession, itemID: String) {
+        self.session = session
+        self.itemID = itemID
+    }
+
+    var subtitleOptions: [AVMediaSelectionOption] { subtitleGroup?.options ?? [] }
+    var audioOptions: [AVMediaSelectionOption] { audioGroup?.options ?? [] }
+
+    // MARK: Transport
+
+    func pause() { player?.pause() }
+
+    func resume() {
+        guard isReady, failure == nil else { return }
+        player?.play()
+    }
+
+    func seek(to seconds: Double) async {
+        guard let player, isReady, seconds.isFinite else { return }
+        var target = max(0, seconds)
+        if let duration = durationSeconds, duration > 0 { target = min(target, max(0, duration - 1)) }
+        let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
+        _ = await player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: tolerance,
+            toleranceAfter: tolerance
+        )
+    }
+
+    func skip(by seconds: Double) async {
+        await seek(to: positionSeconds + seconds)
+    }
+
+    // MARK: Tracks
+
+    func selectSubtitle(trackID: String?) {
+        guard let item = player?.currentItem, let group = subtitleGroup else { return }
+        guard let trackID else {
+            if group.allowsEmptySelection { item.select(nil, in: group) }
+            return
+        }
+        guard let index = Self.index(of: trackID, prefix: Self.subtitlePrefix), index < group.options.count else { return }
+        item.select(group.options[index], in: group)
+    }
+
+    func selectAudio(trackID: String) {
+        guard let item = player?.currentItem, let group = audioGroup else { return }
+        guard let index = Self.index(of: trackID, prefix: Self.audioPrefix), index < group.options.count else { return }
+        item.select(group.options[index], in: group)
+    }
+
+    var subtitleTracks: [CargoRemotePlaybackSubtitleTrack] {
+        subtitleOptions.enumerated().map { index, option in
+            CargoRemotePlaybackSubtitleTrack(
+                id: "\(Self.subtitlePrefix)\(index)",
+                label: option.displayName,
+                language: Self.language(of: option),
+                source: .embedded
+            )
+        }
+    }
+
+    var audioTracks: [CargoRemotePlayerAudioTrack] {
+        audioOptions.enumerated().map { index, option in
+            CargoRemotePlayerAudioTrack(
+                id: "\(Self.audioPrefix)\(index)",
+                label: option.displayName,
+                language: Self.language(of: option)
+            )
+        }
+    }
+
+    var selectedSubtitleID: String? {
+        selectedID(in: subtitleGroup, options: subtitleOptions, prefix: Self.subtitlePrefix)
+    }
+
+    var selectedAudioID: String? {
+        selectedID(in: audioGroup, options: audioOptions, prefix: Self.audioPrefix)
+    }
+
+    // MARK: State
+
+    var positionSeconds: Double {
+        guard let seconds = player?.currentTime().seconds, seconds.isFinite, seconds >= 0 else { return 0 }
+        return seconds
+    }
+
+    var durationSeconds: Double? {
+        if let seconds = player?.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 { return seconds }
+        return session.durationSeconds
+    }
+
+    var status: CargoRemotePlayerStatus {
+        if failure != nil { return .failed }
+        if completed { return .ended }
+        if !isReady { return .loading }
+        return player?.timeControlStatus == .paused ? .paused : .playing
+    }
+
+    // MARK: Banner
+
+    func showBanner(_ text: String, seconds: Double = 3) {
+        bannerTask?.cancel()
+        bannerText = text
+        bannerTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.bannerText = nil
+        }
+    }
+
+    // MARK: Helpers
+
+    private static let subtitlePrefix = "sub-"
+    private static let audioPrefix = "aud-"
+
+    private static func index(of trackID: String, prefix: String) -> Int? {
+        guard trackID.hasPrefix(prefix) else { return nil }
+        return Int(trackID.dropFirst(prefix.count))
+    }
+
+    private static func language(of option: AVMediaSelectionOption) -> String {
+        option.extendedLanguageTag ?? option.locale?.identifier ?? ""
+    }
+
+    private func selectedID(in group: AVMediaSelectionGroup?, options: [AVMediaSelectionOption], prefix: String) -> String? {
+        guard let group, let selection = player?.currentItem?.currentMediaSelection,
+              let selected = selection.selectedMediaOption(in: group),
+              let index = options.firstIndex(of: selected) else { return nil }
+        return "\(prefix)\(index)"
+    }
+}

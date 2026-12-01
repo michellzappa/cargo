@@ -2,6 +2,7 @@ import CargoRemoteKit
 import Foundation
 import Observation
 import Security
+import UIKit
 
 struct CargoTVOSContinueWatchingItem: Identifiable {
     let libraryItem: CargoRemoteLibraryItem
@@ -24,6 +25,19 @@ final class CargoTVOSClientModel {
     var playbackError: String?
     var playbackSession: CargoRemotePlaybackSession?
     var playbackStartPosition: Double?
+    var playerController: CargoTVOSPlayerController?
+    var screenName: String
+
+    @ObservationIgnored private var isAppActive = true
+    @ObservationIgnored private var commandTask: Task<Void, Never>?
+    @ObservationIgnored private var stateTask: Task<Void, Never>?
+    @ObservationIgnored private var statePostChain: Task<Void, Never>?
+    @ObservationIgnored private var lastPostedSignature: String?
+    @ObservationIgnored private var lastPostedAt = Date.distantPast
+    @ObservationIgnored private var lastTickPosition: Double?
+    @ObservationIgnored private var lastTickAt = Date()
+    @ObservationIgnored private var commandError: (message: String, until: Date)?
+    @ObservationIgnored private var lastCommandID: UUID?
 
     private var api: CargoRemoteAPIClient?
     private var presence: CargoRemotePresence?
@@ -46,6 +60,14 @@ final class CargoTVOSClientModel {
         pairingInput = address
         clientID = UserDefaults.standard.string(forKey: "clientID").flatMap(UUID.init) ?? UUID()
         UserDefaults.standard.set(clientID.uuidString, forKey: "clientID")
+        screenName = Self.storedScreenName()
+        lastCommandID = UserDefaults.standard.string(forKey: "lastPlayerCommandID").flatMap(UUID.init)
+    }
+
+    private static func storedScreenName() -> String {
+        let stored = UserDefaults.standard.string(forKey: "screenName")?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return stored.isEmpty ? UIDevice.current.name : stored
     }
 
     var isConnected: Bool { api != nil && snapshot != nil }
@@ -115,7 +137,7 @@ final class CargoTVOSClientModel {
                 return
             }
             let remotePresence = try await remote.registerPresence(
-                CargoRemotePresenceRegistration(id: clientID, name: "Cargo Apple TV", platform: "tvOS")
+                CargoRemotePresenceRegistration(id: clientID, name: screenName, platform: "tvOS")
             )
             registeredPresence = true
             let remoteSnapshot = try await remote.snapshot()
@@ -129,6 +151,7 @@ final class CargoTVOSClientModel {
             pairingInput = residentAddress
             UserDefaults.standard.set(residentAddress, forKey: "residentAddress")
             startPolling()
+            startScreen()
         } catch {
             if registeredPresence { _ = try? await remote.unregisterPresence(clientID: clientID) }
             connectionError = error.localizedDescription
@@ -138,6 +161,9 @@ final class CargoTVOSClientModel {
     func forgetResident() async {
         pollTask?.cancel()
         pollTask = nil
+        stopScreen()
+        playbackSession = nil
+        playerController = nil
         if let api, presence != nil {
             _ = try? await api.unregisterPresence(clientID: clientID)
         }
@@ -182,7 +208,13 @@ final class CargoTVOSClientModel {
         return position
     }
 
-    func startPlayback(itemID: String, season: Int? = nil, episode: Int? = nil) async {
+    func startPlayback(
+        itemID: String,
+        season: Int? = nil,
+        episode: Int? = nil,
+        startAt: Double? = nil,
+        issuedBy: String? = nil
+    ) async {
         guard let api, isConnected else {
             playbackError = "Connect Cargo to play from your Library."
             return
@@ -194,11 +226,18 @@ final class CargoTVOSClientModel {
                 return
             }
             playbackConnections[session.id] = PlaybackConnection(api: api, itemID: itemID, season: season, episode: episode)
-            playbackStartPosition = playbackPosition(itemID: itemID, season: season, episode: episode)
+            let position = startAt ?? playbackPosition(itemID: itemID, season: season, episode: episode)
+            playbackStartPosition = (position ?? 0) > 0 ? position : nil
+            let controller = CargoTVOSPlayerController(session: session, itemID: itemID)
+            if let issuedBy, !issuedBy.isEmpty { controller.showBanner("Playing from \(issuedBy)") }
+            playerController = controller
             playbackSession = session
             playbackError = nil
+            reportPlayerState(force: true)
         } catch {
             playbackError = error.localizedDescription
+            commandError = (error.localizedDescription, Date().addingTimeInterval(6))
+            reportPlayerState(force: true, itemID: itemID, season: season, episode: episode)
         }
     }
 
@@ -235,7 +274,203 @@ final class CargoTVOSClientModel {
             playbackSession = nil
             playbackStartPosition = nil
         }
+        if playerController?.session.id == session.id {
+            playerController = nil
+            reportPlayerState(force: true)
+        }
         try? await connection.api.revokePlaybackSession(id: session.id)
+    }
+
+    func stopPlayback() {
+        playbackSession = nil
+        playbackStartPosition = nil
+        playerController = nil
+        reportPlayerState(force: true)
+    }
+
+    func stopPlayback(sessionID: String) {
+        guard playbackSession?.id == sessionID else { return }
+        stopPlayback()
+    }
+
+    // MARK: Screen name
+
+    func setScreenName(_ value: String) async {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? UIDevice.current.name : trimmed
+        guard name != screenName else { return }
+        screenName = name
+        UserDefaults.standard.set(name, forKey: "screenName")
+        guard let api else { return }
+        if let updated = try? await api.registerPresence(
+            CargoRemotePresenceRegistration(id: clientID, name: name, platform: "tvOS")
+        ) {
+            presence = updated
+        }
+        reportPlayerState(force: true)
+    }
+
+    // MARK: Screen role
+
+    func setAppActive(_ active: Bool) {
+        isAppActive = active
+        if active { startScreen() } else { stopScreen() }
+    }
+
+    private func startScreen() {
+        stopScreen()
+        guard isAppActive, let api, isConnected else { return }
+        commandTask = Task { @MainActor [weak self] in
+            var failures = 0
+            let backoff: [Double] = [1, 2, 5, 10]
+            while !Task.isCancelled {
+                guard let self else { return }
+                do {
+                    let command = try await api.nextPlayerCommand(after: self.lastCommandID, wait: 25)
+                    failures = 0
+                    if let command {
+                        self.lastCommandID = command.id
+                        UserDefaults.standard.set(command.id.uuidString, forKey: "lastPlayerCommandID")
+                        if command.expiresAt > Date() { await self.run(command) }
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                    try? await Task.sleep(for: .seconds(backoff[min(failures, backoff.count - 1)]))
+                    failures += 1
+                }
+            }
+        }
+        stateTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                self?.reportPlayerState(force: false)
+            }
+        }
+        reportPlayerState(force: true)
+    }
+
+    private func stopScreen() {
+        commandTask?.cancel()
+        commandTask = nil
+        stateTask?.cancel()
+        stateTask = nil
+    }
+
+    private func run(_ command: CargoRemotePlayerCommand) async {
+        let controller = playerController
+        switch command.action {
+        case let .play(itemID, season, episode, startAt):
+            await startPlayback(
+                itemID: itemID, season: season, episode: episode,
+                startAt: startAt, issuedBy: command.issuedByName
+            )
+            return
+        case .pause:
+            controller?.pause()
+        case .resume:
+            controller?.resume()
+        case let .seek(seconds):
+            await controller?.seek(to: seconds)
+        case let .skip(seconds):
+            await controller?.skip(by: seconds)
+        case let .setSubtitle(trackID):
+            controller?.selectSubtitle(trackID: trackID)
+        case let .setAudio(trackID):
+            controller?.selectAudio(trackID: trackID)
+        case .nextEpisode:
+            await playNextEpisode()
+            return
+        case .stop:
+            stopPlayback()
+            return
+        }
+        reportPlayerState(force: true)
+    }
+
+    private func playNextEpisode() async {
+        guard let controller = playerController,
+              let season = controller.session.season, let episode = controller.session.episode,
+              let item = snapshot?.library.first(where: { $0.id == controller.itemID }) else {
+            commandError = ("No next episode.", Date().addingTimeInterval(6))
+            reportPlayerState(force: true)
+            return
+        }
+        var next: (Int, Int)?
+        if let following = item.episodes[season]?.sorted().first(where: { $0 > episode }) {
+            next = (season, following)
+        } else if let nextSeason = item.episodes.keys.sorted().first(where: { $0 > season }),
+                  let first = item.episodes[nextSeason]?.min() {
+            next = (nextSeason, first)
+        }
+        guard let next else {
+            commandError = ("No next episode.", Date().addingTimeInterval(6))
+            reportPlayerState(force: true)
+            return
+        }
+        await startPlayback(itemID: item.id, season: next.0, episode: next.1, startAt: 0)
+    }
+
+    // MARK: Player state
+
+    private func reportPlayerState(force: Bool, itemID: String? = nil, season: Int? = nil, episode: Int? = nil) {
+        guard let api, isConnected else { return }
+        if let commandError, commandError.until < Date() { self.commandError = nil }
+        let now = Date()
+        let state: CargoRemotePlayerState
+        if let controller = playerController {
+            let position = controller.positionSeconds
+            if let last = lastTickPosition {
+                let expected = controller.status == .playing ? now.timeIntervalSince(lastTickAt) : 0
+                if abs(position - last - expected) > 2.5 { lastPostedSignature = nil }
+            }
+            lastTickPosition = position
+            lastTickAt = now
+            state = CargoRemotePlayerState(
+                screenID: clientID,
+                screenName: screenName,
+                platform: "tvOS",
+                status: controller.status,
+                libraryItemID: controller.itemID,
+                title: controller.session.title,
+                season: controller.session.season,
+                episode: controller.session.episode,
+                positionSeconds: position,
+                durationSeconds: controller.durationSeconds,
+                subtitleTrackID: controller.selectedSubtitleID,
+                audioTrackID: controller.selectedAudioID,
+                subtitleTracks: controller.subtitleTracks,
+                audioTracks: controller.audioTracks,
+                errorMessage: commandError?.message ?? controller.failure,
+                updatedAt: now
+            )
+        } else {
+            lastTickPosition = nil
+            state = CargoRemotePlayerState(
+                screenID: clientID,
+                screenName: screenName,
+                platform: "tvOS",
+                status: commandError == nil ? .idle : .failed,
+                libraryItemID: itemID,
+                season: season,
+                episode: episode,
+                errorMessage: commandError?.message,
+                updatedAt: now
+            )
+        }
+        let signature = [
+            state.status.rawValue, state.libraryItemID ?? "", "\(state.season ?? -1)", "\(state.episode ?? -1)",
+            state.subtitleTrackID ?? "-", state.audioTrackID ?? "-", "\(state.subtitleTracks.count)",
+            "\(state.audioTracks.count)", state.errorMessage ?? ""
+        ].joined(separator: "|")
+        let heartbeat = state.status == .playing && now.timeIntervalSince(lastPostedAt) >= 5
+        guard force || signature != lastPostedSignature || heartbeat else { return }
+        lastPostedSignature = signature
+        lastPostedAt = now
+        let previous = statePostChain
+        statePostChain = Task {
+            await previous?.value
+            _ = try? await api.postPlayerState(state)
+        }
     }
 
     private func startPolling() {

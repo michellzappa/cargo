@@ -5,21 +5,32 @@ import CoreMedia
 import SwiftUI
 
 struct CargoTVOSPlayerView: View {
-    let session: CargoRemotePlaybackSession
+    let controller: CargoTVOSPlayerController
     let startPosition: Double?
     let onCheckpoint: (Double, Bool) async -> Bool
     let onFinish: () async -> Void
     let onClose: () -> Void
 
-    @State private var player: AVPlayer?
-    @State private var subtitleGroup: AVMediaSelectionGroup?
-    @State private var subtitleOptions: [AVMediaSelectionOption] = []
-    @State private var isReady = false
     @State private var isPreparingResume = false
     @State private var resumeFailed = false
-    @State private var completed = false
     @State private var lastSavedPosition: Double?
-    @State private var failure: String?
+
+    private var session: CargoRemotePlaybackSession { controller.session }
+    private var player: AVPlayer? { controller.player }
+    private var subtitleGroup: AVMediaSelectionGroup? { controller.subtitleGroup }
+    private var subtitleOptions: [AVMediaSelectionOption] { controller.subtitleOptions }
+    private var isReady: Bool {
+        get { controller.isReady }
+        nonmutating set { controller.isReady = newValue }
+    }
+    private var completed: Bool {
+        get { controller.completed }
+        nonmutating set { controller.completed = newValue }
+    }
+    private var failure: String? {
+        get { controller.failure }
+        nonmutating set { controller.failure = newValue }
+    }
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = "system"
 
     private var subtitlePreference: CargoPlaybackSubtitlePreference {
@@ -44,6 +55,10 @@ struct CargoTVOSPlayerView: View {
                     )) { _ in
                         completed = true
                         checkpoint()
+                        Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            if completed { onClose() }
+                        }
                     }
                     .onReceive(NotificationCenter.default.publisher(
                         for: AVPlayerItem.failedToPlayToEndTimeNotification,
@@ -74,6 +89,20 @@ struct CargoTVOSPlayerView: View {
                 .padding(.top, 36)
 
                 Spacer()
+            }
+
+            if let banner = controller.bannerText {
+                VStack {
+                    Text(banner)
+                        .font(.headline)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 14)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.top, 120)
+                    Spacer()
+                }
+                .transition(.opacity)
+                .allowsHitTesting(false)
             }
 
             if let failure {
@@ -183,13 +212,14 @@ struct CargoTVOSPlayerView: View {
         isPreparingResume = startPosition != nil
         let asset = AVURLAsset(url: url)
         let group = try? await asset.loadMediaSelectionGroup(for: .legible)
+        let audible = try? await asset.loadMediaSelectionGroup(for: .audible)
         guard !Task.isCancelled else { return }
         let item = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.allowsExternalPlayback = false
-        subtitleGroup = group
-        subtitleOptions = group?.options ?? []
-        player = newPlayer
+        controller.subtitleGroup = group
+        controller.audioGroup = audible
+        controller.player = newPlayer
         if subtitlePreference != .system, let group {
             applySubtitlePreference(subtitlePreference, to: item, in: group)
         }
