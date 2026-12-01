@@ -7,7 +7,6 @@ private extension CargoStartPage {
         case .discover: .discover
         case .watchlist: .watchlist
         case .library: .library
-        case .chill: .chill
         case .subscriptions: .subscriptions
         case .transfers: .transfers
         case .inbox: .inbox
@@ -95,12 +94,6 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             self,
             selector: #selector(coordinatorDidChange),
             name: CargoCoordinator.didChange,
-            object: coordinator
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(chillSearchRequested),
-            name: CargoCoordinator.didRequestChillSearch,
             object: coordinator
         )
         NotificationCenter.default.addObserver(
@@ -195,14 +188,6 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         updateFooter()
         if let controller = pages[selectedPage] {
             onSelectionChange?(selectedPage, controller.subtitle)
-        }
-    }
-
-    @objc private func chillSearchRequested() {
-        select(.chill)
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await coordinator.searchChill(query: coordinator.chillSearchQuery)
         }
     }
 

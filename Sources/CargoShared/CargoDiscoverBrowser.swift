@@ -1,0 +1,305 @@
+import CargoRemoteKit
+import Foundation
+import Observation
+
+/// A year range preset for the Discover filter menu.
+enum CargoDiscoverYearPreset: CaseIterable, Hashable, Sendable {
+    case any, thisYear, lastFiveYears, twentyTens, twoThousands, nineties, older
+
+    var title: String {
+        switch self {
+        case .any: "Any year"
+        case .thisYear: "This year"
+        case .lastFiveYears: "Last 5 years"
+        case .twentyTens: "2010s"
+        case .twoThousands: "2000s"
+        case .nineties: "1990s"
+        case .older: "Older"
+        }
+    }
+
+    func range(currentYear: Int) -> (from: Int?, to: Int?) {
+        switch self {
+        case .any: (nil, nil)
+        case .thisYear: (currentYear, currentYear)
+        case .lastFiveYears: (currentYear - 4, currentYear)
+        case .twentyTens: (2010, 2019)
+        case .twoThousands: (2000, 2009)
+        case .nineties: (1990, 1999)
+        case .older: (nil, 1989)
+        }
+    }
+
+    static func matching(_ filters: CargoDiscoverFilters, currentYear: Int) -> CargoDiscoverYearPreset? {
+        allCases.first {
+            let range = $0.range(currentYear: currentYear)
+            return range.from == filters.yearFrom && range.to == filters.yearTo
+        }
+    }
+}
+
+/// One removable item in the active source and filter row.
+struct CargoDiscoverChip: Identifiable, Hashable, Sendable {
+    enum Kind: Hashable, Sendable {
+        case source, genre, year, rating, hideInLibrary, hideOnWatchlist
+    }
+
+    let kind: Kind
+    let label: String
+
+    var id: Kind { kind }
+}
+
+struct CargoDiscoverSourceItem: Identifiable, Hashable, Sendable {
+    let source: CargoDiscoverQuerySource
+    let title: String
+    let isSelected: Bool
+
+    var id: CargoDiscoverQuerySource { source }
+}
+
+struct CargoDiscoverSourceGroup: Identifiable, Hashable, Sendable {
+    let title: String
+    let items: [CargoDiscoverSourceItem]
+
+    var id: String { title }
+}
+
+/// The presentation model behind Discover on every platform. It owns the kind, the source,
+/// the filters and the search text, and it builds the `CargoDiscoverQuery` for each page.
+/// Mac (AppKit) and iPhone (SwiftUI) read it and call its methods. They do not duplicate this logic.
+@MainActor
+@Observable
+final class CargoDiscoverBrowser {
+    private(set) var kind: CargoDiscoverKind
+    private(set) var source: CargoDiscoverQuerySource
+    private(set) var filters: CargoDiscoverFilters
+    private(set) var genreName: String?
+    var searchText: String
+
+    /// Streaming services per kind. The page loads them from the resident.
+    private(set) var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
+    private(set) var genres: [CargoIMDbLiteGenre] = []
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let currentYear: Int
+
+    static let ratingChoices: [Double?] = [nil, 6, 7, 8]
+    static let defaultsKeyPrefix = "cargo.discover.lastSource."
+
+    init(
+        kind: CargoDiscoverKind = .movie,
+        defaults: UserDefaults = .standard,
+        currentYear: Int = Calendar.current.component(.year, from: Date())
+    ) {
+        self.kind = kind
+        self.defaults = defaults
+        self.currentYear = currentYear
+        self.source = Self.remembered(for: kind, in: defaults) ?? .trending
+        self.filters = CargoDiscoverFilters()
+        self.searchText = ""
+    }
+
+    // MARK: Query
+
+    func query(page: Int = 1) -> CargoDiscoverQuery {
+        CargoDiscoverQuery(kind: kind, source: source, filters: filters, searchText: searchText, page: page)
+    }
+
+    // MARK: Kind and source
+
+    func setKind(_ newKind: CargoDiscoverKind) {
+        guard newKind != kind else { return }
+        remember(source, for: kind)
+        kind = newKind
+        // A person, company or genre stays when the kind changes.
+        if !source.isBrowse {
+            source = Self.remembered(for: newKind, in: defaults).flatMap { fits($0) ? $0 : nil }
+                ?? (fits(source) ? source : .trending)
+        }
+        dropGenreFilterIfUnavailable()
+    }
+
+    func select(_ newSource: CargoDiscoverQuerySource) {
+        source = fits(newSource) ? newSource : .trending
+        remember(source, for: kind)
+    }
+
+    /// Whether a source applies to the current kind. Charts are Movies only.
+    func fits(_ candidate: CargoDiscoverQuerySource) -> Bool {
+        switch candidate {
+        case .chart: kind == .movie
+        case .streamer(let id, _):
+            streamers[kind].map { $0.isEmpty || $0.contains { $0.providerID == id } } ?? true
+        default: true
+        }
+    }
+
+    func setStreamers(_ list: [CargoDiscoverStreamer], for kind: CargoDiscoverKind) {
+        streamers[kind] = list
+        if kind == self.kind, !fits(source) { source = .trending }
+    }
+
+    func setGenres(_ list: [CargoIMDbLiteGenre]) {
+        genres = list
+        if let id = filters.genreID, genreName == nil { genreName = list.first { $0.id == id }?.name }
+        dropGenreFilterIfUnavailable()
+    }
+
+    /// The genres that exist for the current kind.
+    var kindGenres: [CargoIMDbLiteGenre] {
+        genres.filter { $0.mediaTypes.isEmpty || $0.mediaTypes.contains(kind.mediaType) }
+    }
+
+    // MARK: Filters
+
+    func setGenre(id: Int?, name: String?) {
+        filters.genreID = id
+        genreName = id == nil ? nil : name
+    }
+
+    var yearPreset: CargoDiscoverYearPreset? {
+        CargoDiscoverYearPreset.matching(filters, currentYear: currentYear)
+    }
+
+    func setYear(_ preset: CargoDiscoverYearPreset) {
+        let range = preset.range(currentYear: currentYear)
+        filters.yearFrom = range.from
+        filters.yearTo = range.to
+    }
+
+    func setMinRating(_ rating: Double?) { filters.minRating = rating }
+    func setHideInLibrary(_ value: Bool) { filters.hideInLibrary = value }
+    func setHideOnWatchlist(_ value: Bool) { filters.hideOnWatchlist = value }
+
+    /// Resets to Trending with no filters. The search text stays.
+    func clear() {
+        source = .trending
+        filters = CargoDiscoverFilters()
+        genreName = nil
+        remember(source, for: kind)
+    }
+
+    var hasActiveState: Bool { source != .trending || !filters.isEmpty }
+
+    // MARK: Chips
+
+    var chips: [CargoDiscoverChip] {
+        var chips: [CargoDiscoverChip] = []
+        if source != .trending { chips.append(.init(kind: .source, label: Self.sourceTitle(source))) }
+        if filters.genreID != nil { chips.append(.init(kind: .genre, label: genreName ?? "Genre")) }
+        if filters.yearFrom != nil || filters.yearTo != nil {
+            chips.append(.init(kind: .year, label: yearPreset?.title ?? yearLabel))
+        }
+        if let rating = filters.minRating { chips.append(.init(kind: .rating, label: "Rating \(Int(rating))+")) }
+        if filters.hideInLibrary { chips.append(.init(kind: .hideInLibrary, label: "Hide in Library")) }
+        if filters.hideOnWatchlist { chips.append(.init(kind: .hideOnWatchlist, label: "Hide on Watchlist")) }
+        return chips
+    }
+
+    func remove(_ chip: CargoDiscoverChip) {
+        switch chip.kind {
+        case .source: select(.trending)
+        case .genre: setGenre(id: nil, name: nil)
+        case .year: setYear(.any)
+        case .rating: setMinRating(nil)
+        case .hideInLibrary: setHideInLibrary(false)
+        case .hideOnWatchlist: setHideOnWatchlist(false)
+        }
+    }
+
+    private var yearLabel: String {
+        switch (filters.yearFrom, filters.yearTo) {
+        case (let from?, let to?): "\(from) to \(to)"
+        case (let from?, nil): "From \(from)"
+        case (nil, let to?): "Until \(to)"
+        case (nil, nil): ""
+        }
+    }
+
+    // MARK: Source menu
+
+    var sourceGroups: [CargoDiscoverSourceGroup] {
+        func item(_ source: CargoDiscoverQuerySource) -> CargoDiscoverSourceItem {
+            .init(source: source, title: Self.sourceTitle(source), isSelected: source == self.source)
+        }
+        var groups = [CargoDiscoverSourceGroup(title: "Feeds", items: [.trending, .new, .topRated].map(item))]
+        if kind == .movie {
+            groups.append(.init(title: "Charts", items: CargoDiscoverChart.allCases.map { item(.chart($0)) }))
+        }
+        let streamerItems = (streamers[kind] ?? []).map { item(.streamer(providerID: $0.providerID, name: $0.name)) }
+        if !streamerItems.isEmpty { groups.append(.init(title: "Streamers", items: streamerItems)) }
+        if source.isBrowse { groups.append(.init(title: "Browse", items: [item(source)])) }
+        return groups
+    }
+
+    static func sourceTitle(_ source: CargoDiscoverQuerySource) -> String {
+        switch source {
+        case .trending: "Trending"
+        case .new: "New"
+        case .topRated: "Top rated"
+        case .chart(let chart): chart.title
+        case .streamer(_, let name): name
+        case .genre(_, let name): name
+        case .company(let company): company.name
+        case .person(_, let name): name
+        }
+    }
+
+    // MARK: Text
+
+    var heading: String {
+        let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { return "Results for \"\(text)\"" }
+        switch source {
+        case .trending: return "Trending \(kind.title)"
+        case .new: return "New \(kind.title)"
+        case .topRated: return "Top rated \(kind.title)"
+        case .chart(let chart): return chart.title
+        case .streamer(_, let name): return "\(kind.title) on \(name)"
+        case .genre(_, let name): return "\(name) \(kind.title)"
+        case .company(let company): return company.name
+        case .person(_, let name): return "\(kind.title) with \(name)"
+        }
+    }
+
+    var emptyDetail: String {
+        let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { return "No results for \"\(text)\"." }
+        return filters.isEmpty ? heading : "\(heading). Try removing a filter."
+    }
+
+    nonisolated static func cacheLabel(fetchedAt: Date) -> String {
+        "Cached results from \(fetchedAt.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    // MARK: Memory
+
+    private func dropGenreFilterIfUnavailable() {
+        guard let id = filters.genreID, !genres.isEmpty, !kindGenres.contains(where: { $0.id == id }) else { return }
+        setGenre(id: nil, name: nil)
+    }
+
+    private func remember(_ source: CargoDiscoverQuerySource, for kind: CargoDiscoverKind) {
+        guard !source.isBrowse else { return }
+        guard let data = try? JSONEncoder().encode(source) else { return }
+        defaults.set(data, forKey: Self.defaultsKeyPrefix + kind.rawValue)
+    }
+
+    private static func remembered(for kind: CargoDiscoverKind, in defaults: UserDefaults) -> CargoDiscoverQuerySource? {
+        guard let data = defaults.data(forKey: defaultsKeyPrefix + kind.rawValue) else { return nil }
+        guard let source = try? JSONDecoder().decode(CargoDiscoverQuerySource.self, from: data) else { return nil }
+        if case .chart = source, kind != .movie { return nil }
+        return source
+    }
+}
+
+extension CargoDiscoverQuerySource {
+    /// Genre, company and person sources open from a title or a person. They show as the active source.
+    var isBrowse: Bool {
+        switch self {
+        case .genre, .company, .person: true
+        default: false
+        }
+    }
+}

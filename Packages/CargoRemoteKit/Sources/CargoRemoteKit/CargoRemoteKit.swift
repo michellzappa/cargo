@@ -809,7 +809,7 @@ public struct CargoIMDbLitePeoplePage: Codable, Equatable, Sendable {
     }
 }
 
-public struct CargoIMDbLiteCompany: Codable, Equatable, Identifiable, Sendable {
+public struct CargoIMDbLiteCompany: Codable, Hashable, Identifiable, Sendable {
     public let id: Int
     public let name: String
     public let logoURL: String?
@@ -1118,41 +1118,6 @@ public struct CargoRemoteSearchResult: Codable, Equatable, Identifiable, Sendabl
     public let releaseInfo: CargoRemoteReleaseInfo?
 }
 
-public struct CargoRemoteMovie: Codable, Equatable, Identifiable, Sendable {
-    public let id: String
-    public let title: String
-    public let year: Int
-    public let source: String?
-    public let displayTitle: String
-    public let link: String
-    public let peers: Int64
-    public let seeders: Int64
-    public let size: Int64
-    public let uploadedAt: String
-    public let posterURL: String
-    public let rating: Double
-    public let externalURL: String
-    public let overview: String
-    public let genres: [String]
-}
-
-public struct CargoRemoteSeries: Codable, Equatable, Identifiable, Sendable {
-    public let id: String
-    public let imdbID: String
-    public let tmdbID: Int?
-    public let title: String
-    public let year: Int
-    public let source: String?
-    public let posterURL: String
-    public let rating: Double
-    public let overview: String
-    public let externalURL: String
-    public let seasonCount: Int
-    public let status: Int
-    public let statusLabel: String
-    public let networks: [String]
-}
-
 public enum CargoRemoteScheduleStatus: String, Codable, Equatable, Sendable {
     case scheduled
     case waitingForRelease
@@ -1252,12 +1217,6 @@ public struct CargoRemoteSearchState: Codable, Equatable, Sendable {
         self.status = status
         self.results = results
     }
-}
-
-public struct CargoRemoteCatalogState: Codable, Equatable, Sendable {
-    public let status: String
-    public let movies: [CargoRemoteMovie]
-    public let series: [CargoRemoteSeries]
 }
 
 public struct CargoRemoteQualityProfile: Codable, Equatable, Sendable {
@@ -1458,7 +1417,6 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public let watchlist: [CargoRemoteWatchlistItem]
     public let history: [CargoRemoteHistoryEntry]
     public let chillSearch: CargoRemoteSearchState
-    public let chillCatalog: CargoRemoteCatalogState
     public let watchlistStatus: String
     public let watchlistURL: String?
     /// Present on residents that support subscriptions and the episode ledger.
@@ -1491,7 +1449,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, watchlist, history
-        case chillSearch, chillCatalog, watchlistStatus, watchlistURL
+        case chillSearch, watchlistStatus, watchlistURL
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
@@ -1515,7 +1473,6 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         watchlist = try c.decode([CargoRemoteWatchlistItem].self, forKey: .watchlist)
         history = try c.decode([CargoRemoteHistoryEntry].self, forKey: .history)
         chillSearch = try c.decode(CargoRemoteSearchState.self, forKey: .chillSearch)
-        chillCatalog = try c.decode(CargoRemoteCatalogState.self, forKey: .chillCatalog)
         watchlistStatus = try c.decode(String.self, forKey: .watchlistStatus)
         watchlistURL = try c.decodeIfPresent(String.self, forKey: .watchlistURL)
         subscriptions = try c.decodeIfPresent([CargoRemoteSubscription].self, forKey: .subscriptions) ?? []
@@ -1690,12 +1647,10 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case confirmLibraryTrash(planID: UUID)
     case cancelLibraryTrash(id: UUID)
     case refresh
-    case refreshChillCatalog
     case searchChill(query: String)
     case sendChillResult(id: String)
     case sendChillRelease(url: String, title: String?)
     case sendWatchlistRelease(imdbID: String, url: String, title: String, requestID: UUID)
-    case sendChillMovie(id: String)
     case addTransfer(url: String)
     case cancelTransfer(id: Int)
     case retryTransfer(id: Int)
@@ -1732,7 +1687,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     }
     private enum Kind: String, Codable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash
-        case refresh, refreshChillCatalog, searchChill, sendChillResult, sendChillRelease, sendChillMovie, sendWatchlistRelease
+        case refresh, searchChill, sendChillResult, sendChillRelease, sendWatchlistRelease
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory, playLibraryItem, playLibraryEpisode
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
@@ -1751,7 +1706,6 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .cancelLibraryTrash:
             self = .cancelLibraryTrash(id: try values.decode(UUID.self, forKey: .requestID))
         case .refresh: self = .refresh
-        case .refreshChillCatalog: self = .refreshChillCatalog
         case .searchChill: self = .searchChill(query: try values.decode(String.self, forKey: .query))
         case .sendChillResult: self = .sendChillResult(id: try values.decode(String.self, forKey: .id))
         case .sendChillRelease: self = .sendChillRelease(url: try values.decode(String.self, forKey: .url), title: try values.decodeIfPresent(String.self, forKey: .title))
@@ -1762,7 +1716,6 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
                 title: try values.decode(String.self, forKey: .title),
                 requestID: try values.decode(UUID.self, forKey: .requestID)
             )
-        case .sendChillMovie: self = .sendChillMovie(id: try values.decode(String.self, forKey: .id))
         case .addTransfer: self = .addTransfer(url: try values.decode(String.self, forKey: .url))
         case .cancelTransfer: self = .cancelTransfer(id: try values.decode(Int.self, forKey: .id))
         case .retryTransfer: self = .retryTransfer(id: try values.decode(Int.self, forKey: .id))
@@ -1861,7 +1814,6 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(Kind.cancelLibraryTrash, forKey: .type)
             try values.encode(id, forKey: .requestID)
         case .refresh: try type(.refresh)
-        case .refreshChillCatalog: try type(.refreshChillCatalog)
         case .searchChill(let query): try type(.searchChill); try values.encode(query, forKey: .query)
         case .sendChillResult(let id): try type(.sendChillResult); try values.encode(id, forKey: .id)
         case .sendChillRelease(let url, let title): try type(.sendChillRelease); try values.encode(url, forKey: .url); try values.encodeIfPresent(title, forKey: .title)
@@ -1871,7 +1823,6 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(url, forKey: .url)
             try values.encode(title, forKey: .title)
             try values.encode(requestID, forKey: .requestID)
-        case .sendChillMovie(let id): try type(.sendChillMovie); try values.encode(id, forKey: .id)
         case .addTransfer(let url): try type(.addTransfer); try values.encode(url, forKey: .url)
         case .cancelTransfer(let id): try type(.cancelTransfer); try values.encode(id, forKey: .id)
         case .retryTransfer(let id): try type(.retryTransfer); try values.encode(id, forKey: .id)
@@ -2216,7 +2167,7 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await request(url: baseURL.appendingPathComponent(path))
     }
 
-    private func post<Body: Encodable & Sendable, Payload: Codable & Sendable>(_ path: String, body: Body) async throws -> Payload {
+    func post<Body: Encodable & Sendable, Payload: Codable & Sendable>(_ path: String, body: Body) async throws -> Payload {
         try await request(url: baseURL.appendingPathComponent(path), method: "POST", body: encoder.encode(body))
     }
 

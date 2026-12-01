@@ -92,7 +92,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
     private let watchTrailerButton = NSButton(title: "Watch Trailer", target: nil, action: nil)
-    private let searchButton = NSButton(title: "Search Releases", target: nil, action: nil)
+    private let searchButton = NSButton(title: "Find Releases", target: nil, action: nil)
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
     private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
     private let bookmarkButton = NSButton(title: "Save to Watchlist", target: nil, action: nil)

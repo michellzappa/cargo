@@ -26,7 +26,6 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     case discover
     case watchlist
     case library
-    case chill
     case subscriptions
     case transfers
     case inbox
@@ -40,7 +39,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     var section: CargoNavigationSection {
         switch self {
         case .discover, .watchlist, .library: .primary
-        case .chill, .subscriptions, .transfers, .inbox, .files, .theater, .history: .secondary
+        case .subscriptions, .transfers, .inbox, .files, .theater, .history: .secondary
         case .settings: .system
         }
     }
@@ -50,7 +49,6 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         case .discover: "Discover"
         case .watchlist: "Watchlist"
         case .library: "Library"
-        case .chill: "Chill"
         case .subscriptions: "Subscriptions"
         case .transfers: "Transfers"
         case .inbox: "Inbox"
@@ -66,7 +64,6 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         case .discover: "sparkles"
         case .watchlist: "star"
         case .library: "film.stack"
-        case .chill: "magnifyingglass"
         case .subscriptions: "dot.radiowaves.up.forward"
         case .transfers: "arrow.down.circle"
         case .inbox: "tray"
@@ -91,7 +88,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     }
 
     /// Flat macOS sidebar order matching the shared registry.
-    static var macSidebarOrder: [Self] { primaryDestinations + secondaryDestinations }
+    static var macSidebarOrder: [Self] { macSidebarSections.flatMap(\.items) }
 
     /// Primary tabs rendered directly in the iPhone tab bar (plus a 4th More hub tab).
     static var compactPrimary: [Self] { primaryDestinations }
@@ -110,10 +107,10 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     /// All destinations reachable on iPhone, in canonical registry order.
     static var compactAll: [Self] { primaryDestinations + secondaryDestinations + systemDestinations }
 
-    /// Resolves persisted startup identifiers, migrating legacy `"titles"` to `.discover`.
+    /// Resolves persisted startup identifiers. Legacy `"titles"` and the removed `"chill"` page open `.discover`.
     static func fromStoredIdentifier(_ raw: String?) -> Self? {
         guard let raw else { return nil }
-        if raw == "titles" { return .discover }
+        if raw == "titles" || raw == "chill" { return .discover }
         return Self(rawValue: raw)
     }
 }

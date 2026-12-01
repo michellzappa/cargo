@@ -4,11 +4,11 @@ Cargo is a movie and TV library app for Mac and iPhone. Use it to find titles, k
 
 ## What you can do
 
-- **Discover.** Search for titles, people, or production companies from one field. Browse Trending Movies, Recent, and Genres. Switch between posters and a list with short synopses and library status.
+- **Discover.** Switch between Movies and TV, then pick one source: Trending, New, Top rated, a Chill movie chart (IMDb MovieMeter, IMDb Top 250, Rotten Tomatoes, Trakt, YTS), or a streamer such as Netflix or Disney+. Narrow the list with genre, year, minimum rating, and by hiding titles already in Library or on the Watchlist. Removable chips show the active source and filters. Search titles inside the chosen kind, or search people and production companies. Switch between posters and a list with short synopses and library status.
 - **Watchlist.** Save titles in Cargo and browse an imported IMDb watchlist. Open a title to see credits, seasons and episodes, and available ratings from TMDB, IMDb, Rotten Tomatoes, and Metacritic.
 - **Library.** Browse the movies and series on your resident Mac. Open a movie on iPhone, choose subtitles, and resume from a position saved on the Mac. You can also send playback to Infuse on a paired Apple TV.
 - **Subscriptions.** Follow series and feeds. See upcoming episodes and track releases through the episode ledger.
-- **Pipeline.** Search for releases in Chill, send a selected release to Put.io, and follow it through Transfers, Files, and Inbox. Cargo can resume downloads, identify and organize video files, and fetch subtitles.
+- **Pipeline.** Use **Find Releases** on any title (a window on Mac, an action on the title on iPhone) to search Chill, send a selected release to Put.io, and follow it through Transfers, Files, and Inbox. Cargo can resume downloads, identify and organize video files, and fetch subtitles.
 - **Theater and History.** Create an expiring screening link from the library. Use History to review viewing entries and transfer or sync activity.
 
 The Mac sidebar groups these pages under **Catalog** and **Pipeline**. On iPhone, **Discover**, **Watchlist**, and **Library** have their own tabs. The remaining pages and Settings are under **More**.
@@ -64,6 +64,9 @@ Run these commands against the resident. `cargoctl help` lists the full command 
 cargoctl status
 cargoctl library
 cargoctl subscriptions
+cargoctl discover --kind tv --source streamer:8
+cargoctl discover --kind movie --source chart:top250 --min-rating 8
+cargoctl discover streamers --kind movie
 cargoctl imdb-lite search "The Matrix" --type movie
 cargoctl imdb-lite season 125935 1
 cargoctl players
@@ -73,7 +76,7 @@ cargoctl player "Living Room" pause
 
 `cargoctl players` lists the player state of each connected screen. `cargoctl player <screen-name-or-id> <command>` sends one command: `play ITEM [S E] [AT]`, `pause`, `resume`, `seek S`, `skip S`, `subtitle ID`, `off`, `audio ID`, `next` or `stop`. A screen that does not take the command within 60 seconds drops it. `cargo-mcp` offers both as `cargo_players` and `cargo_player`.
 
-`cargo-mcp` exposes Cargo commands to local MCP clients over stdio. Configure the client to run `~/.local/bin/cargo-mcp`. The [standalone IMDb Lite tool](imdb-lite/README.md) provides title search and metadata from the terminal.
+`cargoctl discover` runs the same query as the Discover page. `cargo-mcp` exposes Cargo commands to local MCP clients over stdio, including `cargo_discover` and `cargo_discover_streamers`. Configure the client to run `~/.local/bin/cargo-mcp`. The [standalone IMDb Lite tool](imdb-lite/README.md) provides title search and metadata from the terminal.
 
 The AppKit resident and SwiftUI iPhone app share remote models and a typed HTTP client in [CargoRemoteKit](Packages/CargoRemoteKit). The resident API listens on loopback by default at `127.0.0.1:39817`. Paired clients use bearer authentication. Private movie streams use a short-lived URL for the selected movie. The resident keeps its provider credentials in Keychain.
 

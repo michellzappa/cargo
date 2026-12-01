@@ -289,7 +289,6 @@ enum CargoStartPage: String, Codable, CaseIterable, Equatable, Sendable {
     case discover
     case watchlist
     case library
-    case chill
     case subscriptions
     case transfers
     case inbox
@@ -297,12 +296,17 @@ enum CargoStartPage: String, Codable, CaseIterable, Equatable, Sendable {
     case theater
     case history
 
+    /// An unknown stored value (the removed "chill" page, or a newer app's page) opens Discover.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: raw) ?? .discover
+    }
+
     var displayName: String {
         switch self {
         case .discover: "Discover"
         case .watchlist: "Watchlist"
         case .library: "Library"
-        case .chill: "Chill"
         case .subscriptions: "Subscriptions"
         case .transfers: "Transfers"
         case .inbox: "Inbox"

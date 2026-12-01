@@ -2,69 +2,6 @@ import CargoRemoteKit
 import Foundation
 import Observation
 
-enum CargoDiscoverSource: Equatable {
-    case trending
-    case recent
-    case search(String)
-    case company(CargoIMDbLiteCompany)
-    case genre(CargoIMDbLiteGenre)
-
-    enum Request {
-        case trending(Int)
-        case recent(CargoIMDbLiteRecentRequest)
-        case search(CargoIMDbLiteSearchRequest)
-    }
-
-    var heading: String {
-        switch self {
-        case .trending: "Trending Movies"
-        case .recent: "Recent"
-        case .search: "Search Results"
-        case .company(let company): company.name
-        case .genre(let genre): genre.name
-        }
-    }
-
-    var filterName: String? {
-        switch self {
-        case .trending, .search: nil
-        case .recent, .company, .genre: heading
-        }
-    }
-
-    var mediaTypes: [CargoIMDbLiteMediaType] {
-        switch self {
-        case .trending: []
-        case .recent: [.movie, .tv]
-        case .genre(let genre): genre.mediaTypes.filter { $0 == .movie || $0 == .tv }
-        case .search, .company: CargoIMDbLiteMediaType.allCases
-        }
-    }
-
-    func defaultMediaType(keeping current: CargoIMDbLiteMediaType) -> CargoIMDbLiteMediaType {
-        mediaTypes.contains(current) ? current : mediaTypes.first ?? .all
-    }
-
-    func request(mediaType: CargoIMDbLiteMediaType, page: Int) -> Request {
-        switch self {
-        case .trending:
-            return .trending(page)
-        case .recent:
-            return .recent(.init(mediaType: mediaType, page: page))
-        case .search(let query):
-            return .search(.init(query: query, mediaType: mediaType, page: page))
-        case .company(let company):
-            return .search(.init(query: "", mediaType: mediaType, companyID: company.id, page: page))
-        case .genre(let genre):
-            return .search(.init(query: "", mediaType: mediaType, genreID: genre.id, page: page))
-        }
-    }
-
-    static func cacheLabel(fetchedAt: Date) -> String {
-        "Cached results from \(fetchedAt.formatted(date: .abbreviated, time: .shortened))"
-    }
-}
-
 enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
     case titles, people, companies
 

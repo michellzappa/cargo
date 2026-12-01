@@ -4,6 +4,7 @@ import UIKit
 
 struct CargoIMDbLitePersonView: View {
     @Environment(CargoClientModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
 
     let id: Int
     let name: String
@@ -92,7 +93,7 @@ struct CargoIMDbLitePersonView: View {
                 personContent
             }
         }
-        .navigationTitle(releaseSearchQuery == nil ? (person?.name ?? name) : "Chill Releases")
+        .navigationTitle(releaseSearchQuery == nil ? (person?.name ?? name) : "Find Releases")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(id)|\(model.isConnected)") {
             if person == nil { await loadPerson() }
@@ -136,6 +137,12 @@ struct CargoIMDbLitePersonView: View {
                 }
                 Spacer(minLength: 0)
             }
+            Button("Browse titles", systemImage: "square.grid.2x2") {
+                model.requestedDiscoverSource = .person(id: id, name: person.name)
+                dismiss()
+            }
+            .buttonStyle(.bordered)
+            .disabled(!model.isConnected)
             if let biography = person.biography?.trimmingCharacters(in: .whitespacesAndNewlines), !biography.isEmpty {
                 Text(biography)
                     .font(.body)
@@ -287,7 +294,7 @@ struct CargoIMDbLitePersonView: View {
 
     @ViewBuilder
     private func creditMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
-        Button("Search Releases", systemImage: "magnifyingglass") {
+        Button("Find Releases", systemImage: "magnifyingglass") {
             releaseSearchQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
         }
         .disabled(!model.isConnected)
@@ -339,8 +346,6 @@ struct CargoIMDbLitePersonView: View {
             releaseSearchQuery = query
         case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
             Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-        case .sendMovie(let id):
-            Task { await model.execute(.sendChillMovie(id: id)) }
         case .playLibraryItem(let id):
             Task { await model.execute(.playLibraryItem(id: id)) }
         case .playLibraryEpisode(let id, let season, let episode):
@@ -403,7 +408,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                 }
         }
         .padding()
-        .navigationTitle("Chill Releases")
+        .navigationTitle("Find Releases")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let returnTitle {

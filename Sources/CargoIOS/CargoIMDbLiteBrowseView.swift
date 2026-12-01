@@ -8,11 +8,9 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var scope = CargoDiscoverScope.titles
     @State private var lookup = CargoDiscoverLookup()
     @FocusState private var searchFocused: Bool
-    @State private var mediaType: CargoIMDbLiteMediaType = .all
+    @State private var browser = CargoDiscoverBrowser()
     @Binding var requestedGenre: CargoIMDbLiteGenre?
-    @State private var source: CargoDiscoverSource = .trending
     @State private var cachedAt: Date?
-    @State private var isGenrePickerPresented = false
     @State private var hits: [CargoIMDbLiteSearchHit] = []
     @State private var nextPage: Int?
     @State private var hasSearched = false
@@ -24,11 +22,6 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectionFeedback = 0
     @State private var releaseSearchQuery: String?
-
-    private var activeGenre: CargoIMDbLiteGenre? {
-        if case .genre(let genre) = source { return genre }
-        return nil
-    }
 
     var body: some View {
         ScrollView {
@@ -62,7 +55,13 @@ struct CargoIMDbLiteBrowseView: View {
             guard let genre else { return }
             requestedGenre = nil
             selectedDetail = nil
-            selectSource(.genre(genre))
+            browse(genre: genre)
+        }
+        .onChange(of: model.requestedDiscoverSource, initial: true) { _, requested in
+            guard let requested else { return }
+            model.requestedDiscoverSource = nil
+            selectedDetail = nil
+            selectSource(requested)
         }
         .navigationDestination(item: $releaseSearchQuery) { query in
             ScrollView {
@@ -77,19 +76,28 @@ struct CargoIMDbLiteBrowseView: View {
                 requestLookup(debounce: true)
             }
         }
+        .task(id: model.isConnected) {
+            guard model.isConnected, browser.genres.isEmpty else { return }
+            if let genres = try? await model.imdbLiteGenres(), !Task.isCancelled { browser.setGenres(genres) }
+        }
+        .task(id: "\(browser.kind.rawValue)|\(model.isConnected)") {
+            let kind = browser.kind
+            guard model.isConnected, browser.streamers[kind] == nil else { return }
+            if let list = try? await model.discoverStreamers(kind: kind), !Task.isCancelled {
+                let before = browser.source
+                browser.setStreamers(list, for: kind)
+                if browser.source != before { restartTitleSearch() }
+            }
+        }
         .onChange(of: query) { _, value in
             if scope == .titles {
-                if value.isEmpty, case .search = source { selectSource(.trending) }
+                if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !browser.searchText.isEmpty {
+                    browser.searchText = ""
+                    restartTitleSearch()
+                }
             } else {
                 requestLookup(debounce: true)
             }
-        }
-        .popover(isPresented: $isGenrePickerPresented) {
-            CargoIMDbLiteGenrePicker(selectedGenre: activeGenre) { genre in
-                isGenrePickerPresented = false
-                selectSource(.genre(genre))
-            }
-            .presentationCompactAdaptation(.sheet)
         }
         .sheet(item: $selectedDetail) { detail in
             CargoTitleDetailView(
@@ -101,8 +109,6 @@ struct CargoIMDbLiteBrowseView: View {
                     releaseSearchQuery = query
                 case .subscribeSeries(let imdbID, let tmdbID, let title, let year):
                     Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
-                case .sendMovie(let id):
-                    Task { await model.execute(.sendChillMovie(id: id)) }
                 case .playLibraryItem(let id):
                     Task { await model.execute(.playLibraryItem(id: id)) }
                 case .playLibraryEpisode(let id, let season, let episode):
@@ -157,7 +163,22 @@ struct CargoIMDbLiteBrowseView: View {
                 .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.isConnected)
                 .accessibilityLabel("Search")
 
-                if scope == .titles { filters }
+            }
+
+            if scope == .titles {
+                Picker("Kind", selection: Binding(get: { browser.kind }, set: { changeKind($0) })) {
+                    ForEach(CargoDiscoverKind.allCases) { kind in
+                        Text(kind.title).tag(kind)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                HStack(spacing: 8) {
+                    sourceMenu
+                    filtersMenu
+                    Spacer(minLength: 0)
+                }
+                chipsRow
             }
 
             if !model.isConnected {
@@ -170,42 +191,126 @@ struct CargoIMDbLiteBrowseView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private var filters: some View {
+    private var sourceMenu: some View {
         Menu {
-            Section("Browse") {
-                Button { selectSource(.trending) } label: {
-                    Label("Trending Movies", systemImage: source == .trending ? "checkmark" : "chart.line.uptrend.xyaxis")
-                }
-                Button { selectSource(.recent) } label: {
-                    Label("Recent", systemImage: source == .recent ? "checkmark" : "clock")
-                }
-                Button("Choose Genre…", systemImage: "tag") { isGenrePickerPresented = true }
-            }
-            if source.mediaTypes.count > 1 {
-                Section("Media Type") {
-                    ForEach(source.mediaTypes) { type in
-                        Button {
-                            guard mediaType != type else { return }
-                            mediaType = type
-                            selectionFeedback += 1
-                            restartTitleSearch()
-                        } label: {
-                            Label(type.title, systemImage: mediaType == type ? "checkmark" : "film")
+            ForEach(browser.sourceGroups) { group in
+                Section(group.title) {
+                    ForEach(group.items) { item in
+                        Button { selectSource(item.source) } label: {
+                            if item.isSelected {
+                                Label(item.title, systemImage: "checkmark")
+                            } else {
+                                Text(item.title)
+                            }
                         }
                     }
                 }
             }
-            if source.filterName != nil {
-                Button("Clear Filter", systemImage: "xmark.circle") { selectSource(.trending) }
+        } label: {
+            Label(CargoDiscoverBrowser.sourceTitle(browser.source), systemImage: "square.stack")
+                .lineLimit(1)
+                .frame(minHeight: 34)
+        }
+        .buttonStyle(.bordered)
+        .disabled(!model.isConnected)
+        .accessibilityLabel("Source")
+        .accessibilityValue(CargoDiscoverBrowser.sourceTitle(browser.source))
+    }
+
+    private var filtersMenu: some View {
+        let activeCount = browser.chips.filter { $0.kind != .source }.count
+        return Menu {
+            Picker("Genre", selection: Binding(
+                get: { browser.filters.genreID },
+                set: { id in
+                    browser.setGenre(id: id, name: browser.kindGenres.first { $0.id == id }?.name)
+                    filtersChanged()
+                }
+            )) {
+                Text("Any genre").tag(Int?.none)
+                ForEach(browser.kindGenres) { genre in
+                    Text(genre.name).tag(Int?.some(genre.id))
+                }
+            }
+            Picker("Year", selection: Binding(
+                get: { browser.yearPreset },
+                set: { preset in
+                    guard let preset else { return }
+                    browser.setYear(preset)
+                    filtersChanged()
+                }
+            )) {
+                ForEach(CargoDiscoverYearPreset.allCases, id: \.self) { preset in
+                    Text(preset.title).tag(CargoDiscoverYearPreset?.some(preset))
+                }
+            }
+            Picker("Minimum rating", selection: Binding(
+                get: { browser.filters.minRating },
+                set: { rating in
+                    browser.setMinRating(rating)
+                    filtersChanged()
+                }
+            )) {
+                ForEach(CargoDiscoverBrowser.ratingChoices, id: \.self) { rating in
+                    Text(rating.map { "\(Int($0))+" } ?? "Any rating").tag(rating)
+                }
+            }
+            Toggle("Hide titles in Library", isOn: Binding(
+                get: { browser.filters.hideInLibrary },
+                set: { browser.setHideInLibrary($0); filtersChanged() }
+            ))
+            Toggle("Hide titles on Watchlist", isOn: Binding(
+                get: { browser.filters.hideOnWatchlist },
+                set: { browser.setHideOnWatchlist($0); filtersChanged() }
+            ))
+            if browser.hasActiveState {
+                Button("Clear", systemImage: "xmark.circle", role: .destructive) {
+                    browser.clear()
+                    filtersChanged()
+                }
             }
         } label: {
-            Image(systemName: source.filterName == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                .frame(minWidth: 30, minHeight: 34)
+            Label(
+                activeCount == 0 ? "Filters" : "Filters (\(activeCount))",
+                systemImage: activeCount == 0 ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
+            )
+            .frame(minHeight: 34)
         }
         .buttonStyle(.bordered)
         .disabled(!model.isConnected)
         .accessibilityLabel("Filters")
-        .accessibilityValue(source.filterName ?? "Trending Movies")
+    }
+
+    @ViewBuilder
+    private var chipsRow: some View {
+        let chips = browser.chips
+        if !chips.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips) { chip in
+                        Button {
+                            browser.remove(chip)
+                            filtersChanged()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(chip.label)
+                                Image(systemName: "xmark").font(.caption2.weight(.bold))
+                            }
+                            .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityLabel("Remove \(chip.label)")
+                    }
+                    Button("Clear") {
+                        browser.clear()
+                        filtersChanged()
+                    }
+                    .font(.caption.weight(.medium))
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -264,17 +369,10 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var titleResults: some View {
-        HStack {
-            Text(source.heading)
-                .font(.title3.weight(.semibold))
-            if mediaType != .all, !source.mediaTypes.isEmpty {
-                Text(mediaType.title)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
+        Text(browser.heading)
+            .font(.title3.weight(.semibold))
         if let cachedAt {
-            Label(CargoDiscoverSource.cacheLabel(fetchedAt: cachedAt), systemImage: "clock.arrow.circlepath")
+            Label(CargoDiscoverBrowser.cacheLabel(fetchedAt: cachedAt), systemImage: "clock.arrow.circlepath")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -295,7 +393,7 @@ struct CargoIMDbLiteBrowseView: View {
             ContentUnavailableView(
                 "No titles found",
                 systemImage: "film",
-                description: Text(source.heading)
+                description: Text(browser.emptyDetail)
             )
             .frame(maxWidth: .infinity, minHeight: 170)
         } else if !hits.isEmpty {
@@ -412,7 +510,7 @@ struct CargoIMDbLiteBrowseView: View {
         Button("View Details", systemImage: "info.circle") {
             selectedDetail = detail(for: hit)
         }
-        Button("Search Releases", systemImage: "magnifyingglass") {
+        Button("Find Releases", systemImage: "magnifyingglass") {
             startReleaseSearch(for: hit)
         }
         .disabled(!model.isConnected)
@@ -444,11 +542,7 @@ struct CargoIMDbLiteBrowseView: View {
         selectionFeedback += 1
         lookup.clear()
         scope = choice
-        if choice == .titles, case .search(let titleQuery) = source {
-            query = titleQuery
-        } else {
-            query = ""
-        }
+        query = choice == .titles ? browser.searchText : ""
         if choice != .titles { searchFocused = true }
         if choice == .titles, !hasSearched, !isSearching { requestTitlePage(1) }
     }
@@ -458,7 +552,8 @@ struct CargoIMDbLiteBrowseView: View {
         guard !searchQuery.isEmpty, model.isConnected else { return }
         searchFocused = false
         if scope == .titles {
-            selectSource(.search(searchQuery))
+            browser.searchText = searchQuery
+            restartTitleSearch()
         } else {
             requestLookup(debounce: false)
         }
@@ -478,24 +573,39 @@ struct CargoIMDbLiteBrowseView: View {
         selectSource(.company(company))
     }
 
-    private func selectSource(_ newSource: CargoDiscoverSource) {
-        if source != newSource, newSource.filterName != nil || source.filterName != nil {
-            selectionFeedback += 1
-        }
+    private func browse(genre: CargoIMDbLiteGenre) {
+        returnToTitles()
+        let kinds = CargoDiscoverKind.allCases.filter { genre.mediaTypes.contains($0.mediaType) }
+        if let first = kinds.first, !kinds.contains(browser.kind) { browser.setKind(first) }
+        browser.setGenre(id: genre.id, name: genre.name)
+        restartTitleSearch()
+    }
+
+    private func changeKind(_ kind: CargoDiscoverKind) {
+        guard kind != browser.kind else { return }
+        selectionFeedback += 1
+        browser.setKind(kind)
+        restartTitleSearch()
+    }
+
+    private func selectSource(_ newSource: CargoDiscoverQuerySource) {
+        if browser.source != newSource { selectionFeedback += 1 }
+        returnToTitles()
+        browser.select(newSource)
+        restartTitleSearch()
+    }
+
+    private func filtersChanged() {
+        selectionFeedback += 1
+        restartTitleSearch()
+    }
+
+    private func returnToTitles() {
         lookup.clear()
         scope = .titles
         searchFocused = false
-        source = newSource
-        if newSource != .trending {
-            mediaType = newSource.defaultMediaType(keeping: mediaType)
-        }
-        if case .search(let searchQuery) = newSource {
-            query = searchQuery
-        } else {
-            query = ""
-        }
         releaseSearchQuery = nil
-        restartTitleSearch()
+        query = browser.searchText
     }
 
     private func restartTitleSearch() {
@@ -532,15 +642,7 @@ struct CargoIMDbLiteBrowseView: View {
             }
         }
         do {
-            let response: CargoIMDbLiteSearchPage
-            switch source.request(mediaType: mediaType, page: page) {
-            case .trending(let number):
-                response = try await model.imdbLiteTrending(page: number)
-            case .recent(let recent):
-                response = try await model.imdbLiteRecent(recent)
-            case .search(let search):
-                response = try await model.searchIMDbLite(search)
-            }
+            let response = try await model.discover(browser.query(page: page))
             guard !Task.isCancelled, activeSearchID == searchID else { return }
             if page == 1 {
                 hits = response.results
@@ -593,69 +695,5 @@ struct CargoIMDbLiteBrowseView: View {
             imdbLiteKey: hit.id,
             bookmarkHit: hit
         )
-    }
-}
-
-private struct CargoIMDbLiteGenrePicker: View {
-    @Environment(CargoClientModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-
-    let selectedGenre: CargoIMDbLiteGenre?
-    let onSelect: (CargoIMDbLiteGenre) -> Void
-    @State private var genres: [CargoIMDbLiteGenre] = []
-    @State private var error: String?
-    @State private var isLoading = true
-    @State private var attempt = 0
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if isLoading {
-                    ProgressView("Loading genres…")
-                } else if let error {
-                    Text(error)
-                    Button("Retry") { attempt += 1 }
-                } else if genres.isEmpty {
-                    Text("No genres found")
-                }
-                ForEach(genres) { genre in
-                    Button {
-                        onSelect(genre)
-                    } label: {
-                        HStack {
-                            Text(genre.name)
-                            Spacer()
-                            if genre.mediaTypes.count == 1 {
-                                Text(genre.mediaTypes[0].title).foregroundStyle(.secondary)
-                            }
-                            if selectedGenre?.id == genre.id {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Genres")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .task(id: attempt) {
-            isLoading = true
-            error = nil
-            do {
-                let options = try await model.imdbLiteGenres()
-                guard !Task.isCancelled else { return }
-                genres = options
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.error = error.localizedDescription
-            }
-            isLoading = false
-        }
     }
 }

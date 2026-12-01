@@ -1,0 +1,243 @@
+import CargoRemoteKit
+import Foundation
+
+/// One TMDB call that answers a Discover query.
+struct CargoDiscoverTMDBRequest: Equatable, Sendable {
+    let path: String
+    let params: [String: String]
+    /// TMDB search takes no filters. The resident applies them to the results.
+    let filtersResults: Bool
+}
+
+/// A title with the genre names its source gave. `nil` names mean the source has no genres.
+struct CargoDiscoverListEntry: Equatable, Sendable {
+    let hit: CargoIMDbLiteSearchHit
+    let genreNames: [String]?
+}
+
+/// Maps a `CargoDiscoverQuery` to a TMDB request or a local list. Pure: no network, no state.
+enum CargoDiscoverPlan: Equatable, Sendable {
+    enum LocalList: Equatable, Sendable {
+        case chart(CargoDiscoverChart)
+        /// TMDB `discover/tv` has no people filter. TV by person reads the person's credits.
+        case personCredits(Int)
+    }
+
+    case tmdb(CargoDiscoverTMDBRequest)
+    case local(LocalList)
+
+    static let pageSize = 20
+    /// Vote floors keep Top rated and the minimum rating filter from listing titles with a handful of votes.
+    static let topRatedVoteFloor: [CargoDiscoverKind: Int] = [.movie: 300, .tv: 200]
+    static let ratingVoteFloor = 50
+
+    static func plan(for query: CargoDiscoverQuery, region: String) -> CargoDiscoverPlan {
+        let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch query.source {
+        case .chart(let chart): return .local(.chart(chart))
+        case .person(let id, _) where query.kind == .tv: return .local(.personCredits(id))
+        default: break
+        }
+
+        let kind = query.kind.rawValue
+        var params = ["page": String(query.page), "include_adult": "false"]
+        // Search ignores the source, except genres, which the resident re-applies to the results.
+        if !text.isEmpty {
+            params["query"] = text
+            return .tmdb(.init(path: "search/\(kind)", params: params, filtersResults: true))
+        }
+
+        let filters = query.filters
+        if case .trending = query.source, filters.providerFilters.isEmpty {
+            return .tmdb(.init(path: "trending/\(kind)/week", params: ["page": String(query.page)], filtersResults: false))
+        }
+
+        let dateField = query.kind == .movie ? "primary_release_date" : "first_air_date"
+        var from = filters.yearFrom.map { "\($0)-01-01" }
+        var to = filters.yearTo.map { "\($0)-12-31" }
+        var sort = "popularity.desc"
+        var voteFloor: Int?
+
+        switch query.source {
+        case .new:
+            let window = TMDBClient.recentWindow()
+            from = max(from ?? window.start, window.start)
+            to = min(to ?? window.end, window.end)
+            sort = "\(dateField).desc"
+        case .topRated:
+            sort = "vote_average.desc"
+            voteFloor = topRatedVoteFloor[query.kind]
+        case .streamer(let id, _):
+            params["with_watch_providers"] = String(id)
+            params["watch_region"] = region
+            params["with_watch_monetization_types"] = "flatrate"
+        case .company(let company):
+            params["with_companies"] = String(company.id)
+        case .person(let id, _):
+            params["with_people"] = String(id)
+        case .trending, .genre, .chart:
+            break
+        }
+
+        let genres = requiredGenreIDs(query)
+        if !genres.isEmpty { params["with_genres"] = genres.map(String.init).joined(separator: ",") }
+        if let from { params["\(dateField).gte"] = from }
+        if let to { params["\(dateField).lte"] = to }
+        if let rating = filters.minRating, rating > 0 {
+            params["vote_average.gte"] = String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), rating)
+            voteFloor = max(voteFloor ?? 0, ratingVoteFloor)
+        }
+        if let voteFloor { params["vote_count.gte"] = String(voteFloor) }
+        params["sort_by"] = sort
+        return .tmdb(.init(path: "discover/\(kind)", params: params, filtersResults: false))
+    }
+
+    /// The genre of a Genre source plus the genre filter. A title must have all of them.
+    static func requiredGenreIDs(_ query: CargoDiscoverQuery) -> [Int] {
+        var ids: [Int] = []
+        if case .genre(let id, _) = query.source { ids.append(id) }
+        if let id = query.filters.genreID, !ids.contains(id) { ids.append(id) }
+        return ids
+    }
+
+    // MARK: Local filters
+
+    /// The fields a filter reads. `genreIDs` is `nil` when the source has no genres.
+    struct Candidate: Equatable, Sendable {
+        var year: Int?
+        var rating: Double?
+        var genreIDs: Set<Int>?
+    }
+
+    static func passes(_ candidate: Candidate, query: CargoDiscoverQuery) -> Bool {
+        let filters = query.filters
+        if let from = filters.yearFrom { guard let year = candidate.year, year >= from else { return false } }
+        if let to = filters.yearTo { guard let year = candidate.year, year <= to else { return false } }
+        if let minimum = filters.minRating, minimum > 0 {
+            guard let rating = candidate.rating, rating >= minimum else { return false }
+        }
+        let required = requiredGenreIDs(query)
+        if !required.isEmpty, let genres = candidate.genreIDs, !required.allSatisfy(genres.contains) { return false }
+        return true
+    }
+
+    /// Applies the filters to one TMDB search result.
+    static func matches(result: TMDBClient.Result, query: CargoDiscoverQuery) -> Bool {
+        passes(
+            Candidate(
+                year: (result.releaseDate ?? result.firstAirDate).flatMap { Int($0.prefix(4)) },
+                rating: result.voteAverage,
+                genreIDs: result.genreIDs.map(Set.init)
+            ),
+            query: query
+        )
+    }
+
+    /// Applies the search text and the filters to a local list. Hide flags come later, after library status.
+    static func filterLocal(
+        _ entries: [CargoDiscoverListEntry], query: CargoDiscoverQuery, genreNamesByID: [Int: String]
+    ) -> [CargoDiscoverListEntry] {
+        let text = TMDBClient.normalize(query.searchText)
+        let idsByName = Dictionary(
+            genreNamesByID.map { (TMDBClient.normalize($0.value), $0.key) }, uniquingKeysWith: { first, _ in first }
+        )
+        return entries.filter { entry in
+            if !text.isEmpty, !TMDBClient.normalize(entry.hit.title).contains(text) { return false }
+            return passes(
+                Candidate(
+                    year: entry.hit.year,
+                    rating: entry.hit.tmdbRating,
+                    genreIDs: entry.genreNames.map { Set($0.compactMap { idsByName[TMDBClient.normalize($0)] }) }
+                ),
+                query: query
+            )
+        }
+    }
+
+    /// Drops titles the query asks to hide. Uses the same status as the Discover row badge.
+    static func hiding(
+        _ hits: [CargoIMDbLiteSearchHit], filters: CargoDiscoverFilters, savedKeys: Set<String>
+    ) -> [CargoIMDbLiteSearchHit] {
+        guard filters.hideInLibrary || filters.hideOnWatchlist else { return hits }
+        return hits.filter { hit in
+            switch CargoDiscoverRowPresentation.status(for: hit, isSaved: savedKeys.contains(hit.id)) {
+            case .inLibrary: !filters.hideInLibrary
+            case .savedInCargo, .imdbWatchlist: !filters.hideOnWatchlist
+            case nil: true
+            }
+        }
+    }
+
+    static func page(_ hits: [CargoIMDbLiteSearchHit], number: Int, cachedAt: Date? = nil) -> CargoIMDbLiteSearchPage {
+        let start = (number - 1) * pageSize
+        guard start < hits.count else { return CargoIMDbLiteSearchPage(results: [], nextPage: nil, cachedAt: cachedAt) }
+        let end = min(start + pageSize, hits.count)
+        return CargoIMDbLiteSearchPage(
+            results: Array(hits[start..<end]), nextPage: end < hits.count ? number + 1 : nil, cachedAt: cachedAt
+        )
+    }
+
+    // MARK: Chill charts
+
+    /// The IMDb title ID in a Chill `externalURL`, or nil when the URL is not an IMDb title link.
+    static func imdbID(fromExternalURL value: String) -> String? {
+        guard let host = URLComponents(string: value)?.host?.lowercased(),
+              host == "imdb.com" || host.hasSuffix(".imdb.com"),
+              let range = value.range(of: "tt[0-9]{5,}", options: .regularExpression) else { return nil }
+        return CargoIMDbLiteKey.normalized(String(value[range]))
+    }
+
+    // MARK: Streamers
+
+    /// The services Discover offers, in display order, with the TMDB names each one goes by.
+    static let streamerAliases: [(name: String, aliases: [String])] = [
+        ("Netflix", ["netflix"]),
+        ("Apple TV+", ["apple tv plus", "apple tv"]),
+        ("Disney+", ["disney plus"]),
+        ("HBO Max", ["hbo max", "max"]),
+        ("Prime Video", ["amazon prime video", "prime video"]),
+        ("Hulu", ["hulu"]),
+        ("Paramount+", ["paramount plus", "paramount"]),
+        ("Peacock", ["peacock", "peacock premium"]),
+        ("AMC+", ["amc plus"])
+    ]
+
+    /// Picks the services we list out of TMDB's provider list. A service TMDB does not list for the region drops out.
+    static func streamers(from providers: [CargoDiscoverProviderRecord]) -> [CargoDiscoverStreamer] {
+        let byName = Dictionary(
+            providers.map { (TMDBClient.normalize($0.providerName.replacingOccurrences(of: "+", with: " plus")), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return streamerAliases.compactMap { service in
+            guard let provider = service.aliases.lazy.compactMap({ byName[$0] }).first else { return nil }
+            return CargoDiscoverStreamer(
+                providerID: provider.providerID, name: service.name,
+                logoURL: provider.logoPath.map { "https://image.tmdb.org/t/p/w92\($0)" }
+            )
+        }
+    }
+}
+
+extension CargoDiscoverChart {
+    var chillSource: ChillMovieCatalogSource {
+        switch self {
+        case .imdbMovieMeter: .imdbMovieMeter
+        case .imdbTop250: .imdbTop250
+        case .rottenTomatoes: .rottenTomatoes
+        case .trakt: .trakt
+        case .yts: .yts
+        }
+    }
+}
+
+struct CargoDiscoverProviderRecord: Decodable, Equatable, Sendable {
+    let providerID: Int
+    let providerName: String
+    let logoPath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case providerID = "provider_id"
+        case providerName = "provider_name"
+        case logoPath = "logo_path"
+    }
+}

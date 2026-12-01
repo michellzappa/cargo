@@ -5,6 +5,8 @@ enum CargoIMDbLitePageKey: Hashable, Sendable {
     case search(CargoIMDbLiteSearchRequest)
     case trending(Int)
     case recent(CargoIMDbLiteRecentRequest)
+    /// A Discover query without the hide flags. The resident applies those after it adds library status.
+    case discover(CargoDiscoverQuery)
 }
 
 struct CargoIMDbLiteProviderPageKey: Hashable, Sendable {

@@ -15,7 +15,7 @@ struct CargoSearchResult {
 
 /// The app-wide Cmd-K search palette. It is intentionally local-first: the
 /// library and watchlist are searched from cached state, while Discover is an
-/// explicit hand-off to the existing Chill search.
+/// explicit hand-off to the Find Releases window.
 @MainActor
 final class CargoSearchWindowController: NSWindowController {
     private static let paletteSize = NSSize(width: 680, height: 500)
@@ -365,7 +365,7 @@ private enum CargoSearchIndex {
         var results: [CargoSearchResult] = []
         results.append(CargoSearchResult(
             title: "Search Discover for “\(query)”",
-            detail: "Chill release search",
+            detail: "Find releases",
             symbolName: "sparkles",
             destination: .discover(query: query)
         ))

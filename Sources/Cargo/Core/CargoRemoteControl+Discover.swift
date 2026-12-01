@@ -1,0 +1,148 @@
+import CargoRemoteKit
+import Foundation
+import os
+
+private let discoverLogger = Logger(subsystem: "app.cargo.Cargo", category: "discover")
+
+/// The resident side of `CargoDiscoverQuery`: one resolver for Mac, iPhone, `cargoctl` and MCP.
+extension CargoRemoteController {
+    func discover(_ request: CargoDiscoverQuery, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        guard let query = request.validated() else {
+            throw CargoRemoteAPIError.badRequest("Choose Movies or TV, one source that fits it, and a valid page.")
+        }
+        let savedKeys = Set(coordinator.state.imdbLiteBookmarks.map(\.title.id))
+        switch CargoDiscoverPlan.plan(for: query, region: TMDBClient.watchRegion) {
+        case .tmdb(let tmdbRequest):
+            let provider = try discoverProvider()
+            var providerQuery = query
+            providerQuery.filters = query.filters.providerFilters
+            do {
+                let (page, cachedAt) = try await coordinator.imdbLitePageCache.value(
+                    for: CargoIMDbLiteProviderPageKey(apiKey: provider.apiKey, page: .discover(providerQuery))
+                ) {
+                    try await provider.discoverPage(tmdbRequest, query: query)
+                }
+                let hits = CargoDiscoverPlan.hiding(
+                    imdbLiteLibraryStatus(page.results, clientID: clientID), filters: query.filters, savedKeys: savedKeys
+                )
+                return CargoIMDbLiteSearchPage(results: hits, nextPage: page.nextPage, cachedAt: cachedAt)
+            } catch {
+                throw CargoRemoteAPIError.metadataUnavailable
+            }
+        case .local(let list):
+            let (entries, cachedAt) = try await discoverEntries(for: list)
+            let genreNames = query.filters.genreID == nil ? [:] : await discoverGenreNames()
+            let filtered = CargoDiscoverPlan.filterLocal(entries, query: query, genreNamesByID: genreNames)
+            let hits = CargoDiscoverPlan.hiding(
+                imdbLiteLibraryStatus(filtered.map(\.hit), clientID: clientID), filters: query.filters, savedKeys: savedKeys
+            )
+            return CargoDiscoverPlan.page(hits, number: query.page, cachedAt: cachedAt)
+        }
+    }
+
+    func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
+        let provider = try discoverProvider()
+        let region = TMDBClient.watchRegion
+        do {
+            let (streamers, _) = try await coordinator.discoverStreamerCache.value(
+                for: "\(provider.apiKey)|\(kind.rawValue)|\(region)"
+            ) {
+                try await provider.discoverStreamers(kind: kind, region: region)
+            }
+            return streamers
+        } catch {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+    }
+
+    // MARK: Local lists
+
+    private func discoverProvider() throws -> TMDBClient {
+        do { return try imdbLiteProvider() } catch { throw CargoRemoteAPIError.metadataUnavailable }
+    }
+
+    private func discoverGenreNames() async -> [Int: String] {
+        let genres = (try? await imdbLiteGenres()) ?? []
+        return Dictionary(genres.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func discoverEntries(
+        for list: CargoDiscoverPlan.LocalList
+    ) async throws -> (entries: [CargoDiscoverListEntry], cachedAt: Date?) {
+        let provider = try discoverProvider()
+        switch list {
+        case .chart(let chart):
+            if !coordinator.isChillConnected, coordinator.chillStatus.hasPrefix("Token saved") {
+                await coordinator.verifyChillConnection()
+            }
+            guard coordinator.isChillConnected else {
+                throw CargoRemoteAPIError.commandFailed("Connect Chill in Settings → Chill")
+            }
+            let chill = coordinator.chillClient
+            do {
+                let (entries, cachedAt) = try await coordinator.discoverChartCache.value(for: chart) {
+                    let movies = try await chill.fetchMovies(source: chart.chillSource)
+                    return try await Self.mapChart(chart, movies: movies, provider: provider)
+                }
+                return (entries, cachedAt)
+            } catch let error as CargoRemoteAPIError {
+                throw error
+            } catch {
+                discoverLogger.error("chart \(chart.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                throw CargoRemoteAPIError.commandFailed("Chill could not load \(chart.title): \(error.localizedDescription)")
+            }
+        case .personCredits(let id):
+            do {
+                let person = try await provider.imdbLitePerson(id: id)
+                let hits = person.credits.map(\.title).filter { $0.mediaType == .tv }
+                    .sorted { ($0.year ?? 0, $1.title) > ($1.year ?? 0, $0.title) }
+                return (hits.map { CargoDiscoverListEntry(hit: $0, genreNames: nil) }, nil)
+            } catch TMDBClient.ClientError.notFound {
+                throw CargoRemoteAPIError.personNotFound
+            } catch {
+                throw CargoRemoteAPIError.metadataUnavailable
+            }
+        }
+    }
+
+    /// Maps each Chill movie to a TMDB hit, six lookups at a time, and keeps the Chill order.
+    /// Movies with no match drop out. The log records the match rate.
+    private nonisolated static func mapChart(
+        _ chart: CargoDiscoverChart, movies: [ChillMovie], provider: TMDBClient
+    ) async throws -> [CargoDiscoverListEntry] {
+        let limit = 6
+        var matched: [Int: CargoDiscoverListEntry] = [:]
+        var failures = 0
+        await withTaskGroup(of: (Int, CargoDiscoverListEntry?, Bool).self) { group in
+            var next = 0
+            func start() {
+                guard next < movies.count else { return }
+                let index = next
+                let movie = movies[index]
+                next += 1
+                group.addTask {
+                    do {
+                        let hit = try await provider.discoverHit(for: movie)
+                        return (index, hit.map { CargoDiscoverListEntry(hit: $0, genreNames: movie.genres) }, false)
+                    } catch {
+                        return (index, nil, true)
+                    }
+                }
+            }
+            for _ in 0..<limit { start() }
+            while let (index, entry, failed) = await group.next() {
+                if let entry { matched[index] = entry }
+                if failed { failures += 1 }
+                start()
+            }
+        }
+        let withIMDbLink = movies.filter { CargoDiscoverPlan.imdbID(fromExternalURL: $0.externalURL) != nil }.count
+        discoverLogger.info("""
+            chart \(chart.rawValue, privacy: .public): matched \(matched.count, privacy: .public) of \(movies.count, privacy: .public), \
+            \(withIMDbLink, privacy: .public) with an IMDb link, \(failures, privacy: .public) lookups failed
+            """)
+        // Most lookups failing means TMDB is down. Do not cache an empty list for an hour.
+        if !movies.isEmpty, failures * 2 > movies.count { throw TMDBClient.ClientError.requestFailed("TMDB lookups failed") }
+        return movies.indices.compactMap { matched[$0] }
+    }
+}

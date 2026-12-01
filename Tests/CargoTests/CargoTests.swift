@@ -3,6 +3,13 @@ import struct CargoRemoteKit.CargoPersonalTitle
 import struct CargoRemoteKit.CargoPersonalEpisode
 import Foundation
 import XCTest
+import struct CargoRemoteKit.CargoDiscoverStreamer
+import struct CargoRemoteKit.CargoDiscoverQuery
+import struct CargoRemoteKit.CargoDiscoverFilters
+import enum CargoRemoteKit.CargoDiscoverKind
+import enum CargoRemoteKit.CargoDiscoverChart
+import enum CargoRemoteKit.CargoDiscoverQuerySource
+import struct CargoRemoteKit.CargoDiscoverStreamersRequest
 @testable import Cargo
 import struct CargoRemoteKit.CargoIMDbLiteTitle
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
@@ -823,7 +830,7 @@ final class CargoTests: XCTestCase {
     func testMacAndIPhoneShareOneToOneNavigationRegistry() {
         let expectedPrimary: [CargoNavigationDestination] = [.discover, .watchlist, .library]
         let expectedSecondary: [CargoNavigationDestination] = [
-            .chill, .subscriptions, .transfers, .inbox, .files, .theater, .history
+            .subscriptions, .transfers, .inbox, .files, .theater, .history
         ]
         XCTAssertEqual(CargoNavigationDestination.primaryDestinations, expectedPrimary)
         XCTAssertEqual(CargoNavigationDestination.secondaryDestinations, expectedSecondary)
@@ -836,9 +843,9 @@ final class CargoTests: XCTestCase {
         )
         XCTAssertEqual(CargoNavigationDestination.defaultDestination, .discover)
         XCTAssertEqual(CargoNavigationDestination.discover.title, "Discover")
-        XCTAssertEqual(CargoNavigationDestination.chill.title, "Chill")
         XCTAssertEqual(CargoNavigationDestination.fromStoredIdentifier("titles"), .discover)
-        XCTAssertEqual(CargoNavigationDestination.fromStoredIdentifier("chill"), .chill)
+        XCTAssertEqual(CargoNavigationDestination.fromStoredIdentifier("chill"), .discover)
+        XCTAssertEqual(try JSONDecoder().decode(CargoStartPage.self, from: Data(#""chill""#.utf8)), .discover)
     }
 
     func testChillModelsDecodeProtoJSONShape() throws {
@@ -887,7 +894,7 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(episode.episodeNumber, 2)
     }
 
-    func testChillCatalogModelsDecodeProtoJSONShape() throws {
+    func testChillMovieCatalogDecodesProtoJSONShape() throws {
         let movies = Data(#"""
         {
           "movies": [{
@@ -911,29 +918,9 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(movieResponse.movies.first?.seeders, 8)
         XCTAssertEqual(movieResponse.movies.first?.size, 2_345_678_901)
         XCTAssertEqual(movieResponse.movies.first?.genres, ["Drama", "Science Fiction"])
-
-        let shows = Data(#"""
-        {
-          "shows": [{
-            "imdbId": "tt0903747",
-            "title": "Breaking Bad",
-            "year": 2008,
-            "posterUrl": "https://image.example/show.jpg",
-            "rating": 8.9,
-            "seasonCount": 5,
-            "status": 2,
-            "networks": ["AMC"]
-          }]
-        }
-        """#.utf8)
-        let showResponse = try JSONDecoder().decode(CatalogShowsEnvelope.self, from: shows)
-        XCTAssertEqual(showResponse.shows.first?.id, "tt0903747")
-        XCTAssertEqual(showResponse.shows.first?.displayTraits, "2008 · 8.9 ★ · 5 seasons · Ended")
-        XCTAssertEqual(showResponse.shows.first?.networks, ["AMC"])
     }
 
     private struct CatalogMoviesEnvelope: Decodable { let movies: [ChillMovie] }
-    private struct CatalogShowsEnvelope: Decodable { let shows: [ChillTVShow] }
 
     func testStateRoundTrip() throws {
         let directory = FileManager.default.temporaryDirectory
@@ -1056,12 +1043,10 @@ final class CargoTests: XCTestCase {
     func testRemoteCommandsRoundTripAsStableJSON() throws {
         let commands: [CargoRemoteCommand] = [
             .refresh,
-            .refreshChillCatalog,
             .searchChill(query: "The Bear 2024"),
             .sendChillResult(id: "release-1"),
             .sendChillRelease(url: "magnet:?xt=urn:btih:release", title: "Release 1"),
             .sendWatchlistRelease(imdbID: "tt2543164", url: "magnet:?xt=urn:btih:release", title: "Arrival", requestID: UUID()),
-            .sendChillMovie(id: "movie-1"),
             .addTransfer(url: "magnet:?xt=urn:btih:release"),
             .cancelTransfer(id: 42),
             .retryTransfer(id: 43),
@@ -1412,7 +1397,7 @@ final class CargoTests: XCTestCase {
 
         let controller = CargoRemoteController(coordinator: CargoCoordinator(store: store))
         let router = CargoRemoteAPIRouter(controller: controller, token: "test-token")
-        let body = try JSONEncoder().encode(CargoRemoteCommand.refreshChillCatalog)
+        let body = try JSONEncoder().encode(CargoRemoteCommand.searchChill(query: ""))
 
         let response = await router.handle(
             CargoAPIRequest(
@@ -1493,7 +1478,7 @@ final class CargoTests: XCTestCase {
         let snapshot = try await client.snapshot()
         XCTAssertEqual(health.apiVersion, "v1")
         XCTAssertEqual(snapshot.remoteFolderID, 0)
-        _ = try await client.execute(.refreshChillCatalog)
+        _ = try await client.execute(.searchChill(query: ""))
 
         let clientID = UUID()
         let registered = try await client.registerPresence(
@@ -2096,6 +2081,12 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
         return CargoIMDbLiteSearchPage(results: [], nextPage: request.page + 1)
     }
 
+    func discover(_ query: CargoDiscoverQuery, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        CargoIMDbLiteSearchPage(results: [], nextPage: nil)
+    }
+
+    func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] { [] }
+
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
         companyQuery = query
         return [CargoIMDbLiteCompany(id: 12, name: "A24", logoURL: nil, originCountry: "US")]
@@ -2428,7 +2419,6 @@ private struct StubChillClient: ChillClient {
     }
     func search(query: String) async throws -> [ChillSearchResult] { [] }
     func fetchMovies() async throws -> [ChillMovie] { [] }
-    func fetchTVShows() async throws -> [ChillTVShow] { [] }
     func addTransfer(url: String) async throws -> ChillTransferResponse {
         guard let handoff else { throw UnconfiguredChillClient.ClientError.notConfigured }
         return try await handoff()
