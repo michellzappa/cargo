@@ -616,6 +616,76 @@ final class CargoTVOSClientModel {
         }
     }
 
+    // MARK: Discover, search and Get
+
+    private func connectedAPI() throws -> CargoRemoteAPIClient {
+        guard let api, isConnected else { throw CargoTVOSDiscoverError.offline(residentName ?? "your Mac") }
+        return api
+    }
+
+    func discover(_ query: CargoDiscoverQuery) async throws -> CargoIMDbLiteSearchPage {
+        try await connectedAPI().discover(query)
+    }
+
+    func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
+        try await connectedAPI().discoverStreamers(kind: kind)
+    }
+
+    func discoverGenres() async throws -> [CargoIMDbLiteGenre] {
+        try await connectedAPI().imdbLiteGenres()
+    }
+
+    func searchTitles(_ text: String) async throws -> [CargoIMDbLiteSearchHit] {
+        try await connectedAPI().searchIMDbLite(query: text).results
+    }
+
+    func titleDetail(key: String) async throws -> CargoIMDbLiteTitle {
+        try await connectedAPI().imdbLiteTitle(key: key)
+    }
+
+    func releaseSearch(query: String) async throws -> CargoRemoteSearchState {
+        try await connectedAPI().search(query: query)
+    }
+
+    /// Sends one release to Put.io. With an IMDb ID Cargo tracks it under the title, like the iPhone does.
+    func sendRelease(_ release: CargoRemoteSearchResult, imdbID: String?, requestID: UUID) async throws {
+        let api = try connectedAPI()
+        if let imdbID, !imdbID.isEmpty {
+            snapshot = try await api.execute(.sendWatchlistRelease(
+                imdbID: imdbID, url: release.link, title: release.title, requestID: requestID
+            ))
+        } else {
+            snapshot = try await api.execute(.sendChillRelease(url: release.link, title: release.title))
+        }
+    }
+
+    func setBookmark(_ hit: CargoIMDbLiteSearchHit, saved: Bool) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.setIMDbLiteBookmark(
+                CargoIMDbLiteBookmarkRequest(key: hit.id, title: saved ? hit : nil, isSaved: saved)
+            )
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    func stage(for hit: CargoIMDbLiteSearchHit) -> CargoTitleStage {
+        snapshot?.stage(
+            title: hit.title, year: hit.year, imdbID: hit.imdbID, mediaType: hit.mediaType,
+            libraryItemID: hit.libraryItemID
+        ) ?? .none
+    }
+
+    /// Polls the snapshot every 5 seconds while a title moves, so the stage stays current.
+    func followStage(of hit: CargoIMDbLiteSearchHit) async {
+        while !Task.isCancelled, stage(for: hit).isInProgress {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let api else { return }
+            if let fresh = try? await api.snapshot() { snapshot = fresh }
+        }
+    }
+
     // MARK: Deep links and Top Shelf
 
     /// Routes a `cargo://` URL: pairing links connect, Top Shelf links open or play a title.

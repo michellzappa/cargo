@@ -1463,11 +1463,11 @@ struct CargoWatchlistView: View {
     }
 
     private func releaseQuery(for item: CargoRemoteWatchlistItem) -> String {
-        item.year.map { "\(item.title) \($0)" } ?? item.title
+        CargoReleaseRanking.query(title: item.title, year: item.year)
     }
 
     private func releaseQuery(for hit: CargoIMDbLiteSearchHit) -> String {
-        hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        CargoReleaseRanking.query(title: hit.title, year: hit.year)
     }
 
     @ViewBuilder private func savedBookmarkMenu(_ bookmark: CargoIMDbLiteBookmark) -> some View {
@@ -1525,11 +1525,9 @@ private struct CargoWatchlistReleaseView: View {
                     ForEach(results) { release in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(release.title).font(.headline)
-                            if let info = release.releaseInfo {
-                                Text([info.resolution, info.quality, info.source].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(CargoReleaseRanking.summary(release))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             Button("Send to Put.io") { confirmSend(release) }
                                 .buttonStyle(.bordered)
                                 .disabled(!canSend(release))
@@ -1902,7 +1900,7 @@ struct CargoSubscriptionsView: View {
 
     private func openSeries(id: UUID, title: String, year: Int?, imdbID: String, tmdbID: Int, posterURL: String?) {
         let key = tmdbID > 0 ? "tmdb:tv:\(tmdbID)" : imdbID
-        let query = year.map { "\(title) \($0)" } ?? title
+        let query = CargoReleaseRanking.query(title: title, year: year)
         selectedSeries = CargoTitleDetail(
             id: id.uuidString, title: title,
             subtitle: [year.map(String.init), "TV"].compactMap { $0 }.joined(separator: " · "),

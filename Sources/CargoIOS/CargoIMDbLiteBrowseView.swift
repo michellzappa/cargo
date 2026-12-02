@@ -497,7 +497,7 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func startReleaseSearch(for hit: CargoIMDbLiteSearchHit) {
-        let query = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        let query = CargoReleaseRanking.query(title: hit.title, year: hit.year)
         releaseSearchQuery = query
     }
 
@@ -643,7 +643,7 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
-        let titleQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        let titleQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
         let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
             .compactMap { $0 }
             .joined(separator: " · ")
