@@ -273,7 +273,7 @@ struct CargoIMDbLitePersonView: View {
     }
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
-        let releaseQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        let releaseQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
         let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
             .compactMap { $0 }
             .joined(separator: " · ")
@@ -299,7 +299,7 @@ struct CargoIMDbLitePersonView: View {
     @ViewBuilder
     private func creditMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
         Button("Find Releases", systemImage: "magnifyingglass") {
-            releaseSearchQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+            releaseSearchQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
         }
         .disabled(!model.isConnected)
 
@@ -385,11 +385,9 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(result.title)
                                     .font(.headline)
-                                if let release = result.releaseInfo {
-                                    Text([release.resolution, release.quality, release.source].filter { !$0.isEmpty }.joined(separator: " · "))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text(CargoReleaseRanking.summary(result))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 Button("Send to Put.io") { confirmSend(result) }
                                     .buttonStyle(.borderedProminent)
                                     .disabled(!canSend(result.link))

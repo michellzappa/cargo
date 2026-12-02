@@ -477,7 +477,7 @@ struct CargoTitleDetailView: View {
 
     private var releaseQuery: String {
         if let enrichment {
-            return enrichment.year.map { "\(enrichment.title) \($0)" } ?? enrichment.title
+            return CargoReleaseRanking.query(title: enrichment.title, year: enrichment.year)
         }
         return detail.releaseReference?.releaseQuery ?? detail.title
     }
@@ -984,7 +984,7 @@ struct CargoTitleDetailView: View {
     }
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
-        let titleQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        let titleQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
         let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
             .compactMap { $0 }
             .joined(separator: " · ")

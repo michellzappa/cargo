@@ -1,16 +1,19 @@
 import SwiftUI
 
-/// The tab bar of a connected TV: Home, Library, Search and Settings.
+/// The tab bar of a connected TV: Home, Discover, Library, Search and Settings.
 struct CargoTVOSHomeView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var tab = CargoTVOSTab.home
 
-    private enum CargoTVOSTab: Hashable { case home, library, search, settings }
+    private enum CargoTVOSTab: Hashable { case home, discover, library, search, settings }
 
     var body: some View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house.fill", value: .home) {
                 CargoTVOSShelvesView()
+            }
+            Tab("Discover", systemImage: "sparkles.tv.fill", value: .discover) {
+                CargoTVOSDiscoverView()
             }
             Tab("Library", systemImage: "rectangle.stack.fill", value: .library) {
                 CargoTVOSLibraryGridView()

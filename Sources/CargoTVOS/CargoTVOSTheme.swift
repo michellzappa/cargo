@@ -121,7 +121,15 @@ struct CargoTVOSTitleMarks: View {
     let item: CargoRemoteLibraryItem
 
     var body: some View {
-        let marks = model.snapshot?.titleMarks(for: item.personalTitle) ?? []
+        CargoTVOSMarkIcons(marks: model.snapshot?.titleMarks(for: item.personalTitle) ?? [])
+    }
+}
+
+/// The round mark icons on a poster corner.
+struct CargoTVOSMarkIcons: View {
+    let marks: [CargoTitleMark]
+
+    var body: some View {
         VStack(spacing: 8) {
             ForEach(marks) { mark in
                 Image(systemName: mark.symbolName)

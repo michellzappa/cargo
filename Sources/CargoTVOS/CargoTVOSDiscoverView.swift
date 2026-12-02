@@ -1,0 +1,355 @@
+import CargoRemoteKit
+import SwiftUI
+
+enum CargoTVOSDiscoverError: LocalizedError {
+    case offline(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .offline(let name): "Cannot reach \(name). Wake the Mac, open Cargo and try again."
+        }
+    }
+}
+
+/// A title that is not in the Library. The route compares by title ID.
+struct CargoTVOSHitRoute: Hashable {
+    let hit: CargoIMDbLiteSearchHit
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.hit.id == rhs.hit.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(hit.id) }
+}
+
+/// A full poster grid of one Discover source: a row's See All, a genre or a streaming service.
+struct CargoTVOSBrowseRoute: Hashable {
+    let title: String
+    let kind: CargoDiscoverKind
+    let source: CargoDiscoverQuerySource
+}
+
+// MARK: Discover tab
+
+/// Discover: Movies or TV, rows of vertical posters, then genres and streaming services.
+struct CargoTVOSDiscoverView: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    @AppStorage("discoverKind") private var kind: CargoDiscoverKind = .movie
+    @State private var genres: [CargoIMDbLiteGenre] = []
+    @State private var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
+
+    private var rows: [(title: String, source: CargoDiscoverQuerySource)] {
+        var rows: [(String, CargoDiscoverQuerySource)] = [("Trending", .trending), ("New", .new), ("Top Rated", .topRated)]
+        if kind == .movie { rows.append(("IMDb Top 250", .chart(.imdbTop250))) }
+        return rows
+    }
+
+    private var kindGenres: [CargoIMDbLiteGenre] {
+        genres.filter { $0.mediaTypes.isEmpty || $0.mediaTypes.contains(kind.mediaType) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 64) {
+                    Picker("Show", selection: $kind) {
+                        ForEach(CargoDiscoverKind.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 560)
+                    .focusSection()
+
+                    ForEach(rows, id: \.title) { row in
+                        CargoTVOSDiscoverRow(title: row.title, kind: kind, source: row.source)
+                            .id("\(kind.rawValue)|\(row.title)")
+                    }
+                    if !kindGenres.isEmpty {
+                        CargoTVOSShelf(title: "Genres") {
+                            ForEach(kindGenres) { genre in
+                                CargoTVOSTile(
+                                    title: genre.name,
+                                    route: CargoTVOSBrowseRoute(
+                                        title: "\(genre.name) \(kind.title)", kind: kind,
+                                        source: .genre(id: genre.id, name: genre.name)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    if let list = streamers[kind], !list.isEmpty {
+                        CargoTVOSShelf(title: "Streaming Services") {
+                            ForEach(list) { service in
+                                CargoTVOSTile(
+                                    title: service.name,
+                                    logoURL: service.logoURL.flatMap { URL(string: $0) },
+                                    route: CargoTVOSBrowseRoute(
+                                        title: "\(kind.title) on \(service.name)", kind: kind,
+                                        source: .streamer(providerID: service.providerID, name: service.name)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 60)
+            }
+            .scrollIndicators(.hidden)
+            .cargoScreenBackground()
+            .cargoTitleDestination()
+            .task {
+                if genres.isEmpty, let list = try? await model.discoverGenres() { genres = list }
+            }
+            .task(id: kind) {
+                if streamers[kind] == nil, let list = try? await model.discoverStreamers(kind: kind) {
+                    streamers[kind] = list
+                }
+            }
+        }
+    }
+}
+
+/// One row of posters from one source, with a See All tile at the end.
+private struct CargoTVOSDiscoverRow: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let title: String
+    let kind: CargoDiscoverKind
+    let source: CargoDiscoverQuerySource
+
+    @State private var hits: [CargoIMDbLiteSearchHit] = []
+    @State private var error: String?
+    @State private var isLoading = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            if hits.isEmpty {
+                Text(title).font(.cargoSection)
+                if let error {
+                    HStack(spacing: 32) {
+                        Text(error).font(.cargoMetadata).foregroundStyle(.secondary)
+                        Button("Try Again") { Task { await load() } }
+                            .cargoSecondaryButtonStyle()
+                    }
+                } else if isLoading {
+                    ProgressView()
+                        .frame(height: CargoTVOSTheme.posterHeight)
+                } else {
+                    Text("Nothing to show.").font(.cargoMetadata).foregroundStyle(.secondary)
+                }
+            } else {
+                CargoTVOSShelf(title: title) {
+                    ForEach(hits.prefix(20)) { hit in
+                        CargoTVOSHitPoster(hit: hit)
+                    }
+                    CargoTVOSTile(
+                        title: "See All", symbol: "square.grid.2x2.fill",
+                        route: CargoTVOSBrowseRoute(title: "\(title) \(kind.title)", kind: kind, source: source),
+                        height: CargoTVOSTheme.posterHeight
+                    )
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        isLoading = true
+        error = nil
+        do {
+            hits = try await model.discover(CargoDiscoverQuery(kind: kind, source: source)).results
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
+        isLoading = false
+    }
+}
+
+/// A genre, a streaming service or See All. It opens a poster grid.
+struct CargoTVOSTile: View {
+    let title: String
+    var symbol: String?
+    var logoURL: URL?
+    let route: CargoTVOSBrowseRoute
+    var height: CGFloat = 146
+
+    var body: some View {
+        NavigationLink(value: route) {
+            VStack(spacing: 12) {
+                if let logoURL {
+                    AsyncImage(url: logoURL) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFit().frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                } else if let symbol {
+                    Image(systemName: symbol).font(.system(size: 44, weight: .light))
+                }
+                Text(title)
+                    .font(.cargoCardTitle)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+            }
+            .padding(16)
+            .frame(width: CargoTVOSTheme.posterWidth, height: height)
+        }
+        .buttonStyle(.card)
+        .accessibilityLabel(title)
+    }
+}
+
+// MARK: Grid with endless paging
+
+struct CargoTVOSBrowseView: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let route: CargoTVOSBrowseRoute
+
+    @State private var hits: [CargoIMDbLiteSearchHit] = []
+    @State private var nextPage: Int? = 1
+    @State private var isLoading = false
+    @State private var error: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 40) {
+                Text(route.title).font(.cargoHero)
+                if hits.isEmpty, let error {
+                    ContentUnavailableView {
+                        Label("Cannot Load Titles", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Try Again") { Task { await loadNext() } }
+                    }
+                } else if hits.isEmpty, !isLoading, nextPage == nil {
+                    ContentUnavailableView("No Titles Found", systemImage: "film")
+                } else {
+                    CargoTVOSHitGrid(hits: hits, onLastAppear: { Task { await loadNext() } })
+                    if isLoading { ProgressView().frame(maxWidth: .infinity) }
+                    if error != nil, !hits.isEmpty {
+                        Button("Could not load more. Try Again") { Task { await loadNext() } }
+                            .cargoSecondaryButtonStyle()
+                    }
+                }
+            }
+            .padding(.bottom, 60)
+        }
+        .scrollIndicators(.hidden)
+        .cargoScreenBackground()
+        .task { if hits.isEmpty { await loadNext() } }
+    }
+
+    private func loadNext() async {
+        guard !isLoading, let page = nextPage else { return }
+        isLoading = true
+        error = nil
+        defer { isLoading = false }
+        do {
+            let result = try await model.discover(CargoDiscoverQuery(kind: route.kind, source: route.source, page: page))
+            var seen = Set(hits.map(\.id))
+            hits.append(contentsOf: result.results.filter { seen.insert($0.id).inserted })
+            nextPage = result.nextPage.flatMap { $0 > page ? $0 : nil }
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Posters of titles in the same 6-column grid as the Library.
+struct CargoTVOSHitGrid: View {
+    let hits: [CargoIMDbLiteSearchHit]
+    var onLastAppear: (() -> Void)?
+
+    private let columns = Array(
+        repeating: GridItem(.fixed(CargoTVOSTheme.posterWidth), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
+        count: 6
+    )
+
+    var body: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
+            ForEach(hits) { hit in
+                CargoTVOSHitPoster(hit: hit)
+                    .onAppear {
+                        if hit.id == hits.last?.id { onLastAppear?() }
+                    }
+            }
+        }
+        .focusSection()
+    }
+}
+
+// MARK: Poster
+
+/// A poster of a title from Discover or Search. A title in the Library opens the
+/// Library title page. Any other title opens the Get page. A badge shows
+/// "In Library" or the stage of a title that is on its way.
+struct CargoTVOSHitPoster: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let hit: CargoIMDbLiteSearchHit
+
+    private var stage: CargoTitleStage { model.stage(for: hit) }
+
+    var body: some View {
+        Group {
+            if case .ready(let id) = stage {
+                NavigationLink(value: CargoTVOSTitleRoute(itemID: id)) { content }
+            } else {
+                NavigationLink(value: CargoTVOSHitRoute(hit: hit)) { content }
+            }
+        }
+        .buttonStyle(.borderless)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CargoTVOSArtwork(
+                url: CargoTVOSTheme.imageURL(hit.posterURL, width: "w500"),
+                symbol: hit.mediaType == .movie ? "film" : "tv"
+            )
+            .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
+            .overlay(alignment: .topTrailing) {
+                CargoTVOSMarkIcons(marks: model.snapshot?.titleMarks(for: hit.personalTitle) ?? [])
+            }
+            .overlay(alignment: .bottomLeading) { badge }
+            .hoverEffect(.highlight)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(hit.title)
+                    .font(.cargoCardTitle)
+                    .lineLimit(1)
+                if let year = hit.year {
+                    Text(String(year))
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: CargoTVOSTheme.posterWidth, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var badge: some View {
+        if let text = badgeText {
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.black.opacity(0.78), in: Capsule())
+                .padding(12)
+        }
+    }
+
+    private var badgeText: String? {
+        if case .ready = stage { return "In Library" }
+        return stage.label
+    }
+
+    private var accessibilityText: String {
+        var parts = [hit.title]
+        if let year = hit.year { parts.append(String(year)) }
+        parts.append(hit.mediaType == .movie ? "Movie" : "Series")
+        if let badgeText { parts.append(badgeText) }
+        return parts.joined(separator: ", ")
+    }
+}

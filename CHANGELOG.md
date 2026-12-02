@@ -7,6 +7,19 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- Apple TV: a Discover tab. Switch between Movies and TV. Rows of posters
+  (Trending, New, Top Rated, IMDb Top 250 for movies), genre tiles and
+  streaming service tiles. See All opens a grid that pages without end.
+  Posters show "In Library" or the stage of a title that is on its way.
+- Apple TV: Search now finds every title, not only the Library. Library
+  matches come first.
+- Apple TV: a title you do not have opens a Get page. Get searches Chill and
+  lists the releases, best first (2160p or 1080p of a sane size, then seeders).
+  One click sends the focused release to Put.io. The button then shows Sent to
+  Put.io, Downloading, Copying to SSD or Needs review, and becomes Play when the
+  title is in the Library. A series offers Get for each season.
+- iPhone and iPad: release lists use the same order and the same summary line
+  (resolution, quality, size, seeders).
 - iPhone and iPad: Share in Theater is now on the title page of a Library
   movie or series, next to Play. It offers the same choices as the long-press
   menu: the movie, the whole series, or one episode.

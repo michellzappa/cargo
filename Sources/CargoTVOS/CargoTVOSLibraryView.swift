@@ -170,12 +170,17 @@ struct CargoTVOSPosterGrid: View {
 
 // MARK: Search
 
+/// Search: titles in the Library first, then every other title from IMDb Lite.
 struct CargoTVOSSearchView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var query = ""
+    @State private var remote: [CargoIMDbLiteSearchHit] = []
+    @State private var isSearching = false
+    @State private var remoteError: String?
+
+    private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var results: [CargoRemoteLibraryItem] {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
         return model.libraryItems.filter { item in
             item.title.localizedCaseInsensitiveContains(text)
@@ -183,22 +188,74 @@ struct CargoTVOSSearchView: View {
         }
     }
 
+    /// Remote titles that are not already shown as Library posters.
+    private var otherTitles: [CargoIMDbLiteSearchHit] {
+        let shown = Set(results.map(\.id))
+        return remote.filter { hit in
+            if case .ready(let id) = model.stage(for: hit) { return !shown.contains(id) }
+            return true
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if text.isEmpty {
                     EmptyView()
-                } else if results.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                } else if results.isEmpty, otherTitles.isEmpty, !isSearching {
+                    if let remoteError {
+                        ContentUnavailableView("Search Is Not Available", systemImage: "wifi.exclamationmark", description: Text(remoteError))
+                    } else {
+                        ContentUnavailableView.search(text: query)
+                    }
                 } else {
-                    CargoTVOSPosterGrid(items: results)
-                        .padding(.bottom, 60)
+                    VStack(alignment: .leading, spacing: 56) {
+                        if !results.isEmpty {
+                            VStack(alignment: .leading, spacing: 28) {
+                                Text("In Your Library").font(.cargoSection)
+                                CargoTVOSPosterGrid(items: results)
+                            }
+                        }
+                        if !otherTitles.isEmpty {
+                            VStack(alignment: .leading, spacing: 28) {
+                                Text("More Titles").font(.cargoSection)
+                                CargoTVOSHitGrid(hits: otherTitles)
+                            }
+                        }
+                        if isSearching {
+                            ProgressView().frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding(.bottom, 60)
                 }
             }
             .scrollIndicators(.hidden)
-            .searchable(text: $query, prompt: "Movies and shows in your Library")
+            .searchable(text: $query, prompt: "Movies and shows")
             .cargoScreenBackground()
             .cargoTitleDestination()
+            .task(id: text) { await searchRemote() }
+        }
+    }
+
+    private func searchRemote() async {
+        remoteError = nil
+        guard !text.isEmpty else {
+            remote = []
+            isSearching = false
+            return
+        }
+        isSearching = true
+        defer { isSearching = false }
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        do {
+            let hits = try await model.searchTitles(text)
+            guard !Task.isCancelled else { return }
+            remote = hits
+        } catch {
+            guard !Task.isCancelled else { return }
+            remote = []
+            remoteError = error.localizedDescription
         }
     }
 }
@@ -221,6 +278,12 @@ extension View {
     func cargoTitleDestination() -> some View {
         navigationDestination(for: CargoTVOSTitleRoute.self) { route in
             CargoTVOSTitleRouteView(route: route)
+        }
+        .navigationDestination(for: CargoTVOSHitRoute.self) { route in
+            CargoTVOSGetTitleView(hit: route.hit)
+        }
+        .navigationDestination(for: CargoTVOSBrowseRoute.self) { route in
+            CargoTVOSBrowseView(route: route)
         }
     }
 }
