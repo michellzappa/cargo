@@ -1,5 +1,6 @@
 import struct CargoRemoteKit.CargoPersonalCatalog
 import struct CargoRemoteKit.CargoRemotePlaybackProgress
+import struct CargoRemoteKit.CargoShelf
 
 import struct CargoRemoteKit.CargoIMDbLiteBookmark
 import Foundation
@@ -323,6 +324,8 @@ struct CargoSettings: Codable, Equatable, Sendable {
     var stagingDirectoryName: String
     var moviesDirectoryName: String
     var tvShowsDirectoryName: String
+    /// Special-interest library folders beside Movies and TV Shows.
+    var shelves: [CargoShelf]
     var automaticSyncEnabled: Bool
     var automaticOrganizationEnabled: Bool
     var notificationsEnabled: Bool
@@ -378,6 +381,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         stagingDirectoryName: String = "_Inbox",
         moviesDirectoryName: String = "Movies",
         tvShowsDirectoryName: String = "TV Shows",
+        shelves: [CargoShelf] = CargoShelf.defaults,
         automaticSyncEnabled: Bool = true,
         automaticOrganizationEnabled: Bool = true,
         notificationsEnabled: Bool = true,
@@ -412,6 +416,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         self.stagingDirectoryName = stagingDirectoryName
         self.moviesDirectoryName = moviesDirectoryName
         self.tvShowsDirectoryName = tvShowsDirectoryName
+        self.shelves = shelves
         self.automaticSyncEnabled = automaticSyncEnabled
         self.automaticOrganizationEnabled = automaticOrganizationEnabled
         self.notificationsEnabled = notificationsEnabled
@@ -448,6 +453,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         case stagingDirectoryName
         case moviesDirectoryName
         case tvShowsDirectoryName
+        case shelves
         case automaticSyncEnabled
         case automaticOrganizationEnabled
         case notificationsEnabled
@@ -485,6 +491,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         stagingDirectoryName = try container.decodeIfPresent(String.self, forKey: .stagingDirectoryName) ?? "_Inbox"
         moviesDirectoryName = try container.decodeIfPresent(String.self, forKey: .moviesDirectoryName) ?? "Movies"
         tvShowsDirectoryName = try container.decodeIfPresent(String.self, forKey: .tvShowsDirectoryName) ?? "TV Shows"
+        shelves = try container.decodeIfPresent([CargoShelf].self, forKey: .shelves) ?? CargoShelf.defaults
         automaticSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticSyncEnabled) ?? true
         automaticOrganizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticOrganizationEnabled) ?? true
         notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true

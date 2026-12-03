@@ -1,0 +1,125 @@
+import Foundation
+
+/// Which media a shelf takes.
+public enum CargoShelfMedia: String, Codable, CaseIterable, Equatable, Sendable {
+    case movies, tv, both
+
+    public var displayName: String {
+        switch self {
+        case .movies: "Movies"
+        case .tv: "TV"
+        case .both: "Movies and TV"
+        }
+    }
+
+    public func accepts(_ kind: CargoRemoteLibraryKind) -> Bool {
+        switch (self, kind) {
+        case (.both, _), (.movies, .movie), (.tv, .show): true
+        default: false
+        }
+    }
+}
+
+/// A special-interest library folder beside the built-in Movies and TV Shows
+/// folders. The `id` never changes. The name and the folder can.
+/// `folderName` is a single folder name under the library root, never a path.
+public struct CargoShelf: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public var name: String
+    public var folderName: String
+    public var media: CargoShelfMedia
+    /// TMDB genre IDs. A new file whose TMDB match carries any of them goes to this shelf.
+    public var genreIDs: [Int]
+
+    public init(id: String, name: String, folderName: String, media: CargoShelfMedia = .both, genreIDs: [Int] = []) {
+        self.id = id
+        self.name = name
+        self.folderName = folderName
+        self.media = media
+        self.genreIDs = genreIDs
+    }
+
+    public static let documentaryGenreID = 99
+
+    public static let documentaries = CargoShelf(
+        id: "documentaries", name: "Documentaries", folderName: "Documentaries",
+        media: .both, genreIDs: [documentaryGenreID]
+    )
+
+    public static let defaults = [documentaries]
+
+    /// The first shelf, in list order, that takes this kind of media and
+    /// carries one of the title's TMDB genres. Nil means the built-in folder.
+    public static func route(
+        kind: CargoRemoteLibraryKind, genreIDs: [Int], shelves: [CargoShelf]
+    ) -> CargoShelf? {
+        let wanted = Set(genreIDs)
+        guard !wanted.isEmpty else { return nil }
+        return shelves.first { $0.media.accepts(kind) && !wanted.isDisjoint(with: $0.genreIDs) }
+    }
+
+    /// Why a shelf list is not valid, or nil. `reserved` holds the built-in
+    /// folder names (staging, Movies, TV Shows). Folder names are compared
+    /// without case, as the SSD volume does.
+    public static func validationError(_ shelves: [CargoShelf], reserved: [String]) -> String? {
+        var folders = Set(reserved.map { $0.lowercased() })
+        var ids = Set<String>()
+        for shelf in shelves {
+            let name = shelf.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let folder = shelf.folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return "A shelf needs a name." }
+            guard !shelf.id.isEmpty, ids.insert(shelf.id).inserted else { return "Shelf IDs must be unique." }
+            guard !folder.isEmpty, !folder.contains("/"), !folder.contains(":"), !folder.hasPrefix("."),
+                  folder != "..", folder == shelf.folderName else {
+                return "\(name): use one plain folder name, with no slash."
+            }
+            guard folders.insert(folder.lowercased()).inserted else {
+                return "\(name): the folder \(folder) is already in use."
+            }
+        }
+        return nil
+    }
+
+    /// A stable ID from a name: lowercase letters and digits, joined by
+    /// hyphens, made unique against `existing`.
+    public static func makeID(from name: String, existing: [String]) -> String {
+        let slug = name.lowercased()
+            .folding(options: .diacriticInsensitive, locale: nil)
+            .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let base = slug.isEmpty ? "shelf" : slug
+        var candidate = base
+        var number = 2
+        while existing.contains(candidate) || ["movies", "tv"].contains(candidate) {
+            candidate = "\(base)-\(number)"
+            number += 1
+        }
+        return candidate
+    }
+}
+
+/// What a move to a shelf does, worked out before anything moves.
+public struct CargoShelfMovePlan: Codable, Equatable, Sendable {
+    public let libraryItemID: String
+    public let title: String
+    public let from: String
+    public let to: String
+    public let shelfName: String?
+
+    public init(libraryItemID: String, title: String, from: String, to: String, shelfName: String?) {
+        self.libraryItemID = libraryItemID
+        self.title = title
+        self.from = from
+        self.to = to
+        self.shelfName = shelfName
+    }
+
+    /// New relative path for an item: the first path component (its current
+    /// folder) becomes `folderName`. Nil when the path has no folder part.
+    public static func destination(for relativePath: String, folderName: String) -> String? {
+        var parts = relativePath.split(separator: "/").map(String.init)
+        guard parts.count >= 2 else { return nil }
+        parts[0] = folderName
+        return parts.joined(separator: "/")
+    }
+}

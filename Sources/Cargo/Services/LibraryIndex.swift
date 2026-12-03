@@ -1,7 +1,9 @@
+import CargoRemoteKit
 import Foundation
 
 /// What is actually on the SSD, read from the folder layout the organizer
 /// writes: `Movies/Title (Year).ext` and `TV Shows/Title (Year)/Season NN/… - SxxEyy.ext`.
+/// Shelf folders use the same layout.
 /// The disk is the source of truth; nothing here depends on sync history.
 struct LibraryItem: Codable, Identifiable, Sendable, Equatable {
     enum Kind: String, Codable, Sendable { case movie, show }
@@ -17,6 +19,8 @@ struct LibraryItem: Codable, Identifiable, Sendable, Equatable {
     var addedAt: Date
     /// Season number → episode numbers present. Empty for movies.
     var episodes: [Int: [Int]]
+    /// The shelf this title sits on. Nil means the built-in Movies or TV Shows folder.
+    var shelfID: String? = nil
 
     var displayTitle: String { year.map { "\(title) (\($0))" } ?? title }
     var episodeCount: Int { episodes.values.reduce(0) { $0 + $1.count } }
@@ -38,8 +42,9 @@ enum LibraryIndex {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .creationDateKey, .isDirectoryKey]
 
         // Movies: one file per movie, straight under the folder (subfolders tolerated).
-        let moviesURL = root.appendingPathComponent(settings.moviesDirectoryName, isDirectory: true)
-        if let enumerator = fileManager.enumerator(at: moviesURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+        func scanMovies(folder: String, shelfID: String?) {
+            let moviesURL = root.appendingPathComponent(folder, isDirectory: true)
+            guard let enumerator = fileManager.enumerator(at: moviesURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return }
             for case let url as URL in enumerator where videoExtensions.contains(url.pathExtension.lowercased()) {
                 let values = try? url.resourceValues(forKeys: Set(keys))
                 let (title, year) = titleAndYear(from: url.deletingPathExtension().lastPathComponent)
@@ -51,42 +56,56 @@ enum LibraryIndex {
                     relativePath: relative(url),
                     sizeBytes: Int64(values?.fileSize ?? 0),
                     addedAt: values?.creationDate ?? values?.contentModificationDate ?? .distantPast,
-                    episodes: [:]
+                    episodes: [:],
+                    shelfID: shelfID
                 ))
             }
         }
 
         // Shows: folder per show, folder per season, file per episode.
-        let showsURL = root.appendingPathComponent(settings.tvShowsDirectoryName, isDirectory: true)
-        let showFolders = (try? fileManager.contentsOfDirectory(at: showsURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
-        for showURL in showFolders where (try? showURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-            let (title, year) = titleAndYear(from: showURL.lastPathComponent)
-            var episodes: [Int: [Int]] = [:]
-            var size: Int64 = 0
-            var newest = Date.distantPast
-            if let enumerator = fileManager.enumerator(at: showURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
-                for case let url as URL in enumerator where videoExtensions.contains(url.pathExtension.lowercased()) {
-                    let values = try? url.resourceValues(forKeys: Set(keys))
-                    size += Int64(values?.fileSize ?? 0)
-                    newest = max(newest, values?.creationDate ?? values?.contentModificationDate ?? .distantPast)
-                    if let (season, episode) = seasonEpisode(from: url.lastPathComponent) {
-                        episodes[season, default: []].append(episode)
+        func scanShows(folder: String, shelfID: String?) {
+            let showsURL = root.appendingPathComponent(folder, isDirectory: true)
+            let showFolders = (try? fileManager.contentsOfDirectory(at: showsURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+            for showURL in showFolders where (try? showURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                let (title, year) = titleAndYear(from: showURL.lastPathComponent)
+                var episodes: [Int: [Int]] = [:]
+                var size: Int64 = 0
+                var newest = Date.distantPast
+                if let enumerator = fileManager.enumerator(at: showURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+                    for case let url as URL in enumerator where videoExtensions.contains(url.pathExtension.lowercased()) {
+                        let values = try? url.resourceValues(forKeys: Set(keys))
+                        size += Int64(values?.fileSize ?? 0)
+                        newest = max(newest, values?.creationDate ?? values?.contentModificationDate ?? .distantPast)
+                        if let (season, episode) = seasonEpisode(from: url.lastPathComponent) {
+                            episodes[season, default: []].append(episode)
+                        }
                     }
                 }
+                for key in episodes.keys { episodes[key] = Array(Set(episodes[key]!)).sorted() }
+                guard !episodes.isEmpty else { continue }
+                items.append(LibraryItem(
+                    id: "show:\(title)\(year.map { " (\($0))" } ?? "")",
+                    kind: .show,
+                    title: title,
+                    year: year,
+                    relativePath: relative(showURL),
+                    sizeBytes: size,
+                    addedAt: newest,
+                    episodes: episodes,
+                    shelfID: shelfID
+                ))
             }
-            for key in episodes.keys { episodes[key] = Array(Set(episodes[key]!)).sorted() }
-            guard !episodes.isEmpty else { continue }
-            items.append(LibraryItem(
-                id: "show:\(title)\(year.map { " (\($0))" } ?? "")",
-                kind: .show,
-                title: title,
-                year: year,
-                relativePath: relative(showURL),
-                sizeBytes: size,
-                addedAt: newest,
-                episodes: episodes
-            ))
         }
+
+        scanMovies(folder: settings.moviesDirectoryName, shelfID: nil)
+        scanShows(folder: settings.tvShowsDirectoryName, shelfID: nil)
+        for shelf in settings.shelves {
+            if shelf.media != .tv { scanMovies(folder: shelf.folderName, shelfID: shelf.id) }
+            if shelf.media != .movies { scanShows(folder: shelf.folderName, shelfID: shelf.id) }
+        }
+        // One ID names one title: the built-in folders win over a shelf copy.
+        var seen = Set<String>()
+        items = items.filter { seen.insert($0.id).inserted }
         return items.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
     }
 

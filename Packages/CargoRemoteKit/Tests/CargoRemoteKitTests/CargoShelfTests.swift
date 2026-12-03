@@ -1,0 +1,65 @@
+import XCTest
+@testable import CargoRemoteKit
+
+final class CargoShelfTests: XCTestCase {
+    private let documentaries = CargoShelf.documentaries
+    private let anime = CargoShelf(id: "anime", name: "Anime", folderName: "Anime", media: .tv, genreIDs: [16])
+
+    func testDefaultShelfRoutesDocumentaryGenre() {
+        XCTAssertEqual(documentaries.genreIDs, [99])
+        XCTAssertEqual(CargoShelf.route(kind: .movie, genreIDs: [18, 99], shelves: [documentaries])?.id, "documentaries")
+        XCTAssertEqual(CargoShelf.route(kind: .show, genreIDs: [99], shelves: [documentaries])?.id, "documentaries")
+    }
+
+    func testNoMatchingGenreStaysOnBuiltInFolder() {
+        XCTAssertNil(CargoShelf.route(kind: .movie, genreIDs: [18, 28], shelves: [documentaries]))
+        XCTAssertNil(CargoShelf.route(kind: .movie, genreIDs: [], shelves: [documentaries]))
+        XCTAssertNil(CargoShelf.route(kind: .movie, genreIDs: [99], shelves: []))
+    }
+
+    func testShelfOnlyTakesItsMedia() {
+        XCTAssertNil(CargoShelf.route(kind: .movie, genreIDs: [16], shelves: [anime]))
+        XCTAssertEqual(CargoShelf.route(kind: .show, genreIDs: [16], shelves: [anime])?.id, "anime")
+    }
+
+    func testFirstMatchingShelfWins() {
+        let both = CargoShelf(id: "kids", name: "Kids", folderName: "Kids", media: .both, genreIDs: [16, 99])
+        XCTAssertEqual(CargoShelf.route(kind: .show, genreIDs: [16, 99], shelves: [anime, both])?.id, "anime")
+        XCTAssertEqual(CargoShelf.route(kind: .show, genreIDs: [16, 99], shelves: [both, anime])?.id, "kids")
+    }
+
+    func testValidationRejectsBadFolders() {
+        let reserved = ["_Inbox", "Movies", "TV Shows"]
+        XCTAssertNil(CargoShelf.validationError([documentaries, anime], reserved: reserved))
+        func bad(_ folder: String) -> CargoShelf { CargoShelf(id: "x", name: "X", folderName: folder) }
+        for folder in ["", "a/b", "..", ".hidden", "movies", "TV SHOWS", " Docs"] {
+            XCTAssertNotNil(CargoShelf.validationError([bad(folder)], reserved: reserved), folder)
+        }
+        XCTAssertNotNil(CargoShelf.validationError([documentaries, documentaries], reserved: reserved))
+        let clash = CargoShelf(id: "two", name: "Two", folderName: "documentaries")
+        XCTAssertNotNil(CargoShelf.validationError([documentaries, clash], reserved: reserved))
+    }
+
+    func testMakeIDIsStableAndUnique() {
+        XCTAssertEqual(CargoShelf.makeID(from: "Stand-Up Comedy!", existing: []), "stand-up-comedy")
+        XCTAssertEqual(CargoShelf.makeID(from: "Anime", existing: ["anime"]), "anime-2")
+        XCTAssertEqual(CargoShelf.makeID(from: "Movies", existing: []), "movies-2")
+        XCTAssertEqual(CargoShelf.makeID(from: "???", existing: []), "shelf")
+    }
+
+    func testDestinationSwapsOnlyTheFolder() {
+        XCTAssertEqual(CargoShelfMovePlan.destination(for: "Movies/Arrival (2016).mkv", folderName: "Documentaries"),
+                       "Documentaries/Arrival (2016).mkv")
+        XCTAssertEqual(CargoShelfMovePlan.destination(for: "TV Shows/Show (2020)", folderName: "Documentaries"),
+                       "Documentaries/Show (2020)")
+        XCTAssertNil(CargoShelfMovePlan.destination(for: "Loose.mkv", folderName: "Documentaries"))
+    }
+
+    func testShelfAndItemDecodeFromOlderPayloads() throws {
+        let shelf = try JSONDecoder().decode(CargoShelf.self, from: Data(
+            #"{"id":"a","name":"A","folderName":"A","media":"both","genreIDs":[99]}"#.utf8))
+        XCTAssertEqual(shelf.genreIDs, [99])
+        let data = try JSONEncoder().encode(documentaries)
+        XCTAssertEqual(try JSONDecoder().decode(CargoShelf.self, from: data), documentaries)
+    }
+}

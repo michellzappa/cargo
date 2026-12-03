@@ -346,6 +346,55 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_shelves",
+            description: "List library shelves (special-interest folders beside Movies and TV Shows, such as Documentaries), add, change or remove one, or move one library title to a shelf. move shows a preview unless confirm is true. Cargo never overwrites a file.",
+            properties: listOptions.merging([
+                "action": ["type": "string", "enum": ["list", "add", "set", "remove", "move"]],
+                "id": ["type": "string", "description": "Shelf ID for set or remove."],
+                "name": ["type": "string", "description": "Shelf name for add or set."],
+                "folder": ["type": "string", "description": "One folder name under the library root. Defaults to the name for add."],
+                "media": ["type": "string", "enum": ["movies", "tv", "both"], "description": "Which media the shelf takes."],
+                "genres": ["type": "array", "items": ["type": "integer", "minimum": 1], "description": "TMDB genre IDs that route new files to the shelf. 99 is Documentary. An empty list clears the rule on set."],
+                "library_id": ["type": "string", "description": "Library item ID (movie:... or show:...) for move."],
+                "shelf": ["type": "string", "description": "Target shelf ID for move, or default for the built-in Movies or TV Shows folder."],
+                "confirm": ["type": "boolean", "description": "Set true to carry out a move. Without it, move only previews."]
+            ]) { $1 },
+            required: ["action"],
+            arguments: { input in
+                guard let action = input["action"] as? String else {
+                    throw InvalidArguments(message: "action is required.")
+                }
+                func flags() -> [String] {
+                    var result: [String] = []
+                    if let name = input["name"] as? String, action == "set" { result += ["--name", name] }
+                    if let folder = input["folder"] as? String { result += ["--folder", folder] }
+                    if let media = input["media"] as? String { result += ["--media", media] }
+                    if let genres = input["genres"] as? [Int] { result += ["--genre", genres.map(String.init).joined(separator: ",")] }
+                    return result
+                }
+                switch action {
+                case "list":
+                    return ["shelves"] + options(input)
+                case "add":
+                    guard let name = input["name"] as? String else { throw InvalidArguments(message: "add requires name.") }
+                    return ["shelves", "add", name] + flags()
+                case "set":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "set requires id.") }
+                    return ["shelves", "set", id] + flags()
+                case "remove":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "remove requires id.") }
+                    return ["shelves", "remove", id]
+                case "move":
+                    guard let item = input["library_id"] as? String, let shelf = input["shelf"] as? String else {
+                        throw InvalidArguments(message: "move requires library_id and shelf.")
+                    }
+                    return ["shelves", "move", item, shelf] + ((input["confirm"] as? Bool) == true ? ["--yes"] : [])
+                default:
+                    throw InvalidArguments(message: "Unknown shelves action \(action).")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_theater",
             description: "List, create, revoke, or remove private expiring Theater screening links, or check/toggle Tailscale Funnel.",
             properties: listOptions.merging([

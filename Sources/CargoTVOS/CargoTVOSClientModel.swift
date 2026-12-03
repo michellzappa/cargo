@@ -94,6 +94,9 @@ final class CargoTVOSClientModel {
         } ?? []
     }
 
+    /// The shelves beside Movies and TV Shows. Empty on a resident that has none.
+    var shelves: [CargoShelf] { snapshot?.shelves ?? [] }
+
     var recentlyAdded: [CargoRemoteLibraryItem] {
         (snapshot?.library ?? []).sorted { $0.addedAt > $1.addedAt }
     }

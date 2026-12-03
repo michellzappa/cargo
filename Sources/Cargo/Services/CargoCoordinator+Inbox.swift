@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import EasySubsKit
 import Foundation
 
@@ -81,7 +82,7 @@ extension CargoCoordinator {
     }
 
     @discardableResult
-    func organizeInboxFile(at sourceURL: URL) throws -> URL {
+    func organizeInboxFile(at sourceURL: URL, shelf: CargoShelf? = nil) throws -> URL {
         defer { refreshInboxListing() }
         guard let rootURL = libraryRootURL() else {
             throw SettingsError.inboxFileMissing
@@ -100,7 +101,8 @@ extension CargoCoordinator {
 
         let preview = LibraryOrganizer.preview(
             for: normalizedSourceURL.lastPathComponent,
-            settings: state.settings
+            settings: state.settings,
+            shelf: shelf
         )
         guard let relativePath = preview.relativePath else {
             throw SettingsError.ambiguousMedia

@@ -113,6 +113,18 @@ rating.
 - On tvOS an app may write in the App Group container only under
   `Library/Caches`. A write to the container root fails.
 
+## Shelves
+
+A shelf is a folder under the library root with a stable ID, a media type and
+optional TMDB genre IDs (`CargoShelf`, in CargoRemoteKit; stored in
+`settings.shelves`). Movies and TV Shows are not shelves: a nil `shelfID` means
+built-in. Routing happens only when Cargo organizes a new file
+(`shelfForNewFile` in `CargoCoordinator+Shelves.swift`). A title already in the
+library keeps its shelf. Cargo never moves existing files on its own. Move to
+Shelf (`moveLocalLibraryItem`) never overwrites and refuses a title that a
+Theater link uses. `CargoRemoteCommand` exists twice (CargoRemoteKit and
+`CargoRemoteControl.swift`). The shelf commands exist only in the Mac copy.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active

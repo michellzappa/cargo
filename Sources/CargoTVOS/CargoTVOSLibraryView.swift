@@ -9,8 +9,8 @@ struct CargoTVOSShelvesView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var path = NavigationPath()
 
-    private var movies: [CargoRemoteLibraryItem] { model.libraryItems.filter { $0.kind == .movie } }
-    private var shows: [CargoRemoteLibraryItem] { model.libraryItems.filter { $0.kind == .show } }
+    private var movies: [CargoRemoteLibraryItem] { model.libraryItems.filter { $0.kind == .movie && $0.shelfID == nil } }
+    private var shows: [CargoRemoteLibraryItem] { model.libraryItems.filter { $0.kind == .show && $0.shelfID == nil } }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -30,6 +30,10 @@ struct CargoTVOSShelvesView: View {
                     shelf("Recently Added", items: Array(model.recentlyAdded.prefix(20)))
                     shelf("Movies", items: movies)
                     shelf("TV Shows", items: shows)
+                    // Documentaries and other shelves sit apart from fiction.
+                    ForEach(model.shelves) { custom in
+                        shelf(custom.name, items: model.libraryItems.filter { $0.shelfID == custom.id })
+                    }
                 }
                 .padding(.bottom, 60)
             }
@@ -82,18 +86,6 @@ struct CargoTVOSShelf<Content: View>: View {
 
 // MARK: Library
 
-private enum CargoTVOSLibraryKind: String, CaseIterable, Identifiable {
-    case all, movies, shows
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .all: "All"
-        case .movies: "Movies"
-        case .shows: "TV Shows"
-        }
-    }
-}
-
 private enum CargoTVOSLibrarySort: String, CaseIterable, Identifiable {
     case title, added
     var id: String { rawValue }
@@ -104,16 +96,22 @@ private enum CargoTVOSLibrarySort: String, CaseIterable, Identifiable {
 /// or date added.
 struct CargoTVOSLibraryGridView: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    @AppStorage("libraryKind") private var kind: CargoTVOSLibraryKind = .all
+    /// "all", "movies", "shows" or a shelf ID.
+    @AppStorage("libraryKindID") private var kindID = "all"
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .title
 
     private var items: [CargoRemoteLibraryItem] {
         let source = sort == .title ? model.libraryItems : model.recentlyAdded
-        switch kind {
-        case .all: return source
-        case .movies: return source.filter { $0.kind == .movie }
-        case .shows: return source.filter { $0.kind == .show }
+        switch kindID {
+        case "all": return source
+        case "movies": return source.filter { $0.kind == .movie && $0.shelfID == nil }
+        case "shows": return source.filter { $0.kind == .show && $0.shelfID == nil }
+        default: return source.filter { $0.shelfID == kindID }
         }
+    }
+
+    private var kindChoices: [(id: String, label: String)] {
+        [("all", "All"), ("movies", "Movies"), ("shows", "TV Shows")] + model.shelves.map { ($0.id, $0.name) }
     }
 
     var body: some View {
@@ -121,8 +119,8 @@ struct CargoTVOSLibraryGridView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
                     HStack(spacing: 40) {
-                        Picker("Show", selection: $kind) {
-                            ForEach(CargoTVOSLibraryKind.allCases) { Text($0.label).tag($0) }
+                        Picker("Show", selection: $kindID) {
+                            ForEach(kindChoices, id: \.id) { Text($0.label).tag($0.id) }
                         }
                         .pickerStyle(.segmented)
                         .frame(maxWidth: 760)

@@ -19,6 +19,13 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   "From The New York Times, 3 Dec 2026" on the Mac, iPhone, iPad and Apple TV.
   Use `cargoctl list-import extract <url>` and `list-import confirm`, or the
   `cargo_list_import` tool in cargo-mcp.
+- Shelves. A shelf is a special-interest folder in your library, apart from
+  Movies and TV Shows. Cargo adds a Documentaries shelf. A new file whose TMDB
+  genre is Documentary goes there. Add, rename, remove and re-point shelves in
+  Settings, Library. Library shows each shelf on its own tab, and on iPhone and
+  Apple TV too. Move to Shelf moves one title after a preview. Cargo never
+  overwrites and never moves files by itself. `cargoctl shelves` and the
+  `cargo_shelves` MCP tool do the same.
 - Apple TV: a Discover tab. Switch between Movies and TV. Rows of posters
   (Trending, New, Top Rated, IMDb Top 250 for movies), genre tiles and
   streaming service tiles. See All opens a grid that pages without end.

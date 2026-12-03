@@ -560,21 +560,24 @@ private struct CargoAddTransferSheet: View {
     }
 }
 
-private enum CargoLibraryFilter: String, CaseIterable, Identifiable {
-    case all
-    case movies
-    case shows
-    case incomplete
-    case unmatched
+private enum CargoLibraryFilter: Hashable, Identifiable {
+    case all, movies, shows, incomplete, unmatched
+    /// A shelf, such as Documentaries, by its ID.
+    case shelf(String)
 
-    var id: String { rawValue }
-    var title: String {
+    var id: String {
+        if case .shelf(let id) = self { return "shelf:\(id)" }
+        return title(shelves: [])
+    }
+
+    func title(shelves: [CargoShelf]) -> String {
         switch self {
         case .all: "All"
         case .movies: "Movies"
         case .shows: "TV Shows"
         case .incomplete: "Incomplete"
         case .unmatched: "Unmatched"
+        case .shelf(let id): shelves.first { $0.id == id }?.name ?? "Shelf"
         }
     }
 }
@@ -590,16 +593,21 @@ struct CargoLibraryView: View {
     @State private var theaterSelection: CargoTheaterShareSelection?
 
     private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
+    private var shelves: [CargoShelf] { model.snapshot?.shelves ?? [] }
+    private var filterChoices: [CargoLibraryFilter] {
+        [.all, .movies, .shows] + shelves.map { .shelf($0.id) } + [.incomplete, .unmatched]
+    }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
         let items = (model.snapshot?.library ?? []).filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             return switch filter {
             case .all: true
-            case .movies: item.kind == .movie
-            case .shows: item.kind == .show
+            case .movies: item.kind == .movie && item.shelfID == nil
+            case .shows: item.kind == .show && item.shelfID == nil
             case .incomplete: isIncomplete(item)
             case .unmatched: item.metadata == nil
+            case .shelf(let id): item.shelfID == id
             }
         }
         return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
@@ -615,15 +623,15 @@ struct CargoLibraryView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Picker("Filter", selection: $filter) {
-                            ForEach(CargoLibraryFilter.allCases) { option in
-                                Text(option.title).tag(option)
+                            ForEach(filterChoices) { option in
+                                Text(option.title(shelves: shelves)).tag(option)
                             }
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
                     }
                     .accessibilityLabel("Filter")
-                    .accessibilityValue(filter.title)
+                    .accessibilityValue(filter.title(shelves: shelves))
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !pendingTrash.isEmpty {
