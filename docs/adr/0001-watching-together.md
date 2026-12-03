@@ -1,5 +1,8 @@
 # 0001. Watching together
 
+Superseded: removed on 2026-12-03. mz decided that the household model is
+overkill. Cargo has one viewer. The text below is kept as history.
+
 Status: accepted 2026-12-03 (revised the same day: people, not two fixed
 audiences). Issue: #129.
 

@@ -143,20 +143,6 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
   codes before broad distribution.
 - [ ] Add push notifications or opportunistic background refresh if needed.
 
-### 9. Household
-
-- [x] Add people, device owners and audiences (sets of people) to the data model.
-- [x] Store the audience on every viewing event and saved position. Old data
-  reads as {me}.
-- [x] Add per-audience Watched, Up Next and resume rules to `CargoRemoteKit`.
-- [x] Add the audience chip on Apple TV, iPhone and Mac. Add the owner setting
-  on iPhone and the partner name in Mac Settings.
-- [x] Add `cargoctl` and `cargo-mcp` commands for audiences.
-- [ ] Per-person watchlists (#131).
-- [ ] Per-device tokens (#73).
-- [ ] Per-person taste profile, exportable (#130).
-- [ ] Keep the audience across a switch in the middle of an episode.
-
 ## Non-goals for the first release
 
 - indexer management (Chill is the provider)
@@ -175,6 +161,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 3. Explainable: every job shows why it is waiting, blocked, skipped, or failed.
 4. Conservative: ambiguous media is quarantined for review.
 5. Recoverable: never delete remote or local content without an explicit policy and a verified prior step.
+6. One viewer. A household model (people, audiences) was built and removed on 2026-12-03 as overkill.
 
 ## Local library sorting decision
 
@@ -198,9 +185,9 @@ it. This map decides; an agent does not choose surfaces case by case.
 | Surface | Job | Owns | Shows, read only | Does not get |
 |---|---|---|---|---|
 | `cargoctl` and cargo-mcp | Every capability | Every command, first | Every state | Nothing is left out |
-| Mac resident (and Mac client) | Run Cargo | Settings for the household and the resident: Put.io, Chill, shelves, services and prices, clean-up, Theater, subscriptions, people, pairing. Inbox, History, Health, disk. | Everything | Nothing is left out |
-| iPhone | Remote and curate | Now Playing and the remote, Handoff, the watchlist, Import from Link and Share, Discover, title pages, Keep Forever, Who You Are, the audience chip | Library, services availability, Leaving Soon, disk summary, health badges | Resident settings that change automation (shelf rules, clean-up rules, service prices) move to the Mac when they are next touched |
-| Apple TV | Watch | Home rows (Continue per audience, Leaving Soon, shelves), Library, Search, Get, the player, the audience chip, the sleep timer, Keep on Leaving Soon titles | Provenance and availability lines on title pages, unreadable-file warnings | Settings beyond pairing and audience, imports, Health lists, disk, Theater |
+| Mac resident (and Mac client) | Run Cargo | Settings for the resident: Put.io, Chill, shelves, services and prices, clean-up, Theater, subscriptions, pairing. Inbox, History, Health, disk. | Everything | Nothing is left out |
+| iPhone | Remote and curate | Now Playing and the remote, Handoff, the watchlist, Import from Link and Share, Discover, title pages, Keep Forever | Library, services availability, Leaving Soon, disk summary, health badges | Resident settings that change automation (shelf rules, clean-up rules, service prices) move to the Mac when they are next touched |
+| Apple TV | Watch | Home rows (Continue Watching, Leaving Soon, shelves), Library, Search, Get, the player, the sleep timer, Keep on Leaving Soon titles | Provenance and availability lines on title pages, unreadable-file warnings | Settings beyond pairing, imports, Health lists, disk, Theater |
 
 Rules:
 
@@ -212,25 +199,6 @@ Rules:
   surface. No new banners.
 - `REMOTE_PLAYER_PLAN.md` "Surfaces" gives the player details. This table
   gives the boundaries.
-
-## Household and people
-
-Design note: `docs/adr/0001-watching-together.md`. This section is the summary.
-
-- The household is a list of people on the resident. Each person has a stable
-  ID and a display name. Two people ship: me and partner.
-- Each paired iPhone has an owner. Its default audience is its owner. The
-  Apple TV and the Mac are shared and have no owner.
-- An audience is a set of people. Every viewing event stores the set.
-- A person has watched a title when any event of theirs contains that person.
-  The title shows as Watched for the owner (iPhone) or for anyone in the
-  current audience (shared screen).
-- Up Next and resume are per audience. The next episode for an audience is the
-  first one that audience has not seen together. A solo viewing never moves a
-  shared audience forward.
-- Shared screens show an audience chip. One tap switches it.
-- Cargo never reads tvOS profiles or iCloud accounts to find the audience.
-- The watchlist stays shared for now.
 
 ## Settings information architecture
 

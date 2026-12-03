@@ -127,14 +127,6 @@ public struct CargoTitleStateIndex: Sendable {
     private let syncJobs: [CargoRemoteSyncJob]
     private let transfers: [CargoRemoteTransfer]
     private let pendingTrash: [CargoLibraryTrashRequest]
-    /// Who views the state. An iPhone sets its owner, a shared screen its current audience. Nil: anyone.
-    public var viewer: CargoAudienceID?
-
-    private func isWatchedBy(_ entry: CargoPersonalMediaEntry?) -> Bool {
-        guard let entry, entry.isWatched == true else { return false }
-        guard let viewer else { return true }
-        return entry.audiences.contains { $0.intersects(viewer) }
-    }
 
     public init(
         personalCatalog: CargoPersonalCatalog, saved: [CargoIMDbLiteBookmark] = [],
@@ -177,7 +169,7 @@ public struct CargoTitleStateIndex: Sendable {
         let title = canonical(ref.title)
         let related = entries.filter { $0.ref.title.matches(title) }
         let own = related.first { $0.ref.season == nil }?.entry
-        let watched = isWatchedBy(own)
+        let watched = own?.isWatched == true
         let dates = events.filter { $0.ref.matches(title) }.map(\.date)
         let savedInCargo = saved.contains { $0.matches(title) }
         let isImported = imported.contains { $0.matches(title) }
@@ -190,7 +182,7 @@ public struct CargoTitleStateIndex: Sendable {
         var series: CargoSeriesProgress?
         if title.mediaType == .tv {
             let watchedEpisodes = related.compactMap { item -> CargoPersonalEpisode? in
-                isWatchedBy(item.entry) ? item.entry.episode : nil
+                item.entry.isWatched == true ? item.entry.episode : nil
             }
             let furthest = watchedEpisodes.max { ($0.season, $0.episode) < ($1.season, $1.episode) }
             series = CargoSeriesProgress(

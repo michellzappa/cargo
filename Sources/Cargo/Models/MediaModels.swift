@@ -712,10 +712,20 @@ struct CargoState: Codable, Sendable {
         subscriptions = try container.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? []
         episodeLedger = try container.decodeIfPresent([EpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try container.decodeIfPresent([TheaterShare].self, forKey: .theaterShares) ?? []
-        playbackProgress = try container.decodeIfPresent([String: CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? [:]
+        playbackProgress = Self.singleViewerProgress(
+            try container.decodeIfPresent([String: CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? [:]
+        )
         knownScreens = try container.decodeIfPresent([CargoKnownScreen].self, forKey: .knownScreens) ?? []
         settings = try container.decodeIfPresent(CargoSettings.self, forKey: .settings) ?? .default
         lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
+    }
+
+    /// Builds from before 2026-12-03 saved a position for each audience under `<id>@<audience>`. Cargo now has one
+    /// viewer, so it keeps the position under the plain key (the old `me` key) and drops the others.
+    static func singleViewerProgress(_ stored: [String: CargoRemotePlaybackProgress]) -> [String: CargoRemotePlaybackProgress] {
+        stored.filter { key, _ in
+            key.range(of: #"@(me|partner)(\+(me|partner))*$"#, options: .regularExpression) == nil
+        }
     }
 
     private enum CodingKeys: String, CodingKey {

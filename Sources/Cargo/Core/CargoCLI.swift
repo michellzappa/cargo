@@ -39,15 +39,7 @@ enum CargoCLI {
       subscriptions pause | resume | remove <id>
                                pause, resume, or remove a subscription
       ledger set <imdb-id> <season> <episode> <state>
-                               set one episode's download state in the ledger (no audience)
-      watched set <typed-tmdb-key> [<season> <episode>] [--audience me|partner|together] [--unwatched]
-                               mark a movie, series or episode watched for an audience (Me by default).
-                               --unwatched clears the audience, or every audience when --audience is absent.
-      watched default <typed-tmdb-key> me|together|forget
-                               the audience a title plays for. forget asks again on Apple TV.
-      audience                 the audiences and the partner's name
-      audience name <text|clear>
-                               set the partner's name. Empty shows "Together".
+                               set one episode's state in the ledger
       shelves                  the library shelves beside Movies and TV Shows, with title counts
       shelves add <name> [--folder <name>] [--media movies|tv|both] [--genre <tmdb-id,...>]
                                add a shelf. The folder defaults to the name. Genre 99 is Documentary.
@@ -108,7 +100,7 @@ enum CargoCLI {
       list-import confirm <url> <typed-tmdb-key>...   add reviewed titles to the watchlist
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
       players                  the player state of every connected screen
-      player <screen-name-or-id> <play ITEM [S E] [AT] [--audience me|partner|together] | audience me|together | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
+      player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
                                sleep takes minutes (1 to 600), end (end of the episode) or off.
       handoff <from> <to>      move what one screen plays to another at the same position, then stop the source
@@ -217,9 +209,6 @@ enum CargoCLI {
         }
         if command == "health" {
             return try await handleHealth(Array(arguments.dropFirst()))
-        }
-        if command == "audience" {
-            return try await handleAudience(Array(arguments.dropFirst()))
         }
         if command == "theater", arguments.count > 1 {
             return try await handleTheater(Array(arguments.dropFirst()))
@@ -836,16 +825,7 @@ enum CargoCLI {
 
     static func parsePlayerAction(_ arguments: [String]) throws -> CargoRemotePlayerAction {
         guard let name = arguments.first else { throw Failure(message: "player needs a command.") }
-        var rest = Array(arguments.dropFirst())
-        var audience: CargoAudienceID?
-        if let flag = rest.firstIndex(of: "--audience") {
-            guard flag + 1 < rest.count, let parsed = CargoAudienceID(parsing: rest[flag + 1]) else {
-                throw Failure(message: "--audience needs me or together.")
-            }
-            guard name == "play" else { throw Failure(message: "--audience works with play only.") }
-            audience = parsed
-            rest.removeSubrange(flag...flag + 1)
-        }
+        let rest = Array(arguments.dropFirst())
         func noArguments() throws {
             guard rest.isEmpty else { throw Failure(message: "\(name) takes no arguments.") }
         }
@@ -873,18 +853,17 @@ enum CargoCLI {
             }
             switch numbers.count {
             case 0:
-                return .play(libraryItemID: item, season: nil, episode: nil, startAt: nil, audience: audience)
+                return .play(libraryItemID: item, season: nil, episode: nil, startAt: nil)
             case 1:
-                return .play(libraryItemID: item, season: nil, episode: nil, startAt: try startTime(numbers[0]), audience: audience)
+                return .play(libraryItemID: item, season: nil, episode: nil, startAt: try startTime(numbers[0]))
             case 2:
-                return .play(libraryItemID: item, season: try positive(numbers[0]), episode: try positive(numbers[1]), startAt: nil, audience: audience)
+                return .play(libraryItemID: item, season: try positive(numbers[0]), episode: try positive(numbers[1]), startAt: nil)
             case 3:
                 return .play(
                     libraryItemID: item,
                     season: try positive(numbers[0]),
                     episode: try positive(numbers[1]),
-                    startAt: try startTime(numbers[2]),
-                    audience: audience
+                    startAt: try startTime(numbers[2])
                 )
             default:
                 throw Failure(message: "Use play ITEM [S E] [AT].")
@@ -904,11 +883,6 @@ enum CargoCLI {
         case "audio":
             guard rest.count == 1, !rest[0].isEmpty else { throw Failure(message: "audio needs a track ID.") }
             return .setAudio(trackID: rest[0])
-        case "audience":
-            guard rest.count == 1, let parsed = CargoAudienceID(parsing: rest[0]) else {
-                throw Failure(message: "audience needs me or together.")
-            }
-            return .setAudience(parsed)
         case "next": try noArguments(); return .nextEpisode
         case "stop": try noArguments(); return .stop
         case "sleep":
@@ -917,7 +891,7 @@ enum CargoCLI {
             }
             return .sleepTimer(setting)
         default:
-            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, audience, next, stop, or sleep.")
+            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, stop, or sleep.")
         }
     }
 
@@ -1051,7 +1025,7 @@ enum CargoCLI {
         return .setEpisodeLedgerState(imdbID: rest[0], season: season, episode: episode, state: state)
     }
 
-    // MARK: - Audiences
+    // MARK: - Watched
 
     /// The title behind a typed TMDB key, as the personal catalog stores it.
     private static func personalTitle(typedKey raw: String) async throws -> CargoPersonalTitle {
@@ -1070,31 +1044,10 @@ enum CargoCLI {
 
     private static func handleWatched(_ arguments: [String]) async throws -> Any {
         var rest = arguments
-        guard let action = rest.first, action == "set" || action == "default" else {
-            throw Failure(message: "Use cargoctl watched set <typed-tmdb-key> [S E] [--audience me|partner|together] [--unwatched], or watched default <typed-tmdb-key> me|together|forget.")
+        guard rest.first == "set" else {
+            throw Failure(message: "Use cargoctl watched set <typed-tmdb-key> [S E] [--unwatched].")
         }
         rest.removeFirst()
-        if action == "default" {
-            guard rest.count == 2 else { throw Failure(message: "Use cargoctl watched default <typed-tmdb-key> me|together|forget.") }
-            let audience: CargoAudienceID?
-            if rest[1] == "forget" {
-                audience = nil
-            } else if let parsed = CargoAudienceID(parsing: rest[1]) {
-                audience = parsed
-            } else {
-                throw Failure(message: "Choose me, together or forget.")
-            }
-            let title = try await personalTitle(typedKey: rest[0])
-            return try await sendCommand(.editPersonalCatalog(.setDefaultAudience(title: title, audience: audience)))
-        }
-        var audience: CargoAudienceID?
-        if let flag = rest.firstIndex(of: "--audience") {
-            guard flag + 1 < rest.count, let parsed = CargoAudienceID(parsing: rest[flag + 1]) else {
-                throw Failure(message: "--audience needs me or together.")
-            }
-            audience = parsed
-            rest.removeSubrange(flag...flag + 1)
-        }
         var watched = true
         if let flag = rest.firstIndex(of: "--unwatched") {
             watched = false
@@ -1110,33 +1063,12 @@ enum CargoCLI {
             }
             episode = CargoPersonalEpisode(season: season, episode: number)
         default:
-            throw Failure(message: "Use cargoctl watched set <typed-tmdb-key> [S E] [--audience me|partner|together] [--unwatched].")
+            throw Failure(message: "Use cargoctl watched set <typed-tmdb-key> [S E] [--unwatched].")
         }
         let title = try await personalTitle(typedKey: rest[0])
         return try await sendCommand(.editPersonalCatalog(
-            .setWatched(title: title, episode: episode, watched: watched, requestID: UUID(), audience: audience)
+            .setWatched(title: title, episode: episode, watched: watched, requestID: UUID())
         ))
-    }
-
-    private static func handleAudience(_ arguments: [String]) async throws -> Any {
-        if arguments.first == "name" {
-            let rest = Array(arguments.dropFirst())
-            guard let personText = rest.first, case let person = CargoPersonID(rawValue: personText.lowercased()), person.isKnown else {
-                throw Failure(message: "Use cargoctl audience name me|partner <text|clear>.")
-            }
-            let text = rest.dropFirst().joined(separator: " ")
-            let clear = text.isEmpty || text == "clear"
-            return try await sendCommand(.editPersonalCatalog(.setPersonName(person: person, name: clear ? nil : text)))
-        }
-        guard arguments.isEmpty else { throw Failure(message: "Use cargoctl audience or cargoctl audience name me|partner <text|clear>.") }
-        let catalog = try await residentSnapshot()["personalCatalog"] as? [String: Any]
-        let people = catalog?["people"] as? [[String: Any]]
-            ?? CargoPerson.defaults.map { ["id": $0.id.rawValue, "name": $0.name] }
-        return [
-            "people": people,
-            "audiences": ["me", "partner", "together"],
-            "titleAudiences": catalog?["titleAudiences"] ?? [String: String]()
-        ]
     }
 
     // MARK: - Clean-up

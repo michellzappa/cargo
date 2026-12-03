@@ -38,49 +38,27 @@ struct CargoPlayButton: View {
 
     @ViewBuilder
     private var control: some View {
-        switch model.audienceChoice(itemID: itemID) {
-        case .use(let audience):
-            let position = model.playbackPosition(itemID: itemID, season: season, episode: episode, audience: audience)
-            let targets = model.orderedPlayTargets
-            if targets.count == 1, position == nil {
-                Button { play(nil, on: .thisDevice, as: audience) } label: { label }
-            } else {
-                Menu { choices(audience: audience, position: position, targets: targets, remember: false) } label: { label }
-            }
-        case .ask:
-            // A show with Together progress and no chosen audience asks here.
-            // The choice becomes the default of the show.
-            Menu {
-                ForEach(CargoAudienceID.known, id: \.self) { audience in
-                    Section(model.audienceNames.name(for: audience)) {
-                        choices(
-                            audience: audience,
-                            position: model.playbackPosition(itemID: itemID, season: season, episode: episode, audience: audience),
-                            targets: model.orderedPlayTargets, remember: true
-                        )
-                    }
-                }
-            } label: { label }
-        }
-    }
-
-    @ViewBuilder
-    private func choices(audience: CargoAudienceID, position: Double?, targets: [CargoPlayScreen], remember: Bool) -> some View {
-        if targets.count == 1 {
-            if position == nil {
-                Button("Play", systemImage: "play.fill") { play(nil, on: .thisDevice, as: audience, remember: remember) }
-            } else {
-                resumeChoices(position, on: .thisDevice, as: audience, remember: remember)
-            }
+        let position = model.playbackPosition(itemID: itemID, season: season, episode: episode)
+        let targets = model.orderedPlayTargets
+        if targets.count == 1, position == nil {
+            Button { play(nil, on: .thisDevice) } label: { label }
         } else {
-            ForEach(targets) { screen in
-                if position != nil {
-                    Section(screen.name) { resumeChoices(position, on: screen.target, as: audience, remember: remember) }
+            Menu {
+                if targets.count == 1 {
+                    resumeChoices(position, on: .thisDevice)
                 } else {
-                    Button(screen.name, systemImage: screen.target == .thisDevice ? model.deviceSymbol : "tv") {
-                        play(nil, on: screen.target, as: audience, remember: remember)
+                    ForEach(targets) { screen in
+                        if position != nil {
+                            Section(screen.name) { resumeChoices(position, on: screen.target) }
+                        } else {
+                            Button(screen.name, systemImage: screen.target == .thisDevice ? model.deviceSymbol : "tv") {
+                                play(nil, on: screen.target)
+                            }
+                        }
                     }
                 }
+            } label: {
+                label
             }
         }
     }
@@ -98,21 +76,20 @@ struct CargoPlayButton: View {
     }
 
     @ViewBuilder
-    private func resumeChoices(_ position: Double?, on target: CargoPlayTarget, as audience: CargoAudienceID, remember: Bool = false) -> some View {
+    private func resumeChoices(_ position: Double?, on target: CargoPlayTarget) -> some View {
         if let position {
             Button(CargoPlaybackRequest.resumeTitle(position: position), systemImage: "play.fill") {
-                play(position, on: target, as: audience, remember: remember)
+                play(position, on: target)
             }
             Button("Start from Beginning", systemImage: "arrow.counterclockwise") {
-                play(nil, on: target, as: audience, remember: remember)
+                play(nil, on: target)
             }
         }
     }
 
-    private func play(_ position: Double?, on target: CargoPlayTarget, as audience: CargoAudienceID, remember: Bool = false) {
-        if remember { model.setDefaultAudience(itemID: itemID, to: audience) }
+    private func play(_ position: Double?, on target: CargoPlayTarget) {
         model.play(
-            .init(itemID: itemID, season: season, episode: episode, startPosition: position, audience: audience),
+            .init(itemID: itemID, season: season, episode: episode, startPosition: position),
             on: target, local: onLocal
         )
     }
@@ -171,13 +148,6 @@ struct CargoMiniPlayer: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Now playing on \(player.screenName)")
             .accessibilityHint("Opens the remote")
-
-            CargoAudienceChip(audience: player.audience ?? model.ownerAudience ?? .me, names: model.audienceNames, owner: model.ownerPerson, compact: true) { next in
-                haptic += 1
-                Task { await model.command(.setAudience(next), to: player) }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
 
             if player.status == .loading {
                 ProgressView()
@@ -299,12 +269,6 @@ struct CargoRemoteSheet: View {
             .accessibilityLabel(player.status == .playing ? "Pause" : "Play")
             transport("goforward.30", "Forward 30 seconds") { .skip(seconds: 30) }
         }
-        CargoAudienceChip(audience: player.audience ?? model.ownerAudience ?? .me, names: model.audienceNames, owner: model.ownerPerson) { next in
-            haptic += 1
-            Task { await model.command(.setAudience(next), to: player) }
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
         HStack(spacing: 12) {
             subtitleMenu(player)
             if !player.audioTracks.isEmpty { audioMenu(player) }

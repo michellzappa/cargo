@@ -44,8 +44,6 @@ public struct CargoNextUp: Equatable, Sendable {
 public struct CargoContinueWatchingEntry: Identifiable, Sendable {
     public let libraryItem: CargoRemoteLibraryItem
     public let nextUp: CargoNextUp
-    /// The row this entry belongs to.
-    public let audience: CargoAudienceID
 
     public var id: String { libraryItem.id }
     public var season: Int? { nextUp.episode?.season }
@@ -60,54 +58,19 @@ public struct CargoContinueWatchingEntry: Identifiable, Sendable {
     }
 }
 
-/// What the watch rules read: the Library, the saved positions and the
-/// personal catalog. The remote snapshot and `CargoWatchState` both have them.
-public protocol CargoWatchData {
-    var library: [CargoRemoteLibraryItem] { get }
-    var playbackProgress: [CargoRemotePlaybackProgress] { get }
-    var personalCatalog: CargoPersonalCatalog { get }
-}
-
-/// The watch rules over plain values. The Mac resident uses it, because it
-/// holds no remote snapshot.
-public struct CargoWatchState: CargoWatchData, Sendable {
-    public let library: [CargoRemoteLibraryItem]
-    public let playbackProgress: [CargoRemotePlaybackProgress]
-    public let personalCatalog: CargoPersonalCatalog
-
-    public init(library: [CargoRemoteLibraryItem], playbackProgress: [CargoRemotePlaybackProgress], personalCatalog: CargoPersonalCatalog) {
-        self.library = library
-        self.playbackProgress = playbackProgress
-        self.personalCatalog = personalCatalog
-    }
-}
-
-extension CargoRemoteSnapshot: CargoWatchData {}
-
-extension CargoWatchData {
+extension CargoRemoteSnapshot {
     /// Up Next entries stay this long after the last finished episode.
-    public static var upNextWindowSeconds: TimeInterval { 30 * 86_400 }
+    public static let upNextWindow: TimeInterval = 30 * 86_400
 
-    public var audienceNames: CargoAudienceNames { personalCatalog.audienceNames }
-
-    /// Saved positions and Up Next episodes of Me, most recent first, one entry per title.
-    public var continueWatching: [CargoContinueWatchingEntry] { continueWatching(for: .me) }
-
-    /// Saved positions and Up Next episodes of Together, most recent first.
-    public var continueTogether: [CargoContinueWatchingEntry] { continueWatching(for: .together) }
-
-    /// A title is in the row of an audience only when that audience has its
-    /// own part in it: a saved position, or a watched episode. A show that only
-    /// Together watched does not fill the Me row.
-    public func continueWatching(for audience: CargoAudienceID) -> [CargoContinueWatchingEntry] {
-        let since = Date().addingTimeInterval(-Self.upNextWindowSeconds)
+    /// Saved positions and Up Next episodes, most recent first, one entry per title.
+    public var continueWatching: [CargoContinueWatchingEntry] {
+        let since = Date().addingTimeInterval(-Self.upNextWindow)
         return library
             .compactMap { item -> CargoContinueWatchingEntry? in
-                let next = nextUp(for: item, audience: audience)
-                if next.progress != nil { return .init(libraryItem: item, nextUp: next, audience: audience) }
-                guard item.kind == .show, next.episode != nil, let date = next.date, date > since,
-                      hasActivity(of: audience, in: item) else { return nil }
-                return .init(libraryItem: item, nextUp: next, audience: audience)
+                let next = nextUp(for: item)
+                if next.progress != nil { return .init(libraryItem: item, nextUp: next) }
+                guard item.kind == .show, next.episode != nil, let date = next.date, date > since else { return nil }
+                return .init(libraryItem: item, nextUp: next)
             }
             .sorted { ($0.nextUp.date ?? .distantPast) > ($1.nextUp.date ?? .distantPast) }
     }
@@ -120,49 +83,15 @@ extension CargoWatchData {
             .sorted()
     }
 
-    /// With no audience: watched in any audience (the Watchlist and Watched rule).
-    public func isWatched(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, audience: CargoAudienceID? = nil) -> Bool {
+    public func isWatched(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil) -> Bool {
         guard let title = item.personalTitle else { return false }
-        guard let audience else { return personalCatalog.isWatched(title, episode: episode?.personalEpisode) }
-        return personalCatalog.hasWatched(title, episode: episode?.personalEpisode, by: audience)
-    }
-
-    /// Me has seen what any audience watched. Another audience has seen only its own.
-    public func hasSeen(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey?, as audience: CargoAudienceID) -> Bool {
-        guard let title = item.personalTitle else { return false }
-        return personalCatalog.hasSeen(title, episode: episode?.personalEpisode, as: audience)
-    }
-
-    /// True when the audience has a saved position or a watched episode of this title.
-    public func hasActivity(of audience: CargoAudienceID, in item: CargoRemoteLibraryItem) -> Bool {
-        if playbackProgress.contains(where: { $0.libraryItemID == item.id && $0.audience == audience }) { return true }
-        guard let title = item.personalTitle else { return false }
-        return personalCatalog.hasActivity(of: audience, in: title)
-    }
-
-    /// The audience a new playback of this item uses.
-    public func defaultAudience(for item: CargoRemoteLibraryItem) -> CargoAudienceID {
-        personalCatalog.defaultAudience(for: item.personalTitle)
-    }
-
-    /// The audience a playback starts with on a screen that keeps a current
-    /// audience (Apple TV): the title's remembered choice, else the current one.
-    public func playAudience(for item: CargoRemoteLibraryItem, current: CargoAudienceID) -> CargoAudienceID {
-        personalCatalog.rememberedAudience(for: item.personalTitle) ?? current
-    }
-
-    /// What Play does on a device with no current audience of its own. A show
-    /// that another audience has started, with no remembered choice, asks first.
-    public func audienceChoice(for item: CargoRemoteLibraryItem, deviceDefault: CargoAudienceID = .me) -> CargoAudienceChoice {
-        if let remembered = personalCatalog.rememberedAudience(for: item.personalTitle) { return .use(remembered) }
-        let othersStarted = item.kind == .show && CargoAudienceID.known.contains { $0 != deviceDefault && hasActivity(of: $0, in: item) }
-        return othersStarted ? .ask : .use(deviceDefault)
+        return personalCatalog.isWatched(title, episode: episode?.personalEpisode)
     }
 
     /// Saved positions that are valid and not within 30 seconds of the end.
-    public func activeProgress(itemID: String, audience: CargoAudienceID = .me) -> [CargoRemotePlaybackProgress] {
+    public func activeProgress(itemID: String) -> [CargoRemotePlaybackProgress] {
         playbackProgress.filter { progress in
-            guard progress.libraryItemID == itemID, progress.audience == audience,
+            guard progress.libraryItemID == itemID,
                   progress.positionSeconds > 0, progress.positionSeconds <= 86_400 else { return false }
             if let duration = progress.durationSeconds, duration > 0,
                progress.positionSeconds >= duration - 30 { return false }
@@ -170,10 +99,8 @@ extension CargoWatchData {
         }
     }
 
-    /// What this audience plays next in a title. Resume reads only the saved
-    /// positions of the audience. Up Next skips every episode the audience has seen.
-    public func nextUp(for item: CargoRemoteLibraryItem, audience: CargoAudienceID = .me) -> CargoNextUp {
-        let progress = activeProgress(itemID: item.id, audience: audience)
+    public func nextUp(for item: CargoRemoteLibraryItem) -> CargoNextUp {
+        let progress = activeProgress(itemID: item.id)
         if item.kind == .movie {
             let saved = progress.first { $0.season == nil }
             return .init(episode: nil, progress: saved, date: saved?.updatedAt)
@@ -185,7 +112,7 @@ extension CargoWatchData {
         var lastWatched: (key: CargoEpisodeKey, date: Date)?
         if let title = item.personalTitle {
             lastWatched = personalCatalog.entries
-                .filter { $0.title.matches(title) && $0.audiences.contains { $0.isSuperset(of: audience) } }
+                .filter { $0.isWatched == true && $0.title.matches(title) }
                 .compactMap { entry in
                     entry.episode.map { (key: CargoEpisodeKey(season: $0.season, episode: $0.episode), date: entry.updatedAt) }
                 }
@@ -198,50 +125,12 @@ extension CargoWatchData {
             )
         }
         if let lastWatched,
-           let next = episodes.first(where: { $0 > lastWatched.key && !hasSeen(item, episode: $0, as: audience) }) {
+           let next = episodes.first(where: { $0 > lastWatched.key && !isWatched(item, episode: $0) }) {
             return .init(episode: next, progress: nil, date: lastWatched.date)
         }
-        let first = episodes.first { !hasSeen(item, episode: $0, as: audience) } ?? episodes.first
+        let first = episodes.first { !isWatched(item, episode: $0) } ?? episodes.first
         return .init(episode: first, progress: nil, date: nil)
     }
-}
-
-extension CargoWatchData {
-    /// One line per audience for a title page: "Me: Next S1 E3" and
-    /// "Me & Anna: Resume S1 E2 at 12:30". Empty until an audience other than
-    /// the viewer's has something in the title, so a title nobody shared shows
-    /// no extra line.
-    public func progressLines(for item: CargoRemoteLibraryItem, viewer: CargoAudienceID = .me) -> [String] {
-        guard CargoAudienceID.known.contains(where: { $0 != viewer && hasActivity(of: $0, in: item) }) else { return [] }
-        let names = audienceNames
-        return CargoAudienceID.known.compactMap { audience in
-            guard audience == viewer || hasActivity(of: audience, in: item) else { return nil }
-            let next = nextUp(for: item, audience: audience)
-            let label = names.name(for: audience)
-            if let progress = next.progress {
-                let place = next.episode.map { "\($0.label) at " } ?? ""
-                return "\(label): Resume \(place)\(Self.clock(progress.positionSeconds))"
-            }
-            if let episode = next.episode { return "\(label): Next \(episode.label)" }
-            return item.kind == .movie && hasWatched(item, by: audience) ? "\(label): Watched" : nil
-        }
-    }
-
-    private func hasWatched(_ item: CargoRemoteLibraryItem, by audience: CargoAudienceID) -> Bool {
-        isWatched(item, audience: audience)
-    }
-
-    static func clock(_ seconds: Double) -> String {
-        let total = max(0, Int(seconds))
-        let hours = total / 3600, minutes = total % 3600 / 60, rest = total % 60
-        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
-    }
-}
-
-/// What starting playback of a title needs from the person.
-public enum CargoAudienceChoice: Equatable, Sendable {
-    case use(CargoAudienceID)
-    case ask
 }
 
 // MARK: - Deep links

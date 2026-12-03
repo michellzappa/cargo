@@ -223,7 +223,7 @@ resident that Bonjour cannot reach.
 
 ## Non-goals
 
-- User accounts and logins. A household has people and audiences (sets of people), each audience with its own progress and Up Next. See `docs/adr/0001-watching-together.md`. Cargo never reads tvOS profiles.
+- User profiles. One household shares one progress and history.
 - AirPlay as the transport. Cargo streams to its own player.
 - Volume control. The TV or the HDMI receiver owns volume.
 - Playing on screens that do not run Cargo.
