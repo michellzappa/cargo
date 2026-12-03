@@ -906,7 +906,7 @@ final class CargoWatchedButton: NSButton {
         for audience in CargoAudienceID.known {
             let has = entry?.audiences.contains(audience) == true
             let item = NSMenuItem(
-                title: has ? "Remove \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))",
+                title: has ? "Not Watched by \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))",
                 action: #selector(toggleAudience(_:)), keyEquivalent: ""
             )
             item.target = self

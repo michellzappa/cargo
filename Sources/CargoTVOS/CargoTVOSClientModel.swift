@@ -689,7 +689,7 @@ final class CargoTVOSClientModel {
             return
         case let .sleepTimer(setting):
             guard let controller else {
-                commandError = ("Nothing is playing to set a sleep timer on.", Date().addingTimeInterval(6))
+                commandError = ("Nothing is playing. Start a title to set a sleep timer.", Date().addingTimeInterval(6))
                 break
             }
             controller.sleepTimer = CargoSleepTimer(setting, now: Date())

@@ -1662,7 +1662,7 @@ final class LibraryPageViewController: PageViewController {
                 isSeparatorBefore: actions.isEmpty,
                 confirmation: .init(
                     message: "Move \(item.displayTitle) to \(target.name)?",
-                    detail: "From: \(plan.from)\nTo: \(plan.to)\n\nCargo moves the files and does not overwrite anything.",
+                    detail: "From: \(plan.from)\nTo: \(plan.to)\n\nCargo moves the files. It does not overwrite anything.",
                     button: "Move"
                 )
             ) { [weak self] in

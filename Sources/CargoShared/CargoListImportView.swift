@@ -88,7 +88,7 @@ struct CargoListImportView: View {
             Button("Try Again", action: read)
             Spacer(minLength: 0)
         case .idle:
-            Text("Cargo reads the page on your Mac and finds the movies and shows it lists. You review them before anything is added.")
+            Text("Cargo reads the page on your Mac and finds the movies and TV shows it lists. You review them before anything is added.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -216,7 +216,7 @@ struct CargoListImportView: View {
                 selection = Set(review.matches.filter(\.isSelectedByDefault).map(\.id))
                 phase = .review(review)
                 if review.matches.isEmpty && review.unmatched.isEmpty {
-                    errorMessage = "Cargo found no movies or shows on that page."
+                    errorMessage = "Cargo found no movies or TV shows on that page."
                 }
             } catch {
                 guard !Task.isCancelled else { return }

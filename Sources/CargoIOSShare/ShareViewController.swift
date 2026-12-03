@@ -24,7 +24,7 @@ final class ShareViewController: UIViewController {
         if let link, let service = Self.service() {
             root = AnyView(CargoListImportView(service: service, initialLink: link, onClose: close))
         } else {
-            let message = link == nil ? "Share a link to a page that lists movies or shows." : "Open Cargo and pair it first."
+            let message = link == nil ? "Share a link to a page that lists movies or TV shows." : "Open Cargo and pair it first."
             root = AnyView(CargoShareMessageView(message: message, onClose: close))
         }
         let host = UIHostingController(rootView: root)
