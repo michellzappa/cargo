@@ -916,14 +916,21 @@ struct CargoTitleDetailView: View {
             }
             if let title = personalTitle {
                 CargoWatchedControl(title: title, episode: nil)
+                if !model.isWatched(title) {
+                    let notInterested = model.isNotInterested(title)
+                    titleAction(notInterested ? "Undo Not Interested" : "Not Interested",
+                                icon: notInterested ? "eye" : "eye.slash") {
+                        Task { await model.setNotInterested(title, !notInterested) }
+                    }
+                    .disabled(!model.isConnected)
+                }
             }
             if trailerRequest != nil {
                 titleAction("Watch Trailer", icon: "play.rectangle") { showingTrailer = true }
             }
             if case .subscribeSeries(let imdbID, let tmdbID, let title, let year)? = seriesSubscriptionAction {
                 let subscribed = model.seriesSubscription(imdbID: imdbID, tmdbID: tmdbID) != nil
-                titleAction(subscribed ? "Unsubscribe" : "Subscribe",
-                            icon: subscribed ? "minus.circle" : "dot.radiowaves.left.and.right") {
+                titleAction(subscribed ? "Unfollow" : "Follow", icon: subscribed ? "bell.slash" : "bell") {
                     changingSubscription = true
                     Task {
                         await model.toggleSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year)
@@ -1094,7 +1101,9 @@ struct CargoWatchedControl: View {
     var style: CargoPlayButton.Style = .card
 
     var body: some View {
-        let watched = model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == true
+        let watched = episode == nil
+            ? model.isWatched(title)
+            : model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == true
         Group {
             if watched {
                 Menu {

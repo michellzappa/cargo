@@ -199,6 +199,24 @@ struct CargoTVOSGetTitleView: View {
             }
             .cargoSecondaryButtonStyle()
             .labelStyle(.iconOnly)
+            let personal = hit.personalTitle
+            let titleState = model.snapshot?.titleState(for: personal)
+            let watched = titleState?.isWatched == true
+            Button(watched ? "Mark Unwatched" : "Mark Watched",
+                   systemImage: watched ? "checkmark.circle.fill" : "checkmark.circle") {
+                Task { await model.setWatched(personal, watched: !watched) }
+            }
+            .cargoSecondaryButtonStyle()
+            .labelStyle(.iconOnly)
+            if !watched {
+                let notInterested = titleState?.isNotInterested == true
+                Button(notInterested ? "Undo Not Interested" : "Not Interested",
+                       systemImage: notInterested ? "eye" : "eye.slash") {
+                    Task { await model.setNotInterested(personal, !notInterested) }
+                }
+                .cargoSecondaryButtonStyle()
+                .labelStyle(.iconOnly)
+            }
         }
         .focusSection()
     }

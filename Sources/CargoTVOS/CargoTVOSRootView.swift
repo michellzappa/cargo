@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import SwiftUI
 
 struct CargoTVOSRootView: View {
@@ -84,6 +85,20 @@ struct CargoTVOSSettingsView: View {
                     ForEach(items) { item in
                         CargoDeviceRow(item: item, iconSize: 64)
                             .focusable()
+                    }
+                }
+                Section("Not Interested") {
+                    let entries = model.snapshot?.personalCatalog.notInterestedTitles ?? []
+                    if entries.isEmpty {
+                        Text("Titles you mark Not Interested stay out of Discover. Undo one here.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(entries, id: \.title.listKey) { entry in
+                        Button {
+                            Task { await model.setNotInterested(entry.title, false) }
+                        } label: {
+                            LabeledContent(entry.title.displayTitle, value: "Undo")
+                        }
                     }
                 }
                 Section("Screen") {

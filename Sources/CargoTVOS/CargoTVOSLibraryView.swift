@@ -349,13 +349,50 @@ struct CargoTVOSPosterButton: View {
     }
 }
 
-/// The long-press menu of a title: Play, Start Over, Watchlist, Watched.
-/// Names follow the title menus on Mac and iPhone.
+/// The long-press menu of a title. Names and order come from `CargoTitleMenu`, the one menu on Mac,
+/// iPhone and Apple TV. The remote runs Play, Watchlist, Watched and Not Interested.
 struct CargoTVOSTitleActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
+    private static let supported: Set<CargoTitleAction> = [.play, .watchlist, .watched, .notInterested]
+
+    /// The title is in the Library, so the menu offers Play even before the state lists the file.
+    private var state: CargoTitleState? {
+        guard var state = model.titleState(for: item) else { return nil }
+        if state.libraryItemIDs.isEmpty { state.libraryItemIDs = [item.id] }
+        return state
+    }
+
     var body: some View {
+        if let personal = item.personalTitle, let state {
+            ForEach(CargoTitleMenu.items(for: state, supported: Self.supported)) { entry in
+                switch entry.action {
+                case .play: playButtons
+                case .watchlist:
+                    if let action = model.watchlistAction(for: item) {
+                        Button(entry.title, systemImage: entry.symbolName) {
+                            Task { await model.setOnWatchlist(item, saved: !action.saved) }
+                        }
+                    }
+                case .watched:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setWatched(item, watched: !state.isWatched) }
+                    }
+                case .notInterested:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setNotInterested(personal, !state.isNotInterested) }
+                    }
+                default: EmptyView()
+                }
+            }
+        } else {
+            playButtons
+        }
+    }
+
+    @ViewBuilder
+    private var playButtons: some View {
         let next = model.nextUp(for: item)
         Button(CargoTVOSTitleActions.playLabel(next, kind: item.kind), systemImage: "play.fill") {
             Task { await model.playNextUp(item) }
@@ -363,19 +400,6 @@ struct CargoTVOSTitleActions: View {
         if next.progress != nil {
             Button("Start Over", systemImage: "arrow.counterclockwise") {
                 Task { await model.play(item, episode: next.episode, startAt: 0) }
-            }
-        }
-        if let action = model.watchlistAction(for: item) {
-            Button(action.saved ? "Remove from Watchlist" : "Add to Watchlist",
-                   systemImage: action.saved ? "bookmark.slash" : "bookmark") {
-                Task { await model.setOnWatchlist(item, saved: !action.saved) }
-            }
-        }
-        if item.personalTitle != nil {
-            let watched = model.isWatched(item)
-            Button(watched ? "Mark Unwatched" : "Mark Watched",
-                   systemImage: watched ? "arrow.uturn.backward.circle" : "checkmark.circle") {
-                Task { await model.setWatched(item, watched: !watched) }
             }
         }
     }

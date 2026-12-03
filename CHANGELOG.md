@@ -7,6 +7,23 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- One title menu on Mac, iPhone and Apple TV. Every title lists the same
+  actions in the same order: Open, Play or Resume, Get, Watchlist, Watched, Not
+  Interested, Share in Theater, Follow, Copy, Trash. A page lists only what
+  fits the title (an owned title shows Play, any other shows Get). The menu
+  names changed: Find Releases and Search in Cargo are now Get, View Details
+  and View Title are now Open, Subscribe is now Follow. Closes #71.
+- Not Interested on every screen. Mark a title Not Interested from its menu or
+  its page. It leaves Discover, genre lists and More Like This on every device
+  at once. Each platform has a Not Interested list to undo it: the Watchlist
+  page on Mac and iPhone (a third tab beside To Watch and Watched) and Settings
+  on Apple TV.
+- Show Watched in Discover. Discover hides watched titles by default. The new
+  Show Watched switch (the filters menu on Mac and iPhone, a switch on Apple TV)
+  brings them back. Search shows every title with its watched check and date
+  and its Not Interested mark.
+- The poster marks and badges come from one shared title state, so a title
+  shows the same marks on every platform. Not Interested has its own mark.
 - Not Interested. A new personal mark hides a movie or series from Discover and
   from every list built on it. Marking a title Not Interested removes it from
   the Watchlist. Marking it watched or adding it to the Watchlist clears the

@@ -741,36 +741,42 @@ struct CargoLibraryView: View {
         model.requestedLibraryItem = nil
     }
 
-    @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
-        Button("View Details", systemImage: "info.circle") { selectedDetail = detail(for: item) }
-        CargoTitleStateMenu(title: item.personalTitle)
-        CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 }
-        if item.kind == .show {
-            CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
-               imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
-               tmdbID: item.metadata?.tmdbID,
-               title: item.title,
-               year: item.year
-            ))
-        }
-        if model.snapshot?.theaterSharingEnabled == true {
-            ForEach(CargoTheaterShareSelection.choices(for: item), id: \.selection.id) { choice in
-                Button(choice.label, systemImage: "play.rectangle") { theaterSelection = choice.selection }
-                    .disabled(!model.isConnected)
-            }
-        }
-        CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
-        if let pending = pendingTrash.first(where: { $0.libraryItemID == item.id }) {
-            Button("Cancel Trash Request", systemImage: "xmark.circle") {
+    private func libraryMenuControls(_ item: CargoRemoteLibraryItem) -> [CargoTitleAction: AnyView] {
+        let pending = pendingTrash.first(where: { $0.libraryItemID == item.id })
+        var custom: [CargoTitleAction: AnyView] = [
+            .play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 }),
+            .follow: AnyView(CargoSeriesSubscriptionMenuAction(action: item.kind == .show ? model.seriesSubscribeAction(
+                imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
+                tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
+            ) : nil)),
+            .shareInTheater: AnyView(Group {
+                if model.snapshot?.theaterSharingEnabled == true {
+                    ForEach(CargoTheaterShareSelection.choices(for: item), id: \.selection.id) { choice in
+                        Button(choice.label, systemImage: "play.rectangle") { theaterSelection = choice.selection }
+                            .disabled(!model.isConnected)
+                    }
+                }
+            })
+        ]
+        if let pending {
+            custom[.trash] = AnyView(Button("Cancel Trash Request", systemImage: "xmark.circle") {
                 Task { await model.execute(.cancelLibraryTrash(id: pending.id)) }
             }
-            .disabled(!model.isConnected)
-        } else {
-            Button("Move to Trash", systemImage: "trash", role: .destructive) {
-                model.trashLibraryItemWithUndo(itemID: item.id)
-            }
-            .disabled(!model.isConnected)
+            .disabled(!model.isConnected))
         }
+        return custom
+    }
+
+    @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
+        CargoTitleMenuView(
+            title: item.personalTitle,
+            handlers: [
+                .open: { selectedDetail = detail(for: item) },
+                .trash: { model.trashLibraryItemWithUndo(itemID: item.id) }
+            ],
+            custom: libraryMenuControls(item)
+        )
+        CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
     }
 
     private var libraryEmptyState: some View {
@@ -1063,10 +1069,16 @@ struct CargoWatchlistView: View {
     @State private var selectedSavedBookmark: CargoIMDbLiteBookmark?
     @State private var directSavedRelease: CargoIMDbLiteBookmark?
     @State private var savedDetailReleaseQuery: String?
-    @State private var showsWatched = false
+    @State private var segment = WatchlistSegment.toWatch
     @State private var showsListImport = false
     @State private var selectedWatched: CargoTitleDetail?
     @State private var watchedReleaseQuery: String?
+
+    private enum WatchlistSegment: Hashable { case toWatch, watched, notInterested }
+
+    private var notInterestedEntries: [CargoPersonalMediaEntry] {
+        sort.ordered(model.snapshot?.personalCatalog.notInterestedTitles ?? [], date: { $0.notInterestedAt ?? $0.updatedAt }, title: { $0.title.title })
+    }
 
     private var watchedEntries: [CargoPersonalMediaEntry] {
         sort.ordered(model.snapshot?.personalCatalog.watchedTitles ?? [], date: { $0.updatedAt }, title: { $0.title.title })
@@ -1114,13 +1126,18 @@ struct CargoWatchlistView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if showsWatched { watchedContent } else { watchlistContent }
+                switch segment {
+                case .toWatch: watchlistContent
+                case .watched: watchedContent
+                case .notInterested: notInterestedContent
+                }
             }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .safeAreaBar(edge: .top) {
-                Picker("Show", selection: $showsWatched) {
-                    Text("To Watch").tag(false)
-                    Text("Watched").tag(true)
+                Picker("Show", selection: $segment) {
+                    Text("To Watch").tag(WatchlistSegment.toWatch)
+                    Text("Watched").tag(WatchlistSegment.watched)
+                    Text("Not Interested").tag(WatchlistSegment.notInterested)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
@@ -1243,44 +1260,73 @@ struct CargoWatchlistView: View {
 
     @ViewBuilder
     private var watchedContent: some View {
-        if watchedEntries.isEmpty {
-            ContentUnavailableView("Nothing watched yet", systemImage: "checkmark.circle",
-                                   description: Text("Mark a title watched to list it here."))
+        titleListContent(
+            watchedEntries, mark: .watched, emptyTitle: "Nothing watched yet", emptySymbol: "checkmark.circle",
+            emptyText: "Mark a title watched to list it here.", note: "Watched"
+        )
+    }
+
+    @ViewBuilder
+    private var notInterestedContent: some View {
+        titleListContent(
+            notInterestedEntries, mark: .notInterested, emptyTitle: "No titles marked", emptySymbol: "eye.slash",
+            emptyText: "Titles you mark Not Interested stay out of Discover. Undo one here.", note: "Not Interested"
+        )
+    }
+
+    @ViewBuilder
+    private func titleListContent(
+        _ entries: [CargoPersonalMediaEntry], mark: CargoTitleMark, emptyTitle: String, emptySymbol: String,
+        emptyText: String, note: String
+    ) -> some View {
+        if entries.isEmpty {
+            ContentUnavailableView(emptyTitle, systemImage: emptySymbol, description: Text(emptyText))
         } else if viewMode == .posters {
             ScrollView {
                 CargoPosterGrid {
-                    ForEach(watchedEntries, id: \.title.key) { entry in
-                        Button { selectedWatched = detail(forWatched: entry.title) } label: {
+                    ForEach(entries, id: \.title.key) { entry in
+                        Button { selectedWatched = detail(forWatched: entry.title, note: note) } label: {
                             CargoPosterCard(
                                 title: entry.title.title,
                                 subtitle: entry.title.year.map(String.init),
                                 posterURL: entry.title.posterURL,
-                                marks: [.watched]
+                                marks: [mark]
                             )
                         }
                         .buttonStyle(.plain)
-                        .contextMenu { CargoTitleStateMenu(title: entry.title) }
+                        .contextMenu { listMenu(entry, note: note) }
                     }
                 }
                 .padding()
             }
         } else {
-            List(watchedEntries, id: \.title.key) { entry in
-                Button { selectedWatched = detail(forWatched: entry.title) } label: {
+            List(entries, id: \.title.key) { entry in
+                Button { selectedWatched = detail(forWatched: entry.title, note: note) } label: {
                     CargoMediaLine(
                         title: entry.title.title,
                         subtitle: entry.title.year.map(String.init),
                         posterURL: entry.title.posterURL,
-                        marks: [.watched]
+                        marks: [mark]
                     )
                 }
                 .buttonStyle(.plain)
-                .contextMenu { CargoTitleStateMenu(title: entry.title) }
+                .contextMenu { listMenu(entry, note: note) }
             }
         }
     }
 
-    private func detail(forWatched title: CargoPersonalTitle) -> CargoTitleDetail {
+    @ViewBuilder
+    private func listMenu(_ entry: CargoPersonalMediaEntry, note: String) -> some View {
+        CargoTitleMenuView(
+            title: entry.title,
+            handlers: [
+                .open: { selectedWatched = detail(forWatched: entry.title, note: note) },
+                .get: { watchedReleaseQuery = entry.title.displayTitle }
+            ]
+        )
+    }
+
+    private func detail(forWatched title: CargoPersonalTitle, note: String = "Watched") -> CargoTitleDetail {
         CargoTitleDetail(
             id: "watched-\(title.key ?? title.title)",
             title: title.title,
@@ -1291,7 +1337,7 @@ struct CargoWatchlistView: View {
             rating: nil,
             ratingSource: nil,
             overview: nil,
-            metadataLine: "Watched",
+            metadataLine: note,
             action: model.isConnected ? .searchReleases(query: title.displayTitle) : nil,
             subscribeSeries: title.mediaType == .tv
                 ? model.seriesSubscribeAction(imdbID: title.imdbID, tmdbID: title.tmdbID, title: title.title, year: title.year)
@@ -1507,33 +1553,42 @@ struct CargoWatchlistView: View {
     }
 
     @ViewBuilder private func savedBookmarkMenu(_ bookmark: CargoIMDbLiteBookmark) -> some View {
-        Button("View Details", systemImage: "info.circle") { selectedSavedBookmark = bookmark }
-        Button("Find Releases", systemImage: "magnifyingglass") { directSavedRelease = bookmark }
-            .disabled(!model.isConnected)
-        CargoTitleStateMenu(title: bookmark.title.personalTitle, hit: bookmark.title)
-        if let libraryItem = bookmark.title.libraryItemID.flatMap({ id in model.snapshot?.library.first { $0.id == id } }) {
-            CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
-            Button("Open in Library", systemImage: "film.stack") { model.requestedLibraryItem = libraryItem }
+        let libraryItem = bookmark.title.libraryItemID.flatMap { id in model.snapshot?.library.first { $0.id == id } }
+        CargoTitleMenuView(
+            title: bookmark.title.personalTitle, hit: bookmark.title,
+            handlers: [
+                .open: { selectedSavedBookmark = bookmark },
+                .get: { directSavedRelease = bookmark }
+            ],
+            custom: libraryItem.map { item in
+                [.play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 })]
+            } ?? [:]
+        )
+    }
+
+    private func watchlistMenuControls(_ item: CargoRemoteWatchlistItem) -> [CargoTitleAction: AnyView] {
+        var custom: [CargoTitleAction: AnyView] = [:]
+        let type = item.titleType?.lowercased() ?? ""
+        if item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series") {
+            custom[.follow] = AnyView(CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
+                imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
+            )))
         }
+        if let library = model.libraryMatch(for: releaseQuery(for: item)) {
+            custom[.play] = AnyView(CargoPlayMenuItem(item: library, busy: openingPlayback != nil) { openingPlayback = $0 })
+        }
+        return custom
     }
 
     @ViewBuilder private func watchlistMenu(_ item: CargoRemoteWatchlistItem) -> some View {
-        Button("View Details", systemImage: "info.circle") { selectedItem = item }
-        CargoTitleStateMenu(title: item.personalTitle)
-        let type = item.titleType?.lowercased() ?? ""
-        let isSeries = item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series")
-        if isSeries {
-            CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
-                imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
-            ))
-        }
-        Button("Search in Cargo", systemImage: "magnifyingglass") { directReleaseItem = item }
-            .disabled(!model.isConnected)
-        if let library = model.libraryMatch(for: releaseQuery(for: item)) {
-            CargoPlayMenuItem(item: library, busy: openingPlayback != nil) { openingPlayback = $0 }
-            Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = library }
-        }
-        CargoCopyAction(title: "Copy Title", value: item.title)
+        CargoTitleMenuView(
+            title: item.personalTitle,
+            handlers: [
+                .open: { selectedItem = item },
+                .get: { directReleaseItem = item }
+            ],
+            custom: watchlistMenuControls(item)
+        )
     }
 }
 

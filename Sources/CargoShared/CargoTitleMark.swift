@@ -2,9 +2,11 @@ import CargoRemoteKit
 import Foundation
 
 /// The icons in the top right corner of a poster. One registry for Mac, iPhone, iPad and Apple TV.
-/// Watched and On Watchlist exclude each other, and watched wins.
+/// Every platform builds them from `CargoTitleState`, so the same title shows the same marks everywhere.
+/// Watched, Not Interested and On Watchlist exclude each other, in that order.
 enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
     case watched
+    case notInterested
     case watchlist
     case inLibrary
 
@@ -13,6 +15,7 @@ enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .watched: "checkmark.circle.fill"
+        case .notInterested: "eye.slash.fill"
         case .watchlist: "bookmark.fill"
         case .inLibrary: "film.stack"
         }
@@ -21,21 +24,23 @@ enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .watched: "Watched"
+        case .notInterested: "Not Interested"
         case .watchlist: "On Watchlist"
         case .inLibrary: "In Library"
         }
     }
 
-    static func marks(
-        for title: CargoPersonalTitle?, catalog: CargoPersonalCatalog?, onWatchlist: Bool, inLibrary: Bool = false
-    ) -> [CargoTitleMark] {
+    /// The marks of a title. `inLibrary` adds the Library mark for a caller that knows a file the state does not.
+    static func marks(for state: CargoTitleState?, inLibrary: Bool = false) -> [CargoTitleMark] {
         var marks: [CargoTitleMark] = []
-        if let title, catalog?.isWatched(title) == true {
+        if state?.isWatched == true {
             marks.append(.watched)
-        } else if onWatchlist {
+        } else if state?.isNotInterested == true {
+            marks.append(.notInterested)
+        } else if state?.onWatchlist == true {
             marks.append(.watchlist)
         }
-        if inLibrary { marks.append(.inLibrary) }
+        if inLibrary || state?.isInLibrary == true { marks.append(.inLibrary) }
         return marks
     }
 }
@@ -51,13 +56,15 @@ extension CargoPersonalTitle {
     }
 }
 
-/// Watchlist state from a resident snapshot. iPhone, iPad and Apple TV read it here.
+/// Title state from a resident snapshot. iPhone, iPad and Apple TV read it here.
 extension CargoRemoteKit.CargoRemoteSnapshot {
+    func titleState(for title: CargoPersonalTitle?) -> CargoTitleState? {
+        title?.ref.map { titleState(for: $0) }
+    }
+
     /// On the Watchlist: a Cargo save or an imported IMDb watchlist row. A watched title is never on it.
     func isOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
-        guard !personalCatalog.isWatched(title) else { return false }
-        return imdbLiteBookmarks.contains { $0.title.personalTitle.matches(title) }
-            || title.imdbID.map { id in watchlist.contains { $0.id == id } } == true
+        titleState(for: title)?.onWatchlist == true
     }
 
     /// True when Cargo saved the title itself, so Cargo can also remove it.
@@ -66,8 +73,6 @@ extension CargoRemoteKit.CargoRemoteSnapshot {
     }
 
     func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false) -> [CargoTitleMark] {
-        CargoTitleMark.marks(
-            for: title, catalog: personalCatalog, onWatchlist: title.map(isOnWatchlist) ?? false, inLibrary: inLibrary
-        )
+        CargoTitleMark.marks(for: titleState(for: title), inLibrary: inLibrary)
     }
 }

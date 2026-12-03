@@ -22,6 +22,13 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     private var viewMode: ViewMode = .posters
 
     private var titleResults: [CargoIMDbLiteSearchHit] = []
+
+    /// The shared visibility rule on the loaded list. A text search shows everything. The state is live,
+    /// so a title that leaves Discover goes at once and returns after Undo.
+    private var visibleTitleResults: [CargoIMDbLiteSearchHit] {
+        guard browser.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return titleResults }
+        return titleResults.filter { coordinator.isVisibleInDiscover($0, showWatched: browser.showWatched) }
+    }
     private var nextTitlePage: Int?
     private var paginationCheckPending = false
     private var hasRequestedTitles = false
@@ -163,7 +170,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return lookup.query.isEmpty ? scope.emptyPrompt : "\(scope.label) matching “\(lookup.query)”"
         }
         if isLoading { return "Loading titles…" }
-        return "\(browser.heading) · \(titleResults.count) titles"
+        return "\(browser.heading) · \(visibleTitleResults.count) titles"
     }
 
     override var emptyState: EmptyState {
@@ -280,7 +287,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             })]
         }
 
-        let rows = titleResults.map { titleRow(for: $0) }
+        let rows = visibleTitleResults.map { titleRow(for: $0) }
         return [ListSection(title: browser.heading, rows: rows)]
     }
 
@@ -300,25 +307,20 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
         let chillQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
-        let openDetails = RowAction(title: "View Details") { [weak self] in
+        let openDetails = RowAction(title: "Open") { [weak self] in
             self?.showDetail(for: hit)
         }
-        let searchReleases = RowAction(title: "Find Releases") { [weak self] in
+        let get = RowAction(title: "Get") { [weak self] in
             self?.coordinator.requestChillSearch(query: chillQuery)
         }
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
         let personal = hit.personalTitle
 
         let libraryItem = coordinator.dashboardState.libraryItems.first { $0.id == hit.libraryItemID }
-        var menu = [openDetails] + coordinator.playRowActions(libraryItem)
-            + [searchReleases] + coordinator.titleStateActions(personal, hit: hit)
-        if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
-            menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
-        }
-        if let imdbID = hit.imdbID, imdbID.hasPrefix("tt"),
-           let imdbURL = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
-            menu.append(RowAction(title: "Open on IMDb") { NSWorkspace.shared.open(imdbURL) })
-        }
+        var menu = coordinator.titleMenu(
+            for: personal, hit: hit, libraryItemID: libraryItem?.id,
+            supplied: [.open: [openDetails], .get: [get], .play: coordinator.playRowActions(libraryItem)]
+        )
         if let libraryID = hit.libraryItemID,
            let item = coordinator.dashboardState.libraryItems.first(where: { $0.id == libraryID }),
            let root = coordinator.libraryRootURL() {
@@ -331,17 +333,19 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let presentation: CargoDiscoverRowPresentation? = isListMode
             ? CargoDiscoverRowPresentation(hit: hit, isSaved: isSaved)
             : nil
-        let watched = coordinator.dashboardState.personalCatalog.isWatched(personal)
-        let marks = CargoTitleMark.marks(
-            for: personal, catalog: coordinator.dashboardState.personalCatalog,
-            onWatchlist: !watched && (isSaved || hit.isWatchlisted), inLibrary: hit.libraryItemID != nil
-        )
+        let state = coordinator.titleState(for: personal)
+        let marks = CargoTitleMark.marks(for: state, inLibrary: hit.libraryItemID != nil)
+        let watchedNote = state.flatMap { state in
+            state.isWatched
+                ? "Watched" + (state.watchedAt.map { " " + Formatters.date.string(from: $0) } ?? "") : nil
+        }
         let posterMetadata = [
             hit.mediaType == .movie ? "Movie" : "TV",
             hit.year.map(String.init),
             hit.tmdbRating.map { String(format: "TMDB %.1f", $0) }
         ].compactMap { $0 }.joined(separator: " · ")
         var details = [presentation?.metadata ?? posterMetadata]
+        if let watchedNote { details[0] += " · " + watchedNote }
         if let extraDetail, !extraDetail.isEmpty {
             if isListMode {
                 details.append(extraDetail)
@@ -691,6 +695,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         menu.addItem(.separator())
         add("Hide titles in Library", to: menu, action: #selector(toggleHideLibrary), selected: browser.filters.hideInLibrary)
         add("Hide titles on Watchlist", to: menu, action: #selector(toggleHideWatchlist), selected: browser.filters.hideOnWatchlist)
+        add("Show Watched", to: menu, action: #selector(toggleShowWatched), selected: browser.showWatched)
         if browser.hasActiveState {
             menu.addItem(.separator())
             add("Clear", to: menu, action: #selector(clearAll))
@@ -718,6 +723,11 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     @objc private func toggleHideLibrary() {
         browser.setHideInLibrary(!browser.filters.hideInLibrary)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func toggleShowWatched() {
+        browser.setShowWatched(!browser.showWatched)
         reloadTitlesFromBrowser()
     }
 

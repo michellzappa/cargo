@@ -247,9 +247,9 @@ extension CargoRemoteSnapshot {
         )
     }
 
-    /// The state of one title, with its transfer stage, computed here. The resident serves the same value in
+    /// The state of one title computed here, without the transfer stage. The resident serves the full value in
     /// `titleStates`. An older resident serves none, so the client runs the same rules on the snapshot.
     public func computedTitleState(for ref: CargoTitleRef) -> CargoTitleState {
-        titleStateIndex.fullState(for: ref)
+        titleStateIndex.state(for: ref.title)
     }
 }

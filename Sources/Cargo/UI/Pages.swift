@@ -968,7 +968,7 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     private enum Scope: Int {
-        case toWatch, watched
+        case toWatch, watched, notInterested
     }
 
     private var scope = Scope.toWatch {
@@ -1001,12 +1001,12 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     override func leadingAccessoryView() -> NSView? {
-        let scopeControl = modernFilterSegments(labels: ["To Watch", "Watched"], action: #selector(scopeChanged(_:)))
+        let scopeControl = modernFilterSegments(labels: ["To Watch", "Watched", "Not Interested"], action: #selector(scopeChanged(_:)))
         scopeControl.selectedSegment = scope.rawValue
         let control = modernFilterSegments(labels: Filter.allCases.map(\.label), action: #selector(filterChanged(_:)))
         control.selectedSegment = filter.rawValue
         statusFilterControl = control
-        control.isHidden = scope == .watched
+        control.isHidden = scope != .toWatch
         let stack = NSStackView(views: [clearSearchButton, scopeControl, control])
         stack.orientation = .horizontal
         stack.alignment = .centerY
@@ -1026,7 +1026,7 @@ final class WatchlistPageViewController: PageViewController {
     override func refreshAccessories() {
         viewModeControl.selectedSegment = viewMode.rawValue
         clearSearchButton.isHidden = searchQuery.isEmpty
-        statusFilterControl?.isHidden = scope == .watched
+        statusFilterControl?.isHidden = scope != .toWatch
     }
 
     @objc private func clearSearch() {
@@ -1199,9 +1199,14 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     override var emptyState: EmptyState {
-        scope == .watched
-            ? EmptyState(symbol: "checkmark.circle", title: "Nothing watched yet", detail: "Mark a title watched to list it here.")
-            : EmptyState(symbol: "bookmark", title: "No Watchlist titles yet", detail: coordinator.dashboardWatchlistStatus)
+        switch scope {
+        case .watched:
+            EmptyState(symbol: "checkmark.circle", title: "Nothing watched yet", detail: "Mark a title watched to list it here.")
+        case .notInterested:
+            EmptyState(symbol: "eye.slash", title: "No titles marked", detail: "Titles you mark Not Interested stay out of Discover. Undo one here.")
+        case .toWatch:
+            EmptyState(symbol: "bookmark", title: "No Watchlist titles yet", detail: coordinator.dashboardWatchlistStatus)
+        }
     }
 
     override func listActions() -> [RowAction] {
@@ -1223,7 +1228,8 @@ final class WatchlistPageViewController: PageViewController {
 
     override func sections() -> [ListSection] {
         let state = coordinator.dashboardState
-        if scope == .watched { return [ListSection(rows: watchedRows(state: state))] }
+        if scope == .watched { return [ListSection(rows: personalRows(state: state, notInterested: false))] }
+        if scope == .notInterested { return [ListSection(rows: personalRows(state: state, notInterested: true))] }
         var result: [ListSection] = []
 
         let visibleSaved = sortedSaved(
@@ -1248,29 +1254,22 @@ final class WatchlistPageViewController: PageViewController {
             let savedRows = visibleSaved.map { bookmark -> ListRow in
                 let hit = bookmark.title
                 let chillQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
-                let search = RowAction(title: "Search in Cargo") { [weak self] in
+                let get = RowAction(title: "Get") { [weak self] in
                     self?.coordinator.requestChillSearch(query: chillQuery)
                 }
-                let open = RowAction(title: "View Title") { [weak self] in
+                let open = RowAction(title: "Open") { [weak self] in
                     self?.openTitleCard(DiscoverTitle(hit: hit))
                 }
-                var menu = [open] + coordinator.playRowActions(state.libraryItems.first { $0.id == hit.libraryItemID })
-                    + [search] + coordinator.titleStateActions(hit.personalTitle, hit: hit)
-                if let tmdbURL = URL(string: "https://www.themoviedb.org/\(hit.mediaType.rawValue)/\(hit.tmdbID)") {
-                    menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(tmdbURL) })
-                }
-                if let imdbID = hit.imdbID, imdbID.hasPrefix("tt"),
-                   let imdbURL = URL(string: "https://www.imdb.com/title/\(imdbID)/") {
-                    menu.append(RowAction(title: "Open on IMDb") { NSWorkspace.shared.open(imdbURL) })
-                }
-                if let libraryID = hit.libraryItemID,
-                   let library = state.libraryItems.first(where: { $0.id == libraryID }),
-                   let root = coordinator.libraryRootURL() {
+                let libraryItem = state.libraryItems.first { $0.id == hit.libraryItemID }
+                var menu = coordinator.titleMenu(
+                    for: hit.personalTitle, hit: hit, libraryItemID: libraryItem?.id,
+                    supplied: [.open: [open], .get: [get], .play: coordinator.playRowActions(libraryItem)]
+                )
+                if let libraryItem, let root = coordinator.libraryRootURL() {
                     menu.append(RowAction(title: "Reveal in Library") {
-                        NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(library.relativePath)])
+                        NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(libraryItem.relativePath)])
                     })
                 }
-                menu.append(copyAction("Copy Title", hit.title))
                 let savedDetail = [
                     hit.mediaType == .movie ? "Movie" : "TV",
                     "Saved \(Formatters.date.string(from: bookmark.savedAt))",
@@ -1305,32 +1304,23 @@ final class WatchlistPageViewController: PageViewController {
         }
         let rows = sorted(visible, state: state).map { item -> ListRow in
             let chillQuery = item.year.map { "\(item.title) \($0)" } ?? item.title
-            let search = RowAction(title: "Search in Cargo") {
+            let search = RowAction(title: "Get") {
                 self.coordinator.requestChillSearch(query: chillQuery)
-            }
-            let browserSearch = RowAction(title: "Open Chill in Browser") {
-                var components = URLComponents(string: "https://chill.institute/search")
-                components?.queryItems = [URLQueryItem(name: "q", value: chillQuery)]
-                if let url = components?.url { NSWorkspace.shared.open(url) }
-            }
-            let imdb = RowAction(title: "Open on IMDb", isEnabled: item.id.hasPrefix("tt")) {
-                if let url = URL(string: "https://www.imdb.com/title/\(item.id)/") { NSWorkspace.shared.open(url) }
             }
             let added = item.addedAt.map { "Added \(Formatters.date.string(from: $0))" } ?? item.id
             let meta = state.metadata[item.id]
-            let open = RowAction(title: "View Title") { [weak self] in self?.openWatchlistTitle(item) }
+            let open = RowAction(title: "Open") { [weak self] in self?.openWatchlistTitle(item) }
             let personal = item.personalTitle(metadata: meta)
-            var menu = [open] + coordinator.playRowActions(state.libraryItem(matching: item))
-                + [search] + coordinator.titleStateActions(personal) + [browserSearch, imdb]
-            if let meta {
-                menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
-            }
-            if let library = state.libraryItem(matching: item), let root = coordinator.libraryRootURL() {
+            let library = state.libraryItem(matching: item)
+            var menu = coordinator.titleMenu(
+                for: personal, libraryItemID: library?.id,
+                supplied: [.open: [open], .get: [search], .play: coordinator.playRowActions(library)]
+            )
+            if let library, let root = coordinator.libraryRootURL() {
                 menu.append(RowAction(title: "Reveal in Library") {
                     NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(library.relativePath)])
                 })
             }
-            menu.append(copyAction("Copy Title", item.title))
             return ListRow(
                 id: item.id,
                 title: item.year.map { "\(item.title) (\($0))" } ?? item.title,
@@ -1348,8 +1338,10 @@ final class WatchlistPageViewController: PageViewController {
         return result
     }
 
-    private func watchedRows(state: CargoState) -> [ListRow] {
-        var entries = state.personalCatalog.watchedTitles.filter {
+    /// The Watched list and the Not Interested list. Both read the personal catalog and use the one title menu.
+    private func personalRows(state: CargoState, notInterested: Bool) -> [ListRow] {
+        let source = notInterested ? state.personalCatalog.notInterestedTitles : state.personalCatalog.watchedTitles
+        var entries = source.filter {
             !coordinator.undoQueue.hides(.leaveWatched($0.title.listKey))
                 && (searchQuery.isEmpty || $0.title.title.localizedCaseInsensitiveContains(searchQuery))
         }
@@ -1362,7 +1354,7 @@ final class WatchlistPageViewController: PageViewController {
             let title = entry.title
             let poster = (title.posterURL ?? state.knownPoster(for: title)).flatMap(URL.init(string:))
             let query = title.year.map { "\(title.title) \($0)" } ?? title.title
-            let open = RowAction(title: "View Title") { [weak self] in
+            let open = RowAction(title: "Open") { [weak self] in
                 self?.openTitleCard(DiscoverTitle(
                     id: title.key ?? title.title, title: title.title, year: title.year,
                     kind: title.mediaType == .tv ? .series : .movie, posterURL: poster, overview: nil, rating: nil,
@@ -1370,18 +1362,19 @@ final class WatchlistPageViewController: PageViewController {
                     searchQuery: query, imdbLiteKey: title.key
                 ))
             }
-            let search = RowAction(title: "Search in Cargo") { [weak self] in
+            let get = RowAction(title: "Get") { [weak self] in
                 self?.coordinator.requestChillSearch(query: query)
             }
+            let date = notInterested ? (entry.notInterestedAt ?? entry.updatedAt) : entry.updatedAt
             return ListRow(
-                id: "watched-\(title.key ?? title.title)",
+                id: "\(notInterested ? "not-interested" : "watched")-\(title.key ?? title.title)",
                 title: title.displayTitle,
                 details: [[title.mediaType == .tv ? "TV" : "Movie",
-                           "Watched \(Formatters.date.string(from: entry.updatedAt))"].joined(separator: " · ")],
+                           "\(notInterested ? "Not Interested" : "Watched") \(Formatters.date.string(from: date))"].joined(separator: " · ")],
                 thumbnail: poster,
-                marks: [.watched],
+                marks: [notInterested ? .notInterested : .watched],
                 primaryAction: open,
-                menuActions: [open, search] + coordinator.titleStateActions(title) + [copyAction("Copy Title", title.title)]
+                menuActions: coordinator.titleMenu(for: title, supplied: [.open: [open], .get: [get]])
             )
         }
     }
@@ -1875,33 +1868,28 @@ final class LibraryPageViewController: PageViewController {
                 }
             }
             let reveal = RowAction(title: "Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            let openDetail = RowAction(title: "View Details") { [weak self] in
+            let openDetail = RowAction(title: "Open") { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
-            var menu = [reveal]
-            if item.kind == .movie {
-                menu.append(RowAction(title: "Share in Theater…") { [weak self] in
-                    self?.shareLibraryItemInTheater(item, singleEpisode: false)
-                })
-            } else {
-                menu.append(RowAction(title: "Share Series in Theater…") { [weak self] in
-                    self?.shareLibraryItemInTheater(item, singleEpisode: false)
-                })
-                menu.append(RowAction(title: "Share Episode in Theater…") { [weak self] in
+            var theater = [RowAction(title: item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
+                self?.shareLibraryItemInTheater(item, singleEpisode: false)
+            }]
+            if item.kind == .show {
+                theater.append(RowAction(title: "Share Episode in Theater…") { [weak self] in
                     self?.shareLibraryItemInTheater(item, singleEpisode: true)
                 })
             }
-            menu.insert(openDetail, at: 0)
             let personal = item.personalTitle(metadata: meta)
-            menu.insert(contentsOf: coordinator.titleStateActions(personal), at: 1)
-            menu.insert(contentsOf: coordinator.playRowActions(item), at: 1)
-            if item.kind == .show {
-                menu.insert(subscriptionAction(for: meta), at: 1)
-            }
+            var menu = coordinator.titleMenu(
+                for: personal, libraryItemID: item.id,
+                supplied: [
+                    .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: theater,
+                    .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
+                    .trash: [trashAction(for: item)]
+                ]
+            )
+            menu.append(reveal)
             if let primary { menu.insert(primary, at: 0) }
-            if let meta {
-                menu.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(meta.pageURL) })
-            }
             menu.append(RowAction(title: "Get Subtitles") { [weak self] in
                 guard let self else { return }
                 run {
@@ -1913,14 +1901,8 @@ final class LibraryPageViewController: PageViewController {
                     alert.runModal()
                 }
             })
-            menu.append(RowAction(title: "Search on IMDb") {
-                var components = URLComponents(string: "https://www.imdb.com/find/")
-                components?.queryItems = [URLQueryItem(name: "q", value: item.displayTitle), URLQueryItem(name: "s", value: "tt")]
-                if let url = components?.url { NSWorkspace.shared.open(url) }
-            })
             menu.append(copyAction("Copy Path", url.path))
             menu.append(contentsOf: shelfMoveActions(for: item))
-            menu.append(trashAction(for: item))
             if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
                 badge = .warning(pending.status.label)
             }
@@ -1985,12 +1967,13 @@ final class LibraryPageViewController: PageViewController {
             let detail = item.kind == .movie
                 ? "Movie · \(Formatters.bytes(item.sizeBytes)) · \(item.relativePath)"
                 : "TV show · \(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(item.relativePath)"
-            let openDetail = RowAction(title: "View Details") { [weak self] in
+            let openDetail = RowAction(title: "Open") { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
             let shareInTheater = RowAction(title: item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
                 self?.shareLibraryItemInTheater(item, singleEpisode: false)
             }
+            let personal = item.personalTitle(metadata: meta)
             return ListRow(
                 id: item.id,
                 title: item.displayTitle,
@@ -1998,10 +1981,16 @@ final class LibraryPageViewController: PageViewController {
                 badge: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id }
                     .map { .warning($0.status.label) } ?? (item.kind == .show ? .neutral("Resident library") : nil),
                 thumbnail: meta?.posterURL,
-                marks: coordinator.titleMarks(for: item.personalTitle(metadata: meta)),
+                marks: coordinator.titleMarks(for: personal),
                 primaryAction: openDetail,
-                menuActions: [openDetail] + coordinator.playRowActions(item)
-                    + coordinator.titleStateActions(item.personalTitle(metadata: meta)) + [shareInTheater, copyAction("Copy Relative Path", item.relativePath)] + shelfMoveActions(for: item) + [trashAction(for: item)]
+                menuActions: coordinator.titleMenu(
+                    for: personal, libraryItemID: item.id,
+                    supplied: [
+                        .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: [shareInTheater],
+                        .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
+                        .trash: [trashAction(for: item)]
+                    ]
+                ) + [copyAction("Copy Relative Path", item.relativePath)] + shelfMoveActions(for: item)
             )
         }
         return [ListSection(rows: rows)]
@@ -2022,15 +2011,15 @@ final class LibraryPageViewController: PageViewController {
             .joined(separator: " ")
     }
 
-    /// Subscribe or Unsubscribe for a show, keyed by the IMDb ID TMDB matched.
+    /// Follow or Unfollow a show, keyed by the IMDb ID TMDB matched.
     private func subscriptionAction(for meta: TMDBMetadata?) -> RowAction {
         if let existing = coordinator.dashboardSeriesSubscription(imdbID: meta?.imdbID) {
-            return RowAction(title: "Unsubscribe") { [weak self] in
+            return RowAction(title: "Unfollow") { [weak self] in
                 guard let self else { return }
                 run { try await self.coordinator.unsubscribe(id: existing.id) }
             }
         }
-        return RowAction(title: "Subscribe", isEnabled: meta?.imdbID?.isEmpty == false) { [weak self] in
+        return RowAction(title: "Follow", isEnabled: meta?.imdbID?.isEmpty == false) { [weak self] in
             guard let self, let meta else { return }
             run { try await self.coordinator.subscribeSeries(metadata: meta) }
         }
