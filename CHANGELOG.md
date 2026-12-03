@@ -53,6 +53,11 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   Mac and iPhone Library have a Leaving Soon list for the next 7 days.
   `cargoctl cleanup status|run [--dry-run]|keep|unkeep` and the `cargo_cleanup`
   MCP tool. Each move writes a History entry.
+- Clean-up grace period. Cargo stores the date clean-up became active (first
+  launch with the feature, or when you turn it on again). No title leaves
+  earlier than the wait after that date, so old history cannot empty the
+  library at once. Leaving Soon shows a real date for each title.
+  `cargoctl cleanup status` shows the active-since date.
 - Share to Cargo on iPhone. Share a link in Safari or any app, pick Cargo, and
   the same review list as Import from Link opens. Pick titles and add them.
   The sheet shows the counts and closes. If the app is not paired, it says

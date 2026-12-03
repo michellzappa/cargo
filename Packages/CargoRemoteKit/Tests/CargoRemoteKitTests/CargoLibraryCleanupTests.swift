@@ -4,7 +4,7 @@ import XCTest
 final class CargoLibraryCleanupTests: XCTestCase {
     private let day: TimeInterval = 86_400
     private let base = Date(timeIntervalSince1970: 1_800_000_000)
-    private let settings = CargoCleanupSettings(enabled: true, waitDays: 30)
+    private lazy var settings = CargoCleanupSettings(enabled: true, waitDays: 30, cleanupActiveSince: at(-1000))
 
     private let heat = CargoPersonalTitle(mediaType: .movie, tmdbID: 949, imdbID: "tt0113277", title: "Heat", year: 1995)
     private let show = CargoPersonalTitle(mediaType: .tv, tmdbID: 95396, imdbID: "tt11280740", title: "Severance", year: 2022)
@@ -195,7 +195,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
         let result = report([movieItem()], catalog)
         XCTAssertTrue(result.due(at: at(29.9)).isEmpty)
         XCTAssertEqual(result.due(at: at(30)).count, 1)
-        let short = report([movieItem()], catalog, settings: .init(enabled: true, waitDays: 7))
+        let short = report([movieItem()], catalog, settings: .init(enabled: true, waitDays: 7, cleanupActiveSince: at(-1000)))
         XCTAssertEqual(short.titles.first?.leavesAt, at(7))
     }
 
@@ -291,5 +291,51 @@ final class CargoLibraryCleanupTests: XCTestCase {
             unchecked: 0, mine: [CargoMyService(providerID: 8, name: "Netflix")]
         )
         XCTAssertTrue(two.suggestions.contains("2 titles from your Watchlist are not on your services."))
+    }
+
+    // MARK: Grace period
+
+    func testOldDoneDateWaitsFromActiveSince() {
+        var catalog = CargoPersonalCatalog()
+        watch(&catalog, heat, by: .me, on: at(-200))
+        let active = CargoCleanupSettings(enabled: true, waitDays: 30, cleanupActiveSince: at(100))
+        let result = report([movieItem()], catalog, now: at(100), settings: active)
+        XCTAssertEqual(result.titles[0].doneAt, at(-200))
+        XCTAssertEqual(result.titles[0].leavesAt, at(130))
+        XCTAssertTrue(result.due(at: at(100)).isEmpty)
+        XCTAssertEqual(result.due(at: at(130)).count, 1)
+    }
+
+    func testReEnableStartsNewGracePeriod() {
+        var settings = CargoCleanupSettings(enabled: true, waitDays: 30)
+        XCTAssertTrue(settings.syncActiveSince(now: at(10)))
+        XCTAssertEqual(settings.cleanupActiveSince, at(10))
+        XCTAssertFalse(settings.syncActiveSince(now: at(20)))
+        settings.enabled = false
+        XCTAssertTrue(settings.syncActiveSince(now: at(30)))
+        XCTAssertNil(settings.cleanupActiveSince)
+        settings.enabled = true
+        XCTAssertTrue(settings.syncActiveSince(now: at(60)))
+        XCTAssertEqual(settings.cleanupActiveSince, at(60))
+        var catalog = CargoPersonalCatalog()
+        watch(&catalog, heat, by: .me, on: at(5))
+        let result = report([movieItem()], catalog, now: at(60), settings: settings)
+        XCTAssertEqual(result.titles[0].leavesAt, at(90))
+    }
+
+    func testRecentWatchAfterActiveSinceUsesDoneDate() {
+        var catalog = CargoPersonalCatalog()
+        watch(&catalog, heat, by: .me, on: at(50))
+        let active = CargoCleanupSettings(enabled: true, waitDays: 30, cleanupActiveSince: at(10))
+        XCTAssertEqual(report([movieItem()], catalog, settings: active).titles[0].leavesAt, at(80))
+    }
+
+    func testMissingActiveSinceCountsFromNowAndOldStateDecodes() throws {
+        var catalog = CargoPersonalCatalog()
+        watch(&catalog, heat, by: .me, on: at(-200))
+        let result = report([movieItem()], catalog, now: at(100), settings: .init(enabled: true, waitDays: 30))
+        XCTAssertEqual(result.titles[0].leavesAt, at(130))
+        let old = try JSONDecoder().decode(CargoCleanupSettings.self, from: Data(#"{"enabled":true,"waitDays":30}"#.utf8))
+        XCTAssertNil(old.cleanupActiveSince)
     }
 }
