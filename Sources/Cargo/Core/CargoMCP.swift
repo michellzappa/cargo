@@ -330,6 +330,13 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_disk",
+            description: "The library volume: free and total space, size per shelf, a forecast (\"full in about N weeks\" or \"not filling up\") and the largest titles. The forecast uses the bytes added per day over the last 30 days. Deletes do not lower it.",
+            properties: listOptions,
+            required: [],
+            arguments: { input in ["disk"] + options(input) }
+        ),
+        Tool(
             name: "cargo_subscriptions",
             description: "List, add, pause, resume, or remove series and feed subscriptions on the running resident.",
             properties: listOptions.merging([

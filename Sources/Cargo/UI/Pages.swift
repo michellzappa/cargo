@@ -1539,6 +1539,12 @@ final class LibraryPageViewController: PageViewController {
         }
     }
 
+    private lazy var spaceView = LibrarySpaceView()
+
+    override func headerAccessories() -> [NSView]? {
+        [leadingAccessoryView(), spaceView, accessoryView()].compactMap { $0 }
+    }
+
     override func leadingAccessoryView() -> NSView? {
         let control = modernFilterSegments(labels: tabLabels(), action: #selector(tabChanged(_:)))
         tabControl = control
@@ -1707,6 +1713,7 @@ final class LibraryPageViewController: PageViewController {
         syncTabControl()
         viewModeControl.selectedSegment = viewMode.rawValue
         pendingTrashButton.isHidden = coordinator.dashboardPendingLibraryTrash.isEmpty
+        spaceView.update(coordinator.dashboardLibraryDisk)
         refreshHeaderLayout()
     }
 

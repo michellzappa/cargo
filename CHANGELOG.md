@@ -28,6 +28,14 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   The sheet shows the counts and closes. If the app is not paired, it says
   "Open Cargo and pair it first." Open Cargo once after you update, so it
   shares the pairing with the extension. Closes #113.
+- Library disk space (#105). The Mac Library header shows free space, a bar and
+  a forecast such as "Full in about 6 weeks" or "Not filling up". Click it for
+  the size per shelf. iPhone Settings shows the same summary. The forecast
+  uses the bytes added per day over the last 30 days. Deletes do not lower it.
+  Cargo sends one notification when the forecast drops under 4 weeks or free
+  space drops under 10 percent. `cargoctl disk` and the `cargo_disk` MCP tool
+  print the summary and the largest titles. Clean-up rules for watched titles
+  are not part of this change.
 - One title menu on Mac, iPhone and Apple TV. Every title lists the same
   actions in the same order: Open, Play or Resume, Get, Watchlist, Watched, Not
   Interested, Share in Theater, Follow, Copy, Trash. A page lists only what

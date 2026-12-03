@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoDiskSample
 import struct CargoRemoteKit.CargoMyService
 import struct CargoRemoteKit.CargoPersonalCatalog
 import struct CargoRemoteKit.CargoRemotePlaybackProgress
@@ -557,6 +558,10 @@ struct CargoState: Codable, Sendable {
     var personalCatalog: CargoPersonalCatalog
     /// The streaming services mz pays for, as plain JSON with stable TMDB provider IDs.
     var myServices: [CargoMyService] = []
+    /// Used bytes of the library volume, one sample per day, newest last. Capped at 180 days.
+    var diskHistory: [CargoDiskSample] = []
+    /// True while a disk warning is out. It stops a second notification until the warning clears.
+    var diskWarningActive: Bool = false
     var libraryTrashQueue: [CargoQueuedLibraryTrash]
     /// Watchlists owned by connected clients, keyed by stable client UUID.
     /// These lists are display-only and never enter the resident automation.
@@ -673,6 +678,8 @@ struct CargoState: Codable, Sendable {
         imdbLiteBookmarks = try container.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         personalCatalog = try container.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
         myServices = try container.decodeIfPresent([CargoMyService].self, forKey: .myServices) ?? []
+        diskHistory = try container.decodeIfPresent([CargoDiskSample].self, forKey: .diskHistory) ?? []
+        diskWarningActive = try container.decodeIfPresent(Bool.self, forKey: .diskWarningActive) ?? false
         libraryTrashQueue = try container.decodeIfPresent([CargoQueuedLibraryTrash].self, forKey: .libraryTrashQueue) ?? []
         clientWatchlists = try container.decodeIfPresent([String: CargoClientWatchlist].self, forKey: .clientWatchlists) ?? [:]
         watchlistAcquisitions = try container.decodeIfPresent([UUID: CargoWatchlistAcquisition].self, forKey: .watchlistAcquisitions) ?? [:]
@@ -708,6 +715,8 @@ struct CargoState: Codable, Sendable {
         case imdbLiteBookmarks
         case personalCatalog
         case myServices
+        case diskHistory
+        case diskWarningActive
         case libraryTrashQueue
         case clientWatchlists
         case watchlistAcquisitions

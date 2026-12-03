@@ -1560,6 +1560,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public let imdbLiteBookmarks: [CargoIMDbLiteBookmark]
     public let personalCatalog: CargoPersonalCatalog
     public var libraryAvailable: Bool?
+    /// Free space, size per shelf and the forecast of the library volume. Nil on older residents.
+    public var libraryDisk: CargoLibraryDiskSummary?
     public let pendingLibraryTrash: [CargoLibraryTrashRequest]
     public var libraryTrashPlan: CargoLibraryTrashPlan?
 
@@ -1581,7 +1583,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var titleStates: [String: CargoTitleState]
 
     private enum CodingKeys: String, CodingKey {
-        case titleStates, personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
+        case titleStates, personalCatalog, libraryAvailable, libraryDisk, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
@@ -1616,6 +1618,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         imdbLiteBookmarks = try c.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         personalCatalog = try c.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
         libraryAvailable = try c.decodeIfPresent(Bool.self, forKey: .libraryAvailable)
+        libraryDisk = try c.decodeIfPresent(CargoLibraryDiskSummary.self, forKey: .libraryDisk)
         pendingLibraryTrash = try c.decodeIfPresent([CargoLibraryTrashRequest].self, forKey: .pendingLibraryTrash) ?? []
         libraryTrashPlan = try c.decodeIfPresent(CargoLibraryTrashPlan.self, forKey: .libraryTrashPlan)
         subscriptionSchedule = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
