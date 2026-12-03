@@ -361,6 +361,28 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_health",
+            description: "File health of the library. Cargo probes each video file once in the background. It flags unreadable or cut-short files, an episode of the wrong length, audio that is dubbed only, and missing subtitles in the EasySubs language. Each finding has a kind, a message and an action: Get another release, or Fetch subtitles. subtitles fetches the missing subtitles of one title.",
+            properties: [
+                "action": ["type": "string", "enum": ["status", "subtitles"]],
+                "title": ["type": "string", "description": "Library ID (movie:... or show:...) or typed TMDB key. Filters status to one title. Required for subtitles."]
+            ],
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "status"
+                let title = input["title"] as? String
+                switch action {
+                case "status":
+                    return ["health"] + (title.map { ["--title", $0] } ?? [])
+                case "subtitles":
+                    guard let title else { throw InvalidArguments(message: "subtitles requires title.") }
+                    return ["health", "subtitles", title]
+                default:
+                    throw InvalidArguments(message: "Unknown health action \(action).")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_subscriptions",
             description: "List, add, pause, resume, or remove series and feed subscriptions on the running resident.",
             properties: listOptions.merging([

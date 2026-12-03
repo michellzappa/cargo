@@ -115,6 +115,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 - [x] Show resident/client connection status and connected-client presence in
   Remote Access settings.
 - [x] One-string pairing (`cargo://pair?url=…&token=…`) from the resident, using its Tailscale MagicDNS name.
+- [x] File health checks (#104): ffprobe probe per library file cached by size and date, TMDB runtime and original language, five findings, Health tab on Mac, badge and title lines on iPhone, one warning on Apple TV, `cargoctl health`. Subtitle sync is #158.
 - [ ] Add revoke/forget controls for individual client registrations.
 - [x] Make the normal dashboard render the resident snapshot in client mode
   and route supported dashboard actions through the resident.

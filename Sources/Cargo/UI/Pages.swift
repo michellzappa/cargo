@@ -1484,7 +1484,7 @@ final class LibraryPageViewController: PageViewController {
 
     /// The tabs above the list.
     enum Tab: Int, CaseIterable {
-        case all, movies, shows, incomplete, unmatched, leavingSoon
+        case all, movies, shows, incomplete, unmatched, leavingSoon, health
         var label: String {
             switch self {
             case .all: "All"
@@ -1493,6 +1493,7 @@ final class LibraryPageViewController: PageViewController {
             case .incomplete: "Incomplete"
             case .unmatched: "Unmatched"
             case .leavingSoon: "Leaving Soon"
+            case .health: "Health"
             }
         }
         static let defaultsKey = "cargo.library.tab"
@@ -1593,6 +1594,7 @@ final class LibraryPageViewController: PageViewController {
     }
 
     override var subtitle: String {
+        if tab == .health, let report = coordinator.dashboardFileHealth { return report.summaryLine }
         let items = coordinator.dashboardState.libraryItems
         guard !items.isEmpty else { return "" }
         let movies = items.filter { $0.kind == .movie }.count
@@ -1853,6 +1855,7 @@ final class LibraryPageViewController: PageViewController {
         }
         guard let root = coordinator.libraryRootURL() else { return [] }
         let cleanup = coordinator.dashboardLibraryCleanup
+        let health = coordinator.dashboardFileHealth
         let now = Date()
         func row(_ item: LibraryItem) -> ListRow {
             let meta = state.metadata[item.id]
@@ -1922,6 +1925,10 @@ final class LibraryPageViewController: PageViewController {
             })
             menu.append(copyAction("Copy Path", url.path))
             menu.append(contentsOf: shelfMoveActions(for: item))
+            let healthParts = healthParts(for: item, report: health)
+            details.append(contentsOf: healthParts.details)
+            menu.insert(contentsOf: healthParts.actions, at: 0)
+            if let healthBadge = healthParts.badge { badge = .warning(healthBadge) }
             if let leaving = cleanup?.badge(forLibraryItem: item.id, now: now) {
                 badge = .warning(leaving)
             }
@@ -1951,6 +1958,7 @@ final class LibraryPageViewController: PageViewController {
             case .incomplete: return !coordinator.missingEpisodes(for: item).isEmpty
             case .unmatched: return state.metadata[item.id] == nil
             case .leavingSoon: return cleanup?.leavingSoon(at: now).contains { $0.id == item.id } == true
+            case .health: return health?.findings(forLibraryItem: item.id).isEmpty == false
             }
         }
         if selectedShelfID == nil, tab == .leavingSoon {
@@ -1980,6 +1988,7 @@ final class LibraryPageViewController: PageViewController {
 
     private func remoteSections(state: CargoState) -> [ListSection] {
         let cleanup = coordinator.dashboardLibraryCleanup
+        let health = coordinator.dashboardFileHealth
         let now = Date()
         let visible = state.libraryItems.filter { item in
             guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
@@ -1993,6 +2002,7 @@ final class LibraryPageViewController: PageViewController {
             case .incomplete: return item.kind == .show
             case .unmatched: return false
             case .leavingSoon: return cleanup?.leavingSoon(at: now).contains { $0.id == item.id } == true
+            case .health: return health?.findings(forLibraryItem: item.id).isEmpty == false
             }
         }
         let rows = sorted(visible).map { item in
@@ -2007,13 +2017,15 @@ final class LibraryPageViewController: PageViewController {
                 self?.shareLibraryItemInTheater(item, singleEpisode: false)
             }
             let personal = item.personalTitle(metadata: meta)
+            let healthParts = healthParts(for: item, report: health)
             return ListRow(
                 id: item.id,
                 title: item.displayTitle,
-                details: [detail],
+                details: [detail] + healthParts.details,
                 badge: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id }
                     .map { .warning($0.status.label) }
                     ?? cleanup?.badge(forLibraryItem: item.id, now: now).map({ .warning($0) })
+                    ?? healthParts.badge.map({ .warning($0) })
                     ?? (item.kind == .show ? .neutral("Resident library") : nil),
                 thumbnail: meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal),
@@ -2026,9 +2038,29 @@ final class LibraryPageViewController: PageViewController {
                         .trash: [trashAction(for: item)]
                     ]
                 ) + [copyAction("Copy Relative Path", item.relativePath)] + shelfMoveActions(for: item)
+                    + healthParts.actions
             )
         }
         return [ListSection(rows: rows)]
+    }
+
+    /// The file health badge, lines and actions of one library row (#104). The lines show in the Health tab only.
+    private func healthParts(for item: LibraryItem, report: CargoFileHealthReport?) -> (badge: String?, details: [String], actions: [RowAction]) {
+        let findings = report?.findings(forLibraryItem: item.id) ?? []
+        guard !findings.isEmpty else { return (nil, [], []) }
+        var actions: [RowAction] = []
+        if findings.contains(where: { $0.action == .getAnotherRelease }) {
+            let query = item.year.map { "\(item.title) \($0)" } ?? item.title
+            actions.append(RowAction(title: "Get Another Release") { [weak self] in self?.coordinator.requestChillSearch(query: query) })
+        }
+        if findings.contains(where: { $0.action == .fetchSubtitles }) {
+            actions.append(RowAction(title: "Fetch Subtitles") { [weak self] in
+                guard let self else { return }
+                run { try await self.coordinator.requestLibrarySubtitles(for: item) }
+            })
+        }
+        let lines = tab == .health ? Array(findings.prefix(6)).map(\.line) + (findings.count > 6 ? ["\(findings.count - 6) more"] : []) : []
+        return (report?.badge(forLibraryItem: item.id), lines, actions)
     }
 
     private static func matchesSearch(_ query: String, item: LibraryItem) -> Bool {
