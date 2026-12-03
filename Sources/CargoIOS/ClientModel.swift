@@ -486,6 +486,22 @@ final class CargoClientModel {
         return try await api.searchIMDbLitePeople(query: query, page: page)
     }
 
+    /// The Import from Link sheet reads and confirms through the paired resident.
+    var listImportService: CargoListImportService {
+        CargoListImportService(
+            extract: { [weak self] link in
+                guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
+                return try await api.listImportExtract(url: link)
+            },
+            confirm: { [weak self] request in
+                guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
+                let result = try await api.listImportConfirm(request)
+                await self.refresh()
+                return result
+            }
+        )
+    }
+
     func isIMDbLiteBookmarked(_ hit: CargoIMDbLiteSearchHit) -> Bool {
         snapshot?.imdbLiteBookmarks.contains(where: { $0.id == hit.id }) ?? false
     }

@@ -1290,6 +1290,8 @@ protocol CargoRemoteControlling: AnyObject {
     func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson
     func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage
     func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest, clientID: UUID?) throws -> CargoRemoteSnapshot
+    func listImportExtract(url: String, clientID: UUID?) async throws -> CargoListImportReview
+    func listImportConfirm(_ request: CargoListImportConfirmRequest, clientID: UUID?) throws -> CargoListImportResult
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }
 
@@ -1604,7 +1606,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         return snapshot(clientID: clientID)
     }
 
-    private static func bookmarkTitle(_ source: CargoIMDbLiteSearchHit) -> CargoIMDbLiteSearchHit? {
+    static func bookmarkTitle(_ source: CargoIMDbLiteSearchHit) -> CargoIMDbLiteSearchHit? {
         let name = source.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= 300 else { return nil }
         let poster: String? = source.posterURL.flatMap { value in

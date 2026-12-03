@@ -92,6 +92,7 @@ final class CargoCoordinator {
     let keychain = KeychainStore()
     let remoteClientSession = CargoRemoteClientSession()
     let undoQueue = CargoUndoQueue()
+    let listImportReviews = CargoListImportReviewCache()
     var subscriptionScheduleAttempts: [Int: Date] = [:]
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
     var libraryTrashTask: Task<Void, Never>?

@@ -766,12 +766,15 @@ public struct CargoIMDbLiteSearchPage: Codable, Equatable, Sendable {
 public struct CargoIMDbLiteBookmark: Codable, Equatable, Identifiable, Sendable {
     public let title: CargoIMDbLiteSearchHit
     public let savedAt: Date
+    /// Set when the title came from an imported list. Older residents omit it.
+    public let provenance: CargoListProvenance?
 
     public var id: String { title.id }
 
-    public init(title: CargoIMDbLiteSearchHit, savedAt: Date) {
+    public init(title: CargoIMDbLiteSearchHit, savedAt: Date, provenance: CargoListProvenance? = nil) {
         self.title = title
         self.savedAt = savedAt
+        self.provenance = provenance
     }
 }
 
@@ -2210,8 +2213,10 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await request(url: baseURL.appendingPathComponent(path))
     }
 
-    func post<Body: Encodable & Sendable, Payload: Codable & Sendable>(_ path: String, body: Body) async throws -> Payload {
-        try await request(url: baseURL.appendingPathComponent(path), method: "POST", body: encoder.encode(body))
+    func post<Body: Encodable & Sendable, Payload: Codable & Sendable>(
+        _ path: String, body: Body, timeout: TimeInterval? = nil
+    ) async throws -> Payload {
+        try await request(url: baseURL.appendingPathComponent(path), method: "POST", body: encoder.encode(body), timeout: timeout)
     }
 
     private func request<Payload: Codable & Sendable>(url: URL, method: String = "GET", body: Data? = nil, timeout: TimeInterval? = nil) async throws -> Payload {

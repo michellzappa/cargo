@@ -81,6 +81,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let genreLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
+    private let provenanceLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, watchTrailerButton])
     private lazy var actionStack = CargoWrappingView(views: [
         playButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
@@ -258,6 +259,10 @@ final class DiscoverDetailViewController: NSViewController {
 
         awardsLabel.isHidden = true
         awardsLabel.preferredMaxLayoutWidth = 520
+        provenanceLabel.isHidden = true
+        provenanceLabel.isSelectable = true
+        provenanceLabel.allowsEditingTextAttributes = true
+        provenanceLabel.preferredMaxLayoutWidth = 520
 
         let copyStack = NSStackView(views: [
             titleLabel,
@@ -269,6 +274,7 @@ final class DiscoverDetailViewController: NSViewController {
             factsSkeleton,
             overviewLabel,
             synopsisSkeleton,
+            provenanceLabel,
             awardsLabel
         ])
         copyStack.orientation = .vertical
@@ -901,8 +907,26 @@ final class DiscoverDetailViewController: NSViewController {
         return nil
     }
 
+    /// "From The New York Times, 3 Dec 2026", a link to the page the title was imported from.
+    private func refreshProvenance() {
+        guard let hit = resolvedBookmarkHit, let provenance = coordinator.listProvenance(forKey: hit.id) else {
+            provenanceLabel.isHidden = true
+            return
+        }
+        let text = NSMutableAttributedString(string: provenance.line, attributes: [
+            .font: Theme.LabelStyle.detail.font, .foregroundColor: NSColor.secondaryLabelColor
+        ])
+        if let url = provenance.url { text.addAttribute(.link, value: url, range: NSRange(location: 0, length: text.length)) }
+        provenanceLabel.attributedStringValue = text
+        provenanceLabel.toolTip = provenance.blurb
+        provenanceLabel.isHidden = false
+    }
+
     private func refreshBookmarkButton() {
-        defer { primaryActions.refreshLayout() }
+        defer {
+            primaryActions.refreshLayout()
+            refreshProvenance()
+        }
         guard let hit = resolvedBookmarkHit else {
             bookmarkButton.isHidden = true
             return

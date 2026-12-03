@@ -3,6 +3,10 @@ import enum CargoRemoteKit.CargoDiscoverKind
 import struct CargoRemoteKit.CargoDiscoverStreamer
 import struct CargoRemoteKit.CargoDiscoverStreamersRequest
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
+import struct CargoRemoteKit.CargoListImportConfirmRequest
+import struct CargoRemoteKit.CargoListImportExtractRequest
+import struct CargoRemoteKit.CargoListImportResult
+import struct CargoRemoteKit.CargoListImportReview
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteGenre
 import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
@@ -497,6 +501,12 @@ final class CargoRemoteAPIRouter {
         case "/v1/imdb-lite/bookmark":
             let payload = try imdbLiteRequest(CargoIMDbLiteBookmarkRequest.self, from: request, maxBytes: 16_384)
             return success(try controller.setIMDbLiteBookmark(payload, clientID: clientID), requestID: requestID)
+        case "/v1/list-import/extract":
+            let payload = try imdbLiteRequest(CargoListImportExtractRequest.self, from: request)
+            return success(try await controller.listImportExtract(url: payload.url, clientID: clientID), requestID: requestID)
+        case "/v1/list-import/confirm":
+            let payload = try imdbLiteRequest(CargoListImportConfirmRequest.self, from: request, maxBytes: 32_768)
+            return success(try controller.listImportConfirm(payload, clientID: clientID), requestID: requestID)
         case "/v1/commands":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await command(request, requestID: requestID, clientID: clientID)
@@ -1333,6 +1343,14 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/imdb-lite/bookmark", body: request)
     }
 
+    func listImportExtract(url: String) async throws -> CargoListImportReview {
+        try await post("v1/list-import/extract", body: CargoListImportExtractRequest(url: url), timeout: 300)
+    }
+
+    func listImportConfirm(_ request: CargoListImportConfirmRequest) async throws -> CargoListImportResult {
+        try await post("v1/list-import/confirm", body: request)
+    }
+
     func createPlaybackSession(
         itemID: String,
         season: Int? = nil,
@@ -1395,21 +1413,26 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
         try await request(url: baseURL.appendingPathComponent(path))
     }
 
-    private func post<Body: Encodable, Payload: Codable>(_ path: String, body: Body) async throws -> Payload {
+    private func post<Body: Encodable, Payload: Codable>(
+        _ path: String, body: Body, timeout: TimeInterval? = nil
+    ) async throws -> Payload {
         try await request(
             url: baseURL.appendingPathComponent(path),
             method: "POST",
-            body: encoder.encode(body)
+            body: encoder.encode(body),
+            timeout: timeout
         )
     }
 
     private func request<Payload: Codable>(
         url: URL,
         method: String = "GET",
-        body: Data? = nil
+        body: Data? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> Payload {
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if let timeout { request.timeoutInterval = timeout }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let clientID {
             request.setValue(clientID.uuidString, forHTTPHeaderField: "X-Cargo-Client-ID")
@@ -1812,6 +1835,16 @@ final class CargoRemoteClientSession {
         snapshot = remoteSnapshot
         notifyChange()
         return remoteSnapshot
+    }
+
+    func listImportExtract(url: String) async throws -> CargoListImportReview {
+        guard let client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+        return try await client.listImportExtract(url: url)
+    }
+
+    func listImportConfirm(_ request: CargoListImportConfirmRequest) async throws -> CargoListImportResult {
+        guard let client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+        return try await client.listImportConfirm(request)
     }
 
     func disconnect() async {

@@ -400,6 +400,26 @@ struct CargoTitleDetail: Identifiable {
     }
 }
 
+/// "From The New York Times, 3 Dec 2026". Opens the source page.
+struct CargoProvenanceLine: View {
+    let provenance: CargoListProvenance
+
+    var body: some View {
+        Group {
+            if let url = provenance.url {
+                Link(destination: url) {
+                    Label(provenance.line, systemImage: "link")
+                }
+            } else {
+                Label(provenance.line, systemImage: "link")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .accessibilityHint(provenance.blurb ?? "")
+    }
+}
+
 struct CargoTitleDetailView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -600,6 +620,10 @@ struct CargoTitleDetailView: View {
                         Label(awards, systemImage: "trophy")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+
+                    if let provenance = resolvedBookmarkHit.flatMap({ model.snapshot?.provenance(forKey: $0.id) }) {
+                        CargoProvenanceLine(provenance: provenance)
                     }
 
                     if let overview = enrichment?.overview ?? detail.overview, !overview.isEmpty {

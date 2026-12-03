@@ -1197,6 +1197,10 @@ final class WatchlistPageViewController: PageViewController {
 
     override func listActions() -> [RowAction] {
         [
+            RowAction(title: "Import from Link…") { [weak self] in
+                guard let self else { return }
+                CargoListImportSheet.present(from: self.view.window, coordinator: self.coordinator)
+            },
             RowAction(title: "Refresh Watchlist") { [weak self] in
                 guard let self else { return }
                 Task { _ = await self.coordinator.refreshIMDbWatchlist() }

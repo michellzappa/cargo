@@ -1,6 +1,9 @@
 import AppKit
 import struct CargoRemoteKit.CargoPersonalTitle
 import struct CargoRemoteKit.CargoPersonalEpisode
+import struct CargoRemoteKit.CargoListImportConfirmRequest
+import struct CargoRemoteKit.CargoListImportResult
+import struct CargoRemoteKit.CargoListImportReview
 import Foundation
 import XCTest
 import struct CargoRemoteKit.CargoDiscoverStreamer
@@ -2160,6 +2163,14 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
     }
 
     func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest, clientID: UUID?) throws -> CargoRemoteSnapshot {
+        throw CargoRemoteAPIError.notFound
+    }
+
+    func listImportExtract(url: String, clientID: UUID?) async throws -> CargoListImportReview {
+        throw CargoRemoteAPIError.notFound
+    }
+
+    func listImportConfirm(_ request: CargoListImportConfirmRequest, clientID: UUID?) throws -> CargoListImportResult {
         throw CargoRemoteAPIError.notFound
     }
 
