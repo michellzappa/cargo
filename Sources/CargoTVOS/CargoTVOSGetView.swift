@@ -121,6 +121,12 @@ struct CargoTVOSGetTitleView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows the full description")
                 }
+                if let provenance = model.snapshot?.provenance(forKey: hit.id) {
+                    Text(provenance.line)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 if let cast = detail?.cast, !cast.isEmpty {
                     Text("With " + cast.prefix(5).map(\.name).joined(separator: ", "))
                         .font(.cargoMetadata)

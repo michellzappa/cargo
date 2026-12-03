@@ -8,6 +8,8 @@ import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
+import struct CargoRemoteKit.CargoListImportConfirmRequest
+import struct CargoRemoteKit.CargoListImportExtractRequest
 import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
 import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
@@ -74,6 +76,8 @@ enum CargoCLI {
       imdb-lite recent [--type movie|tv] [--page <n>]
       imdb-lite trending [page] | people <name> | person <id>
       imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
+      list-import extract <url>              read a list page, match titles, change nothing
+      list-import confirm <url> <typed-tmdb-key>...   add reviewed titles to the watchlist
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
       players                  the player state of every connected screen
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
@@ -206,6 +210,8 @@ enum CargoCLI {
             return try await discover(Array(arguments.dropFirst()))
         case "imdb-lite":
             return try await imdbLite(Array(arguments.dropFirst()))
+        case "list-import":
+            return try await listImport(Array(arguments.dropFirst()))
         case "search-releases":
             let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { throw Failure(message: "Use cargoctl search-releases <query>.") }
@@ -307,6 +313,23 @@ enum CargoCLI {
         }
         let body = try encoder.encode(try discoverQuery(from: arguments))
         return try await residentData(path: "/v1/discover/query", method: "POST", body: body)
+    }
+
+    private static func listImport(_ arguments: [String]) async throws -> Any {
+        let encoder = JSONEncoder()
+        guard arguments.count >= 2, let action = arguments.first else {
+            throw Failure(message: "Use cargoctl list-import extract <url> or list-import confirm <url> <typed TMDB key>....")
+        }
+        switch action {
+        case "extract" where arguments.count == 2:
+            let body = try encoder.encode(CargoListImportExtractRequest(url: arguments[1]))
+            return try await residentData(path: "/v1/list-import/extract", method: "POST", body: body, timeout: 300)
+        case "confirm" where arguments.count >= 3:
+            let body = try encoder.encode(CargoListImportConfirmRequest(sourceURL: arguments[1], keys: Array(arguments.dropFirst(2))))
+            return try await residentData(path: "/v1/list-import/confirm", method: "POST", body: body)
+        default:
+            throw Failure(message: "Use cargoctl list-import extract <url> or list-import confirm <url> <typed TMDB key>....")
+        }
     }
 
     private static func imdbLite(_ arguments: [String]) async throws -> Any {
@@ -459,14 +482,16 @@ enum CargoCLI {
         }
     }
 
-    private static func residentData(path: String, method: String = "GET", body: Data? = nil) async throws -> Any {
+    private static func residentData(
+        path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 120
+    ) async throws -> Any {
         guard let token = KeychainStore().readRemoteAPIToken(), !token.isEmpty else {
             throw Failure(message: "Could not read the resident API token from Keychain. Open Cargo once, then retry.")
         }
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)\(path)")!)
         request.httpMethod = method
         request.httpBody = body
-        request.timeoutInterval = 120
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let data: Data

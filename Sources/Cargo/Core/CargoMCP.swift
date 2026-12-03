@@ -224,6 +224,28 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_list_import",
+            description: "Import a list of movies and TV shows from a web page link. extract fetches the page, reads the titles with Apple's on-device model (JSON-LD first), matches them to TMDB and returns a review. It changes nothing. confirm adds the chosen typed TMDB keys from that review to Cargo's own watchlist with the source, date and blurb. Confirm within 30 minutes of extract.",
+            properties: [
+                "action": ["type": "string", "enum": ["extract", "confirm"]],
+                "url": ["type": "string", "description": "The page address, or the sourceURL of the review."],
+                "keys": ["type": "array", "items": ["type": "string"], "description": "Typed TMDB keys from the review. Required for confirm."]
+            ],
+            required: ["action", "url"],
+            arguments: { input in
+                guard let url = input["url"] as? String else { throw InvalidArguments(message: "url is required.") }
+                switch input["action"] as? String {
+                case "extract": return ["list-import", "extract", url]
+                case "confirm":
+                    guard let keys = input["keys"] as? [String], !keys.isEmpty else {
+                        throw InvalidArguments(message: "keys is required for confirm.")
+                    }
+                    return ["list-import", "confirm", url] + keys
+                default: throw InvalidArguments(message: "Choose extract or confirm.")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([

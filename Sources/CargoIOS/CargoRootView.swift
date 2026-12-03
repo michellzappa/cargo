@@ -1048,6 +1048,7 @@ struct CargoWatchlistView: View {
     @State private var directSavedRelease: CargoIMDbLiteBookmark?
     @State private var savedDetailReleaseQuery: String?
     @State private var showsWatched = false
+    @State private var showsListImport = false
     @State private var selectedWatched: CargoTitleDetail?
     @State private var watchedReleaseQuery: String?
 
@@ -1146,11 +1147,21 @@ struct CargoWatchlistView: View {
                     CargoSortMenu(selection: $sort)
                     CargoMediaViewModeMenu(selection: $viewMode)
                     Button {
+                        showsListImport = true
+                    } label: {
+                        Image(systemName: "link.badge.plus")
+                    }
+                    .accessibilityLabel("Import from Link")
+                    .disabled(!model.isConnected)
+                    Button {
                         Task { await model.refreshWatchlist() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
+            }
+            .sheet(isPresented: $showsListImport) {
+                CargoListImportView(service: model.listImportService) { showsListImport = false }
             }
             .sheet(item: $selectedItem) { selected in
                 let item = model.snapshot?.watchlist.first { $0.id == selected.id } ?? selected

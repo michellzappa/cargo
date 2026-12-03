@@ -139,6 +139,13 @@ struct CargoTVOSTitleDetailView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows the full description")
                 }
+                if let metadata = item.metadata,
+                   let provenance = model.snapshot?.provenance(forKey: "tmdb:\(metadata.mediaType):\(metadata.tmdbID)") {
+                    Text(provenance.line)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 actions
                     .padding(.top, 10)
             }
