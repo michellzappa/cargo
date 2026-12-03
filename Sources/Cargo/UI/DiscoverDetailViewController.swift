@@ -1,15 +1,6 @@
-import struct CargoRemoteKit.CargoAudienceID
+import CargoRemoteKit
 import AppKit
 import WebKit
-import struct CargoRemoteKit.CargoPersonalTitle
-import struct CargoRemoteKit.CargoRemotePlayerState
-import enum CargoRemoteKit.CargoPersonalCatalogChange
-import struct CargoRemoteKit.CargoIMDbLiteCompany
-import struct CargoRemoteKit.CargoIMDbLiteSearchHit
-import struct CargoRemoteKit.CargoIMDbLiteTitle
-import struct CargoRemoteKit.CargoTitleAvailability
-import struct CargoRemoteKit.CargoIMDbLiteWatchProvider
-import enum CargoRemoteKit.CargoIMDbLiteMediaType
 
 struct DiscoverTitle: Equatable, Sendable {
     enum Kind: String, Sendable {

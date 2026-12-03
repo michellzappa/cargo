@@ -146,9 +146,11 @@ Watchlist list on any platform filters through `isVisibleOnWatchlist`, never
 its own check. Apple TV has no Watchlist list, only the menu. Cargo has no
 automatic fetch from the Watchlist: Get is a manual action.
 
-The Mac target keeps its own copies of the wire types (`CargoRemoteSnapshot`,
-`CargoRemoteLibraryItem` and others in `CargoRemoteControl.swift`). A new field
-on the snapshot goes in both copies.
+CargoRemoteKit owns every command, route and snapshot type. The Mac maps its
+domain models to the wire types in `CargoRemoteWireMapping.swift`. A mapping
+never copies a local path, bookmark or credential into a wire type. The test
+`CargoRemoteWireFormatTests` compares every command and the snapshot with JSON
+fixtures, so a wire change shows up as a failed test.
 
 - The Apple TV Top Shelf extension must use XcodeGen type `app-extension`
   (links `_NSExtensionMain`). Type `tv-app-extension` links the legacy
@@ -178,8 +180,8 @@ built-in. Routing happens only when Cargo organizes a new file
 (`shelfForNewFile` in `CargoCoordinator+Shelves.swift`). A title already in the
 library keeps its shelf. Cargo never moves existing files on its own. Move to
 Shelf (`moveLocalLibraryItem`) never overwrites and refuses a title that a
-Theater link uses. `CargoRemoteCommand` exists twice (CargoRemoteKit and
-`CargoRemoteControl.swift`). The shelf commands exist only in the Mac copy.
+Theater link uses. The shelf commands are cases of `CargoRemoteCommand` in
+CargoRemoteKit.
 
 ## My services and the advisor
 
@@ -190,8 +192,6 @@ from one TMDB `watch/providers` call per title, cached 24 hours in
 `titleOffersCache`. The advisor math is pure and lives in `CargoServices.swift`
 in CargoRemoteKit. TMDB has no leaving-soon data. The advisor counts saved
 Watchlist titles only, not the imported IMDb list.
-Mac has its own `CargoRemoteAPIClient` in `CargoRemoteAPI.swift`: add each new
-route to both clients.
 
 ## Writing
 

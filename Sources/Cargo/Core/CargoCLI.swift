@@ -1,36 +1,4 @@
-import enum CargoRemoteKit.CargoIMDbLiteKey
-import struct CargoRemoteKit.CargoIMDbLiteTitle
-import struct CargoRemoteKit.CargoPersonalTitle
-import struct CargoRemoteKit.CargoPerson
-import struct CargoRemoteKit.CargoPersonID
-import struct CargoRemoteKit.CargoAudienceID
-import struct CargoRemoteKit.CargoPersonalTitle
-import struct CargoRemoteKit.CargoPersonalEpisode
-import struct CargoRemoteKit.CargoDiscoverQuery
-import struct CargoRemoteKit.CargoLibraryDiskSummary
-import struct CargoRemoteKit.CargoShelf
-import enum CargoRemoteKit.CargoShelfMedia
-import struct CargoRemoteKit.CargoDiscoverFilters
-import struct CargoRemoteKit.CargoDiscoverStreamersRequest
-import struct CargoRemoteKit.CargoAvailabilityRequest
-import struct CargoRemoteKit.CargoMyService
-import enum CargoRemoteKit.CargoDiscoverKind
-import enum CargoRemoteKit.CargoDiscoverChart
-import enum CargoRemoteKit.CargoDiscoverQuerySource
-import struct CargoRemoteKit.CargoIMDbLiteCompany
-import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
-import struct CargoRemoteKit.CargoIMDbLiteSearchHit
-import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
-import struct CargoRemoteKit.CargoListImportConfirmRequest
-import struct CargoRemoteKit.CargoListImportExtractRequest
-import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
-import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
-import enum CargoRemoteKit.CargoIMDbLiteMediaType
-import enum CargoRemoteKit.CargoHandoff
-import enum CargoRemoteKit.CargoRemotePlayerAction
-import enum CargoRemoteKit.CargoSleepTimerSetting
-import struct CargoRemoteKit.CargoRemotePlayerCommandRequest
-import struct CargoRemoteKit.CargoRemotePlayerState
+import CargoRemoteKit
 import Foundation
 
 /// Terminal and agent access to Cargo: `Cargo --cli <command>`, installed as
@@ -957,7 +925,7 @@ enum CargoCLI {
         case "add-series":
             var positional: [String] = []
             var year: Int?
-            var backfill: SubscriptionBackfillPolicy?
+            var backfill: CargoRemoteSubscriptionBackfillPolicy?
             var remaining = rest[...]
             while let token = remaining.popFirst() {
                 switch token {
@@ -967,7 +935,7 @@ enum CargoCLI {
                     }
                     year = parsed
                 case "--backfill":
-                    guard let raw = remaining.popFirst(), let parsed = SubscriptionBackfillPolicy(rawValue: raw) else {
+                    guard let raw = remaining.popFirst(), let parsed = CargoRemoteSubscriptionBackfillPolicy(rawValue: raw) else {
                         throw Failure(message: "--backfill must be newOnly, currentSeason, or all.")
                     }
                     backfill = parsed
@@ -993,7 +961,7 @@ enum CargoCLI {
             var positional: [String] = []
             var keywords: [String] = []
             var unwanted: [String] = []
-            var backfill: SubscriptionBackfillPolicy?
+            var backfill: CargoRemoteSubscriptionBackfillPolicy?
             var remaining = rest[...]
             while let token = remaining.popFirst() {
                 switch token {
@@ -1004,7 +972,7 @@ enum CargoCLI {
                     guard let value = remaining.popFirst() else { throw Failure(message: "--unwanted needs a value.") }
                     unwanted.append(value)
                 case "--backfill":
-                    guard let raw = remaining.popFirst(), let parsed = SubscriptionBackfillPolicy(rawValue: raw) else {
+                    guard let raw = remaining.popFirst(), let parsed = CargoRemoteSubscriptionBackfillPolicy(rawValue: raw) else {
                         throw Failure(message: "--backfill must be newOnly, currentSeason, or all.")
                     }
                     backfill = parsed
@@ -1057,8 +1025,8 @@ enum CargoCLI {
         guard let season = Int(rest[1]), season > 0, let episode = Int(rest[2]), episode > 0 else {
             throw Failure(message: "season and episode must be positive integers.")
         }
-        guard let state = EpisodeLedgerState(rawValue: rest[3]) else {
-            let valid = EpisodeLedgerState.allCases.map(\.rawValue).joined(separator: ", ")
+        guard let state = CargoRemoteEpisodeLedgerState(rawValue: rest[3]) else {
+            let valid = CargoRemoteEpisodeLedgerState.allCases.map(\.rawValue).joined(separator: ", ")
             throw Failure(message: "Invalid ledger state \(rest[3]). Valid states: \(valid).")
         }
         return .setEpisodeLedgerState(imdbID: rest[0], season: season, episode: episode, state: state)
@@ -1200,7 +1168,7 @@ enum CargoCLI {
             let data = try JSONSerialization.data(withJSONObject: entry)
             let remote = try CargoCLI.snapshotDecoder.decode(CargoRemoteLibraryItem.self, from: data)
             let item = LibraryItem(
-                id: remote.id, kind: remote.kind, title: remote.title, year: remote.year,
+                id: remote.id, kind: remote.kind.twin(), title: remote.title, year: remote.year,
                 relativePath: remote.relativePath, sizeBytes: remote.sizeBytes, addedAt: remote.addedAt,
                 episodes: remote.episodes, shelfID: remote.shelfID
             )

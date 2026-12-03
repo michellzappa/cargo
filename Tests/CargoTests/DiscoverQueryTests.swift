@@ -1,12 +1,6 @@
+import CargoRemoteKit
 import Foundation
 import XCTest
-import enum CargoRemoteKit.CargoDiscoverChart
-import struct CargoRemoteKit.CargoDiscoverFilters
-import enum CargoRemoteKit.CargoDiscoverKind
-import struct CargoRemoteKit.CargoDiscoverQuery
-import enum CargoRemoteKit.CargoDiscoverQuerySource
-import struct CargoRemoteKit.CargoIMDbLiteCompany
-import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 @testable import Cargo
 
 final class DiscoverQueryTests: XCTestCase {

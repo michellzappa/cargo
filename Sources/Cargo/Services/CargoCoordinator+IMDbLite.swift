@@ -1,15 +1,4 @@
-import struct CargoRemoteKit.CargoIMDbLiteBookmark
-import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
-import struct CargoRemoteKit.CargoIMDbLiteCompany
-import struct CargoRemoteKit.CargoIMDbLiteGenre
-import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
-import struct CargoRemoteKit.CargoIMDbLitePeoplePage
-import struct CargoRemoteKit.CargoIMDbLitePerson
-import struct CargoRemoteKit.CargoIMDbLiteSearchHit
-import struct CargoRemoteKit.CargoIMDbLiteSearchPage
-import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
-import struct CargoRemoteKit.CargoIMDbLiteSeason
-import struct CargoRemoteKit.CargoIMDbLiteTitle
+import CargoRemoteKit
 import Foundation
 
 extension CargoCoordinator {
@@ -49,7 +38,7 @@ extension CargoCoordinator {
             guard let client = remoteClientSession.client else {
                 throw CargoRemoteAPIClient.ClientError.invalidResponse
             }
-            return try await client.imdbLiteSearch(request)
+            return try await client.searchIMDbLite(request)
         }
         return try await CargoRemoteController(coordinator: self).imdbLiteSearch(request, clientID: nil)
     }
@@ -79,7 +68,7 @@ extension CargoCoordinator {
             guard let client = remoteClientSession.client else {
                 throw CargoRemoteAPIClient.ClientError.invalidResponse
             }
-            return try await client.imdbLiteCompanies(query: query)
+            return try await client.searchIMDbLiteCompanies(query: query)
         }
         return try await CargoRemoteController(coordinator: self).imdbLiteCompanies(query: query)
     }
@@ -89,7 +78,7 @@ extension CargoCoordinator {
             guard let client = remoteClientSession.client else {
                 throw CargoRemoteAPIClient.ClientError.invalidResponse
             }
-            return try await client.imdbLitePeople(query: query, page: page)
+            return try await client.searchIMDbLitePeople(query: query, page: page)
         }
         return try await CargoRemoteController(coordinator: self).imdbLitePeople(query: query, page: page)
     }

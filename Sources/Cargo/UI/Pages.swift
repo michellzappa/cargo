@@ -1,5 +1,4 @@
 import AppKit
-import struct CargoRemoteKit.CargoIMDbLiteBookmark
 import CargoRemoteKit
 
 /// macOS page behavior layered onto the shared cross-platform destination model.
