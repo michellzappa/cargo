@@ -469,7 +469,7 @@ private struct CargoAddTransferSheet: View {
 }
 
 private enum CargoLibraryFilter: Hashable, Identifiable {
-    case all, movies, shows, incomplete, unmatched, leavingSoon
+    case all, movies, shows, incomplete, unmatched, leavingSoon, health
     /// A shelf, such as Documentaries, by its ID.
     case shelf(String)
 
@@ -486,6 +486,7 @@ private enum CargoLibraryFilter: Hashable, Identifiable {
         case .incomplete: "Incomplete"
         case .unmatched: "Unmatched"
         case .leavingSoon: "Leaving Soon"
+        case .health: "Health"
         case .shelf(let id): shelves.first { $0.id == id }?.name ?? "Shelf"
         }
     }
@@ -504,7 +505,7 @@ struct CargoLibraryView: View {
     private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
     private var shelves: [CargoShelf] { model.snapshot?.shelves ?? [] }
     private var filterChoices: [CargoLibraryFilter] {
-        [.all, .movies, .shows] + shelves.map { .shelf($0.id) } + [.incomplete, .unmatched, .leavingSoon]
+        [.all, .movies, .shows] + shelves.map { .shelf($0.id) } + [.incomplete, .unmatched, .leavingSoon, .health]
     }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
@@ -518,6 +519,7 @@ struct CargoLibraryView: View {
             case .incomplete: isIncomplete(item)
             case .unmatched: item.metadata == nil
             case .leavingSoon: leaving.contains { $0.id == item.id }
+            case .health: model.snapshot?.fileHealth?.findings(forLibraryItem: item.id).isEmpty == false
             case .shelf(let id): item.shelfID == id
             }
         }
@@ -763,6 +765,7 @@ struct CargoLibraryView: View {
     private func badge(for item: CargoRemoteLibraryItem) -> String? {
         if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.label }
         if let leaving = model.snapshot?.libraryCleanup?.badge(forLibraryItem: item.id) { return leaving }
+        if let health = model.snapshot?.fileHealth?.badge(forLibraryItem: item.id) { return health }
         if isIncomplete(item) { return "Incomplete" }
         if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false { return "Complete" }
         return nil

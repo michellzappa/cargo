@@ -154,6 +154,8 @@ final class CargoCoordinator {
     var libraryDiskSummary: CargoLibraryDiskSummary? {
         didSet { if libraryDiskSummary != oldValue { scheduleChangeNotification() } }
     }
+    /// True while the file health pass runs. One pass runs at a time.
+    var fileHealthPassRunning = false
     /// The app sets this to post a macOS notification. It gets a title and a body.
     var onDiskWarning: (@MainActor (String, String) -> Void)?
     /// The app sets this to post the Leaving Soon notice. It gets a title and a body.

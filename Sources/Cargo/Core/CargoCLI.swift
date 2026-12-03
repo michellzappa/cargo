@@ -67,6 +67,11 @@ enum CargoCLI {
       cleanup keep <library-id>
       cleanup unkeep <library-id>
                                keep a title forever, or let clean-up see it again
+      health [--title <id>]    file health: unreadable or cut-short files, a wrong episode, dubbed-only audio and
+                               missing subtitles. Cargo probes each library file once, in the background. --title
+                               takes a library ID (movie:... or show:...) or a typed TMDB key and shows one title.
+      health subtitles <library-id>
+                               fetch the missing subtitles of one title, then check its files again
       state                    the whole snapshot
       personal-catalog         watched state, Not Interested marks and viewing history
       title-state <key>        one title's state: Library, stage, Watchlist, watched, Not Interested, series progress
@@ -209,6 +214,9 @@ enum CargoCLI {
         }
         if command == "cleanup" {
             return try await handleCleanup(Array(arguments.dropFirst()))
+        }
+        if command == "health" {
+            return try await handleHealth(Array(arguments.dropFirst()))
         }
         if command == "audience" {
             return try await handleAudience(Array(arguments.dropFirst()))
@@ -1184,6 +1192,53 @@ enum CargoCLI {
         default:
             throw Failure(message: "Unknown cleanup action \(arguments[0]). Use status, run, keep or unkeep.")
         }
+    }
+
+    // MARK: - File health
+
+    private static func handleHealth(_ arguments: [String]) async throws -> Any {
+        let snapshot = try await residentSnapshot()
+        let library = snapshot["library"] as? [[String: Any]] ?? []
+        func item(_ query: String) throws -> CargoRemoteLibraryItem {
+            let items = try library.map {
+                try snapshotDecoder.decode(CargoRemoteLibraryItem.self, from: JSONSerialization.data(withJSONObject: $0))
+            }
+            guard let hit = items.first(where: { $0.id == query || $0.personalTitle?.key == query }) else {
+                throw Failure(message: "No library title matches \(query). Run cargoctl library.")
+            }
+            return hit
+        }
+        if arguments.first == "subtitles" {
+            guard arguments.count == 2 else { throw Failure(message: "Use cargoctl health subtitles <library-id>.") }
+            let target = try item(arguments[1])
+            _ = try await sendCommand(.fetchLibrarySubtitles(id: target.id))
+            return ["title": target.title, "requested": "subtitles", "next": "Run cargoctl health --title \(target.id) to check."] as [String: Any]
+        }
+        guard let raw = snapshot["fileHealth"] as? [String: Any] else {
+            throw Failure(message: "The resident has no file health report. Update Cargo on the resident.")
+        }
+        let report = try snapshotDecoder.decode(CargoFileHealthReport.self, from: JSONSerialization.data(withJSONObject: raw))
+        func describe(_ finding: CargoHealthFinding) -> [String: Any] {
+            var entry: [String: Any] = [
+                "kind": finding.kind.rawValue, "message": finding.message, "action": finding.action.label, "file": finding.path
+            ]
+            if let episode = finding.episode { entry["episode"] = episode }
+            return entry
+        }
+        var filter: String?
+        if let index = arguments.firstIndex(of: "--title") {
+            guard arguments.indices.contains(index + 1) else { throw Failure(message: "Use cargoctl health --title <id>.") }
+            filter = try item(arguments[index + 1]).id
+        } else if let extra = arguments.first {
+            throw Failure(message: "Unknown health argument \(extra). Use --title <id> or subtitles <library-id>.")
+        }
+        let titles = report.titles.filter { filter == nil || $0.libraryItemID == filter }
+        return [
+            "summary": report.summaryLine,
+            "filesChecked": report.filesChecked,
+            "filesWaiting": report.filesWaiting,
+            "titles": titles.map { ["id": $0.libraryItemID, "title": $0.title, "findings": $0.findings.map(describe)] as [String: Any] }
+        ] as [String: Any]
     }
 
     // MARK: - Shelves

@@ -1632,6 +1632,9 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var libraryDisk: CargoLibraryDiskSummary?
     /// The titles that are done, when each leaves the SSD, and the clean-up settings. Nil on older residents.
     public var libraryCleanup: CargoCleanupReport?
+    /// The file health findings of the library: unreadable, cut short, wrong episode, dubbed only, no subtitles.
+    /// Nil on older residents.
+    public var fileHealth: CargoFileHealthReport?
     public let pendingLibraryTrash: [CargoLibraryTrashRequest]
     public var libraryTrashPlan: CargoLibraryTrashPlan?
 
@@ -1721,7 +1724,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case titleStates, personalCatalog, libraryAvailable, libraryDisk, libraryCleanup, pendingLibraryTrash, libraryTrashPlan
+        case titleStates, personalCatalog, libraryAvailable, libraryDisk, libraryCleanup, fileHealth, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
@@ -1758,6 +1761,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         libraryAvailable = try c.decodeIfPresent(Bool.self, forKey: .libraryAvailable)
         libraryDisk = try c.decodeIfPresent(CargoLibraryDiskSummary.self, forKey: .libraryDisk)
         libraryCleanup = try c.decodeIfPresent(CargoCleanupReport.self, forKey: .libraryCleanup)
+        fileHealth = try c.decodeIfPresent(CargoFileHealthReport.self, forKey: .fileHealth)
         pendingLibraryTrash = try c.decodeIfPresent([CargoLibraryTrashRequest].self, forKey: .pendingLibraryTrash) ?? []
         libraryTrashPlan = try c.decodeIfPresent(CargoLibraryTrashPlan.self, forKey: .libraryTrashPlan)
         subscriptionSchedule = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
@@ -1961,6 +1965,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case cancelLibraryTrash(id: UUID)
     /// Runs the clean-up rule now. It moves each due title to the Trash through the library trash queue.
     case runLibraryCleanup
+    /// Fetches the missing subtitles of one library title (the library item ID).
+    case fetchLibrarySubtitles(id: String)
     case refresh
     case searchChill(query: String)
     case sendChillResult(id: String)
@@ -2006,7 +2012,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case filePath, shelf, shelfID
     }
     private enum Kind: String, Codable {
-        case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash, runLibraryCleanup
+        case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash, runLibraryCleanup, fetchLibrarySubtitles
         case refresh, searchChill, sendChillResult, sendChillRelease, sendWatchlistRelease
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
@@ -2027,6 +2033,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .cancelLibraryTrash:
             self = .cancelLibraryTrash(id: try values.decode(UUID.self, forKey: .requestID))
         case .runLibraryCleanup: self = .runLibraryCleanup
+        case .fetchLibrarySubtitles: self = .fetchLibrarySubtitles(id: try values.decode(String.self, forKey: .id))
         case .refresh: self = .refresh
         case .searchChill: self = .searchChill(query: try values.decode(String.self, forKey: .query))
         case .sendChillResult: self = .sendChillResult(id: try values.decode(String.self, forKey: .id))
@@ -2139,6 +2146,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try values.encode(Kind.cancelLibraryTrash, forKey: .type)
             try values.encode(id, forKey: .requestID)
         case .runLibraryCleanup: try type(.runLibraryCleanup)
+        case .fetchLibrarySubtitles(let id): try type(.fetchLibrarySubtitles); try values.encode(id, forKey: .id)
         case .refresh: try type(.refresh)
         case .searchChill(let query): try type(.searchChill); try values.encode(query, forKey: .query)
         case .sendChillResult(let id): try type(.sendChillResult); try values.encode(id, forKey: .id)

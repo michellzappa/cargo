@@ -472,6 +472,29 @@ struct CargoTitleDetailView: View {
         )
     }
 
+    /// The file problems of the title (#104). Fetch Subtitles runs on the resident. Get another release is the Get button above.
+    @ViewBuilder
+    private func fileHealthSection(item: CargoRemoteLibraryItem, findings: [CargoHealthFinding]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(findings.prefix(5))) { finding in
+                Label("\(finding.line) \(finding.action.label).", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+            if findings.count > 5 {
+                Text("\(findings.count - 5) more").font(.footnote).foregroundStyle(.secondary)
+            }
+            if findings.contains(where: { $0.action == .fetchSubtitles }) {
+                Button("Fetch Subtitles", systemImage: "captions.bubble") {
+                    Task { await model.execute(.fetchLibrarySubtitles(id: item.id)) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!model.isConnected)
+            }
+        }
+    }
+
     private var resolvedLibraryItem: CargoRemoteLibraryItem? {
         guard let items = model.snapshot?.library else { return nil }
         if let id = detail.libraryItemID ?? detail.bookmarkHit?.libraryItemID,
@@ -625,6 +648,9 @@ struct CargoTitleDetailView: View {
                         }
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    }
+                    if let item = resolvedLibraryItem, let findings = model.snapshot?.fileHealth?.findings(forLibraryItem: item.id), !findings.isEmpty {
+                        fileHealthSection(item: item, findings: findings)
                     }
                     if let item = resolvedLibraryItem, let line = model.snapshot?.libraryCleanup?.pageLine(forLibraryItem: item.id) {
                         HStack {
