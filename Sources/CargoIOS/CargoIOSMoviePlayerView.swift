@@ -67,7 +67,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                     onSwitchAudience: { audience, position in
                         guard var next = openedRequest else { return }
                         next.audience = audience
-                        next.startPosition = position > 5 ? position : nil
+                        next.startPosition = position > 0 ? position : nil
                         session = nil
                         request = next
                     }
@@ -106,6 +106,7 @@ struct CargoIOSMoviePlayerView: View {
     @State private var resumeAttempt = 0
     @State private var resumeFailed = false
     @State private var completed = false
+    @State private var isChangingAudience = false
     @State private var lastSavedPosition: Double?
     @State private var failure: String?
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
@@ -178,9 +179,11 @@ struct CargoIOSMoviePlayerView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     CargoAudienceChip(audience: session.audience, names: model.audienceNames, owner: model.ownerPerson, compact: true) { next in
+                        guard !isChangingAudience, let onSwitchAudience else { return }
                         let position = player?.currentTime().seconds ?? 0
+                        isChangingAudience = true
                         player?.pause()
-                        onSwitchAudience?(next, position.isFinite ? position : 0)
+                        onSwitchAudience(next, position.isFinite ? position : 0)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -369,7 +372,7 @@ struct CargoIOSMoviePlayerView: View {
 
     private func checkpointPosition() -> Double? {
         if completed { return 0 }
-        guard ready, let position = player?.currentTime().seconds,
+        guard !isChangingAudience, ready, let position = player?.currentTime().seconds,
               position.isFinite, position >= 0 else { return nil }
         if let lastSavedPosition {
             guard abs(position - lastSavedPosition) >= 1 else { return nil }

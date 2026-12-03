@@ -127,8 +127,8 @@ old shape.
 
 `setAudience` closes the current session and opens a new one for the same
 episode, with the new audience, at the current position. Progress saved before
-the switch stays with the old audience. Known limit: a switch in the middle of
-an episode leaves a short early position in the old audience.
+the switch stays with the old audience. Closing the old player during the
+switch skips its final checkpoint.
 
 ### Surfaces
 

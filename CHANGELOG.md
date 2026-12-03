@@ -7,6 +7,8 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Fixed
 
+- Changing the playback audience on iPhone or Apple TV keeps the current
+  position and skips the old player's final checkpoint. Closes #137.
 - A title in the library trash queue no longer shows on the Watchlist. It
   returns if you cancel the Trash request. After the trash completes, the
   title stays off the Watchlist until you save it again. Watched and Not
