@@ -81,8 +81,10 @@ extension CargoCoordinator {
             state.libraryItems = scan.items
             changed = true
         }
+        let libraryChanged = changed
         if let volume = scan.volume, updateLibraryDisk(volume) { changed = true }
         if changed { persistQuietly() }
+        runLibraryCleanupIfNeeded(libraryChanged: libraryChanged)
     }
 
     /// Builds the disk summary, adds today's sample to the history and warns once.

@@ -1298,8 +1298,9 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
 
 // MARK: - Automation
 
-final class AutomationPage: CargoPage {
+final class AutomationPage: CargoPage, NSTextFieldDelegate {
     private var switches: [(NSSwitch, WritableKeyPath<CargoSettings, Bool>)] = []
+    private let cleanupDaysField = SettingsForm.textField(placeholder: "30", width: 70)
 
     override func build() {
         section("Background cycle")
@@ -1320,6 +1321,15 @@ final class AutomationPage: CargoPage {
         }
         note("Put.io deletion happens only after a verified local copy and skips the trash. Extracted archives are removed the same way. Inbox cleanup removes non-media sidecars only when a nested folder has no media or subfolders left.")
 
+        section("Library clean-up")
+        let cleanup = toggle("Move watched titles to the Trash", isOn: coordinator.state.settings.libraryCleanup.enabled) { [weak self] value in
+            self?.save { $0.libraryCleanup.enabled = value }
+        }
+        switches.append((cleanup, \.libraryCleanup.enabled))
+        cleanupDaysField.delegate = self
+        row("Wait (days)", cleanupDaysField)
+        note("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline. The Library tab Leaving Soon lists the titles that go in the next 7 days.")
+
         section("Notifications")
         let notifications = toggle("Send notifications", isOn: coordinator.state.settings.notificationsEnabled) { [weak self] value in
             self?.save { $0.notificationsEnabled = value }
@@ -1333,6 +1343,14 @@ final class AutomationPage: CargoPage {
         for (control, keyPath) in switches {
             control.state = settings[keyPath: keyPath] ? .on : .off
         }
+        if !isEditing(cleanupDaysField) { cleanupDaysField.stringValue = String(settings.libraryCleanup.waitDays) }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard (notification.object as? NSTextField) === cleanupDaysField else { return }
+        let value = Int(cleanupDaysField.stringValue.trimmingCharacters(in: .whitespaces)) ?? CargoCleanupSettings.defaultWaitDays
+        save { $0.libraryCleanup.waitDays = CargoCleanupSettings.clamped(value) }
+        refresh()
     }
 }
 

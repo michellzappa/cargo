@@ -78,6 +78,10 @@ zip plus `SHA256SUMS` to GitHub Releases.
 
 ## Traps
 
+- A paired client must never create a Theater link from a file path. `/v1/commands`
+  refuses `filePath` in `createTheaterShare`. `cargoctl theater share <path>` uses
+  `/v1/local/theater-share` (CLI token, loopback only), and
+  `TheaterPathPolicy` keeps the resolved path inside the library folder.
 - This repo has no Actions secrets. Every release run failed, so `v0.4.0`
   and `v0.8.0` are tags with no GitHub release.
 - `scripts/build-number.sh` prints the build number (commit count) and the
@@ -145,6 +149,14 @@ A new save clears `trashedAt`. Not Interested and Watched do not change. A
 Watchlist list on any platform filters through `isVisibleOnWatchlist`, never
 its own check. Apple TV has no Watchlist list, only the menu. Cargo has no
 automatic fetch from the Watchlist: Get is a manual action.
+
+Watched clean-up (`CargoLibraryCleanup` in CargoRemoteKit, `CargoCoordinator+Cleanup.swift`)
+moves a done title to the Trash through the same queue. Keep Forever is
+`keepForever` in the personal catalog, and `CargoTitleState.isKept` carries it.
+A title leaves `waitDays` after the later of its done date and
+`cleanupActiveSince` (set when clean-up first runs or is turned on again), never
+sooner. A change to the rule changes its unit tests too. Never move a file by any other
+path.
 
 CargoRemoteKit owns every command, route and snapshot type. The Mac maps its
 domain models to the wire types in `CargoRemoteWireMapping.swift`. A mapping

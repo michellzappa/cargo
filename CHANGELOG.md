@@ -5,10 +5,20 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ## Unreleased
 
+### Security
+
+- Theater links: a paired iPhone, Apple TV or Mac client can share a Library
+  item only. The resident now refuses a `filePath` in `createTheaterShare` with
+  a 400 error. `cargoctl theater share <path>` still works, but it uses a
+  local route that only the CLI on the resident's Mac can reach. The path must
+  sit inside the library folder, after symlinks and `..` are resolved. A
+  Theater link no longer serves a file that a symlink points outside the
+  shared folder. Closes #150.
+
 ### Fixed
 
-- Changing the playback audience on iPhone or Apple TV keeps the current
-  position and skips the old player's final checkpoint. Closes #137.
+- The Services advisor says "1 title from your Watchlist is not on your
+  services" for one title.
 - iPhone: Disconnect in Settings no longer shows "Can't reach" after 3
   seconds. The connection toast stays silent until you connect again. The Mac
   and Apple TV were not affected.
@@ -19,6 +29,8 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   returns if you cancel the Trash request. After the trash completes, the
   title stays off the Watchlist until you save it again. Watched and Not
   Interested do not change. Closes #141.
+- Changing the playback audience on iPhone or Apple TV keeps the current
+  position and skips the old player's final checkpoint. Closes #137.
 
 ### Changed
 
@@ -31,6 +43,23 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- Watched clean-up (closes #105). A title is done when every audience that
+  started it (me, partner, or both) has watched it to the end. A series is done
+  when each of them has watched every episode on the SSD. 30 days after the
+  last finishing watch, Cargo moves the title to the Trash through the library
+  trash queue. Theater links still protect it, and the Undo and Watchlist rules
+  stay as they are. A title that nobody started is never touched. Cargo does
+  nothing while the SSD is offline. Keep Forever (title menu on Mac and iPhone,
+  `cargoctl cleanup keep`) stops it. Settings, Automation has the switch (on)
+  and the wait in days (30). Title pages show "Leaves the SSD on <date>". The
+  Mac and iPhone Library have a Leaving Soon list for the next 7 days.
+  `cargoctl cleanup status|run [--dry-run]|keep|unkeep` and the `cargo_cleanup`
+  MCP tool. Each move writes a History entry.
+- Clean-up grace period. Cargo stores the date clean-up became active (first
+  launch with the feature, or when you turn it on again). No title leaves
+  earlier than the wait after that date, so old history cannot empty the
+  library at once. Leaving Soon shows a real date for each title.
+  `cargoctl cleanup status` shows the active-since date.
 - Share to Cargo on iPhone. Share a link in Safari or any app, pick Cargo, and
   the same review list as Import from Link opens. Pick titles and add them.
   The sheet shows the counts and closes. If the app is not paired, it says

@@ -29,6 +29,10 @@ extension CargoClientModel {
         await execute(.editPersonalCatalog(.setWatched(title: title, episode: nil, watched: watched, requestID: UUID())))
     }
 
+    func setKeepForever(_ title: CargoPersonalTitle, _ keep: Bool) async {
+        await execute(.editPersonalCatalog(.setKeepForever(title: title, keep: keep)))
+    }
+
     func setNotInterested(_ title: CargoPersonalTitle, _ notInterested: Bool) async {
         await execute(.editPersonalCatalog(.setNotInterested(title: title, notInterested: notInterested, requestID: UUID())))
     }
@@ -74,7 +78,7 @@ struct CargoTitleMenuView: View {
     @ViewBuilder
     private func row(_ item: CargoTitleMenuItem, title: CargoPersonalTitle, state: CargoTitleState) -> some View {
         switch item.action {
-        case .watchlist, .watched, .notInterested, .copy:
+        case .watchlist, .watched, .notInterested, .copy, .keep:
             stateButton(item, title: title, state: state)
         default:
             if let handler = handlers[item.action] {
@@ -114,6 +118,11 @@ struct CargoTitleMenuView: View {
                         await model.setNotInterested(title, true)
                     }
                 }
+            }
+            .disabled(!model.isConnected)
+        case .keep:
+            Button(item.title, systemImage: item.symbolName) {
+                Task { await model.setKeepForever(title, !state.isKept) }
             }
             .disabled(!model.isConnected)
         case .copy:

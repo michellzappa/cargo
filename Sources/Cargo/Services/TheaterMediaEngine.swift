@@ -180,7 +180,8 @@ actor TheaterMediaEngine {
         var candidates: [Candidate] = []
         for case let url as URL in enumerator {
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true,
-                  videoExtensions.contains(url.pathExtension.lowercased()) else {
+                  videoExtensions.contains(url.pathExtension.lowercased()),
+                  TheaterPathPolicy.isInside(url, root: rootURL) else {
                 continue
             }
             let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
