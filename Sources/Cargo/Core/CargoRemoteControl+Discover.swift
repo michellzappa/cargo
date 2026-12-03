@@ -6,26 +6,57 @@ private let discoverLogger = Logger(subsystem: "app.cargo.Cargo", category: "dis
 
 /// The resident side of `CargoDiscoverQuery`: one resolver for Mac, iPhone, `cargoctl` and MCP.
 extension CargoRemoteController {
+    /// A filtered Discover page asks the provider for at most this many pages.
+    static let discoverFillPages = 5
+    /// A filtered Discover page stops asking when it holds this many titles.
+    static let discoverFillTarget = 16
+
     func discover(_ request: CargoDiscoverQuery, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
         guard let query = request.validated() else {
             throw CargoRemoteAPIError.badRequest("Choose Movies or TV, one source that fits it, and a valid page.")
         }
         let savedKeys = Set(coordinator.state.imdbLiteBookmarks.map(\.title.id))
+        // Discover hides watched and Not Interested titles. Text search shows everything.
+        let context: CargoTitleVisibility.Context = query.searchText.isEmpty ? .discover : .search
+        let index = titleStateIndex(clientID: clientID)
+        func visible(_ hits: [CargoIMDbLiteSearchHit]) -> [CargoIMDbLiteSearchHit] {
+            titleVisibility(
+                CargoDiscoverPlan.hiding(
+                    imdbLiteLibraryStatus(hits, clientID: clientID), filters: query.filters, savedKeys: savedKeys
+                ),
+                in: context, showWatched: query.showWatched, index: index
+            )
+        }
         switch CargoDiscoverPlan.plan(for: query, region: TMDBClient.watchRegion) {
-        case .tmdb(let tmdbRequest):
+        case .tmdb:
             let provider = try discoverProvider()
-            var providerQuery = query
-            providerQuery.filters = query.filters.providerFilters
             do {
-                let (page, cachedAt) = try await coordinator.imdbLitePageCache.value(
-                    for: CargoIMDbLiteProviderPageKey(apiKey: provider.apiKey, page: .discover(providerQuery))
-                ) {
-                    try await provider.discoverPage(tmdbRequest, query: query)
+                // A page that loses titles to the filters is topped up from the next provider pages.
+                var hits: [CargoIMDbLiteSearchHit] = []
+                var pageNumber = query.page
+                var nextPage: Int?
+                var cachedAt: Date?
+                for _ in 0..<Self.discoverFillPages {
+                    let providerQuery: CargoDiscoverQuery = {
+                        var copy = query
+                        copy.page = pageNumber
+                        copy.filters = query.filters.providerFilters
+                        copy.showWatched = false
+                        return copy
+                    }()
+                    guard case .tmdb(let tmdbRequest) = CargoDiscoverPlan.plan(for: providerQuery, region: TMDBClient.watchRegion) else { break }
+                    let (page, pageCachedAt) = try await coordinator.imdbLitePageCache.value(
+                        for: CargoIMDbLiteProviderPageKey(apiKey: provider.apiKey, page: .discover(providerQuery))
+                    ) {
+                        try await provider.discoverPage(tmdbRequest, query: providerQuery)
+                    }
+                    hits += visible(page.results)
+                    nextPage = page.nextPage
+                    cachedAt = pageCachedAt
+                    guard hits.count < Self.discoverFillTarget, let following = page.nextPage else { break }
+                    pageNumber = following
                 }
-                let hits = CargoDiscoverPlan.hiding(
-                    imdbLiteLibraryStatus(page.results, clientID: clientID), filters: query.filters, savedKeys: savedKeys
-                )
-                return CargoIMDbLiteSearchPage(results: hits, nextPage: page.nextPage, cachedAt: cachedAt)
+                return CargoIMDbLiteSearchPage(results: hits, nextPage: nextPage, cachedAt: cachedAt)
             } catch {
                 throw CargoRemoteAPIError.metadataUnavailable
             }
@@ -33,10 +64,7 @@ extension CargoRemoteController {
             let (entries, cachedAt) = try await discoverEntries(for: list)
             let genreNames = query.filters.genreID == nil ? [:] : await discoverGenreNames()
             let filtered = CargoDiscoverPlan.filterLocal(entries, query: query, genreNamesByID: genreNames)
-            let hits = CargoDiscoverPlan.hiding(
-                imdbLiteLibraryStatus(filtered.map(\.hit), clientID: clientID), filters: query.filters, savedKeys: savedKeys
-            )
-            return CargoDiscoverPlan.page(hits, number: query.page, cachedAt: cachedAt)
+            return CargoDiscoverPlan.page(visible(filtered.map(\.hit)), number: query.page, cachedAt: cachedAt)
         }
     }
 
@@ -144,5 +172,22 @@ extension CargoRemoteController {
         // Most lookups failing means TMDB is down. Do not cache an empty list for an hour.
         if !movies.isEmpty, failures * 2 > movies.count { throw TMDBClient.ClientError.requestFailed("TMDB lookups failed") }
         return movies.indices.compactMap { matched[$0] }
+    }
+}
+
+// MARK: Title visibility
+
+extension CargoRemoteController {
+    /// The index that visibility reads. Watched and Not Interested live in the personal catalog only.
+    func titleStateIndex(clientID: UUID?) -> CargoTitleStateIndex {
+        CargoTitleStateIndex(personalCatalog: coordinator.state.personalCatalog)
+    }
+
+    /// Drops the hits the visibility rule hides in a context. One rule for every list the resident serves.
+    func titleVisibility(
+        _ hits: [CargoIMDbLiteSearchHit], in context: CargoTitleVisibility.Context, showWatched: Bool,
+        index: CargoTitleStateIndex
+    ) -> [CargoIMDbLiteSearchHit] {
+        CargoTitleVisibility.filter(hits, in: context, showWatched: showWatched, ref: \.ref) { index.state(for: $0) }
     }
 }

@@ -674,11 +674,17 @@ public struct CargoIMDbLiteGenre: Codable, Equatable, Identifiable, Sendable {
 public struct CargoIMDbLiteRecentRequest: Codable, Hashable, Sendable {
     public let mediaType: CargoIMDbLiteMediaType
     public let page: Int
+    /// Bring watched titles back. Not Interested titles stay hidden. Optional, and off when absent.
+    public let showWatched: Bool?
 
-    public init(mediaType: CargoIMDbLiteMediaType = .movie, page: Int = 1) {
+    public init(mediaType: CargoIMDbLiteMediaType = .movie, page: Int = 1, showWatched: Bool? = nil) {
         self.mediaType = mediaType
         self.page = page
+        self.showWatched = showWatched
     }
+
+    /// The request without the visibility flag, for the provider cache.
+    public var providerRequest: Self { Self(mediaType: mediaType, page: page) }
 
     public var isValid: Bool { mediaType != .all && (1...500).contains(page) }
 }
@@ -689,16 +695,27 @@ public struct CargoIMDbLiteSearchRequest: Codable, Hashable, Sendable {
     public let companyID: Int?
     public let genreID: Int?
     public let page: Int
+    /// Genre and company lists only: bring watched titles back. A text search always shows everything.
+    public let showWatched: Bool?
 
     public init(
         query: String, mediaType: CargoIMDbLiteMediaType = .all,
-        companyID: Int? = nil, genreID: Int? = nil, page: Int = 1
+        companyID: Int? = nil, genreID: Int? = nil, page: Int = 1, showWatched: Bool? = nil
     ) {
         self.query = query
         self.mediaType = mediaType
         self.companyID = companyID
         self.genreID = genreID
         self.page = page
+        self.showWatched = showWatched
+    }
+
+    /// A genre or company list is a Discover list. A text search is a Search and hides nothing.
+    public var isBrowse: Bool { query.isEmpty }
+
+    /// The request without the visibility flag, for the provider cache.
+    public var providerRequest: Self {
+        Self(query: query, mediaType: mediaType, companyID: companyID, genreID: genreID, page: page)
     }
 
     public func validated() -> Self? {
@@ -706,7 +723,7 @@ public struct CargoIMDbLiteSearchRequest: Codable, Hashable, Sendable {
         guard (1...500).contains(page), query.count <= 300 else { return nil }
         let ids = [companyID, genreID].compactMap { $0 }
         guard ids.allSatisfy({ $0 > 0 }), ids.count + (query.isEmpty ? 0 : 1) == 1 else { return nil }
-        return Self(query: query, mediaType: mediaType, companyID: companyID, genreID: genreID, page: page)
+        return Self(query: query, mediaType: mediaType, companyID: companyID, genreID: genreID, page: page, showWatched: showWatched)
     }
 }
 
@@ -1487,9 +1504,12 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public let qualityProfile: CargoRemoteQualityProfile?
     public let theaterSharingEnabled: Bool?
     public let createdTheaterLink: CargoRemoteTheaterLink?
+    /// The resident's title states by TMDB key and IMDb ID. Older residents serve none.
+    /// Read it through `titleState(for:)`.
+    public var titleStates: [String: CargoTitleState]
 
     private enum CodingKeys: String, CodingKey {
-        case personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
+        case titleStates, personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
@@ -1534,6 +1554,15 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         qualityProfile = try c.decodeIfPresent(CargoRemoteQualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
+        titleStates = try c.decodeIfPresent([String: CargoTitleState].self, forKey: .titleStates) ?? [:]
+    }
+
+    /// The state of one title. The resident's value when it serves one, else the same rules run here.
+    public func titleState(for ref: CargoTitleRef) -> CargoTitleState {
+        for key in ref.keys {
+            if let state = titleStates[key] { return state }
+        }
+        return titleStates.isEmpty ? computedTitleState(for: ref) : CargoTitleState(ref: ref.title)
     }
 }
 
@@ -2090,9 +2119,9 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/imdb-lite/person", body: CargoIMDbLitePersonRequest(id: id))
     }
 
-    public func imdbLiteTrending(page: Int = 1) async throws -> CargoIMDbLiteSearchPage {
+    public func imdbLiteTrending(page: Int = 1, showWatched: Bool? = nil) async throws -> CargoIMDbLiteSearchPage {
         guard page > 0 else { throw ClientError.invalidRequest }
-        return try await post("v1/imdb-lite/trending", body: CargoIMDbLiteTrendingRequest(page: page))
+        return try await post("v1/imdb-lite/trending", body: CargoIMDbLiteTrendingRequest(page: page, showWatched: showWatched))
     }
 
     public func searchIMDbLitePeople(query: String, page: Int = 1) async throws -> CargoIMDbLitePeoplePage {
@@ -2264,6 +2293,7 @@ private struct CargoIMDbLitePersonRequest: Encodable, Sendable {
 
 private struct CargoIMDbLiteTrendingRequest: Encodable, Sendable {
     let page: Int
+    let showWatched: Bool?
 }
 
 private struct CargoIMDbLitePeopleSearchRequest: Encodable, Sendable {

@@ -169,14 +169,18 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
     public var filters: CargoDiscoverFilters
     public var searchText: String
     public var page: Int
+    /// Bring watched titles back into the list. Not Interested titles stay hidden. Off by default.
+    public var showWatched: Bool
 
     public init(
         kind: CargoDiscoverKind = .movie,
         source: CargoDiscoverQuerySource = .trending,
         filters: CargoDiscoverFilters = .init(),
         searchText: String = "",
-        page: Int = 1
+        page: Int = 1,
+        showWatched: Bool = false
     ) {
+        self.showWatched = showWatched
         self.kind = kind
         self.source = source
         self.filters = filters
@@ -191,6 +195,22 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
         filters = try c.decodeIfPresent(CargoDiscoverFilters.self, forKey: .filters) ?? .init()
         searchText = try c.decodeIfPresent(String.self, forKey: .searchText) ?? ""
         page = try c.decodeIfPresent(Int.self, forKey: .page) ?? 1
+        showWatched = try c.decodeIfPresent(Bool.self, forKey: .showWatched) ?? false
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, source, filters, searchText, page, showWatched
+    }
+
+    /// `showWatched` is left out when off, so the wire format of an older query does not change.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(source, forKey: .source)
+        try c.encode(filters, forKey: .filters)
+        try c.encode(searchText, forKey: .searchText)
+        try c.encode(page, forKey: .page)
+        if showWatched { try c.encode(true, forKey: .showWatched) }
     }
 
     /// The query with trimmed text, or nil when a field is out of range.

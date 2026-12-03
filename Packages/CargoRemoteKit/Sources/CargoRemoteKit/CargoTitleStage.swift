@@ -2,7 +2,7 @@ import Foundation
 
 /// Where a title is on its way from a Chill release to the Library. Derived from
 /// the snapshot only: the resident keeps no separate state for it.
-public enum CargoTitleStage: Equatable, Sendable {
+public enum CargoTitleStage: Codable, Equatable, Sendable {
     /// Nothing is under way. The title may be missing or only on the Watchlist.
     case none
     /// The submission has no confirmation yet.
@@ -41,6 +41,18 @@ extension CargoRemoteSnapshot {
     public func stage(
         title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil
     ) -> CargoTitleStage {
+        Self.stage(
+            title: title, year: year, imdbID: imdbID, mediaType: mediaType, libraryItemID: libraryItemID,
+            library: library, syncJobs: syncJobs, transfers: transfers, watchlist: watchlist
+        )
+    }
+
+    /// The same rule on plain lists, so the resident can run it without a snapshot.
+    public static func stage(
+        title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil,
+        library: [CargoRemoteLibraryItem], syncJobs: [CargoRemoteSyncJob], transfers: [CargoRemoteTransfer],
+        watchlist: [CargoRemoteWatchlistItem]
+    ) -> CargoTitleStage {
         if let libraryItemID, library.contains(where: { $0.id == libraryItemID }) {
             return .ready(libraryItemID: libraryItemID)
         }
@@ -60,7 +72,7 @@ extension CargoRemoteSnapshot {
             case .completed: break
             }
         }
-        let transfers = self.transfers.filter { matches($0.name, $0.displayName) }.sorted { $0.updatedAt > $1.updatedAt }
+        let transfers = transfers.filter { matches($0.name, $0.displayName) }.sorted { $0.updatedAt > $1.updatedAt }
         if let transfer = transfers.first {
             switch transfer.status {
             case .waiting, .unknown: return .sentToPutIO

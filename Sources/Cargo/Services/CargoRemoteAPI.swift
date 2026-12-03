@@ -126,7 +126,10 @@ struct CargoIMDbLiteTitleRequest: Codable, Sendable {
     let key: String
 }
 
-struct CargoIMDbLiteTrendingRequest: Codable, Sendable { let page: Int }
+struct CargoIMDbLiteTrendingRequest: Codable, Sendable {
+    let page: Int
+    var showWatched: Bool?
+}
 struct CargoIMDbLitePersonRequest: Codable, Sendable { let id: Int }
 struct CargoIMDbLitePeopleRequest: Codable, Sendable {
     let query: String
@@ -507,7 +510,7 @@ final class CargoRemoteAPIRouter {
         case "/v1/imdb-lite/trending":
             let payload = try imdbLiteRequest(CargoIMDbLiteTrendingRequest.self, from: request)
             guard (1...500).contains(payload.page) else { throw CargoRemoteAPIError.badRequest("Choose a valid page.") }
-            return success(try await controller.imdbLiteTrending(page: payload.page, clientID: clientID), requestID: requestID)
+            return success(try await controller.imdbLiteTrending(page: payload.page, showWatched: payload.showWatched == true, clientID: clientID), requestID: requestID)
         case "/v1/imdb-lite/person":
             let payload = try imdbLiteRequest(CargoIMDbLitePersonRequest.self, from: request)
             guard payload.id > 0 else { throw CargoRemoteAPIError.badRequest("Choose a valid person ID.") }
@@ -1374,7 +1377,7 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
     }
 
     func imdbLiteTrending(page: Int) async throws -> CargoIMDbLiteSearchPage {
-        try await post("v1/imdb-lite/trending", body: CargoIMDbLiteTrendingRequest(page: page))
+        try await post("v1/imdb-lite/trending", body: CargoIMDbLiteTrendingRequest(page: page, showWatched: nil))
     }
 
     func imdbLitePerson(id: Int) async throws -> CargoIMDbLitePerson {

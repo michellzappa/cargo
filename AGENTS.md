@@ -98,14 +98,35 @@ zip plus `SHA256SUMS` to GitHub Releases.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 
-## Watchlist and Watched
+## Title logic
 
-A title is on the Watchlist, watched, or neither, and watched wins. The
-resident enforces this in `CargoCoordinator+PersonalCatalog.swift` and
-`setIMDbLiteBookmark`. The imported IMDb list is read only, so each view hides
-its watched titles. Poster icons come from `CargoTitleMark`. Title menus come
-from `CargoTitleState.swift` (one for Mac, one for iOS). There is no user
+One title logic serves every surface. It lives in `CargoRemoteKit`:
+
+- `CargoTitleRef` is the one identity (IMDb and TMDB IDs reconcile). Build one
+  from a hit, a library item, a bookmark, an imported row, a subscription, a
+  viewing event or a release name (`resolveRef`).
+- `CargoTitleState` is everything about a title: Library items, transfer stage,
+  Watchlist, watched with date, Not Interested, series progress. The resident
+  computes it and serves it in the snapshot (`titleStates`, keyed by TMDB key
+  and IMDb ID). `snapshot.titleState(for:)` reads it. Do not add a second copy
+  of these rules to an app.
+- `CargoTitleVisibility` decides what a list shows. Discover hides watched and
+  Not Interested titles, and `showWatched` brings watched ones back. Search,
+  Library, Watchlist and History show everything. The resident applies it in
+  `/v1/discover/query`, trending, recent and genre or company lists, and fills
+  the page again after it filters.
+- `CargoTitleMenu` is the one title menu: names and order for every platform.
+
+A title is on the Watchlist, watched, or neither, and watched wins. Not
+Interested excludes both: marking it removes the Watchlist entry and clears
+Watched, and marking Watched or adding to the Watchlist clears it. The resident
+enforces this in `CargoCoordinator+PersonalCatalog.swift` and
+`setIMDbLiteBookmark`. The imported IMDb list is read only. There is no user
 rating.
+
+The Mac target keeps its own copies of the wire types (`CargoRemoteSnapshot`,
+`CargoRemoteLibraryItem` and others in `CargoRemoteControl.swift`). A new field
+on the snapshot goes in both copies.
 
 - The Apple TV Top Shelf extension must use XcodeGen type `app-extension`
   (links `_NSExtensionMain`). Type `tv-app-extension` links the legacy

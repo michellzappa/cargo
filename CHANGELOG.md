@@ -7,6 +7,20 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- Not Interested. A new personal mark hides a movie or series from Discover and
+  from every list built on it. Marking a title Not Interested removes it from
+  the Watchlist. Marking it watched or adding it to the Watchlist clears the
+  mark. It never starts or cancels a download. The resident stores it by title
+  identity with a date. `cargoctl not-interested [add|remove <key>]` and the
+  `cargo_not_interested` tool in cargo-mcp list and change it.
+- One title state. The resident serves each known title's state (Library,
+  transfer stage, Watchlist, watched with date, Not Interested, series
+  progress) in the snapshot, and `cargoctl title-state <key>` and the
+  `cargo_title_state` tool read it. Older apps ignore the new field.
+- Discover hides watched and Not Interested titles on the resident, so every
+  app gets the same list. Pages stay full after the filter. A text search
+  shows everything. `--show-watched` (`show_watched` in cargo-mcp) brings
+  watched titles back. Not Interested titles stay hidden.
 - Now Playing, Handoff and a sleep timer. The iPhone Now Playing bar shows a
   progress line and appears within 5 seconds of any screen starting. The remote
   sheet adds Sleep Timer (15, 30 or 60 minutes, or the end of the episode),

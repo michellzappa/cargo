@@ -590,6 +590,41 @@ final class CargoTests: XCTestCase {
     }
 
     @MainActor
+    func testNotInterestedExcludesWatchlistAndWatchedAndIsIdempotent() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stateURL = directory.appendingPathComponent("state.json")
+        let coordinator = CargoCoordinator(store: CargoStore(stateURL: stateURL), client: StubPutIOClient())
+        let hit = CargoIMDbLiteSearchHit(
+            tmdbID: 603, imdbID: "tt0133093", mediaType: .movie, title: "Fixture", year: 1999, overview: nil,
+            posterURL: nil, tmdbRating: nil, libraryItemID: nil, isWatchlisted: false
+        )
+        let title = hit.personalTitle
+        try await coordinator.setIMDbLiteBookmark(hit, isSaved: true)
+        let request = UUID()
+        let date = Date(timeIntervalSince1970: 500)
+        try coordinator.applyPersonalCatalogChange(.setNotInterested(title: title, notInterested: true, requestID: request), now: date)
+        XCTAssertTrue(coordinator.state.imdbLiteBookmarks.isEmpty)
+        XCTAssertTrue(coordinator.state.personalCatalog.isNotInterested(title))
+        try coordinator.applyPersonalCatalogChange(
+            .setNotInterested(title: title, notInterested: true, requestID: request), now: date.addingTimeInterval(60)
+        )
+        XCTAssertEqual(coordinator.state.personalCatalog.notInterestedTitles.first?.notInterestedAt, date)
+        XCTAssertTrue(CargoStore(stateURL: stateURL).snapshot().personalCatalog.isNotInterested(title), "survives a restart")
+
+        // Marking watched clears Not Interested. Adding to the Watchlist clears it too.
+        try coordinator.applyPersonalCatalogChange(.setWatched(title: title, episode: nil, watched: true, requestID: UUID()))
+        XCTAssertFalse(coordinator.state.personalCatalog.isNotInterested(title))
+        XCTAssertTrue(coordinator.state.personalCatalog.isWatched(title))
+        try coordinator.applyPersonalCatalogChange(.setNotInterested(title: title, notInterested: true, requestID: UUID()))
+        XCTAssertFalse(coordinator.state.personalCatalog.isWatched(title))
+        XCTAssertEqual(coordinator.state.personalCatalog.viewingHistory.count, 1, "history stays")
+        try await coordinator.setIMDbLiteBookmark(hit, isSaved: true)
+        XCTAssertFalse(coordinator.state.personalCatalog.isNotInterested(title))
+        XCTAssertEqual(coordinator.state.imdbLiteBookmarks.count, 1)
+    }
+
+    @MainActor
     func testWrappingViewKeepsItemsInsideItsWidthAndReflowsAfterResize() {
         func item(width: CGFloat) -> NSView {
             let view = NSView()
@@ -2150,7 +2185,7 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
         return [CargoIMDbLiteCompany(id: 12, name: "A24", logoURL: nil, originCountry: "US")]
     }
 
-    func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+    func imdbLiteTrending(page: Int, showWatched: Bool, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
         CargoIMDbLiteSearchPage(results: [], nextPage: nil)
     }
 

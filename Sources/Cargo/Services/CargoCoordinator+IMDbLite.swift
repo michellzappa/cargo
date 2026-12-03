@@ -41,7 +41,7 @@ extension CargoCoordinator {
             }
             return try await client.imdbLiteTrending(page: page)
         }
-        return try await CargoRemoteController(coordinator: self).imdbLiteTrending(page: page, clientID: nil)
+        return try await CargoRemoteController(coordinator: self).imdbLiteTrending(page: page, showWatched: false, clientID: nil)
     }
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {

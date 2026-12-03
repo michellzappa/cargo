@@ -132,13 +132,15 @@ enum CargoMCP {
             description: "Read released movies or new TV series from the last 90 days, newest first.",
             properties: [
                 "media_type": ["type": "string", "enum": ["movie", "tv"]],
-                "page": ["type": "integer", "minimum": 1, "maximum": 500]
+                "page": ["type": "integer", "minimum": 1, "maximum": 500],
+                "show_watched": ["type": "boolean", "description": "Bring watched titles back. Not Interested titles stay hidden."]
             ],
             required: [],
             arguments: { input in
                 let type = input["media_type"] as? String ?? "movie"
                 let page = input["page"] as? Int ?? 1
                 return ["imdb-lite", "recent", "--type", type, "--page", String(page)]
+                    + (input["show_watched"] as? Bool == true ? ["--show-watched"] : [])
             }
         ),
         Tool(
@@ -152,7 +154,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_discover",
-            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, a Chill chart for movies, a streamer, genre, company or person), add filters, or search inside the kind. Returns titles with Library and Watchlist status.",
+            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, a Chill chart for movies, a streamer, genre, company or person), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
             properties: [
                 "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
                 "source": ["type": "string", "description": "trending, new, top, chart:<moviemeter|top250|rt|trakt|yts> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, or person:<id>. Defaults to trending."],
@@ -162,6 +164,7 @@ enum CargoMCP {
                 "min_rating": ["type": "number", "minimum": 0, "maximum": 10, "description": "Minimum TMDB rating."],
                 "hide_library": ["type": "boolean", "description": "Hide titles already in the Library."],
                 "hide_watchlist": ["type": "boolean", "description": "Hide titles on the Watchlist."],
+                "show_watched": ["type": "boolean", "description": "Bring watched titles back. Not Interested titles stay hidden."],
                 "search": ["type": "string", "description": "Narrow the list by title."],
                 "page": ["type": "integer", "minimum": 1, "maximum": 500]
             ],
@@ -178,6 +181,7 @@ enum CargoMCP {
                 else if let rating = input["min_rating"] as? Int { args += ["--min-rating", String(rating)] }
                 if input["hide_library"] as? Bool == true { args.append("--hide-library") }
                 if input["hide_watchlist"] as? Bool == true { args.append("--hide-watchlist") }
+                if input["show_watched"] as? Bool == true { args.append("--show-watched") }
                 return args
             }
         ),
@@ -261,6 +265,34 @@ enum CargoMCP {
                     return ["imdb-lite", action, key]
                 default: throw InvalidArguments(message: "Choose list, save, or remove.")
                 }
+            }
+        ),
+        Tool(
+            name: "cargo_not_interested",
+            description: "List the titles marked Not Interested, or mark or unmark one. Not Interested hides a title from Discover. It never starts or cancels a download and it clears the Watchlist entry.",
+            properties: [
+                "action": ["type": "string", "enum": ["list", "add", "remove"]],
+                "key": ["type": "string", "description": "Typed TMDB key. Required for add or remove."]
+            ],
+            required: ["action"],
+            arguments: { input in
+                switch input["action"] as? String {
+                case "list": return ["not-interested"]
+                case let action? where action == "add" || action == "remove":
+                    guard let key = input["key"] as? String else { throw InvalidArguments(message: "key is required.") }
+                    return ["not-interested", action, key]
+                default: throw InvalidArguments(message: "Choose list, add, or remove.")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_title_state",
+            description: "One title's state from the resident: Library items, transfer stage, Watchlist, watched with date, Not Interested, and series progress.",
+            properties: ["key": ["type": "string", "description": "IMDb ID or typed TMDB key."]],
+            required: ["key"],
+            arguments: { input in
+                guard let key = input["key"] as? String else { throw InvalidArguments(message: "key is required.") }
+                return ["title-state", key]
             }
         ),
         Tool(

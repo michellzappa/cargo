@@ -1,3 +1,6 @@
+import enum CargoRemoteKit.CargoIMDbLiteKey
+import struct CargoRemoteKit.CargoIMDbLiteTitle
+import struct CargoRemoteKit.CargoPersonalTitle
 import struct CargoRemoteKit.CargoDiscoverQuery
 import struct CargoRemoteKit.CargoShelf
 import enum CargoRemoteKit.CargoShelfMedia
@@ -73,12 +76,17 @@ enum CargoCLI {
                                preview moving one library title to a shelf. --yes moves it.
                                Cargo never overwrites. It never moves a title a Theater link uses.
       state                    the whole snapshot
-      personal-catalog         watched state and viewing history
+      personal-catalog         watched state, Not Interested marks and viewing history
+      title-state <key>        one title's state: Library, stage, Watchlist, watched, Not Interested, series progress
+      not-interested           titles marked Not Interested, newest first
+      not-interested add|remove <typed-tmdb-key>
+                               hide a title from Discover, or bring it back. Never starts a download.
       pending-trash            library items waiting to move to Trash
       discover [--kind movie|tv] [--source trending|new|top|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>]
                [--genre <id>] [--from <year>] [--to <year>] [--min-rating <x>] [--hide-library] [--hide-watchlist]
-               [--search <text>] [--page <n>]
-                               one Discover list. Charts (movies only): moviemeter, top250, rt, trakt, yts
+               [--show-watched] [--search <text>] [--page <n>]
+                               one Discover list. It hides watched and Not Interested titles. --show-watched brings
+                               watched ones back. A --search list shows everything. Charts (movies only): moviemeter, top250, rt, trakt, yts
       discover streamers [--kind movie|tv]
                                streaming services for the resident's region, with their IDs
       services                 the streaming services mz pays for, with prices, and the choices for the resident's region
@@ -96,7 +104,7 @@ enum CargoCLI {
       imdb-lite browse <company-id> [--type all|movie|tv] [--page <n>]
       imdb-lite genres
       imdb-lite genre <genre-id> [--type all|movie|tv] [--page <n>]
-      imdb-lite recent [--type movie|tv] [--page <n>]
+      imdb-lite recent [--type movie|tv] [--page <n>] [--show-watched]
       imdb-lite trending [page] | people <name> | person <id>
       imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
       list-import extract <url>              read a list page, match titles, change nothing
@@ -232,6 +240,10 @@ enum CargoCLI {
             return filtered(try await residentData(path: "/v1/screens"), options: options)
         case "wake":
             return try await wake(Array(arguments.dropFirst()))
+        case "title-state":
+            return try await titleState(Array(arguments.dropFirst()))
+        case "not-interested":
+            return try await notInterested(Array(arguments.dropFirst()))
         case "personal-catalog":
             return try await residentSnapshot()["personalCatalog"] ?? [:]
         case "pending-trash":
@@ -301,6 +313,7 @@ enum CargoCLI {
             case "--min-rating": query.filters.minRating = try number(flag, as: Double.self)
             case "--hide-library": query.filters.hideInLibrary = true
             case "--hide-watchlist": query.filters.hideOnWatchlist = true
+            case "--show-watched": query.showWatched = true
             case "--search": query.searchText = try value(flag)
             case "--page": query.page = try number(flag, as: Int.self)
             default: throw Failure(message: "Unknown discover option \(flag). Run cargoctl help.")
@@ -310,6 +323,39 @@ enum CargoCLI {
             throw Failure(message: "Use a valid page, year range and rating. Charts need --kind movie.")
         }
         return valid
+    }
+
+    private static func titleState(_ arguments: [String]) async throws -> Any {
+        guard arguments.count == 1, let key = CargoIMDbLiteKey.normalized(arguments[0]) else {
+            throw Failure(message: "Use cargoctl title-state <IMDb ID or typed TMDB key>.")
+        }
+        let states = try await residentSnapshot()["titleStates"] as? [String: Any] ?? [:]
+        return states[key] ?? ["key": key, "state": "none"]
+    }
+
+    private static func notInterested(_ arguments: [String]) async throws -> Any {
+        if arguments.isEmpty {
+            let entries = (try await residentSnapshot()["personalCatalog"] as? [String: Any])?["entries"] as? [[String: Any]] ?? []
+            return entries.filter { $0["isNotInterested"] as? Bool == true && $0["episode"] == nil }
+        }
+        guard arguments.count == 2, ["add", "remove"].contains(arguments[0]),
+              let key = CargoIMDbLiteTitleKey(arguments[1]), case .tmdb = key else {
+            throw Failure(message: "Use cargoctl not-interested [add|remove <typed TMDB key>].")
+        }
+        let body = try JSONEncoder().encode(CargoIMDbLiteTitleRequest(key: arguments[1]))
+        guard let details = try await residentData(path: "/v1/imdb-lite/title", method: "POST", body: body) as? [String: Any],
+              let json = try? JSONSerialization.data(withJSONObject: details),
+              let title = try? JSONDecoder().decode(CargoIMDbLiteTitle.self, from: json),
+              let type = CargoIMDbLiteMediaType(rawValue: title.mediaType), type != .all else {
+            throw Failure(message: "Cargo could not find that title.")
+        }
+        let personal = CargoPersonalTitle(
+            mediaType: type, tmdbID: title.tmdbID, imdbID: title.imdbID, title: title.title, year: title.year,
+            posterURL: title.posterURL
+        )
+        return try await sendCommand(.editPersonalCatalog(.setNotInterested(
+            title: personal, notInterested: arguments[0] == "add", requestID: UUID()
+        )))
     }
 
     private static func discoverSource(_ raw: String) throws -> CargoDiscoverQuerySource {
@@ -458,7 +504,7 @@ enum CargoCLI {
             guard arguments.count <= 2, let page, (1...500).contains(page) else {
                 throw Failure(message: "Use cargoctl imdb-lite trending [page].")
             }
-            let body = try encoder.encode(CargoIMDbLiteTrendingRequest(page: page))
+            let body = try encoder.encode(CargoIMDbLiteTrendingRequest(page: page, showWatched: nil))
             return try await residentData(path: "/v1/imdb-lite/trending", method: "POST", body: body)
         }
         if action == "people" {
@@ -494,6 +540,7 @@ enum CargoCLI {
         var words: [String] = []
         var mediaType: CargoIMDbLiteMediaType = action == "recent" ? .movie : .all
         var page = 1
+        var showWatched = false
         while let argument = values.popFirst() {
             switch argument {
             case "--type":
@@ -506,13 +553,15 @@ enum CargoCLI {
                     throw Failure(message: "--page needs a number from 1 to 500.")
                 }
                 page = parsed
+            case "--show-watched":
+                showWatched = true
             default:
                 words.append(argument)
             }
         }
 
         if action == "recent" {
-            let request = CargoIMDbLiteRecentRequest(mediaType: mediaType, page: page)
+            let request = CargoIMDbLiteRecentRequest(mediaType: mediaType, page: page, showWatched: showWatched)
             guard words.isEmpty, request.isValid else {
                 throw Failure(message: "Use cargoctl imdb-lite recent [--type movie|tv] [--page <n>].")
             }
@@ -529,7 +578,7 @@ enum CargoCLI {
             }
             request = CargoIMDbLiteSearchRequest(
                 query: "", mediaType: mediaType, companyID: action == "browse" ? id : nil,
-                genreID: action == "genre" ? id : nil, page: page
+                genreID: action == "genre" ? id : nil, page: page, showWatched: showWatched
             )
         }
         guard let search = request.validated() else { throw Failure(message: "Provide a title or IMDb ID.") }

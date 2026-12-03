@@ -1,0 +1,97 @@
+import Foundation
+
+/// One rule for whether a title shows in a list. The resident applies it to Discover lists, so every
+/// client gets the same result. Clients apply it to lists they build themselves.
+public enum CargoTitleVisibility {
+    /// Where a title shows.
+    public enum Context: String, Codable, CaseIterable, Sendable {
+        /// Discover rows, genre and service grids, trending, new, and More Like This.
+        case discover
+        /// Search results.
+        case search
+        case library
+        case watchlist
+        case history
+    }
+
+    /// Discover hides Not Interested titles always, and watched titles unless `showWatched` is on.
+    /// Every other context shows everything.
+    ///
+    /// A movie is watched when the person marked it watched. A series is watched when the person marked the
+    /// whole series watched. A series in progress stays visible and carries an "Up to S3E4" badge.
+    public static func isVisible(_ state: CargoTitleState, in context: Context, showWatched: Bool = false) -> Bool {
+        guard context == .discover else { return true }
+        if state.isNotInterested { return false }
+        if state.isWatched, !showWatched { return false }
+        return true
+    }
+
+    /// Drops the hidden items of a list. Items with no valid ref stay.
+    public static func filter<Item>(
+        _ items: [Item], in context: Context, showWatched: Bool = false,
+        ref: (Item) -> CargoTitleRef?, state: (CargoTitleRef) -> CargoTitleState
+    ) -> [Item] {
+        guard context == .discover else { return items }
+        return items.filter { item in
+            guard let ref = ref(item) else { return true }
+            return isVisible(state(ref), in: context, showWatched: showWatched)
+        }
+    }
+}
+
+/// One small mark on a title. The registry for the badges on Mac, iPhone and Apple TV.
+public enum CargoTitleBadge: Equatable, Sendable {
+    case watched(Date?)
+    case notInterested
+    case onWatchlist
+    case inLibrary
+    /// A series in progress, such as "S03E04".
+    case upTo(String)
+    case stage(String)
+
+    public var label: String {
+        switch self {
+        case .watched(let date):
+            guard let date else { return "Watched" }
+            return "Watched \(date.formatted(date: .abbreviated, time: .omitted))"
+        case .notInterested: return "Not Interested"
+        case .onWatchlist: return "On Watchlist"
+        case .inLibrary: return "In Library"
+        case .upTo(let episode): return "Up to \(episode)"
+        case .stage(let text): return text
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .watched: "checkmark.circle.fill"
+        case .notInterested: "eye.slash.fill"
+        case .onWatchlist: "bookmark.fill"
+        case .inLibrary: "film.stack"
+        case .upTo: "play.circle"
+        case .stage: "arrow.down.circle"
+        }
+    }
+}
+
+extension CargoTitleState {
+    /// The badges of a title, most important first. Watched wins over On Watchlist.
+    /// Search shows the watched date. Every context shows the Not Interested mark outside Discover.
+    public var badges: [CargoTitleBadge] {
+        var result: [CargoTitleBadge] = []
+        if isWatched {
+            result.append(.watched(watchedAt))
+        } else if isNotInterested {
+            result.append(.notInterested)
+        } else if onWatchlist {
+            result.append(.onWatchlist)
+        }
+        if !isWatched, let label = series?.upToLabel, (series?.episodesWatched ?? 0) > 0 { result.append(.upTo(label)) }
+        if isInLibrary { result.append(.inLibrary) }
+        switch stage {
+        case .none, .ready: break
+        default: if let label = stage.label { result.append(.stage(label)) }
+        }
+        return result
+    }
+}
