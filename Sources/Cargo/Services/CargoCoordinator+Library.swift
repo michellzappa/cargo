@@ -104,7 +104,6 @@ extension CargoCoordinator {
         state.diskWarningActive = step.active
         if let warning = step.post {
             let message = warning.message(for: summary)
-            recordHistory(kind: .warning, title: message.title, detail: message.body, persisting: false)
             if state.settings.notificationsEnabled { onDiskWarning?(message.title, message.body) }
         }
         return before.0 != state.diskHistory || before.1 != state.diskWarningActive
