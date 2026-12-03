@@ -5,6 +5,16 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ## Unreleased
 
+### Security
+
+- Theater links: a paired iPhone, Apple TV or Mac client can share a Library
+  item only. The resident now refuses a `filePath` in `createTheaterShare` with
+  a 400 error. `cargoctl theater share <path>` still works, but it uses a
+  local route that only the CLI on the resident's Mac can reach. The path must
+  sit inside the library folder, after symlinks and `..` are resolved. A
+  Theater link no longer serves a file that a symlink points outside the
+  shared folder. Closes #150.
+
 ### Fixed
 
 - iPhone: Disconnect in Settings no longer shows "Can't reach" after 3

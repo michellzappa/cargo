@@ -168,6 +168,9 @@ final class CargoRemoteAPIRouter {
 
     private let controller: CargoRemoteControlling
     private let token: String
+    /// A second secret that only `cargoctl` on this Mac holds. Paired clients never get it.
+    private let localCLIToken: String?
+    static let localTheaterSharePath = "/v1/local/theater-share"
     private let encoder: JSONEncoder
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
@@ -186,6 +189,7 @@ final class CargoRemoteAPIRouter {
     init(
         controller: CargoRemoteControlling,
         token: String,
+        localCLIToken: String? = nil,
         eventFeed: CargoRemoteEventFeed = CargoRemoteEventFeed(),
         presenceRegistry: CargoRemotePresenceRegistry = CargoRemotePresenceRegistry(),
         playerRegistry: CargoRemotePlayerRegistry? = nil,
@@ -199,6 +203,7 @@ final class CargoRemoteAPIRouter {
         self.waker = waker
         self.controller = controller
         self.token = token
+        self.localCLIToken = localCLIToken
         self.eventFeed = eventFeed
         self.presenceRegistry = presenceRegistry
         let players = playerRegistry ?? CargoRemotePlayerRegistry(presence: presenceRegistry)
@@ -223,12 +228,18 @@ final class CargoRemoteAPIRouter {
         let requestID = UUID().uuidString.lowercased()
         let response: CargoAPIResponse
         do {
-            // Playback URLs use a short-lived capability in the query. `path`
-            // strips that query before request logging.
-            guard isAuthorized(request) || isPublicDiscovery(request) || isPublicPairing(request) || isPlaybackStreamRequest(request) else {
-                throw CargoRemoteAPIError.unauthorized
+            if request.path == Self.localTheaterSharePath {
+                // A paired client's token never opens this route.
+                guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
+                response = try await localTheaterShare(request, requestID: requestID)
+            } else {
+                // Playback URLs use a short-lived capability in the query. `path`
+                // strips that query before request logging.
+                guard isAuthorized(request) || isPublicDiscovery(request) || isPublicPairing(request) || isPlaybackStreamRequest(request) else {
+                    throw CargoRemoteAPIError.unauthorized
+                }
+                response = try await route(request, requestID: requestID)
             }
-            response = try await route(request, requestID: requestID)
         } catch let error as CargoRemoteAPIError {
             response = failure(error, requestID: requestID)
         } catch {
@@ -749,6 +760,11 @@ final class CargoRemoteAPIRouter {
             throw CargoRemoteAPIError.badRequest("Expected a JSON remote command.")
         }
 
+        // A paired client shares library items only. A file path is a local CLI operation.
+        if case .createTheaterShare(let filePath, _, _, _, _, _, _, _, _) = command, filePath != nil {
+            throw CargoRemoteAPIError.badRequest(TheaterError.filePathNotAllowedRemotely.errorDescription ?? "A paired client cannot share a file path.")
+        }
+
         do {
             let snapshot = try await controller.execute(command, clientID: clientID)
             return success(snapshot, requestID: requestID)
@@ -1000,6 +1016,31 @@ final class CargoRemoteAPIRouter {
         let parts = authorization.split(separator: " ", maxSplits: 1).map(String.init)
         guard parts.count == 2, parts[0].lowercased() == "bearer" else { return false }
         return constantTimeEquals(parts[1], token)
+    }
+
+    /// The local CLI route needs the CLI token and a loopback peer.
+    private func isLocalCLIAuthorized(_ request: CargoAPIRequest) -> Bool {
+        guard let localCLIToken, !localCLIToken.isEmpty,
+              let address = request.remoteAddress, address == "127.0.0.1" || address == "::1",
+              let authorization = request.headers["authorization"] else { return false }
+        let parts = authorization.split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2, parts[0].lowercased() == "bearer" else { return false }
+        return constantTimeEquals(parts[1], localCLIToken)
+    }
+
+    private func localTheaterShare(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+        guard request.body.count <= 16 * 1024,
+              let payload = try? decoder.decode(CargoLocalTheaterShareRequest.self, from: request.body),
+              !payload.filePath.isEmpty else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON file path.")
+        }
+        guard let sharing = controller as? CargoLocalTheaterSharing else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await sharing.createLocalTheaterShare(payload), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo rejected the share.")
+        }
     }
 
     private func clientID(from request: CargoAPIRequest) throws -> UUID? {

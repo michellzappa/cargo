@@ -106,6 +106,23 @@ extension CargoCoordinator: TheaterShareStore {
         return share
     }
 
+    /// Creates a share for a local file path that came from the CLI. The resolved path
+    /// (symlinks and `..` followed) must sit inside the library folder.
+    @discardableResult
+    func createTheaterShare(
+        scopedFileURL: URL,
+        title: String? = nil,
+        options: TheaterCreateOptions? = nil
+    ) throws -> TheaterShare {
+        guard let root = libraryRootURL() else {
+            throw SettingsError.libraryRootMissing
+        }
+        let accessing = root.startAccessingSecurityScopedResource()
+        defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+        let real = try TheaterPathPolicy.authorize(scopedFileURL, allowedRoots: [root])
+        return try createTheaterShare(fileURL: real, title: title, options: options)
+    }
+
     /// Looks up TMDB poster, year, rating, and short overview for a Theater share
     /// created from a local file or folder outside the enriched library.
     func enrichTheaterShareMetadata(

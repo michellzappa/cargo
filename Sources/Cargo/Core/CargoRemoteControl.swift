@@ -881,34 +881,18 @@ final class CargoRemoteController: CargoRemoteControlling {
                 state: state.twin()
             )
         case .createTheaterShare(let filePath, let libraryItemID, let season, let episode, let title, let expiresAfterDays, let maxFullViews, let maxUniqueViewers, let allowDownload):
-            let defaults = coordinator.state.settings.defaultTheaterOptions
-            let options = TheaterCreateOptions(
-                expiresAfterDays: expiresAfterDays ?? defaults.expiresAfterDays,
-                maxFullViews: maxFullViews ?? defaults.maxFullViews,
-                maxUniqueViewers: maxUniqueViewers ?? defaults.maxUniqueViewers,
-                allowDownload: allowDownload ?? defaults.allowDownload
-            )
-            let share: TheaterShare
-            if let libraryItemID, !libraryItemID.isEmpty {
-                guard let item = coordinator.state.libraryItems.first(where: { $0.id == libraryItemID }) else {
-                    throw CargoRemoteControlError.targetNotFound("library item \(libraryItemID)")
-                }
-                share = try coordinator.createTheaterShare(forLibraryItem: item, season: season, episode: episode, title: title, options: options)
-            } else if let filePath, !filePath.isEmpty {
-                share = try coordinator.createTheaterShare(
-                    fileURL: URL(fileURLWithPath: filePath),
-                    title: title,
-                    options: options
-                )
-            } else {
-                throw CargoRemoteControlError.targetNotFound("file path or library item id")
+            // A paired client may share a library item only. A file path is a local-only
+            // operation (`createLocalTheaterShare`). Fail closed.
+            guard filePath == nil else { throw TheaterError.filePathNotAllowedRemotely }
+            guard let libraryItemID, !libraryItemID.isEmpty else {
+                throw CargoRemoteControlError.targetNotFound("library item id")
             }
-            if coordinator.theaterExposureStatus?.funnelActive != true {
-                await coordinator.refreshTheaterExposureStatus()
+            let options = theaterOptions(expiresAfterDays: expiresAfterDays, maxFullViews: maxFullViews, maxUniqueViewers: maxUniqueViewers, allowDownload: allowDownload)
+            guard let item = coordinator.state.libraryItems.first(where: { $0.id == libraryItemID }) else {
+                throw CargoRemoteControlError.targetNotFound("library item \(libraryItemID)")
             }
-            if let url = URL(string: coordinator.theaterURLString(for: share)) {
-                createdTheaterLink = CargoRemoteTheaterLink(title: share.title, url: url)
-            }
+            let share = try coordinator.createTheaterShare(forLibraryItem: item, season: season, episode: episode, title: title, options: options)
+            createdTheaterLink = await theaterLink(for: share)
         case .updateTheaterShare(let idOrToken, let expiresAfterDays, let maxFullViews, let maxUniqueViewers, let allowDownload):
             _ = try coordinator.updateTheaterShare(
                 idOrToken: idOrToken,
@@ -929,6 +913,71 @@ final class CargoRemoteController: CargoRemoteControlling {
         }
         var response = snapshot(clientID: clientID)
         response.createdTheaterLink = createdTheaterLink
+        return response
+    }
+}
+
+extension CargoRemoteController {
+    fileprivate func theaterOptions(expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?) -> TheaterCreateOptions {
+        let defaults = coordinator.state.settings.defaultTheaterOptions
+        return TheaterCreateOptions(
+            expiresAfterDays: expiresAfterDays ?? defaults.expiresAfterDays,
+            maxFullViews: maxFullViews ?? defaults.maxFullViews,
+            maxUniqueViewers: maxUniqueViewers ?? defaults.maxUniqueViewers,
+            allowDownload: allowDownload ?? defaults.allowDownload
+        )
+    }
+
+    fileprivate func theaterLink(for share: TheaterShare) async -> CargoRemoteTheaterLink? {
+        if coordinator.theaterExposureStatus?.funnelActive != true {
+            await coordinator.refreshTheaterExposureStatus()
+        }
+        guard let url = URL(string: coordinator.theaterURLString(for: share)) else { return nil }
+        return CargoRemoteTheaterLink(title: share.title, url: url)
+    }
+}
+
+/// A Theater share of a local file path. Only `cargoctl` on this Mac may ask for it,
+/// through the local CLI route. The path must sit inside the library folder.
+struct CargoLocalTheaterShareRequest: Codable, Equatable, Sendable {
+    var filePath: String
+    var title: String?
+    var expiresAfterDays: Int?
+    var maxFullViews: Int?
+    var maxUniqueViewers: Int?
+    var allowDownload: Bool?
+
+    init(filePath: String, title: String? = nil, expiresAfterDays: Int? = nil, maxFullViews: Int? = nil,
+         maxUniqueViewers: Int? = nil, allowDownload: Bool? = nil) {
+        self.filePath = filePath
+        self.title = title
+        self.expiresAfterDays = expiresAfterDays
+        self.maxFullViews = maxFullViews
+        self.maxUniqueViewers = maxUniqueViewers
+        self.allowDownload = allowDownload
+    }
+}
+
+@MainActor
+protocol CargoLocalTheaterSharing: AnyObject {
+    func createLocalTheaterShare(_ request: CargoLocalTheaterShareRequest) async throws -> CargoRemoteSnapshot
+}
+
+extension CargoRemoteController: CargoLocalTheaterSharing {
+    func createLocalTheaterShare(_ request: CargoLocalTheaterShareRequest) async throws -> CargoRemoteSnapshot {
+        let options = theaterOptions(
+            expiresAfterDays: request.expiresAfterDays,
+            maxFullViews: request.maxFullViews,
+            maxUniqueViewers: request.maxUniqueViewers,
+            allowDownload: request.allowDownload
+        )
+        let share = try coordinator.createTheaterShare(
+            scopedFileURL: URL(fileURLWithPath: request.filePath),
+            title: request.title,
+            options: options
+        )
+        var response = snapshot(clientID: nil)
+        response.createdTheaterLink = await theaterLink(for: share)
         return response
     }
 }

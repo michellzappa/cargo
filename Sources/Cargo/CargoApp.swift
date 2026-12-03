@@ -184,10 +184,12 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bonjour.stop()
         do {
             let token = try keychainStore.ensureRemoteAPIToken()
+            let localCLIToken = try keychainStore.ensureLocalCLIToken()
             let scope = coordinator.state.settings.remoteNetworkScope
             let router = CargoRemoteAPIRouter(
                 controller: remoteAPIController,
                 token: token,
+                localCLIToken: localCLIToken,
                 eventFeed: remoteAPIEventFeed,
                 presenceRegistry: coordinator.remotePresenceRegistry,
                 playerRegistry: remotePlayerRegistry,

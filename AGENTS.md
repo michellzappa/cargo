@@ -78,6 +78,10 @@ zip plus `SHA256SUMS` to GitHub Releases.
 
 ## Traps
 
+- A paired client must never create a Theater link from a file path. `/v1/commands`
+  refuses `filePath` in `createTheaterShare`. `cargoctl theater share <path>` uses
+  `/v1/local/theater-share` (CLI token, loopback only), and
+  `TheaterPathPolicy` keeps the resolved path inside the library folder.
 - This repo has no Actions secrets. Every release run failed, so `v0.4.0`
   and `v0.8.0` are tags with no GitHub release.
 - `scripts/build-number.sh` prints the build number (commit count) and the

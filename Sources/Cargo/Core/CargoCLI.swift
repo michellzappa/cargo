@@ -606,9 +606,11 @@ enum CargoCLI {
     }
 
     private static func residentData(
-        path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 120
+        path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 120, localOnly: Bool = false
     ) async throws -> Any {
-        guard let token = KeychainStore().readRemoteAPIToken(), !token.isEmpty else {
+        // The local-only routes take the CLI token. Paired clients never get it.
+        let token = localOnly ? KeychainStore().readLocalCLIToken() : KeychainStore().readRemoteAPIToken()
+        guard let token, !token.isEmpty else {
             throw Failure(message: "Could not read the resident API token from Keychain. Open Cargo once, then retry.")
         }
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)\(path)")!)
@@ -1252,11 +1254,24 @@ enum CargoCLI {
             }
         }
         let remoteCommand = try parseTheaterCommand(arguments)
-        let snapshotData = try await residentData(
-            path: "/v1/commands",
-            method: "POST",
-            body: JSONEncoder().encode(remoteCommand)
-        )
+        let snapshotData: Any
+        if let local = localTheaterShareRequest(for: remoteCommand) {
+            // A file path never goes through /v1/commands. It uses the local CLI route,
+            // and the resident accepts only paths inside the library folder.
+            let encoder = JSONEncoder()
+            snapshotData = try await residentData(
+                path: CargoRemoteAPIRouter.localTheaterSharePath,
+                method: "POST",
+                body: encoder.encode(local),
+                localOnly: true
+            )
+        } else {
+            snapshotData = try await residentData(
+                path: "/v1/commands",
+                method: "POST",
+                body: JSONEncoder().encode(remoteCommand)
+            )
+        }
         if action == "share",
            let snapshot = snapshotData as? [String: Any],
            let shares = snapshot["theaterShares"] as? [[String: Any]],
@@ -1274,6 +1289,23 @@ enum CargoCLI {
             return updated
         }
         return ["ok": true]
+    }
+
+    /// The local-route body for a `theater share <path>` command. Nil for every other command.
+    /// The path is made absolute here, because the resident has another working folder.
+    static func localTheaterShareRequest(for command: CargoRemoteCommand) -> CargoLocalTheaterShareRequest? {
+        guard case .createTheaterShare(let filePath?, _, _, _, let title, let days, let views, let viewers, let download) = command else {
+            return nil
+        }
+        let absolute = URL(fileURLWithPath: (filePath as NSString).expandingTildeInPath).standardizedFileURL.path
+        return CargoLocalTheaterShareRequest(
+            filePath: absolute,
+            title: title,
+            expiresAfterDays: days,
+            maxFullViews: views,
+            maxUniqueViewers: viewers,
+            allowDownload: download
+        )
     }
 
     static func parseTheaterCommand(_ arguments: [String]) throws -> CargoRemoteCommand {
