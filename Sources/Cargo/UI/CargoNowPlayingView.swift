@@ -40,6 +40,8 @@ final class CargoNowPlayingView: NSStackView {
     private let toggleButton = NSButton()
     private let forwardButton = NSButton()
     private let moreButton = NSButton()
+    /// Who watches. One click switches it.
+    private let audienceButton = NSButton()
     private var screen: CargoRemotePlayerState?
     private var timer: Timer?
 
@@ -57,7 +59,13 @@ final class CargoNowPlayingView: NSStackView {
         configure(moreButton, symbol: "ellipsis.circle", label: "More Now Playing actions", action: #selector(showMore))
         let spacer = NSView()
         spacer.translatesAutoresizingMaskIntoConstraints = false
-        let buttons = NSStackView(views: [backButton, toggleButton, forwardButton, spacer, moreButton])
+        audienceButton.bezelStyle = .inline
+        audienceButton.controlSize = .small
+        audienceButton.imagePosition = .imageLeading
+        audienceButton.target = self
+        audienceButton.action = #selector(switchAudience)
+        audienceButton.translatesAutoresizingMaskIntoConstraints = false
+        let buttons = NSStackView(views: [backButton, toggleButton, forwardButton, spacer, audienceButton, moreButton])
         buttons.orientation = .horizontal
         buttons.spacing = 10
         buttons.translatesAutoresizingMaskIntoConstraints = false
@@ -107,10 +115,20 @@ final class CargoNowPlayingView: NSStackView {
         detailLabel.stringValue = "\(current.screenName) · \(CargoNowPlayingFormat.progress(of: current))"
         let duration = current.durationSeconds ?? 0
         progressBar.fraction = duration > 0 ? CargoHandoff.estimatedPosition(of: current, at: Date()) / duration : 0
+        let audience = current.audience ?? .me
+        audienceButton.title = coordinator.watchState.audienceNames.name(for: audience)
+        audienceButton.image = Theme.symbol(audience.isShared ? "person.2.fill" : "person.fill", pointSize: 11)
+        audienceButton.toolTip = "Click to switch who watches"
+        audienceButton.setAccessibilityLabel("Watching: \(audienceButton.title). Click to switch.")
         let playing = current.status == .playing
         toggleButton.image = Theme.symbol(playing ? "pause.fill" : "play.fill", pointSize: 13)
         toggleButton.setAccessibilityLabel(playing ? "Pause" : "Play")
         toggleButton.isEnabled = current.status != .loading
+    }
+
+    @objc private func switchAudience() {
+        guard let screen else { return }
+        send(.setAudience((screen.audience ?? .me).next()))
     }
 
     @objc private func back() { send(.skip(seconds: -10)) }

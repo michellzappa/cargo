@@ -62,6 +62,10 @@ extension CargoRemoteKit.CargoRemoteSnapshot {
         title?.ref.map { titleState(for: $0) }
     }
 
+    func titleState(for title: CargoPersonalTitle?, viewer: CargoAudienceID?) -> CargoTitleState? {
+        title?.ref.map { titleState(for: $0, viewer: viewer) }
+    }
+
     /// On the Watchlist: a Cargo save or an imported IMDb watchlist row. A watched title is never on it.
     func isOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
         titleState(for: title)?.onWatchlist == true
@@ -72,7 +76,7 @@ extension CargoRemoteKit.CargoRemoteSnapshot {
         imdbLiteBookmarks.contains { $0.id == hit.id }
     }
 
-    func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false) -> [CargoTitleMark] {
-        CargoTitleMark.marks(for: titleState(for: title), inLibrary: inLibrary)
+    func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false, viewer: CargoAudienceID? = nil) -> [CargoTitleMark] {
+        CargoTitleMark.marks(for: titleState(for: title, viewer: viewer), inLibrary: inLibrary)
     }
 }

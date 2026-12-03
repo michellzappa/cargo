@@ -24,6 +24,10 @@ final class CargoTVOSClientModel {
     var playbackStartPosition: Double?
     var playerController: CargoTVOSPlayerController?
     var screenName: String
+    /// Who watches on this Apple TV. Kept on the device and reported to the
+    /// resident. Home rows and Play follow it. It never reads tvOS user
+    /// profiles or iCloud accounts: the household does not switch them.
+    private(set) var currentAudience: CargoAudienceID
     /// Library item the Top Shelf asked to open. The Library tab consumes it.
     var pendingTitleID: String?
     var actionError: String?
@@ -62,6 +66,7 @@ final class CargoTVOSClientModel {
         let itemID: String
         let season: Int?
         let episode: Int?
+        let audience: CargoAudienceID
         var sequence: UInt64 = 0
     }
 
@@ -72,6 +77,8 @@ final class CargoTVOSClientModel {
         clientID = UserDefaults.standard.string(forKey: "clientID").flatMap(UUID.init) ?? UUID()
         UserDefaults.standard.set(clientID.uuidString, forKey: "clientID")
         screenName = Self.storedScreenName()
+        currentAudience = UserDefaults.standard.string(forKey: "currentAudience")
+            .map(CargoAudienceID.init(rawValue:)).flatMap { $0.isKnown ? $0 : nil } ?? .me
         residentName = UserDefaults.standard.string(forKey: "residentName")
         hasSavedResident = CargoSharedCredentialStore().read() != nil
             || (!address.isEmpty && CargoTVOSCredentials().readToken()?.isEmpty == false)
@@ -119,6 +126,76 @@ final class CargoTVOSClientModel {
 
     var continueWatching: [CargoContinueWatchingEntry] { snapshot?.continueWatching ?? [] }
 
+    // MARK: Audience
+
+    var audienceNames: CargoAudienceNames { snapshot?.audienceNames ?? .init() }
+
+    /// Home rows: the current audience first, then the other one. A row appears when it has entries.
+    var continueRows: [(audience: CargoAudienceID, entries: [CargoContinueWatchingEntry])] {
+        let order: [CargoAudienceID] = [currentAudience] + CargoAudienceID.known.filter { $0 != currentAudience }
+        return order.compactMap { audience in
+            let entries = snapshot?.continueWatching(for: audience) ?? []
+            return entries.isEmpty ? nil : (audience, entries)
+        }
+    }
+
+    /// Who watches this title if it starts now: its remembered choice, else the current audience.
+    func audience(for item: CargoRemoteLibraryItem) -> CargoAudienceID {
+        snapshot?.playAudience(for: item, current: currentAudience) ?? currentAudience
+    }
+
+    func isShared(_ item: CargoRemoteLibraryItem) -> Bool {
+        snapshot?.personalCatalog.rememberedAudience(for: item.personalTitle) == .together
+    }
+
+    /// Keeps the audience on the device and reports it to the resident.
+    func setCurrentAudience(_ audience: CargoAudienceID) {
+        guard audience.isKnown else { return }
+        currentAudience = audience
+        UserDefaults.standard.set(audience.rawValue, forKey: "currentAudience")
+        reportPlayerState(force: true)
+    }
+
+    /// The chip. It switches the current audience. A title with a remembered
+    /// audience follows, so the chip always shows what Play does.
+    func switchAudience(to audience: CargoAudienceID, for item: CargoRemoteLibraryItem? = nil) {
+        setCurrentAudience(audience)
+        if let item, let title = item.personalTitle,
+           snapshot?.personalCatalog.rememberedAudience(for: title) != nil {
+            setRememberedAudience(audience, for: item)
+        }
+    }
+
+    /// The "Watch together" toggle: on remembers Together, off forgets the choice.
+    func setShared(_ shared: Bool, for item: CargoRemoteLibraryItem) {
+        setRememberedAudience(shared ? .together : nil, for: item)
+    }
+
+    private func setRememberedAudience(_ audience: CargoAudienceID?, for item: CargoRemoteLibraryItem) {
+        guard let title = item.personalTitle, let api else { return }
+        Task {
+            if let fresh = try? await api.execute(.editPersonalCatalog(.setDefaultAudience(title: title, audience: audience))),
+               self.api === api {
+                snapshot = fresh
+            }
+        }
+    }
+
+    /// Moves the current playback to another audience at the same position.
+    func switchPlaybackAudience(to audience: CargoAudienceID) async {
+        setCurrentAudience(audience)
+        guard let controller = playerController, controller.session.audience != audience else { return }
+        let position = controller.positionSeconds
+        let item = snapshot?.library.first { $0.id == controller.itemID }
+        if let item, let title = item.personalTitle, snapshot?.personalCatalog.rememberedAudience(for: title) != nil {
+            setRememberedAudience(audience, for: item)
+        }
+        await startPlayback(
+            itemID: controller.itemID, season: controller.session.season, episode: controller.session.episode,
+            startAt: position > 5 ? position : 0, audience: audience
+        )
+    }
+
     // MARK: Episodes and next up (the rule lives in CargoRemoteKit)
 
     func libraryEpisodes(of item: CargoRemoteLibraryItem) -> [CargoEpisodeKey] {
@@ -129,8 +206,13 @@ final class CargoTVOSClientModel {
         snapshot?.isWatched(item, episode: episode) == true
     }
 
+    /// Watched by the audience that plays this title now.
+    func isSeen(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey) -> Bool {
+        snapshot?.hasSeen(item, episode: episode, as: audience(for: item)) == true
+    }
+
     func nextUp(for item: CargoRemoteLibraryItem) -> CargoNextUp {
-        snapshot?.nextUp(for: item) ?? .init(episode: nil, progress: nil, date: nil)
+        snapshot?.nextUp(for: item, audience: audience(for: item)) ?? .init(episode: nil, progress: nil, date: nil)
     }
 
     /// The episode after the one that plays now, when it is on the SSD.
@@ -204,7 +286,9 @@ final class CargoTVOSClientModel {
         guard let api, isConnected, let title = item.personalTitle else { return }
         do {
             snapshot = try await api.execute(.editPersonalCatalog(.setWatched(
-                title: title, episode: episode?.personalEpisode, watched: watched, requestID: UUID()
+                title: title, episode: episode?.personalEpisode, watched: watched, requestID: UUID(),
+                // Unmarking clears every audience. Marking counts for who watches the title.
+                audience: watched ? audience(for: item) : nil
             )))
         } catch {
             actionError = error.localizedDescription
@@ -390,9 +474,9 @@ final class CargoTVOSClientModel {
         return result
     }
 
-    func playbackPosition(itemID: String, season: Int? = nil, episode: Int? = nil) -> Double? {
+    func playbackPosition(itemID: String, season: Int? = nil, episode: Int? = nil, audience: CargoAudienceID = .me) -> Double? {
         guard let position = snapshot?.playbackProgress.first(where: {
-            $0.libraryItemID == itemID && $0.season == season && $0.episode == episode
+            $0.libraryItemID == itemID && $0.season == season && $0.episode == episode && $0.audience == audience
         })?.positionSeconds,
               position > 0, position <= 86_400 else { return nil }
         return position
@@ -404,11 +488,13 @@ final class CargoTVOSClientModel {
 
     /// Plays from a click on the TV. A second click while the first start
     /// is in flight does nothing. `startAt: 0` starts over.
-    func play(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, startAt: Double? = nil) async {
+    func play(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, startAt: Double? = nil, audience requested: CargoAudienceID? = nil) async {
         guard pendingPlaybackKey == nil else { return }
         pendingPlaybackKey = Self.playbackKey(itemID: item.id, episode: episode)
         defer { pendingPlaybackKey = nil }
-        await startPlayback(itemID: item.id, season: episode?.season, episode: episode?.episode, startAt: startAt)
+        await startPlayback(
+            itemID: item.id, season: episode?.season, episode: episode?.episode, startAt: startAt, audience: requested ?? audience(for: item)
+        )
     }
 
     func startPlayback(
@@ -416,20 +502,24 @@ final class CargoTVOSClientModel {
         season: Int? = nil,
         episode: Int? = nil,
         startAt: Double? = nil,
-        issuedBy: String? = nil
+        issuedBy: String? = nil,
+        audience requested: CargoAudienceID? = nil
     ) async {
         guard let api, isConnected else {
             playbackError = "Connect Cargo to play from your Library."
             return
         }
         do {
-            let session = try await api.createPlaybackSession(itemID: itemID, season: season, episode: episode)
+            // A command without an audience plays for the title's choice, else the current audience.
+            let audience = requested ?? snapshot?.library.first(where: { $0.id == itemID })
+                .map { snapshot?.playAudience(for: $0, current: currentAudience) ?? currentAudience } ?? currentAudience
+            let session = try await api.createPlaybackSession(itemID: itemID, season: season, episode: episode, audience: audience)
             guard self.api === api, isConnected else {
                 try? await api.revokePlaybackSession(id: session.id)
                 return
             }
-            playbackConnections[session.id] = PlaybackConnection(api: api, itemID: itemID, season: season, episode: episode)
-            let position = startAt ?? playbackPosition(itemID: itemID, season: season, episode: episode)
+            playbackConnections[session.id] = PlaybackConnection(api: api, itemID: itemID, season: season, episode: episode, audience: session.audience)
+            let position = startAt ?? playbackPosition(itemID: itemID, season: season, episode: episode, audience: session.audience)
             playbackStartPosition = (position ?? 0) > 0 ? position : nil
             let controller = CargoTVOSPlayerController(session: session, itemID: itemID)
             if let issuedBy, !issuedBy.isEmpty { controller.showBanner("Playing from \(issuedBy)") }
@@ -465,7 +555,8 @@ final class CargoTVOSClientModel {
         if playbackConnections[session.id]?.sequence == connection.sequence, api === connection.api,
            var current = snapshot {
             current.playbackProgress.removeAll {
-                $0.libraryItemID == connection.itemID && $0.season == connection.season && $0.episode == connection.episode
+                $0.libraryItemID == connection.itemID && $0.season == connection.season
+                    && $0.episode == connection.episode && $0.audience == connection.audience
             }
             if let progress = result.progress { current.playbackProgress.append(progress) }
             snapshot = current
@@ -569,11 +660,14 @@ final class CargoTVOSClientModel {
     private func run(_ command: CargoRemotePlayerCommand) async {
         let controller = playerController
         switch command.action {
-        case let .play(itemID, season, episode, startAt):
+        case let .play(itemID, season, episode, startAt, audience):
             await startPlayback(
                 itemID: itemID, season: season, episode: episode,
-                startAt: startAt, issuedBy: command.issuedByName
+                startAt: startAt, issuedBy: command.issuedByName, audience: audience
             )
+            return
+        case let .setAudience(audience):
+            await switchPlaybackAudience(to: audience)
             return
         case .pause:
             controller?.pause()
@@ -620,7 +714,10 @@ final class CargoTVOSClientModel {
             reportPlayerState(force: true)
             return
         }
-        await startPlayback(itemID: controller.itemID, season: next.season, episode: next.episode, startAt: 0)
+        await startPlayback(
+            itemID: controller.itemID, season: next.season, episode: next.episode, startAt: 0,
+            audience: controller.session.audience
+        )
     }
 
     // MARK: Player state
@@ -656,6 +753,7 @@ final class CargoTVOSClientModel {
                 errorMessage: commandError?.message ?? controller.failure,
                 sleepTimerEndsAt: controller.sleepTimer?.endsAt,
                 sleepAtEndOfItem: controller.sleepTimer?.atEndOfItem ?? false,
+                audience: controller.session.audience,
                 updatedAt: now
             )
         } else {
@@ -669,6 +767,7 @@ final class CargoTVOSClientModel {
                 season: season,
                 episode: episode,
                 errorMessage: commandError?.message,
+                audience: currentAudience,
                 updatedAt: now
             )
         }
@@ -676,7 +775,8 @@ final class CargoTVOSClientModel {
             state.status.rawValue, state.libraryItemID ?? "", "\(state.season ?? -1)", "\(state.episode ?? -1)",
             state.subtitleTrackID ?? "-", state.audioTrackID ?? "-", "\(state.subtitleTracks.count)",
             "\(state.audioTracks.count)", state.errorMessage ?? "",
-            "\(state.sleepTimerEndsAt?.timeIntervalSince1970 ?? 0)", "\(state.sleepAtEndOfItem)"
+            "\(state.sleepTimerEndsAt?.timeIntervalSince1970 ?? 0)", "\(state.sleepAtEndOfItem)",
+            state.audience?.rawValue ?? "-"
         ].joined(separator: "|")
         let heartbeat = state.status == .playing && now.timeIntervalSince(lastPostedAt) >= 5
         guard force || signature != lastPostedSignature || heartbeat else { return }

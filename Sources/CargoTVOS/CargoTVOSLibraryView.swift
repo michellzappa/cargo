@@ -19,10 +19,17 @@ struct CargoTVOSShelvesView: View {
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
                     }
-                    let continueItems = model.continueWatching
-                    if !continueItems.isEmpty {
-                        CargoTVOSShelf(title: "Continue Watching") {
-                            ForEach(continueItems) { entry in
+                    HStack {
+                        CargoAudienceChip(audience: model.currentAudience, names: model.audienceNames) { next in
+                            model.setCurrentAudience(next)
+                        }
+                        .cargoSecondaryButtonStyle()
+                        Spacer()
+                    }
+                    .focusSection()
+                    ForEach(model.continueRows, id: \.audience) { row in
+                        CargoTVOSShelf(title: model.audienceNames.continueRowTitle(for: row.audience)) {
+                            ForEach(row.entries) { entry in
                                 CargoTVOSContinueCard(entry: entry)
                             }
                         }
@@ -443,7 +450,7 @@ private struct CargoTVOSContinueCard: View {
 
     var body: some View {
         Button {
-            Task { await model.play(item, episode: entry.nextUp.episode) }
+            Task { await model.play(item, episode: entry.nextUp.episode, audience: entry.audience) }
         } label: {
             VStack(alignment: .leading, spacing: 16) {
                 CargoTVOSArtwork(url: imageURL, symbol: item.fallbackSymbol)
@@ -472,7 +479,7 @@ private struct CargoTVOSContinueCard: View {
             }
         }
         .buttonStyle(.borderless)
-        .onPlayPauseCommand { Task { await model.play(item, episode: entry.nextUp.episode) } }
+        .onPlayPauseCommand { Task { await model.play(item, episode: entry.nextUp.episode, audience: entry.audience) } }
         .contextMenu { CargoTVOSTitleActions(item: item) }
         .task(id: item.id) { await model.loadDetails(for: item) }
         .accessibilityElement(children: .combine)

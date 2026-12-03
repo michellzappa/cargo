@@ -235,7 +235,8 @@ final class CargoClientModel {
             let registration = CargoRemotePresenceRegistration(
                 id: clientID,
                 name: name.isEmpty ? defaultClientName : name,
-                platform: Self.presencePlatform
+                platform: Self.presencePlatform,
+                owner: ownerPerson
             )
             let remotePresence = try await remote.registerPresence(registration)
             let remoteSnapshot = try await remote.snapshot()
@@ -372,7 +373,9 @@ final class CargoClientModel {
 
     func startPlayback(_ target: CargoPlaybackRequest) async throws -> CargoRemotePlaybackSession {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
-        let session = try await api.createPlaybackSession(itemID: target.itemID, season: target.season, episode: target.episode)
+        let session = try await api.createPlaybackSession(
+            itemID: target.itemID, season: target.season, episode: target.episode, audience: target.audience
+        )
         guard self.api === api, isConnected else {
             try? await api.revokePlaybackSession(id: session.id)
             throw WatchlistConnectionError.offline
@@ -386,12 +389,47 @@ final class CargoClientModel {
         try? await connection.api.revokePlaybackSession(id: session.id)
     }
 
-    func playbackPosition(itemID: String, season: Int? = nil, episode: Int? = nil) -> Double? {
+    func playbackPosition(itemID: String, season: Int? = nil, episode: Int? = nil, audience: CargoAudienceID = .me) -> Double? {
         guard let position = snapshot?.playbackProgress.first(where: {
-            $0.libraryItemID == itemID && $0.season == season && $0.episode == episode
+            $0.libraryItemID == itemID && $0.season == season && $0.episode == episode && $0.audience == audience
         })?.positionSeconds,
               position > 0, position <= 86_400 else { return nil }
         return position
+    }
+
+    /// What Play does for a Library item: use an audience, or ask first.
+    func audienceChoice(itemID: String) -> CargoAudienceChoice {
+        let device = ownerAudience ?? .me
+        guard let item = snapshot?.library.first(where: { $0.id == itemID }) else { return .use(device) }
+        return snapshot?.audienceChoice(for: item, deviceDefault: device) ?? .use(device)
+    }
+
+    var audienceNames: CargoAudienceNames { snapshot?.audienceNames ?? .init() }
+
+    /// The person this iPhone belongs to. Set in Settings, kept on the device.
+    var ownerPerson: CargoPersonID = UserDefaults.standard.string(forKey: "ownerPerson")
+        .map(CargoPersonID.init(rawValue:)).flatMap { $0.isKnown ? $0 : nil } ?? .me
+
+    /// The audience of the owner alone. Watched and Up Next on this device follow it.
+    var ownerAudience: CargoAudienceID? { CargoAudienceID(people: [ownerPerson]) }
+
+    func setOwnerPerson(_ person: CargoPersonID) {
+        ownerPerson = person
+        UserDefaults.standard.set(person.rawValue, forKey: "ownerPerson")
+        lastHeartbeat = .distantPast
+        Task {
+            guard let api else { return }
+            let registration = CargoRemotePresenceRegistration(
+                id: clientID, name: defaultClientName, platform: Self.presencePlatform, owner: person
+            )
+            _ = try? await api.registerPresence(registration)
+        }
+    }
+
+    /// Remembers who watches a Library item. The title page toggle writes the same value.
+    func setDefaultAudience(itemID: String, to audience: CargoAudienceID) {
+        guard let title = snapshot?.library.first(where: { $0.id == itemID })?.personalTitle else { return }
+        Task { await execute(.editPersonalCatalog(.setDefaultAudience(title: title, audience: audience))) }
     }
 
     @discardableResult
@@ -407,6 +445,7 @@ final class CargoClientModel {
             snapshot?.playbackProgress.removeAll {
                 $0.libraryItemID == connection.target.itemID
                     && $0.season == connection.target.season && $0.episode == connection.target.episode
+                    && $0.audience == session.audience
             }
             if let progress = result.progress {
                 snapshot?.playbackProgress.append(progress)
@@ -673,7 +712,7 @@ final class CargoClientModel {
                 do {
                     currentPresence = try await api.heartbeatPresence(clientID: clientID)
                 } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
-                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: Self.presencePlatform)
+                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: Self.presencePlatform, owner: ownerPerson)
                     currentPresence = try await api.registerPresence(registration)
                     guard self.api === api, !Task.isCancelled else { return }
                     eventRevision = nil
@@ -778,7 +817,7 @@ final class CargoClientModel {
         case .screen(let id):
             let action = CargoRemotePlayerAction.play(
                 libraryItemID: request.itemID, season: request.season, episode: request.episode,
-                startAt: request.startPosition ?? 0
+                startAt: request.startPosition ?? 0, audience: request.audience
             )
             let screenName = name(of: target)
             Task { await sendPlayerCommand(action, to: id, name: screenName) }
@@ -862,7 +901,8 @@ final class CargoClientModel {
             // Wait for the remote sheet to dismiss before the player covers the screen.
             try? await Task.sleep(for: .milliseconds(450))
             requestedLocalPlayback = CargoPlaybackRequest(
-                itemID: itemID, season: player.season, episode: player.episode, startPosition: position
+                itemID: itemID, season: player.season, episode: player.episode, startPosition: position,
+                audience: player.audience
             )
             await sendPlayerCommand(.stop, to: player.screenID, name: player.screenName)
         }
@@ -884,7 +924,10 @@ final class CargoClientModel {
         choose(target.target)
         let start = CargoHandoff.startPosition(positionSeconds: position, durationSeconds: durationSeconds)
         return await sendPlayerCommand(
-            .play(libraryItemID: request.itemID, season: request.season, episode: request.episode, startAt: start ?? 0),
+            .play(
+                libraryItemID: request.itemID, season: request.season, episode: request.episode, startAt: start ?? 0,
+                audience: request.audience
+            ),
             to: id, name: target.name
         )
     }

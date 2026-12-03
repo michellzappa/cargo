@@ -1668,6 +1668,20 @@ struct CargoSettingsView: View {
             } footer: {
                 Text("An Apple TV that shows a QR code can join through this iPhone.")
             }
+            Section {
+                Picker("This iPhone belongs to", selection: Binding(
+                    get: { model.ownerPerson },
+                    set: { model.setOwnerPerson($0) }
+                )) {
+                    ForEach(model.snapshot?.personalCatalog.household ?? CargoPerson.defaults) { person in
+                        Text(person.name).tag(person.id)
+                    }
+                }
+            } header: {
+                Text("Who You Are")
+            } footer: {
+                Text("Watched, Up Next and Play follow this person. The chip on the player adds the other person.")
+            }
             Section("This Device") {
                 Picker(
                     "Start in",

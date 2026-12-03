@@ -3,6 +3,8 @@ import enum CargoRemoteKit.CargoLinkPhase
 import struct CargoRemoteKit.CargoConnectionToastRule
 import struct CargoRemoteKit.CargoTitleAvailability
 import struct CargoRemoteKit.CargoAdvisorReport
+import struct CargoRemoteKit.CargoAudienceID
+import struct CargoRemoteKit.CargoPersonID
 import struct CargoRemoteKit.CargoDiscoverQuery
 import enum CargoRemoteKit.CargoDiscoverKind
 import struct CargoRemoteKit.CargoDiscoverStreamer
@@ -570,6 +572,10 @@ final class CargoRemoteAPIRouter {
               payload.episode.map({ (1...9999).contains($0) }) ?? true else {
             throw CargoRemoteAPIError.badRequest("Season and episode must be supplied together with a valid episode number.")
         }
+        guard payload.audience?.isKnown ?? true else {
+            throw CargoRemoteAPIError.badRequest("Choose me, partner or together.")
+        }
+        let audience = payload.audience ?? .me
         guard let provider = controller as? CargoRemotePlaybackProviding else {
             throw CargoRemoteAPIError.playbackUnavailable("The resident cannot start playback.")
         }
@@ -578,7 +584,8 @@ final class CargoRemoteAPIRouter {
             let target = try provider.playbackTarget(
                 itemID: payload.libraryItemID,
                 season: payload.season,
-                episode: payload.episode
+                episode: payload.episode,
+                audience: audience
             )
             let session = try await playbackSessions.create(from: target)
             let now = Date()
@@ -1009,8 +1016,10 @@ final class CargoRemoteAPIRouter {
     private func validate(_ action: CargoRemotePlayerAction) throws {
         let invalid = CargoRemoteAPIError.badRequest("The player command has an invalid value.")
         switch action {
-        case .play(let id, let season, let episode, let startAt):
-            guard !id.isEmpty, id.count <= 256,
+        case .setAudience(let audience):
+            guard audience.isKnown else { throw invalid }
+        case .play(let id, let season, let episode, let startAt, let audience):
+            guard !id.isEmpty, id.count <= 256, audience?.isKnown ?? true,
                   (season == nil) == (episode == nil),
                   (season ?? 1) > 0, (episode ?? 1) > 0,
                   startAt.map({ $0.isFinite && $0 >= 0 && $0 <= 86_400 * 2 }) ?? true else { throw invalid }
@@ -1041,7 +1050,8 @@ final class CargoRemoteAPIRouter {
         let presence = presenceRegistry.register(CargoRemotePresenceRegistration(
             id: registration.id,
             name: name,
-            platform: registration.platform
+            platform: registration.platform,
+            owner: registration.owner?.isKnown == true ? registration.owner : nil
         ))
         if let peer = presence.clients.first(where: { $0.id == registration.id }) {
             knownScreens.record(peer)
@@ -1405,11 +1415,12 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
     func createPlaybackSession(
         itemID: String,
         season: Int? = nil,
-        episode: Int? = nil
+        episode: Int? = nil,
+        audience: CargoAudienceID? = nil
     ) async throws -> CargoRemotePlaybackSession {
         var playback: CargoRemotePlaybackSession = try await post(
             "v1/playback/sessions",
-            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode)
+            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode, audience: audience)
         )
 
         // The resident returns only a relative playback route. Resolve it on

@@ -1197,8 +1197,14 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
         return field
     }()
     private let osStatusLabel = SettingsForm.caption("")
+    private let partnerField = SettingsForm.textField(placeholder: "Together", width: 180)
 
     override func build() {
+        section("Watching together")
+        partnerField.delegate = self
+        row("Partner", partnerField)
+        note("A show you watch together keeps its own progress and Up Next. Solo viewing never moves it ahead. Leave the name empty to show Together.")
+
         section("Conversion tools")
         row("FFmpeg", ffmpegLabel)
         row("FFprobe", ffprobeLabel)
@@ -1251,6 +1257,7 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
         if let index = languagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == settings.subtitleLanguage }) {
             languagePopup.selectItem(at: index)
         }
+        if !isEditing(partnerField) { partnerField.stringValue = coordinator.dashboardState.personalCatalog.audienceNames.partnerName ?? "" }
         if !isEditing(osUsernameField) { osUsernameField.stringValue = settings.openSubtitlesUsername }
         if !isEditing(osAPIKeyField) { osAPIKeyField.stringValue = settings.openSubtitlesAPIKey }
         let hasPassword = !(coordinator.openSubtitlesCredentials.password.isEmpty)
@@ -1260,7 +1267,19 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
-        if field === osUsernameField {
+        if field === partnerField {
+            let value = partnerField.stringValue
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await coordinator.editPersonalCatalog(.setPersonName(person: .partner, name: value))
+                    statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
+                } catch {
+                    statusLabel.stringValue = error.localizedDescription
+                    refresh()
+                }
+            }
+        } else if field === osUsernameField {
             let value = osUsernameField.stringValue.trimmingCharacters(in: .whitespaces)
             save { $0.openSubtitlesUsername = value }
         } else if field === osAPIKeyField {

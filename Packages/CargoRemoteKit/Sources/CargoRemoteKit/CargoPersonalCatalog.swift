@@ -29,6 +29,15 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
         return imdbKey
     }
 
+    /// Every key the title answers to: the TMDB key and the IMDb key. A setting
+    /// stored under one key is found from a surface that knows only the other.
+    public var keys: [String] {
+        var result: [String] = []
+        if let tmdbID, tmdbID > 0, mediaType != .all { result.append("tmdb:\(mediaType.rawValue):\(tmdbID)") }
+        if let imdbKey { result.append(imdbKey) }
+        return result
+    }
+
     private var imdbKey: String? {
         guard let imdbID, let normalized = CargoIMDbLiteKey.normalized(imdbID), normalized.hasPrefix("tt") else {
             return nil
@@ -92,7 +101,20 @@ public struct CargoPersonalEpisode: Codable, Equatable, Sendable {
 public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
     public var title: CargoPersonalTitle
     public var episode: CargoPersonalEpisode?
-    public var isWatched: Bool?
+    /// Watched by any audience. Setting it to true with no audience means Me.
+    /// Setting it to anything else clears the audiences.
+    public var isWatched: Bool? {
+        didSet {
+            if isWatched != true {
+                audiences = []
+            } else if audiences.isEmpty {
+                audiences = [.me]
+            }
+        }
+    }
+    /// The audiences that watched it, one entry for each distinct audience.
+    /// Data from before audiences decodes as Me.
+    public private(set) var audiences: [CargoAudienceID]
     public var updatedAt: Date
     /// The user does not want to see this title in Discover. Optional so older builds decode the entry.
     public var isNotInterested: Bool?
@@ -103,12 +125,15 @@ public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
     public var trashedAt: Date?
 
     public init(
-        title: CargoPersonalTitle, episode: CargoPersonalEpisode?, isWatched: Bool? = nil, updatedAt: Date,
+        title: CargoPersonalTitle, episode: CargoPersonalEpisode?, isWatched: Bool? = nil,
+        audiences: [CargoAudienceID]? = nil, updatedAt: Date,
         isNotInterested: Bool? = nil, notInterestedAt: Date? = nil, trashedAt: Date? = nil
     ) {
         self.title = title
         self.episode = episode
         self.isWatched = isWatched
+        self.audiences = isWatched == true ? Self.normalized(audiences ?? [.me]) : []
+        if isWatched == true, self.audiences.isEmpty { self.audiences = [.me] }
         self.updatedAt = updatedAt
         self.isNotInterested = isNotInterested
         self.notInterestedAt = notInterestedAt
@@ -117,6 +142,54 @@ public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
 
     /// An entry with no watch state, no Not Interested mark and no trash date holds nothing, so Cargo drops it.
     public var holdsRecord: Bool { isWatched != nil || isNotInterested == true || trashedAt != nil }
+
+    private enum CodingKeys: String, CodingKey { case title, episode, isWatched, audiences, updatedAt, isNotInterested, notInterestedAt, trashedAt }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(CargoPersonalTitle.self, forKey: .title)
+        episode = try c.decodeIfPresent(CargoPersonalEpisode.self, forKey: .episode)
+        let watched = try c.decodeIfPresent(Bool.self, forKey: .isWatched)
+        isWatched = watched
+        let stored = try c.decodeIfPresent([CargoAudienceID].self, forKey: .audiences)
+        audiences = watched == true ? Self.normalized(stored ?? [.me]) : []
+        if watched == true, audiences.isEmpty { audiences = [.me] }
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        isNotInterested = try c.decodeIfPresent(Bool.self, forKey: .isNotInterested)
+        notInterestedAt = try c.decodeIfPresent(Date.self, forKey: .notInterestedAt)
+        trashedAt = try c.decodeIfPresent(Date.self, forKey: .trashedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(isNotInterested, forKey: .isNotInterested)
+        try c.encodeIfPresent(notInterestedAt, forKey: .notInterestedAt)
+        try c.encodeIfPresent(trashedAt, forKey: .trashedAt)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(episode, forKey: .episode)
+        try c.encodeIfPresent(isWatched, forKey: .isWatched)
+        try c.encode(audiences, forKey: .audiences)
+        try c.encode(updatedAt, forKey: .updatedAt)
+    }
+
+    private static func normalized(_ values: [CargoAudienceID]) -> [CargoAudienceID] {
+        Array(Set(values)).sorted()
+    }
+
+    /// Adds an audience. The entry becomes watched.
+    public mutating func markWatched(by audience: CargoAudienceID) {
+        let next = Self.normalized(audiences + [audience])
+        isWatched = true
+        audiences = next
+    }
+
+    /// Removes one audience, or every audience when `audience` is nil. The
+    /// entry stays watched while any audience remains.
+    public mutating func clearWatched(by audience: CargoAudienceID?) {
+        let remaining = audience.map { gone in audiences.filter { $0 != gone } } ?? []
+        isWatched = remaining.isEmpty ? false : true
+        audiences = remaining
+    }
 
     public func matches(title: CargoPersonalTitle, episode: CargoPersonalEpisode?) -> Bool {
         guard self.title.matches(title) else { return false }
@@ -136,23 +209,68 @@ public struct CargoViewingEvent: Codable, Equatable, Identifiable, Sendable {
     public let episode: CargoPersonalEpisode?
     public let watchedAt: Date
     public let source: Source
+    /// Who watched. Events from before audiences decode as Me.
+    public let audience: CargoAudienceID
 
-    public init(id: UUID, title: CargoPersonalTitle, episode: CargoPersonalEpisode?, watchedAt: Date, source: Source) {
+    public init(
+        id: UUID, title: CargoPersonalTitle, episode: CargoPersonalEpisode?, watchedAt: Date, source: Source,
+        audience: CargoAudienceID = .me
+    ) {
         self.id = id
         self.title = title
         self.episode = episode
         self.watchedAt = watchedAt
         self.source = source
+        self.audience = audience
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, title, episode, watchedAt, source, audience }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(CargoPersonalTitle.self, forKey: .title)
+        episode = try c.decodeIfPresent(CargoPersonalEpisode.self, forKey: .episode)
+        watchedAt = try c.decode(Date.self, forKey: .watchedAt)
+        source = try c.decode(Source.self, forKey: .source)
+        audience = try c.decodeIfPresent(CargoAudienceID.self, forKey: .audience) ?? .me
     }
 }
 
 public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
     public var entries: [CargoPersonalMediaEntry]
     public var viewingHistory: [CargoViewingEvent]
+    /// The default audience per title key (`CargoPersonalTitle.key`).
+    public var titleAudiences: [String: CargoAudienceID]
+    /// The household. Empty means the two default people.
+    public var people: [CargoPerson]
 
-    public init(entries: [CargoPersonalMediaEntry] = [], viewingHistory: [CargoViewingEvent] = []) {
+    public init(
+        entries: [CargoPersonalMediaEntry] = [], viewingHistory: [CargoViewingEvent] = [],
+        titleAudiences: [String: CargoAudienceID] = [:], people: [CargoPerson] = []
+    ) {
         self.entries = entries
         self.viewingHistory = viewingHistory
+        self.titleAudiences = titleAudiences
+        self.people = people
+    }
+
+    private enum CodingKeys: String, CodingKey { case entries, viewingHistory, titleAudiences, people }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try c.decodeIfPresent([CargoPersonalMediaEntry].self, forKey: .entries) ?? []
+        viewingHistory = try c.decodeIfPresent([CargoViewingEvent].self, forKey: .viewingHistory) ?? []
+        titleAudiences = try c.decodeIfPresent([String: CargoAudienceID].self, forKey: .titleAudiences) ?? [:]
+        people = try c.decodeIfPresent([CargoPerson].self, forKey: .people) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(entries, forKey: .entries)
+        try c.encode(viewingHistory, forKey: .viewingHistory)
+        if !titleAudiences.isEmpty { try c.encode(titleAudiences, forKey: .titleAudiences) }
+        if !people.isEmpty { try c.encode(people, forKey: .people) }
     }
 
     public func entry(for title: CargoPersonalTitle, episode: CargoPersonalEpisode? = nil) -> CargoPersonalMediaEntry? {
@@ -242,11 +360,16 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
 }
 
 public enum CargoPersonalCatalogChange: Codable, Equatable, Sendable {
-    case setWatched(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, watched: Bool, requestID: UUID)
-    case recordRewatch(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, requestID: UUID)
+    /// `audience` nil means Me when `watched` is true, and every audience when it is false.
+    case setWatched(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, watched: Bool, requestID: UUID, audience: CargoAudienceID? = nil)
+    case recordRewatch(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, requestID: UUID, audience: CargoAudienceID? = nil)
     case removeViewingEvent(id: UUID)
     /// Hides a movie or series from Discover. It never starts or cancels a download. Applying it twice changes nothing.
     case setNotInterested(title: CargoPersonalTitle, notInterested: Bool, requestID: UUID)
+    /// Remembers the audience a title plays for. Nil forgets the choice.
+    case setDefaultAudience(title: CargoPersonalTitle, audience: CargoAudienceID?)
+    /// Names one person of the household. Nil or empty restores the default name.
+    case setPersonName(person: CargoPersonID, name: String?)
 }
 
 extension CargoIMDbLiteSearchHit {
