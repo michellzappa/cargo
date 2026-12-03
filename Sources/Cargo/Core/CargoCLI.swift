@@ -61,6 +61,12 @@ enum CargoCLI {
                                weeks" or "not filling up"), and the largest titles. The forecast uses the bytes added
                                per day over the last 30 days. Deletes do not lower it. --limit <n> sets how many
                                titles show (20 by default). --grep filters them.
+      cleanup [status]         watched clean-up: settings, the titles that are done, and when each leaves the SSD
+      cleanup run [--dry-run]  move every due title to the Trash now, through the library trash queue.
+                               --dry-run lists the titles and moves nothing.
+      cleanup keep <library-id>
+      cleanup unkeep <library-id>
+                               keep a title forever, or let clean-up see it again
       state                    the whole snapshot
       personal-catalog         watched state, Not Interested marks and viewing history
       title-state <key>        one title's state: Library, stage, Watchlist, watched, Not Interested, series progress
@@ -200,6 +206,9 @@ enum CargoCLI {
         }
         if command == "watched" {
             return try await handleWatched(Array(arguments.dropFirst()))
+        }
+        if command == "cleanup" {
+            return try await handleCleanup(Array(arguments.dropFirst()))
         }
         if command == "audience" {
             return try await handleAudience(Array(arguments.dropFirst()))
@@ -1120,6 +1129,60 @@ enum CargoCLI {
             "audiences": ["me", "partner", "together"],
             "titleAudiences": catalog?["titleAudiences"] ?? [String: String]()
         ]
+    }
+
+    // MARK: - Clean-up
+
+    private static func handleCleanup(_ arguments: [String]) async throws -> Any {
+        let snapshot = try await residentSnapshot()
+        guard let raw = snapshot["libraryCleanup"] as? [String: Any] else {
+            throw Failure(message: "The resident has no clean-up report. Update Cargo on the resident.")
+        }
+        let report = try snapshotDecoder.decode(CargoCleanupReport.self, from: JSONSerialization.data(withJSONObject: raw))
+        let now = Date()
+        let formatter = ISO8601DateFormatter()
+        func describe(_ title: CargoCleanupTitle) -> [String: Any] {
+            [
+                "id": title.id, "title": title.title, "doneAt": formatter.string(from: title.doneAt),
+                "leavesAt": formatter.string(from: title.leavesAt), "kept": title.isKept,
+                "status": title.isKept ? "kept" : title.leavesAt <= now ? "due" : "waiting"
+            ]
+        }
+        switch arguments.first ?? "status" {
+        case "status":
+            return [
+                "summary": report.summaryLine(at: now),
+                "enabled": report.settings.enabled,
+                "waitDays": report.settings.waitDays,
+                "libraryOffline": report.libraryOffline,
+                "leavingSoon": report.leavingSoon(at: now).map(describe),
+                "titles": report.titles.map(describe)
+            ] as [String: Any]
+        case "run":
+            let due = report.due(at: now)
+            guard report.settings.enabled else { throw Failure(message: "Clean-up is off. Turn it on in Settings, Automation.") }
+            guard !report.libraryOffline else { throw Failure(message: "The library volume is offline. Cargo moves nothing.") }
+            if arguments.dropFirst().contains("--dry-run") {
+                return ["dryRun": true, "wouldMove": due.map(describe)] as [String: Any]
+            }
+            _ = try await sendCommand(.runLibraryCleanup)
+            return ["requested": due.map(describe), "next": "Run cargoctl pending-trash and cargoctl history to see the result."] as [String: Any]
+        case "keep", "unkeep":
+            guard arguments.count == 2 else { throw Failure(message: "Use cargoctl cleanup keep|unkeep <library-id>.") }
+            let library = snapshot["library"] as? [[String: Any]] ?? []
+            guard let entry = library.first(where: { $0["id"] as? String == arguments[1] }) else {
+                throw Failure(message: "No library title has the ID \(arguments[1]). Run cargoctl library.")
+            }
+            let item = try snapshotDecoder.decode(CargoRemoteLibraryItem.self, from: JSONSerialization.data(withJSONObject: entry))
+            guard let title = item.personalTitle else {
+                throw Failure(message: "\(item.title) has no TMDB match, so clean-up never touches it.")
+            }
+            let keep = arguments[0] == "keep"
+            _ = try await sendCommand(.editPersonalCatalog(.setKeepForever(title: title, keep: keep)))
+            return ["title": item.title, "kept": keep]
+        default:
+            throw Failure(message: "Unknown cleanup action \(arguments[0]). Use status, run, keep or unkeep.")
+        }
     }
 
     // MARK: - Shelves

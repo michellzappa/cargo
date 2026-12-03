@@ -1484,7 +1484,7 @@ final class LibraryPageViewController: PageViewController {
 
     /// The tabs above the list.
     enum Tab: Int, CaseIterable {
-        case all, movies, shows, incomplete, unmatched
+        case all, movies, shows, incomplete, unmatched, leavingSoon
         var label: String {
             switch self {
             case .all: "All"
@@ -1492,6 +1492,7 @@ final class LibraryPageViewController: PageViewController {
             case .shows: "TV Shows"
             case .incomplete: "Incomplete"
             case .unmatched: "Unmatched"
+            case .leavingSoon: "Leaving Soon"
             }
         }
         static let defaultsKey = "cargo.library.tab"
@@ -1847,6 +1848,8 @@ final class LibraryPageViewController: PageViewController {
             return remoteSections(state: state)
         }
         guard let root = coordinator.libraryRootURL() else { return [] }
+        let cleanup = coordinator.dashboardLibraryCleanup
+        let now = Date()
         func row(_ item: LibraryItem) -> ListRow {
             let meta = state.metadata[item.id]
             let url = root.appendingPathComponent(item.relativePath)
@@ -1915,6 +1918,9 @@ final class LibraryPageViewController: PageViewController {
             })
             menu.append(copyAction("Copy Path", url.path))
             menu.append(contentsOf: shelfMoveActions(for: item))
+            if let leaving = cleanup?.badge(forLibraryItem: item.id, now: now) {
+                badge = .warning(leaving)
+            }
             if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
                 badge = .warning(pending.status.label)
             }
@@ -1940,7 +1946,15 @@ final class LibraryPageViewController: PageViewController {
             case .shows: return item.kind == .show && item.shelfID == nil
             case .incomplete: return !coordinator.missingEpisodes(for: item).isEmpty
             case .unmatched: return state.metadata[item.id] == nil
+            case .leavingSoon: return cleanup?.leavingSoon(at: now).contains { $0.id == item.id } == true
             }
+        }
+        if selectedShelfID == nil, tab == .leavingSoon {
+            // The title that leaves first comes first.
+            let order = cleanup?.leavingSoon(at: now).map(\.id) ?? []
+            return [ListSection(rows: visible.sorted {
+                (order.firstIndex(of: $0.id) ?? 0) < (order.firstIndex(of: $1.id) ?? 0)
+            }.map(row))]
         }
         if selectedShelfID != nil {
             return [ListSection(rows: sorted(visible).map(row))]
@@ -1961,6 +1975,8 @@ final class LibraryPageViewController: PageViewController {
     }
 
     private func remoteSections(state: CargoState) -> [ListSection] {
+        let cleanup = coordinator.dashboardLibraryCleanup
+        let now = Date()
         let visible = state.libraryItems.filter { item in
             guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
@@ -1972,6 +1988,7 @@ final class LibraryPageViewController: PageViewController {
             case .shows: return item.kind == .show && item.shelfID == nil
             case .incomplete: return item.kind == .show
             case .unmatched: return false
+            case .leavingSoon: return cleanup?.leavingSoon(at: now).contains { $0.id == item.id } == true
             }
         }
         let rows = sorted(visible).map { item in
@@ -1991,7 +2008,9 @@ final class LibraryPageViewController: PageViewController {
                 title: item.displayTitle,
                 details: [detail],
                 badge: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id }
-                    .map { .warning($0.status.label) } ?? (item.kind == .show ? .neutral("Resident library") : nil),
+                    .map { .warning($0.status.label) }
+                    ?? cleanup?.badge(forLibraryItem: item.id, now: now).map({ .warning($0) })
+                    ?? (item.kind == .show ? .neutral("Resident library") : nil),
                 thumbnail: meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal),
                 primaryAction: openDetail,

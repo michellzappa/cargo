@@ -244,18 +244,21 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
     public var titleAudiences: [String: CargoAudienceID]
     /// The household. Empty means the two default people.
     public var people: [CargoPerson]
+    /// Title keys (`CargoPersonalTitle.keys`) that the person keeps forever. Clean-up never moves them.
+    public var keepForever: [String]
 
     public init(
         entries: [CargoPersonalMediaEntry] = [], viewingHistory: [CargoViewingEvent] = [],
-        titleAudiences: [String: CargoAudienceID] = [:], people: [CargoPerson] = []
+        titleAudiences: [String: CargoAudienceID] = [:], people: [CargoPerson] = [], keepForever: [String] = []
     ) {
         self.entries = entries
         self.viewingHistory = viewingHistory
         self.titleAudiences = titleAudiences
         self.people = people
+        self.keepForever = keepForever
     }
 
-    private enum CodingKeys: String, CodingKey { case entries, viewingHistory, titleAudiences, people }
+    private enum CodingKeys: String, CodingKey { case entries, viewingHistory, titleAudiences, people, keepForever }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -263,6 +266,7 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
         viewingHistory = try c.decodeIfPresent([CargoViewingEvent].self, forKey: .viewingHistory) ?? []
         titleAudiences = try c.decodeIfPresent([String: CargoAudienceID].self, forKey: .titleAudiences) ?? [:]
         people = try c.decodeIfPresent([CargoPerson].self, forKey: .people) ?? []
+        keepForever = try c.decodeIfPresent([String].self, forKey: .keepForever) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -271,6 +275,26 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
         try c.encode(viewingHistory, forKey: .viewingHistory)
         if !titleAudiences.isEmpty { try c.encode(titleAudiences, forKey: .titleAudiences) }
         if !people.isEmpty { try c.encode(people, forKey: .people) }
+        if !keepForever.isEmpty { try c.encode(keepForever, forKey: .keepForever) }
+    }
+
+    /// True when the person keeps the title forever.
+    public func isKept(_ title: CargoPersonalTitle) -> Bool {
+        title.keys.contains { keepForever.contains($0) }
+    }
+
+    /// Keeps the title forever, or lets clean-up see it again. The flag sits under every key of the title.
+    /// Returns false when nothing changed.
+    @discardableResult
+    public mutating func setKeepForever(_ title: CargoPersonalTitle, _ keep: Bool) -> Bool {
+        let before = keepForever
+        let keys = Set(title.keys)
+        if keep {
+            keepForever = Array(Set(keepForever).union(keys)).sorted()
+        } else {
+            keepForever = keepForever.filter { !keys.contains($0) }
+        }
+        return keepForever != before
     }
 
     public func entry(for title: CargoPersonalTitle, episode: CargoPersonalEpisode? = nil) -> CargoPersonalMediaEntry? {
@@ -370,6 +394,8 @@ public enum CargoPersonalCatalogChange: Codable, Equatable, Sendable {
     case setDefaultAudience(title: CargoPersonalTitle, audience: CargoAudienceID?)
     /// Names one person of the household. Nil or empty restores the default name.
     case setPersonName(person: CargoPersonID, name: String?)
+    /// Keeps a title forever, or lets clean-up see it again. Applying it twice changes nothing.
+    case setKeepForever(title: CargoPersonalTitle, keep: Bool)
 }
 
 extension CargoIMDbLiteSearchHit {

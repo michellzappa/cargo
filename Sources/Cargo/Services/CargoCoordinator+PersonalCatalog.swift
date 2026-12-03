@@ -133,6 +133,12 @@ extension CargoCoordinator {
             }
             catalog.setDefaultAudience(try Self.validatedAudience(requested), for: title)
 
+        case .setKeepForever(let target, let keep):
+            guard let title = target.validated() else {
+                throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")
+            }
+            catalog.setKeepForever(title, keep)
+
         case .setPersonName(let person, let name):
             guard person.isKnown else { throw CargoRemoteAPIError.badRequest("Choose a person in the household.") }
             var household = catalog.household

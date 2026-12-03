@@ -247,7 +247,9 @@ public enum CargoServiceAdvisor {
                 suggestions.append("\(add.name) streams \(titleWord(add.titleCount)) from your Watchlist. It is the best service to add.")
             }
             let off = statuses.values.filter { $0 == .notOnMine }.count
-            if !mine.isEmpty { suggestions.append("\(titleWord(off)) from your Watchlist are not on your services.") }
+            if !mine.isEmpty {
+                suggestions.append("\(titleWord(off)) from your Watchlist \(off == 1 ? "is" : "are") not on your services.")
+            }
         }
         if unchecked > 0 {
             suggestions.append("\(titleWord(unchecked)) could not be checked. Try again later.")

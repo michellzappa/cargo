@@ -337,6 +337,30 @@ enum CargoMCP {
             arguments: { input in ["disk"] + options(input) }
         ),
         Tool(
+            name: "cargo_cleanup",
+            description: "Watched clean-up. A title is done when every audience that started it has watched it to the end. Cargo moves a done title to the Trash after the wait (30 days by default) through the library trash queue. Theater links still protect it. keep stops clean-up for a title, unkeep lets it see the title again. run moves the due titles now. It only previews unless confirm is true.",
+            properties: [
+                "action": ["type": "string", "enum": ["status", "run", "keep", "unkeep"]],
+                "library_id": ["type": "string", "description": "Library item ID (movie:... or show:...) for keep or unkeep."],
+                "confirm": ["type": "boolean", "description": "Set true to carry out run. Without it, run only lists what is due."]
+            ],
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "status"
+                switch action {
+                case "status":
+                    return ["cleanup", "status"]
+                case "run":
+                    return ["cleanup", "run"] + ((input["confirm"] as? Bool) == true ? [] : ["--dry-run"])
+                case "keep", "unkeep":
+                    guard let item = input["library_id"] as? String else { throw InvalidArguments(message: "\(action) requires library_id.") }
+                    return ["cleanup", action, item]
+                default:
+                    throw InvalidArguments(message: "Unknown cleanup action \(action).")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_subscriptions",
             description: "List, add, pause, resume, or remove series and feed subscriptions on the running resident.",
             properties: listOptions.merging([

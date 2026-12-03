@@ -439,6 +439,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             theaterSharingEnabled: state.settings.theaterEnabled
         )
         snapshot.libraryDisk = coordinator.libraryDiskSummary
+        snapshot.libraryCleanup = coordinator.libraryCleanupReport()
         snapshot.titleStates = snapshot.makeTitleStates()
         return snapshot
     }
@@ -779,6 +780,8 @@ final class CargoRemoteController: CargoRemoteControlling {
             try coordinator.confirmLocalLibraryTrash(planID: id, clientID: clientID)
         case .cancelLibraryTrash(let id):
             try coordinator.cancelLocalLibraryTrash(id: id)
+        case .runLibraryCleanup:
+            coordinator.runLibraryCleanup()
         case .editPersonalCatalog(let change):
             try await coordinator.applyPersonalCatalogChangeLoadingEpisodes(change)
         case .refresh:

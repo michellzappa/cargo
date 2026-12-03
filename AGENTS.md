@@ -150,6 +150,12 @@ Watchlist list on any platform filters through `isVisibleOnWatchlist`, never
 its own check. Apple TV has no Watchlist list, only the menu. Cargo has no
 automatic fetch from the Watchlist: Get is a manual action.
 
+Watched clean-up (`CargoLibraryCleanup` in CargoRemoteKit, `CargoCoordinator+Cleanup.swift`)
+moves a done title to the Trash through the same queue. Keep Forever is
+`keepForever` in the personal catalog, and `CargoTitleState.isKept` carries it.
+A change to the rule changes its unit tests too. Never move a file by any other
+path.
+
 CargoRemoteKit owns every command, route and snapshot type. The Mac maps its
 domain models to the wire types in `CargoRemoteWireMapping.swift`. A mapping
 never copies a local path, bookmark or credential into a wire type. The test

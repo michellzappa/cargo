@@ -626,6 +626,11 @@ struct CargoTitleDetailView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     }
+                    if let item = resolvedLibraryItem, let line = model.snapshot?.libraryCleanup?.pageLine(forLibraryItem: item.id) {
+                        Label(line, systemImage: "clock.arrow.circlepath")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
 
                     if let awards = presentation?.awards {
                         Label(awards, systemImage: "trophy")
