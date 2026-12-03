@@ -24,6 +24,8 @@ struct TMDBMetadata: Codable, Sendable, Equatable {
     var nextEpisodeToAir: TMDBEpisodeSchedule? = nil
     /// The latest episode that has aired, used when no next episode is scheduled.
     var lastEpisodeToAir: TMDBEpisodeSchedule? = nil
+    /// TMDB genre IDs. Nil on copies saved before Cargo read them.
+    var genreIDs: [Int]? = nil
     var fetchedAt: Date
 
     var posterURL: URL? { posterPath.map { URL(string: "https://image.tmdb.org/t/p/w185\($0)")! } }
@@ -1025,6 +1027,7 @@ struct TMDBClient: Sendable {
             showStatus: show?.status,
             nextEpisodeToAir: show?.nextEpisodeToAir,
             lastEpisodeToAir: show?.lastEpisodeToAir,
+            genreIDs: result.genreIDs,
             fetchedAt: Date()
         )
     }

@@ -447,6 +447,12 @@ final class CargoCoordinator {
             throw SettingsError.emptyDirectoryName
         }
 
+        var next = state.settings
+        next.stagingDirectoryName = values[0]
+        next.moviesDirectoryName = values[1]
+        next.tvShowsDirectoryName = values[2]
+        try Self.validateShelves(next.shelves, settings: next)
+
         state.settings.stagingDirectoryName = values[0]
         state.settings.moviesDirectoryName = values[1]
         state.settings.tvShowsDirectoryName = values[2]
@@ -889,7 +895,7 @@ final class CargoCoordinator {
             switch jobAfterDownload.status {
             case .needsReview where state.settings.automaticOrganizationEnabled:
                 do {
-                    _ = try organizeLocalJob(jobID: jobID)
+                    _ = try await organizeLocalJobRouted(jobID: jobID)
                     summary.downloaded.append(jobAfterDownload.name)
                     summary.organized.append(jobAfterDownload.name)
                 } catch {

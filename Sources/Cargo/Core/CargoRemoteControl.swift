@@ -303,6 +303,8 @@ struct CargoRemoteLibraryItem: Codable, Equatable, Sendable {
     let episodeCount: Int
     let episodes: [Int: [Int]]
     let metadata: CargoRemoteTitleMetadata?
+    /// Nil means the built-in Movies or TV Shows folder.
+    let shelfID: String?
 
     init(_ item: LibraryItem, metadata: TMDBMetadata? = nil) {
         id = item.id
@@ -316,10 +318,11 @@ struct CargoRemoteLibraryItem: Codable, Equatable, Sendable {
         episodeCount = item.episodeCount
         episodes = item.episodes
         self.metadata = metadata.map(CargoRemoteTitleMetadata.init)
+        shelfID = item.shelfID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, year, relativePath, sizeBytes, addedAt, seasonCount, episodeCount, episodes, metadata
+        case id, kind, title, year, relativePath, sizeBytes, addedAt, seasonCount, episodeCount, episodes, metadata, shelfID
     }
 
     init(from decoder: Decoder) throws {
@@ -335,6 +338,7 @@ struct CargoRemoteLibraryItem: Codable, Equatable, Sendable {
         episodeCount = try values.decodeIfPresent(Int.self, forKey: .episodeCount) ?? 0
         episodes = try values.decodeIfPresent([Int: [Int]].self, forKey: .episodes) ?? [:]
         metadata = try values.decodeIfPresent(CargoRemoteTitleMetadata.self, forKey: .metadata)
+        shelfID = try values.decodeIfPresent(String.self, forKey: .shelfID)
     }
 }
 
@@ -623,6 +627,8 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let mediaFiles: [CargoRemoteFile]
     let syncJobs: [CargoRemoteSyncJob]
     let library: [CargoRemoteLibraryItem]
+    /// The shelves beside Movies and TV Shows.
+    let shelves: [CargoShelf]
     let watchlist: [CargoRemoteWatchlistItem]
     let imdbLiteBookmarks: [CargoIMDbLiteBookmark]
     let personalCatalog: CargoPersonalCatalog
@@ -661,6 +667,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         mediaFiles: [CargoRemoteFile],
         syncJobs: [CargoRemoteSyncJob],
         library: [CargoRemoteLibraryItem],
+        shelves: [CargoShelf] = [],
         watchlist: [CargoRemoteWatchlistItem],
         imdbLiteBookmarks: [CargoIMDbLiteBookmark] = [],
         personalCatalog: CargoPersonalCatalog = .init(),
@@ -692,6 +699,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         self.mediaFiles = mediaFiles
         self.syncJobs = syncJobs
         self.library = library
+        self.shelves = shelves
         self.watchlist = watchlist
         self.imdbLiteBookmarks = imdbLiteBookmarks
         self.personalCatalog = personalCatalog
@@ -714,7 +722,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
-        case transfers, files, mediaFiles, syncJobs, library, watchlist, history
+        case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
         case chillSearch, watchlistStatus, watchlistURL
         case imdbLiteBookmarks
         case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
@@ -737,6 +745,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         mediaFiles = try c.decode([CargoRemoteFile].self, forKey: .mediaFiles)
         syncJobs = try c.decode([CargoRemoteSyncJob].self, forKey: .syncJobs)
         library = try c.decode([CargoRemoteLibraryItem].self, forKey: .library)
+        shelves = try c.decodeIfPresent([CargoShelf].self, forKey: .shelves) ?? []
         watchlist = try c.decode([CargoRemoteWatchlistItem].self, forKey: .watchlist)
         imdbLiteBookmarks = try c.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         personalCatalog = try c.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
@@ -825,9 +834,11 @@ extension CargoRemoteSnapshot {
                 relativePath: $0.relativePath,
                 sizeBytes: $0.sizeBytes,
                 addedAt: $0.addedAt,
-                episodes: $0.episodes
+                episodes: $0.episodes,
+                shelfID: $0.shelfID
             )
         }
+        state.settings.shelves = shelves
         state.imdbWatchlistItems = watchlist.map {
             IMDbWatchlistItem(id: $0.id, title: $0.title, year: $0.year, titleType: $0.titleType, addedAt: $0.addedAt)
         }
@@ -936,6 +947,11 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case deleteRemoteFile(remoteFileID: Int)
     case enqueueLocalSync(remoteFileID: Int)
     case organizeLocalJob(id: UUID)
+    /// Adds a shelf, or replaces the one with the same ID. An empty ID makes a new one.
+    case saveShelf(CargoShelf)
+    case removeShelf(id: String)
+    /// Moves a library title to a shelf. A nil shelf means the built-in Movies or TV Shows folder.
+    case moveToShelf(libraryItemID: String, shelfID: String?)
     case refreshWatchlist
     case refreshPersonalWatchlist(url: String?)
     case clearFailedJobs
@@ -979,6 +995,8 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case idOrToken
         case requestID
         case onlyIfMissing
+        case shelf
+        case shelfID
     }
 
     private enum Kind: String, Codable {
@@ -998,6 +1016,9 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case deleteRemoteFile
         case enqueueLocalSync
         case organizeLocalJob
+        case saveShelf
+        case removeShelf
+        case moveToShelf
         case refreshWatchlist
         case refreshPersonalWatchlist
         case clearFailedJobs
@@ -1064,6 +1085,15 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
             self = .enqueueLocalSync(remoteFileID: try values.decode(Int.self, forKey: .remoteFileID))
         case .organizeLocalJob:
             self = .organizeLocalJob(id: try values.decode(UUID.self, forKey: .id))
+        case .saveShelf:
+            self = .saveShelf(try values.decode(CargoShelf.self, forKey: .shelf))
+        case .removeShelf:
+            self = .removeShelf(id: try values.decode(String.self, forKey: .shelfID))
+        case .moveToShelf:
+            self = .moveToShelf(
+                libraryItemID: try values.decode(String.self, forKey: .libraryItemID),
+                shelfID: try values.decodeIfPresent(String.self, forKey: .shelfID)
+            )
         case .refreshWatchlist:
             self = .refreshWatchlist
         case .refreshPersonalWatchlist:
@@ -1194,6 +1224,16 @@ enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .organizeLocalJob(let id):
             try values.encode(Kind.organizeLocalJob, forKey: .type)
             try values.encode(id, forKey: .id)
+        case .saveShelf(let shelf):
+            try values.encode(Kind.saveShelf, forKey: .type)
+            try values.encode(shelf, forKey: .shelf)
+        case .removeShelf(let id):
+            try values.encode(Kind.removeShelf, forKey: .type)
+            try values.encode(id, forKey: .shelfID)
+        case .moveToShelf(let libraryItemID, let shelfID):
+            try values.encode(Kind.moveToShelf, forKey: .type)
+            try values.encode(libraryItemID, forKey: .libraryItemID)
+            try values.encodeIfPresent(shelfID, forKey: .shelfID)
         case .refreshWatchlist:
             try values.encode(Kind.refreshWatchlist, forKey: .type)
         case .refreshPersonalWatchlist(let url):
@@ -1351,6 +1391,7 @@ final class CargoRemoteController: CargoRemoteControlling {
                 )
             },
             library: state.libraryItems.map { CargoRemoteLibraryItem($0, metadata: state.metadata[$0.id]) },
+            shelves: state.settings.shelves,
             watchlist: watchlistItems.map { item in
                 CargoRemoteWatchlistItem(item, metadata: state.metadata[item.id], progress: coordinator.watchlistProgress(for: item))
             },
@@ -1725,7 +1766,14 @@ final class CargoRemoteController: CargoRemoteControlling {
                 await coordinator.scanLibrary()
             }
         case .organizeLocalJob(let id):
-            _ = try coordinator.organizeLocalJob(jobID: id)
+            _ = try await coordinator.organizeLocalJobRouted(jobID: id)
+            await coordinator.scanLibrary()
+        case .saveShelf(let shelf):
+            try coordinator.saveShelf(shelf)
+        case .removeShelf(let id):
+            try coordinator.removeShelf(id: id)
+        case .moveToShelf(let libraryItemID, let shelfID):
+            try coordinator.moveLocalLibraryItem(itemID: libraryItemID, shelfID: shelfID)
             await coordinator.scanLibrary()
         case .refreshWatchlist:
             _ = await coordinator.refreshIMDbWatchlist(force: true)

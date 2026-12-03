@@ -48,6 +48,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 ### 3. Library organization
 
 - [x] Store configurable staging, Movies, and TV Shows folder names.
+- [x] Shelves: special-interest folders beside Movies and TV Shows (default: Documentaries, TMDB genre 99). New files route by TMDB genre. Existing files move only through the previewed Move to Shelf action.
 - [ ] Treat the selected SSD folder as the existing library root; do not reorganize existing content automatically.
 - [ ] Inspect the existing root and learn/confirm its current Movies and TV Shows folders.
 - [x] Identify common movie and episode filename patterns, using the filename as the initial signal.

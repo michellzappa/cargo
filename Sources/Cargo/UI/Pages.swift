@@ -914,9 +914,9 @@ final class InboxPageViewController: PageViewController {
         run { [weak self] in
             guard let self else { return }
             if let job = entry.job {
-                try coordinator.organizeLocalJob(jobID: job.id)
+                try await coordinator.organizeLocalJobRouted(jobID: job.id)
             } else {
-                try coordinator.organizeInboxFile(at: entry.sourceURL)
+                try await coordinator.organizeInboxFileRouted(at: entry.sourceURL)
             }
         }
     }
@@ -1491,9 +1491,49 @@ final class LibraryPageViewController: PageViewController {
         }
     }
 
+    /// The shelf picked in the tab control. Nil while a built-in tab is selected.
+    private var selectedShelfID: String? = UserDefaults.standard.string(forKey: "cargo.library.shelf") {
+        didSet {
+            UserDefaults.standard.set(selectedShelfID, forKey: "cargo.library.shelf")
+            reload()
+        }
+    }
+    private var tabControl: NSSegmentedControl?
+    private var tabControlShelfIDs: [String] = []
+
+    private var libraryShelves: [CargoShelf] { coordinator.dashboardState.settings.shelves }
+
+    private func tabLabels() -> [String] {
+        Tab.allCases.map(\.label) + libraryShelves.map(\.name)
+    }
+
+    private func syncTabControl() {
+        guard let control = tabControl else { return }
+        let ids = libraryShelves.map(\.id)
+        if ids != tabControlShelfIDs {
+            tabControlShelfIDs = ids
+            let labels = tabLabels()
+            control.segmentCount = labels.count
+            for (index, label) in labels.enumerated() { control.setLabel(label, forSegment: index) }
+            // A removed shelf falls back to All.
+            if let id = selectedShelfID, !ids.contains(id) { selectedShelfID = nil }
+        }
+        if let id = selectedShelfID, let index = ids.firstIndex(of: id) {
+            control.selectedSegment = Tab.allCases.count + index
+        } else {
+            control.selectedSegment = tab.rawValue
+        }
+    }
+
     override func leadingAccessoryView() -> NSView? {
-        let control = modernFilterSegments(labels: Tab.allCases.map(\.label), action: #selector(tabChanged(_:)))
-        control.selectedSegment = tab.rawValue
+        let control = modernFilterSegments(labels: tabLabels(), action: #selector(tabChanged(_:)))
+        tabControl = control
+        tabControlShelfIDs = libraryShelves.map(\.id)
+        if let id = selectedShelfID, let index = tabControlShelfIDs.firstIndex(of: id) {
+            control.selectedSegment = Tab.allCases.count + index
+        } else {
+            control.selectedSegment = tab.rawValue
+        }
         let stack = NSStackView(views: [clearSearchButton, control])
         stack.orientation = .horizontal
         stack.alignment = .centerY
@@ -1510,6 +1550,7 @@ final class LibraryPageViewController: PageViewController {
     func focusSearchResult(id: String) {
         guard let item = coordinator.dashboardState.libraryItems.first(where: { $0.id == id }) else { return }
         if tab != .all { tab = .all }
+        if selectedShelfID != nil { selectedShelfID = nil }
         searchQuery = item.title
         reload()
     }
@@ -1521,7 +1562,14 @@ final class LibraryPageViewController: PageViewController {
     }
 
     @objc private func tabChanged(_ sender: NSSegmentedControl) {
-        tab = Tab(rawValue: sender.selectedSegment) ?? .all
+        let index = sender.selectedSegment - Tab.allCases.count
+        if index >= 0, libraryShelves.indices.contains(index) {
+            selectedShelfID = libraryShelves[index].id
+        } else {
+            let wasShelf = selectedShelfID != nil
+            tab = Tab(rawValue: sender.selectedSegment) ?? .all
+            if wasShelf { selectedShelfID = nil }
+        }
     }
 
     override var subtitle: String {
@@ -1585,6 +1633,32 @@ final class LibraryPageViewController: PageViewController {
         run { [weak self] in try await self?.coordinator.cancelLibraryTrash(id: id) }
     }
 
+    /// One action per place the title can go: each shelf that takes it, and
+    /// the built-in folder when it sits on a shelf. Each asks first and shows
+    /// the exact move. Cargo never overwrites.
+    private func shelfMoveActions(for item: LibraryItem) -> [RowAction] {
+        let settings = coordinator.dashboardState.settings
+        var targets: [(id: String?, name: String)] = settings.shelves.map { ($0.id, $0.name) }
+        if item.shelfID != nil { targets.append((nil, item.kind == .movie ? "Movies" : "TV Shows")) }
+        var actions: [RowAction] = []
+        for target in targets where target.id != item.shelfID {
+            guard let plan = try? CargoShelfPlanner.movePlan(item: item, shelfID: target.id, settings: settings) else { continue }
+            actions.append(RowAction(
+                title: "Move to \(target.name)…",
+                isSeparatorBefore: actions.isEmpty,
+                confirmation: .init(
+                    message: "Move \(item.displayTitle) to \(target.name)?",
+                    detail: "From: \(plan.from)\nTo: \(plan.to)\n\nCargo moves the files and does not overwrite anything.",
+                    button: "Move"
+                )
+            ) { [weak self] in
+                guard let self else { return }
+                run { try await self.coordinator.moveLibraryItemToShelf(itemID: item.id, shelfID: target.id) }
+            })
+        }
+        return actions
+    }
+
     private func trashAction(for item: LibraryItem) -> RowAction {
         if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
             return RowAction(title: "Cancel Trash Request") { [weak self] in
@@ -1616,6 +1690,7 @@ final class LibraryPageViewController: PageViewController {
     }
 
     override func refreshAccessories() {
+        syncTabControl()
         viewModeControl.selectedSegment = viewMode.rawValue
         pendingTrashButton.isHidden = coordinator.dashboardPendingLibraryTrash.isEmpty
         refreshHeaderLayout()
@@ -1829,6 +1904,7 @@ final class LibraryPageViewController: PageViewController {
                 if let url = components?.url { NSWorkspace.shared.open(url) }
             })
             menu.append(copyAction("Copy Path", url.path))
+            menu.append(contentsOf: shelfMoveActions(for: item))
             menu.append(trashAction(for: item))
             if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
                 badge = .warning(pending.status.label)
@@ -1848,20 +1924,31 @@ final class LibraryPageViewController: PageViewController {
             guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             guard matchesSearch else { return false }
+            if let shelfID = selectedShelfID { return item.shelfID == shelfID }
             switch tab {
             case .all: return true
-            case .movies: return item.kind == .movie
-            case .shows: return item.kind == .show
+            case .movies: return item.kind == .movie && item.shelfID == nil
+            case .shows: return item.kind == .show && item.shelfID == nil
             case .incomplete: return !coordinator.missingEpisodes(for: item).isEmpty
             case .unmatched: return state.metadata[item.id] == nil
             }
         }
-        let movies = sorted(visible.filter { $0.kind == .movie }).map(row)
-        let shows = sorted(visible.filter { $0.kind == .show }).map(row)
+        if selectedShelfID != nil {
+            return [ListSection(rows: sorted(visible).map(row))]
+        }
+        // Documentaries and other shelves sit apart from fiction.
+        let builtIn = visible.filter { $0.shelfID == nil }
+        let movies = sorted(builtIn.filter { $0.kind == .movie }).map(row)
+        let shows = sorted(builtIn.filter { $0.kind == .show }).map(row)
+        let shelfSections = libraryShelves.compactMap { shelf -> ListSection? in
+            let rows = sorted(visible.filter { $0.shelfID == shelf.id }).map(row)
+            return rows.isEmpty ? nil : ListSection(title: shelf.name, rows: rows)
+        }
         if tab == .movies { return [ListSection(rows: movies)] }
-        if tab == .shows || tab == .incomplete { return [ListSection(rows: shows)] }
-        if tab == .unmatched, movies.isEmpty || shows.isEmpty { return [ListSection(rows: movies + shows)] }
-        return [ListSection(title: "Movies", rows: movies), ListSection(title: "TV Shows", rows: shows)]
+        if tab == .shows { return [ListSection(rows: shows)] }
+        if tab == .incomplete { return [ListSection(rows: sorted(visible.filter { $0.kind == .show }).map(row))] }
+        if tab == .unmatched, movies.isEmpty || shows.isEmpty, shelfSections.isEmpty { return [ListSection(rows: movies + shows)] }
+        return [ListSection(title: "Movies", rows: movies), ListSection(title: "TV Shows", rows: shows)] + shelfSections
     }
 
     private func remoteSections(state: CargoState) -> [ListSection] {
@@ -1869,10 +1956,12 @@ final class LibraryPageViewController: PageViewController {
             guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             guard matchesSearch else { return false }
+            if let shelfID = selectedShelfID { return item.shelfID == shelfID }
             switch tab {
             case .all: return true
-            case .movies: return item.kind == .movie
-            case .shows, .incomplete: return item.kind == .show
+            case .movies: return item.kind == .movie && item.shelfID == nil
+            case .shows: return item.kind == .show && item.shelfID == nil
+            case .incomplete: return item.kind == .show
             case .unmatched: return false
             }
         }
@@ -1897,7 +1986,7 @@ final class LibraryPageViewController: PageViewController {
                 marks: coordinator.titleMarks(for: item.personalTitle(metadata: meta)),
                 primaryAction: openDetail,
                 menuActions: [openDetail] + coordinator.playRowActions(item)
-                    + coordinator.titleStateActions(item.personalTitle(metadata: meta)) + [shareInTheater, copyAction("Copy Relative Path", item.relativePath), trashAction(for: item)]
+                    + coordinator.titleStateActions(item.personalTitle(metadata: meta)) + [shareInTheater, copyAction("Copy Relative Path", item.relativePath)] + shelfMoveActions(for: item) + [trashAction(for: item)]
             )
         }
         return [ListSection(rows: rows)]

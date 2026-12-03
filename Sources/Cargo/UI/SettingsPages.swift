@@ -3,6 +3,8 @@ import EasySubsKit
 import HouseKit
 import ItsytvCore
 import enum CargoRemoteKit.CargoScreenPairingCode
+import struct CargoRemoteKit.CargoShelf
+import enum CargoRemoteKit.CargoShelfMedia
 
 extension SettingsWindowController {
     /// Library · Sources · Automation · Playback · Devices · Theater · General · About.
@@ -911,6 +913,16 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         return field
     }()
     private let omdbStatusLabel = SettingsForm.caption("")
+    private let shelfPopup = SettingsForm.popup()
+    private let shelfNameField = SettingsForm.textField(width: 220)
+    private let shelfFolderField = SettingsForm.textField(width: 220)
+    private let shelfMediaPopup = SettingsForm.popup()
+    private let shelfGenresField = SettingsForm.textField(placeholder: "99", width: 220)
+    private var selectedShelfID: String?
+    private var shownShelfIDs: [String] = []
+    private lazy var addShelfButton = SettingsForm.button("Add Shelf", target: self, action: #selector(addShelf))
+    private lazy var removeShelfButton = SettingsForm.button("Remove Shelf", target: self, action: #selector(removeShelf))
+
     override func build() {
         section("Local library")
         // Pop-up path control: shows the chosen folder, click to choose, drop a folder to set.
@@ -928,6 +940,25 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
             field.delegate = self
             row(title, field)
         }
+
+        section("Shelves")
+        for choice in CargoShelfMedia.allCases {
+            shelfMediaPopup.addItem(withTitle: choice.displayName)
+            shelfMediaPopup.lastItem?.representedObject = choice.rawValue
+        }
+        shelfPopup.target = self
+        shelfPopup.action = #selector(shelfSelected)
+        shelfMediaPopup.target = self
+        shelfMediaPopup.action = #selector(commitShelf)
+        shelfNameField.delegate = self
+        shelfFolderField.delegate = self
+        shelfGenresField.delegate = self
+        row("Shelf", [shelfPopup, addShelfButton, removeShelfButton])
+        row("Name", shelfNameField)
+        row("Folder", shelfFolderField)
+        row("Takes", shelfMediaPopup)
+        row("TMDB genres", shelfGenresField)
+        note("A shelf is a special-interest folder under the library folder, such as Documentaries. A new file whose TMDB match has one of the genre IDs (99 is Documentary) goes to the shelf, with the same layout as Movies and TV Shows. Cargo never moves a title that is already in the library. Use Move to Shelf on a title for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed.")
 
         section("TMDB")
         tmdbKeyField.delegate = self
@@ -950,6 +981,98 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         coordinator.retryMetadataMisses()
     }
 
+    private var currentShelf: CargoShelf? {
+        let shelves = coordinator.state.settings.shelves
+        return shelves.first { $0.id == selectedShelfID } ?? shelves.first
+    }
+
+    private func refreshShelves(_ settings: CargoSettings) {
+        let shelves = settings.shelves
+        let ids = shelves.map(\.id)
+        if ids != shownShelfIDs || shelves.map(\.name) != (0..<shelfPopup.numberOfItems).map({ shelfPopup.item(at: $0)?.title ?? "" }) {
+            shownShelfIDs = ids
+            shelfPopup.removeAllItems()
+            for shelf in shelves {
+                shelfPopup.addItem(withTitle: shelf.name)
+                shelfPopup.lastItem?.representedObject = shelf.id
+            }
+        }
+        let shelf = currentShelf
+        selectedShelfID = shelf?.id
+        if let shelf, let index = ids.firstIndex(of: shelf.id) { shelfPopup.selectItem(at: index) }
+        let enabled = shelf != nil && !coordinator.isRemoteClientMode
+        for control in [shelfNameField, shelfFolderField, shelfGenresField] as [NSControl] { control.isEnabled = enabled }
+        shelfMediaPopup.isEnabled = enabled
+        shelfPopup.isEnabled = shelf != nil
+        addShelfButton.isEnabled = !coordinator.isRemoteClientMode
+        removeShelfButton.isEnabled = enabled
+        guard let shelf else {
+            for field in [shelfNameField, shelfFolderField, shelfGenresField] where !isEditing(field) { field.stringValue = "" }
+            return
+        }
+        if !isEditing(shelfNameField) { shelfNameField.stringValue = shelf.name }
+        if !isEditing(shelfFolderField) { shelfFolderField.stringValue = shelf.folderName }
+        if !isEditing(shelfGenresField) { shelfGenresField.stringValue = shelf.genreIDs.map(String.init).joined(separator: ", ") }
+        if let index = CargoShelfMedia.allCases.firstIndex(of: shelf.media) { shelfMediaPopup.selectItem(at: index) }
+    }
+
+    @objc private func shelfSelected() {
+        selectedShelfID = shelfPopup.selectedItem?.representedObject as? String
+        refresh()
+    }
+
+    @objc private func commitShelf() {
+        guard var shelf = currentShelf else { return }
+        let genres = shelfGenresField.stringValue.split(whereSeparator: { $0 == "," || $0 == " " }).map { Int($0) }
+        guard !genres.contains(nil) else {
+            statusLabel.stringValue = "Genre IDs are numbers, such as 99."
+            return
+        }
+        shelf.name = shelfNameField.stringValue
+        shelf.folderName = shelfFolderField.stringValue
+        shelf.genreIDs = genres.compactMap { $0 }
+        if let raw = shelfMediaPopup.selectedItem?.representedObject as? String, let media = CargoShelfMedia(rawValue: raw) {
+            shelf.media = media
+        }
+        guard shelf != currentShelf else { return }
+        do {
+            try coordinator.saveShelf(shelf)
+            statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+        refresh()
+    }
+
+    @objc private func addShelf() {
+        let existing = coordinator.state.settings.shelves
+        var name = "New Shelf"
+        var number = 2
+        let taken = Set(existing.map { $0.folderName.lowercased() })
+        while taken.contains(name.lowercased()) { name = "New Shelf \(number)"; number += 1 }
+        let id = CargoShelf.makeID(from: name, existing: existing.map(\.id))
+        do {
+            try coordinator.saveShelf(CargoShelf(id: id, name: name, folderName: name, media: .both, genreIDs: []))
+            selectedShelfID = id
+            statusLabel.stringValue = "Added \(name). Set its name, folder and genres."
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+        refresh()
+    }
+
+    @objc private func removeShelf() {
+        guard let shelf = currentShelf else { return }
+        do {
+            try coordinator.removeShelf(id: shelf.id)
+            selectedShelfID = nil
+            statusLabel.stringValue = "Removed \(shelf.name). Its folder stays on the SSD."
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+        refresh()
+    }
+
     @objc private func openTMDBSignup() {
         NSWorkspace.shared.open(URL(string: "https://www.themoviedb.org/settings/api")!)
     }
@@ -965,6 +1088,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         where !isEditing(field) {
             field.stringValue = value
         }
+        refreshShelves(settings)
         let hasKey = coordinator.hasTMDBKey
         if !isEditing(tmdbKeyField) { tmdbKeyField.stringValue = hasKey ? "••••••••••••••••" : "" }
         let enriched = coordinator.state.metadata.count
@@ -1026,6 +1150,8 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
             } catch {
                 statusLabel.stringValue = error.localizedDescription
             }
+        } else if field === shelfNameField || field === shelfFolderField || field === shelfGenresField {
+            commitShelf()
         } else {
             commitDirectoryNames()
         }

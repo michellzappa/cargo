@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 // Download to _Inbox, verify, delete remote, organize.
@@ -306,7 +307,7 @@ extension CargoCoordinator {
     }
 
     @discardableResult
-    func organizeLocalJob(jobID: UUID) throws -> URL {
+    func organizeLocalJob(jobID: UUID, shelf: CargoShelf? = nil) throws -> URL {
         defer { refreshInboxListing() }
         guard let jobIndex = state.localJobs.firstIndex(where: { $0.id == jobID }),
               state.localJobs[jobIndex].status == .needsReview,
@@ -315,7 +316,7 @@ extension CargoCoordinator {
         }
 
         let job = state.localJobs[jobIndex]
-        let preview = LibraryOrganizer.preview(for: job.name, settings: state.settings)
+        let preview = LibraryOrganizer.preview(for: job.name, settings: state.settings, shelf: shelf)
         guard let relativePath = preview.relativePath else {
             throw SettingsError.ambiguousMedia
         }

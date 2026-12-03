@@ -893,8 +893,10 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
     public let episodeCount: Int
     public let episodes: [Int: [Int]]
     public let metadata: CargoRemoteTitleMetadata?
+    /// The shelf this title sits on. Nil means the built-in Movies or TV Shows folder.
+    public let shelfID: String?
 
-    public init(id: String, kind: CargoRemoteLibraryKind, title: String, year: Int?, relativePath: String, sizeBytes: Int64, addedAt: Date, seasonCount: Int, episodeCount: Int, episodes: [Int: [Int]], metadata: CargoRemoteTitleMetadata? = nil) {
+    public init(id: String, kind: CargoRemoteLibraryKind, title: String, year: Int?, relativePath: String, sizeBytes: Int64, addedAt: Date, seasonCount: Int, episodeCount: Int, episodes: [Int: [Int]], metadata: CargoRemoteTitleMetadata? = nil, shelfID: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -906,6 +908,7 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
         self.episodeCount = episodeCount
         self.episodes = episodes
         self.metadata = metadata
+        self.shelfID = shelfID
     }
 }
 
@@ -1453,6 +1456,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public let mediaFiles: [CargoRemoteFile]
     public let syncJobs: [CargoRemoteSyncJob]
     public let library: [CargoRemoteLibraryItem]
+    /// The shelves beside Movies and TV Shows. Older residents decode as an empty list.
+    public let shelves: [CargoShelf]
     public let watchlist: [CargoRemoteWatchlistItem]
     public let history: [CargoRemoteHistoryEntry]
     public let chillSearch: CargoRemoteSearchState
@@ -1487,7 +1492,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
-        case transfers, files, mediaFiles, syncJobs, library, watchlist, history
+        case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
         case chillSearch, watchlistStatus, watchlistURL
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
@@ -1509,6 +1514,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         mediaFiles = try c.decode([CargoRemoteFile].self, forKey: .mediaFiles)
         syncJobs = try c.decode([CargoRemoteSyncJob].self, forKey: .syncJobs)
         library = try c.decode([CargoRemoteLibraryItem].self, forKey: .library)
+        shelves = try c.decodeIfPresent([CargoShelf].self, forKey: .shelves) ?? []
         watchlist = try c.decode([CargoRemoteWatchlistItem].self, forKey: .watchlist)
         history = try c.decode([CargoRemoteHistoryEntry].self, forKey: .history)
         chillSearch = try c.decode(CargoRemoteSearchState.self, forKey: .chillSearch)

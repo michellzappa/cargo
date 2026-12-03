@@ -32,7 +32,9 @@ enum LibraryOrganizer {
         return videoExtensions.contains(fileExtension)
     }
 
-    static func preview(for fileName: String, settings: CargoSettings) -> LibrarySortPreview {
+    /// `shelf` replaces the built-in Movies or TV Shows folder. The layout inside
+    /// stays the same. A shelf that does not take this kind of media is ignored.
+    static func preview(for fileName: String, settings: CargoSettings, shelf: CargoShelf? = nil) -> LibrarySortPreview {
         let safeName = safeFilename(fileName)
         let extensionName = URL(fileURLWithPath: safeName).pathExtension.lowercased()
 
@@ -57,7 +59,7 @@ enum LibraryOrganizer {
             let seasonName = String(format: "Season %02d", episode.season)
             let renamedFile = "\(showName) - \(episode.marker)\(fileExtension(of: safeName))"
             let relativePath = [
-                settings.tvShowsDirectoryName,
+                shelf.flatMap { $0.media.accepts(.show) ? $0.folderName : nil } ?? settings.tvShowsDirectoryName,
                 showName,
                 seasonName,
                 renamedFile
@@ -84,7 +86,7 @@ enum LibraryOrganizer {
         let renamedFile = cleanedMovieFilename(safeName)
         return LibrarySortPreview(
             kind: .movie,
-            relativePath: "\(settings.moviesDirectoryName)/\(renamedFile)",
+            relativePath: "\(shelf.flatMap { $0.media.accepts(.movie) ? $0.folderName : nil } ?? settings.moviesDirectoryName)/\(renamedFile)",
             explanation: "Video file without a TV episode marker; release metadata will be removed."
         )
     }

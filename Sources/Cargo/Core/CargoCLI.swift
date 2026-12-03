@@ -1,4 +1,6 @@
 import struct CargoRemoteKit.CargoDiscoverQuery
+import struct CargoRemoteKit.CargoShelf
+import enum CargoRemoteKit.CargoShelfMedia
 import struct CargoRemoteKit.CargoDiscoverFilters
 import struct CargoRemoteKit.CargoDiscoverStreamersRequest
 import enum CargoRemoteKit.CargoDiscoverKind
@@ -57,6 +59,15 @@ enum CargoCLI {
                                pause, resume, or remove a subscription
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
+      shelves                  the library shelves beside Movies and TV Shows, with title counts
+      shelves add <name> [--folder <name>] [--media movies|tv|both] [--genre <tmdb-id,...>]
+                               add a shelf. The folder defaults to the name. Genre 99 is Documentary.
+      shelves set <id> [--name <text>] [--folder <name>] [--media movies|tv|both] [--genre <tmdb-id,...>]
+                               change a shelf. --genre "" clears the routing rule.
+      shelves remove <id>      remove an empty shelf. Its folder and files stay on the SSD.
+      shelves move <library-id> <shelf-id|default> [--yes]
+                               preview moving one library title to a shelf. --yes moves it.
+                               Cargo never overwrites. It never moves a title a Theater link uses.
       state                    the whole snapshot
       personal-catalog         watched state and viewing history
       pending-trash            library items waiting to move to Trash
@@ -175,6 +186,9 @@ enum CargoCLI {
         if command == "ledger", arguments.count > 1 {
             let remoteCommand = try parseLedgerCommand(Array(arguments.dropFirst()))
             return try await sendCommand(remoteCommand)
+        }
+        if command == "shelves" {
+            return try await handleShelves(Array(arguments.dropFirst()))
         }
         if command == "theater", arguments.count > 1 {
             return try await handleTheater(Array(arguments.dropFirst()))
@@ -828,6 +842,106 @@ enum CargoCLI {
             throw Failure(message: "Invalid ledger state \(rest[3]). Valid states: \(valid).")
         }
         return .setEpisodeLedgerState(imdbID: rest[0], season: season, episode: episode, state: state)
+    }
+
+    // MARK: - Shelves
+
+    private static func handleShelves(_ arguments: [String]) async throws -> Any {
+        let snapshot = try await residentSnapshot()
+        let shelves = try decodeShelves(snapshot["shelves"])
+        guard let action = arguments.first else {
+            let library = snapshot["library"] as? [[String: Any]] ?? []
+            return shelves.map { shelf -> [String: Any] in
+                [
+                    "id": shelf.id, "name": shelf.name, "folderName": shelf.folderName,
+                    "media": shelf.media.rawValue, "genreIDs": shelf.genreIDs,
+                    "titles": library.filter { $0["shelfID"] as? String == shelf.id }.count
+                ]
+            }
+        }
+        let rest = Array(arguments.dropFirst())
+        switch action {
+        case "add":
+            guard let name = rest.first, !name.hasPrefix("--") else { throw Failure(message: "Use shelves add <name> [--folder <name>] [--media movies|tv|both] [--genre <ids>].") }
+            let flags = try shelfFlags(Array(rest.dropFirst()))
+            let shelf = CargoShelf(
+                id: "", name: flags.name ?? name, folderName: flags.folder ?? name,
+                media: flags.media ?? .both, genreIDs: flags.genres ?? []
+            )
+            return try await sendCommand(.saveShelf(shelf))
+        case "set":
+            guard let id = rest.first, var shelf = shelves.first(where: { $0.id == id }) else {
+                throw Failure(message: "Use shelves set <id> with a shelf ID from cargoctl shelves.")
+            }
+            let flags = try shelfFlags(Array(rest.dropFirst()))
+            if let name = flags.name { shelf.name = name }
+            if let folder = flags.folder { shelf.folderName = folder }
+            if let media = flags.media { shelf.media = media }
+            if let genres = flags.genres { shelf.genreIDs = genres }
+            return try await sendCommand(.saveShelf(shelf))
+        case "remove":
+            guard rest.count == 1 else { throw Failure(message: "Use shelves remove <id>.") }
+            return try await sendCommand(.removeShelf(id: rest[0]))
+        case "move":
+            guard rest.count >= 2 else { throw Failure(message: "Use shelves move <library-id> <shelf-id|default> [--yes].") }
+            let target = rest[1] == "default" ? nil : rest[1]
+            let library = snapshot["library"] as? [[String: Any]] ?? []
+            guard let entry = library.first(where: { $0["id"] as? String == rest[0] }) else {
+                throw Failure(message: "No library title has the ID \(rest[0]). Run cargoctl library.")
+            }
+            let data = try JSONSerialization.data(withJSONObject: entry)
+            let remote = try CargoCLI.snapshotDecoder.decode(CargoRemoteLibraryItem.self, from: data)
+            let item = LibraryItem(
+                id: remote.id, kind: remote.kind, title: remote.title, year: remote.year,
+                relativePath: remote.relativePath, sizeBytes: remote.sizeBytes, addedAt: remote.addedAt,
+                episodes: remote.episodes, shelfID: remote.shelfID
+            )
+            var settings = CargoStore().snapshot().settings
+            settings.shelves = shelves
+            let plan = try CargoShelfPlanner.movePlan(item: item, shelfID: target, settings: settings)
+            guard rest.dropFirst(2).contains("--yes") else {
+                return ["preview": true, "title": plan.title, "from": plan.from, "to": plan.to,
+                        "next": "Run again with --yes to move it."]
+            }
+            _ = try await sendCommand(.moveToShelf(libraryItemID: item.id, shelfID: target))
+            return ["moved": true, "title": plan.title, "from": plan.from, "to": plan.to]
+        default:
+            throw Failure(message: "Unknown shelves action \(action). Use add, set, remove or move.")
+        }
+    }
+
+    private static var snapshotDecoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    private static func decodeShelves(_ value: Any?) throws -> [CargoShelf] {
+        guard let value else { return [] }
+        return try JSONDecoder().decode([CargoShelf].self, from: JSONSerialization.data(withJSONObject: value))
+    }
+
+    private static func shelfFlags(_ arguments: [String]) throws -> (name: String?, folder: String?, media: CargoShelfMedia?, genres: [Int]?) {
+        var result: (name: String?, folder: String?, media: CargoShelfMedia?, genres: [Int]?) = (nil, nil, nil, nil)
+        var values = arguments[...]
+        while let flag = values.popFirst() {
+            guard let value = values.popFirst() else { throw Failure(message: "\(flag) needs a value.") }
+            switch flag {
+            case "--name": result.name = value
+            case "--folder": result.folder = value
+            case "--media":
+                guard let media = CargoShelfMedia(rawValue: value) else { throw Failure(message: "--media needs movies, tv or both.") }
+                result.media = media
+            case "--genre":
+                let ids = value.split(separator: ",").map { Int($0.trimmingCharacters(in: .whitespaces)) }
+                guard !ids.contains(nil), ids.allSatisfy({ ($0 ?? 0) > 0 }) else {
+                    throw Failure(message: "--genre needs TMDB genre IDs, such as 99 or 99,36.")
+                }
+                result.genres = ids.compactMap { $0 }
+            default: throw Failure(message: "Unknown shelves option \(flag).")
+            }
+        }
+        return result
     }
 
     // MARK: - Theater commands
