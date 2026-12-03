@@ -1677,6 +1677,8 @@ final class CargoRemoteController: CargoRemoteControlling {
             }
             if exists { return snapshot(clientID: clientID) }
             nextState.imdbLiteBookmarks.insert(CargoIMDbLiteBookmark(title: title, savedAt: Date()), at: 0)
+            // Saving the title again ends its trash hiding.
+            nextState.personalCatalog.clearTrashed(title.personalTitle)
             // Watchlist and watched exclude each other. History stays.
             let target = title.personalTitle
             for index in nextState.personalCatalog.entries.indices {
@@ -1692,7 +1694,7 @@ final class CargoRemoteController: CargoRemoteControlling {
                     nextState.personalCatalog.entries[index].updatedAt = Date()
                 }
             }
-            nextState.personalCatalog.entries.removeAll { $0.isWatched == nil && $0.isNotInterested != true }
+            nextState.personalCatalog.entries.removeAll { !$0.holdsRecord }
         } else {
             guard exists else { return snapshot(clientID: clientID) }
             nextState.imdbLiteBookmarks.removeAll { $0.id == titleKey }

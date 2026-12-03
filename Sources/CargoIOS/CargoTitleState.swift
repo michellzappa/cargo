@@ -33,6 +33,12 @@ extension CargoClientModel {
         await execute(.editPersonalCatalog(.setNotInterested(title: title, notInterested: notInterested, requestID: UUID())))
     }
 
+    /// The Watchlist hides what the shared visibility rule hides: titles in the trash queue and trashed titles.
+    func isVisibleOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
+        guard let state = titleState(for: title) else { return true }
+        return CargoTitleVisibility.isVisible(state, in: .watchlist)
+    }
+
     /// Discover hides what the shared visibility rule hides. The state is live, so a title that leaves
     /// leaves at once and comes back after Undo.
     func isVisibleInDiscover(_ hit: CargoIMDbLiteSearchHit, showWatched: Bool) -> Bool {

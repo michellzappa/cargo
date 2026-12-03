@@ -98,10 +98,13 @@ public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
     public var isNotInterested: Bool?
     /// When the user marked the title Not Interested.
     public var notInterestedAt: Date?
+    /// When the title's library item went to the macOS Trash. The Watchlist hides the title until a later re-add.
+    /// Optional so older state decodes.
+    public var trashedAt: Date?
 
     public init(
         title: CargoPersonalTitle, episode: CargoPersonalEpisode?, isWatched: Bool? = nil, updatedAt: Date,
-        isNotInterested: Bool? = nil, notInterestedAt: Date? = nil
+        isNotInterested: Bool? = nil, notInterestedAt: Date? = nil, trashedAt: Date? = nil
     ) {
         self.title = title
         self.episode = episode
@@ -109,7 +112,11 @@ public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
         self.isNotInterested = isNotInterested
         self.notInterestedAt = notInterestedAt
+        self.trashedAt = trashedAt
     }
+
+    /// An entry with no watch state, no Not Interested mark and no trash date holds nothing, so Cargo drops it.
+    public var holdsRecord: Bool { isWatched != nil || isNotInterested == true || trashedAt != nil }
 
     public func matches(title: CargoPersonalTitle, episode: CargoPersonalEpisode?) -> Bool {
         guard self.title.matches(title) else { return false }
@@ -178,7 +185,8 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
             title: related.reduce(title) { $0.merging($1.title) }, episode: nil,
             isWatched: related.compactMap(\.isWatched).first, updatedAt: now,
             isNotInterested: related.compactMap(\.isNotInterested).first,
-            notInterestedAt: related.compactMap(\.notInterestedAt).first
+            notInterestedAt: related.compactMap(\.notInterestedAt).first,
+            trashedAt: related.compactMap(\.trashedAt).first
         )
         if notInterested {
             guard entry.isNotInterested != true else { return false }
@@ -191,8 +199,40 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
             entry.notInterestedAt = nil
         }
         entries.removeAll { $0.matches(title: title, episode: nil) }
-        if entry.isWatched != nil || entry.isNotInterested == true { entries.append(entry) }
+        if entry.holdsRecord { entries.append(entry) }
         return true
+    }
+
+    /// When the movie or series last went to the macOS Trash, if it did.
+    public func trashedAt(_ title: CargoPersonalTitle) -> Date? {
+        entries.filter { $0.episode == nil && $0.matches(title: title, episode: nil) }.compactMap(\.trashedAt).max()
+    }
+
+    /// Records that the library item of a movie or series went to the macOS Trash. Watched and Not Interested stay.
+    public mutating func setTrashed(_ title: CargoPersonalTitle, at date: Date) {
+        let related = entries.filter { $0.matches(title: title, episode: nil) }.sorted { $0.updatedAt > $1.updatedAt }
+        var entry = CargoPersonalMediaEntry(
+            title: related.reduce(title) { $0.merging($1.title) }, episode: nil,
+            isWatched: related.compactMap(\.isWatched).first, updatedAt: related.first?.updatedAt ?? date,
+            isNotInterested: related.compactMap(\.isNotInterested).first,
+            notInterestedAt: related.compactMap(\.notInterestedAt).first
+        )
+        entry.trashedAt = date
+        entries.removeAll { $0.matches(title: title, episode: nil) }
+        entries.append(entry)
+    }
+
+    /// Clears the trash date, for example when the person saves the title again. Returns false when none was set.
+    @discardableResult
+    public mutating func clearTrashed(_ title: CargoPersonalTitle) -> Bool {
+        var changed = false
+        for index in entries.indices where entries[index].episode == nil && entries[index].matches(title: title, episode: nil)
+            && entries[index].trashedAt != nil {
+            entries[index].trashedAt = nil
+            changed = true
+        }
+        entries.removeAll { !$0.holdsRecord }
+        return changed
     }
 
     /// Watched movies and series, newest first.

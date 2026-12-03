@@ -130,6 +130,18 @@ enforces this in `CargoCoordinator+PersonalCatalog.swift` and
 `setIMDbLiteBookmark`. The imported IMDb list is read only. There is no user
 rating.
 
+The library trash queue also hides a title from the Watchlist. A title whose
+library item waits in `pendingLibraryTrash` (any status) sets
+`CargoTitleState.isTrashPending`, and `CargoTitleVisibility` in the `.watchlist`
+context hides it on Mac, iPhone and Apple TV. Cancel Trash Request shows it
+again. When the trash completes, the resident stores `trashedAt` on the
+personal catalog entry, removes the Cargo save, and the Watchlist keeps the
+title hidden until the person saves it again or IMDb adds it after that date.
+A new save clears `trashedAt`. Not Interested and Watched do not change. A
+Watchlist list on any platform filters through `isVisibleOnWatchlist`, never
+its own check. Apple TV has no Watchlist list, only the menu. Cargo has no
+automatic fetch from the Watchlist: Get is a manual action.
+
 The Mac target keeps its own copies of the wire types (`CargoRemoteSnapshot`,
 `CargoRemoteLibraryItem` and others in `CargoRemoteControl.swift`). A new field
 on the snapshot goes in both copies.

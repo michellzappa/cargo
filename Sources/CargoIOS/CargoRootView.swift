@@ -1088,6 +1088,7 @@ struct CargoWatchlistView: View {
     private var savedBookmarks: [CargoIMDbLiteBookmark] {
         sort.ordered(model.snapshot?.imdbLiteBookmarks ?? [], date: { $0.savedAt }, title: { $0.title.title }).filter { bookmark in
             if model.isWatched(bookmark.title.personalTitle) { return false }
+            if !model.isVisibleOnWatchlist(bookmark.title.personalTitle) { return false }
             if model.undoQueue.hides(.leaveToWatch(bookmark.title.personalTitle.listKey)) { return false }
             let inLibrary = bookmark.title.libraryItemID != nil
             switch filter {
@@ -1108,6 +1109,7 @@ struct CargoWatchlistView: View {
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
         sort.ordered(model.snapshot?.watchlist ?? [], date: { $0.addedAt }, title: { $0.title }).compactMap { item in
             if model.isWatched(item.personalTitle) { return nil }
+            if !model.isVisibleOnWatchlist(item.personalTitle) { return nil }
             if model.undoQueue.hides(.leaveToWatch(item.personalTitle.listKey)) { return nil }
             let status = status(for: item)
             let matches: Bool

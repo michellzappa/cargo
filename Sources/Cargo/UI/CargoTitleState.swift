@@ -8,6 +8,8 @@ struct CargoTitleIndexStamp: Equatable {
     let saved: Int
     let imported: Int
     let library: Int
+    let pendingTrash: Int
+    let trashed: Int
 }
 
 /// Title state for the Mac. The rules live in `CargoRemoteKit`; this feeds them the Mac's own state and runs
@@ -19,10 +21,11 @@ extension CargoCoordinator {
         let stamp = CargoTitleIndexStamp(
             lastUpdated: state.lastUpdated, catalogEntries: state.personalCatalog.entries.count,
             saved: state.imdbLiteBookmarks.count, imported: state.imdbWatchlistItems.count,
-            library: state.libraryItems.count
+            library: state.libraryItems.count, pendingTrash: dashboardPendingLibraryTrash.count,
+            trashed: state.personalCatalog.entries.filter { $0.trashedAt != nil }.count
         )
         if let cache = titleIndexCache, cache.stamp == stamp { return cache.index }
-        let index = state.titleStateIndex
+        let index = state.titleStateIndex(pendingLibraryTrash: dashboardPendingLibraryTrash)
         titleIndexCache = (stamp, index)
         return index
     }
@@ -37,6 +40,12 @@ extension CargoCoordinator {
 
     func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false) -> [CargoTitleMark] {
         CargoTitleMark.marks(for: titleState(for: title), inLibrary: inLibrary)
+    }
+
+    /// The Watchlist hides what the shared visibility rule hides: titles in the trash queue and trashed titles.
+    func isVisibleOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
+        guard let state = titleState(for: title) else { return true }
+        return CargoTitleVisibility.isVisible(state, in: .watchlist)
     }
 
     /// Discover hides what the shared visibility rule hides. The state is live, so a title leaves at once.
@@ -124,7 +133,7 @@ extension CargoCoordinator {
 
 extension CargoState {
     /// The Mac's state in the Kit types the title rules read. Library items carry only what identity needs.
-    var titleStateIndex: CargoTitleStateIndex {
+    func titleStateIndex(pendingLibraryTrash: [CargoLibraryTrashRequest]) -> CargoTitleStateIndex {
         func kitMetadata(_ meta: TMDBMetadata) -> CargoRemoteKit.CargoRemoteTitleMetadata {
             CargoRemoteKit.CargoRemoteTitleMetadata(
                 tmdbID: meta.tmdbID, imdbID: meta.imdbID, mediaType: meta.mediaType.rawValue, posterURL: nil,
@@ -145,7 +154,8 @@ extension CargoState {
             )
         }
         return CargoTitleStateIndex(
-            personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: imported, library: library
+            personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: imported, library: library,
+            pendingLibraryTrash: pendingLibraryTrash
         )
     }
 }

@@ -103,6 +103,7 @@ extension CargoRemoteController {
                 }
             } else {
                 nextState.imdbLiteBookmarks.insert(CargoIMDbLiteBookmark(title: title, savedAt: now, provenance: provenance), at: 0)
+                nextState.personalCatalog.clearTrashed(title.personalTitle)
                 added += 1
             }
         }
