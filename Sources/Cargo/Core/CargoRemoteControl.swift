@@ -38,8 +38,7 @@ final class CargoRemotePresenceRegistry {
             name: registration.name,
             platform: registration.platform,
             connectedAt: connectedAt,
-            lastSeenAt: now,
-            owner: registration.owner
+            lastSeenAt: now
         ))
         revision &+= 1
         notifyChange()
@@ -54,8 +53,7 @@ final class CargoRemotePresenceRegistry {
             name: entry.peer.name,
             platform: entry.peer.platform,
             connectedAt: entry.peer.connectedAt,
-            lastSeenAt: now,
-            owner: entry.peer.owner
+            lastSeenAt: now
         )
         entries[heartbeat.id] = entry
         revision &+= 1
@@ -989,7 +987,7 @@ extension CargoRemoteController: CargoLocalTheaterSharing {
 }
 
 extension CargoRemoteController: CargoRemotePlaybackProviding {
-    func playbackTarget(itemID: String, season: Int?, episode: Int?, audience: CargoAudienceID) throws -> CargoRemotePlaybackTarget {
+    func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget {
         guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }) else {
             throw CargoPlaybackError.libraryItemNotFound
         }
@@ -1040,8 +1038,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             } ?? item.displayTitle,
             fileURL: fileURL,
             scopeRoot: root,
-            didStartSecurityScope: startedScope,
-            audience: audience
+            didStartSecurityScope: startedScope
         )
     }
 
@@ -1082,11 +1079,10 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             let episode = session.season.flatMap { season in
                 session.episode.map { CargoPersonalEpisode(season: season, episode: $0) }
             }
-            if !nextState.personalCatalog.hasWatched(title, episode: episode, by: session.audience) {
+            if !nextState.personalCatalog.isWatched(title, episode: episode) {
                 // A title Cargo cannot identify must not stop the progress save.
-                // Only the audience of the session watched it.
                 try? CargoCoordinator.apply(
-                    .setWatched(title: title, episode: episode, watched: true, requestID: UUID(), audience: session.audience),
+                    .setWatched(title: title, episode: episode, watched: true, requestID: UUID()),
                     source: .playback, to: &nextState
                 )
             }
@@ -1101,8 +1097,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
                 episode: session.episode,
                 positionSeconds: position,
                 durationSeconds: duration,
-                updatedAt: Date(),
-                audience: session.audience
+                updatedAt: Date()
             )
             nextState.playbackProgress[session.progressID] = saved
             progress = saved

@@ -52,70 +52,14 @@ extension CargoCoordinator {
     }
 
     private func play(_ item: LibraryItem, season: Int?, episode: Int?, on screen: CargoRemotePlayerState) {
-        guard let audience = playAudience(for: item) else { return }
         Task { @MainActor [weak self] in
             do {
                 try await self?.sendPlayerAction(
-                    .play(libraryItemID: item.id, season: season, episode: episode, startAt: nil, audience: audience), to: screen
+                    .play(libraryItemID: item.id, season: season, episode: episode, startAt: nil), to: screen
                 )
             } catch {
                 NSAlert(error: error).runModal()
             }
-        }
-    }
-
-    /// The watch rules over what this Mac shows: the Library, saved positions and the personal catalog.
-    var watchState: CargoWatchState {
-        let state = dashboardState
-        return CargoWatchState(
-            library: state.libraryItems.map { item in
-                // The Mac has its own CargoRemoteLibraryItem. The rules read the shared one.
-                CargoRemoteKit.CargoRemoteLibraryItem(
-                    id: item.id, kind: item.kind == .movie ? .movie : .show, title: item.title, year: item.year,
-                    relativePath: item.relativePath, sizeBytes: item.sizeBytes, addedAt: item.addedAt,
-                    seasonCount: item.seasonCount, episodeCount: item.episodeCount, episodes: item.episodes,
-                    metadata: state.metadata[item.id].map { metadata in
-                        CargoRemoteKit.CargoRemoteTitleMetadata(
-                            tmdbID: metadata.tmdbID, imdbID: metadata.imdbID, mediaType: metadata.mediaType.rawValue,
-                            posterURL: metadata.posterURL?.absoluteString, overview: nil, rating: nil,
-                            externalURL: metadata.pageURL.absoluteString, episodeCounts: metadata.episodeCounts
-                        )
-                    },
-                    shelfID: item.shelfID
-                )
-            },
-            playbackProgress: Array(state.playbackProgress.values),
-            personalCatalog: state.personalCatalog
-        )
-    }
-
-    /// Who watches this playback. A show with Together activity and no
-    /// remembered choice asks first, and the answer becomes the title's default.
-    /// Nil means the person cancelled.
-    func playAudience(for item: LibraryItem) -> CargoAudienceID? {
-        let watch = watchState
-        guard let remote = watch.library.first(where: { $0.id == item.id }) else { return .me }
-        switch watch.audienceChoice(for: remote) {
-        case .use(let audience):
-            return audience
-        case .ask:
-            let names = watch.audienceNames
-            let alert = NSAlert()
-            alert.messageText = "Who watches “\(item.displayTitle)”?"
-            alert.informativeText = "Cargo remembers the answer for this title. Change it on the title page."
-            alert.addButton(withTitle: names.name(for: .me))
-            alert.addButton(withTitle: names.name(for: .together))
-            alert.addButton(withTitle: "Cancel")
-            let chosen: CargoAudienceID
-            switch alert.runModal() {
-            case .alertFirstButtonReturn: chosen = .me
-            case .alertSecondButtonReturn: chosen = .together
-            default: return nil
-            }
-            if let title = remote.personalTitle {
-                Task { try? await editPersonalCatalog(.setDefaultAudience(title: title, audience: chosen)) }
-            }
-            return chosen
         }
     }
 

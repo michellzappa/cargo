@@ -100,15 +100,10 @@ extension CargoCoordinator {
         func add(_ title: String, _ action: CargoRemotePlayerAction) {
             items.append(CargoClosureMenuItem(title: title) { [weak self] in self?.runPlayerAction(action, on: screen) })
         }
-        if let current = screen.audience {
-            let names = watchState.audienceNames
-            let other: CargoAudienceID = current.next()
-            add("Watching: \(names.name(for: current)). Switch to \(names.name(for: other))", .setAudience(other))
-        }
-
         add("Back 10 Seconds", .skip(seconds: -10))
         add("Forward 30 Seconds", .skip(seconds: 30))
         if screen.season != nil { add("Next Episode", .nextEpisode) }
+
         let sleep = NSMenuItem(title: screen.sleepTimer.map { "Sleep Timer: \($0.label(at: Date()))" } ?? "Sleep Timer", action: nil, keyEquivalent: "")
         let sleepMenu = NSMenu()
         for choice in CargoSleepTimerSetting.menuChoices {

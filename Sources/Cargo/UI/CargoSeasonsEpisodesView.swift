@@ -854,32 +854,20 @@ final class CargoWatchedButton: NSButton {
         refresh()
     }
 
-    private var entry: CargoPersonalMediaEntry? {
-        guard let titleIdentity, let coordinator else { return nil }
-        return coordinator.dashboardState.personalCatalog.entry(for: titleIdentity, episode: episode)
-    }
-
-    private var isWatched: Bool { entry?.isWatched == true }
-
-    private var names: CargoAudienceNames { coordinator?.dashboardState.personalCatalog.audienceNames ?? CargoAudienceNames() }
-
-    /// Who a new watch counts for: the title's default audience.
-    private var defaultAudience: CargoAudienceID {
-        coordinator?.dashboardState.personalCatalog.defaultAudience(for: titleIdentity) ?? .me
+    private var isWatched: Bool {
+        guard let titleIdentity, let coordinator else { return false }
+        return coordinator.dashboardState.personalCatalog.entry(for: titleIdentity, episode: episode)?.isWatched == true
     }
 
     @objc private func refresh() {
-        // Watched by Me only stays "Watched". Another audience adds its name.
-        let audiences = entry?.audiences ?? []
-        let extra = audiences == [.me] ? "" : " · " + audiences.map(names.name(for:)).joined(separator: ", ")
-        title = isWatched ? "Watched" + extra : "Mark Watched"
+        title = isWatched ? "Watched" : "Mark Watched"
         image = Theme.symbol(isWatched ? "checkmark.circle.fill" : "checkmark.circle", pointSize: 12)
     }
 
     @objc private func activate(_ sender: NSButton) {
         guard let titleIdentity else { return }
         if !isWatched {
-            perform(.setWatched(title: titleIdentity, episode: episode, watched: true, requestID: UUID(), audience: defaultAudience))
+            perform(.setWatched(title: titleIdentity, episode: episode, watched: true, requestID: UUID()))
             return
         }
         // A whole series has no single watch to log again.
@@ -893,25 +881,7 @@ final class CargoWatchedButton: NSButton {
             item.target = self
             menu.addItem(item)
         }
-        menu.addItem(.separator())
-        for audience in CargoAudienceID.known {
-            let has = entry?.audiences.contains(audience) == true
-            let item = NSMenuItem(
-                title: has ? "Not Watched by \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))",
-                action: #selector(toggleAudience(_:)), keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = audience.rawValue
-            menu.addItem(item)
-        }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.maxY), in: self)
-    }
-
-    @objc private func toggleAudience(_ sender: NSMenuItem) {
-        guard let titleIdentity, let raw = sender.representedObject as? String else { return }
-        let audience = CargoAudienceID(rawValue: raw)
-        let has = entry?.audiences.contains(audience) == true
-        perform(.setWatched(title: titleIdentity, episode: episode, watched: !has, requestID: UUID(), audience: audience))
     }
 
     @objc private func markUnwatched() {
@@ -921,7 +891,7 @@ final class CargoWatchedButton: NSButton {
 
     @objc private func recordRewatch() {
         guard let titleIdentity else { return }
-        perform(.recordRewatch(title: titleIdentity, episode: episode, requestID: UUID(), audience: defaultAudience))
+        perform(.recordRewatch(title: titleIdentity, episode: episode, requestID: UUID()))
     }
 
     private func perform(_ change: CargoPersonalCatalogChange) {

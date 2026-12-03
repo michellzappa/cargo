@@ -21,17 +21,17 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     private func watch(
         _ catalog: inout CargoPersonalCatalog, _ title: CargoPersonalTitle, _ episode: CargoPersonalEpisode? = nil,
-        by audience: CargoAudienceID, on date: Date
+        on date: Date
     ) {
         catalog.viewingHistory.insert(
-            CargoViewingEvent(id: UUID(), title: title, episode: episode, watchedAt: date, source: .playback, audience: audience),
+            CargoViewingEvent(id: UUID(), title: title, episode: episode, watchedAt: date, source: .playback),
             at: 0
         )
         if let index = catalog.entries.firstIndex(where: { $0.matches(title: title, episode: episode) }) {
-            catalog.entries[index].markWatched(by: audience)
+            catalog.entries[index].isWatched = true
             catalog.entries[index].updatedAt = date
         } else {
-            catalog.entries.append(.init(title: title, episode: episode, isWatched: true, audiences: [audience], updatedAt: date))
+            catalog.entries.append(.init(title: title, episode: episode, isWatched: true, updatedAt: date))
         }
     }
 
@@ -44,11 +44,11 @@ final class CargoLibraryCleanupTests: XCTestCase {
         )
     }
 
-    // MARK: Audiences
+    // MARK: Movies
 
-    func testMovieWatchedByMeIsDone() {
+    func testWatchedMovieIsDone() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(10))
+        watch(&catalog, heat, on: at(10))
         let result = report([movieItem()], catalog)
         XCTAssertEqual(result.titles.count, 1)
         XCTAssertEqual(result.titles[0].doneAt, at(10))
@@ -68,49 +68,15 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testItemWithoutTitleMatchIsNeverDone() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(10))
+        watch(&catalog, heat, on: at(10))
         let unmatched = CargoCleanupLibraryItem(id: "movie:Heat", title: "Heat", personalTitle: nil)
         XCTAssertTrue(report([unmatched], catalog).titles.isEmpty)
     }
 
-    func testPartnerStartedAndNotFinishedBlocks() {
+    func testDoneDateIsTheLatestWatch() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(10))
-        // The partner started the title. The event is there, the watch state is not.
-        catalog.viewingHistory.append(CargoViewingEvent(
-            id: UUID(), title: heat, episode: nil, watchedAt: at(12), source: .playback, audience: .partner
-        ))
-        XCTAssertTrue(report([movieItem()], catalog).titles.isEmpty)
-        watch(&catalog, heat, by: .partner, on: at(20))
-        let result = report([movieItem()], catalog)
-        XCTAssertEqual(result.titles.first?.doneAt, at(20))
-    }
-
-    func testTogetherCoversBothSoloAudiences() {
-        var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(5))
-        watch(&catalog, heat, by: .together, on: at(8))
-        catalog.viewingHistory.append(CargoViewingEvent(
-            id: UUID(), title: heat, episode: nil, watchedAt: at(2), source: .playback, audience: .partner
-        ))
-        // Partner started alone, then finished together with me. Together covers the partner.
-        let result = report([movieItem()], catalog)
-        XCTAssertEqual(result.titles.first?.doneAt, at(8))
-    }
-
-    func testSoloWatchDoesNotFinishTheSharedAudience() {
-        var catalog = CargoPersonalCatalog()
-        catalog.viewingHistory.append(CargoViewingEvent(
-            id: UUID(), title: heat, episode: nil, watchedAt: at(3), source: .playback, audience: .together
-        ))
-        watch(&catalog, heat, by: .me, on: at(10))
-        XCTAssertTrue(report([movieItem()], catalog).titles.isEmpty)
-    }
-
-    func testDoneDateIsTheLastFinishingEvent() {
-        var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(10))
-        watch(&catalog, heat, by: .partner, on: at(25))
+        watch(&catalog, heat, on: at(10))
+        watch(&catalog, heat, on: at(25))
         XCTAssertEqual(report([movieItem()], catalog).titles.first?.doneAt, at(25))
     }
 
@@ -118,48 +84,39 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testSeriesNeedsEveryEpisodeOnTheSSD() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, show, .init(season: 1, episode: 1), by: .me, on: at(10))
+        watch(&catalog, show, .init(season: 1, episode: 1), on: at(10))
         XCTAssertTrue(report([showItem()], catalog).titles.isEmpty)
-        watch(&catalog, show, .init(season: 1, episode: 2), by: .me, on: at(12))
+        watch(&catalog, show, .init(season: 1, episode: 2), on: at(12))
         XCTAssertEqual(report([showItem()], catalog).titles.first?.doneAt, at(12))
     }
 
     func testNewEpisodeOnTheSSDReopensASeries() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, show, .init(season: 1, episode: 1), by: .me, on: at(10))
-        watch(&catalog, show, .init(season: 1, episode: 2), by: .me, on: at(12))
+        watch(&catalog, show, .init(season: 1, episode: 1), on: at(10))
+        watch(&catalog, show, .init(season: 1, episode: 2), on: at(12))
         XCTAssertFalse(report([showItem()], catalog).titles.isEmpty)
         XCTAssertTrue(report([showItem([1: [1, 2, 3]])], catalog).titles.isEmpty)
     }
 
     func testEpisodesNotOnTheSSDDoNotCount() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, show, .init(season: 1, episode: 1), by: .me, on: at(10))
-        watch(&catalog, show, .init(season: 1, episode: 2), by: .me, on: at(11))
-        watch(&catalog, show, .init(season: 2, episode: 1), by: .me, on: at(20))
+        watch(&catalog, show, .init(season: 1, episode: 1), on: at(10))
+        watch(&catalog, show, .init(season: 1, episode: 2), on: at(11))
+        watch(&catalog, show, .init(season: 2, episode: 1), on: at(20))
         // Season 2 left the SSD already. It does not block.
         let result = report([showItem([1: [1, 2]])], catalog)
         XCTAssertEqual(result.titles.first?.doneAt, at(11))
     }
 
-    func testSeriesNeedsEachStartedAudience() {
-        var catalog = CargoPersonalCatalog()
-        for episode in 1...2 { watch(&catalog, show, .init(season: 1, episode: episode), by: .me, on: at(Double(episode))) }
-        watch(&catalog, show, .init(season: 1, episode: 1), by: .partner, on: at(5))
-        XCTAssertTrue(report([showItem()], catalog).titles.isEmpty)
-        watch(&catalog, show, .init(season: 1, episode: 2), by: .partner, on: at(9))
-        XCTAssertEqual(report([showItem()], catalog).titles.first?.doneAt, at(9))
-    }
-
     func testSeriesWithNoEpisodesOnTheSSDIsNeverDone() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, show, by: .me, on: at(10))
+        watch(&catalog, show, on: at(10))
         XCTAssertTrue(report([showItem([:])], catalog).titles.isEmpty)
     }
 
     func testWholeSeriesEventCoversEveryEpisode() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, show, by: .me, on: at(10))
+        watch(&catalog, show, on: at(10))
         for episode in 1...2 {
             catalog.entries.append(.init(title: show, episode: .init(season: 1, episode: episode), isWatched: true, updatedAt: at(10)))
         }
@@ -170,7 +127,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testKeepBlocksTheMove() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(10))
+        watch(&catalog, heat, on: at(10))
         XCTAssertTrue(catalog.setKeepForever(heat, true))
         XCTAssertFalse(catalog.setKeepForever(heat, true))
         let result = report([movieItem()], catalog, now: at(500))
@@ -191,7 +148,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testWaitDaysBoundary() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(0))
+        watch(&catalog, heat, on: at(0))
         let result = report([movieItem()], catalog)
         XCTAssertTrue(result.due(at: at(29.9)).isEmpty)
         XCTAssertEqual(result.due(at: at(30)).count, 1)
@@ -201,7 +158,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testLeavingSoonWindowIsSevenDays() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(0))
+        watch(&catalog, heat, on: at(0))
         let result = report([movieItem()], catalog)
         XCTAssertTrue(result.leavingSoon(at: at(22.9)).isEmpty)
         XCTAssertEqual(result.leavingSoon(at: at(23)).count, 1)
@@ -213,7 +170,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testLeavingSoonNoticeNamesEachTitleOnce() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(0))
+        watch(&catalog, heat, on: at(0))
         let result = report([movieItem()], catalog)
         XCTAssertNil(result.leavingSoonNotice(at: at(22), alreadyNoticed: []))
         let notice = result.leavingSoonNotice(at: at(24), alreadyNoticed: [])
@@ -228,13 +185,13 @@ final class CargoLibraryCleanupTests: XCTestCase {
         var catalog = CargoPersonalCatalog()
         let open = report([movieItem()], catalog)
         XCTAssertFalse(open.canKeep(forLibraryItem: movieItem().id))
-        watch(&catalog, heat, by: .me, on: at(0))
+        watch(&catalog, heat, on: at(0))
         XCTAssertTrue(report([movieItem()], catalog).canKeep(forLibraryItem: movieItem().id))
     }
 
     func testOfflineLibraryNeverGivesDueTitles() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(0))
+        watch(&catalog, heat, on: at(0))
         for available in [false, nil] as [Bool?] {
             let result = report([movieItem()], catalog, now: at(500), available: available)
             XCTAssertTrue(result.libraryOffline)
@@ -245,7 +202,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testOffSwitchGivesNothingDue() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(0))
+        watch(&catalog, heat, on: at(0))
         let result = report([movieItem()], catalog, now: at(500), settings: .init(enabled: false, waitDays: 30))
         XCTAssertTrue(result.due(at: at(500)).isEmpty)
         XCTAssertTrue(result.leavingSoon(at: at(500)).isEmpty)
@@ -262,7 +219,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testReportRoundTrips() throws {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(0))
+        watch(&catalog, heat, on: at(0))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let decoder = JSONDecoder()
@@ -318,7 +275,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
 
     func testOldDoneDateWaitsFromActiveSince() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(-200))
+        watch(&catalog, heat, on: at(-200))
         let active = CargoCleanupSettings(enabled: true, waitDays: 30, cleanupActiveSince: at(100))
         let result = report([movieItem()], catalog, now: at(100), settings: active)
         XCTAssertEqual(result.titles[0].doneAt, at(-200))
@@ -339,21 +296,21 @@ final class CargoLibraryCleanupTests: XCTestCase {
         XCTAssertTrue(settings.syncActiveSince(now: at(60)))
         XCTAssertEqual(settings.cleanupActiveSince, at(60))
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(5))
+        watch(&catalog, heat, on: at(5))
         let result = report([movieItem()], catalog, now: at(60), settings: settings)
         XCTAssertEqual(result.titles[0].leavesAt, at(90))
     }
 
     func testRecentWatchAfterActiveSinceUsesDoneDate() {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(50))
+        watch(&catalog, heat, on: at(50))
         let active = CargoCleanupSettings(enabled: true, waitDays: 30, cleanupActiveSince: at(10))
         XCTAssertEqual(report([movieItem()], catalog, settings: active).titles[0].leavesAt, at(80))
     }
 
     func testMissingActiveSinceCountsFromNowAndOldStateDecodes() throws {
         var catalog = CargoPersonalCatalog()
-        watch(&catalog, heat, by: .me, on: at(-200))
+        watch(&catalog, heat, on: at(-200))
         let result = report([movieItem()], catalog, now: at(100), settings: .init(enabled: true, waitDays: 30))
         XCTAssertEqual(result.titles[0].leavesAt, at(130))
         let old = try JSONDecoder().decode(CargoCleanupSettings.self, from: Data(#"{"enabled":true,"waitDays":30}"#.utf8))

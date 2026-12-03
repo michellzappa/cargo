@@ -338,7 +338,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_cleanup",
-            description: "Watched clean-up. A title is done when every audience that started it has watched it to the end. Cargo moves a done title to the Trash after the wait (30 days by default) through the library trash queue. Theater links still protect it. keep stops clean-up for a title, unkeep lets it see the title again. run moves the due titles now. It only previews unless confirm is true.",
+            description: "Watched clean-up. A title is done when it is watched (a movie) or every episode on the SSD is watched (a series). Cargo moves a done title to the Trash after the wait (30 days by default) through the library trash queue. Theater links still protect it. keep stops clean-up for a title, unkeep lets it see the title again. run moves the due titles now. It only previews unless confirm is true.",
             properties: [
                 "action": ["type": "string", "enum": ["status", "run", "keep", "unkeep"]],
                 "library_id": ["type": "string", "description": "Library item ID (movie:... or show:...) for keep or unkeep."],
@@ -596,15 +596,14 @@ enum CargoMCP {
             description: "Send one player command to a screen by name or ID. The screen takes it within a second or the command expires after 60 s. Read the result with cargo_players.",
             properties: [
                 "screen": ["type": "string", "description": "Screen name or ID from cargo_players."],
-                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "audience", "next", "stop", "sleep"]],
+                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "sleep"]],
                 "item": ["type": "string", "description": "Library item ID for play (movie:... / show:...)."],
                 "season": ["type": "integer", "minimum": 1, "description": "Season for play, with episode."],
                 "episode": ["type": "integer", "minimum": 1, "description": "Episode for play, with season."],
                 "start_at": ["type": "string", "description": "Start time for play, in seconds, mm:ss or h:mm:ss."],
                 "seconds": ["type": "string", "description": "Time for seek (seconds, mm:ss or h:mm:ss) or offset for skip (negative goes back)."],
                 "track": ["type": "string", "description": "Track ID for subtitle or audio. Use off for subtitle to hide subtitles."],
-                "timer": ["type": "string", "description": "For sleep: minutes (1 to 600), end for the end of the episode, or off."],
-                "audience": ["type": "string", "enum": ["me", "partner", "together"], "description": "For play: who watches (the title's default when absent). For action audience: move the current playback to this audience."]
+                "timer": ["type": "string", "description": "For sleep: minutes (1 to 600), end for the end of the episode, or off."]
             ],
             required: ["screen", "action"],
             arguments: { input in
@@ -627,10 +626,6 @@ enum CargoMCP {
                         throw InvalidArguments(message: "play needs season and episode together.")
                     }
                     if let start = text("start_at") { args.append(start) }
-                    if let audience = text("audience") { args += ["--audience", audience] }
-                case "audience":
-                    guard let audience = text("audience") else { throw InvalidArguments(message: "audience requires audience.") }
-                    args += ["audience", audience]
                 case "seek", "skip":
                     guard let seconds = text("seconds") else { throw InvalidArguments(message: "\(action) requires seconds.") }
                     args += [action, seconds]
@@ -661,51 +656,6 @@ enum CargoMCP {
                     throw InvalidArguments(message: "from and to are required.")
                 }
                 return ["handoff", from, to]
-            }
-        ),
-        Tool(
-            name: "cargo_watched",
-            description: "Mark a movie, series or episode watched for an audience, or set the audience a title plays for. A title is Watched when any audience watched it. Read the result with cargo_state (personalCatalog).",
-            properties: [
-                "action": ["type": "string", "enum": ["set", "default"], "description": "set marks or unmarks. default sets the audience a title plays for."],
-                "key": ["type": "string", "description": "Typed TMDB key, such as tmdb:tv:1396."],
-                "season": ["type": "integer", "minimum": 0, "description": "Season for one episode, with episode."],
-                "episode": ["type": "integer", "minimum": 1, "description": "Episode, with season."],
-                "audience": ["type": "string", "enum": ["me", "partner", "together", "forget"], "description": "For set: who watched (Me when absent). For default: the audience, or forget to ask again on Apple TV."],
-                "unwatched": ["type": "boolean", "description": "For set: clear the audience, or every audience when audience is absent."]
-            ],
-            required: ["action", "key"],
-            arguments: { input in
-                guard let action = input["action"] as? String, let key = input["key"] as? String else {
-                    throw InvalidArguments(message: "action and key are required.")
-                }
-                let audience = input["audience"] as? String
-                if action == "default" {
-                    guard let audience else { throw InvalidArguments(message: "default requires audience.") }
-                    return ["watched", "default", key, audience]
-                }
-                guard action == "set" else { throw InvalidArguments(message: "Unknown watched action \(action).") }
-                var args = ["watched", "set", key]
-                if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
-                    args += [String(season), String(episode)]
-                } else if input["season"] != nil || input["episode"] != nil {
-                    throw InvalidArguments(message: "season and episode go together.")
-                }
-                if let audience { args += ["--audience", audience] }
-                if input["unwatched"] as? Bool == true { args.append("--unwatched") }
-                return args
-            }
-        ),
-        Tool(
-            name: "cargo_audience",
-            description: "The people of the household, the audiences (me, partner, together) and the audience each title plays for. Pass name to set the partner's name, or an empty name to clear it.",
-            properties: [
-                "name": ["type": "string", "description": "The partner's display name. Empty clears it."]
-            ],
-            required: [],
-            arguments: { input in
-                guard let name = input["name"] as? String else { return ["audience"] }
-                return ["audience", "name", "partner", name.isEmpty ? "clear" : name]
             }
         ),
         Tool(

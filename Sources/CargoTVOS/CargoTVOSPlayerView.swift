@@ -17,10 +17,6 @@ struct CargoTVOSPlayerView: View {
     let nextEpisode: CargoEpisodeKey?
     let onCheckpoint: (Double, Bool) async -> Bool
     let onPlayNext: () -> Void
-    /// Who watches, and who it switches to. The transport bar has one button for it.
-    let audience: CargoAudienceID
-    let audienceNames: CargoAudienceNames
-    let onSwitchAudience: (CargoAudienceID) -> Void
     let onFinish: () async -> Void
     let onClose: () -> Void
 
@@ -63,9 +59,7 @@ struct CargoTVOSPlayerView: View {
                 CargoTVOSSystemPlayer(
                     player: player,
                     nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
-                    onPlayNext: onPlayNext,
-                    audienceTitle: "Watching: \(audienceNames.name(for: audience)). Switch to \(audienceNames.name(for: audience.next()))",
-                    onSwitchAudience: { onSwitchAudience(audience.next()) }
+                    onPlayNext: onPlayNext
                 )
                 .ignoresSafeArea()
                 .onReceive(NotificationCenter.default.publisher(
@@ -89,22 +83,6 @@ struct CargoTVOSPlayerView: View {
                     failure = player.currentItem?.error?.localizedDescription ?? "The video could not be played."
                 }
             }
-
-            // The audience stays visible. The transport bar button switches it.
-            VStack {
-                HStack {
-                    Spacer()
-                    Label(audienceNames.name(for: audience), systemImage: audience.isShared ? "person.2.fill" : "person.fill")
-                        .font(.cargoMetadata)
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 12)
-                        .glassEffect(.regular, in: Capsule())
-                        .padding(.top, 40)
-                        .padding(.trailing, 60)
-                }
-                Spacer()
-            }
-            .allowsHitTesting(false)
 
             if let banner = controller.bannerText {
                 VStack {
@@ -353,8 +331,6 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
     let nextEpisodeTitle: String?
     let onPlayNext: () -> Void
-    let audienceTitle: String
-    let onSwitchAudience: () -> Void
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
@@ -364,11 +340,6 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player { controller.player = player }
-        if controller.transportBarCustomMenuItems.first?.title != audienceTitle {
-            controller.transportBarCustomMenuItems = [
-                UIAction(title: audienceTitle, image: UIImage(systemName: "person.2.fill")) { _ in onSwitchAudience() }
-            ]
-        }
         if let nextEpisodeTitle {
             guard controller.contextualActions.first?.title != nextEpisodeTitle else { return }
             let action = UIAction(title: nextEpisodeTitle, image: UIImage(systemName: "forward.end.fill")) { _ in

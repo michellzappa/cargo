@@ -201,9 +201,8 @@ public struct CargoLeavingSoonNotice: Equatable, Sendable {
 public enum CargoLibraryCleanup {
     /// Evaluates every library item. Pure: the same input gives the same report.
     ///
-    /// - A title is done when every audience that started it has watched it to the end. A title that nobody
-    ///   started is never done.
-    /// - A series is done when each such audience has watched every episode on the SSD.
+    /// - A movie is done when it is watched. A title with no viewing event is never done.
+    /// - A series is done when every episode on the SSD is watched.
     /// - A title leaves `waitDays` after the later of its done date and `cleanupActiveSince`. A missing
     ///   `cleanupActiveSince` counts as `now`.
     /// - `libraryAvailable` must be true. Nil (not known yet) counts as offline.
@@ -271,11 +270,10 @@ public enum CargoLibraryCleanup {
         of item: CargoCleanupLibraryItem, personalTitle title: CargoPersonalTitle, index: CatalogIndex
     ) -> Date? {
         let events = index.events(of: title)
-        let started = Set(events.map(\.audience))
-        guard !started.isEmpty else { return nil }
+        guard !events.isEmpty else { return nil }
         let entries = index.entries(of: title)
         let isSeries = title.mediaType == .tv
-        // What an audience has to watch: the movie, or each episode on the SSD.
+        // What the viewer has to watch: the movie, or each episode on the SSD.
         let parts: [CargoPersonalEpisode?]
         if isSeries {
             parts = item.episodes.sorted { $0.key < $1.key }.flatMap { season, numbers in
@@ -286,19 +284,17 @@ public enum CargoLibraryCleanup {
             parts = [nil]
         }
         var latest: Date?
-        for audience in started {
-            for part in parts {
-                guard let finished = finishDate(of: part, by: audience, entries: entries, events: events) else { return nil }
-                latest = max(latest ?? finished, finished)
-            }
+        for part in parts {
+            guard let finished = finishDate(of: part, entries: entries, events: events) else { return nil }
+            latest = max(latest ?? finished, finished)
         }
         return latest
     }
 
-    /// When the audience watched this part, or nil when it did not. A watch by a larger audience counts.
+    /// When the viewer watched this part, or nil when it did not.
     /// The entry says whether the part counts as watched. The latest covering event gives the date.
     private static func finishDate(
-        of part: CargoPersonalEpisode?, by audience: CargoAudienceID,
+        of part: CargoPersonalEpisode?,
         entries: [CargoPersonalMediaEntry], events: [CargoViewingEvent]
     ) -> Date? {
         let entry = entries.first { item in
@@ -308,10 +304,9 @@ public enum CargoLibraryCleanup {
             default: return false
             }
         }
-        guard let entry, entry.audiences.contains(where: { $0.isSuperset(of: audience) }) else { return nil }
+        guard let entry else { return nil }
         // An event on the whole series covers each episode.
         let covering = events.filter { event in
-            guard event.audience.isSuperset(of: audience) else { return false }
             guard let part else { return event.episode == nil }
             return event.episode == nil || event.episode?.matches(part) == true
         }

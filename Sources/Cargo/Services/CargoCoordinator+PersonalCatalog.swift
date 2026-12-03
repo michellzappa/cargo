@@ -10,7 +10,7 @@ extension CargoCoordinator {
     /// Marking a whole series watched needs its aired episodes from TMDB first.
     func applyPersonalCatalogChangeLoadingEpisodes(_ change: CargoPersonalCatalogChange) async throws {
         var episodes: [CargoPersonalEpisode] = []
-        if case .setWatched(let title, nil, true, _, _) = change, title.mediaType == .tv {
+        if case .setWatched(let title, nil, true, _) = change, title.mediaType == .tv {
             episodes = try await airedEpisodes(of: title)
         }
         try applyPersonalCatalogChange(change, airedEpisodes: episodes)
@@ -49,37 +49,30 @@ extension CargoCoordinator {
     ) throws {
         var catalog = state.personalCatalog
         switch change {
-        case .setWatched(let target, let episode, let watched, let requestID, let requested):
+        case .setWatched(let target, let episode, let watched, let requestID):
             let title = try validatedWatchTarget(target, episode: episode)
             if catalog.viewingHistory.contains(where: { $0.id == requestID }) { return }
-            let audience = try Self.validatedAudience(requested)
-            // Marking watched with no audience means Me. Unmarking with none clears every audience.
-            let marking = audience ?? .me
             var entry = catalog.editableEntry(title: title, episode: episode, now: now)
             if episode == nil { entry.title = entry.title.withPoster(state.knownPoster(for: entry.title)) }
-            if watched {
-                if !entry.audiences.contains(marking) {
-                    catalog.recordWatch(title: entry.title, episode: episode, id: requestID, source: source, audience: marking, now: now)
-                }
-                entry.markWatched(by: marking)
-            } else {
-                entry.clearWatched(by: audience)
+            if watched && entry.isWatched != true {
+                catalog.recordWatch(title: entry.title, episode: episode, id: requestID, source: source, now: now)
             }
+            entry.isWatched = watched
             if watched { entry.isNotInterested = nil; entry.notInterestedAt = nil }
             catalog.save(entry)
             if watched { catalog.clearNotInterested(title, now: now) }
             if title.mediaType == .tv {
                 if episode != nil {
-                    // One unwatched episode means the audience no longer watched the series.
-                    if !watched { catalog.clearWatchedSeries(title, by: audience, now: now) }
+                    // One unwatched episode means the series is no longer watched.
+                    if !watched { catalog.clearWatchedSeries(title, now: now) }
                 } else if watched {
                     for aired in airedEpisodes {
                         var item = catalog.editableEntry(title: entry.title, episode: aired, now: now)
-                        item.markWatched(by: marking)
+                        item.isWatched = true
                         catalog.save(item)
                     }
                 } else {
-                    catalog.clearEpisodes(of: title, by: audience, now: now)
+                    catalog.entries.removeAll { $0.episode != nil && $0.title.matches(title) }
                 }
             }
             if watched && episode == nil {
@@ -93,68 +86,40 @@ extension CargoCoordinator {
             // Not Interested excludes the Watchlist.
             if notInterested { state.imdbLiteBookmarks.removeAll { $0.title.personalTitle.matches(title) } }
 
-        case .recordRewatch(let target, let episode, let requestID, let requested):
+        case .recordRewatch(let target, let episode, let requestID):
             let title = try validatedWatchTarget(target, episode: episode)
             if catalog.viewingHistory.contains(where: { $0.id == requestID }) { return }
-            let audience = try Self.validatedAudience(requested) ?? .me
             var entry = catalog.editableEntry(title: title, episode: episode, now: now)
-            catalog.recordWatch(title: entry.title, episode: episode, id: requestID, source: source, audience: audience, now: now)
-            entry.markWatched(by: audience)
+            catalog.recordWatch(title: entry.title, episode: episode, id: requestID, source: source, now: now)
+            entry.isWatched = true
             catalog.save(entry)
 
         case .removeViewingEvent(let id):
             guard let index = catalog.viewingHistory.firstIndex(where: { $0.id == id }) else { return }
             let event = catalog.viewingHistory.remove(at: index)
-            let history = catalog.viewingHistory
-            // The audience stays on an entry while another event of that audience covers it.
-            func covered(_ entry: CargoPersonalMediaEntry) -> Bool {
-                history.contains { $0.audience == event.audience && entry.matches(title: $0.title, episode: $0.episode) }
-            }
             if var entry = catalog.entry(for: event.title, episode: event.episode),
-               entry.audiences.contains(event.audience), !covered(entry) {
-                entry.clearWatched(by: event.audience)
+               !catalog.viewingHistory.contains(where: { entry.matches(title: $0.title, episode: $0.episode) }),
+               entry.isWatched == true {
+                entry.isWatched = false
                 entry.updatedAt = now
                 catalog.save(entry)
                 // Removing a whole-series watch also unmarks its episodes without their own watch.
                 if event.episode == nil && event.title.mediaType == .tv {
-                    for index in catalog.entries.indices {
-                        let item = catalog.entries[index]
-                        if item.episode != nil, item.title.matches(event.title), !covered(item) {
-                            catalog.entries[index].clearWatched(by: event.audience)
-                        }
+                    let history = catalog.viewingHistory
+                    catalog.entries.removeAll { item in
+                        item.episode != nil && item.title.matches(event.title)
+                            && !history.contains { item.matches(title: $0.title, episode: $0.episode) }
                     }
-                    catalog.entries.removeAll { $0.episode != nil && $0.title.matches(event.title) && $0.isWatched != true }
                 }
             }
-
-        case .setDefaultAudience(let target, let requested):
-            guard let title = target.validated() else {
-                throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")
-            }
-            catalog.setDefaultAudience(try Self.validatedAudience(requested), for: title)
 
         case .setKeepForever(let target, let keep):
             guard let title = target.validated() else {
                 throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")
             }
             catalog.setKeepForever(title, keep)
-
-        case .setPersonName(let person, let name):
-            guard person.isKnown else { throw CargoRemoteAPIError.badRequest("Choose a person in the household.") }
-            var household = catalog.household
-            guard let index = household.firstIndex(where: { $0.id == person }) else { break }
-            household[index].name = CargoPerson.cleaned(name)
-                ?? CargoPerson.defaults.first { $0.id == person }?.name ?? household[index].name
-            catalog.people = household
         }
         state.personalCatalog = catalog
-    }
-
-    /// The resident accepts only the audiences it knows.
-    static func validatedAudience(_ audience: CargoAudienceID?) throws -> CargoAudienceID? {
-        guard let audience else { return nil }
-        guard audience.isKnown else { throw CargoRemoteAPIError.badRequest("Choose me, partner or together.") }
-        return audience
     }
 
     private static func validatedWatchTarget(
@@ -187,9 +152,8 @@ private extension CargoPersonalCatalog {
         let related = entries.filter { $0.matches(title: title, episode: episode) }
             .sorted { $0.updatedAt > $1.updatedAt }
         let canonical = related.reduce(title) { $0.merging($1.title) }
-        let newest = related.first { $0.isWatched != nil }
         return CargoPersonalMediaEntry(
-            title: canonical, episode: episode, isWatched: newest?.isWatched, audiences: newest?.audiences, updatedAt: now,
+            title: canonical, episode: episode, isWatched: related.compactMap(\.isWatched).first, updatedAt: now,
             isNotInterested: related.compactMap(\.isNotInterested).first,
             notInterestedAt: related.compactMap(\.notInterestedAt).first,
             trashedAt: related.compactMap(\.trashedAt).first
@@ -212,30 +176,19 @@ private extension CargoPersonalCatalog {
         save(series)
     }
 
-    /// One unwatched episode: the series entry loses the audience (every audience when nil).
-    mutating func clearWatchedSeries(_ title: CargoPersonalTitle, by audience: CargoAudienceID?, now: Date) {
+    mutating func clearWatchedSeries(_ title: CargoPersonalTitle, now: Date) {
         guard var series = entry(for: title), series.isWatched == true else { return }
-        series.clearWatched(by: audience)
+        series.isWatched = false
         series.updatedAt = now
         save(series)
     }
 
-    /// Unwatching a whole series: its episodes lose the audience (every audience when nil).
-    mutating func clearEpisodes(of title: CargoPersonalTitle, by audience: CargoAudienceID?, now: Date) {
-        for index in entries.indices where entries[index].episode != nil && entries[index].title.matches(title) {
-            entries[index].clearWatched(by: audience)
-            entries[index].updatedAt = now
-        }
-        entries.removeAll { $0.episode != nil && $0.title.matches(title) && $0.isWatched != true }
-    }
-
     mutating func recordWatch(
         title: CargoPersonalTitle, episode: CargoPersonalEpisode?, id: UUID,
-        source: CargoViewingEvent.Source, audience: CargoAudienceID, now: Date
+        source: CargoViewingEvent.Source, now: Date
     ) {
         viewingHistory.insert(
-            CargoViewingEvent(id: id, title: title, episode: episode, watchedAt: now, source: source, audience: audience),
-            at: 0
+            CargoViewingEvent(id: id, title: title, episode: episode, watchedAt: now, source: source), at: 0
         )
     }
 }

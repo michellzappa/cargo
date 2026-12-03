@@ -127,14 +127,11 @@ public struct CargoRemotePresenceRegistration: Codable, Equatable, Sendable {
     public let id: UUID
     public let name: String
     public let platform: String
-    /// The person this device belongs to. Nil on a shared device (Apple TV, Mac).
-    public var owner: CargoPersonID?
 
-    public init(id: UUID, name: String, platform: String, owner: CargoPersonID? = nil) {
+    public init(id: UUID, name: String, platform: String) {
         self.id = id
         self.name = name
         self.platform = platform
-        self.owner = owner
     }
 }
 
@@ -152,15 +149,13 @@ public struct CargoRemotePeer: Codable, Equatable, Identifiable, Sendable {
     public let platform: String
     public let connectedAt: Date
     public let lastSeenAt: Date
-    public var owner: CargoPersonID?
 
-    public init(id: UUID, name: String, platform: String, connectedAt: Date, lastSeenAt: Date, owner: CargoPersonID? = nil) {
+    public init(id: UUID, name: String, platform: String, connectedAt: Date, lastSeenAt: Date) {
         self.id = id
         self.name = name
         self.platform = platform
         self.connectedAt = connectedAt
         self.lastSeenAt = lastSeenAt
-        self.owner = owner
     }
 }
 
@@ -964,14 +959,11 @@ public struct CargoRemotePlaybackSessionRequest: Codable, Equatable, Sendable {
     /// Set with `episode` to play one TV episode from a show Library item.
     public let season: Int?
     public let episode: Int?
-    /// Who watches. Nil means Me. The resident saves progress for this audience.
-    public let audience: CargoAudienceID?
 
-    public init(libraryItemID: String, season: Int? = nil, episode: Int? = nil, audience: CargoAudienceID? = nil) {
+    public init(libraryItemID: String, season: Int? = nil, episode: Int? = nil) {
         self.libraryItemID = libraryItemID
         self.season = season
         self.episode = episode
-        self.audience = audience
     }
 }
 
@@ -992,21 +984,12 @@ public struct CargoRemotePlaybackProgress: Codable, Equatable, Identifiable, Sen
     public let positionSeconds: Double
     public let durationSeconds: Double?
     public let updatedAt: Date
-    /// Who watched. Progress from before audiences decodes as Me.
-    public let audience: CargoAudienceID
 
     /// Movie progress keeps the original Library ID. Episode progress has a
     /// stable per-episode key so a show can retain progress for every episode.
-    /// An audience other than Me adds a suffix, so each audience keeps its own.
     public var id: String {
-        Self.progressID(libraryItemID: libraryItemID, season: season, episode: episode, audience: audience)
-    }
-
-    public static func progressID(libraryItemID: String, season: Int?, episode: Int?, audience: CargoAudienceID = .me) -> String {
-        let base = season.flatMap { season in
-            episode.map { episodeID(libraryItemID: libraryItemID, season: season, episode: $0) }
-        } ?? libraryItemID
-        return base + audience.keySuffix
+        guard let season, let episode else { return libraryItemID }
+        return Self.episodeID(libraryItemID: libraryItemID, season: season, episode: episode)
     }
 
     public static func episodeID(libraryItemID: String, season: Int, episode: Int) -> String {
@@ -1019,8 +1002,7 @@ public struct CargoRemotePlaybackProgress: Codable, Equatable, Identifiable, Sen
         episode: Int? = nil,
         positionSeconds: Double,
         durationSeconds: Double?,
-        updatedAt: Date,
-        audience: CargoAudienceID = .me
+        updatedAt: Date
     ) {
         self.libraryItemID = libraryItemID
         self.season = season
@@ -1028,34 +1010,6 @@ public struct CargoRemotePlaybackProgress: Codable, Equatable, Identifiable, Sen
         self.positionSeconds = positionSeconds
         self.durationSeconds = durationSeconds
         self.updatedAt = updatedAt
-        self.audience = audience
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case libraryItemID, season, episode, positionSeconds, durationSeconds, updatedAt, audience
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        libraryItemID = try c.decode(String.self, forKey: .libraryItemID)
-        season = try c.decodeIfPresent(Int.self, forKey: .season)
-        episode = try c.decodeIfPresent(Int.self, forKey: .episode)
-        positionSeconds = try c.decode(Double.self, forKey: .positionSeconds)
-        durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
-        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
-        audience = try c.decodeIfPresent(CargoAudienceID.self, forKey: .audience) ?? .me
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(libraryItemID, forKey: .libraryItemID)
-        try c.encodeIfPresent(season, forKey: .season)
-        try c.encodeIfPresent(episode, forKey: .episode)
-        try c.encode(positionSeconds, forKey: .positionSeconds)
-        try c.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
-        try c.encode(updatedAt, forKey: .updatedAt)
-        // Me stays out of the file, so the shape of every old record is unchanged.
-        if !audience.isMe { try c.encode(audience, forKey: .audience) }
     }
 }
 
@@ -1127,8 +1081,6 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
     public let videoCodec: String?
     public let audioCodec: String?
     public let subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
-    /// Who watches this session. Sessions from an older resident decode as Me.
-    public let audience: CargoAudienceID
 
     public init(
         id: String,
@@ -1142,10 +1094,8 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         containerFormat: String,
         videoCodec: String?,
         audioCodec: String?,
-        subtitleTracks: [CargoRemotePlaybackSubtitleTrack],
-        audience: CargoAudienceID = .me
+        subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
     ) {
-        self.audience = audience
         self.id = id
         self.title = title
         self.season = season
@@ -1158,28 +1108,6 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         self.videoCodec = videoCodec
         self.audioCodec = audioCodec
         self.subtitleTracks = subtitleTracks
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, title, season, episode, playbackURL, expiresAt, durationSeconds, mode
-        case containerFormat, videoCodec, audioCodec, subtitleTracks, audience
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        title = try c.decode(String.self, forKey: .title)
-        season = try c.decodeIfPresent(Int.self, forKey: .season)
-        episode = try c.decodeIfPresent(Int.self, forKey: .episode)
-        playbackURL = try c.decode(String.self, forKey: .playbackURL)
-        expiresAt = try c.decode(Date.self, forKey: .expiresAt)
-        durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
-        mode = try c.decode(CargoRemotePlaybackMode.self, forKey: .mode)
-        containerFormat = try c.decode(String.self, forKey: .containerFormat)
-        videoCodec = try c.decodeIfPresent(String.self, forKey: .videoCodec)
-        audioCodec = try c.decodeIfPresent(String.self, forKey: .audioCodec)
-        subtitleTracks = try c.decode([CargoRemotePlaybackSubtitleTrack].self, forKey: .subtitleTracks)
-        audience = try c.decodeIfPresent(CargoAudienceID.self, forKey: .audience) ?? .me
     }
 }
 
@@ -1781,23 +1709,6 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
             if let state = titleStates[key] { return state }
         }
         return titleStates.isEmpty ? computedTitleState(for: ref) : CargoTitleState(ref: ref.title)
-    }
-
-    /// The state for one viewer: an iPhone's owner, or the current audience of a shared screen. The resident's
-    /// value serves the Library and transfer parts. The Watched parts run here, for this viewer only.
-    public func titleState(for ref: CargoTitleRef, viewer: CargoAudienceID?) -> CargoTitleState {
-        var state = titleState(for: ref)
-        guard let viewer else { return state }
-        var index = titleStateIndex
-        index.viewer = viewer
-        let own = index.state(for: ref.title)
-        state.isWatched = own.isWatched
-        state.watchedAt = own.watchedAt
-        state.onWatchlist = own.onWatchlist
-        state.isNotInterested = own.isNotInterested
-        state.notInterestedAt = own.notInterestedAt
-        state.series = own.series
-        return state
     }
 }
 
@@ -2425,12 +2336,11 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     public func createPlaybackSession(
         itemID: String,
         season: Int? = nil,
-        episode: Int? = nil,
-        audience: CargoAudienceID? = nil
+        episode: Int? = nil
     ) async throws -> CargoRemotePlaybackSession {
         var playback: CargoRemotePlaybackSession = try await post(
             "v1/playback/sessions",
-            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode, audience: audience)
+            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode)
         )
 
         // The resident returns only a relative playback route. Resolve it on

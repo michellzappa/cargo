@@ -6,7 +6,7 @@ import UIKit
 /// and runs the actions the one title menu offers.
 extension CargoClientModel {
     func titleState(for title: CargoPersonalTitle?) -> CargoTitleState? {
-        snapshot?.titleState(for: title, viewer: ownerAudience)
+        snapshot?.titleState(for: title)
     }
 
     func isOnWatchlist(_ title: CargoPersonalTitle) -> Bool {

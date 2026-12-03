@@ -52,8 +52,6 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
     public let sleepTimerEndsAt: Date?
     /// True while a sleep timer waits for the end of the item.
     public let sleepAtEndOfItem: Bool
-    /// Who watches. Nil on an idle screen and on a screen that sends no audience (Me).
-    public let audience: CargoAudienceID?
     public let updatedAt: Date
 
     public var id: UUID { screenID }
@@ -67,7 +65,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
     private enum CodingKeys: String, CodingKey {
         case screenID, screenName, platform, status, libraryItemID, title, season, episode
         case positionSeconds, durationSeconds, subtitleTrackID, audioTrackID
-        case subtitleTracks, audioTracks, errorMessage, sleepTimerEndsAt, sleepAtEndOfItem, audience, updatedAt
+        case subtitleTracks, audioTracks, errorMessage, sleepTimerEndsAt, sleepAtEndOfItem, updatedAt
     }
 
     public init(
@@ -88,10 +86,8 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         errorMessage: String? = nil,
         sleepTimerEndsAt: Date? = nil,
         sleepAtEndOfItem: Bool = false,
-        audience: CargoAudienceID? = nil,
         updatedAt: Date
     ) {
-        self.audience = audience
         self.screenID = screenID
         self.screenName = screenName
         self.platform = platform
@@ -131,14 +127,12 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
         sleepTimerEndsAt = try c.decodeIfPresent(Date.self, forKey: .sleepTimerEndsAt)
         sleepAtEndOfItem = try c.decodeIfPresent(Bool.self, forKey: .sleepAtEndOfItem) ?? false
-        audience = try c.decodeIfPresent(CargoAudienceID.self, forKey: .audience)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }
 }
 
 public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
-    /// `audience` nil means the title's default audience on the screen.
-    case play(libraryItemID: String, season: Int?, episode: Int?, startAt: Double?, audience: CargoAudienceID? = nil)
+    case play(libraryItemID: String, season: Int?, episode: Int?, startAt: Double?)
     case pause
     case resume
     case seek(seconds: Double)
@@ -150,15 +144,13 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
     case stop
     /// Sets, replaces or clears the screen's sleep timer.
     case sleepTimer(CargoSleepTimerSetting)
-    /// Moves the current playback to another audience at the same position.
-    case setAudience(CargoAudienceID)
 
     private enum Kind: String, Codable {
-        case play, pause, resume, seek, skip, setSubtitle, setAudio, nextEpisode, stop, sleepTimer, setAudience
+        case play, pause, resume, seek, skip, setSubtitle, setAudio, nextEpisode, stop, sleepTimer
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, libraryItemID, season, episode, startAt, seconds, trackID, timer, audience
+        case type, libraryItemID, season, episode, startAt, seconds, trackID, timer
     }
 
     public init(from decoder: Decoder) throws {
@@ -169,8 +161,7 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
                 libraryItemID: try c.decode(String.self, forKey: .libraryItemID),
                 season: try c.decodeIfPresent(Int.self, forKey: .season),
                 episode: try c.decodeIfPresent(Int.self, forKey: .episode),
-                startAt: try c.decodeIfPresent(Double.self, forKey: .startAt),
-                audience: try c.decodeIfPresent(CargoAudienceID.self, forKey: .audience)
+                startAt: try c.decodeIfPresent(Double.self, forKey: .startAt)
             )
         case .pause: self = .pause
         case .resume: self = .resume
@@ -181,16 +172,14 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
         case .nextEpisode: self = .nextEpisode
         case .stop: self = .stop
         case .sleepTimer: self = .sleepTimer(try c.decode(CargoSleepTimerSetting.self, forKey: .timer))
-        case .setAudience: self = .setAudience(try c.decode(CargoAudienceID.self, forKey: .audience))
         }
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .play(let libraryItemID, let season, let episode, let startAt, let audience):
+        case .play(let libraryItemID, let season, let episode, let startAt):
             try c.encode(Kind.play, forKey: .type)
-            try c.encodeIfPresent(audience, forKey: .audience)
             try c.encode(libraryItemID, forKey: .libraryItemID)
             try c.encodeIfPresent(season, forKey: .season)
             try c.encodeIfPresent(episode, forKey: .episode)
@@ -214,9 +203,6 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
         case .sleepTimer(let setting):
             try c.encode(Kind.sleepTimer, forKey: .type)
             try c.encode(setting, forKey: .timer)
-        case .setAudience(let audience):
-            try c.encode(Kind.setAudience, forKey: .type)
-            try c.encode(audience, forKey: .audience)
         }
     }
 }
