@@ -5,6 +5,11 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ## Unreleased
 
+### Fixed
+
+- A show on a shelf that takes movies and TV no longer lists each episode as a
+  movie too.
+
 ### Added
 
 - File health checks. Cargo probes each library video file once in the
