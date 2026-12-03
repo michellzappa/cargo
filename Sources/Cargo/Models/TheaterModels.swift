@@ -359,6 +359,8 @@ enum TheaterError: LocalizedError, Equatable, Sendable {
     case invalidPort
     case episodeNotFound(String)
     case funnelUnavailable(String)
+    case pathNotAllowed(String)
+    case filePathNotAllowedRemotely
 
     var errorDescription: String? {
         switch self {
@@ -376,6 +378,10 @@ enum TheaterError: LocalizedError, Equatable, Sendable {
             "Cargo could not find episode \(label) on disk."
         case .funnelUnavailable(let message):
             "Tailscale Funnel failed: \(message)"
+        case .pathNotAllowed(let path):
+            "Cargo shares only files inside the library folder. \(path) is outside it."
+        case .filePathNotAllowedRemotely:
+            "A paired client can share only a library item. Send a libraryItemID, not a filePath."
         }
     }
 }

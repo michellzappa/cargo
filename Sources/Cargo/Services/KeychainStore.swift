@@ -10,6 +10,7 @@ final class KeychainStore {
     private let omdbAccount = "omdb-api-key"
     private let openSubtitlesAccount = "opensubtitles-password"
     private let remoteAPIAccount = "remote-api-token"
+    private let localCLIAccount = "local-cli-token"
     private let remoteClientTokenAccount = "remote-client-token"
     private let remoteClientIDAccount = "remote-client-id"
 
@@ -55,6 +56,28 @@ final class KeychainStore {
 
 
     func readRemoteAPIToken() -> String? { read(account: remoteAPIAccount) }
+
+    func readLocalCLIToken() -> String? { read(account: localCLIAccount) }
+
+    /// A second secret for `cargoctl` on this Mac. Paired clients never get it,
+    /// so the resident can allow local-only operations to the CLI alone.
+    func ensureLocalCLIToken() throws -> String {
+        let existing = readResult(account: localCLIAccount)
+        if existing.status == errSecSuccess, let token = existing.value, !token.isEmpty {
+            return token
+        }
+        guard existing.status == errSecItemNotFound else {
+            throw KeychainError.readFailure(existing.status)
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let token = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        try save(token, account: localCLIAccount)
+        return token
+    }
 
     func readRemoteClientToken() -> String? { read(account: remoteClientTokenAccount) }
     func saveRemoteClientToken(_ token: String) throws { try save(token, account: remoteClientTokenAccount) }
