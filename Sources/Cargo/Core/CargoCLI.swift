@@ -2,6 +2,7 @@ import enum CargoRemoteKit.CargoIMDbLiteKey
 import struct CargoRemoteKit.CargoIMDbLiteTitle
 import struct CargoRemoteKit.CargoPersonalTitle
 import struct CargoRemoteKit.CargoDiscoverQuery
+import struct CargoRemoteKit.CargoLibraryDiskSummary
 import struct CargoRemoteKit.CargoShelf
 import enum CargoRemoteKit.CargoShelfMedia
 import struct CargoRemoteKit.CargoDiscoverFilters
@@ -75,6 +76,10 @@ enum CargoCLI {
       shelves move <library-id> <shelf-id|default> [--yes]
                                preview moving one library title to a shelf. --yes moves it.
                                Cargo never overwrites. It never moves a title a Theater link uses.
+      disk                     library volume: free and total space, size per shelf, a forecast ("full in about N
+                               weeks" or "not filling up"), and the largest titles. The forecast uses the bytes added
+                               per day over the last 30 days. Deletes do not lower it. --limit <n> sets how many
+                               titles show (20 by default). --grep filters them.
       state                    the whole snapshot
       personal-catalog         watched state, Not Interested marks and viewing history
       title-state <key>        one title's state: Library, stage, Watchlist, watched, Not Interested, series progress
@@ -224,6 +229,8 @@ enum CargoCLI {
             return usage
         case "status":
             return try await status()
+        case "disk":
+            return try await disk(options: options)
         case "state":
             return try await residentSnapshot()
         case "devices":
@@ -644,6 +651,33 @@ enum CargoCLI {
             throw Failure(message: "The resident API returned an unexpected snapshot.")
         }
         return snapshot
+    }
+
+    /// The library volume summary from the snapshot, with the largest titles. It holds no path.
+    private static func disk(options: ListOptions) async throws -> Any {
+        let snapshot = try await residentSnapshot()
+        guard let raw = snapshot["libraryDisk"] as? [String: Any] else {
+            throw Failure(message: "The resident has no disk reading yet. It measures the library volume with each library scan. Check that a library folder is set and mounted.")
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let summary = try decoder.decode(CargoLibraryDiskSummary.self, from: JSONSerialization.data(withJSONObject: raw))
+        let library = snapshot["library"] as? [[String: Any]] ?? []
+        func size(_ item: [String: Any]) -> Int64 { (item["sizeBytes"] as? NSNumber)?.int64Value ?? 0 }
+        let titles = library.sorted { size($0) > size($1) }.map { item -> [String: Any] in
+            var entry: [String: Any] = ["id": item["id"] ?? NSNull(), "title": item["title"] ?? NSNull(), "sizeBytes": size(item)]
+            if let year = item["year"] { entry["year"] = year }
+            if let shelf = item["shelfID"] { entry["shelfID"] = shelf }
+            return entry
+        }
+        var listOptions = options
+        if listOptions.limit == nil { listOptions.limit = 20 }
+        return [
+            "free": summary.freeLine,
+            "forecast": summary.forecast.line,
+            "summary": raw,
+            "titles": filtered(titles, options: listOptions) ?? []
+        ] as [String: Any]
     }
 
     private static func status() async throws -> [String: Any] {

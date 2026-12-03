@@ -919,6 +919,31 @@ struct CargoFilesView: View {
     }
 }
 
+/// Free space of the resident's library volume, the forecast and the size per shelf.
+private struct CargoLibraryDiskView: View {
+    let disk: CargoLibraryDiskSummary
+
+    private func bytes(_ value: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(disk.freeLine, systemImage: "internaldrive.fill")
+                Spacer()
+            }
+            ProgressView(value: disk.usedFraction)
+            Text(disk.forecast.line)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        ForEach(disk.shelves) { shelf in
+            LabeledContent(shelf.name, value: bytes(shelf.bytes))
+        }
+    }
+}
+
 private struct CargoDiskStatusView: View {
     let disk: CargoRemoteDiskUsage
 
@@ -1729,6 +1754,11 @@ struct CargoSettingsView: View {
                 Text("Subtitles")
             } footer: {
                 Text("Applies to playback on this iPhone. Pick a language in the player to set one.")
+            }
+            if let libraryDisk = model.snapshot?.libraryDisk {
+                Section("Library disk") {
+                    CargoLibraryDiskView(disk: libraryDisk)
+                }
             }
             if let disk = model.snapshot?.disk {
                 Section("Put.io storage") {

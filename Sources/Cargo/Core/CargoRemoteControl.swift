@@ -633,6 +633,8 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let imdbLiteBookmarks: [CargoIMDbLiteBookmark]
     let personalCatalog: CargoPersonalCatalog
     var libraryAvailable: Bool?
+    /// Free space, size per shelf and the forecast. It holds no path.
+    var libraryDisk: CargoLibraryDiskSummary?
     let pendingLibraryTrash: [CargoLibraryTrashRequest]
     var libraryTrashPlan: CargoLibraryTrashPlan?
     let history: [CargoRemoteHistoryEntry]
@@ -721,7 +723,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case personalCatalog, libraryAvailable, pendingLibraryTrash, libraryTrashPlan
+        case personalCatalog, libraryAvailable, libraryDisk, pendingLibraryTrash, libraryTrashPlan
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
@@ -752,6 +754,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         imdbLiteBookmarks = try c.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         personalCatalog = try c.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
         libraryAvailable = try c.decodeIfPresent(Bool.self, forKey: .libraryAvailable)
+        libraryDisk = try c.decodeIfPresent(CargoLibraryDiskSummary.self, forKey: .libraryDisk)
         pendingLibraryTrash = try c.decodeIfPresent([CargoLibraryTrashRequest].self, forKey: .pendingLibraryTrash) ?? []
         libraryTrashPlan = try c.decodeIfPresent(CargoLibraryTrashPlan.self, forKey: .libraryTrashPlan)
         history = try c.decode([CargoRemoteHistoryEntry].self, forKey: .history)
@@ -1444,6 +1447,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             qualityProfile: state.settings.qualityProfile,
             theaterSharingEnabled: state.settings.theaterEnabled
         )
+        snapshot.libraryDisk = coordinator.libraryDiskSummary
         snapshot.titleStates = snapshot.makeTitleStates()
         return snapshot
     }

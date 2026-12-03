@@ -62,6 +62,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 - [x] Leave ambiguous or unsupported files in `_Inbox` with an explanation instead of guessing.
 - [x] Refuse to overwrite an existing destination; smarter duplicate detection (same title, better quality) is still open.
 - [x] Delete a copied Put.io media file only after local verification, then remove only empty parent folders.
+- [x] Show space on the Mac Library header (free space bar, forecast line, size per shelf in a menu, sort by size) and in iOS Settings. The snapshot carries `libraryDisk` with no path. `cargoctl disk` and the `cargo_disk` MCP tool read it.
 
 ### 4. Background operation
 
@@ -69,6 +70,8 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 - [x] Add recursive background polling for newly discovered Put.io media in any folder.
 - [ ] Watch the SSD mount/unmount state.
 - [x] Send meaningful macOS notifications for workflow changes.
+- [x] Measure free and total space of the library volume with each library scan (#105). Keep one used-bytes sample per day in the resident state, 180 days at most. Forecast "full in about N weeks" from the bytes added per day over the last 30 days. Deletes do not lower the rate. Under 1 GB per week reads "Not filling up". Send one notification when the forecast drops under 4 weeks or free space drops under 10 percent. It re-arms after the warning clears. The math lives in `CargoLibraryDisk.swift` in CargoRemoteKit.
+- [ ] Clean-up rules for watched titles (rest of #105). They wait for the watched model rebuild for a household of people.
 - [x] Add a history view for completed, organized, and failed jobs.
 
 ### 5. EasySubs integration

@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 // Library scan, TMDB/OMDb metadata, completeness.
@@ -58,25 +59,55 @@ extension CargoCoordinator {
 
     /// Rescans the SSD every cycle. Directory listings only, but off the main
     /// actor: a volume that blocks `open()` must not freeze the app.
+    /// Sizes come from this scan, so the disk summary updates with it.
     func scanLibrary() async {
         guard let root = libraryRootURL() else {
             watchlistLibraryAvailable = false
             return
         }
         let settings = state.settings
-        let items = await Task.detached(priority: .utility) { () -> [LibraryItem]? in
+        let scan = await Task.detached(priority: .utility) { () -> (items: [LibraryItem], volume: LibraryVolume?)? in
             let accessing = root.startAccessingSecurityScopedResource()
             defer { if accessing { root.stopAccessingSecurityScopedResource() } }
             guard (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil else { return nil }
-            return LibraryIndex.scan(root: root, settings: settings)
+            return (LibraryIndex.scan(root: root, settings: settings), LibraryVolume.measure(root))
         }.value
         guard state.settings.libraryRootPath == settings.libraryRootPath,
               state.settings.libraryRootBookmark == settings.libraryRootBookmark else { return }
-        watchlistLibraryAvailable = items != nil
-        guard let items else { return }
-        guard items != state.libraryItems else { return }
-        state.libraryItems = items
-        persistQuietly()
+        watchlistLibraryAvailable = scan != nil
+        guard let scan else { return }
+        var changed = false
+        if scan.items != state.libraryItems {
+            state.libraryItems = scan.items
+            changed = true
+        }
+        if let volume = scan.volume, updateLibraryDisk(volume) { changed = true }
+        if changed { persistQuietly() }
+    }
+
+    /// Builds the disk summary, adds today's sample to the history and warns once.
+    /// Returns true when the saved state changed.
+    private func updateLibraryDisk(_ volume: LibraryVolume, now: Date = Date()) -> Bool {
+        let before = (state.diskHistory, state.diskWarningActive)
+        state.diskHistory = CargoDiskHistory.record(
+            state.diskHistory, usedBytes: max(0, volume.totalBytes - volume.freeBytes), at: now
+        )
+        let titles = state.libraryItems.map {
+            CargoLibraryDiskSummary.Title(shelfID: $0.shelfID, kind: $0.kind == .movie ? .movie : .show, bytes: $0.sizeBytes)
+        }
+        let summary = CargoLibraryDiskSummary.make(
+            now: now, totalBytes: volume.totalBytes, freeBytes: volume.freeBytes, titles: titles,
+            shelves: state.settings.shelves, history: state.diskHistory
+        )
+        libraryDiskSummary = summary
+        let step = CargoDiskWarning.step(reason: CargoDiskWarning.reason(for: summary), wasActive: state.diskWarningActive)
+        state.diskWarningActive = step.active
+        if let warning = step.post {
+            let message = warning.message(for: summary)
+            recordHistory(kind: .warning, title: message.title, detail: message.body, persisting: false)
+            if state.settings.notificationsEnabled { onDiskWarning?(message.title, message.body) }
+        }
+        return before.0 != state.diskHistory || before.1 != state.diskWarningActive
     }
 
     /// Library item for a watchlist entry: by TMDB id when both sides have
@@ -180,4 +211,18 @@ extension CargoCoordinator {
     }
 
 
+}
+
+/// Free and total bytes of the volume that holds the library root.
+struct LibraryVolume: Sendable {
+    let totalBytes: Int64
+    let freeBytes: Int64
+
+    static func measure(_ root: URL) -> LibraryVolume? {
+        let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityKey]
+        guard let values = try? root.resourceValues(forKeys: keys),
+              let total = values.volumeTotalCapacity, let free = values.volumeAvailableCapacity,
+              total > 0 else { return nil }
+        return LibraryVolume(totalBytes: Int64(total), freeBytes: Int64(free))
+    }
 }

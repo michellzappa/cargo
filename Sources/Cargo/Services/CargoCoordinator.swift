@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoLibraryDiskSummary
 import struct CargoRemoteKit.CargoTitleStateIndex
 import struct CargoRemoteKit.CargoTitleOffer
 import struct CargoRemoteKit.CargoAdvisorReport
@@ -157,6 +158,12 @@ final class CargoCoordinator {
     var watchlistLibraryAvailable: Bool? {
         didSet { if watchlistLibraryAvailable != oldValue { scheduleChangeNotification() } }
     }
+    /// The library volume as of the last scan: free space, size per shelf, forecast. In memory only.
+    var libraryDiskSummary: CargoLibraryDiskSummary? {
+        didSet { if libraryDiskSummary != oldValue { scheduleChangeNotification() } }
+    }
+    /// The app sets this to post a macOS notification. It gets a title and a body.
+    var onDiskWarning: (@MainActor (String, String) -> Void)?
     private var changeNotificationScheduled = false
     var tmdbStatus: String? {
         didSet { scheduleChangeNotification() }
@@ -314,6 +321,11 @@ final class CargoCoordinator {
             )
         }
         return diskUsage
+    }
+
+    var dashboardLibraryDisk: CargoLibraryDiskSummary? {
+        if let snapshot = remoteClientSession.snapshot { return snapshot.libraryDisk }
+        return libraryDiskSummary
     }
 
     var dashboardIsChillConnected: Bool {
