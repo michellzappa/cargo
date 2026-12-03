@@ -153,7 +153,9 @@ automatic fetch from the Watchlist: Get is a manual action.
 Watched clean-up (`CargoLibraryCleanup` in CargoRemoteKit, `CargoCoordinator+Cleanup.swift`)
 moves a done title to the Trash through the same queue. Keep Forever is
 `keepForever` in the personal catalog, and `CargoTitleState.isKept` carries it.
-A change to the rule changes its unit tests too. Never move a file by any other
+A title leaves `waitDays` after the later of its done date and
+`cleanupActiveSince` (set when clean-up first runs or is turned on again), never
+sooner. A change to the rule changes its unit tests too. Never move a file by any other
 path.
 
 CargoRemoteKit owns every command, route and snapshot type. The Mac maps its

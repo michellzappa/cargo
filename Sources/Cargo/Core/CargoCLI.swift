@@ -1154,6 +1154,7 @@ enum CargoCLI {
                 "summary": report.summaryLine(at: now),
                 "enabled": report.settings.enabled,
                 "waitDays": report.settings.waitDays,
+                "activeSince": report.settings.cleanupActiveSince.map { formatter.string(from: $0) } ?? "not set",
                 "libraryOffline": report.libraryOffline,
                 "leavingSoon": report.leavingSoon(at: now).map(describe),
                 "titles": report.titles.map(describe)

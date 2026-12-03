@@ -10,23 +10,42 @@ public struct CargoCleanupSettings: Codable, Equatable, Sendable {
 
     public var enabled: Bool
     public var waitDays: Int
+    /// When clean-up became active. A title never leaves earlier than `waitDays` after this date, so old
+    /// history cannot make the whole library due at once. Nil means not set yet: the rule then counts from now.
+    public var cleanupActiveSince: Date?
 
-    public init(enabled: Bool = true, waitDays: Int = defaultWaitDays) {
+    public init(enabled: Bool = true, waitDays: Int = defaultWaitDays, cleanupActiveSince: Date? = nil) {
         self.enabled = enabled
         self.waitDays = Self.clamped(waitDays)
+        self.cleanupActiveSince = cleanupActiveSince
+    }
+
+    /// Sets the active-since date the first time clean-up is on, and clears it when clean-up is off, so a
+    /// later turn-on starts a new grace period. Returns true when the value changed.
+    @discardableResult
+    public mutating func syncActiveSince(now: Date) -> Bool {
+        if enabled {
+            guard cleanupActiveSince == nil else { return false }
+            cleanupActiveSince = now
+            return true
+        }
+        guard cleanupActiveSince != nil else { return false }
+        cleanupActiveSince = nil
+        return true
     }
 
     public static func clamped(_ days: Int) -> Int {
         min(max(days, waitDaysRange.lowerBound), waitDaysRange.upperBound)
     }
 
-    private enum CodingKeys: String, CodingKey { case enabled, waitDays }
+    private enum CodingKeys: String, CodingKey { case enabled, waitDays, cleanupActiveSince }
 
     /// A field that is missing decodes as its default.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         waitDays = Self.clamped(try c.decodeIfPresent(Int.self, forKey: .waitDays) ?? Self.defaultWaitDays)
+        cleanupActiveSince = try c.decodeIfPresent(Date.self, forKey: .cleanupActiveSince)
     }
 }
 
@@ -55,7 +74,7 @@ public struct CargoCleanupTitle: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     /// The date of the last watch that finished the title.
     public let doneAt: Date
-    /// `doneAt` plus the wait days.
+    /// The later of `doneAt` and the active-since date, plus the wait days.
     public let leavesAt: Date
     public let isKept: Bool
 
@@ -155,19 +174,22 @@ public enum CargoLibraryCleanup {
     /// - A title is done when every audience that started it has watched it to the end. A title that nobody
     ///   started is never done.
     /// - A series is done when each such audience has watched every episode on the SSD.
+    /// - A title leaves `waitDays` after the later of its done date and `cleanupActiveSince`. A missing
+    ///   `cleanupActiveSince` counts as `now`.
     /// - `libraryAvailable` must be true. Nil (not known yet) counts as offline.
     public static func evaluate(
         items: [CargoCleanupLibraryItem], catalog: CargoPersonalCatalog, settings: CargoCleanupSettings,
         now: Date, libraryAvailable: Bool?
     ) -> CargoCleanupReport {
         let index = CatalogIndex(catalog)
+        let activeSince = settings.cleanupActiveSince ?? now
         var titles: [CargoCleanupTitle] = []
         for item in items {
             guard let personal = item.personalTitle,
                   let doneAt = doneDate(of: item, personalTitle: personal, index: index) else { continue }
             titles.append(CargoCleanupTitle(
                 id: item.id, title: item.title, doneAt: doneAt,
-                leavesAt: doneAt.addingTimeInterval(Double(settings.waitDays) * 86_400),
+                leavesAt: max(doneAt, activeSince).addingTimeInterval(Double(settings.waitDays) * 86_400),
                 isKept: catalog.isKept(personal)
             ))
         }

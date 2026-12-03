@@ -26,9 +26,16 @@ extension CargoCoordinator {
         return libraryCleanupReport()
     }
 
+    /// Stores the date clean-up became active. The first run with the feature sets it. Turning clean-up off clears it.
+    func ensureCleanupActiveSince(now: Date = Date()) {
+        guard !isRemoteClientMode, state.settings.libraryCleanup.syncActiveSince(now: now) else { return }
+        persistQuietly()
+    }
+
     /// Runs the rule after a library scan: once a day, and when the scan changed the library.
     func runLibraryCleanupIfNeeded(libraryChanged: Bool, now: Date = Date()) {
         guard !isRemoteClientMode, state.settings.libraryCleanup.enabled else { return }
+        ensureCleanupActiveSince(now: now)
         let dayPassed = state.lastCleanupRunAt.map { now.timeIntervalSince($0) >= 86_400 } ?? true
         guard libraryChanged || dayPassed else { return }
         runLibraryCleanup(now: now)
@@ -39,6 +46,7 @@ extension CargoCoordinator {
     @discardableResult
     func runLibraryCleanup(now: Date = Date()) -> [CargoCleanupTitle] {
         guard !isRemoteClientMode, state.settings.libraryCleanup.enabled else { return [] }
+        ensureCleanupActiveSince(now: now)
         let report = libraryCleanupReport(now: now)
         guard !report.libraryOffline else { return [] }
         state.lastCleanupRunAt = now

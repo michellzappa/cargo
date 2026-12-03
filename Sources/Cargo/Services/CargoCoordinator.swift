@@ -503,6 +503,7 @@ final class CargoCoordinator {
             try LaunchAtLogin.setEnabled(settings.launchAtLoginEnabled)
         }
         state.settings = settings
+        state.settings.libraryCleanup.syncActiveSince(now: Date())
         try persist()
     }
 
