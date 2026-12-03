@@ -40,3 +40,5 @@ jobs:
         run: xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Release -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
       - name: Build iOS companion
         run: xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Build tvOS companion
+        run: xcodebuild build -project Cargo.xcodeproj -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
