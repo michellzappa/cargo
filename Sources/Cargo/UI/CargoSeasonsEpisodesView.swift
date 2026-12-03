@@ -1,14 +1,5 @@
+import CargoRemoteKit
 import AppKit
-import struct CargoRemoteKit.CargoPersonalMediaEntry
-import struct CargoRemoteKit.CargoAudienceNames
-import struct CargoRemoteKit.CargoAudienceID
-import struct CargoRemoteKit.CargoPersonalTitle
-import struct CargoRemoteKit.CargoPersonalEpisode
-import enum CargoRemoteKit.CargoPersonalCatalogChange
-import struct CargoRemoteKit.CargoIMDbLiteEpisode
-import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
-import struct CargoRemoteKit.CargoIMDbLiteSeason
-import struct CargoRemoteKit.CargoIMDbLiteSeasonSummary
 
 /// Native macOS Seasons & Episodes browser for series detail pages.
 @MainActor
@@ -906,7 +897,7 @@ final class CargoWatchedButton: NSButton {
         for audience in CargoAudienceID.known {
             let has = entry?.audiences.contains(audience) == true
             let item = NSMenuItem(
-                title: has ? "Remove \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))",
+                title: has ? "Not Watched by \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))",
                 action: #selector(toggleAudience(_:)), keyEquivalent: ""
             )
             item.target = self

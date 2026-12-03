@@ -18,7 +18,7 @@ final class ServicesPage: CargoPage, NSTextFieldDelegate {
     }
 
     override func build() {
-        section("My services")
+        section("My Services")
         row(nil, servicesStack)
         note("Tick the services you pay for and enter the monthly price in euros. Cargo marks them on title pages and in the Watchlist.")
         section("Advisor")

@@ -70,14 +70,14 @@ final class ShelfTests: XCTestCase {
         var item = LibraryItem(id: "movie:Free Solo (2018)", kind: .movie, title: "Free Solo", year: 2018,
                                relativePath: "Documentaries/Free Solo (2018).mkv", sizeBytes: 1, addedAt: Date(), episodes: [:])
         item.shelfID = "documentaries"
-        let data = try JSONEncoder().encode(Cargo.CargoRemoteLibraryItem(item))
+        let data = try JSONEncoder().encode(CargoRemoteLibraryItem(item))
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertTrue(json.contains(#""shelfID":"documentaries""#))
         XCTAssertFalse(json.contains("/Volumes"))
     }
 
     func testShelfCommandsRoundTrip() throws {
-        let commands: [Cargo.CargoRemoteCommand] = [
+        let commands: [CargoRemoteCommand] = [
             .saveShelf(.documentaries),
             .removeShelf(id: "documentaries"),
             .moveToShelf(libraryItemID: "movie:Free Solo (2018)", shelfID: "documentaries"),
@@ -85,7 +85,7 @@ final class ShelfTests: XCTestCase {
         ]
         for command in commands {
             let data = try JSONEncoder().encode(command)
-            XCTAssertEqual(try JSONDecoder().decode(Cargo.CargoRemoteCommand.self, from: data), command)
+            XCTAssertEqual(try JSONDecoder().decode(CargoRemoteCommand.self, from: data), command)
         }
     }
 }

@@ -1,5 +1,5 @@
+import CargoRemoteKit
 import Foundation
-import enum CargoRemoteKit.CargoBonjour
 
 /// Advertises the resident as `_cargo._tcp` so an unpaired Apple TV can find
 /// it. The TXT record holds the instance ID, the name and the API version.

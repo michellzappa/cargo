@@ -1,9 +1,5 @@
+import CargoRemoteKit
 import AVFoundation
-import struct CargoRemoteKit.CargoRemotePlaybackProgress
-import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdate
-import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdateResult
-import struct CargoRemoteKit.CargoRemotePlaybackSession
-import struct CargoRemoteKit.CargoRemotePlaybackSessionRequest
 import Foundation
 import XCTest
 @testable import Cargo

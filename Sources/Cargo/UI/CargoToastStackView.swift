@@ -1,5 +1,5 @@
+import CargoRemoteKit
 import AppKit
-import struct CargoRemoteKit.CargoToast
 
 /// One toast card. It matches the SwiftUI card on iPhone and Apple TV.
 private final class CargoToastCardView: NSVisualEffectView {

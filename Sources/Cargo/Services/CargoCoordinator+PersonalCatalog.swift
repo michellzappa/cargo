@@ -134,7 +134,7 @@ extension CargoCoordinator {
             catalog.setDefaultAudience(try Self.validatedAudience(requested), for: title)
 
         case .setPersonName(let person, let name):
-            guard person.isKnown else { throw CargoRemoteAPIError.badRequest("Choose a person of the household.") }
+            guard person.isKnown else { throw CargoRemoteAPIError.badRequest("Choose a person in the household.") }
             var household = catalog.household
             guard let index = household.firstIndex(where: { $0.id == person }) else { break }
             household[index].name = CargoPerson.cleaned(name)

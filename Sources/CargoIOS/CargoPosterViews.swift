@@ -1130,7 +1130,7 @@ struct CargoWatchedControl: View {
                     Divider()
                     ForEach(CargoAudienceID.known, id: \.self) { audience in
                         let has = entry?.audiences.contains(audience) == true
-                        Button(has ? "Remove \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))") {
+                        Button(has ? "Not Watched by \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))") {
                             Task {
                                 await model.execute(.editPersonalCatalog(.setWatched(
                                     title: title, episode: episode, watched: !has, requestID: UUID(), audience: audience

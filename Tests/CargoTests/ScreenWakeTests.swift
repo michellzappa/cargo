@@ -1,4 +1,4 @@
-import enum CargoRemoteKit.CargoRemotePlayerAction
+import CargoRemoteKit
 import Foundation
 import XCTest
 @testable import Cargo

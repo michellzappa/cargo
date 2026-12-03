@@ -290,8 +290,8 @@ extension CargoWatchlistServiceStatus {
     /// Short text for a Watchlist row.
     public var badge: String {
         switch self {
-        case .onMine: "On my services"
-        case .notOnMine: "Not on my services"
+        case .onMine: "On My Services"
+        case .notOnMine: "Not on My Services"
         case .notStreaming: "Not streaming"
         }
     }

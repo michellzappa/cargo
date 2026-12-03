@@ -1,13 +1,5 @@
-import struct CargoRemoteKit.CargoLibraryDiskSummary
-import struct CargoRemoteKit.CargoTitleStateIndex
-import struct CargoRemoteKit.CargoTitleOffer
-import struct CargoRemoteKit.CargoAdvisorReport
-import struct CargoRemoteKit.CargoRemoteKnownScreen
-import enum CargoRemoteKit.CargoDiscoverChart
-import struct CargoRemoteKit.CargoDiscoverStreamer
-import struct CargoRemoteKit.CargoIMDbLiteGenre
-import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 
+import CargoRemoteKit
 import EasySubsKit
 import Foundation
 import os

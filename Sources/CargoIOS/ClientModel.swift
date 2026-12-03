@@ -106,6 +106,9 @@ final class CargoClientModel {
         snapshot = Self.readSnapshot(from: snapshotCacheURL)
     }
 
+    /// True after the user chose Disconnect, until the next connect.
+    private(set) var userDisconnected = false
+
     var isConnected: Bool {
         if case .connected = connectionState { return true }
         return false
@@ -124,7 +127,8 @@ final class CargoClientModel {
             phase: phase,
             residentName: presence?.residentName ?? UserDefaults.standard.string(forKey: "residentName"),
             hasSnapshot: snapshot != nil,
-            isFirstConnect: !hasSavedResident
+            isFirstConnect: !hasSavedResident,
+            isUserDisconnected: userDisconnected
         )
     }
 
@@ -205,6 +209,7 @@ final class CargoClientModel {
 
     func connect(address: String, token: String, clientName: String = "", clearSnapshot: Bool = true) async {
         await disconnect(clearSnapshot: clearSnapshot)
+        userDisconnected = false
         connectionState = .connecting
         lastError = nil
 
@@ -266,6 +271,13 @@ final class CargoClientModel {
     func connect(pairingURL: URL) async {
         guard let link = CargoPairingLink(parsing: pairingURL) else { return }
         await connect(address: link.serverURL, token: link.token)
+    }
+
+    /// The user chose Disconnect. The connection toast stays silent until the
+    /// next connect.
+    func disconnectByUser() async {
+        await disconnect()
+        userDisconnected = true
     }
 
     func disconnect(clearSnapshot: Bool = true) async {

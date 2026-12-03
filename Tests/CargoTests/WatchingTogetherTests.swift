@@ -1,12 +1,5 @@
+import CargoRemoteKit
 import Foundation
-import struct CargoRemoteKit.CargoAudienceID
-import struct CargoRemoteKit.CargoPersonalEpisode
-import struct CargoRemoteKit.CargoPersonalTitle
-import struct CargoRemoteKit.CargoRemotePlaybackProgress
-import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdate
-import struct CargoRemoteKit.CargoRemotePlaybackProgressUpdateResult
-import struct CargoRemoteKit.CargoRemotePlaybackSession
-import struct CargoRemoteKit.CargoRemotePlaybackSessionRequest
 import XCTest
 @testable import Cargo
 
@@ -166,7 +159,7 @@ final class WatchingTogetherTests: XCTestCase {
         )
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        func post<T: Codable>(_ path: String, _ body: some Encodable, as type: T.Type) async throws -> (Int, T?) {
+        func post<T: Codable & Sendable>(_ path: String, _ body: some Encodable, as type: T.Type) async throws -> (Int, T?) {
             let response = await router.handle(CargoAPIRequest(
                 method: "POST", uri: path, headers: ["authorization": "Bearer test-token"], body: try JSONEncoder().encode(body)
             ))

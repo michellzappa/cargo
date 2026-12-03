@@ -1678,7 +1678,7 @@ struct CargoSettingsView: View {
                     LabeledContent("Devices", value: model.deviceList.isEmpty ? "" : "\(model.deviceList.filter(\.isOnline).count) online")
                 }
                 Button("Refresh") { Task { await model.refresh() } }
-                Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
+                Button("Disconnect", role: .destructive) { Task { await model.disconnectByUser() } }
                 if let lastError = model.lastError {
                     Text(lastError).foregroundStyle(.secondary)
                 }

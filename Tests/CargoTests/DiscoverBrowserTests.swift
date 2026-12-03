@@ -1,9 +1,6 @@
+import CargoRemoteKit
 import Foundation
 import XCTest
-import enum CargoRemoteKit.CargoDiscoverChart
-import struct CargoRemoteKit.CargoDiscoverStreamer
-import struct CargoRemoteKit.CargoIMDbLiteCompany
-import struct CargoRemoteKit.CargoIMDbLiteGenre
 @testable import Cargo
 
 @MainActor
