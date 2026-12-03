@@ -113,13 +113,40 @@ targets:
     dependencies:
       - package: CargoRemoteKit
         product: CargoRemoteKit
+      - target: CargoIOSShare
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.cargo.CargoIOS
         PRODUCT_NAME: Cargo
         INFOPLIST_FILE: Resources/CargoIOS-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/CargoIOS.entitlements
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: CargoAccent
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        CODE_SIGN_STYLE: Automatic
+  # The iOS Share extension: share a link in Safari, review the titles, add them.
+  # It compiles only the shared import view to stay under the extension memory limit.
+  CargoIOSShare:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CargoIOSShare
+      - path: Sources/CargoShared
+        includes:
+          - CargoListImportView.swift
+    dependencies:
+      - package: CargoRemoteKit
+        product: CargoRemoteKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.cargo.CargoIOS.Share
+        PRODUCT_NAME: CargoIOSShare
+        INFOPLIST_FILE: Resources/CargoIOSShare-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/CargoIOSShare.entitlements
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
