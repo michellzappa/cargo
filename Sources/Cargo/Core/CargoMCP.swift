@@ -471,13 +471,14 @@ enum CargoMCP {
             description: "Send one player command to a screen by name or ID. The screen takes it within a second or the command expires after 60 s. Read the result with cargo_players.",
             properties: [
                 "screen": ["type": "string", "description": "Screen name or ID from cargo_players."],
-                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop"]],
+                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "sleep"]],
                 "item": ["type": "string", "description": "Library item ID for play (movie:... / show:...)."],
                 "season": ["type": "integer", "minimum": 1, "description": "Season for play, with episode."],
                 "episode": ["type": "integer", "minimum": 1, "description": "Episode for play, with season."],
                 "start_at": ["type": "string", "description": "Start time for play, in seconds, mm:ss or h:mm:ss."],
                 "seconds": ["type": "string", "description": "Time for seek (seconds, mm:ss or h:mm:ss) or offset for skip (negative goes back)."],
-                "track": ["type": "string", "description": "Track ID for subtitle or audio. Use off for subtitle to hide subtitles."]
+                "track": ["type": "string", "description": "Track ID for subtitle or audio. Use off for subtitle to hide subtitles."],
+                "timer": ["type": "string", "description": "For sleep: minutes (1 to 600), end for the end of the episode, or off."]
             ],
             required: ["screen", "action"],
             arguments: { input in
@@ -506,12 +507,30 @@ enum CargoMCP {
                 case "subtitle", "audio":
                     guard let track = text("track") else { throw InvalidArguments(message: "\(action) requires track.") }
                     args += [action, track]
+                case "sleep":
+                    guard let timer = text("timer") else { throw InvalidArguments(message: "sleep requires timer.") }
+                    args += ["sleep", timer]
                 case "pause", "resume", "next", "stop":
                     args.append(action)
                 default:
                     throw InvalidArguments(message: "Unknown player action \(action).")
                 }
                 return args
+            }
+        ),
+        Tool(
+            name: "cargo_handoff",
+            description: "Move what one screen plays to another screen at the same position, then stop the source screen.",
+            properties: [
+                "from": ["type": "string", "description": "Source screen name or ID from cargo_players."],
+                "to": ["type": "string", "description": "Target screen name or ID."]
+            ],
+            required: ["from", "to"],
+            arguments: { input in
+                guard let from = input["from"] as? String, let to = input["to"] as? String else {
+                    throw InvalidArguments(message: "from and to are required.")
+                }
+                return ["handoff", from, to]
             }
         ),
         Tool(

@@ -183,6 +183,10 @@ struct CargoDashboardView: View {
             }
             .badge(moreBadgeCount)
         }
+        .cargoPlayback(Binding(
+            get: { model.requestedLocalPlayback },
+            set: { model.requestedLocalPlayback = $0 }
+        ))
         .modifier(CargoMiniPlayerAccessory(player: model.featuredPlayer) { showRemote = true })
         .animation(.default, value: model.featuredPlayer?.screenID)
         .sheet(isPresented: $showRemote) {

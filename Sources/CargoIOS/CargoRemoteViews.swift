@@ -165,7 +165,24 @@ struct CargoMiniPlayer: View {
             }
         }
         .padding(.horizontal, 12)
+        .overlay(alignment: .bottom) { progressLine }
         .sensoryFeedback(.impact(weight: .light), trigger: haptic)
+    }
+
+    /// A thin line that shows how far the title has played.
+    private var progressLine: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let duration = player.durationSeconds ?? 0
+            let fraction = duration > 0 ? min(1, model.position(of: player, at: context.date) / duration) : 0
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(.tint)
+                    .frame(width: proxy.size.width * fraction, height: 2)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .allowsHitTesting(false)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -264,6 +281,16 @@ struct CargoRemoteSheet: View {
             }
         }
         .controlSize(.regular)
+        HStack(spacing: 12) {
+            sleepMenu(player)
+            moveMenu(player)
+            Button("Continue Here", systemImage: "iphone") {
+                haptic += 1
+                dismiss()
+                model.continueHere(player)
+            }
+            .buttonStyle(.bordered)
+        }
         Spacer(minLength: 0)
         Button("Stop", systemImage: "stop.fill", role: .destructive) {
             haptic += 1
@@ -355,6 +382,42 @@ struct CargoRemoteSheet: View {
             Label("Audio", systemImage: "waveform")
         }
         .buttonStyle(.bordered)
+    }
+
+    private func sleepMenu(_ player: CargoRemotePlayerState) -> some View {
+        Menu {
+            ForEach(CargoSleepTimerSetting.menuChoices, id: \.self) { choice in
+                Button(choice == .endOfItem ? (player.season == nil ? "End of this movie" : choice.title) : choice.title) {
+                    send(.sleepTimer(choice), player)
+                }
+            }
+            if player.sleepTimer != nil {
+                Button("Turn Off", role: .destructive) { send(.sleepTimer(.off), player) }
+            }
+        } label: {
+            TimelineView(.periodic(from: .now, by: 10)) { context in
+                Label(player.sleepTimer?.label(at: context.date) ?? "Sleep Timer", systemImage: "moon.zzz")
+            }
+        }
+        .buttonStyle(.bordered)
+    }
+
+    @ViewBuilder
+    private func moveMenu(_ player: CargoRemotePlayerState) -> some View {
+        let targets = model.handoffTargets(from: player)
+        if !targets.isEmpty {
+            Menu {
+                ForEach(targets) { screen in
+                    Button(screen.name, systemImage: "tv") {
+                        haptic += 1
+                        Task { await model.move(player, to: screen) }
+                    }
+                }
+            } label: {
+                Label("Send to", systemImage: "arrow.right.circle")
+            }
+            .buttonStyle(.bordered)
+        }
     }
 
     private func send(_ action: CargoRemotePlayerAction, _ player: CargoRemotePlayerState) {

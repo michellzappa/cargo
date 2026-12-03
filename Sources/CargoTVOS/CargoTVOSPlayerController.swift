@@ -17,6 +17,9 @@ final class CargoTVOSPlayerController {
     var completed = false
     var failure: String?
     var bannerText: String?
+    /// The sleep timer of this screen. A new controller starts with none,
+    /// unless the model carries a timed one over from the last episode.
+    var sleepTimer: CargoSleepTimer?
 
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
 

@@ -67,6 +67,8 @@ struct CargoTVOSPlayerView: View {
                     object: player.currentItem
                 )) { _ in
                     completed = true
+                    // The sleep timer for "End of this episode" is done: the player closes next.
+                    controller.sleepTimer = nil
                     checkpoint()
                     // Back to the title page. Its main button now offers the next episode.
                     Task {

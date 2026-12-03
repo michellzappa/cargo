@@ -989,6 +989,8 @@ final class CargoRemoteAPIRouter {
             guard (id?.count ?? 0) <= 256, id?.isEmpty != true else { throw invalid }
         case .setAudio(let id):
             guard !id.isEmpty, id.count <= 256 else { throw invalid }
+        case .sleepTimer(let setting):
+            if case .minutes(let value) = setting, !(1...600).contains(value) { throw invalid }
         case .pause, .resume, .nextEpisode, .stop:
             break
         }

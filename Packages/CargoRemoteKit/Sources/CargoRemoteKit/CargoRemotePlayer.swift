@@ -48,14 +48,24 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
     public let subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
     public let audioTracks: [CargoRemotePlayerAudioTrack]
     public let errorMessage: String?
+    /// When a timed sleep timer on this screen fires. Nil without a timer.
+    public let sleepTimerEndsAt: Date?
+    /// True while a sleep timer waits for the end of the item.
+    public let sleepAtEndOfItem: Bool
     public let updatedAt: Date
 
     public var id: UUID { screenID }
 
+    /// The screen's sleep timer, if one runs.
+    public var sleepTimer: CargoSleepTimer? {
+        sleepTimerEndsAt != nil || sleepAtEndOfItem
+            ? CargoSleepTimer(endsAt: sleepTimerEndsAt, atEndOfItem: sleepAtEndOfItem) : nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case screenID, screenName, platform, status, libraryItemID, title, season, episode
         case positionSeconds, durationSeconds, subtitleTrackID, audioTrackID
-        case subtitleTracks, audioTracks, errorMessage, updatedAt
+        case subtitleTracks, audioTracks, errorMessage, sleepTimerEndsAt, sleepAtEndOfItem, updatedAt
     }
 
     public init(
@@ -74,6 +84,8 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         subtitleTracks: [CargoRemotePlaybackSubtitleTrack] = [],
         audioTracks: [CargoRemotePlayerAudioTrack] = [],
         errorMessage: String? = nil,
+        sleepTimerEndsAt: Date? = nil,
+        sleepAtEndOfItem: Bool = false,
         updatedAt: Date
     ) {
         self.screenID = screenID
@@ -91,6 +103,8 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         self.subtitleTracks = subtitleTracks
         self.audioTracks = audioTracks
         self.errorMessage = errorMessage
+        self.sleepTimerEndsAt = sleepTimerEndsAt
+        self.sleepAtEndOfItem = sleepAtEndOfItem
         self.updatedAt = updatedAt
     }
 
@@ -111,6 +125,8 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         subtitleTracks = try c.decodeIfPresent([CargoRemotePlaybackSubtitleTrack].self, forKey: .subtitleTracks) ?? []
         audioTracks = try c.decodeIfPresent([CargoRemotePlayerAudioTrack].self, forKey: .audioTracks) ?? []
         errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
+        sleepTimerEndsAt = try c.decodeIfPresent(Date.self, forKey: .sleepTimerEndsAt)
+        sleepAtEndOfItem = try c.decodeIfPresent(Bool.self, forKey: .sleepAtEndOfItem) ?? false
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }
 }
@@ -126,13 +142,15 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
     case setAudio(trackID: String)
     case nextEpisode
     case stop
+    /// Sets, replaces or clears the screen's sleep timer.
+    case sleepTimer(CargoSleepTimerSetting)
 
     private enum Kind: String, Codable {
-        case play, pause, resume, seek, skip, setSubtitle, setAudio, nextEpisode, stop
+        case play, pause, resume, seek, skip, setSubtitle, setAudio, nextEpisode, stop, sleepTimer
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, libraryItemID, season, episode, startAt, seconds, trackID
+        case type, libraryItemID, season, episode, startAt, seconds, trackID, timer
     }
 
     public init(from decoder: Decoder) throws {
@@ -153,6 +171,7 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
         case .setAudio: self = .setAudio(trackID: try c.decode(String.self, forKey: .trackID))
         case .nextEpisode: self = .nextEpisode
         case .stop: self = .stop
+        case .sleepTimer: self = .sleepTimer(try c.decode(CargoSleepTimerSetting.self, forKey: .timer))
         }
     }
 
@@ -181,6 +200,9 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
             try c.encode(trackID, forKey: .trackID)
         case .nextEpisode: try c.encode(Kind.nextEpisode, forKey: .type)
         case .stop: try c.encode(Kind.stop, forKey: .type)
+        case .sleepTimer(let setting):
+            try c.encode(Kind.sleepTimer, forKey: .type)
+            try c.encode(setting, forKey: .timer)
         }
     }
 }

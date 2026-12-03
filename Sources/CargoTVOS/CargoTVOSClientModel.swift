@@ -367,6 +367,8 @@ final class CargoTVOSClientModel {
             playbackStartPosition = (position ?? 0) > 0 ? position : nil
             let controller = CargoTVOSPlayerController(session: session, itemID: itemID)
             if let issuedBy, !issuedBy.isEmpty { controller.showBanner("Playing from \(issuedBy)") }
+            // A timed sleep timer outlives one episode. "End of episode" does not.
+            if let carried = playerController?.sleepTimer, !carried.atEndOfItem { controller.sleepTimer = carried }
             playerController = controller
             playbackSession = session
             playbackError = nil
@@ -484,6 +486,7 @@ final class CargoTVOSClientModel {
         stateTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
+                self?.fireSleepTimerIfDue()
                 self?.reportPlayerState(force: false)
             }
         }
@@ -524,8 +527,25 @@ final class CargoTVOSClientModel {
         case .stop:
             stopPlayback()
             return
+        case let .sleepTimer(setting):
+            guard let controller else {
+                commandError = ("Nothing is playing to set a sleep timer on.", Date().addingTimeInterval(6))
+                break
+            }
+            controller.sleepTimer = CargoSleepTimer(setting, now: Date())
+            controller.showBanner(controller.sleepTimer.map { "Sleep timer: \($0.label(at: Date()))" } ?? "Sleep timer off")
         }
         reportPlayerState(force: true)
+    }
+
+    /// Runs once a second. When a timed sleep timer runs out, the screen
+    /// pauses and closes the player, so the Apple TV follows its own sleep
+    /// setting. The player view saves the position when it closes.
+    private func fireSleepTimerIfDue() {
+        guard let controller = playerController, let timer = controller.sleepTimer, timer.isDue(at: Date()) else { return }
+        controller.sleepTimer = nil
+        controller.pause()
+        stopPlayback()
     }
 
     func playNextEpisode() async {
@@ -568,6 +588,8 @@ final class CargoTVOSClientModel {
                 subtitleTracks: controller.subtitleTracks,
                 audioTracks: controller.audioTracks,
                 errorMessage: commandError?.message ?? controller.failure,
+                sleepTimerEndsAt: controller.sleepTimer?.endsAt,
+                sleepAtEndOfItem: controller.sleepTimer?.atEndOfItem ?? false,
                 updatedAt: now
             )
         } else {
@@ -587,7 +609,8 @@ final class CargoTVOSClientModel {
         let signature = [
             state.status.rawValue, state.libraryItemID ?? "", "\(state.season ?? -1)", "\(state.episode ?? -1)",
             state.subtitleTrackID ?? "-", state.audioTrackID ?? "-", "\(state.subtitleTracks.count)",
-            "\(state.audioTracks.count)", state.errorMessage ?? ""
+            "\(state.audioTracks.count)", state.errorMessage ?? "",
+            "\(state.sleepTimerEndsAt?.timeIntervalSince1970 ?? 0)", "\(state.sleepAtEndOfItem)"
         ].joined(separator: "|")
         let heartbeat = state.status == .playing && now.timeIntervalSince(lastPostedAt) >= 5
         guard force || signature != lastPostedSignature || heartbeat else { return }

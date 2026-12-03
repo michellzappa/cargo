@@ -62,7 +62,8 @@ the same connection.
   respond".
 - **Commands:** `play(itemID, season?, episode?, startAt?)`, `pause`,
   `resume`, `seek(seconds)`, `skip(seconds)`, `setSubtitle(trackID|off)`,
-  `setAudio(trackID)`, `nextEpisode`, `stop`.
+  `setAudio(trackID)`, `nextEpisode`, `stop`, `sleepTimer(15|30|60 min |
+  endOfItem | off)`.
 - **Latency target:** a command shows on a screen in less than 500 ms on the
   local network.
 - **Progress:** screens keep sending progress through the existing
@@ -75,7 +76,8 @@ controller gets the remote with no extra work.
 
 The CLI comes first, as in `AGENTS.md`: `cargoctl players` lists screens
 and their state, and `cargoctl player <screen> <command>` sends a command.
-`cargo-mcp` exposes both.
+`cargoctl handoff <from> <to>` moves a title between screens.
+`cargo-mcp` exposes all three (`cargo_players`, `cargo_player`, `cargo_handoff`).
 
 ## Always open
 
@@ -118,8 +120,20 @@ CargoRemoteKit) are gone. Companion only wakes an Apple TV and opens Cargo.
 - **Remote sheet.** Screen picker, artwork, scrubber with elapsed and
   remaining time, back 10 s, play/pause, forward 30 s, subtitle and audio
   pickers, Next Episode for series, Stop. Haptics on each command.
-- **Lock screen.** Later: a Live Activity for the current screen. Not in
-  the first build.
+- **Progress line.** The mini player shows how far the title has played.
+- **Sleep timer.** The remote sheet and the iPhone player offer 15, 30 or 60
+  minutes, or the end of the episode. The timer runs on the screen that plays,
+  not on the resident, so a lost link does not cancel it. The screen reports
+  `sleepTimerEndsAt` and `sleepAtEndOfItem` in its player state, so every
+  controller shows it. At the end the screen pauses and saves the position.
+  Apple TV also closes the player, so the TV follows its own sleep setting.
+  Cargo does not power the TV off.
+- **Handoff.** The remote sheet has Continue Here (play on this iPhone at the
+  screen's position, then stop the screen) and Send to (play on another screen,
+  then stop the first). The iPhone player has Send to for local playback. The
+  source stops only after the target accepted the command. A position within
+  15 s of the end restarts at 0. The logic is `CargoHandoff` in CargoRemoteKit.
+- **Lock screen.** Later: a Live Activity for the current screen (#124).
 
 ### Apple TV
 
@@ -137,8 +151,12 @@ CargoRemoteKit) are gone. Companion only wakes an Apple TV and opens Cargo.
 - The sidebar keeps Catalog and Pipeline. The Library title card, episode rows
   and row menus use the same single Play. This Mac (resident only) opens the
   file in the default video app.
-- The menu bar menu shows the current screen with play/pause when a screen
-  plays.
+- The menu bar menu shows a Now Playing section when a screen plays: play or
+  pause, back, forward, next episode, Sleep Timer, Send to, Continue on This
+  Mac and Stop. The main window shows the same section at the bottom of the
+  sidebar, with a progress line. Continue on This Mac opens the file in the
+  default video app and cannot carry the position. An in-app Mac player (#126)
+  would fix that and add a sleep timer for local Mac playback.
 
 ## Settings map
 

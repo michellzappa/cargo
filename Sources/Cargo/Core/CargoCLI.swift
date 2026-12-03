@@ -15,7 +15,9 @@ import struct CargoRemoteKit.CargoListImportExtractRequest
 import struct CargoRemoteKit.CargoIMDbLiteSeasonRequest
 import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
+import enum CargoRemoteKit.CargoHandoff
 import enum CargoRemoteKit.CargoRemotePlayerAction
+import enum CargoRemoteKit.CargoSleepTimerSetting
 import struct CargoRemoteKit.CargoRemotePlayerCommandRequest
 import struct CargoRemoteKit.CargoRemotePlayerState
 import Foundation
@@ -93,6 +95,8 @@ enum CargoCLI {
       players                  the player state of every connected screen
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
+                               sleep takes minutes (1 to 600), end (end of the episode) or off.
+      handoff <from> <to>      move what one screen plays to another at the same position, then stop the source
                                The command expires after 60 s if the screen does not take it.
       pairing                  the screens that wait for approval, each with its 6-digit code
       pairing approve <code>   let that screen join. pairing deny <code> turns it away.
@@ -210,6 +214,8 @@ enum CargoCLI {
             return filtered(try await residentData(path: "/v1/players"), options: options)
         case "player":
             return try await player(Array(arguments.dropFirst()))
+        case "handoff":
+            return try await handoff(Array(arguments.dropFirst()))
         case "pairing":
             return try await pairing(Array(arguments.dropFirst()), options: options)
         case "screens":
@@ -585,6 +591,38 @@ enum CargoCLI {
         return try await residentData(path: "/v1/players/commands", method: "POST", body: body)
     }
 
+    /// Moves what one screen plays to another screen at the same position,
+    /// then stops the source.
+    private static func handoff(_ arguments: [String]) async throws -> Any {
+        guard arguments.count == 2 else {
+            throw Failure(message: "Use cargoctl handoff <from-screen> <to-screen>. Run cargoctl players for the screens.")
+        }
+        let source = try await resolveScreen(arguments[0])
+        let target = try await resolveScreen(arguments[1])
+        guard source != target else { throw Failure(message: "Pick two different screens.") }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let players = try decoder.decode(
+            [CargoRemotePlayerState].self,
+            from: JSONSerialization.data(withJSONObject: try await residentData(path: "/v1/players"))
+        )
+        guard let from = players.first(where: { $0.screenID == source }),
+              let play = CargoHandoff.playAction(
+                for: from, positionSeconds: CargoHandoff.estimatedPosition(of: from, at: Date())
+              ) else {
+            throw Failure(message: "The source screen plays nothing. Run cargoctl players.")
+        }
+        let started = try await residentData(
+            path: "/v1/players/commands", method: "POST",
+            body: JSONEncoder().encode(CargoRemotePlayerCommandRequest(target: target, action: play, issuedByName: "cargoctl"))
+        )
+        _ = try await residentData(
+            path: "/v1/players/commands", method: "POST",
+            body: JSONEncoder().encode(CargoRemotePlayerCommandRequest(target: source, action: .stop, issuedByName: "cargoctl"))
+        )
+        return started
+    }
+
     private static func pairing(_ arguments: [String], options: ListOptions) async throws -> Any? {
         guard let action = arguments.first else {
             return filtered(try await residentData(path: "/v1/pairing/requests"), options: options)
@@ -709,8 +747,13 @@ enum CargoCLI {
             return .setAudio(trackID: rest[0])
         case "next": try noArguments(); return .nextEpisode
         case "stop": try noArguments(); return .stop
+        case "sleep":
+            guard rest.count == 1, let setting = CargoSleepTimerSetting(argument: rest[0]) else {
+                throw Failure(message: "sleep needs minutes (1 to 600), end, or off.")
+            }
+            return .sleepTimer(setting)
         default:
-            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, or stop.")
+            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, stop, or sleep.")
         }
     }
 

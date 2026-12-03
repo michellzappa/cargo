@@ -252,11 +252,13 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         ssdLabel.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(openSSDStorage(_:))))
         ssdIndicator.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(openSSDStorage(_:))))
 
-        let footer = NSStackView(views: [putIORow, diskIndicator, ssdLabel, ssdIndicator])
+        let nowPlaying = CargoNowPlayingView(coordinator: coordinator)
+        let footer = NSStackView(views: [nowPlaying, putIORow, diskIndicator, ssdLabel, ssdIndicator])
         footer.orientation = .vertical
         footer.alignment = .leading
         footer.spacing = 4
         footer.translatesAutoresizingMaskIntoConstraints = false
+        nowPlaying.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
         diskIndicator.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
         ssdIndicator.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
         putIORow.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
