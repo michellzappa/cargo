@@ -469,7 +469,7 @@ private struct CargoAddTransferSheet: View {
 }
 
 private enum CargoLibraryFilter: Hashable, Identifiable {
-    case all, movies, shows, incomplete, unmatched
+    case all, movies, shows, incomplete, unmatched, leavingSoon
     /// A shelf, such as Documentaries, by its ID.
     case shelf(String)
 
@@ -485,6 +485,7 @@ private enum CargoLibraryFilter: Hashable, Identifiable {
         case .shows: "TV Shows"
         case .incomplete: "Incomplete"
         case .unmatched: "Unmatched"
+        case .leavingSoon: "Leaving Soon"
         case .shelf(let id): shelves.first { $0.id == id }?.name ?? "Shelf"
         }
     }
@@ -503,10 +504,11 @@ struct CargoLibraryView: View {
     private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
     private var shelves: [CargoShelf] { model.snapshot?.shelves ?? [] }
     private var filterChoices: [CargoLibraryFilter] {
-        [.all, .movies, .shows] + shelves.map { .shelf($0.id) } + [.incomplete, .unmatched]
+        [.all, .movies, .shows] + shelves.map { .shelf($0.id) } + [.incomplete, .unmatched, .leavingSoon]
     }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
+        let leaving = model.snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []
         let items = (model.snapshot?.library ?? []).filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             return switch filter {
@@ -515,9 +517,14 @@ struct CargoLibraryView: View {
             case .shows: item.kind == .show && item.shelfID == nil
             case .incomplete: isIncomplete(item)
             case .unmatched: item.metadata == nil
+            case .leavingSoon: leaving.contains { $0.id == item.id }
             case .shelf(let id): item.shelfID == id
             }
         }
+        // The title that leaves first comes first.
+        if filter == .leavingSoon { return items.sorted { lhs, rhs in
+            (leaving.firstIndex { $0.id == lhs.id } ?? 0) < (leaving.firstIndex { $0.id == rhs.id } ?? 0)
+        } }
         return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
     }
 
@@ -701,6 +708,7 @@ struct CargoLibraryView: View {
 
     private func badge(for item: CargoRemoteLibraryItem) -> String? {
         if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.label }
+        if let leaving = model.snapshot?.libraryCleanup?.badge(forLibraryItem: item.id) { return leaving }
         if isIncomplete(item) { return "Incomplete" }
         if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false { return "Complete" }
         return nil

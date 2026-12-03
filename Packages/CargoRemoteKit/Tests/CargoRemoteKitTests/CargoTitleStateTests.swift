@@ -243,7 +243,7 @@ final class CargoTitleStateTests: XCTestCase {
         state.canResume = true
         XCTAssertEqual(
             CargoTitleMenu.items(for: state).map(\.title),
-            ["Open", "Resume", "Add to Watchlist", "Mark Watched", "Not Interested", "Share in Theater", "Copy", "Trash"]
+            ["Open", "Resume", "Add to Watchlist", "Mark Watched", "Not Interested", "Share in Theater", "Copy", "Keep Forever", "Trash"]
         )
     }
 

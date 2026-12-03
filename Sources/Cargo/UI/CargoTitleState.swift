@@ -105,6 +105,12 @@ extension CargoCoordinator {
                     ))
                 }
             }
+        case .keep:
+            return RowAction(title: item.title) { [weak self] in
+                self?.performTitleChange(leaving: nil) {
+                    try await $0.editPersonalCatalog(.setKeepForever(title: title, keep: !state.isKept))
+                }
+            }
         case .copy:
             return RowAction(title: item.title) {
                 NSPasteboard.general.clearContents()

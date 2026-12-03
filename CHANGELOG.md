@@ -17,6 +17,8 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Fixed
 
+- The Services advisor says "1 title from your Watchlist is not on your
+  services" for one title.
 - iPhone: Disconnect in Settings no longer shows "Can't reach" after 3
   seconds. The connection toast stays silent until you connect again. The Mac
   and Apple TV were not affected.
@@ -39,6 +41,18 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- Watched clean-up (closes #105). A title is done when every audience that
+  started it (me, partner, or both) has watched it to the end. A series is done
+  when each of them has watched every episode on the SSD. 30 days after the
+  last finishing watch, Cargo moves the title to the Trash through the library
+  trash queue. Theater links still protect it, and the Undo and Watchlist rules
+  stay as they are. A title that nobody started is never touched. Cargo does
+  nothing while the SSD is offline. Keep Forever (title menu on Mac and iPhone,
+  `cargoctl cleanup keep`) stops it. Settings, Automation has the switch (on)
+  and the wait in days (30). Title pages show "Leaves the SSD on <date>". The
+  Mac and iPhone Library have a Leaving Soon list for the next 7 days.
+  `cargoctl cleanup status|run [--dry-run]|keep|unkeep` and the `cargo_cleanup`
+  MCP tool. Each move writes a History entry.
 - Share to Cargo on iPhone. Share a link in Safari or any app, pick Cargo, and
   the same review list as Import from Link opens. Pick titles and add them.
   The sheet shows the counts and closes. If the app is not paired, it says

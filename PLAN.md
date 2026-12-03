@@ -71,7 +71,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 - [ ] Watch the SSD mount/unmount state.
 - [x] Send meaningful macOS notifications for workflow changes.
 - [x] Measure free and total space of the library volume with each library scan (#105). Keep one used-bytes sample per day in the resident state, 180 days at most. Forecast "full in about N weeks" from the bytes added per day over the last 30 days. Deletes do not lower the rate. Under 1 GB per week reads "Not filling up". Send one notification when the forecast drops under 4 weeks or free space drops under 10 percent. It re-arms after the warning clears. The math lives in `CargoLibraryDisk.swift` in CargoRemoteKit.
-- [ ] Clean-up rules for watched titles (rest of #105). They wait for the watched model rebuild for a household of people.
+- [x] Clean-up rules for watched titles (rest of #105). A title is done when every audience that started it has watched it to the end (a series: every episode on the SSD). After the wait (30 days by default, from the last finishing watch) the resident moves it to the Trash through the library trash queue. It runs once a day and after a library scan that changed the library, never while the library is offline, never for a title with no viewing events, and never for a kept title. Keep Forever is `keepForever` in the personal catalog. The rule is `CargoLibraryCleanup.swift` in CargoRemoteKit. The snapshot carries `libraryCleanup`. Settings: `CargoSettings.libraryCleanup` (on, 30 days).
 - [x] Add a history view for completed, organized, and failed jobs.
 
 ### 5. EasySubs integration

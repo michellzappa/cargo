@@ -11,6 +11,7 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case shareInTheater
     case follow
     case copy
+    case keep
     case trash
 }
 
@@ -67,6 +68,9 @@ public enum CargoTitleMenu {
             add(.follow, followed ? "Unfollow" : "Follow", followed ? "bell.slash" : "bell")
         }
         add(.copy, "Copy", "doc.on.doc")
+        if state.isInLibrary {
+            add(.keep, state.isKept ? "Allow Clean-up" : "Keep Forever", state.isKept ? "pin.slash" : "pin")
+        }
         if state.isInLibrary { add(.trash, "Trash", "trash", destructive: true) }
         return items
     }

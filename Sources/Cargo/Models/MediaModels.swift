@@ -369,6 +369,8 @@ struct CargoSettings: Codable, Equatable, Sendable {
     var theaterDefaultMaxUniqueViewers: Int
     /// Whether new Theater links allow downloading the file by default.
     var theaterDefaultAllowDownload: Bool
+    /// Moves titles that everyone has watched to the Trash after a wait. On by default.
+    var libraryCleanup: CargoCleanupSettings
 
     static let refreshIntervalChoices = [1, 5, 10, 30]
 
@@ -406,8 +408,10 @@ struct CargoSettings: Codable, Equatable, Sendable {
         theaterDefaultExpiryDays: Int = 30,
         theaterDefaultMaxViews: Int = 10,
         theaterDefaultMaxUniqueViewers: Int = 5,
-        theaterDefaultAllowDownload: Bool = true
+        theaterDefaultAllowDownload: Bool = true,
+        libraryCleanup: CargoCleanupSettings = CargoCleanupSettings()
     ) {
+        self.libraryCleanup = libraryCleanup
         self.libraryRootBookmark = libraryRootBookmark
         self.libraryRootPath = libraryRootPath
         self.stagingDirectoryName = stagingDirectoryName
@@ -479,6 +483,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         case theaterDefaultMaxViews
         case theaterDefaultMaxUniqueViewers
         case theaterDefaultAllowDownload
+        case libraryCleanup
     }
 
     init(from decoder: Decoder) throws {
@@ -519,6 +524,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         theaterDefaultMaxViews = try container.decodeIfPresent(Int.self, forKey: .theaterDefaultMaxViews) ?? 10
         theaterDefaultMaxUniqueViewers = try container.decodeIfPresent(Int.self, forKey: .theaterDefaultMaxUniqueViewers) ?? 5
         theaterDefaultAllowDownload = try container.decodeIfPresent(Bool.self, forKey: .theaterDefaultAllowDownload) ?? true
+        libraryCleanup = try container.decodeIfPresent(CargoCleanupSettings.self, forKey: .libraryCleanup) ?? CargoCleanupSettings()
     }
 
     var defaultTheaterOptions: TheaterCreateOptions {
@@ -557,6 +563,8 @@ struct CargoState: Codable, Sendable {
     var diskHistory: [CargoDiskSample] = []
     /// True while a disk warning is out. It stops a second notification until the warning clears.
     var diskWarningActive: Bool = false
+    /// When the clean-up rule last ran. The rule runs once a day, and after a library scan that changed the library.
+    var lastCleanupRunAt: Date?
     var libraryTrashQueue: [CargoQueuedLibraryTrash]
     /// Watchlists owned by connected clients, keyed by stable client UUID.
     /// These lists are display-only and never enter the resident automation.
@@ -675,6 +683,7 @@ struct CargoState: Codable, Sendable {
         myServices = try container.decodeIfPresent([CargoMyService].self, forKey: .myServices) ?? []
         diskHistory = try container.decodeIfPresent([CargoDiskSample].self, forKey: .diskHistory) ?? []
         diskWarningActive = try container.decodeIfPresent(Bool.self, forKey: .diskWarningActive) ?? false
+        lastCleanupRunAt = try container.decodeIfPresent(Date.self, forKey: .lastCleanupRunAt)
         libraryTrashQueue = try container.decodeIfPresent([CargoQueuedLibraryTrash].self, forKey: .libraryTrashQueue) ?? []
         clientWatchlists = try container.decodeIfPresent([String: CargoClientWatchlist].self, forKey: .clientWatchlists) ?? [:]
         watchlistAcquisitions = try container.decodeIfPresent([UUID: CargoWatchlistAcquisition].self, forKey: .watchlistAcquisitions) ?? [:]
@@ -712,6 +721,7 @@ struct CargoState: Codable, Sendable {
         case myServices
         case diskHistory
         case diskWarningActive
+        case lastCleanupRunAt
         case libraryTrashQueue
         case clientWatchlists
         case watchlistAcquisitions

@@ -48,13 +48,17 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
     /// When the library item went to the macOS Trash. Nil when the title was never trashed, or when the person
     /// saved it again after that date.
     public var trashedAt: Date?
+    /// The person keeps the title forever, so clean-up never moves it.
+    public var isKept: Bool
 
     public init(
         ref: CargoTitleRef, libraryItemIDs: [String] = [], stage: CargoTitleStage = .none, onWatchlist: Bool = false,
         savedInCargo: Bool = false, isWatched: Bool = false, watchedAt: Date? = nil, watchCount: Int = 0,
         isNotInterested: Bool = false, notInterestedAt: Date? = nil, canResume: Bool = false,
-        series: CargoSeriesProgress? = nil, isTrashPending: Bool = false, trashedAt: Date? = nil
+        series: CargoSeriesProgress? = nil, isTrashPending: Bool = false, trashedAt: Date? = nil,
+        isKept: Bool = false
     ) {
+        self.isKept = isKept
         self.isTrashPending = isTrashPending
         self.trashedAt = trashedAt
         self.ref = ref
@@ -88,6 +92,7 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
         series = try c.decodeIfPresent(CargoSeriesProgress.self, forKey: .series)
         isTrashPending = try c.decodeIfPresent(Bool.self, forKey: .isTrashPending) ?? false
         trashedAt = try c.decodeIfPresent(Date.self, forKey: .trashedAt)
+        isKept = try c.decodeIfPresent(Bool.self, forKey: .isKept) ?? false
     }
 
     /// The Watchlist hides the title: its library item waits for the trash, or went to the trash.
@@ -214,7 +219,8 @@ public struct CargoTitleStateIndex: Sendable {
             canResume: resumable,
             series: series,
             isTrashPending: pending,
-            trashedAt: trashedAt
+            trashedAt: trashedAt,
+            isKept: title.keys.contains { personalCatalog.keepForever.contains($0) }
         )
     }
 }

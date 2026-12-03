@@ -740,7 +740,11 @@ final class DiscoverDetailViewController: NSViewController {
         togetherToggle.isHidden = false
         togetherToggle.title = watch.audienceNames.toggleTitle
         togetherToggle.state = watch.personalCatalog.defaultAudience(for: title) == .together ? .on : .off
-        let lines = watch.library.first { $0.personalTitle?.matches(title) == true }.map { watch.progressLines(for: $0) } ?? []
+        var lines = watch.library.first { $0.personalTitle?.matches(title) == true }.map { watch.progressLines(for: $0) } ?? []
+        if let item = matchingLibraryItem(metadata: tmdbMetadata),
+           let line = coordinator.dashboardLibraryCleanup?.pageLine(forLibraryItem: item.id) {
+            lines.append(line)
+        }
         audienceLabel.stringValue = lines.joined(separator: "\n")
         audienceLabel.isHidden = lines.isEmpty
     }
