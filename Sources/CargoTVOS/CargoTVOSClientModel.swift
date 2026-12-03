@@ -14,6 +14,10 @@ final class CargoTVOSClientModel {
     var residentAddress: String
     var residentName: String?
     var isConnecting = false
+    /// True while a refresh runs. A Retry from the connection toast uses it.
+    private(set) var isRefreshing = false
+    /// The one connection toast. `CargoTVOSToastHost` feeds it `toastInput`.
+    let connectionToasts = CargoConnectionToastController()
     var connectionError: String?
     var playbackError: String?
     var playbackSession: CargoRemotePlaybackSession?
@@ -86,6 +90,18 @@ final class CargoTVOSClientModel {
     }
 
     var isConnected: Bool { api != nil && snapshot != nil }
+
+    /// What the connection toast rule reads. The pairing and reconnect screens
+    /// own the first connect: until a snapshot arrives, no toast shows.
+    var toastInput: CargoConnectionToastRule.Input {
+        let phase: CargoLinkPhase
+        if isConnecting || (isRefreshing && connectionError != nil) {
+            phase = .connecting
+        } else {
+            phase = connectionError == nil ? .connected : .down
+        }
+        return .init(phase: phase, residentName: residentName, hasSnapshot: snapshot != nil, isFirstConnect: !isConnected)
+    }
 
     var libraryItems: [CargoRemoteLibraryItem] {
         snapshot?.library.sorted {
@@ -332,6 +348,8 @@ final class CargoTVOSClientModel {
 
     func refresh() async {
         guard let api else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
         do {
             let newPresence = try await api.presence()
             let newSnapshot = try await api.snapshot()

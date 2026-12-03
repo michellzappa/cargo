@@ -98,6 +98,13 @@ struct CargoTVOSPlayerView: View {
                 .allowsHitTesting(false)
             }
 
+            // Full screen playback hides every toast except the connection one,
+            // shown small and without a button, so it never takes focus.
+            CargoTVOSToastHost(compact: true)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 40)
+                .allowsHitTesting(false)
+
             if let failure {
                 VStack(spacing: 18) {
                     Image(systemName: "exclamationmark.triangle.fill")

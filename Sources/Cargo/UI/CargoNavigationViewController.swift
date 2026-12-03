@@ -1,5 +1,7 @@
 import AppKit
 import struct CargoRemoteKit.CargoIMDbLiteGenre
+import class CargoRemoteKit.CargoConnectionToastController
+import struct CargoRemoteKit.CargoToast
 
 private extension CargoStartPage {
     var page: Page {
@@ -51,9 +53,8 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     private let ssdLabel = Theme.label(style: .caption)
     private let ssdIndicator = CargoProgressBar()
     private let contentContainer = NSViewController()
-    private let undoToast = NSVisualEffectView()
-    private let undoMessage = Theme.label(style: .body)
-    private let undoButton = NSButton()
+    private let toastStack = CargoToastStackView()
+    private let connectionToasts = CargoConnectionToastController()
     private var pages: [Page: PageViewController] = [:]
     private(set) var selectedPage: Page = .transfers
 
@@ -88,7 +89,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         addSplitViewItem(sidebarItem)
         addSplitViewItem(contentItem)
         splitView.autosaveName = "CargoMainSplit"
-        installUndoToast()
+        installToastStack()
 
         NotificationCenter.default.addObserver(
             self,
@@ -121,7 +122,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         if controller.parent == nil {
             contentContainer.addChild(controller)
             controller.view.translatesAutoresizingMaskIntoConstraints = false
-            contentContainer.view.addSubview(controller.view, positioned: .below, relativeTo: undoToast)
+            contentContainer.view.addSubview(controller.view, positioned: .below, relativeTo: toastStack)
             NSLayoutConstraint.activate([
                 controller.view.leadingAnchor.constraint(equalTo: contentContainer.view.leadingAnchor),
                 controller.view.trailingAnchor.constraint(equalTo: contentContainer.view.trailingAnchor),
@@ -138,56 +139,37 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
 
     var currentPage: PageViewController? { pages[selectedPage] }
 
-    private func installUndoToast() {
-        undoToast.material = .popover
-        undoToast.blendingMode = .withinWindow
-        undoToast.wantsLayer = true
-        undoToast.layer?.cornerRadius = 12
-        undoToast.layer?.masksToBounds = true
-        undoToast.translatesAutoresizingMaskIntoConstraints = false
-
-        undoButton.bezelStyle = .rounded
-        undoButton.contentTintColor = Theme.accentColor
-        undoButton.target = self
-        undoButton.action = #selector(undoPendingActions)
-        undoButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let stack = NSStackView(views: [undoMessage, undoButton])
-        stack.orientation = .horizontal
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        undoToast.addSubview(stack)
-        contentContainer.view.addSubview(undoToast)
+    private func installToastStack() {
+        contentContainer.view.addSubview(toastStack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: undoToast.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: undoToast.trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: undoToast.topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: undoToast.bottomAnchor, constant: -8),
-            undoToast.leadingAnchor.constraint(greaterThanOrEqualTo: contentContainer.view.leadingAnchor, constant: 16),
-            undoToast.trailingAnchor.constraint(equalTo: contentContainer.view.trailingAnchor, constant: -16),
-            undoToast.bottomAnchor.constraint(equalTo: contentContainer.view.bottomAnchor, constant: -16)
+            toastStack.leadingAnchor.constraint(greaterThanOrEqualTo: contentContainer.view.leadingAnchor, constant: 16),
+            toastStack.trailingAnchor.constraint(equalTo: contentContainer.view.trailingAnchor, constant: -16),
+            toastStack.bottomAnchor.constraint(equalTo: contentContainer.view.bottomAnchor, constant: -16)
         ])
+        toastStack.onAction = { [weak self] toast in
+            guard let self else { return }
+            switch toast.kind {
+            case .undo: coordinator.undoQueue.undoAll()
+            case .connection: Task { await self.coordinator.remoteClientSession.retry() }
+            case .error, .info: break
+            }
+        }
         coordinator.undoQueue.onChange = { [weak self] in
             guard let self else { return }
-            updateUndoToast()
+            updateToasts()
             pages[selectedPage]?.reload()
         }
-        updateUndoToast()
+        connectionToasts.onChange = { [weak self] in self?.updateToasts() }
+        updateToasts()
     }
 
-    private func updateUndoToast() {
-        let queue = coordinator.undoQueue
-        let message = queue.message
-        undoToast.isHidden = message == nil
-        undoMessage.stringValue = message ?? ""
-        undoButton.title = queue.undoLabel
-    }
-
-    @objc private func undoPendingActions() {
-        coordinator.undoQueue.undoAll()
+    private func updateToasts() {
+        connectionToasts.update(coordinator.remoteClientSession.toastInput)
+        toastStack.show([connectionToasts.toast, coordinator.undoQueue.toast])
     }
 
     @objc private func coordinatorDidChange() {
+        updateToasts()
         sidebarTableView.reloadData(forRowIndexes: IndexSet(0..<sidebarRows.count), columnIndexes: IndexSet(integer: 0))
         updateFooter()
         if let controller = pages[selectedPage] {

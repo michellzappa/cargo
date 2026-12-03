@@ -1,4 +1,6 @@
 import struct CargoRemoteKit.CargoServicesConfig
+import enum CargoRemoteKit.CargoLinkPhase
+import struct CargoRemoteKit.CargoConnectionToastRule
 import struct CargoRemoteKit.CargoTitleAvailability
 import struct CargoRemoteKit.CargoAdvisorReport
 import struct CargoRemoteKit.CargoDiscoverQuery
@@ -1789,11 +1791,26 @@ final class CargoRemoteClientSession {
     private(set) var presence: CargoRemotePresence?
     private(set) var snapshot: CargoRemoteSnapshot?
     private(set) var status = "Not connected"
+    /// Whether the resident answers. The session stays set while the link is down.
+    private(set) var link: CargoLinkPhase = .connected
     private var heartbeatTask: Task<Void, Never>?
     private var eventRevision: UInt64?
     private lazy var registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "macOS")
 
     var isConnected: Bool { client != nil && presence != nil }
+
+    /// What the connection toast reads. Idle without a session: the Settings
+    /// page shows the first connect and its errors.
+    var toastInput: CargoConnectionToastRule.Input {
+        .init(phase: link, residentName: presence?.residentName, hasSnapshot: snapshot != nil, isFirstConnect: !isConnected)
+    }
+
+    func retry() async {
+        guard link != .connecting else { return }
+        link = .connecting
+        notifyChange()
+        await refresh()
+    }
 
     init(keychain: KeychainStore = KeychainStore()) {
         self.keychain = keychain
@@ -1840,6 +1857,7 @@ final class CargoRemoteClientSession {
             snapshot = remoteSnapshot
             eventRevision = nil
             status = "Connected to \(remotePresence.residentName)"
+            link = .connected
             notifyChange()
             startHeartbeat()
         } catch {
@@ -1859,8 +1877,10 @@ final class CargoRemoteClientSession {
             presence = try await remotePresence
             snapshot = try await remoteSnapshot
             status = "Connected to \(presence?.residentName ?? "Cargo")"
+            link = .connected
         } catch {
             status = error.localizedDescription
+            link = .down
         }
         notifyChange()
     }
@@ -1935,8 +1955,10 @@ final class CargoRemoteClientSession {
                         }
                     }
                     self.status = "Connected to \(self.presence?.residentName ?? "Cargo")"
+                    self.link = .connected
                 } catch {
                     self.status = "Connection lost: \(error.localizedDescription)"
+                    self.link = .down
                 }
                 self.notifyChange()
             }
