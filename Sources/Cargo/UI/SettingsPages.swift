@@ -1200,7 +1200,7 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
     private let partnerField = SettingsForm.textField(placeholder: "Together", width: 180)
 
     override func build() {
-        section("Watching together")
+        section("Watch together")
         partnerField.delegate = self
         row("Partner", partnerField)
         note("A show you watch together keeps its own progress and Up Next. Solo viewing never moves it ahead. Leave the name empty to show Together.")

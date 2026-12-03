@@ -81,12 +81,19 @@ public struct CargoConnectionToastRule: Sendable {
         /// True while the connect screen owns the state: no saved resident, or
         /// the first connect or pairing has not worked yet. Nothing shows then.
         public var isFirstConnect: Bool
+        /// True after the user chose Disconnect. A link the user ended is not an
+        /// outage, so nothing shows until the user connects again.
+        public var isUserDisconnected: Bool
 
-        public init(phase: CargoLinkPhase, residentName: String?, hasSnapshot: Bool, isFirstConnect: Bool) {
+        public init(
+            phase: CargoLinkPhase, residentName: String?, hasSnapshot: Bool, isFirstConnect: Bool,
+            isUserDisconnected: Bool = false
+        ) {
             self.phase = phase
             self.residentName = residentName
             self.hasSnapshot = hasSnapshot
             self.isFirstConnect = isFirstConnect
+            self.isUserDisconnected = isUserDisconnected
         }
     }
 
@@ -98,7 +105,7 @@ public struct CargoConnectionToastRule: Sendable {
 
     public mutating func update(_ new: Input, now: Date) {
         input = new
-        if new.isFirstConnect {
+        if new.isFirstConnect || new.isUserDisconnected {
             downSince = nil
             recoveredAt = nil
             return
@@ -118,7 +125,7 @@ public struct CargoConnectionToastRule: Sendable {
     }
 
     public func toast(now: Date) -> CargoToast? {
-        guard !input.isFirstConnect else { return nil }
+        guard !input.isFirstConnect, !input.isUserDisconnected else { return nil }
         let name = input.residentName.flatMap { $0.isEmpty ? nil : $0 } ?? "your Mac"
         if let downSince, now.timeIntervalSince(downSince) >= Self.graceSeconds {
             if input.phase == .connecting {

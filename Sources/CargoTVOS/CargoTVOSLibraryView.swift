@@ -272,7 +272,7 @@ private struct CargoTVOSEmptyLibrary: View {
         ContentUnavailableView(
             "Library Is Empty",
             systemImage: "rectangle.stack",
-            description: Text("Add movies and shows to the Cargo Library on \(model.residentName ?? "your Mac").")
+            description: Text("Add movies and TV shows to the Cargo Library on \(model.residentName ?? "your Mac").")
         )
         .frame(maxWidth: .infinity, minHeight: 400)
     }

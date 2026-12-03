@@ -9,6 +9,24 @@ import Testing
         .init(phase: phase, residentName: "Studio", hasSnapshot: snapshot, isFirstConnect: first)
     }
 
+    @Test func userDisconnectStaysSilent() {
+        var rule = CargoConnectionToastRule()
+        rule.update(input(.connected), now: at(0))
+        let chosen = CargoConnectionToastRule.Input(
+            phase: .down, residentName: "Studio", hasSnapshot: false, isFirstConnect: false, isUserDisconnected: true
+        )
+        rule.update(chosen, now: at(10))
+        #expect(rule.toast(now: at(14)) == nil)
+        #expect(rule.nextChange(now: at(14)) == nil)
+        rule.update(chosen, now: at(30))
+        #expect(rule.toast(now: at(40)) == nil)
+        // A new connect clears the flag. A later outage shows the toast again.
+        rule.update(input(.connecting), now: at(50))
+        rule.update(input(.connected), now: at(51))
+        rule.update(input(.down), now: at(60))
+        #expect(rule.toast(now: at(63))?.message == "Can't reach Studio")
+    }
+
     @Test func blipShowsNothing() {
         var rule = CargoConnectionToastRule()
         rule.update(input(.connected), now: at(0))

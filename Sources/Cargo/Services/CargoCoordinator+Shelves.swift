@@ -18,8 +18,8 @@ enum CargoShelfError: LocalizedError {
         case .invalid(let message): message
         case .unknownShelf: "This shelf does not exist."
         case .notAccepted(let name): "\(name) does not take this kind of media. Change its media setting first."
-        case .alreadyThere: "This title is already in that folder."
-        case .itemMissing: "This library item changed. Open Library and try again."
+        case .alreadyThere: "This title is already on that shelf."
+        case .itemMissing: "This title changed. Open Library and try again."
         case .libraryUnavailable: "The SSD library is unavailable."
         case .destinationExists: "A file or folder with this name already exists on the shelf. Cargo does not overwrite it."
         case .sharedInTheater: "A Theater link uses this title. Revoke the link first."

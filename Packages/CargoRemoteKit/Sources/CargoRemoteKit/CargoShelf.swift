@@ -7,8 +7,8 @@ public enum CargoShelfMedia: String, Codable, CaseIterable, Equatable, Sendable 
     public var displayName: String {
         switch self {
         case .movies: "Movies"
-        case .tv: "TV"
-        case .both: "Movies and TV"
+        case .tv: "TV Shows"
+        case .both: "Movies and TV Shows"
         }
     }
 

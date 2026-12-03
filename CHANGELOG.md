@@ -7,6 +7,12 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Fixed
 
+- iPhone: Disconnect in Settings no longer shows "Can't reach" after 3
+  seconds. The connection toast stays silent until you connect again. The Mac
+  and Apple TV were not affected.
+- Copy: one name for each thing on Mac, iPhone and Apple TV. My Services,
+  Watch together, Not Watched by, and TV Shows in shelf and import text. Some
+  error text is shorter.
 - A title in the library trash queue no longer shows on the Watchlist. It
   returns if you cancel the Trash request. After the trash completes, the
   title stays off the Watchlist until you save it again. Watched and Not
