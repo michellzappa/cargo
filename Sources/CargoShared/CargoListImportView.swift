@@ -21,6 +21,9 @@ struct CargoListImportView: View {
     }
 
     let service: CargoListImportService
+    /// A link to read as soon as the view appears, for the Share extension. The
+    /// address field stays hidden and the view closes itself after it adds titles.
+    var initialLink: String?
     let onClose: () -> Void
 
     @State private var address = ""
@@ -33,7 +36,15 @@ struct CargoListImportView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Import from Link")
                 .font(.title2.weight(.semibold))
-            addressRow
+            if let initialLink {
+                Text(initialLink)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            } else {
+                addressRow
+            }
             if let errorMessage {
                 Text(errorMessage)
                     .font(.callout)
@@ -47,6 +58,11 @@ struct CargoListImportView: View {
         #if os(macOS)
         .frame(minWidth: 560, idealWidth: 600, minHeight: 520, idealHeight: 620)
         #endif
+        .onAppear {
+            guard let initialLink, address.isEmpty else { return }
+            address = initialLink
+            read()
+        }
         .onDisappear { task?.cancel() }
     }
 
@@ -68,6 +84,9 @@ struct CargoListImportView: View {
 
     @ViewBuilder private var content: some View {
         switch phase {
+        case .idle where initialLink != nil:
+            Button("Try Again", action: read)
+            Spacer(minLength: 0)
         case .idle:
             Text("Cargo reads the page on your Mac and finds the movies and shows it lists. You review them before anything is added.")
                 .font(.callout)
@@ -218,6 +237,11 @@ struct CargoListImportView: View {
                 if result.alreadySaved > 0 { parts.append("\(result.alreadySaved) already saved.") }
                 if result.skippedWatched > 0 { parts.append("\(result.skippedWatched) skipped as watched.") }
                 phase = .done(parts.joined(separator: " "))
+                if initialLink != nil {
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    onClose()
+                }
             } catch {
                 errorMessage = error.localizedDescription
                 phase = .review(review)

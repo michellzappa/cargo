@@ -81,6 +81,8 @@ final class CargoClientModel {
     private var pollTask: Task<Void, Never>?
     private var restoreAttempted = false
     private let credentials = CargoIOSCredentials()
+    /// The Share extension reads the address and token from here.
+    private let sharedCredentials = CargoSharedCredentialStore()
     private let clientID: UUID
     private let defaultClientName = "Cargo iPhone"
     private let snapshotCacheURL: URL
@@ -167,6 +169,10 @@ final class CargoClientModel {
     func restoreConnection() async {
         guard !restoreAttempted else { return }
         restoreAttempted = true
+        // A pairing made before the Share extension existed has no shared item yet.
+        if sharedCredentials.read() == nil, let token = credentials.readToken(), !token.isEmpty {
+            shareCredentialsWithExtension(address: residentAddress, token: token)
+        }
         guard !residentAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               hasSavedToken else { return }
         await connect(address: residentAddress, token: "", clearSnapshot: false)
@@ -223,11 +229,17 @@ final class CargoClientModel {
             UserDefaults.standard.set(residentAddress, forKey: "residentAddress")
             try credentials.saveToken(resolvedToken)
             hasSavedToken = true
+            shareCredentialsWithExtension(address: residentAddress, token: resolvedToken)
             connectionState = .connected(remotePresence.residentName)
             startPolling()
         } catch {
             fail(error.localizedDescription)
         }
+    }
+
+    private func shareCredentialsWithExtension(address: String, token: String) {
+        guard !address.isEmpty else { return }
+        sharedCredentials.save(CargoSharedCredentials(address: address, clientID: clientID, token: token))
     }
 
     func connect(pairingURL: URL) async {

@@ -20,6 +20,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CargoCommit</key>
 	<string>$(CARGO_COMMIT)</string>
+	<key>CargoKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)app.cargo.CargoIOS.shared</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
