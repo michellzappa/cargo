@@ -378,22 +378,12 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                     if results.results.isEmpty {
                         ContentUnavailableView("No releases found", systemImage: "magnifyingglass", description: Text(query))
                     } else {
-                        Text(results.status)
+                        Text(([results.status, CargoReleaseDisplay.topPickReason(results.results)].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · "))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         ForEach(results.results) { result in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(result.title)
-                                    .font(.headline)
-                                Text(CargoReleaseRanking.summary(result))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Button("Send to Put.io") { confirmSend(result) }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(!canSend(result.link))
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 8)
+                            CargoReleaseRowView(release: result, canSend: canSend(result.link)) { confirmSend(result) }
+                                .padding(.vertical, 2)
                             Divider()
                         }
                     }

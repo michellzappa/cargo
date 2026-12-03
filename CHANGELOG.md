@@ -40,6 +40,11 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   Apple TV too. Move to Shelf moves one title after a preview. Cargo never
   overwrites and never moves files by itself. `cargoctl shelves` and the
   `cargo_shelves` MCP tool do the same.
+- Apple TV and iPhone: the release list is a dense table. Each row shows the
+  release name, chips for every known field (resolution and HDR first),
+  seeders, peers, size and age in fixed columns, and a Get button at the right
+  edge. The Apple TV title page now shows tagline, ratings, details, crew,
+  cast, where to watch, season episode counts and similar titles.
 - Apple TV: a Discover tab. Switch between Movies and TV. Rows of posters
   (Trending, New, Top Rated, IMDb Top 250 for movies), genre tiles and
   streaming service tiles. See All opens a grid that pages without end.
