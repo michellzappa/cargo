@@ -45,6 +45,17 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   seeders, peers, size and age in fixed columns, and a Get button at the right
   edge. The Apple TV title page now shows tagline, ratings, details, crew,
   cast, where to watch, season episode counts and similar titles.
+- My services. Pick the streaming services you pay for and enter a monthly
+  price for each (Mac: Settings, Services. iPhone: Settings, My Services).
+  Title pages on Mac, iPhone and Apple TV show where the title streams in
+  your region, such as "On Netflix (yours)" or "Not streaming in NL". The
+  Watchlist on Mac and iPhone gets the filters "On My Services" and "Not on
+  My Services" and a badge on each saved title.
+- Subscription advisor. For each service, how many Watchlist titles it
+  streams and the cost per title. It names the service to pause (fewest
+  titles) and the service to add (most titles). Find it under My services.
+- `cargoctl services`, `services set`, `services remove`, `availability` and
+  `advisor`, and the matching `cargo-mcp` tools.
 - Apple TV: a Discover tab. Switch between Movies and TV. Rows of posters
   (Trending, New, Top Rated, IMDb Top 250 for movies), genre tiles and
   streaming service tiles. See All opens a grid that pages without end.

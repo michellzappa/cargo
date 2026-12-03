@@ -1034,6 +1034,8 @@ private enum CargoWatchlistFilter: String, CaseIterable, Identifiable {
     case onPutIO
     case inInbox
     case inLibrary
+    case onMyServices
+    case notOnMyServices
 
     var id: String { rawValue }
     var title: String {
@@ -1043,6 +1045,8 @@ private enum CargoWatchlistFilter: String, CaseIterable, Identifiable {
         case .onPutIO: "On Put.io"
         case .inInbox: "In Inbox"
         case .inLibrary: "In Library"
+        case .onMyServices: "On My Services"
+        case .notOnMyServices: "Not on My Services"
         }
     }
 }
@@ -1079,8 +1083,14 @@ struct CargoWatchlistView: View {
             case .wanted: return !inLibrary
             case .onPutIO, .inInbox: return false
             case .inLibrary: return inLibrary
+            case .onMyServices: return serviceStatus(of: bookmark) == .onMine
+            case .notOnMyServices: return serviceStatus(of: bookmark).map { $0 != .onMine } ?? false
             }
         }
+    }
+
+    private func serviceStatus(of bookmark: CargoIMDbLiteBookmark) -> CargoWatchlistServiceStatus? {
+        model.advisorReport?.statuses[bookmark.id]
     }
 
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
@@ -1095,6 +1105,7 @@ struct CargoWatchlistView: View {
             case .onPutIO: matches = ["Transferring", "Available", "Queued"].contains(status)
             case .inInbox: matches = status == "In Inbox"
             case .inLibrary: matches = status == "In Library"
+            case .onMyServices, .notOnMyServices: matches = false
             }
             return matches ? (item, status) : nil
         }
@@ -1140,6 +1151,7 @@ struct CargoWatchlistView: View {
                 }
             }
             .refreshable { await model.refresh() }
+            .task { _ = try? await model.refreshAdvisor() }
             .navigationTitle("My Watchlist")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -1410,7 +1422,8 @@ struct CargoWatchlistView: View {
         [
             hit.year.map { String($0) },
             hit.mediaType == .movie ? "Movie" : "TV",
-            hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" }
+            hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" },
+            model.advisorReport?.statuses[hit.id].map(\.badge)
         ]
         .compactMap { $0 }
         .joined(separator: " · ")
@@ -1667,6 +1680,11 @@ struct CargoSettingsView: View {
                 LabeledContent("Address", value: model.residentAddress)
                 if let snapshot = model.snapshot {
                     LabeledContent("Updated", value: snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))
+                }
+                NavigationLink {
+                    CargoServicesView()
+                } label: {
+                    LabeledContent("My Services", value: "")
                 }
                 NavigationLink {
                     CargoDevicesView()

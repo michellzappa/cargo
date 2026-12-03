@@ -657,6 +657,10 @@ final class CargoTVOSClientModel {
         try await connectedAPI().discoverStreamers(kind: kind)
     }
 
+    func availability(key: String) async throws -> CargoTitleAvailability {
+        try await connectedAPI().availability(key: key)
+    }
+
     func discoverGenres() async throws -> [CargoIMDbLiteGenre] {
         try await connectedAPI().imdbLiteGenres()
     }

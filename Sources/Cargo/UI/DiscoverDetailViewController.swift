@@ -6,6 +6,7 @@ import enum CargoRemoteKit.CargoPersonalCatalogChange
 import struct CargoRemoteKit.CargoIMDbLiteCompany
 import struct CargoRemoteKit.CargoIMDbLiteSearchHit
 import struct CargoRemoteKit.CargoIMDbLiteTitle
+import struct CargoRemoteKit.CargoTitleAvailability
 import struct CargoRemoteKit.CargoIMDbLiteWatchProvider
 import enum CargoRemoteKit.CargoIMDbLiteMediaType
 
@@ -100,6 +101,8 @@ final class DiscoverDetailViewController: NSViewController {
     private let statusLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private var tmdbMetadata: TMDBMetadata?
     private var imdbLiteTitle: CargoIMDbLiteTitle?
+    /// Where the title streams in the resident's region, with mz's services marked.
+    private var availability: CargoTitleAvailability?
     private var requestTask: Task<Void, Never>?
     private var ratingsTask: Task<Void, Never>?
     private var enrichmentTask: Task<Void, Never>?
@@ -462,6 +465,14 @@ final class DiscoverDetailViewController: NSViewController {
             $0.removeFromSuperview()
         }
 
+        if let availability {
+            let line = Theme.label(
+                availability.summary, style: .body,
+                color: availability.isOnMyServices ? .systemGreen : .secondaryLabelColor, wraps: true
+            )
+            sectionsStack.addArrangedSubview(line)
+        }
+
         if isSeries {
             if let loaded = imdbLiteTitle,
                let summaries = loaded.seasonSummaries,
@@ -592,12 +603,23 @@ final class DiscoverDetailViewController: NSViewController {
             guard let resolvedKey, !Task.isCancelled,
                   let loaded = try? await coordinator.imdbLiteTitle(key: resolvedKey), !Task.isCancelled else { return }
             self.imdbLiteTitle = loaded
+            self.loadAvailability(for: loaded)
             self.applyIMDbLitePresentation(loaded)
             self.rebuildDetailSections(metadata: self.tmdbMetadata)
             self.refreshBookmarkButton()
             self.refreshSubscribeButton()
             self.refreshPlaybackButton()
             self.refreshPersonalActions()
+        }
+    }
+
+    private func loadAvailability(for loaded: CargoIMDbLiteTitle) {
+        guard loaded.tmdbID > 0, loaded.mediaType == "movie" || loaded.mediaType == "tv" else { return }
+        let key = "tmdb:\(loaded.mediaType):\(loaded.tmdbID)"
+        Task { @MainActor [weak self] in
+            guard let self, let found = try? await coordinator.availability(key: key), !Task.isCancelled else { return }
+            self.availability = found
+            self.rebuildDetailSections(metadata: self.tmdbMetadata)
         }
     }
 

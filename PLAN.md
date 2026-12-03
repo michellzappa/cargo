@@ -83,6 +83,7 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
 - [x] Give each connected client its own persistent, display-only IMDb
   watchlist without changing the resident's automation list.
 - [x] Show Chill release/availability metadata without making Cargo an indexer manager.
+- [x] My services, per-title availability (TMDB watch providers for the resident region, cached 24 hours) and a subscription advisor: Mac and iOS settings, title pages on Mac, iOS and tvOS, Watchlist filters, `cargoctl`, `cargo-mcp`. Follow-ups: leaving-soon alerts (#110), price history (#111).
 - [x] Show the Chill movie charts and TMDB streamer lists in Discover (Movies and TV), with "Find Releases" on each title. The Chill page is gone.
 - [x] Send an explicitly selected Chill release URL to Put.io.
 - [ ] Add other list providers only if they solve a real workflow gap.

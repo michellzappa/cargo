@@ -14,6 +14,7 @@ struct CargoTVOSGetTitleView: View {
     let hit: CargoIMDbLiteSearchHit
 
     @State private var detail: CargoIMDbLiteTitle?
+    @State private var availability: CargoTitleAvailability?
     @State private var releaseRequest: CargoTVOSReleaseRequest?
     @State private var showOverview = false
     @FocusState private var focus: Focus?
@@ -64,6 +65,10 @@ struct CargoTVOSGetTitleView: View {
             if let loaded = try? await model.titleDetail(key: hit.id), loaded.tmdbID == hit.tmdbID {
                 detail = loaded
             }
+        }
+        .task(id: hit.id) {
+            guard hit.mediaType == .movie || hit.mediaType == .tv else { return }
+            availability = try? await model.availability(key: hit.id)
         }
         .task(id: stage) { await model.followStage(of: hit) }
     }
@@ -122,6 +127,12 @@ struct CargoTVOSGetTitleView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 ratingsRow
+                if let availability {
+                    Text(availability.summary)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(availability.isOnMyServices ? Color.green : Color.secondary)
+                        .lineLimit(1)
+                }
                 if let overview {
                     Button { showOverview = true } label: {
                         Text(overview)

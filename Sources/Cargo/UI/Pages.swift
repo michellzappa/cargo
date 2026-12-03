@@ -979,13 +979,15 @@ final class WatchlistPageViewController: PageViewController {
 
     /// The tabs above the list, by where a title is in the pipeline.
     enum Filter: Int, CaseIterable {
-        case all, wanted, onPutIO, inLibrary
+        case all, wanted, onPutIO, inLibrary, onMyServices, notOnMyServices
         var label: String {
             switch self {
             case .all: "All"
             case .wanted: "Wanted"
             case .onPutIO: "On Put.io"
             case .inLibrary: "In Library"
+            case .onMyServices: "On My Services"
+            case .notOnMyServices: "Not on My Services"
             }
         }
         static let defaultsKey = "cargo.watchlist.tab"
@@ -1104,6 +1106,8 @@ final class WatchlistPageViewController: PageViewController {
             grid.view.bottomAnchor.constraint(equalTo: list.view.bottomAnchor)
         ])
         reload()
+        // The advisor fills the service filter and badges. It reads the cache, so this costs few TMDB calls.
+        Task { [coordinator] in _ = try? await coordinator.refreshAdvisor() }
     }
 
     override func reload() {
@@ -1147,6 +1151,11 @@ final class WatchlistPageViewController: PageViewController {
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
         viewMode = ViewMode(rawValue: sender.selectedSegment) ?? .list
         reload()
+    }
+
+    /// Where a saved title stands against mz's services. Nil until the advisor has run.
+    private func serviceStatus(of bookmark: CargoIMDbLiteBookmark) -> CargoWatchlistServiceStatus? {
+        coordinator.advisorReport?.statuses[bookmark.id]
     }
 
     private func sorted(_ items: [IMDbWatchlistItem], state: CargoState) -> [IMDbWatchlistItem] {
@@ -1228,6 +1237,10 @@ final class WatchlistPageViewController: PageViewController {
                 case .wanted: return matchesSearch && !inLibrary
                 case .onPutIO: return false
                 case .inLibrary: return matchesSearch && inLibrary
+                case .onMyServices: return matchesSearch && serviceStatus(of: bookmark) == .onMine
+                case .notOnMyServices:
+                    guard let status = serviceStatus(of: bookmark) else { return false }
+                    return matchesSearch && status != .onMine
                 }
             }
         )
@@ -1260,8 +1273,9 @@ final class WatchlistPageViewController: PageViewController {
                 menu.append(copyAction("Copy Title", hit.title))
                 let savedDetail = [
                     hit.mediaType == .movie ? "Movie" : "TV",
-                    "Saved \(Formatters.date.string(from: bookmark.savedAt))"
-                ].joined(separator: " · ")
+                    "Saved \(Formatters.date.string(from: bookmark.savedAt))",
+                    serviceStatus(of: bookmark).map(\.badge)
+                ].compactMap { $0 }.joined(separator: " · ")
                 return ListRow(
                     id: "saved-\(bookmark.id)",
                     title: hit.year.map { "\(hit.title) (\($0))" } ?? hit.title,
@@ -1286,6 +1300,7 @@ final class WatchlistPageViewController: PageViewController {
             case .wanted: return matchesSearch && status == "Wanted"
             case .onPutIO: return matchesSearch && ["Transferring", "Available", "Queued", "In Inbox"].contains(status)
             case .inLibrary: return matchesSearch && status == "In Library"
+            case .onMyServices, .notOnMyServices: return false
             }
         }
         let rows = sorted(visible, state: state).map { item -> ListRow in

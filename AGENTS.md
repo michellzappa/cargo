@@ -125,6 +125,18 @@ Shelf (`moveLocalLibraryItem`) never overwrites and refuses a title that a
 Theater link uses. `CargoRemoteCommand` exists twice (CargoRemoteKit and
 `CargoRemoteControl.swift`). The shelf commands exist only in the Mac copy.
 
+## My services and the advisor
+
+The resident stores `myServices` (TMDB provider IDs, optional euro price) in
+its state file. `CargoRemoteController+Services` serves `/v1/services`,
+`/v1/services/set`, `/v1/availability` and `/v1/services/advisor`. Offers come
+from one TMDB `watch/providers` call per title, cached 24 hours in
+`titleOffersCache`. The advisor math is pure and lives in `CargoServices.swift`
+in CargoRemoteKit. TMDB has no leaving-soon data. The advisor counts saved
+Watchlist titles only, not the imported IMDb list.
+Mac has its own `CargoRemoteAPIClient` in `CargoRemoteAPI.swift`: add each new
+route to both clients.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active

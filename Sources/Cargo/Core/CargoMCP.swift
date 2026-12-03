@@ -193,6 +193,46 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_services",
+            description: "List the streaming services mz pays for (with monthly prices) and the services TMDB lists for the resident's region. Or add a service, change its price, or remove it.",
+            properties: [
+                "action": ["type": "string", "enum": ["list", "set", "remove"], "description": "Defaults to list."],
+                "provider_id": ["type": "integer", "minimum": 1, "description": "TMDB provider ID from the list. Required for set or remove."],
+                "price": ["type": "number", "minimum": 0, "maximum": 1000, "description": "Monthly price in euros. Optional for set."]
+            ],
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "list"
+                guard action != "list" else { return ["services"] }
+                guard action == "set" || action == "remove", let id = input["provider_id"] as? Int else {
+                    throw InvalidArguments(message: "set and remove need a provider_id.")
+                }
+                var args = ["services", action, String(id)]
+                if action == "set" {
+                    if let price = input["price"] as? Double { args += ["--price", String(price)] }
+                    else if let price = input["price"] as? Int { args += ["--price", String(price)] }
+                }
+                return args
+            }
+        ),
+        Tool(
+            name: "cargo_availability",
+            description: "Where one title streams in the resident's region (flat-rate, free and ad-supported), with mz's own services marked.",
+            properties: ["key": ["type": "string", "description": "Typed TMDB key, such as tmdb:movie:603 or tmdb:tv:1396."]],
+            required: ["key"],
+            arguments: { input in
+                guard let key = input["key"] as? String else { throw InvalidArguments(message: "Provide a typed TMDB key.") }
+                return ["availability", key]
+            }
+        ),
+        Tool(
+            name: "cargo_advisor",
+            description: "The subscription advisor. For each service (mz's and the top others): how many Watchlist titles it streams and the cost per title. Names the service to pause (fewest titles) and the service to add (most titles).",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["advisor"] }
+        ),
+        Tool(
             name: "cargo_imdb_lite_people",
             description: "Find people by name, or open a person's biography and filmography by TMDB person ID.",
             properties: ["query": ["type": "string"], "id": ["type": "integer", "minimum": 1]],
