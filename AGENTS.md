@@ -152,6 +152,19 @@ on the snapshot goes in both copies.
 - On tvOS an app may write in the App Group container only under
   `Library/Caches`. A write to the container root fails.
 
+## Audiences (watching together)
+
+The household has people (`CargoPersonID`: `me`, `partner`). An audience
+(`CargoAudienceID`) is a set of people: `me`, `partner`, `me+partner`. Each
+viewing event carries its audience. Up Next, resume and the Continue rows are
+per audience, in `CargoWatchData` (CargoRemoteKit, `CargoTopShelf.swift`). A
+solo viewing never moves a shared audience forward. Watched is per viewer: the
+owner on an iPhone, the current audience on a shared screen. Progress keys get
+`@<audience>` for any audience except `me`. Old JSON decodes as `me`, so every
+new field must decode when it is missing. Apple TV keeps a current audience on
+the device. Never read tvOS profiles for it. Design:
+`docs/adr/0001-watching-together.md`.
+
 ## Shelves
 
 A shelf is a folder under the library root with a stable ID, a media type and

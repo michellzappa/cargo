@@ -10,6 +10,8 @@ struct CargoPlaybackRequest: Equatable {
     var season: Int? = nil
     var episode: Int? = nil
     var startPosition: Double? = nil
+    /// Who watches. Nil means Me.
+    var audience: CargoAudienceID? = nil
 
     static func resumeTitle(position: Double) -> String {
         let seconds = Int(position.rounded(.down))
@@ -61,7 +63,14 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                         await model.savePlaybackPosition(loaded, position: position, completed: completed)
                     },
                     onFinish: { await model.closePlayback(loaded) },
-                    onClose: { session = nil }
+                    onClose: { session = nil },
+                    onSwitchAudience: { audience, position in
+                        guard var next = openedRequest else { return }
+                        next.audience = audience
+                        next.startPosition = position > 5 ? position : nil
+                        session = nil
+                        request = next
+                    }
                 )
             }
             .alert("Can’t Start Playback", isPresented: Binding(
@@ -83,6 +92,8 @@ struct CargoIOSMoviePlayerView: View {
     let onCheckpoint: (Double, Bool) async -> Bool
     let onFinish: () async -> Void
     let onClose: () -> Void
+    /// Plays the same title again for another audience, from the current position.
+    var onSwitchAudience: ((CargoAudienceID, Double) -> Void)?
 
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -164,6 +175,15 @@ struct CargoIOSMoviePlayerView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done", action: onClose)
+                }
+                ToolbarItem(placement: .principal) {
+                    CargoAudienceChip(audience: session.audience, names: model.audienceNames, owner: model.ownerPerson, compact: true) { next in
+                        let position = player?.currentTime().seconds ?? 0
+                        player?.pause()
+                        onSwitchAudience?(next, position.isFinite ? position : 0)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
                 ToolbarItem(placement: .topBarTrailing) { moreMenu }
                 if let subtitleGroup {

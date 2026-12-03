@@ -9,10 +9,13 @@ struct CargoRemotePlaybackTarget: Sendable {
     let fileURL: URL
     let scopeRoot: URL
     let didStartSecurityScope: Bool
+    let audience: CargoAudienceID
 
+    /// The key of the saved position. Each audience keeps its own.
     var progressID: String {
-        guard let season, let episode else { return libraryItemID }
-        return CargoRemotePlaybackProgress.episodeID(libraryItemID: libraryItemID, season: season, episode: episode)
+        CargoRemotePlaybackProgress.progressID(
+            libraryItemID: libraryItemID, season: season, episode: episode, audience: audience
+        )
     }
 }
 
@@ -44,7 +47,7 @@ enum CargoPlaybackError: LocalizedError, Sendable {
 
 @MainActor
 protocol CargoRemotePlaybackProviding: AnyObject {
-    func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget
+    func playbackTarget(itemID: String, season: Int?, episode: Int?, audience: CargoAudienceID) throws -> CargoRemotePlaybackTarget
     func persistPlaybackProgress(
         _ update: CargoRemotePlaybackProgressUpdate,
         for session: CargoPlaybackSessionRecord
@@ -57,6 +60,7 @@ struct CargoPlaybackSessionRecord: Sendable {
     let season: Int?
     let episode: Int?
     let progressID: String
+    let audience: CargoAudienceID
     let engineToken: String
     let title: String
     let fileURL: URL
@@ -252,6 +256,7 @@ actor CargoPlaybackSessionStore {
             season: target.season,
             episode: target.episode,
             progressID: target.progressID,
+            audience: target.audience,
             engineToken: engineToken,
             title: target.title,
             fileURL: target.fileURL,
@@ -287,7 +292,8 @@ actor CargoPlaybackSessionStore {
             containerFormat: probe.containerFormat,
             videoCodec: probe.videoCodec,
             audioCodec: probe.audioCodec,
-            subtitleTracks: remoteTracks
+            subtitleTracks: remoteTracks,
+            audience: target.audience
         )
     }
 

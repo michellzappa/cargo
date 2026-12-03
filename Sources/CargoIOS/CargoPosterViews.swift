@@ -619,6 +619,13 @@ struct CargoTitleDetailView: View {
                     }
 
                     titleActions
+                    if let item = resolvedLibraryItem, let lines = model.snapshot?.progressLines(for: item), !lines.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(lines, id: \.self) { Text($0) }
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    }
 
                     if let awards = presentation?.awards {
                         Label(awards, systemImage: "trophy")
@@ -924,6 +931,7 @@ struct CargoTitleDetailView: View {
                     }
                     .disabled(!model.isConnected)
                 }
+                CargoTogetherToggle(title: title)
             }
             if trailerRequest != nil {
                 titleAction("Watch Trailer", icon: "play.rectangle") { showingTrailer = true }
@@ -1101,9 +1109,9 @@ struct CargoWatchedControl: View {
     var style: CargoPlayButton.Style = .card
 
     var body: some View {
-        let watched = episode == nil
-            ? model.isWatched(title)
-            : model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == true
+        let entry = model.snapshot?.personalCatalog.entry(for: title, episode: episode)
+        let watched = episode == nil ? model.isWatched(title) : entry?.isWatched == true
+        let names = model.audienceNames
         Group {
             if watched {
                 Menu {
@@ -1113,13 +1121,26 @@ struct CargoWatchedControl: View {
                         Button("Log Another Watch") {
                             Task {
                                 await model.execute(.editPersonalCatalog(.recordRewatch(
-                                    title: title, episode: episode, requestID: UUID()
+                                    title: title, episode: episode, requestID: UUID(),
+                                    audience: model.snapshot?.personalCatalog.defaultAudience(for: title)
+                                )))
+                            }
+                        }
+                    }
+                    Divider()
+                    ForEach(CargoAudienceID.known, id: \.self) { audience in
+                        let has = entry?.audiences.contains(audience) == true
+                        Button(has ? "Remove \(names.name(for: audience))" : "Also Watched by \(names.name(for: audience))") {
+                            Task {
+                                await model.execute(.editPersonalCatalog(.setWatched(
+                                    title: title, episode: episode, watched: !has, requestID: UUID(), audience: audience
                                 )))
                             }
                         }
                     }
                 } label: {
-                    label("Watched", systemImage: "checkmark.circle.fill")
+                    let extra = entry?.audiences == [.me] ? "" : " · " + (entry?.audiences ?? []).map(names.name(for:)).joined(separator: ", ")
+                    label("Watched" + extra, systemImage: "checkmark.circle.fill")
                 }
             } else {
                 Button { setWatched(true) } label: {
@@ -1150,13 +1171,40 @@ struct CargoWatchedControl: View {
     private func setWatched(_ watched: Bool) {
         Task {
             await model.execute(.editPersonalCatalog(.setWatched(
-                title: title, episode: episode, watched: watched, requestID: UUID()
+                title: title, episode: episode, watched: watched, requestID: UUID(),
+                // Unmarking clears every audience. Marking counts for who watches the title.
+                audience: watched ? model.snapshot?.personalCatalog.defaultAudience(for: title) : nil
             )))
             if model.actionError == nil,
                model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == watched {
                 watchedFeedback += 1
             }
         }
+    }
+}
+
+/// "Watch together": the audience this title plays for.
+struct CargoTogetherToggle: View {
+    @Environment(CargoClientModel.self) private var model
+    let title: CargoPersonalTitle
+
+    var body: some View {
+        let catalog = model.snapshot?.personalCatalog
+        let on = catalog?.defaultAudience(for: title) == .together
+        Toggle(isOn: Binding(
+            get: { on },
+            set: { value in
+                Task {
+                    await model.execute(.editPersonalCatalog(.setDefaultAudience(title: title, audience: value ? .together : (model.ownerAudience ?? .me))))
+                }
+            }
+        )) {
+            Label(catalog?.audienceNames.toggleTitle ?? "Watch together", systemImage: "person.2")
+                .font(.subheadline.weight(.semibold))
+        }
+        .toggleStyle(.button)
+        .buttonStyle(.glass)
+        .disabled(!model.isConnected)
     }
 }
 

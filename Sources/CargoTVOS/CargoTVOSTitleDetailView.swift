@@ -204,6 +204,20 @@ struct CargoTVOSTitleDetailView: View {
                 .cargoSecondaryButtonStyle()
             }
 
+            // Who watches. One click switches it. The toggle pins the title to Together.
+            CargoAudienceChip(audience: model.audience(for: item), names: model.audienceNames) { next in
+                model.switchAudience(to: next, for: item)
+            }
+            .cargoSecondaryButtonStyle()
+            if item.personalTitle != nil {
+                let shared = model.isShared(item)
+                Button(model.audienceNames.toggleTitle, systemImage: shared ? "person.2.fill" : "person.2") {
+                    model.setShared(!shared, for: item)
+                }
+                .cargoSecondaryButtonStyle()
+                .labelStyle(.iconOnly)
+            }
+
             if let action = model.watchlistAction(for: item) {
                 Button(action.saved ? "Remove from Watchlist" : "Add to Watchlist",
                        systemImage: action.saved ? "bookmark.fill" : "bookmark") {

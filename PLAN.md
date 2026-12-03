@@ -139,6 +139,20 @@ See [IMDb Lite and Cargo integration](IMDB_LITE_PLAN.md) for the iPhone watchlis
   codes before broad distribution.
 - [ ] Add push notifications or opportunistic background refresh if needed.
 
+### 9. Household
+
+- [x] Add people, device owners and audiences (sets of people) to the data model.
+- [x] Store the audience on every viewing event and saved position. Old data
+  reads as {me}.
+- [x] Add per-audience Watched, Up Next and resume rules to `CargoRemoteKit`.
+- [x] Add the audience chip on Apple TV, iPhone and Mac. Add the owner setting
+  on iPhone and the partner name in Mac Settings.
+- [x] Add `cargoctl` and `cargo-mcp` commands for audiences.
+- [ ] Per-person watchlists (#131).
+- [ ] Per-device tokens (#73).
+- [ ] Per-person taste profile, exportable (#130).
+- [ ] Keep the audience across a switch in the middle of an episode.
+
 ## Non-goals for the first release
 
 - indexer management (Chill is the provider)
@@ -171,6 +185,25 @@ Sorting is a workflow stage after download, not part of the Put.io transfer view
 7. Offer remote deletion only after local verification and explicit confirmation.
 
 Cargo should not create a second library layout or reorganize files that were already on the SSD. Existing folder names and structure are therefore inputs to the organizer, while the Settings folder names remain the initial explicit destination configuration.
+
+## Household and people
+
+Design note: `docs/adr/0001-watching-together.md`. This section is the summary.
+
+- The household is a list of people on the resident. Each person has a stable
+  ID and a display name. Two people ship: me and partner.
+- Each paired iPhone has an owner. Its default audience is its owner. The
+  Apple TV and the Mac are shared and have no owner.
+- An audience is a set of people. Every viewing event stores the set.
+- A person has watched a title when any event of theirs contains that person.
+  The title shows as Watched for the owner (iPhone) or for anyone in the
+  current audience (shared screen).
+- Up Next and resume are per audience. The next episode for an audience is the
+  first one that audience has not seen together. A solo viewing never moves a
+  shared audience forward.
+- Shared screens show an audience chip. One tap switches it.
+- Cargo never reads tvOS profiles or iCloud accounts to find the audience.
+- The watchlist stays shared for now.
 
 ## Settings information architecture
 

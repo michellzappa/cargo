@@ -26,7 +26,7 @@ public enum CargoHandoff {
             positionSeconds: positionSeconds ?? player.positionSeconds,
             durationSeconds: player.durationSeconds
         )
-        return .play(libraryItemID: itemID, season: player.season, episode: player.episode, startAt: position ?? 0)
+        return .play(libraryItemID: itemID, season: player.season, episode: player.episode, startAt: position ?? 0, audience: player.audience)
     }
 
     public static func isTransferable(_ status: CargoRemotePlayerStatus) -> Bool {

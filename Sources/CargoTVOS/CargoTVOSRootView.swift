@@ -31,6 +31,9 @@ struct CargoTVOSRootView: View {
                         await model.savePlaybackPosition(session, position: position, completed: completed)
                     },
                     onPlayNext: { Task { await model.playNextEpisode() } },
+                    audience: controller.session.audience,
+                    audienceNames: model.audienceNames,
+                    onSwitchAudience: { next in Task { await model.switchPlaybackAudience(to: next) } },
                     onFinish: { await model.closePlayback(session) },
                     onClose: { model.stopPlayback(sessionID: session.id) }
                 )

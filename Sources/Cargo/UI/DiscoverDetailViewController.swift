@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoAudienceID
 import AppKit
 import WebKit
 import struct CargoRemoteKit.CargoPersonalTitle
@@ -83,11 +84,13 @@ final class DiscoverDetailViewController: NSViewController {
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let provenanceLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, watchTrailerButton])
+    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, togetherToggle, watchTrailerButton])
     private lazy var actionStack = CargoWrappingView(views: [
         playButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
     ])
     private let watchedButton = CargoWatchedButton()
+    private let togetherToggle = NSButton(checkboxWithTitle: "Watch together", target: nil, action: nil)
+    private let audienceLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let sectionsStack = NSStackView()
     private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
@@ -182,6 +185,10 @@ final class DiscoverDetailViewController: NSViewController {
         contentStack.addArrangedSubview(backdropView)
         contentStack.addArrangedSubview(heroCard)
         contentStack.addArrangedSubview(primaryActions)
+        contentStack.addArrangedSubview(audienceLabel)
+        audienceLabel.isHidden = true
+        togetherToggle.target = self
+        togetherToggle.action = #selector(toggleTogether)
         contentStack.addArrangedSubview(actionStack)
         contentStack.addArrangedSubview(statusLabel)
         contentStack.addArrangedSubview(castSkeleton)
@@ -726,11 +733,34 @@ final class DiscoverDetailViewController: NSViewController {
         defer { primaryActions.refreshLayout() }
         guard let title = personalTitle else {
             watchedButton.isHidden = true
+            togetherToggle.isHidden = true
+            audienceLabel.isHidden = true
             return
         }
+        refreshTogether(for: title)
         watchedButton.isHidden = false
         watchedButton.configure(title: title, episode: nil, coordinator: coordinator)
         watchedButton.controlSize = .regular
+    }
+
+    /// The "Watch together" toggle and, once Together has progress, a line for each audience.
+    private func refreshTogether(for title: CargoPersonalTitle) {
+        let watch = coordinator.watchState
+        togetherToggle.isHidden = false
+        togetherToggle.title = watch.audienceNames.toggleTitle
+        togetherToggle.state = watch.personalCatalog.defaultAudience(for: title) == .together ? .on : .off
+        let lines = watch.library.first { $0.personalTitle?.matches(title) == true }.map { watch.progressLines(for: $0) } ?? []
+        audienceLabel.stringValue = lines.joined(separator: "\n")
+        audienceLabel.isHidden = lines.isEmpty
+    }
+
+    @objc private func toggleTogether() {
+        guard let title = personalTitle else { return }
+        let audience: CargoAudienceID = togetherToggle.state == .on ? .together : .me
+        Task { @MainActor [coordinator] in
+            do { try await coordinator.editPersonalCatalog(.setDefaultAudience(title: title, audience: audience)) }
+            catch { NSAlert(error: error).runModal() }
+        }
     }
 
     private func makeWhereToWatchSection(

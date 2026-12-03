@@ -50,6 +50,19 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   app gets the same list. Pages stay full after the filter. A text search
   shows everything. `--show-watched` (`show_watched` in cargo-mcp) brings
   watched titles back. Not Interested titles stay hidden.
+- Watching together. The household has two people, you and your partner. A
+  show you watch together keeps its own progress and Up Next, so watching an
+  episode alone never moves it ahead. Each viewing stores who watched it.
+  Old data counts as you and loses nothing. Each iPhone has an owner (Settings
+  > Who You Are), and Watched, Up Next and Play follow it. Apple TV and the Mac
+  are shared. A chip on Apple TV Home, the title page, the player, the iPhone
+  player, Now Playing bar and remote, and the Mac Now Playing section shows who
+  watches and switches with one tap. Apple TV never reads its user profiles.
+  Settings > Playback on the Mac holds the partner's name. `cargoctl watched
+  set|default`, `cargoctl audience`, `cargoctl player <screen> play ...
+  --audience` and `cargoctl player <screen> audience me|partner|together` do
+  the same from the command line, with the `cargo_watched` and `cargo_audience`
+  tools in cargo-mcp.
 - Now Playing, Handoff and a sleep timer. The iPhone Now Playing bar shows a
   progress line and appears within 5 seconds of any screen starting. The remote
   sheet adds Sleep Timer (15, 30 or 60 minutes, or the end of the episode),

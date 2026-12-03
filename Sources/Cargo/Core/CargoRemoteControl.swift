@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoPersonID
 import CargoRemoteKit
 import Foundation
 
@@ -19,6 +20,8 @@ struct CargoRemotePresenceRegistration: Codable, Equatable, Sendable {
     let id: UUID
     let name: String
     let platform: String
+    /// The person this device belongs to. Nil on a shared device (Apple TV, Mac).
+    var owner: CargoPersonID?
 }
 
 struct CargoRemotePresenceHeartbeat: Codable, Equatable, Sendable {
@@ -31,6 +34,7 @@ struct CargoRemotePeer: Codable, Equatable, Identifiable, Sendable {
     let platform: String
     let connectedAt: Date
     let lastSeenAt: Date
+    var owner: CargoPersonID?
 }
 
 struct CargoRemotePresence: Codable, Equatable, Sendable {
@@ -116,7 +120,8 @@ final class CargoRemotePresenceRegistry {
             name: registration.name,
             platform: registration.platform,
             connectedAt: connectedAt,
-            lastSeenAt: now
+            lastSeenAt: now,
+            owner: registration.owner
         ))
         revision &+= 1
         notifyChange()
@@ -131,7 +136,8 @@ final class CargoRemotePresenceRegistry {
             name: entry.peer.name,
             platform: entry.peer.platform,
             connectedAt: entry.peer.connectedAt,
-            lastSeenAt: now
+            lastSeenAt: now,
+            owner: entry.peer.owner
         )
         entries[heartbeat.id] = entry
         revision &+= 1
@@ -1939,7 +1945,7 @@ final class CargoRemoteController: CargoRemoteControlling {
 }
 
 extension CargoRemoteController: CargoRemotePlaybackProviding {
-    func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget {
+    func playbackTarget(itemID: String, season: Int?, episode: Int?, audience: CargoAudienceID) throws -> CargoRemotePlaybackTarget {
         guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }) else {
             throw CargoPlaybackError.libraryItemNotFound
         }
@@ -1990,7 +1996,8 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             } ?? item.displayTitle,
             fileURL: fileURL,
             scopeRoot: root,
-            didStartSecurityScope: startedScope
+            didStartSecurityScope: startedScope,
+            audience: audience
         )
     }
 
@@ -2031,10 +2038,11 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             let episode = session.season.flatMap { season in
                 session.episode.map { CargoPersonalEpisode(season: season, episode: $0) }
             }
-            if !nextState.personalCatalog.isWatched(title, episode: episode) {
+            if !nextState.personalCatalog.hasWatched(title, episode: episode, by: session.audience) {
                 // A title Cargo cannot identify must not stop the progress save.
+                // Only the audience of the session watched it.
                 try? CargoCoordinator.apply(
-                    .setWatched(title: title, episode: episode, watched: true, requestID: UUID()),
+                    .setWatched(title: title, episode: episode, watched: true, requestID: UUID(), audience: session.audience),
                     source: .playback, to: &nextState
                 )
             }
@@ -2049,7 +2057,8 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
                 episode: session.episode,
                 positionSeconds: position,
                 durationSeconds: duration,
-                updatedAt: Date()
+                updatedAt: Date(),
+                audience: session.audience
             )
             nextState.playbackProgress[session.progressID] = saved
             progress = saved
