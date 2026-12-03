@@ -75,7 +75,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let provenanceLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, togetherToggle, watchTrailerButton])
+    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, togetherToggle, keepButton, watchTrailerButton])
     private lazy var actionStack = CargoWrappingView(views: [
         playButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
     ])
@@ -85,6 +85,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let sectionsStack = NSStackView()
     private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
+    private let keepButton = NSButton(title: "Keep Forever", target: nil, action: nil)
     private let watchTrailerButton = NSButton(title: "Watch Trailer", target: nil, action: nil)
     private let searchButton = NSButton(title: "Find Releases", target: nil, action: nil)
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
@@ -178,6 +179,9 @@ final class DiscoverDetailViewController: NSViewController {
         contentStack.addArrangedSubview(primaryActions)
         contentStack.addArrangedSubview(audienceLabel)
         audienceLabel.isHidden = true
+        keepButton.target = self
+        keepButton.action = #selector(keepForever)
+        keepButton.isHidden = true
         togetherToggle.target = self
         togetherToggle.action = #selector(toggleTogether)
         contentStack.addArrangedSubview(actionStack)
@@ -725,6 +729,7 @@ final class DiscoverDetailViewController: NSViewController {
         guard let title = personalTitle else {
             watchedButton.isHidden = true
             togetherToggle.isHidden = true
+            keepButton.isHidden = true
             audienceLabel.isHidden = true
             return
         }
@@ -741,12 +746,23 @@ final class DiscoverDetailViewController: NSViewController {
         togetherToggle.title = watch.audienceNames.toggleTitle
         togetherToggle.state = watch.personalCatalog.defaultAudience(for: title) == .together ? .on : .off
         var lines = watch.library.first { $0.personalTitle?.matches(title) == true }.map { watch.progressLines(for: $0) } ?? []
-        if let item = matchingLibraryItem(metadata: tmdbMetadata),
-           let line = coordinator.dashboardLibraryCleanup?.pageLine(forLibraryItem: item.id) {
+        let cleanup = coordinator.dashboardLibraryCleanup
+        let libraryItem = matchingLibraryItem(metadata: tmdbMetadata)
+        if let libraryItem, let line = cleanup?.pageLine(forLibraryItem: libraryItem.id) {
             lines.append(line)
         }
+        keepButton.isHidden = !(libraryItem.map { cleanup?.canKeep(forLibraryItem: $0.id) == true } ?? false)
         audienceLabel.stringValue = lines.joined(separator: "\n")
         audienceLabel.isHidden = lines.isEmpty
+    }
+
+    @objc private func keepForever() {
+        guard let title = personalTitle else { return }
+        Task { @MainActor [coordinator] in
+            do { try await coordinator.editPersonalCatalog(.setKeepForever(title: title, keep: true)) }
+            catch { NSAlert(error: error).runModal() }
+            refreshPersonalActions()
+        }
     }
 
     @objc private func toggleTogether() {

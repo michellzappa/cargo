@@ -528,6 +528,44 @@ struct CargoLibraryView: View {
         return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
     }
 
+    /// The titles that leave in the next 7 days, the soonest first.
+    private var leavingItems: [CargoRemoteLibraryItem] {
+        let leaving = model.snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []
+        let library = model.snapshot?.library ?? []
+        return leaving.compactMap { title in
+            library.first { $0.id == title.id && !model.undoQueue.hides(.libraryTrash($0.id)) }
+        }
+    }
+
+    /// The Leaving Soon section sits above the list on the All filter, so a title that leaves is never hidden.
+    @ViewBuilder
+    private var leavingSection: some View {
+        let items = leavingItems
+        if filter == .all, !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Leaving Soon")
+                    .font(.headline)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(items) { item in
+                            Button {
+                                selectedDetail = detail(for: item)
+                            } label: {
+                                CargoPosterCard(
+                                    title: item.title, subtitle: nil, posterURL: item.metadata?.posterURL,
+                                    badge: badge(for: item), marks: []
+                                )
+                                .frame(width: 128)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { libraryMenu(item) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             libraryContent
@@ -598,6 +636,7 @@ struct CargoLibraryView: View {
     private var libraryContent: some View {
         if viewMode == .posters {
             ScrollView {
+                leavingSection
                 if visibleItems.isEmpty {
                     libraryEmptyState
                 } else {
@@ -623,6 +662,8 @@ struct CargoLibraryView: View {
             .padding()
         } else {
             List {
+                leavingSection
+                    .listRowSeparator(.hidden)
                 if visibleItems.isEmpty {
                     libraryEmptyState
                 } else {
@@ -640,9 +681,22 @@ struct CargoLibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu { libraryMenu(item) }
+                        .swipeActions(edge: .trailing) { keepSwipe(item) }
                     }
                 }
             }
+        }
+    }
+
+    /// Keep Forever for a title that is done and not kept.
+    @ViewBuilder
+    private func keepSwipe(_ item: CargoRemoteLibraryItem) -> some View {
+        if model.snapshot?.libraryCleanup?.canKeep(forLibraryItem: item.id) == true, let title = item.personalTitle {
+            Button("Keep Forever", systemImage: "pin") {
+                Task { await model.setKeepForever(title, true) }
+            }
+            .tint(.orange)
+            .disabled(!model.isConnected)
         }
     }
 

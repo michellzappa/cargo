@@ -43,6 +43,14 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- Clean-up shows itself on every screen. The Mac posts one notification a day
+  when titles enter the 7-day Leaving Soon window ("2 titles leave the SSD
+  next week: A, B"). Each title is named once. The Mac Library header counts
+  the titles that leave soon. The iPhone Library shows a Leaving Soon section
+  at the top, with Keep Forever in the menu and as a swipe action. Apple TV
+  Home has a Leaving Soon row with the leave date under each poster, and
+  Keep Forever in the long-press menu. Each title page on Mac, iPhone and
+  Apple TV shows "Leaves the SSD on <date>." with a Keep button. Closes #157.
 - Watched clean-up (closes #105). A title is done when every audience that
   started it (me, partner, or both) has watched it to the end. A series is done
   when each of them has watched every episode on the SSD. 30 days after the

@@ -155,7 +155,10 @@ moves a done title to the Trash through the same queue. Keep Forever is
 `keepForever` in the personal catalog, and `CargoTitleState.isKept` carries it.
 A title leaves `waitDays` after the later of its done date and
 `cleanupActiveSince` (set when clean-up first runs or is turned on again), never
-sooner. A change to the rule changes its unit tests too. Never move a file by any other
+sooner. Exposure: a daily Leaving Soon notice from the resident
+(`noticeLeavingSoon`, each title named once), the Leaving Soon row on Apple
+TV Home, the section on the iPhone Library, and a Keep button on each title
+page. Text and rules for these live in `CargoLibraryCleanup`. A change to the rule changes its unit tests too. Never move a file by any other
 path.
 
 CargoRemoteKit owns every command, route and snapshot type. The Mac maps its

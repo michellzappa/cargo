@@ -36,9 +36,31 @@ extension CargoCoordinator {
     func runLibraryCleanupIfNeeded(libraryChanged: Bool, now: Date = Date()) {
         guard !isRemoteClientMode, state.settings.libraryCleanup.enabled else { return }
         ensureCleanupActiveSince(now: now)
+        noticeLeavingSoon(now: now)
         let dayPassed = state.lastCleanupRunAt.map { now.timeIntervalSince($0) >= 86_400 } ?? true
         guard libraryChanged || dayPassed else { return }
         runLibraryCleanup(now: now)
+    }
+
+    /// Posts one notice a day that names the titles that entered the Leaving Soon window. A title is named once.
+    /// It stays silent while the library is offline or Notifications is off.
+    func noticeLeavingSoon(now: Date = Date()) {
+        guard !isRemoteClientMode, state.settings.libraryCleanup.enabled, state.settings.notificationsEnabled else { return }
+        let report = libraryCleanupReport(now: now)
+        guard !report.libraryOffline else { return }
+        // Forget titles that left the done list, so a title that comes back is named again.
+        let doneIDs = Set(report.titles.map(\.id))
+        let known = state.leavingNoticeIDs.filter(doneIDs.contains)
+        if known != state.leavingNoticeIDs {
+            state.leavingNoticeIDs = known
+            persistQuietly()
+        }
+        if let last = state.lastLeavingNoticeAt, Calendar.current.isDate(last, inSameDayAs: now) { return }
+        guard let notice = report.leavingSoonNotice(at: now, alreadyNoticed: Set(known)) else { return }
+        state.leavingNoticeIDs = known + notice.titleIDs
+        state.lastLeavingNoticeAt = now
+        persistQuietly()
+        onLeavingSoonNotice?(notice.title, notice.body)
     }
 
     /// Asks the library trash queue to take every title that is due. Never runs when clean-up is off or the library
