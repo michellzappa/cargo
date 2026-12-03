@@ -13,7 +13,7 @@ final class SingleViewerStateTests: XCTestCase {
 
     private let show = CargoPersonalTitle(mediaType: .tv, tmdbID: 77, imdbID: nil, title: "Series", year: nil)
 
-    func testStateFromTheAudienceModelKeepsThePlainProgressAndDropsTheRest() throws {
+    func testStateFromTheAudienceModelKeepsTheLatestProgressPerTitle() throws {
         let json = #"""
         {"transfers":[],"localJobs":[],"lastUpdated":"2026-12-03T10:00:00Z",
          "personalCatalog":{"entries":[{"title":{"mediaType":"tv","tmdbID":77,"title":"Series"},"episode":{"season":1,"episode":1},"isWatched":true,"audiences":["partner"],"updatedAt":"2026-12-03T10:00:00Z"}],
@@ -26,8 +26,9 @@ final class SingleViewerStateTests: XCTestCase {
            "movie:y@partner":{"libraryItemID":"movie:y","positionSeconds":10,"durationSeconds":3000,"updatedAt":"2026-12-03T12:00:00Z","audience":"partner"}}}
         """#
         let state = try decode(json)
-        XCTAssertEqual(Array(state.playbackProgress.keys), ["show:x:S01E02"])
-        XCTAssertEqual(state.playbackProgress["show:x:S01E02"]?.positionSeconds, 90)
+        XCTAssertEqual(Set(state.playbackProgress.keys), ["show:x:S01E02", "movie:y"])
+        XCTAssertEqual(state.playbackProgress["show:x:S01E02"]?.positionSeconds, 700)
+        XCTAssertEqual(state.playbackProgress["movie:y"]?.positionSeconds, 10)
         XCTAssertTrue(state.personalCatalog.isWatched(show, episode: .init(season: 1, episode: 1)))
         XCTAssertEqual(state.personalCatalog.viewingHistory.count, 1)
     }
