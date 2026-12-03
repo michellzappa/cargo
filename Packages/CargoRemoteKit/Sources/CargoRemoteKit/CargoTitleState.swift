@@ -1,0 +1,255 @@
+import Foundation
+
+/// How far a person is through a series.
+public struct CargoSeriesProgress: Codable, Equatable, Sendable {
+    public var episodesWatched: Int
+    /// The furthest watched episode.
+    public var upTo: CargoPersonalEpisode?
+    /// A series subscription follows the show.
+    public var isFollowed: Bool
+
+    public init(episodesWatched: Int = 0, upTo: CargoPersonalEpisode? = nil, isFollowed: Bool = false) {
+        self.episodesWatched = episodesWatched
+        self.upTo = upTo
+        self.isFollowed = isFollowed
+    }
+
+    /// "S3E4", or nil when no episode has a watch.
+    public var upToLabel: String? {
+        upTo.map { String(format: "S%02dE%02d", $0.season, $0.episode) }
+    }
+}
+
+/// Everything the app knows about one title, in one value. The resident computes it, the snapshot serves it,
+/// and Mac, iPhone and Apple TV read it. No surface keeps its own copy of these rules.
+public struct CargoTitleState: Codable, Equatable, Sendable {
+    public var ref: CargoTitleRef
+    /// Library items that hold the title. Empty when Cargo has no file.
+    public var libraryItemIDs: [String]
+    /// Where the title is on its way to the Library.
+    public var stage: CargoTitleStage
+    /// On the Watchlist, from a Cargo save or an imported IMDb row. A watched title is never on it.
+    public var onWatchlist: Bool
+    /// Cargo saved the title itself, so Cargo can also remove it.
+    public var savedInCargo: Bool
+    public var isWatched: Bool
+    /// The latest watch of the movie or series.
+    public var watchedAt: Date?
+    /// How many watches the log holds for the title.
+    public var watchCount: Int
+    public var isNotInterested: Bool
+    public var notInterestedAt: Date?
+    /// A saved position exists for a file of this title.
+    public var canResume: Bool
+    /// Set for series.
+    public var series: CargoSeriesProgress?
+
+    public init(
+        ref: CargoTitleRef, libraryItemIDs: [String] = [], stage: CargoTitleStage = .none, onWatchlist: Bool = false,
+        savedInCargo: Bool = false, isWatched: Bool = false, watchedAt: Date? = nil, watchCount: Int = 0,
+        isNotInterested: Bool = false, notInterestedAt: Date? = nil, canResume: Bool = false,
+        series: CargoSeriesProgress? = nil
+    ) {
+        self.ref = ref
+        self.libraryItemIDs = libraryItemIDs
+        self.stage = stage
+        self.onWatchlist = onWatchlist
+        self.savedInCargo = savedInCargo
+        self.isWatched = isWatched
+        self.watchedAt = watchedAt
+        self.watchCount = watchCount
+        self.isNotInterested = isNotInterested
+        self.notInterestedAt = notInterestedAt
+        self.canResume = canResume
+        self.series = series
+    }
+
+    /// Fields added after the first release decode as their defaults.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ref = try c.decode(CargoTitleRef.self, forKey: .ref)
+        libraryItemIDs = try c.decodeIfPresent([String].self, forKey: .libraryItemIDs) ?? []
+        stage = try c.decodeIfPresent(CargoTitleStage.self, forKey: .stage) ?? .none
+        onWatchlist = try c.decodeIfPresent(Bool.self, forKey: .onWatchlist) ?? false
+        savedInCargo = try c.decodeIfPresent(Bool.self, forKey: .savedInCargo) ?? false
+        isWatched = try c.decodeIfPresent(Bool.self, forKey: .isWatched) ?? false
+        watchedAt = try c.decodeIfPresent(Date.self, forKey: .watchedAt)
+        watchCount = try c.decodeIfPresent(Int.self, forKey: .watchCount) ?? 0
+        isNotInterested = try c.decodeIfPresent(Bool.self, forKey: .isNotInterested) ?? false
+        notInterestedAt = try c.decodeIfPresent(Date.self, forKey: .notInterestedAt)
+        canResume = try c.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
+        series = try c.decodeIfPresent(CargoSeriesProgress.self, forKey: .series)
+    }
+
+    public var isInLibrary: Bool { !libraryItemIDs.isEmpty }
+
+    /// True when a person has any record on the title. The snapshot serves only these states.
+    public var isNoteworthy: Bool {
+        isInLibrary || stage != .none || onWatchlist || isWatched || isNotInterested
+            || (series?.episodesWatched ?? 0) > 0 || series?.isFollowed == true
+    }
+}
+
+/// The inputs of title state, without the live transfer state. The resident builds one from its own state
+/// to filter lists. A snapshot builds one to serve states. The init resolves every source to a ref once,
+/// so a lookup compares small values only.
+public struct CargoTitleStateIndex: Sendable {
+    private let personalCatalog: CargoPersonalCatalog
+    private let entries: [(ref: CargoTitleRef, entry: CargoPersonalMediaEntry)]
+    private let events: [(ref: CargoTitleRef, date: Date)]
+    private let saved: [CargoTitleRef]
+    private let imported: [CargoTitleRef]
+    private let library: [(ref: CargoTitleRef, id: String)]
+    private let followed: [CargoTitleRef]
+    private let progress: [CargoRemotePlaybackProgress]
+    private let identities: [CargoTitleRef]
+    private let libraryItems: [CargoRemoteLibraryItem]
+    private let importedItems: [CargoRemoteWatchlistItem]
+    private let savedItems: [CargoIMDbLiteBookmark]
+    private let subscriptionItems: [CargoRemoteSubscription]
+    private let syncJobs: [CargoRemoteSyncJob]
+    private let transfers: [CargoRemoteTransfer]
+
+    public init(
+        personalCatalog: CargoPersonalCatalog, saved: [CargoIMDbLiteBookmark] = [],
+        importedWatchlist: [CargoRemoteWatchlistItem] = [], library: [CargoRemoteLibraryItem] = [],
+        subscriptions: [CargoRemoteSubscription] = [], playbackProgress: [CargoRemotePlaybackProgress] = [],
+        syncJobs: [CargoRemoteSyncJob] = [], transfers: [CargoRemoteTransfer] = []
+    ) {
+        libraryItems = library
+        importedItems = importedWatchlist
+        savedItems = saved
+        subscriptionItems = subscriptions
+        self.syncJobs = syncJobs
+        self.transfers = transfers
+        self.personalCatalog = personalCatalog
+        entries = personalCatalog.entries.compactMap { entry in entry.ref.map { ($0, entry) } }
+        events = personalCatalog.viewingHistory.compactMap { event in
+            event.episode == nil ? event.ref.map { ($0, event.watchedAt) } : nil
+        }
+        self.saved = saved.compactMap(\.ref)
+        imported = importedWatchlist.compactMap(\.ref)
+        self.library = library.compactMap { item in item.ref.map { ($0, item.id) } }
+        followed = subscriptions.compactMap(\.ref)
+        progress = playbackProgress
+        // Refs with both IDs let a ref with one ID find records that hold the other.
+        identities = (entries.map(\.ref) + self.saved + imported + self.library.map(\.ref) + followed)
+            .filter { $0.tmdbID != nil && $0.imdbID != nil }.map(\.title)
+    }
+
+    /// The ref with every ID the index knows for the title.
+    private func canonical(_ ref: CargoTitleRef) -> CargoTitleRef {
+        guard ref.tmdbID == nil || ref.imdbID == nil,
+              let full = identities.first(where: { $0.matches(ref) }) else { return ref }
+        return ref.merging(full)
+    }
+
+    /// The state of a movie or series. An episode ref answers for its series.
+    public func state(for ref: CargoTitleRef, stage: CargoTitleStage = .none) -> CargoTitleState {
+        let title = canonical(ref.title)
+        let related = entries.filter { $0.ref.title.matches(title) }
+        let own = related.first { $0.ref.season == nil }?.entry
+        let watched = own?.isWatched == true
+        let dates = events.filter { $0.ref.matches(title) }.map(\.date)
+        let savedInCargo = saved.contains { $0.matches(title) }
+        let isImported = imported.contains { $0.matches(title) }
+        let itemIDs = library.filter { $0.ref.matches(title) }.map(\.id)
+        let resumable = progress.contains { item in
+            guard itemIDs.contains(item.libraryItemID), item.positionSeconds > 5 else { return false }
+            guard let duration = item.durationSeconds, duration > 0 else { return true }
+            return item.positionSeconds / duration < 0.95
+        }
+        var series: CargoSeriesProgress?
+        if title.mediaType == .tv {
+            let watchedEpisodes = related.compactMap { item -> CargoPersonalEpisode? in
+                item.entry.isWatched == true ? item.entry.episode : nil
+            }
+            let furthest = watchedEpisodes.max { ($0.season, $0.episode) < ($1.season, $1.episode) }
+            series = CargoSeriesProgress(
+                episodesWatched: watchedEpisodes.count, upTo: furthest, isFollowed: followed.contains { $0.matches(title) }
+            )
+        }
+        let notInterested = own?.isNotInterested == true && !watched
+        return CargoTitleState(
+            ref: title,
+            libraryItemIDs: itemIDs,
+            stage: stage,
+            onWatchlist: !watched && (savedInCargo || isImported),
+            savedInCargo: savedInCargo,
+            isWatched: watched,
+            watchedAt: watched ? (dates.max() ?? own?.updatedAt) : nil,
+            watchCount: dates.count,
+            isNotInterested: notInterested,
+            notInterestedAt: notInterested ? own?.notInterestedAt : nil,
+            canResume: resumable,
+            series: series
+        )
+    }
+}
+
+extension CargoTitleStateIndex {
+    /// Every title the resident knows by name: Library, Cargo saves, imported Watchlist, personal catalog
+    /// and followed series. Refs of one title merge, so each title appears once with all its IDs.
+    public var knownTitles: [CargoKnownTitle] {
+        var result: [CargoKnownTitle] = []
+        func add(_ ref: CargoTitleRef?, _ name: String, _ year: Int?) {
+            guard let ref else { return }
+            if let index = result.firstIndex(where: { $0.ref.matches(ref) }) {
+                result[index].ref = result[index].ref.merging(ref)
+            } else {
+                result.append(CargoKnownTitle(ref: ref, name: name, year: year))
+            }
+        }
+        for item in libraryItems { add(item.ref, item.title, item.year) }
+        for bookmark in savedItems { add(bookmark.ref, bookmark.title.title, bookmark.title.year) }
+        for item in importedItems { add(item.ref, item.title, item.year) }
+        for entry in personalCatalog.entries where entry.episode == nil { add(entry.ref, entry.title.title, entry.title.year) }
+        for subscription in subscriptionItems {
+            if case .series(_, _, let name, let year) = subscription.kind { add(subscription.ref, name, year) }
+        }
+        return result
+    }
+
+    /// The state of one title with its transfer stage.
+    public func fullState(for ref: CargoTitleRef, known: [CargoKnownTitle]? = nil) -> CargoTitleState {
+        let title = ref.title
+        let names = known ?? knownTitles
+        return state(for: title, stage: stage(of: names.first { $0.ref.matches(title) }, ref: title))
+    }
+
+    /// Every title with a record, by each key it goes by.
+    public func allStates() -> [String: CargoTitleState] {
+        let names = knownTitles
+        var result: [String: CargoTitleState] = [:]
+        for known in names {
+            let state = state(for: known.ref, stage: stage(of: known, ref: known.ref))
+            guard state.isNoteworthy else { continue }
+            for key in known.ref.keys { result[key] = state }
+        }
+        return result
+    }
+
+    private func stage(of known: CargoKnownTitle?, ref: CargoTitleRef) -> CargoTitleStage {
+        guard let known else { return .none }
+        return CargoRemoteSnapshot.stage(
+            title: known.name, year: known.year, imdbID: known.ref.imdbID ?? ref.imdbID, mediaType: ref.mediaType,
+            library: libraryItems, syncJobs: syncJobs, transfers: transfers, watchlist: importedItems
+        )
+    }
+}
+
+extension CargoRemoteSnapshot {
+    public var titleStateIndex: CargoTitleStateIndex {
+        CargoTitleStateIndex(
+            personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: watchlist,
+            library: library, subscriptions: subscriptions, playbackProgress: playbackProgress,
+            syncJobs: syncJobs, transfers: transfers
+        )
+    }
+
+    /// The state of one title, with its transfer stage, computed here. The resident serves the same value in
+    /// `titleStates`. An older resident serves none, so the client runs the same rules on the snapshot.
+    public func computedTitleState(for ref: CargoTitleRef) -> CargoTitleState {
+        titleStateIndex.fullState(for: ref)
+    }
+}

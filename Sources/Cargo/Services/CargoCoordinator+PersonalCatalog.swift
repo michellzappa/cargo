@@ -58,7 +58,9 @@ extension CargoCoordinator {
                 catalog.recordWatch(title: entry.title, episode: episode, id: requestID, source: source, now: now)
             }
             entry.isWatched = watched
+            if watched { entry.isNotInterested = nil; entry.notInterestedAt = nil }
             catalog.save(entry)
+            if watched { catalog.clearNotInterested(title, now: now) }
             if title.mediaType == .tv {
                 if episode != nil {
                     // One unwatched episode means the series is no longer watched.
@@ -76,6 +78,13 @@ extension CargoCoordinator {
             if watched && episode == nil {
                 state.imdbLiteBookmarks.removeAll { $0.title.personalTitle.matches(title) }
             }
+
+        case .setNotInterested(let target, let notInterested, _):
+            // The same flag again changes nothing, so a retry is safe.
+            let title = try validatedWatchTarget(target, episode: nil).withPoster(state.knownPoster(for: target))
+            guard catalog.setNotInterested(title, notInterested, now: now) else { return }
+            // Not Interested excludes the Watchlist.
+            if notInterested { state.imdbLiteBookmarks.removeAll { $0.title.personalTitle.matches(title) } }
 
         case .recordRewatch(let target, let episode, let requestID):
             let title = try validatedWatchTarget(target, episode: episode)
@@ -138,15 +147,26 @@ private extension CargoPersonalCatalog {
             .sorted { $0.updatedAt > $1.updatedAt }
         let canonical = related.reduce(title) { $0.merging($1.title) }
         return CargoPersonalMediaEntry(
-            title: canonical, episode: episode, isWatched: related.compactMap(\.isWatched).first, updatedAt: now
+            title: canonical, episode: episode, isWatched: related.compactMap(\.isWatched).first, updatedAt: now,
+            isNotInterested: related.compactMap(\.isNotInterested).first,
+            notInterestedAt: related.compactMap(\.notInterestedAt).first
         )
     }
 
     mutating func save(_ entry: CargoPersonalMediaEntry) {
         entries.removeAll { $0.matches(title: entry.title, episode: entry.episode) }
-        if entry.isWatched != nil {
+        if entry.isWatched != nil || entry.isNotInterested == true {
             entries.append(entry)
         }
+    }
+
+    /// Watching any part of a title ends Not Interested.
+    mutating func clearNotInterested(_ title: CargoPersonalTitle, now: Date) {
+        guard var series = entry(for: title), series.isNotInterested == true else { return }
+        series.isNotInterested = nil
+        series.notInterestedAt = nil
+        series.updatedAt = now
+        save(series)
     }
 
     mutating func clearWatchedSeries(_ title: CargoPersonalTitle, now: Date) {

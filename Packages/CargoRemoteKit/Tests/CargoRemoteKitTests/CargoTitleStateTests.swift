@@ -1,0 +1,287 @@
+import XCTest
+@testable import CargoRemoteKit
+
+final class CargoTitleStateTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func movie(_ tmdb: Int?, _ imdb: String?, _ name: String = "Heat") -> CargoPersonalTitle {
+        CargoPersonalTitle(mediaType: .movie, tmdbID: tmdb, imdbID: imdb, title: name, year: 1995)
+    }
+
+    private func series(_ tmdb: Int?, _ imdb: String?, _ name: String = "Severance") -> CargoPersonalTitle {
+        CargoPersonalTitle(mediaType: .tv, tmdbID: tmdb, imdbID: imdb, title: name, year: 2022)
+    }
+
+    private func index(
+        _ catalog: CargoPersonalCatalog = .init(), saved: [CargoIMDbLiteSearchHit] = [],
+        imported: [CargoRemoteWatchlistItem] = [], library: [CargoRemoteLibraryItem] = []
+    ) -> CargoTitleStateIndex {
+        CargoTitleStateIndex(
+            personalCatalog: catalog,
+            saved: saved.map { CargoIMDbLiteBookmark(title: $0, savedAt: now) },
+            importedWatchlist: imported, library: library
+        )
+    }
+
+    private func hit(_ title: CargoPersonalTitle) -> CargoIMDbLiteSearchHit {
+        CargoIMDbLiteSearchHit(
+            tmdbID: title.tmdbID ?? 0, imdbID: title.imdbID, mediaType: title.mediaType, title: title.title,
+            year: title.year, overview: nil, posterURL: nil, tmdbRating: nil, libraryItemID: nil, isWatchlisted: false
+        )
+    }
+
+    private func libraryItem(_ id: String, tmdb: Int, imdb: String?, kind: CargoRemoteLibraryKind = .movie) -> CargoRemoteLibraryItem {
+        CargoRemoteLibraryItem(
+            id: id, kind: kind, title: "Heat", year: 1995, relativePath: id, sizeBytes: 1, addedAt: now,
+            seasonCount: 0, episodeCount: 0, episodes: [:],
+            metadata: CargoRemoteTitleMetadata(
+                tmdbID: tmdb, imdbID: imdb, mediaType: kind == .movie ? "movie" : "tv", posterURL: nil,
+                overview: nil, rating: nil, externalURL: "", episodeCounts: [:]
+            )
+        )
+    }
+
+    // MARK: Ref
+
+    func testRefReconcilesImdbAndTmdbKeys() throws {
+        let imdbOnly = try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: nil, imdbID: "tt0113277"))
+        let both = try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: 949, imdbID: "TT0113277"))
+        let tmdbOnly = try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: 949, imdbID: nil))
+        XCTAssertTrue(imdbOnly.matches(both))
+        XCTAssertTrue(tmdbOnly.matches(both))
+        XCTAssertEqual(both.key, "tmdb:movie:949")
+        XCTAssertEqual(imdbOnly.key, "tt0113277")
+        XCTAssertFalse(imdbOnly.matches(tmdbOnly), "two refs with no shared ID are not the same title")
+    }
+
+    func testRefKeepsMovieAndSeriesApart() throws {
+        let film = try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: 5, imdbID: nil))
+        let show = try XCTUnwrap(CargoTitleRef(mediaType: .tv, tmdbID: 5, imdbID: nil))
+        XCTAssertFalse(film.matches(show))
+        XCTAssertNil(CargoTitleRef(mediaType: .all, tmdbID: 5, imdbID: nil))
+        XCTAssertNil(CargoTitleRef(mediaType: .movie, tmdbID: 0, imdbID: "nope"))
+    }
+
+    func testRefBuildsFromEverySource() throws {
+        let title = movie(949, "tt0113277")
+        XCTAssertEqual(title.ref?.key, "tmdb:movie:949")
+        XCTAssertEqual(hit(title).ref?.key, "tmdb:movie:949")
+        XCTAssertEqual(libraryItem("a", tmdb: 949, imdb: "tt0113277").ref?.key, "tmdb:movie:949")
+        let imported = CargoRemoteWatchlistItem(id: "tt0113277", title: "Heat", year: 1995, titleType: "movie", addedAt: nil)
+        XCTAssertEqual(imported.ref?.key, "tt0113277")
+        let importedSeries = CargoRemoteWatchlistItem(id: "tt1", title: "X", year: nil, titleType: "tvSeries", addedAt: nil)
+        XCTAssertEqual(importedSeries.ref?.mediaType, .tv)
+        let sub = CargoRemoteSubscription(
+            id: UUID(), kind: .series(imdbID: "tt11280740", tmdbID: 95396, title: "Severance", year: 2022), createdAt: now
+        )
+        XCTAssertEqual(sub.ref?.key, "tmdb:tv:95396")
+        let feed = CargoRemoteSubscription(
+            id: UUID(), kind: .feed(url: "https://x", title: "x", keywords: [], unwantedKeywords: []), createdAt: now
+        )
+        XCTAssertNil(feed.ref)
+        let event = CargoViewingEvent(
+            id: UUID(), title: series(95396, nil), episode: .init(season: 1, episode: 2), watchedAt: now, source: .manual
+        )
+        XCTAssertEqual(event.ref?.season, 1)
+        XCTAssertEqual(event.ref?.title.key, "tmdb:tv:95396")
+    }
+
+    // MARK: State
+
+    func testStateReconcilesAcrossSources() throws {
+        // The catalog knows the film by IMDb ID. The Library knows it by TMDB ID and IMDb ID.
+        var catalog = CargoPersonalCatalog()
+        catalog.entries = [.init(title: movie(nil, "tt0113277"), episode: nil, isWatched: true, updatedAt: now)]
+        let state = index(catalog, library: [libraryItem("lib", tmdb: 949, imdb: "tt0113277")])
+            .state(for: try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: 949, imdbID: nil)))
+        XCTAssertTrue(state.isWatched)
+        XCTAssertEqual(state.libraryItemIDs, ["lib"])
+    }
+
+    func testWatchedBeatsWatchlist() throws {
+        var catalog = CargoPersonalCatalog()
+        let title = movie(949, "tt0113277")
+        catalog.entries = [.init(title: title, episode: nil, isWatched: true, updatedAt: now)]
+        let state = index(catalog, saved: [hit(title)]).state(for: try XCTUnwrap(title.ref))
+        XCTAssertTrue(state.isWatched)
+        XCTAssertFalse(state.onWatchlist)
+        XCTAssertEqual(state.badges, [.watched(now)])
+    }
+
+    func testImportedWatchlistCountsAndCargoCannotRemoveIt() throws {
+        let title = movie(949, "tt0113277")
+        let imported = CargoRemoteWatchlistItem(id: "tt0113277", title: "Heat", year: 1995, titleType: "movie", addedAt: nil)
+        let state = index(imported: [imported]).state(for: try XCTUnwrap(title.ref))
+        XCTAssertTrue(state.onWatchlist)
+        XCTAssertFalse(state.savedInCargo)
+        let menu = CargoTitleMenu.items(for: state).map(\.action)
+        XCTAssertFalse(menu.contains(.watchlist))
+    }
+
+    func testSeriesProgressAndWatchCount() throws {
+        var catalog = CargoPersonalCatalog()
+        let show = series(95396, "tt11280740")
+        catalog.entries = [
+            .init(title: show, episode: .init(season: 1, episode: 2), isWatched: true, updatedAt: now),
+            .init(title: show, episode: .init(season: 2, episode: 4), isWatched: true, updatedAt: now),
+            .init(title: show, episode: .init(season: 2, episode: 1), isWatched: false, updatedAt: now)
+        ]
+        let ref = try XCTUnwrap(show.ref).withEpisode(season: 2, episode: 4)
+        let state = index(catalog).state(for: ref)
+        XCTAssertEqual(state.series?.episodesWatched, 2)
+        XCTAssertEqual(state.series?.upToLabel, "S02E04")
+        XCTAssertFalse(state.isWatched)
+        XCTAssertEqual(state.badges, [.upTo("S02E04")])
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover))
+    }
+
+    func testRewatchCount() throws {
+        var catalog = CargoPersonalCatalog()
+        let title = movie(949, nil)
+        catalog.entries = [.init(title: title, episode: nil, isWatched: true, updatedAt: now)]
+        catalog.viewingHistory = [
+            .init(id: UUID(), title: title, episode: nil, watchedAt: now, source: .manual),
+            .init(id: UUID(), title: title, episode: nil, watchedAt: now.addingTimeInterval(-9), source: .manual)
+        ]
+        let state = index(catalog).state(for: try XCTUnwrap(title.ref))
+        XCTAssertEqual(state.watchCount, 2)
+        XCTAssertEqual(state.watchedAt, now)
+    }
+
+    // MARK: Not Interested
+
+    func testNotInterestedExcludesWatchedAndIsIdempotent() throws {
+        var catalog = CargoPersonalCatalog()
+        let title = movie(949, "tt0113277")
+        catalog.entries = [.init(title: title, episode: nil, isWatched: true, updatedAt: now)]
+        XCTAssertTrue(catalog.setNotInterested(title, true, now: now))
+        XCTAssertFalse(catalog.setNotInterested(title, true, now: now.addingTimeInterval(5)), "second call changes nothing")
+        XCTAssertEqual(catalog.entries.count, 1)
+        XCTAssertEqual(catalog.entries.first?.notInterestedAt, now)
+        XCTAssertFalse(catalog.isWatched(title))
+        XCTAssertTrue(catalog.isNotInterested(title))
+        XCTAssertEqual(catalog.notInterestedTitles.count, 1)
+        XCTAssertTrue(catalog.setNotInterested(title, false, now: now))
+        XCTAssertNil(catalog.entries.first?.isNotInterested)
+        XCTAssertFalse(catalog.setNotInterested(title, false, now: now))
+        var fresh = CargoPersonalCatalog()
+        fresh.setNotInterested(title, true, now: now)
+        fresh.setNotInterested(title, false, now: now)
+        XCTAssertTrue(fresh.entries.isEmpty, "an entry with no state is dropped")
+    }
+
+    func testNotInterestedMatchesAcrossIDs() throws {
+        var catalog = CargoPersonalCatalog()
+        catalog.setNotInterested(movie(nil, "tt0113277"), true, now: now)
+        XCTAssertTrue(catalog.isNotInterested(movie(949, "tt0113277")))
+        // A TMDB-only record of the same title reconciles through the shared IMDb ID.
+        XCTAssertFalse(catalog.setNotInterested(movie(949, "tt0113277"), true, now: now))
+        XCTAssertEqual(catalog.entries.count, 1)
+    }
+
+    func testCatalogChangeRoundTripsAndOldCatalogDecodes() throws {
+        let change = CargoPersonalCatalogChange.setNotInterested(
+            title: movie(949, "tt0113277"), notInterested: true, requestID: UUID()
+        )
+        let data = try JSONEncoder().encode(change)
+        XCTAssertEqual(try JSONDecoder().decode(CargoPersonalCatalogChange.self, from: data), change)
+        let old = Data(#"{"entries":[{"title":{"mediaType":"movie","tmdbID":1,"title":"A"},"isWatched":true,"updatedAt":0}],"viewingHistory":[]}"#.utf8)
+        let catalog = try JSONDecoder().decode(CargoPersonalCatalog.self, from: old)
+        XCTAssertNil(catalog.entries.first?.isNotInterested)
+    }
+
+    // MARK: Visibility
+
+    func testDiscoverHidesWatchedAndNotInterested() throws {
+        let ref = try XCTUnwrap(movie(949, nil).ref)
+        var state = CargoTitleState(ref: ref)
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover))
+        state.isWatched = true
+        XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .discover))
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover, showWatched: true))
+        state.isWatched = false
+        state.isNotInterested = true
+        XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .discover))
+        XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .discover, showWatched: true), "Show Watched keeps Not Interested hidden")
+    }
+
+    func testOtherContextsShowEverything() throws {
+        let ref = try XCTUnwrap(movie(949, nil).ref)
+        var state = CargoTitleState(ref: ref)
+        state.isWatched = true
+        state.isNotInterested = true
+        for context in CargoTitleVisibility.Context.allCases where context != .discover {
+            XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: context), "\(context)")
+        }
+    }
+
+    func testFilterKeepsItemsWithoutRef() throws {
+        let watched = try XCTUnwrap(movie(1, nil).ref)
+        let fresh = try XCTUnwrap(movie(2, nil).ref)
+        let items: [CargoTitleRef?] = [watched, fresh, nil]
+        let result = CargoTitleVisibility.filter(items, in: .discover, ref: { $0 }, state: { ref in
+            var state = CargoTitleState(ref: ref)
+            state.isWatched = ref.tmdbID == 1
+            return state
+        })
+        XCTAssertEqual(result.count, 2)
+    }
+
+    func testDiscoverQueryShowWatchedWire() throws {
+        let off = try JSONEncoder().encode(CargoDiscoverQuery())
+        XCTAssertFalse(String(decoding: off, as: UTF8.self).contains("showWatched"))
+        let on = try JSONEncoder().encode(CargoDiscoverQuery(showWatched: true))
+        XCTAssertEqual(try JSONDecoder().decode(CargoDiscoverQuery.self, from: on).showWatched, true)
+        XCTAssertFalse(try JSONDecoder().decode(CargoDiscoverQuery.self, from: off).showWatched)
+    }
+
+    // MARK: Menu
+
+    func testMenuOrderForOwnedMovie() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        state.libraryItemIDs = ["a"]
+        state.canResume = true
+        XCTAssertEqual(
+            CargoTitleMenu.items(for: state).map(\.title),
+            ["Open", "Resume", "Add to Watchlist", "Mark Watched", "Not Interested", "Share in Theater", "Copy", "Trash"]
+        )
+    }
+
+    func testMenuForMissingSeriesAndWatchedTitle() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
+        XCTAssertEqual(
+            CargoTitleMenu.items(for: state).map(\.title),
+            ["Open", "Get", "Add to Watchlist", "Mark Watched", "Not Interested", "Follow", "Copy"]
+        )
+        state.isWatched = true
+        state.series = CargoSeriesProgress(isFollowed: true)
+        XCTAssertEqual(
+            CargoTitleMenu.items(for: state).map(\.title), ["Open", "Get", "Mark Unwatched", "Unfollow", "Copy"]
+        )
+        state.isWatched = false
+        state.isNotInterested = true
+        XCTAssertTrue(CargoTitleMenu.items(for: state).map(\.title).contains("Undo Not Interested"))
+    }
+
+    func testMenuHonoursSupportedSet() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        state.libraryItemIDs = ["a"]
+        let actions = CargoTitleMenu.items(for: state, supported: [.open, .play, .watched]).map(\.action)
+        XCTAssertEqual(actions, [.open, .play, .watched])
+    }
+
+    // MARK: Wire
+
+    func testStateDecodesWithOnlyARef() throws {
+        let ref = try XCTUnwrap(movie(949, nil).ref)
+        let data = try JSONEncoder().encode(["ref": ref])
+        let state = try JSONDecoder().decode(CargoTitleState.self, from: data)
+        XCTAssertEqual(state, CargoTitleState(ref: ref))
+    }
+
+    func testStageIsCodable() throws {
+        let stage = CargoTitleStage.downloading(progress: 0.4)
+        let data = try JSONEncoder().encode(stage)
+        XCTAssertEqual(try JSONDecoder().decode(CargoTitleStage.self, from: data), stage)
+    }
+}

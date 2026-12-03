@@ -651,6 +651,8 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     let qualityProfile: QualityProfile?
     var theaterSharingEnabled: Bool?
     var createdTheaterLink: CargoRemoteTheaterLink?
+    /// Title states by TMDB key and IMDb ID. Older clients ignore the field.
+    var titleStates: [String: CargoTitleState] = [:]
 
     init(
         generatedAt: Date,
@@ -726,7 +728,7 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case chillSearch, watchlistStatus, watchlistURL
         case imdbLiteBookmarks
         case subscriptions, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
-        case theaterSharingEnabled, createdTheaterLink
+        case theaterSharingEnabled, createdTheaterLink, titleStates
     }
 
     init(from decoder: Decoder) throws {
@@ -765,10 +767,28 @@ struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         qualityProfile = try c.decodeIfPresent(QualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
+        titleStates = try c.decodeIfPresent([String: CargoTitleState].self, forKey: .titleStates) ?? [:]
     }
 }
 
 extension CargoRemoteSnapshot {
+    /// The title states the snapshot serves. The Mac keeps its own wire copies of the list types, so the
+    /// lists cross into the shared Kit types as JSON. Both sides share one wire format.
+    func makeTitleStates() -> [String: CargoTitleState] {
+        func bridged<Source: Encodable, Target: Decodable>(_ value: Source, as _: Target.Type) -> Target? {
+            (try? JSONEncoder().encode(value)).flatMap { try? JSONDecoder().decode(Target.self, from: $0) }
+        }
+        return CargoTitleStateIndex(
+            personalCatalog: personalCatalog, saved: imdbLiteBookmarks,
+            importedWatchlist: bridged(watchlist, as: [CargoRemoteKit.CargoRemoteWatchlistItem].self) ?? [],
+            library: bridged(library, as: [CargoRemoteKit.CargoRemoteLibraryItem].self) ?? [],
+            subscriptions: bridged(subscriptions, as: [CargoRemoteKit.CargoRemoteSubscription].self) ?? [],
+            playbackProgress: playbackProgress,
+            syncJobs: bridged(syncJobs, as: [CargoRemoteKit.CargoRemoteSyncJob].self) ?? [],
+            transfers: bridged(transfers, as: [CargoRemoteKit.CargoRemoteTransfer].self) ?? []
+        ).allStates()
+    }
+
     /// Rehydrates the remote-safe projection into the local display models.
     /// Local settings are deliberately supplied by the client; credentials,
     /// bookmarks, and absolute paths never cross the remote boundary.
@@ -1326,7 +1346,7 @@ protocol CargoRemoteControlling: AnyObject {
     func discover(_ query: CargoDiscoverQuery, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer]
     func imdbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany]
-    func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
+    func imdbLiteTrending(page: Int, showWatched: Bool, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage
     func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson
     func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage
     func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest, clientID: UUID?) throws -> CargoRemoteSnapshot
@@ -1358,7 +1378,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             CargoIMDbLiteBookmark(title: title, savedAt: bookmark.savedAt)
         }
         let libraryIDs = Set(state.libraryItems.map(\.id))
-        return CargoRemoteSnapshot(
+        var snapshot = CargoRemoteSnapshot(
             generatedAt: Date(),
             lastUpdated: state.lastUpdated,
             putIO: CargoRemoteConnection(connected: coordinator.isConnected, status: coordinator.putIOStatus),
@@ -1424,6 +1444,8 @@ final class CargoRemoteController: CargoRemoteControlling {
             qualityProfile: state.settings.qualityProfile,
             theaterSharingEnabled: state.settings.theaterEnabled
         )
+        snapshot.titleStates = snapshot.makeTitleStates()
+        return snapshot
     }
 
     private func mediaPresentation(for name: String, state: CargoState) -> (displayName: String, posterURL: String?) {
@@ -1531,21 +1553,37 @@ final class CargoRemoteController: CargoRemoteControlling {
         guard let search = request.validated() else {
             throw CargoRemoteAPIError.badRequest("Provide one title query, company ID, or genre ID and a valid page.")
         }
-        return try await imdbLitePage(.search(search), clientID: clientID) { provider in
-            try await provider.imdbLiteSearch(search)
+        // A text search shows everything. A genre or company list is a Discover list.
+        let plain = search.providerRequest
+        let at: @Sendable (Int) -> CargoIMDbLiteSearchRequest = { page in
+            CargoIMDbLiteSearchRequest(
+                query: plain.query, mediaType: plain.mediaType, companyID: plain.companyID, genreID: plain.genreID, page: page
+            )
+        }
+        return try await imdbLitePage(
+            { .search(at($0)) }, page: search.page, clientID: clientID,
+            context: search.isBrowse ? .discover : .search, showWatched: search.showWatched == true
+        ) { provider, page in
+            try await provider.imdbLiteSearch(at(page))
         }
     }
 
-    func imdbLiteTrending(page: Int, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
-        try await imdbLitePage(.trending(page), clientID: clientID) { provider in
+    func imdbLiteTrending(page: Int, showWatched: Bool, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
+        try await imdbLitePage(
+            { .trending($0) }, page: page, clientID: clientID, context: .discover, showWatched: showWatched
+        ) { provider, page in
             try await provider.imdbLiteTrending(page: page)
         }
     }
 
     func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest, clientID: UUID?) async throws -> CargoIMDbLiteSearchPage {
         guard request.isValid else { throw CargoRemoteAPIError.badRequest("Choose Movies or TV and a valid page.") }
-        return try await imdbLitePage(.recent(request), clientID: clientID) { provider in
-            try await provider.imdbLiteRecent(request)
+        let mediaType = request.mediaType
+        return try await imdbLitePage(
+            { .recent(CargoIMDbLiteRecentRequest(mediaType: mediaType, page: $0)) }, page: request.page,
+            clientID: clientID, context: .discover, showWatched: request.showWatched == true
+        ) { provider, page in
+            try await provider.imdbLiteRecent(CargoIMDbLiteRecentRequest(mediaType: mediaType, page: page))
         }
     }
 
@@ -1561,21 +1599,36 @@ final class CargoRemoteController: CargoRemoteControlling {
         }
     }
 
+    /// One provider list page with library status and the title visibility rule. A page that loses titles to
+    /// the rule is topped up from the next provider pages.
     private func imdbLitePage(
-        _ key: CargoIMDbLitePageKey, clientID: UUID?,
-        load: @escaping @Sendable (TMDBClient) async throws -> CargoIMDbLiteSearchPage
+        _ key: (Int) -> CargoIMDbLitePageKey, page firstPage: Int, clientID: UUID?,
+        context: CargoTitleVisibility.Context, showWatched: Bool,
+        load: @escaping @Sendable (TMDBClient, Int) async throws -> CargoIMDbLiteSearchPage
     ) async throws -> CargoIMDbLiteSearchPage {
         do {
             let provider = try imdbLiteProvider()
-            let (page, cachedAt) = try await coordinator.imdbLitePageCache.value(
-                for: CargoIMDbLiteProviderPageKey(apiKey: provider.apiKey, page: key)
-            ) {
-                try await load(provider)
+            let index = titleStateIndex(clientID: clientID)
+            var hits: [CargoIMDbLiteSearchHit] = []
+            var pageNumber = firstPage
+            var nextPage: Int?
+            var cachedAt: Date?
+            for _ in 0..<Self.discoverFillPages {
+                let number = pageNumber
+                let (page, pageCachedAt) = try await coordinator.imdbLitePageCache.value(
+                    for: CargoIMDbLiteProviderPageKey(apiKey: provider.apiKey, page: key(number))
+                ) {
+                    try await load(provider, number)
+                }
+                hits += titleVisibility(
+                    imdbLiteLibraryStatus(page.results, clientID: clientID), in: context, showWatched: showWatched, index: index
+                )
+                nextPage = page.nextPage
+                cachedAt = pageCachedAt
+                guard hits.count < Self.discoverFillTarget, let following = page.nextPage else { break }
+                pageNumber = following
             }
-            return CargoIMDbLiteSearchPage(
-                results: imdbLiteLibraryStatus(page.results, clientID: clientID),
-                nextPage: page.nextPage, cachedAt: cachedAt
-            )
+            return CargoIMDbLiteSearchPage(results: hits, nextPage: nextPage, cachedAt: cachedAt)
         } catch {
             throw CargoRemoteAPIError.metadataUnavailable
         }
@@ -1632,7 +1685,14 @@ final class CargoRemoteController: CargoRemoteControlling {
                     nextState.personalCatalog.entries[index].isWatched = false
                     nextState.personalCatalog.entries[index].updatedAt = Date()
                 }
+                // Watchlist and Not Interested exclude each other.
+                if entry.episode == nil, entry.title.matches(target), entry.isNotInterested == true {
+                    nextState.personalCatalog.entries[index].isNotInterested = nil
+                    nextState.personalCatalog.entries[index].notInterestedAt = nil
+                    nextState.personalCatalog.entries[index].updatedAt = Date()
+                }
             }
+            nextState.personalCatalog.entries.removeAll { $0.isWatched == nil && $0.isNotInterested != true }
         } else {
             guard exists else { return snapshot(clientID: clientID) }
             nextState.imdbLiteBookmarks.removeAll { $0.id == titleKey }

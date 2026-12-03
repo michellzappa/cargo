@@ -94,12 +94,21 @@ public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
     public var episode: CargoPersonalEpisode?
     public var isWatched: Bool?
     public var updatedAt: Date
+    /// The user does not want to see this title in Discover. Optional so older builds decode the entry.
+    public var isNotInterested: Bool?
+    /// When the user marked the title Not Interested.
+    public var notInterestedAt: Date?
 
-    public init(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, isWatched: Bool? = nil, updatedAt: Date) {
+    public init(
+        title: CargoPersonalTitle, episode: CargoPersonalEpisode?, isWatched: Bool? = nil, updatedAt: Date,
+        isNotInterested: Bool? = nil, notInterestedAt: Date? = nil
+    ) {
         self.title = title
         self.episode = episode
         self.isWatched = isWatched
         self.updatedAt = updatedAt
+        self.isNotInterested = isNotInterested
+        self.notInterestedAt = notInterestedAt
     }
 
     public func matches(title: CargoPersonalTitle, episode: CargoPersonalEpisode?) -> Bool {
@@ -148,6 +157,44 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
         entry(for: title, episode: episode)?.isWatched == true
     }
 
+    /// True when the user marked the movie or series Not Interested.
+    public func isNotInterested(_ title: CargoPersonalTitle) -> Bool {
+        entry(for: title)?.isNotInterested == true
+    }
+
+    /// Titles marked Not Interested, newest first.
+    public var notInterestedTitles: [CargoPersonalMediaEntry] {
+        entries.filter { $0.episode == nil && $0.isNotInterested == true }
+            .sorted { ($0.notInterestedAt ?? $0.updatedAt) > ($1.notInterestedAt ?? $1.updatedAt) }
+    }
+
+    /// Marks a movie or series Not Interested, or clears the mark. Not Interested excludes Watched: marking sets
+    /// the title unwatched and keeps its viewing history. The same call twice changes nothing and returns false.
+    /// The caller removes the title from the Watchlist.
+    @discardableResult
+    public mutating func setNotInterested(_ title: CargoPersonalTitle, _ notInterested: Bool, now: Date = Date()) -> Bool {
+        let related = entries.filter { $0.matches(title: title, episode: nil) }.sorted { $0.updatedAt > $1.updatedAt }
+        var entry = CargoPersonalMediaEntry(
+            title: related.reduce(title) { $0.merging($1.title) }, episode: nil,
+            isWatched: related.compactMap(\.isWatched).first, updatedAt: now,
+            isNotInterested: related.compactMap(\.isNotInterested).first,
+            notInterestedAt: related.compactMap(\.notInterestedAt).first
+        )
+        if notInterested {
+            guard entry.isNotInterested != true else { return false }
+            entry.isNotInterested = true
+            entry.notInterestedAt = now
+            if entry.isWatched == true { entry.isWatched = false }
+        } else {
+            guard entry.isNotInterested == true else { return false }
+            entry.isNotInterested = nil
+            entry.notInterestedAt = nil
+        }
+        entries.removeAll { $0.matches(title: title, episode: nil) }
+        if entry.isWatched != nil || entry.isNotInterested == true { entries.append(entry) }
+        return true
+    }
+
     /// Watched movies and series, newest first.
     public var watchedTitles: [CargoPersonalMediaEntry] {
         entries.filter { $0.episode == nil && $0.isWatched == true }.sorted { $0.updatedAt > $1.updatedAt }
@@ -158,6 +205,8 @@ public enum CargoPersonalCatalogChange: Codable, Equatable, Sendable {
     case setWatched(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, watched: Bool, requestID: UUID)
     case recordRewatch(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, requestID: UUID)
     case removeViewingEvent(id: UUID)
+    /// Hides a movie or series from Discover. It never starts or cancels a download. Applying it twice changes nothing.
+    case setNotInterested(title: CargoPersonalTitle, notInterested: Bool, requestID: UUID)
 }
 
 extension CargoIMDbLiteSearchHit {
