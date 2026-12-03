@@ -720,12 +720,20 @@ struct CargoState: Codable, Sendable {
         lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
     }
 
-    /// Builds from before 2026-12-03 saved a position for each audience under `<id>@<audience>`. Cargo now has one
-    /// viewer, so it keeps the position under the plain key (the old `me` key) and drops the others.
+    /// Builds from 2026-12-03 saved a position for each audience under `<id>@<audience>`. Cargo now has one
+    /// viewer. For each title or episode it keeps the most recent position of all its keys under the plain key,
+    /// so a show watched together keeps its resume point.
     static func singleViewerProgress(_ stored: [String: CargoRemotePlaybackProgress]) -> [String: CargoRemotePlaybackProgress] {
-        stored.filter { key, _ in
-            key.range(of: #"@(me|partner)(\+(me|partner))*$"#, options: .regularExpression) == nil
+        var result: [String: CargoRemotePlaybackProgress] = [:]
+        for (key, progress) in stored {
+            var plain = key
+            if let range = key.range(of: #"@(me|partner)(\+(me|partner))*$"#, options: .regularExpression) {
+                plain.removeSubrange(range)
+            }
+            if let current = result[plain], current.updatedAt >= progress.updatedAt { continue }
+            result[plain] = progress
         }
+        return result
     }
 
     private enum CodingKeys: String, CodingKey {
