@@ -68,6 +68,7 @@ final class CargoTVOSClientModel {
         let episode: Int?
         let audience: CargoAudienceID
         var sequence: UInt64 = 0
+        var isChangingAudience = false
     }
 
     init() {
@@ -183,8 +184,17 @@ final class CargoTVOSClientModel {
 
     /// Moves the current playback to another audience at the same position.
     func switchPlaybackAudience(to audience: CargoAudienceID) async {
+        if let id = playerController?.session.id, playbackConnections[id]?.isChangingAudience == true { return }
         setCurrentAudience(audience)
         guard let controller = playerController, controller.session.audience != audience else { return }
+        let previousSessionID = controller.session.id
+        playbackConnections[previousSessionID]?.isChangingAudience = true
+        defer {
+            // If the replacement failed, the old player can still save progress.
+            if playbackSession?.id == previousSessionID {
+                playbackConnections[previousSessionID]?.isChangingAudience = false
+            }
+        }
         let position = controller.positionSeconds
         let item = snapshot?.library.first { $0.id == controller.itemID }
         if let item, let title = item.personalTitle, snapshot?.personalCatalog.rememberedAudience(for: title) != nil {
@@ -192,7 +202,7 @@ final class CargoTVOSClientModel {
         }
         await startPlayback(
             itemID: controller.itemID, season: controller.session.season, episode: controller.session.episode,
-            startAt: position > 5 ? position : 0, audience: audience
+            startAt: position, audience: audience
         )
     }
 
@@ -542,7 +552,8 @@ final class CargoTVOSClientModel {
         position: Double,
         completed: Bool
     ) async -> Bool {
-        guard var connection = playbackConnections[session.id] else { return false }
+        guard var connection = playbackConnections[session.id],
+              !connection.isChangingAudience || completed else { return false }
         connection.sequence += 1
         playbackConnections[session.id] = connection
         let update = CargoRemotePlaybackProgressUpdate(

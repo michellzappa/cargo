@@ -29,6 +29,8 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   returns if you cancel the Trash request. After the trash completes, the
   title stays off the Watchlist until you save it again. Watched and Not
   Interested do not change. Closes #141.
+- Changing the playback audience on iPhone or Apple TV keeps the current
+  position and skips the old player's final checkpoint. Closes #137.
 
 ### Changed
 
