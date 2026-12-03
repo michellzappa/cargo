@@ -4,7 +4,6 @@ import SwiftUI
 struct CargoRootView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var toast: CargoToast?
     @State private var undoFeedback = 0
 
     var body: some View {
@@ -20,35 +19,21 @@ struct CargoRootView: View {
         .onChange(of: scenePhase) { _, phase in
             model.setActive(phase == .active)
         }
-        .onChange(of: model.lastError) { _, message in
-            withAnimation {
-                toast = model.hasSavedResident ? nil : message.map(CargoToast.init(message:))
-            }
+        .onChange(of: model.toastInput, initial: true) { _, input in
+            model.connectionToasts.update(input)
         }
         .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                if let toast {
-                    CargoToastView(message: toast.message, symbol: "exclamationmark.triangle.fill", tint: .orange) {
-                        EmptyView()
-                    }
-                    .task(id: toast.id) {
-                        try? await Task.sleep(for: .seconds(4))
-                        guard !Task.isCancelled else { return }
-                        withAnimation { self.toast = nil }
-                    }
-                }
-                if let message = model.playerError {
-                    CargoToastView(message: message, symbol: "tv", tint: .orange) { EmptyView() }
-                }
-                if let message = model.undoQueue.message {
-                    CargoToastView(message: message, symbol: "clock", tint: .accentColor) {
-                        Button(model.undoQueue.undoLabel) {
-                            model.undoQueue.undoAll()
-                            undoFeedback += 1
-                        }
-                            .font(.footnote.weight(.semibold))
-                            .padding(.vertical, 6)
-                    }
+            CargoToastStackView(toasts: [
+                model.connectionToasts.toast,
+                model.undoQueue.toast,
+                model.playerError.map { CargoToast.error(id: "player", message: $0, symbol: "tv") }
+            ]) { toast in
+                switch toast.kind {
+                case .connection: Task { await model.retrySavedConnection() }
+                case .undo:
+                    model.undoQueue.undoAll()
+                    undoFeedback += 1
+                case .error, .info: break
                 }
             }
             .padding(.horizontal)
@@ -112,16 +97,6 @@ struct CargoConnectView: View {
                         }
                     }
                     .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.connectionState == .connecting)
-                }
-
-                if model.connectionState == .connecting, model.hasSavedToken {
-                    Section {
-                        HStack {
-                            ProgressView()
-                            Text("Reconnecting to the resident…")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
                 }
 
                 Section {
@@ -193,11 +168,6 @@ struct CargoDashboardView: View {
             if let id = model.featuredPlayer?.screenID {
                 CargoRemoteSheet(initialScreenID: id)
                     .presentationDetents([.large])
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if !model.isConnected {
-                CargoResidentConnectionBanner()
             }
         }
         .onAppear { applyStartDestination(model.startTab) }
@@ -278,42 +248,6 @@ private struct CargoMiniPlayerAccessory: ViewModifier {
     }
 }
 
-private struct CargoResidentConnectionBanner: View {
-    @Environment(CargoClientModel.self) private var model
-
-    private var isConnecting: Bool { model.connectionState == .connecting }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if isConnecting {
-                ProgressView()
-                    .accessibilityHidden(true)
-            } else {
-                Image(systemName: "network.slash")
-                    .foregroundStyle(Color.cargoAccent)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isConnecting ? "Connecting to Mac…" : "Mac disconnected")
-                    .font(.subheadline.weight(.semibold))
-                if model.snapshot != nil {
-                    Text("Showing saved data")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 4)
-            if !isConnecting {
-                Button("Retry") { Task { await model.retrySavedConnection() } }
-                    .buttonStyle(.bordered)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.regularMaterial)
-    }
-}
-
 private struct CargoMoreHubView: View {
     @Environment(CargoClientModel.self) private var model
 
@@ -356,36 +290,6 @@ private struct CargoMoreHubView: View {
         case .history: return snapshot.history.count
         case .settings, .discover, .watchlist, .library: return nil
         }
-    }
-}
-
-private struct CargoToast: Identifiable {
-    let id = UUID()
-    let message: String
-}
-
-private struct CargoToastView<Action: View>: View {
-    let message: String
-    let symbol: String
-    let tint: Color
-    @ViewBuilder let action: Action
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            Text(message)
-                .font(.footnote)
-                .multilineTextAlignment(.leading)
-                .lineLimit(3)
-            action
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .foregroundStyle(.primary)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
     }
 }
 

@@ -93,6 +93,10 @@ zip plus `SHA256SUMS` to GitHub Releases.
   the item at once, shows an Undo toast, and runs the action after 6 seconds.
   A new delete action goes through the queue, and its list filters on
   `hides(_:)`. Revoke Link and Clear Activity keep their dialogs.
+- Connection and transient messages go through the shared toast model
+  (`CargoToast` and `CargoConnectionToastRule` in CargoRemoteKit). Each app
+  has one host. Do not add banners or one-off toasts. The undo queue feeds the
+  same stack.
 - The Put.io token and the OpenSubtitles password live in the Keychain.
   Never write them to the JSON state file or to logs.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and

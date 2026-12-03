@@ -44,6 +44,8 @@ final class CargoClientModel {
     var lastError: String?
     var actionError: String?
     let undoQueue = CargoUndoQueue()
+    /// The one connection toast. The root view feeds it `toastInput`.
+    let connectionToasts = CargoConnectionToastController()
     /// Short message for a failed player command. It clears itself.
     var playerError: String?
     /// A screen that waits for this iPhone to approve it. Set by a scan or a link.
@@ -107,6 +109,23 @@ final class CargoClientModel {
     var isConnected: Bool {
         if case .connected = connectionState { return true }
         return false
+    }
+
+    /// What the connection toast rule reads. The connect screen owns the first
+    /// connect: with no saved resident, no toast shows.
+    var toastInput: CargoConnectionToastRule.Input {
+        let phase: CargoLinkPhase
+        switch connectionState {
+        case .connecting: phase = .connecting
+        case .connected: phase = .connected
+        case .disconnected, .failed: phase = .down
+        }
+        return .init(
+            phase: phase,
+            residentName: presence?.residentName ?? UserDefaults.standard.string(forKey: "residentName"),
+            hasSnapshot: snapshot != nil,
+            isFirstConnect: !hasSavedResident
+        )
     }
 
     var hasSavedResident: Bool {
@@ -231,6 +250,7 @@ final class CargoClientModel {
             hasSavedToken = true
             shareCredentialsWithExtension(address: residentAddress, token: resolvedToken)
             connectionState = .connected(remotePresence.residentName)
+            UserDefaults.standard.set(remotePresence.residentName, forKey: "residentName")
             startPolling()
         } catch {
             fail(error.localizedDescription)

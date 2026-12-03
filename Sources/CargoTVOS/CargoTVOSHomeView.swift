@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import SwiftUI
 
 /// The tab bar of a connected TV: Home, Discover, Library, Search and Settings.
@@ -30,33 +31,33 @@ struct CargoTVOSHomeView: View {
             if id != nil { tab = .home }
         }
         .overlay(alignment: .bottom) {
-            if model.connectionError != nil {
-                CargoTVOSConnectionBanner()
-                    .padding(.bottom, 8)
-            }
+            CargoTVOSToastHost(compact: false)
+                .padding(.bottom, 8)
         }
         .task { await model.refresh() }
     }
 }
 
-/// Shows that the resident does not answer. The library stays usable from
-/// the last snapshot.
-struct CargoTVOSConnectionBanner: View {
+/// The toast host of a connected TV. Compact mode shows only the connection
+/// toast, small and without a button. The full screen player uses it.
+/// The toasts sit in their own focus section, so they never take the initial focus.
+struct CargoTVOSToastHost: View {
     @Environment(CargoTVOSClientModel.self) private var model
-
-    private var text: String {
-        let name = model.residentName ?? "your Mac"
-        guard let date = model.lastRefreshAt else { return "Cannot reach \(name)." }
-        return "Cannot reach \(name). Library as of \(date.formatted(date: .omitted, time: .shortened))."
-    }
+    let compact: Bool
 
     var body: some View {
-        Label(text, systemImage: "wifi.exclamationmark")
-            .font(.cargoMetadata)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 16)
-            .glassEffect(.regular, in: Capsule())
-            .allowsHitTesting(false)
+        CargoToastStackView(
+            toasts: [model.connectionToasts.toast],
+            style: .tv,
+            showsActions: !compact
+        ) { _ in
+            Task { await model.refresh() }
+        }
+        .focusSection()
+        .scaleEffect(compact ? 0.8 : 1, anchor: .bottom)
+        .onChange(of: model.toastInput, initial: true) { _, input in
+            model.connectionToasts.update(input)
+        }
     }
 }
 

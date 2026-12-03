@@ -12,6 +12,15 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   title stays off the Watchlist until you save it again. Watched and Not
   Interested do not change. Closes #141.
 
+### Changed
+
+- One toast for the connection on iPhone, Apple TV and the Mac client. A short
+  drop shows nothing. After 3 seconds you see "Reconnecting to <Mac>…" or
+  "Can't reach <Mac>" with Retry and "Showing saved data". When the link
+  returns, "Connected" shows for 2 seconds. The "Mac disconnected" banner and
+  the duplicate error toasts are gone. On Apple TV the toast never takes focus,
+  and the full screen player shows only a small connection toast. Closes #142.
+
 ### Added
 
 - Share to Cargo on iPhone. Share a link in Safari or any app, pick Cargo, and
