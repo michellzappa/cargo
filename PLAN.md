@@ -189,6 +189,29 @@ Sorting is a workflow stage after download, not part of the Put.io transfer view
 
 Cargo should not create a second library layout or reorganize files that were already on the SSD. Existing folder names and structure are therefore inputs to the organizer, while the Settings folder names remain the initial explicit destination configuration.
 
+## Surfaces (app map)
+
+Each app has one job. A feature appears only on the surfaces whose job needs
+it. This map decides; an agent does not choose surfaces case by case.
+
+| Surface | Job | Owns | Shows, read only | Does not get |
+|---|---|---|---|---|
+| `cargoctl` and cargo-mcp | Every capability | Every command, first | Every state | Nothing is left out |
+| Mac resident (and Mac client) | Run Cargo | Settings for the household and the resident: Put.io, Chill, shelves, services and prices, clean-up, Theater, subscriptions, people, pairing. Inbox, History, Health, disk. | Everything | Nothing is left out |
+| iPhone | Remote and curate | Now Playing and the remote, Handoff, the watchlist, Import from Link and Share, Discover, title pages, Keep Forever, Who You Are, the audience chip | Library, services availability, Leaving Soon, disk summary, health badges | Resident settings that change automation (shelf rules, clean-up rules, service prices) move to the Mac when they are next touched |
+| Apple TV | Watch | Home rows (Continue per audience, Leaving Soon, shelves), Library, Search, Get, the player, the audience chip, the sleep timer, Keep on Leaving Soon titles | Provenance and availability lines on title pages, unreadable-file warnings | Settings beyond pairing and audience, imports, Health lists, disk, Theater |
+
+Rules:
+
+- A new feature names its surfaces in its issue, from this table.
+- A PR that adds UI outside the table explains why in its description, and
+  updates this table in the same PR.
+- Shared rules live in CargoRemoteKit. A surface only renders them.
+- Connection and transient messages use the shared toast model on every
+  surface. No new banners.
+- `REMOTE_PLAYER_PLAN.md` "Surfaces" gives the player details. This table
+  gives the boundaries.
+
 ## Household and people
 
 Design note: `docs/adr/0001-watching-together.md`. This section is the summary.

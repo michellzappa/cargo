@@ -205,6 +205,12 @@ from one TMDB `watch/providers` call per title, cached 24 hours in
 in CargoRemoteKit. TMDB has no leaving-soon data. The advisor counts saved
 Watchlist titles only, not the imported IMDb list.
 
+## Surfaces
+
+`PLAN.md` "Surfaces (app map)" gives each app one job and lists what it owns.
+Read it before you add UI. Name the surfaces in the issue. A PR that adds UI
+outside the map explains why and updates the map in the same PR.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active
