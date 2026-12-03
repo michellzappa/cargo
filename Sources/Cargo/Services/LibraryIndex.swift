@@ -42,10 +42,17 @@ enum LibraryIndex {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .creationDateKey, .isDirectoryKey]
 
         // Movies: one file per movie, straight under the folder (subfolders tolerated).
-        func scanMovies(folder: String, shelfID: String?) {
+        // `showFolders` are folders that the show scan already took. In a shelf that takes
+        // movies and TV, their episode files are not movies.
+        func scanMovies(folder: String, shelfID: String?, showFolders: Set<String> = []) {
             let moviesURL = root.appendingPathComponent(folder, isDirectory: true)
             guard let enumerator = fileManager.enumerator(at: moviesURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return }
-            for case let url as URL in enumerator where videoExtensions.contains(url.pathExtension.lowercased()) {
+            for case let url as URL in enumerator {
+                if showFolders.contains(relative(url)) {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                guard videoExtensions.contains(url.pathExtension.lowercased()) else { continue }
                 let values = try? url.resourceValues(forKeys: Set(keys))
                 let (title, year) = titleAndYear(from: url.deletingPathExtension().lastPathComponent)
                 items.append(LibraryItem(
@@ -63,7 +70,9 @@ enum LibraryIndex {
         }
 
         // Shows: folder per show, folder per season, file per episode.
-        func scanShows(folder: String, shelfID: String?) {
+        @discardableResult
+        func scanShows(folder: String, shelfID: String?) -> Set<String> {
+            var taken = Set<String>()
             let showsURL = root.appendingPathComponent(folder, isDirectory: true)
             let showFolders = (try? fileManager.contentsOfDirectory(at: showsURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
             for showURL in showFolders where (try? showURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
@@ -83,6 +92,7 @@ enum LibraryIndex {
                 }
                 for key in episodes.keys { episodes[key] = Array(Set(episodes[key]!)).sorted() }
                 guard !episodes.isEmpty else { continue }
+                taken.insert(relative(showURL))
                 items.append(LibraryItem(
                     id: "show:\(title)\(year.map { " (\($0))" } ?? "")",
                     kind: .show,
@@ -95,13 +105,14 @@ enum LibraryIndex {
                     shelfID: shelfID
                 ))
             }
+            return taken
         }
 
         scanMovies(folder: settings.moviesDirectoryName, shelfID: nil)
         scanShows(folder: settings.tvShowsDirectoryName, shelfID: nil)
         for shelf in settings.shelves {
-            if shelf.media != .tv { scanMovies(folder: shelf.folderName, shelfID: shelf.id) }
-            if shelf.media != .movies { scanShows(folder: shelf.folderName, shelfID: shelf.id) }
+            let showFolders = shelf.media != .movies ? scanShows(folder: shelf.folderName, shelfID: shelf.id) : []
+            if shelf.media != .tv { scanMovies(folder: shelf.folderName, shelfID: shelf.id, showFolders: showFolders) }
         }
         // One ID names one title: the built-in folders win over a shelf copy.
         var seen = Set<String>()

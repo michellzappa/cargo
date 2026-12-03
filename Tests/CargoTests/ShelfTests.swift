@@ -50,6 +50,8 @@ final class ShelfTests: XCTestCase {
         XCTAssertEqual(solo.shelfID, "documentaries")
         XCTAssertEqual(solo.relativePath, "Documentaries/Free Solo (2018).mkv")
         XCTAssertEqual(items.first { $0.kind == .show }?.shelfID, "documentaries")
+        // Episode files of a show on a mixed shelf are not movies.
+        XCTAssertEqual(items.filter { $0.relativePath.hasPrefix("Documentaries/Planet Earth") }.map(\.kind), [.show])
     }
 
     func testMovePlanBetweenBuiltInAndShelf() throws {
