@@ -156,7 +156,6 @@ struct CargoTVOSTitleDetailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-<<<<<<< HEAD
                 if let cleanup = model.cleanupLine(item) {
                     HStack(spacing: 28) {
                         Label(cleanup.text, systemImage: "clock.arrow.circlepath")
@@ -169,13 +168,12 @@ struct CargoTVOSTitleDetailView: View {
                             .cargoSecondaryButtonStyle()
                         }
                     }
-=======
+                }
                 if let warning = model.snapshot?.fileHealth?.unreadableLine(forLibraryItem: item.id) {
                     Label(warning, systemImage: "exclamationmark.triangle")
                         .font(.cargoMetadata)
                         .foregroundStyle(.orange)
                         .lineLimit(1)
->>>>>>> a361fda (Add file health checks (closes #104))
                 }
                 actions
                     .padding(.top, 10)
