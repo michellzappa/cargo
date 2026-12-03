@@ -1542,15 +1542,7 @@ private struct CargoWatchlistReleaseView: View {
                         ContentUnavailableView("No releases found", systemImage: "magnifyingglass")
                     }
                     ForEach(results) { release in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(release.title).font(.headline)
-                            Text(CargoReleaseRanking.summary(release))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Button("Send to Put.io") { confirmSend(release) }
-                                .buttonStyle(.bordered)
-                                .disabled(!canSend(release))
-                        }
+                        CargoReleaseRowView(release: release, canSend: canSend(release)) { confirmSend(release) }
                         .padding(.vertical, 4)
                         .contextMenu {
                             Button("View Details", systemImage: "info.circle") { selectedDetail = releaseDetails(release) }

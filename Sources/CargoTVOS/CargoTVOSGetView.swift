@@ -40,8 +40,14 @@ struct CargoTVOSGetTitleView: View {
             VStack(alignment: .leading, spacing: 56) {
                 hero
                     .frame(maxWidth: .infinity, minHeight: 700, alignment: .bottomLeading)
+                if let detail {
+                    detailSections(detail)
+                }
                 if !seasonNumbers.isEmpty {
                     seasonsRow
+                }
+                if let recommendations = detail?.recommendations, !recommendations.isEmpty {
+                    recommendationsRow(recommendations)
                 }
             }
             .padding(.bottom, 60)
@@ -105,10 +111,17 @@ struct CargoTVOSGetTitleView: View {
                 Text(hit.title)
                     .font(.cargoHero)
                     .lineLimit(2)
+                if let tagline = detail?.tagline, !tagline.isEmpty {
+                    Text(tagline)
+                        .font(.cargoBody.italic())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Text(metadataLine)
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                ratingsRow
                 if let overview {
                     Button { showOverview = true } label: {
                         Text(overview)
@@ -148,15 +161,12 @@ struct CargoTVOSGetTitleView: View {
         var parts: [String] = [hit.mediaType == .movie ? "Movie" : "Series"]
         if let year = hit.year { parts.append(String(year)) }
         if hit.mediaType == .movie {
-            if let minutes = detail?.runtimeMinutes, minutes > 0 { parts.append(CargoTVOSFormat.runtime(minutes: minutes)) }
+            if let minutes = detail?.runtimeMinutes, minutes > 0 { parts.append(CargoTitleFacts.runtime(minutes: minutes)) }
         } else if let seasons = detail?.seasons, seasons > 0 {
             parts.append(seasons == 1 ? "1 season" : "\(seasons) seasons")
         }
         if let certification = detail?.certification, !certification.isEmpty { parts.append(certification) }
-        if let rating = detail?.tmdbRating ?? hit.tmdbRating, rating > 0 {
-            parts.append("★ " + String(format: "%.1f", rating))
-        }
-        if let genres = detail?.genres, !genres.isEmpty { parts.append(genres.prefix(2).joined(separator: ", ")) }
+        if let genres = detail?.genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: ", ")) }
         return parts.joined(separator: "  ·  ")
     }
 
@@ -233,6 +243,190 @@ struct CargoTVOSGetTitleView: View {
         }
     }
 
+    // MARK: Ratings and details
+
+    private struct Rating: Identifiable {
+        let source: String
+        let value: String
+        let detail: String?
+        var id: String { source }
+    }
+
+    private var ratings: [Rating] {
+        var rows: [Rating] = []
+        if let value = detail?.imdbRating, value > 0 {
+            rows.append(Rating(source: "IMDb", value: String(format: "%.1f", value), detail: CargoTitleFacts.votes(detail?.voteCount)))
+        }
+        if let value = detail?.tmdbRating ?? hit.tmdbRating, value > 0 {
+            rows.append(Rating(source: "TMDB", value: String(format: "%.1f", value), detail: nil))
+        }
+        if let value = detail?.rottenTomatoes, value > 0 {
+            rows.append(Rating(source: "Rotten Tomatoes", value: "\(value)%", detail: nil))
+        }
+        if let value = detail?.metacritic, value > 0 {
+            rows.append(Rating(source: "Metacritic", value: String(value), detail: nil))
+        }
+        return rows
+    }
+
+    @ViewBuilder
+    private var ratingsRow: some View {
+        if !ratings.isEmpty {
+            HStack(spacing: 28) {
+                ForEach(ratings) { rating in
+                    HStack(spacing: 8) {
+                        Text(rating.source).foregroundStyle(.secondary)
+                        Text(rating.value).fontWeight(.semibold)
+                        if let detail = rating.detail { Text("(\(detail))").foregroundStyle(.secondary) }
+                    }
+                    .font(.cargoMetadata)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func seasonLabel(_ season: Int) -> String {
+        var text = "Season \(season)"
+        if let summary = detail?.seasonSummaries?.first(where: { $0.seasonNumber == season }) {
+            var parts: [String] = []
+            if summary.episodeCount > 0 { parts.append(summary.episodeCount == 1 ? "1 ep" : "\(summary.episodeCount) eps") }
+            if let date = summary.airDate, date.count >= 4 { parts.append(String(date.prefix(4))) }
+            if !parts.isEmpty { text += "  ·  " + parts.joined(separator: "  ·  ") }
+        }
+        return text
+    }
+
+    /// Crew grouped by job, for example "Writer: A, B". Directors and
+    /// creators show in the facts, so they are skipped here.
+    private func crewFacts(_ detail: CargoIMDbLiteTitle) -> [CargoTitleFacts.Fact] {
+        var order: [String] = []
+        var names: [String: [String]] = [:]
+        for member in detail.crew ?? [] {
+            guard let role = member.role, !role.isEmpty else { continue }
+            if role == "Director" || role == "Creator" { continue }
+            if names[role] == nil { order.append(role) }
+            if names[role, default: []].contains(member.name) == false { names[role, default: []].append(member.name) }
+        }
+        return order.prefix(6).map { CargoTitleFacts.Fact(label: $0, value: names[$0, default: []].prefix(3).joined(separator: ", ")) }
+    }
+
+    @ViewBuilder
+    private func detailSections(_ detail: CargoIMDbLiteTitle) -> some View {
+        let facts = CargoTitleFacts.facts(detail) + crewFacts(detail)
+        let episodes = [
+            ("Next episode", CargoTitleFacts.episodeText(detail.nextEpisodeToAir)),
+            ("Last episode", CargoTitleFacts.episodeText(detail.lastEpisodeToAir))
+        ].compactMap { label, text in text.map { CargoTitleFacts.Fact(label: label, value: $0) } }
+        let rows = facts + episodes
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Details").font(.cargoSection)
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 60, alignment: .topLeading),
+                              GridItem(.flexible(), spacing: 60, alignment: .topLeading)],
+                    alignment: .leading, spacing: 18
+                ) {
+                    ForEach(rows) { row in
+                        HStack(alignment: .firstTextBaseline, spacing: 16) {
+                            Text(row.label)
+                                .font(.cargoMetadata)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 190, alignment: .leading)
+                            Text(row.value)
+                                .font(.cargoMetadata)
+                                .lineLimit(3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+        }
+        if !detail.cast.isEmpty {
+            castRow(detail.cast)
+        }
+        if let providers = detail.watchProviders, !providers.isEmpty {
+            providersRow(providers)
+        }
+    }
+
+    private func castRow(_ cast: [CargoIMDbLiteCastMember]) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("Cast").font(.cargoSection)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 32) {
+                    ForEach(cast.prefix(20)) { member in
+                        VStack(spacing: 8) {
+                            CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
+                                .frame(width: 130, height: 130)
+                                .clipShape(Circle())
+                            Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
+                            if let role = member.role, !role.isEmpty {
+                                Text(role).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .frame(width: 160)
+                        .focusable()
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+            .scrollClipDisabled()
+            .scrollIndicators(.hidden)
+        }
+        .focusSection()
+    }
+
+    private func providersRow(_ providers: [CargoIMDbLiteWatchProvider]) -> some View {
+        let groups: [(String, String)] = [("stream", "Stream"), ("rent", "Rent"), ("buy", "Buy")]
+        return VStack(alignment: .leading, spacing: 20) {
+            Text("Where to Watch").font(.cargoSection)
+            ForEach(groups, id: \.0) { key, label in
+                let items = providers.filter { $0.category == key }
+                if !items.isEmpty {
+                    HStack(alignment: .center, spacing: 16) {
+                        Text(label)
+                            .font(.cargoMetadata)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 90, alignment: .leading)
+                        ForEach(items.prefix(8)) { provider in
+                            HStack(spacing: 8) {
+                                if let url = CargoTVOSTheme.imageURL(provider.logoURL, width: "w92") {
+                                    AsyncImage(url: url) { phase in
+                                        if case .success(let image) = phase { image.resizable().scaledToFit() }
+                                    }
+                                    .frame(width: 36, height: 36)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
+                                Text(provider.name).font(.cargoMetadata)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.white.opacity(0.08), in: Capsule())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func recommendationsRow(_ hits: [CargoIMDbLiteSearchHit]) -> some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Text("More Like This").font(.cargoSection)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
+                    ForEach(hits) { hit in
+                        CargoTVOSHitPoster(hit: hit)
+                    }
+                }
+            }
+            .scrollClipDisabled()
+            .scrollIndicators(.hidden)
+        }
+        .focusSection()
+    }
+
     // MARK: Seasons
 
     private var seasonsRow: some View {
@@ -241,7 +435,7 @@ struct CargoTVOSGetTitleView: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 28) {
                     ForEach(seasonNumbers, id: \.self) { season in
-                        Button("Season \(season)", systemImage: "arrow.down.circle") {
+                        Button(seasonLabel(season), systemImage: "arrow.down.circle") {
                             releaseRequest = CargoTVOSReleaseRequest(
                                 query: CargoReleaseRanking.query(title: hit.title, season: season)
                             )
@@ -282,6 +476,7 @@ struct CargoTVOSReleaseListView: View {
     @State private var releases: [CargoRemoteSearchResult]?
     @State private var error: String?
     @State private var sendingID: String?
+    @State private var sentID: String?
     @State private var requestIDs: [String: UUID] = [:]
     @FocusState private var focusedID: String?
 
@@ -295,8 +490,8 @@ struct CargoTVOSReleaseListView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                Text("Releases for \(request.query)").font(.cargoHero)
+            VStack(alignment: .leading, spacing: 20) {
+                header
                 if let servicesProblem {
                     Label(servicesProblem, systemImage: "exclamationmark.triangle").font(.cargoBody)
                 }
@@ -313,6 +508,9 @@ struct CargoTVOSReleaseListView: View {
                             Button("Search Again") { Task { await load() } }
                                 .cargoSecondaryButtonStyle()
                         }
+                    } else {
+                        CargoTVOSReleaseColumnHeader()
+                            .padding(.horizontal, 24)
                     }
                     ForEach(releases) { release in
                         releaseButton(release)
@@ -324,30 +522,35 @@ struct CargoTVOSReleaseListView: View {
                         .cargoSecondaryButtonStyle()
                 }
             }
-            .padding(.horizontal, 80)
+            .padding(.horizontal, 60)
             .padding(.bottom, 60)
         }
         .scrollIndicators(.hidden)
+        .scrollClipDisabled()
         .cargoScreenBackground()
         .task(id: request) { await load() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Releases for \(request.query)").font(.cargoHero)
+            if let releases, !releases.isEmpty {
+                let count = releases.count == 1 ? "1 release" : "\(releases.count) releases"
+                Text([count, CargoReleaseDisplay.topPickReason(releases)].compactMap { $0 }.joined(separator: "  ·  "))
+                    .font(.cargoMetadata)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func releaseButton(_ release: CargoRemoteSearchResult) -> some View {
         Button {
             Task { await send(release) }
         } label: {
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(release.title).font(.cargoCardTitle).lineLimit(2)
-                    Text(CargoReleaseRanking.summary(release))
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 24)
-                if sendingID == release.id { ProgressView() }
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            CargoTVOSReleaseRow(
+                release: release,
+                state: sentID == release.id ? .sent : sendingID == release.id ? .sending : .ready
+            )
         }
         .buttonStyle(.card)
         .focused($focusedID, equals: release.id)
@@ -379,10 +582,133 @@ struct CargoTVOSReleaseListView: View {
         defer { sendingID = nil }
         do {
             try await model.sendRelease(release, imdbID: hit.imdbID, requestID: requestID)
+            sentID = release.id
+            try? await Task.sleep(for: .milliseconds(600))
             dismiss()
         } catch {
             self.error = "Cargo could not send this release. \(error.localizedDescription)"
             await model.refresh()
+        }
+    }
+}
+
+// MARK: Release row
+
+/// Column widths shared by the header and every row, so the numbers line up.
+private enum CargoTVOSReleaseColumns {
+    static let seeders: CGFloat = 90
+    static let peers: CGFloat = 90
+    static let size: CGFloat = 130
+    static let age: CGFloat = 80
+    static let action: CGFloat = 150
+    static let chips: CGFloat = 480
+    static let spacing: CGFloat = 20
+}
+
+private struct CargoTVOSReleaseColumnHeader: View {
+    var body: some View {
+        HStack(spacing: CargoTVOSReleaseColumns.spacing) {
+            Text("Release").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Details").frame(width: CargoTVOSReleaseColumns.chips, alignment: .leading)
+            Text("Seeds").frame(width: CargoTVOSReleaseColumns.seeders, alignment: .trailing)
+            Text("Peers").frame(width: CargoTVOSReleaseColumns.peers, alignment: .trailing)
+            Text("Size").frame(width: CargoTVOSReleaseColumns.size, alignment: .trailing)
+            Text("Age").frame(width: CargoTVOSReleaseColumns.age, alignment: .trailing)
+            Color.clear.frame(width: CargoTVOSReleaseColumns.action, height: 1)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .textCase(.uppercase)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct CargoTVOSReleaseRow: View {
+    enum SendState { case ready, sending, sent }
+
+    let release: CargoRemoteSearchResult
+    let state: SendState
+
+    var body: some View {
+        HStack(spacing: CargoTVOSReleaseColumns.spacing) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(release.title)
+                    .font(.cargoCardTitle)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if !sourceLine.isEmpty {
+                    Text(sourceLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            CargoFlowLayout(spacing: 8) {
+                ForEach(CargoReleaseDisplay.chips(release)) { chip in
+                    CargoTVOSReleaseChip(chip: chip)
+                }
+            }
+            .frame(width: CargoTVOSReleaseColumns.chips, alignment: .leading)
+
+            number(String(release.seeders), width: CargoTVOSReleaseColumns.seeders, strong: true)
+            number(release.peers > 0 ? String(release.peers) : nil, width: CargoTVOSReleaseColumns.peers)
+            number(CargoReleaseDisplay.sizeText(release), width: CargoTVOSReleaseColumns.size)
+            number(CargoReleaseDisplay.ageText(release.uploadedAt), width: CargoTVOSReleaseColumns.age)
+
+            action.frame(width: CargoTVOSReleaseColumns.action, alignment: .trailing)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var sourceLine: String {
+        [release.indexer, release.source].filter { !$0.isEmpty }
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            .joined(separator: " · ")
+    }
+
+    private func number(_ text: String?, width: CGFloat, strong: Bool = false) -> some View {
+        Text(text ?? "")
+            .font(strong ? .cargoCardTitle : .cargoMetadata)
+            .monospacedDigit()
+            .foregroundStyle(strong ? .primary : .secondary)
+            .frame(width: width, alignment: .trailing)
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        switch state {
+        case .ready:
+            Label("Get", systemImage: "arrow.down.circle.fill")
+                .font(.cargoCardTitle)
+                .foregroundStyle(CargoTVOSTheme.accent)
+        case .sending:
+            ProgressView()
+        case .sent:
+            Label("Sent", systemImage: "checkmark.circle.fill")
+                .font(.cargoCardTitle)
+                .foregroundStyle(.green)
+        }
+    }
+}
+
+private struct CargoTVOSReleaseChip: View {
+    let chip: CargoReleaseDisplay.Chip
+
+    var body: some View {
+        Text(chip.text)
+            .font(chip.kind == .plain ? .caption.weight(.medium) : .caption.weight(.bold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .foregroundStyle(chip.kind == .plain ? Color.secondary : CargoTVOSTheme.background)
+            .background(background, in: Capsule())
+    }
+
+    private var background: Color {
+        switch chip.kind {
+        case .resolution: CargoTVOSTheme.accent
+        case .highlight: .orange
+        case .plain: .white.opacity(0.12)
         }
     }
 }
