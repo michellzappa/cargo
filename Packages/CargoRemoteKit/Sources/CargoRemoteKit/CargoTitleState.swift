@@ -43,13 +43,20 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
     public var canResume: Bool
     /// Set for series.
     public var series: CargoSeriesProgress?
+    /// A library item of the title waits in the trash queue, in any status.
+    public var isTrashPending: Bool
+    /// When the library item went to the macOS Trash. Nil when the title was never trashed, or when the person
+    /// saved it again after that date.
+    public var trashedAt: Date?
 
     public init(
         ref: CargoTitleRef, libraryItemIDs: [String] = [], stage: CargoTitleStage = .none, onWatchlist: Bool = false,
         savedInCargo: Bool = false, isWatched: Bool = false, watchedAt: Date? = nil, watchCount: Int = 0,
         isNotInterested: Bool = false, notInterestedAt: Date? = nil, canResume: Bool = false,
-        series: CargoSeriesProgress? = nil
+        series: CargoSeriesProgress? = nil, isTrashPending: Bool = false, trashedAt: Date? = nil
     ) {
+        self.isTrashPending = isTrashPending
+        self.trashedAt = trashedAt
         self.ref = ref
         self.libraryItemIDs = libraryItemIDs
         self.stage = stage
@@ -79,14 +86,19 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
         notInterestedAt = try c.decodeIfPresent(Date.self, forKey: .notInterestedAt)
         canResume = try c.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
         series = try c.decodeIfPresent(CargoSeriesProgress.self, forKey: .series)
+        isTrashPending = try c.decodeIfPresent(Bool.self, forKey: .isTrashPending) ?? false
+        trashedAt = try c.decodeIfPresent(Date.self, forKey: .trashedAt)
     }
+
+    /// The Watchlist hides the title: its library item waits for the trash, or went to the trash.
+    public var isHiddenFromWatchlist: Bool { isTrashPending || trashedAt != nil }
 
     public var isInLibrary: Bool { !libraryItemIDs.isEmpty }
 
     /// True when a person has any record on the title. The snapshot serves only these states.
     public var isNoteworthy: Bool {
         isInLibrary || stage != .none || onWatchlist || isWatched || isNotInterested
-            || (series?.episodesWatched ?? 0) > 0 || series?.isFollowed == true
+            || (series?.episodesWatched ?? 0) > 0 || series?.isFollowed == true || isTrashPending || trashedAt != nil
     }
 }
 
@@ -109,13 +121,16 @@ public struct CargoTitleStateIndex: Sendable {
     private let subscriptionItems: [CargoRemoteSubscription]
     private let syncJobs: [CargoRemoteSyncJob]
     private let transfers: [CargoRemoteTransfer]
+    private let pendingTrash: [CargoLibraryTrashRequest]
 
     public init(
         personalCatalog: CargoPersonalCatalog, saved: [CargoIMDbLiteBookmark] = [],
         importedWatchlist: [CargoRemoteWatchlistItem] = [], library: [CargoRemoteLibraryItem] = [],
         subscriptions: [CargoRemoteSubscription] = [], playbackProgress: [CargoRemotePlaybackProgress] = [],
-        syncJobs: [CargoRemoteSyncJob] = [], transfers: [CargoRemoteTransfer] = []
+        syncJobs: [CargoRemoteSyncJob] = [], transfers: [CargoRemoteTransfer] = [],
+        pendingLibraryTrash: [CargoLibraryTrashRequest] = []
     ) {
+        pendingTrash = pendingLibraryTrash
         libraryItems = library
         importedItems = importedWatchlist
         savedItems = saved
@@ -170,11 +185,18 @@ public struct CargoTitleStateIndex: Sendable {
             )
         }
         let notInterested = own?.isNotInterested == true && !watched
+        let pending = pendingTrash.contains { itemIDs.contains($0.libraryItemID) }
+        // A save or an IMDb add after the trash date brings the title back.
+        let trashedAt = related.compactMap { $0.ref.season == nil ? $0.entry.trashedAt : nil }.max().flatMap { date -> Date? in
+            let savedAgain = savedItems.contains { $0.ref?.matches(title) == true && $0.savedAt > date }
+            let addedAgain = importedItems.contains { $0.ref?.matches(title) == true && ($0.addedAt ?? .distantPast) > date }
+            return savedAgain || addedAgain ? nil : date
+        }
         return CargoTitleState(
             ref: title,
             libraryItemIDs: itemIDs,
             stage: stage,
-            onWatchlist: !watched && (savedInCargo || isImported),
+            onWatchlist: !watched && trashedAt == nil && (savedInCargo || isImported),
             savedInCargo: savedInCargo,
             isWatched: watched,
             watchedAt: watched ? (dates.max() ?? own?.updatedAt) : nil,
@@ -182,7 +204,9 @@ public struct CargoTitleStateIndex: Sendable {
             isNotInterested: notInterested,
             notInterestedAt: notInterested ? own?.notInterestedAt : nil,
             canResume: resumable,
-            series: series
+            series: series,
+            isTrashPending: pending,
+            trashedAt: trashedAt
         )
     }
 }
@@ -243,7 +267,7 @@ extension CargoRemoteSnapshot {
         CargoTitleStateIndex(
             personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: watchlist,
             library: library, subscriptions: subscriptions, playbackProgress: playbackProgress,
-            syncJobs: syncJobs, transfers: transfers
+            syncJobs: syncJobs, transfers: transfers, pendingLibraryTrash: pendingLibraryTrash
         )
     }
 

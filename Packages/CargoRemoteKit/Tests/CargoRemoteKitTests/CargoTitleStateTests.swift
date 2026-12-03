@@ -284,4 +284,96 @@ final class CargoTitleStateTests: XCTestCase {
         let data = try JSONEncoder().encode(stage)
         XCTAssertEqual(try JSONDecoder().decode(CargoTitleStage.self, from: data), stage)
     }
+
+    // MARK: Library trash and the Watchlist
+
+    private func trashIndex(
+        catalog: CargoPersonalCatalog = .init(), savedAt: Date? = nil, importedAt: Date? = nil,
+        library: [CargoRemoteLibraryItem] = [], pending: [CargoLibraryTrashRequest] = []
+    ) -> CargoTitleStateIndex {
+        let title = movie(949, "tt0113277")
+        return CargoTitleStateIndex(
+            personalCatalog: catalog,
+            saved: savedAt.map { [CargoIMDbLiteBookmark(title: hit(title), savedAt: $0)] } ?? [],
+            importedWatchlist: importedAt.map { date in
+                [CargoRemoteWatchlistItem(id: "tt0113277", title: "Heat", year: 1995, titleType: "movie", addedAt: date, metadata: nil)]
+            } ?? [],
+            library: library, pendingLibraryTrash: pending
+        )
+    }
+
+    private func request(_ itemID: String, status: CargoLibraryTrashRequest.Status = .waitingForShares) -> CargoLibraryTrashRequest {
+        CargoLibraryTrashRequest(id: UUID(), libraryItemID: itemID, title: "Heat", requestedAt: now, status: status)
+    }
+
+    private func watchlistVisible(_ index: CargoTitleStateIndex) -> Bool {
+        CargoTitleVisibility.isVisible(index.state(for: movie(949, "tt0113277").ref!), in: .watchlist)
+    }
+
+    func testPendingTrashHidesTitleFromWatchlistInEveryStatus() {
+        let item = libraryItem("heat", tmdb: 949, imdb: "tt0113277")
+        let statuses: [CargoLibraryTrashRequest.Status] = [.waitingForShares, .libraryUnavailable, .targetChanged, .failed]
+        for status in statuses {
+            let index = trashIndex(savedAt: now, library: [item], pending: [request("heat", status: status)])
+            XCTAssertFalse(watchlistVisible(index), "\(status)")
+            XCTAssertTrue(index.state(for: movie(949, "tt0113277").ref!).isTrashPending)
+        }
+    }
+
+    func testPendingTrashDoesNotHideOtherContexts() {
+        let item = libraryItem("heat", tmdb: 949, imdb: "tt0113277")
+        let state = trashIndex(savedAt: now, library: [item], pending: [request("heat")]).state(for: movie(949, "tt0113277").ref!)
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .library))
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover))
+    }
+
+    func testCancelledTrashShowsTitleAgain() {
+        let item = libraryItem("heat", tmdb: 949, imdb: "tt0113277")
+        XCTAssertTrue(watchlistVisible(trashIndex(savedAt: now, library: [item], pending: [])))
+    }
+
+    func testCompletedTrashHidesSavedAndImportedTitle() {
+        var catalog = CargoPersonalCatalog()
+        catalog.setTrashed(movie(949, "tt0113277"), at: now.addingTimeInterval(100))
+        XCTAssertFalse(watchlistVisible(trashIndex(catalog: catalog, savedAt: now)))
+        XCTAssertFalse(watchlistVisible(trashIndex(catalog: catalog, importedAt: now)))
+        XCTAssertFalse(trashIndex(catalog: catalog, importedAt: now).state(for: movie(949, "tt0113277").ref!).onWatchlist)
+    }
+
+    func testSavingAfterTrashShowsTitleAgain() {
+        var catalog = CargoPersonalCatalog()
+        catalog.setTrashed(movie(949, "tt0113277"), at: now)
+        XCTAssertTrue(watchlistVisible(trashIndex(catalog: catalog, savedAt: now.addingTimeInterval(60))))
+        XCTAssertTrue(watchlistVisible(trashIndex(catalog: catalog, importedAt: now.addingTimeInterval(60))))
+        XCTAssertTrue(catalog.clearTrashed(movie(949, "tt0113277")))
+        XCTAssertTrue(catalog.entries.isEmpty)
+        XCTAssertFalse(catalog.clearTrashed(movie(949, "tt0113277")))
+    }
+
+    func testTrashKeepsWatchedAndNotInterested() {
+        var catalog = CargoPersonalCatalog()
+        let title = movie(949, "tt0113277")
+        catalog.entries = [CargoPersonalMediaEntry(title: title, episode: nil, isWatched: true, updatedAt: now)]
+        catalog.setTrashed(title, at: now)
+        XCTAssertTrue(catalog.isWatched(title))
+        XCTAssertEqual(catalog.trashedAt(title), now)
+        XCTAssertEqual(catalog.entries.count, 1)
+        catalog.clearTrashed(title)
+        XCTAssertTrue(catalog.isWatched(title))
+        XCTAssertNil(catalog.trashedAt(title))
+    }
+
+    func testOldEntryAndStateDecodeWithoutTrashFields() throws {
+        let entry = CargoPersonalMediaEntry(title: movie(949, "tt0113277"), episode: nil, isWatched: true, updatedAt: now)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+        object.removeValue(forKey: "trashedAt")
+        let decoded = try JSONDecoder().decode(CargoPersonalMediaEntry.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(decoded.trashedAt)
+        let state = CargoTitleState(ref: movie(949, "tt0113277").ref!)
+        var stateObject = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        stateObject.removeValue(forKey: "isTrashPending")
+        stateObject.removeValue(forKey: "trashedAt")
+        let decodedState = try JSONDecoder().decode(CargoTitleState.self, from: JSONSerialization.data(withJSONObject: stateObject))
+        XCTAssertFalse(decodedState.isHiddenFromWatchlist)
+    }
 }

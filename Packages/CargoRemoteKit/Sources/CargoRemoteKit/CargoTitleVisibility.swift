@@ -15,11 +15,14 @@ public enum CargoTitleVisibility {
     }
 
     /// Discover hides Not Interested titles always, and watched titles unless `showWatched` is on.
+    /// The Watchlist hides titles in the library trash queue and titles trashed and not saved again.
     /// Every other context shows everything.
     ///
     /// A movie is watched when the person marked it watched. A series is watched when the person marked the
     /// whole series watched. A series in progress stays visible and carries an "Up to S3E4" badge.
     public static func isVisible(_ state: CargoTitleState, in context: Context, showWatched: Bool = false) -> Bool {
+        // The Watchlist hides a title that waits for the trash or went to the trash and was not saved again.
+        if context == .watchlist { return !state.isHiddenFromWatchlist }
         guard context == .discover else { return true }
         if state.isNotInterested { return false }
         if state.isWatched, !showWatched { return false }
@@ -31,7 +34,7 @@ public enum CargoTitleVisibility {
         _ items: [Item], in context: Context, showWatched: Bool = false,
         ref: (Item) -> CargoTitleRef?, state: (CargoTitleRef) -> CargoTitleState
     ) -> [Item] {
-        guard context == .discover else { return items }
+        guard context == .discover || context == .watchlist else { return items }
         return items.filter { item in
             guard let ref = ref(item) else { return true }
             return isVisible(state(ref), in: context, showWatched: showWatched)

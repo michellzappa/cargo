@@ -201,6 +201,12 @@ extension CargoCoordinator {
 
     private func finishLibraryTrash(_ entry: CargoQueuedLibraryTrash) throws {
         state.libraryTrashQueue.removeAll { $0.display.id == entry.display.id }
+        // The title leaves the Watchlist and stays out until the person saves it again. Watched stays.
+        if let item = state.libraryItems.first(where: { $0.id == entry.display.libraryItemID }),
+           let title = item.personalTitle(metadata: state.metadata[item.id]) {
+            state.personalCatalog.setTrashed(title, at: Date())
+            state.imdbLiteBookmarks.removeAll { $0.title.personalTitle.matches(title) }
+        }
         state.libraryItems.removeAll { $0.id == entry.display.libraryItemID && $0.relativePath == entry.relativePath }
         try persist()
         recordHistory(kind: .success, title: "Moved to Trash", detail: entry.display.title)

@@ -44,7 +44,9 @@ extension CargoRemoteController {
     /// One report for the Watchlist: rows per service, a status per title and plain suggestions.
     func advisorReport() async throws -> CargoAdvisorReport {
         let state = coordinator.state
-        let bookmarks = state.imdbLiteBookmarks.filter { !state.personalCatalog.isWatched($0.title.personalTitle) }
+        let bookmarks = state.imdbLiteBookmarks.filter {
+            !state.personalCatalog.isWatched($0.title.personalTitle) && coordinator.isVisibleOnWatchlist($0.title.personalTitle)
+        }
         _ = try discoverProviderForServices()
         var results: [(key: String, offers: [CargoTitleOffer]?)] = []
         for start in stride(from: 0, to: bookmarks.count, by: Self.advisorConcurrency) {

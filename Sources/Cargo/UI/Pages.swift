@@ -1182,13 +1182,17 @@ final class WatchlistPageViewController: PageViewController {
 
     override var subtitle: String {
         let state = coordinator.dashboardState
-        let savedCount = state.imdbLiteBookmarks.count
-        guard savedCount > 0 || !state.imdbWatchlistItems.isEmpty else { return coordinator.dashboardWatchlistStatus }
+        let shownSaved = state.imdbLiteBookmarks.filter { coordinator.isVisibleOnWatchlist($0.title.personalTitle) }
+        let shownImported = state.imdbWatchlistItems.filter {
+            coordinator.isVisibleOnWatchlist($0.personalTitle(metadata: state.metadata[$0.id]))
+        }
+        let savedCount = shownSaved.count
+        guard savedCount > 0 || !shownImported.isEmpty else { return coordinator.dashboardWatchlistStatus }
         var parts: [String] = []
         if savedCount > 0 {
             parts.append("\(savedCount) saved in Cargo")
         }
-        let counts = state.imdbWatchlistItems.reduce(into: [String: Int]()) { counts, item in
+        let counts = shownImported.reduce(into: [String: Int]()) { counts, item in
             counts[status(for: item, state: state).text, default: 0] += 1
         }
         parts.append(contentsOf: ["In Library", "In Inbox", "Queued", "Available", "Transferring", "Wanted", "Failed", "Submission unconfirmed", "Library offline"].compactMap { key -> String? in
@@ -1235,6 +1239,7 @@ final class WatchlistPageViewController: PageViewController {
         let visibleSaved = sortedSaved(
             state.imdbLiteBookmarks.filter { bookmark in
                 if state.personalCatalog.isWatched(bookmark.title.personalTitle) { return false }
+                if !coordinator.isVisibleOnWatchlist(bookmark.title.personalTitle) { return false }
                 if coordinator.undoQueue.hides(.leaveToWatch(bookmark.title.personalTitle.listKey)) { return false }
                 let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, bookmark: bookmark)
                 let inLibrary = bookmark.title.libraryItemID != nil
@@ -1291,6 +1296,7 @@ final class WatchlistPageViewController: PageViewController {
         let visible = state.imdbWatchlistItems.filter { item in
             let personal = item.personalTitle(metadata: state.metadata[item.id])
             if state.personalCatalog.isWatched(personal) { return false }
+            if !coordinator.isVisibleOnWatchlist(personal) { return false }
             if coordinator.undoQueue.hides(.leaveToWatch(personal.listKey)) { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             let status = status(for: item, state: state).text

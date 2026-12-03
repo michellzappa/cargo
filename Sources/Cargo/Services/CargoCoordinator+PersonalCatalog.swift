@@ -149,13 +149,14 @@ private extension CargoPersonalCatalog {
         return CargoPersonalMediaEntry(
             title: canonical, episode: episode, isWatched: related.compactMap(\.isWatched).first, updatedAt: now,
             isNotInterested: related.compactMap(\.isNotInterested).first,
-            notInterestedAt: related.compactMap(\.notInterestedAt).first
+            notInterestedAt: related.compactMap(\.notInterestedAt).first,
+            trashedAt: related.compactMap(\.trashedAt).first
         )
     }
 
     mutating func save(_ entry: CargoPersonalMediaEntry) {
         entries.removeAll { $0.matches(title: entry.title, episode: entry.episode) }
-        if entry.isWatched != nil || entry.isNotInterested == true {
+        if entry.holdsRecord {
             entries.append(entry)
         }
     }
