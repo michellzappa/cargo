@@ -156,6 +156,19 @@ struct CargoTVOSTitleDetailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                if let cleanup = model.cleanupLine(item) {
+                    HStack(spacing: 28) {
+                        Label(cleanup.text, systemImage: "clock.arrow.circlepath")
+                            .font(.cargoMetadata)
+                            .foregroundStyle(.secondary)
+                        if cleanup.canKeep, let personal = item.personalTitle {
+                            Button("Keep", systemImage: "pin") {
+                                Task { await model.setKeepForever(personal, true) }
+                            }
+                            .cargoSecondaryButtonStyle()
+                        }
+                    }
+                }
                 actions
                     .padding(.top, 10)
             }

@@ -125,6 +125,34 @@ final class CargoTVOSClientModel {
         (snapshot?.library ?? []).sorted { $0.addedAt > $1.addedAt }
     }
 
+    /// The titles that leave the SSD in the next 7 days, the soonest first.
+    var leavingSoon: [CargoRemoteLibraryItem] {
+        let library = snapshot?.library ?? []
+        return (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
+            library.first { $0.id == title.id }
+        }
+    }
+
+    /// "Leaves 12 Dec 2026" for a title in the window. Nil for any other title.
+    func leavingBadge(_ item: CargoRemoteLibraryItem) -> String? {
+        snapshot?.libraryCleanup?.badge(forLibraryItem: item.id)
+    }
+
+    /// The page line of a done title, and whether the page offers Keep.
+    func cleanupLine(_ item: CargoRemoteLibraryItem) -> (text: String, canKeep: Bool)? {
+        guard let report = snapshot?.libraryCleanup, let line = report.pageLine(forLibraryItem: item.id) else { return nil }
+        return (line, report.canKeep(forLibraryItem: item.id))
+    }
+
+    func setKeepForever(_ title: CargoPersonalTitle, _ keep: Bool) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.editPersonalCatalog(.setKeepForever(title: title, keep: keep)))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
     var continueWatching: [CargoContinueWatchingEntry] { snapshot?.continueWatching ?? [] }
 
     // MARK: Audience

@@ -565,6 +565,10 @@ struct CargoState: Codable, Sendable {
     var diskWarningActive: Bool = false
     /// When the clean-up rule last ran. The rule runs once a day, and after a library scan that changed the library.
     var lastCleanupRunAt: Date?
+    /// When the last Leaving Soon notice went out. At most one notice a day.
+    var lastLeavingNoticeAt: Date?
+    /// The library items the notices named, so a title is named once.
+    var leavingNoticeIDs: [String] = []
     var libraryTrashQueue: [CargoQueuedLibraryTrash]
     /// Watchlists owned by connected clients, keyed by stable client UUID.
     /// These lists are display-only and never enter the resident automation.
@@ -684,6 +688,8 @@ struct CargoState: Codable, Sendable {
         diskHistory = try container.decodeIfPresent([CargoDiskSample].self, forKey: .diskHistory) ?? []
         diskWarningActive = try container.decodeIfPresent(Bool.self, forKey: .diskWarningActive) ?? false
         lastCleanupRunAt = try container.decodeIfPresent(Date.self, forKey: .lastCleanupRunAt)
+        lastLeavingNoticeAt = try container.decodeIfPresent(Date.self, forKey: .lastLeavingNoticeAt)
+        leavingNoticeIDs = try container.decodeIfPresent([String].self, forKey: .leavingNoticeIDs) ?? []
         libraryTrashQueue = try container.decodeIfPresent([CargoQueuedLibraryTrash].self, forKey: .libraryTrashQueue) ?? []
         clientWatchlists = try container.decodeIfPresent([String: CargoClientWatchlist].self, forKey: .clientWatchlists) ?? [:]
         watchlistAcquisitions = try container.decodeIfPresent([UUID: CargoWatchlistAcquisition].self, forKey: .watchlistAcquisitions) ?? [:]
@@ -722,6 +728,8 @@ struct CargoState: Codable, Sendable {
         case diskHistory
         case diskWarningActive
         case lastCleanupRunAt
+        case lastLeavingNoticeAt
+        case leavingNoticeIDs
         case libraryTrashQueue
         case clientWatchlists
         case watchlistAcquisitions

@@ -627,9 +627,18 @@ struct CargoTitleDetailView: View {
                         .foregroundStyle(.secondary)
                     }
                     if let item = resolvedLibraryItem, let line = model.snapshot?.libraryCleanup?.pageLine(forLibraryItem: item.id) {
-                        Label(line, systemImage: "clock.arrow.circlepath")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        HStack {
+                            Label(line, systemImage: "clock.arrow.circlepath")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if model.snapshot?.libraryCleanup?.canKeep(forLibraryItem: item.id) == true,
+                               let title = item.personalTitle {
+                                Button("Keep") { Task { await model.setKeepForever(title, true) } }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .disabled(!model.isConnected)
+                            }
+                        }
                     }
 
                     if let awards = presentation?.awards {

@@ -211,6 +211,27 @@ final class CargoLibraryCleanupTests: XCTestCase {
         XCTAssertEqual(result.pageLine(forLibraryItem: movieItem().id, now: at(23))?.hasPrefix("Leaves the SSD on"), true)
     }
 
+    func testLeavingSoonNoticeNamesEachTitleOnce() {
+        var catalog = CargoPersonalCatalog()
+        watch(&catalog, heat, by: .me, on: at(0))
+        let result = report([movieItem()], catalog)
+        XCTAssertNil(result.leavingSoonNotice(at: at(22), alreadyNoticed: []))
+        let notice = result.leavingSoonNotice(at: at(24), alreadyNoticed: [])
+        XCTAssertEqual(notice?.body, "1 title leaves the SSD next week: \(movieItem().title)")
+        XCTAssertEqual(notice?.titleIDs, [movieItem().id])
+        XCTAssertNil(result.leavingSoonNotice(at: at(24), alreadyNoticed: [movieItem().id]))
+        // A due title is for History, not for the notice.
+        XCTAssertNil(result.leavingSoonNotice(at: at(31), alreadyNoticed: []))
+    }
+
+    func testCanKeepOnlyForDoneTitleThatIsNotKept() {
+        var catalog = CargoPersonalCatalog()
+        let open = report([movieItem()], catalog)
+        XCTAssertFalse(open.canKeep(forLibraryItem: movieItem().id))
+        watch(&catalog, heat, by: .me, on: at(0))
+        XCTAssertTrue(report([movieItem()], catalog).canKeep(forLibraryItem: movieItem().id))
+    }
+
     func testOfflineLibraryNeverGivesDueTitles() {
         var catalog = CargoPersonalCatalog()
         watch(&catalog, heat, by: .me, on: at(0))

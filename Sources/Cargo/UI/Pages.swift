@@ -1599,7 +1599,11 @@ final class LibraryPageViewController: PageViewController {
         let shows = items.filter { $0.kind == .show }
         let episodes = shows.reduce(0) { $0 + $1.episodeCount }
         let size = items.reduce(Int64(0)) { $0 + $1.sizeBytes }
-        return "\(movies) movies · \(shows.count) shows · \(episodes) episodes · \(Formatters.bytes(size))"
+        var line = "\(movies) movies · \(shows.count) shows · \(episodes) episodes · \(Formatters.bytes(size))"
+        if let leaving = coordinator.dashboardLibraryCleanup?.leavingSoon(at: Date()).count, leaving > 0 {
+            line += " · \(leaving) leaving soon"
+        }
+        return line
     }
 
     override var emptyState: EmptyState {

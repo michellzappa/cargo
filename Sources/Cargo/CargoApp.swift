@@ -56,6 +56,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.onDiskWarning = { [notificationService] title, body in
             notificationService.post(title: title, body: body)
         }
+        coordinator.onLeavingSoonNotice = { [notificationService] title, body in
+            notificationService.post(title: title, body: body)
+        }
         if LaunchAtLogin.isEnabled != coordinator.state.settings.launchAtLoginEnabled {
             try? LaunchAtLogin.setEnabled(coordinator.state.settings.launchAtLoginEnabled)
         }

@@ -34,6 +34,7 @@ struct CargoTVOSShelvesView: View {
                             }
                         }
                     }
+                    shelf("Leaving Soon", items: model.leavingSoon)
                     shelf("Recently Added", items: Array(model.recentlyAdded.prefix(20)))
                     shelf("Movies", items: movies)
                     shelf("TV Shows", items: shows)
@@ -331,7 +332,11 @@ struct CargoTVOSPosterButton: View {
                     Text(item.title)
                         .font(.cargoCardTitle)
                         .lineLimit(1)
-                    if let year = item.year {
+                    if let leaving = model.leavingBadge(item) {
+                        Text(leaving)
+                            .font(.cargoMetadata)
+                            .foregroundStyle(.orange)
+                    } else if let year = item.year {
                         Text(String(year))
                             .font(.cargoMetadata)
                             .foregroundStyle(.secondary)
@@ -357,12 +362,12 @@ struct CargoTVOSPosterButton: View {
 }
 
 /// The long-press menu of a title. Names and order come from `CargoTitleMenu`, the one menu on Mac,
-/// iPhone and Apple TV. The remote runs Play, Watchlist, Watched and Not Interested.
+/// iPhone and Apple TV. The remote runs Play, Watchlist, Watched, Not Interested and Keep Forever.
 struct CargoTVOSTitleActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
-    private static let supported: Set<CargoTitleAction> = [.play, .watchlist, .watched, .notInterested]
+    private static let supported: Set<CargoTitleAction> = [.play, .watchlist, .watched, .notInterested, .keep]
 
     /// The title is in the Library, so the menu offers Play even before the state lists the file.
     private var state: CargoTitleState? {
@@ -389,6 +394,10 @@ struct CargoTVOSTitleActions: View {
                 case .notInterested:
                     Button(entry.title, systemImage: entry.symbolName) {
                         Task { await model.setNotInterested(personal, !state.isNotInterested) }
+                    }
+                case .keep:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setKeepForever(personal, !state.isKept) }
                     }
                 default: EmptyView()
                 }

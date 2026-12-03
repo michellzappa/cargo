@@ -151,6 +151,28 @@ public struct CargoCleanupReport: Codable, Equatable, Sendable {
         return title.leavesAt <= now ? "Leaving soon" : "Leaves \(Self.dateText(title.leavesAt))"
     }
 
+    /// True when the title page offers Keep: the title is done, clean-up is on and the title is not kept.
+    public func canKeep(forLibraryItem id: String) -> Bool {
+        guard settings.enabled, let title = title(forLibraryItem: id) else { return false }
+        return !title.isKept
+    }
+
+    /// The notification for titles that entered the "leaving soon" window and that no earlier notice named.
+    /// Nil when there is none. A title that is already due is not in it: the History entry covers that.
+    public func leavingSoonNotice(at now: Date, alreadyNoticed: Set<String>) -> CargoLeavingSoonNotice? {
+        let fresh = leavingSoon(at: now).filter { $0.leavesAt > now && !alreadyNoticed.contains($0.id) }
+        guard !fresh.isEmpty else { return nil }
+        let names = fresh.prefix(Self.noticeNameLimit).map(\.title)
+        var list = names.joined(separator: ", ")
+        if fresh.count > names.count { list += " and \(fresh.count - names.count) more" }
+        let count = fresh.count == 1 ? "1 title leaves" : "\(fresh.count) titles leave"
+        return CargoLeavingSoonNotice(
+            title: "Leaving the SSD soon", body: "\(count) the SSD next week: \(list)", titleIDs: fresh.map(\.id)
+        )
+    }
+
+    private static let noticeNameLimit = 3
+
     /// One line for the command line: "3 done, 1 leaving in 7 days, 0 due now".
     public func summaryLine(at now: Date) -> String {
         guard settings.enabled else { return "Clean-up is off." }
@@ -166,6 +188,14 @@ public struct CargoCleanupReport: Codable, Equatable, Sendable {
     private static func dateText(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.abbreviated).year())
     }
+}
+
+/// The daily notification of titles that enter the "leaving soon" window.
+public struct CargoLeavingSoonNotice: Equatable, Sendable {
+    public let title: String
+    public let body: String
+    /// The library items the notice names. The resident stores them so it names each title once.
+    public let titleIDs: [String]
 }
 
 public enum CargoLibraryCleanup {

@@ -156,6 +156,8 @@ final class CargoCoordinator {
     }
     /// The app sets this to post a macOS notification. It gets a title and a body.
     var onDiskWarning: (@MainActor (String, String) -> Void)?
+    /// The app sets this to post the Leaving Soon notice. It gets a title and a body.
+    var onLeavingSoonNotice: (@MainActor (String, String) -> Void)?
     private var changeNotificationScheduled = false
     var tmdbStatus: String? {
         didSet { scheduleChangeNotification() }
