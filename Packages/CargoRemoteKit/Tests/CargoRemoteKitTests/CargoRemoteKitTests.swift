@@ -209,7 +209,7 @@ final class CargoRemoteKitTests: XCTestCase {
             .openRemoteFolder(remoteFolderID: 12),
             .goBackRemoteFolder,
             .refreshPersonalWatchlist(url: "https://www.imdb.com/user/ur123/watchlist/"),
-            .createTheaterShare(libraryItemID: "show-1", season: 2, episode: 7, title: "Screening",
+            .createTheaterShare(filePath: nil, libraryItemID: "show-1", season: 2, episode: 7, title: "Screening",
                 expiresAfterDays: 7, maxFullViews: 10, maxUniqueViewers: 0, allowDownload: false),
             .updateTheaterShare(idOrToken: "tok-123", expiresAfterDays: 14, maxFullViews: 15, maxUniqueViewers: 3, allowDownload: true),
             .revokeTheaterShare(idOrToken: "tok-123"),

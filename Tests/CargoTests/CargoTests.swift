@@ -1,35 +1,9 @@
+import CargoRemoteKit
 import AppKit
-import struct CargoRemoteKit.CargoPersonalTitle
-import struct CargoRemoteKit.CargoPersonalEpisode
-import struct CargoRemoteKit.CargoListImportConfirmRequest
-import struct CargoRemoteKit.CargoListImportResult
-import struct CargoRemoteKit.CargoListImportReview
 import Foundation
 import XCTest
-import struct CargoRemoteKit.CargoDiscoverStreamer
-import struct CargoRemoteKit.CargoDiscoverQuery
-import struct CargoRemoteKit.CargoDiscoverFilters
-import enum CargoRemoteKit.CargoDiscoverKind
-import enum CargoRemoteKit.CargoDiscoverChart
-import enum CargoRemoteKit.CargoDiscoverQuerySource
-import struct CargoRemoteKit.CargoDiscoverStreamersRequest
 @testable import Cargo
-import struct CargoRemoteKit.CargoIMDbLiteTitle
-import struct CargoRemoteKit.CargoIMDbLiteSearchRequest
-import struct CargoRemoteKit.CargoIMDbLiteSearchPage
-import struct CargoRemoteKit.CargoIMDbLiteCompany
-import struct CargoRemoteKit.CargoIMDbLiteGenre
-import struct CargoRemoteKit.CargoIMDbLiteRecentRequest
 
-import struct CargoRemoteKit.CargoIMDbLitePerson
-import struct CargoRemoteKit.CargoIMDbLitePeoplePage
-import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
-import struct CargoRemoteKit.CargoIMDbLiteSearchHit
-import struct CargoRemoteKit.CargoIMDbLiteCastMember
-import struct CargoRemoteKit.CargoIMDbLiteWatchProvider
-import struct CargoRemoteKit.CargoIMDbLiteSeasonSummary
-import struct CargoRemoteKit.CargoIMDbLiteSeason
-import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
 
 final class CargoTests: XCTestCase {
     func testYouTubeTrailerUsesEmbeddedPlayerAndIdentifiesCargo() throws {

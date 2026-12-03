@@ -1,6 +1,4 @@
-import struct CargoRemoteKit.CargoRemotePlayerCommand
-import enum CargoRemoteKit.CargoRemotePlayerAction
-import struct CargoRemoteKit.CargoRemotePlayerState
+import CargoRemoteKit
 import Foundation
 import XCTest
 @testable import Cargo

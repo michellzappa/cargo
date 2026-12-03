@@ -128,7 +128,7 @@ public struct CargoRemotePresenceRegistration: Codable, Equatable, Sendable {
     public let name: String
     public let platform: String
     /// The person this device belongs to. Nil on a shared device (Apple TV, Mac).
-    public let owner: CargoPersonID?
+    public var owner: CargoPersonID?
 
     public init(id: UUID, name: String, platform: String, owner: CargoPersonID? = nil) {
         self.id = id
@@ -152,7 +152,7 @@ public struct CargoRemotePeer: Codable, Equatable, Identifiable, Sendable {
     public let platform: String
     public let connectedAt: Date
     public let lastSeenAt: Date
-    public let owner: CargoPersonID?
+    public var owner: CargoPersonID?
 
     public init(id: UUID, name: String, platform: String, connectedAt: Date, lastSeenAt: Date, owner: CargoPersonID? = nil) {
         self.id = id
@@ -242,8 +242,10 @@ public struct CargoRemoteTransfer: Codable, Equatable, Sendable, Identifiable {
     public let progress: Double
     public let sizeBytes: Int64
     public let updatedAt: Date
+    /// The reason a transfer failed or stalled, when Put.io reports one.
+    public let problem: String?
 
-    public init(id: Int, name: String, displayName: String? = nil, posterURL: String? = nil, status: CargoRemoteTransferStatus, statusLabel: String, progress: Double, sizeBytes: Int64, updatedAt: Date) {
+    public init(id: Int, name: String, displayName: String? = nil, posterURL: String? = nil, status: CargoRemoteTransferStatus, statusLabel: String, progress: Double, sizeBytes: Int64, updatedAt: Date, problem: String? = nil) {
         self.id = id
         self.name = name
         self.displayName = displayName
@@ -253,6 +255,7 @@ public struct CargoRemoteTransfer: Codable, Equatable, Sendable, Identifiable {
         self.progress = progress
         self.sizeBytes = sizeBytes
         self.updatedAt = updatedAt
+        self.problem = problem
     }
 }
 
@@ -932,6 +935,27 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
         self.metadata = metadata
         self.shelfID = shelfID
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, year, relativePath, sizeBytes, addedAt, seasonCount, episodeCount, episodes, metadata, shelfID
+    }
+
+    /// Older residents omit the season and episode counts, the episode map and the shelf. They decode as empty.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        kind = try values.decode(CargoRemoteLibraryKind.self, forKey: .kind)
+        title = try values.decode(String.self, forKey: .title)
+        year = try values.decodeIfPresent(Int.self, forKey: .year)
+        relativePath = try values.decode(String.self, forKey: .relativePath)
+        sizeBytes = try values.decode(Int64.self, forKey: .sizeBytes)
+        addedAt = try values.decode(Date.self, forKey: .addedAt)
+        seasonCount = try values.decodeIfPresent(Int.self, forKey: .seasonCount) ?? 0
+        episodeCount = try values.decodeIfPresent(Int.self, forKey: .episodeCount) ?? 0
+        episodes = try values.decodeIfPresent([Int: [Int]].self, forKey: .episodes) ?? [:]
+        metadata = try values.decodeIfPresent(CargoRemoteTitleMetadata.self, forKey: .metadata)
+        shelfID = try values.decodeIfPresent(String.self, forKey: .shelfID)
+    }
 }
 
 public struct CargoRemotePlaybackSessionRequest: Codable, Equatable, Sendable {
@@ -1233,6 +1257,33 @@ public struct CargoRemoteReleaseInfo: Codable, Equatable, Sendable {
     public let bitDepth: String
     public let edition: String
     public let complete: Bool
+
+    public init(
+        title: String, year: Int?, season: Int?, episode: Int?, episodeEnd: Int?,
+        resolution: String, quality: String, source: String, codec: String, hdr: String, audio: String,
+        group: String, container: String, language: String, region: String, size: String,
+        bitDepth: String, edition: String, complete: Bool
+    ) {
+        self.title = title
+        self.year = year
+        self.season = season
+        self.episode = episode
+        self.episodeEnd = episodeEnd
+        self.resolution = resolution
+        self.quality = quality
+        self.source = source
+        self.codec = codec
+        self.hdr = hdr
+        self.audio = audio
+        self.group = group
+        self.container = container
+        self.language = language
+        self.region = region
+        self.size = size
+        self.bitDepth = bitDepth
+        self.edition = edition
+        self.complete = complete
+    }
 }
 
 public struct CargoRemoteSearchResult: Codable, Equatable, Identifiable, Sendable {
@@ -1247,6 +1298,23 @@ public struct CargoRemoteSearchResult: Codable, Equatable, Identifiable, Sendabl
     public let source: String
     public let uploadedAt: String
     public let releaseInfo: CargoRemoteReleaseInfo?
+
+    public init(
+        id: String, title: String, indexer: String, link: String, imdbID: String?, peers: Int64, seeders: Int64,
+        size: Int64, source: String, uploadedAt: String, releaseInfo: CargoRemoteReleaseInfo?
+    ) {
+        self.id = id
+        self.title = title
+        self.indexer = indexer
+        self.link = link
+        self.imdbID = imdbID
+        self.peers = peers
+        self.seeders = seeders
+        self.size = size
+        self.source = source
+        self.uploadedAt = uploadedAt
+        self.releaseInfo = releaseInfo
+    }
 }
 
 public enum CargoRemoteScheduleStatus: String, Codable, Equatable, Sendable {
@@ -1576,11 +1644,79 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Live player state of each connected screen. Older residents decode as an empty list.
     public var players: [CargoRemotePlayerState]
     public let qualityProfile: CargoRemoteQualityProfile?
-    public let theaterSharingEnabled: Bool?
-    public let createdTheaterLink: CargoRemoteTheaterLink?
+    public var theaterSharingEnabled: Bool?
+    public var createdTheaterLink: CargoRemoteTheaterLink?
     /// The resident's title states by TMDB key and IMDb ID. Older residents serve none.
     /// Read it through `titleState(for:)`.
     public var titleStates: [String: CargoTitleState]
+
+    public init(
+        generatedAt: Date,
+        lastUpdated: Date,
+        putIO: CargoRemoteConnection,
+        chill: CargoRemoteConnection,
+        appleTV: CargoRemoteConnection?,
+        disk: CargoRemoteDiskUsage?,
+        remoteFolderID: Int,
+        remoteFolderName: String,
+        canGoBackRemoteFolder: Bool,
+        transfers: [CargoRemoteTransfer],
+        files: [CargoRemoteFile],
+        mediaFiles: [CargoRemoteFile],
+        syncJobs: [CargoRemoteSyncJob],
+        library: [CargoRemoteLibraryItem],
+        shelves: [CargoShelf] = [],
+        watchlist: [CargoRemoteWatchlistItem],
+        imdbLiteBookmarks: [CargoIMDbLiteBookmark] = [],
+        personalCatalog: CargoPersonalCatalog = .init(),
+        pendingLibraryTrash: [CargoLibraryTrashRequest] = [],
+        libraryAvailable: Bool? = nil,
+        history: [CargoRemoteHistoryEntry],
+        chillSearch: CargoRemoteSearchState,
+        watchlistStatus: String,
+        watchlistURL: String?,
+        subscriptions: [CargoRemoteSubscription] = [],
+        subscriptionSchedule: [CargoRemoteSubscriptionSchedule] = [],
+        episodeLedger: [CargoRemoteEpisodeLedgerEntry] = [],
+        theaterShares: [CargoRemoteTheaterShare] = [],
+        playbackProgress: [CargoRemotePlaybackProgress] = [],
+        qualityProfile: CargoRemoteQualityProfile? = nil,
+        theaterSharingEnabled: Bool? = nil
+    ) {
+        self.generatedAt = generatedAt
+        self.lastUpdated = lastUpdated
+        self.putIO = putIO
+        self.chill = chill
+        self.appleTV = appleTV
+        self.disk = disk
+        self.remoteFolderID = remoteFolderID
+        self.remoteFolderName = remoteFolderName
+        self.canGoBackRemoteFolder = canGoBackRemoteFolder
+        self.transfers = transfers
+        self.files = files
+        self.mediaFiles = mediaFiles
+        self.syncJobs = syncJobs
+        self.library = library
+        self.shelves = shelves
+        self.watchlist = watchlist
+        self.imdbLiteBookmarks = imdbLiteBookmarks
+        self.personalCatalog = personalCatalog
+        self.pendingLibraryTrash = pendingLibraryTrash
+        self.libraryAvailable = libraryAvailable
+        self.history = history
+        self.chillSearch = chillSearch
+        self.watchlistStatus = watchlistStatus
+        self.watchlistURL = watchlistURL
+        self.subscriptions = subscriptions
+        self.subscriptionSchedule = subscriptionSchedule
+        self.episodeLedger = episodeLedger
+        self.theaterShares = theaterShares
+        self.playbackProgress = playbackProgress
+        self.players = []
+        self.qualityProfile = qualityProfile
+        self.theaterSharingEnabled = theaterSharingEnabled
+        self.titleStates = [:]
+    }
 
     private enum CodingKeys: String, CodingKey {
         case titleStates, personalCatalog, libraryAvailable, libraryDisk, pendingLibraryTrash, libraryTrashPlan
@@ -1783,6 +1919,14 @@ public struct CargoAPIEnvelope<Payload: Codable & Sendable>: Codable, Sendable {
         self.data = data
         self.error = error
     }
+
+    public static func success(_ payload: Payload, requestID: String) -> Self {
+        Self(ok: true, requestID: requestID, data: payload, error: nil)
+    }
+
+    public static func failure(_ error: CargoAPIError, requestID: String) -> Self {
+        Self(ok: false, requestID: requestID, data: nil, error: error)
+    }
 }
 
 public struct CargoAPIHealth: Codable, Equatable, Sendable {
@@ -1831,7 +1975,13 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case refreshPersonalWatchlist(url: String?)
     case clearFailedJobs
     case clearHistory
-    case createTheaterShare(libraryItemID: String, season: Int?, episode: Int?, title: String?, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
+    /// Adds a shelf, or replaces the one with the same ID. An empty ID makes a new one.
+    case saveShelf(CargoShelf)
+    case removeShelf(id: String)
+    /// Moves a library title to a shelf. A nil shelf means the built-in Movies or TV Shows folder.
+    case moveToShelf(libraryItemID: String, shelfID: String?)
+    /// Share a Library title (`libraryItemID`) or, on the resident only, a file path (`filePath`).
+    case createTheaterShare(filePath: String?, libraryItemID: String?, season: Int?, episode: Int?, title: String?, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
     case updateTheaterShare(idOrToken: String, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
     case revokeTheaterShare(idOrToken: String)
     case deleteTheaterShare(idOrToken: String)
@@ -1848,6 +1998,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case type, query, id, url, title, remoteFileID, season, episode, requestID
         case imdbID, tmdbID, year, keywords, unwantedKeywords, backfill, paused, state, onlyIfMissing
         case libraryItemID, idOrToken, expiresAfterDays, maxFullViews, maxUniqueViewers, allowDownload
+        case filePath, shelf, shelfID
     }
     private enum Kind: String, Codable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash
@@ -1856,6 +2007,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, refreshTheaterExposure
+        case saveShelf, removeShelf, moveToShelf
     }
 
     public init(from decoder: Decoder) throws {
@@ -1894,9 +2046,19 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .refreshPersonalWatchlist: self = .refreshPersonalWatchlist(url: try values.decodeIfPresent(String.self, forKey: .url))
         case .clearFailedJobs: self = .clearFailedJobs
         case .clearHistory: self = .clearHistory
+        case .saveShelf:
+            self = .saveShelf(try values.decode(CargoShelf.self, forKey: .shelf))
+        case .removeShelf:
+            self = .removeShelf(id: try values.decode(String.self, forKey: .shelfID))
+        case .moveToShelf:
+            self = .moveToShelf(
+                libraryItemID: try values.decode(String.self, forKey: .libraryItemID),
+                shelfID: try values.decodeIfPresent(String.self, forKey: .shelfID)
+            )
         case .createTheaterShare:
             self = .createTheaterShare(
-                libraryItemID: try values.decode(String.self, forKey: .libraryItemID),
+                filePath: try values.decodeIfPresent(String.self, forKey: .filePath),
+                libraryItemID: try values.decodeIfPresent(String.self, forKey: .libraryItemID),
                 season: try values.decodeIfPresent(Int.self, forKey: .season),
                 episode: try values.decodeIfPresent(Int.self, forKey: .episode),
                 title: try values.decodeIfPresent(String.self, forKey: .title),
@@ -1994,9 +2156,20 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .refreshPersonalWatchlist(let url): try type(.refreshPersonalWatchlist); try values.encodeIfPresent(url, forKey: .url)
         case .clearFailedJobs: try type(.clearFailedJobs)
         case .clearHistory: try type(.clearHistory)
-        case .createTheaterShare(let id, let season, let episode, let title, let days, let views, let viewers, let download):
+        case .saveShelf(let shelf):
+            try type(.saveShelf)
+            try values.encode(shelf, forKey: .shelf)
+        case .removeShelf(let id):
+            try type(.removeShelf)
+            try values.encode(id, forKey: .shelfID)
+        case .moveToShelf(let libraryItemID, let shelfID):
+            try type(.moveToShelf)
+            try values.encode(libraryItemID, forKey: .libraryItemID)
+            try values.encodeIfPresent(shelfID, forKey: .shelfID)
+        case .createTheaterShare(let filePath, let id, let season, let episode, let title, let days, let views, let viewers, let download):
             try type(.createTheaterShare)
-            try values.encode(id, forKey: .libraryItemID)
+            try values.encodeIfPresent(filePath, forKey: .filePath)
+            try values.encodeIfPresent(id, forKey: .libraryItemID)
             try values.encodeIfPresent(season, forKey: .season)
             try values.encodeIfPresent(episode, forKey: .episode)
             try values.encodeIfPresent(title, forKey: .title)
@@ -2203,7 +2376,7 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     public func searchIMDbLiteCompanies(query: String) async throws -> [CargoIMDbLiteCompany] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { throw ClientError.invalidRequest }
-        return try await post("v1/imdb-lite/companies", body: CargoIMDbLiteCompanySearchRequest(query: query))
+        return try await post("v1/imdb-lite/companies", body: CargoAPISearchRequest(query: query))
     }
 
     public func imdbLitePerson(id: Int) async throws -> CargoIMDbLitePerson {
@@ -2219,7 +2392,7 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     public func searchIMDbLitePeople(query: String, page: Int = 1) async throws -> CargoIMDbLitePeoplePage {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, page > 0 else { throw ClientError.invalidRequest }
-        return try await post("v1/imdb-lite/people", body: CargoIMDbLitePeopleSearchRequest(query: query, page: page))
+        return try await post("v1/imdb-lite/people", body: CargoIMDbLitePeopleRequest(query: query, page: page))
     }
 
     public func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest) async throws -> CargoRemoteSnapshot {
@@ -2372,24 +2545,30 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
 
 }
 
-private struct CargoIMDbLiteTitleRequest: Encodable, Sendable {
-    let key: String
+public struct CargoIMDbLiteTitleRequest: Codable, Sendable {
+    public let key: String
+    public init(key: String) { self.key = key }
 }
 
-private struct CargoIMDbLiteCompanySearchRequest: Encodable, Sendable {
-    let query: String
+public struct CargoIMDbLitePersonRequest: Codable, Sendable {
+    public let id: Int
+    public init(id: Int) { self.id = id }
 }
 
-private struct CargoIMDbLitePersonRequest: Encodable, Sendable {
-    let id: Int
+public struct CargoIMDbLiteTrendingRequest: Codable, Sendable {
+    public let page: Int
+    public var showWatched: Bool?
+    public init(page: Int, showWatched: Bool?) {
+        self.page = page
+        self.showWatched = showWatched
+    }
 }
 
-private struct CargoIMDbLiteTrendingRequest: Encodable, Sendable {
-    let page: Int
-    let showWatched: Bool?
-}
-
-private struct CargoIMDbLitePeopleSearchRequest: Encodable, Sendable {
-    let query: String
-    let page: Int
+public struct CargoIMDbLitePeopleRequest: Codable, Sendable {
+    public let query: String
+    public let page: Int
+    public init(query: String, page: Int) {
+        self.query = query
+        self.page = page
+    }
 }

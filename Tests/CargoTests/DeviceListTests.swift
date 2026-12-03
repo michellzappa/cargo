@@ -1,6 +1,4 @@
-import enum CargoRemoteKit.CargoRemotePlayerStatus
-import struct CargoRemoteKit.CargoRemoteKnownScreen
-import struct CargoRemoteKit.CargoRemotePlayerState
+import CargoRemoteKit
 import Foundation
 import XCTest
 @testable import Cargo

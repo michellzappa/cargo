@@ -1,14 +1,5 @@
+import CargoRemoteKit
 import AppKit
-import struct CargoRemoteKit.CargoPersonalMediaEntry
-import struct CargoRemoteKit.CargoAudienceNames
-import struct CargoRemoteKit.CargoAudienceID
-import struct CargoRemoteKit.CargoPersonalTitle
-import struct CargoRemoteKit.CargoPersonalEpisode
-import enum CargoRemoteKit.CargoPersonalCatalogChange
-import struct CargoRemoteKit.CargoIMDbLiteEpisode
-import struct CargoRemoteKit.CargoIMDbLiteEpisodeStub
-import struct CargoRemoteKit.CargoIMDbLiteSeason
-import struct CargoRemoteKit.CargoIMDbLiteSeasonSummary
 
 /// Native macOS Seasons & Episodes browser for series detail pages.
 @MainActor

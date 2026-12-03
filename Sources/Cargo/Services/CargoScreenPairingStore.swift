@@ -1,7 +1,5 @@
+import CargoRemoteKit
 import Foundation
-import struct CargoRemoteKit.CargoPendingScreenPairing
-import enum CargoRemoteKit.CargoScreenPairingLimits
-import enum CargoRemoteKit.CargoScreenPairingState
 
 /// The resident's open screen-pairing requests. A screen creates a request
 /// without a token, a paired device approves it, and the screen collects its

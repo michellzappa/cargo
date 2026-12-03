@@ -1,10 +1,5 @@
-import struct CargoRemoteKit.CargoDiskSample
-import struct CargoRemoteKit.CargoMyService
-import struct CargoRemoteKit.CargoPersonalCatalog
-import struct CargoRemoteKit.CargoRemotePlaybackProgress
-import struct CargoRemoteKit.CargoShelf
 
-import struct CargoRemoteKit.CargoIMDbLiteBookmark
+import CargoRemoteKit
 import Foundation
 
 enum RemoteTransferStatus: String, Codable, Sendable {

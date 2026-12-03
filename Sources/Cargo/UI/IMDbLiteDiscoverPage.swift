@@ -1,13 +1,5 @@
+import CargoRemoteKit
 import AppKit
-import struct CargoRemoteKit.CargoIMDbLiteCompany
-import struct CargoRemoteKit.CargoIMDbLiteGenre
-import enum CargoRemoteKit.CargoDiscoverKind
-import enum CargoRemoteKit.CargoDiscoverQuerySource
-import struct CargoRemoteKit.CargoIMDbLitePerson
-import struct CargoRemoteKit.CargoIMDbLitePersonCredit
-import struct CargoRemoteKit.CargoIMDbLitePersonSummary
-import struct CargoRemoteKit.CargoIMDbLiteSearchHit
-import struct CargoRemoteKit.CargoIMDbLiteSearchPage
 
 /// Native macOS Discover page backed by the same IMDb Lite TMDB endpoints as iPhone.
 @MainActor

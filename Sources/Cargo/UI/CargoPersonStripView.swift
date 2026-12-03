@@ -1,5 +1,5 @@
+import CargoRemoteKit
 import AppKit
-import struct CargoRemoteKit.CargoIMDbLiteCastMember
 
 /// Portrait card displaying a person's headshot, name, and optional role.
 @MainActor

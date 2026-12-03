@@ -1,7 +1,5 @@
+import CargoRemoteKit
 import AppKit
-import struct CargoRemoteKit.CargoIMDbLiteGenre
-import class CargoRemoteKit.CargoConnectionToastController
-import struct CargoRemoteKit.CargoToast
 
 private extension CargoStartPage {
     var page: Page {

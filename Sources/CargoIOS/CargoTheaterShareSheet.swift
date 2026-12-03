@@ -104,7 +104,7 @@ struct CargoTheaterShareSheet: View {
         defer { submitting = false }
         let customTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            createdLink = try await model.createTheaterLink(.createTheaterShare(
+            createdLink = try await model.createTheaterLink(.createTheaterShare(filePath: nil,
                 libraryItemID: selection.item.id, season: episode?.season, episode: episode?.number,
                 title: customTitle.isEmpty ? nil : customTitle, expiresAfterDays: days < 0 ? nil : days,
                 maxFullViews: fullViews < 0 ? nil : fullViews, maxUniqueViewers: viewers < 0 ? nil : viewers,

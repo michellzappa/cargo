@@ -1,10 +1,8 @@
+import CargoRemoteKit
 import AppKit
 import EasySubsKit
 import HouseKit
 import ItsytvCore
-import enum CargoRemoteKit.CargoScreenPairingCode
-import struct CargoRemoteKit.CargoShelf
-import enum CargoRemoteKit.CargoShelfMedia
 
 extension SettingsWindowController {
     /// Library · Sources · Automation · Playback · Services · Devices · Theater · General · About.
