@@ -424,6 +424,7 @@ struct CargoTitleDetailView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var enrichment: CargoIMDbLiteTitle?
+    @State private var availability: CargoTitleAvailability?
     @State private var finishedEnrichmentID: String?
     @State private var releaseSearchQuery: String?
     @State private var showingTrailer = false
@@ -518,6 +519,7 @@ struct CargoTitleDetailView: View {
         .task(id: enrichmentTaskID) {
             let requestID = enrichmentTaskID
             enrichment = nil
+            availability = nil
             defer {
                 if !Task.isCancelled { finishedEnrichmentID = requestID }
             }
@@ -530,6 +532,8 @@ struct CargoTitleDetailView: View {
             guard let key, !Task.isCancelled,
                   let loaded = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
             enrichment = loaded
+            guard loaded.tmdbID > 0, loaded.mediaType == "movie" || loaded.mediaType == "tv" else { return }
+            availability = try? await model.availability(key: "tmdb:\(loaded.mediaType):\(loaded.tmdbID)")
         }
         .cargoPlayback($openingPlayback)
         .sheet(item: $theaterSelection) { CargoTheaterShareSheet(selection: $0) }
@@ -624,6 +628,12 @@ struct CargoTitleDetailView: View {
 
                     if let provenance = resolvedBookmarkHit.flatMap({ model.snapshot?.provenance(forKey: $0.id) }) {
                         CargoProvenanceLine(provenance: provenance)
+                    }
+
+                    if let availability {
+                        Label(availability.summary, systemImage: "tv")
+                            .font(.subheadline)
+                            .foregroundStyle(availability.isOnMyServices ? Color.green : Color.secondary)
                     }
 
                     if let overview = enrichment?.overview ?? detail.overview, !overview.isEmpty {

@@ -1,0 +1,49 @@
+import CargoRemoteKit
+import Foundation
+
+/// TMDB calls behind per-title availability.
+extension TMDBClient {
+    private struct WatchOffersEnvelope: Decodable {
+        let results: [String: Region]?
+
+        struct Region: Decodable {
+            let flatrate: [Provider]?
+            let free: [Provider]?
+            let ads: [Provider]?
+        }
+
+        struct Provider: Decodable {
+            let providerID: Int
+            let providerName: String
+            let logoPath: String?
+
+            enum CodingKeys: String, CodingKey {
+                case providerID = "provider_id"
+                case providerName = "provider_name"
+                case logoPath = "logo_path"
+            }
+        }
+    }
+
+    /// Flat-rate, free and ad-supported offers for one title in `region`. One TMDB call.
+    func watchOffers(mediaType: String, tmdbID: Int, region: String) async throws -> [CargoTitleOffer] {
+        let envelope: WatchOffersEnvelope = try await get("\(mediaType)/\(tmdbID)/watch/providers", [:])
+        guard let found = envelope.results?[region] else { return [] }
+        let groups: [(CargoOfferKind, [WatchOffersEnvelope.Provider]?)] = [
+            (.stream, found.flatrate), (.free, found.free), (.ads, found.ads)
+        ]
+        var offers: [CargoTitleOffer] = []
+        var seen = Set<Int>()
+        for (kind, list) in groups {
+            for item in list ?? [] where item.providerID > 0 && seen.insert(item.providerID).inserted {
+                let name = item.providerName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { continue }
+                offers.append(CargoTitleOffer(
+                    providerID: item.providerID, name: name,
+                    logoURL: item.logoPath.map { "https://image.tmdb.org/t/p/w92\($0)" }, kind: kind
+                ))
+            }
+        }
+        return offers
+    }
+}

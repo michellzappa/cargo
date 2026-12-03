@@ -31,6 +31,8 @@ final class CargoClientModel {
     }
 
     var snapshot: CargoRemoteSnapshot?
+    /// The last advisor report. The Watchlist reads its statuses.
+    var advisorReport: CargoAdvisorReport?
     var requestedLibraryItem: CargoRemoteLibraryItem?
     var requestedDiscoverGenre: CargoIMDbLiteGenre?
     /// A Browse source (person) another screen asks Discover to open.
@@ -451,6 +453,32 @@ final class CargoClientModel {
     func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         return try await api.discoverStreamers(kind: kind)
+    }
+
+    func servicesConfig() async throws -> CargoServicesConfig {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.servicesConfig()
+    }
+
+    func setServices(_ services: [CargoMyService]) async throws -> CargoServicesConfig {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let config = try await api.setServices(services)
+        advisorReport = nil
+        return config
+    }
+
+    func availability(key: String) async throws -> CargoTitleAvailability {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.availability(key: key)
+    }
+
+    /// Builds a fresh report and keeps it for the Watchlist filter and badges.
+    @discardableResult
+    func refreshAdvisor() async throws -> CargoAdvisorReport {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let report = try await api.advisorReport()
+        advisorReport = report
+        return report
     }
 
     func imdbLiteGenres() async throws -> [CargoIMDbLiteGenre] {

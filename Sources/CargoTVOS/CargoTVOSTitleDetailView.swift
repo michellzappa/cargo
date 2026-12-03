@@ -16,6 +16,7 @@ struct CargoTVOSTitleDetailView: View {
     @State private var loadingSeason: Int?
     @State private var failedSeasons: Set<Int> = []
     @State private var showOverview = false
+    @State private var availability: CargoTitleAvailability?
     @State private var notInLibrary: CargoIMDbLiteEpisode?
     @FocusState private var focus: Focus?
 
@@ -55,6 +56,9 @@ struct CargoTVOSTitleDetailView: View {
                     ?? seasonNumbers.first
             }
             await model.loadDetails(for: item)
+            if let tmdbID = item.metadata?.tmdbID, let type = item.metadata?.mediaType, type == "movie" || type == "tv" {
+                availability = try? await model.availability(key: "tmdb:\(type):\(tmdbID)")
+            }
         }
         .task(id: selectedSeason) {
             if let selectedSeason { await load(season: selectedSeason) }
@@ -125,6 +129,12 @@ struct CargoTVOSTitleDetailView: View {
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if let availability {
+                    Text(availability.summary)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(availability.isOnMyServices ? Color.green : Color.secondary)
+                        .lineLimit(1)
+                }
                 if let overview {
                     Button {
                         showOverview = true

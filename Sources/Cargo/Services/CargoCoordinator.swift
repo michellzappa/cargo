@@ -1,3 +1,5 @@
+import struct CargoRemoteKit.CargoTitleOffer
+import struct CargoRemoteKit.CargoAdvisorReport
 import struct CargoRemoteKit.CargoRemoteKnownScreen
 import enum CargoRemoteKit.CargoDiscoverChart
 import struct CargoRemoteKit.CargoDiscoverStreamer
@@ -32,6 +34,10 @@ final class CargoCoordinator {
     )
     let discoverStreamerCache = CargoIMDbLiteCache<String, [CargoDiscoverStreamer]>(
         capacity: 4, lifetime: 86_400, fallbackLifetime: 604_800
+    )
+    /// Streaming offers per title and region. One TMDB call per title, kept 24 hours.
+    let titleOffersCache = CargoIMDbLiteCache<String, [CargoTitleOffer]>(
+        capacity: 2_000, lifetime: 86_400, fallbackLifetime: 604_800
     )
     /// Chill charts mapped to TMDB hits, one list per chart.
     let discoverChartCache = CargoIMDbLiteCache<CargoDiscoverChart, [CargoDiscoverListEntry]>(
@@ -122,6 +128,10 @@ final class CargoCoordinator {
     // Setters are module-internal so the CargoCoordinator+*.swift extensions
     // can mutate; UI code only reads these.
     var state: CargoState {
+        didSet { scheduleChangeNotification() }
+    }
+    /// The last advisor report. The Watchlist reads its statuses for the service filter and badges.
+    var advisorReport: CargoAdvisorReport? {
         didSet { scheduleChangeNotification() }
     }
     var putIOStatus = "Not connected yet" {

@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoMyService
 import struct CargoRemoteKit.CargoPersonalCatalog
 import struct CargoRemoteKit.CargoRemotePlaybackProgress
 import struct CargoRemoteKit.CargoShelf
@@ -554,6 +555,8 @@ struct CargoState: Codable, Sendable {
     /// Editable bookmarks owned by Cargo. Imported IMDb lists retain their own scope.
     var imdbLiteBookmarks: [CargoIMDbLiteBookmark]
     var personalCatalog: CargoPersonalCatalog
+    /// The streaming services mz pays for, as plain JSON with stable TMDB provider IDs.
+    var myServices: [CargoMyService] = []
     var libraryTrashQueue: [CargoQueuedLibraryTrash]
     /// Watchlists owned by connected clients, keyed by stable client UUID.
     /// These lists are display-only and never enter the resident automation.
@@ -669,6 +672,7 @@ struct CargoState: Codable, Sendable {
         imdbWatchlistLastUpdated = try container.decodeIfPresent(Date.self, forKey: .imdbWatchlistLastUpdated)
         imdbLiteBookmarks = try container.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         personalCatalog = try container.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
+        myServices = try container.decodeIfPresent([CargoMyService].self, forKey: .myServices) ?? []
         libraryTrashQueue = try container.decodeIfPresent([CargoQueuedLibraryTrash].self, forKey: .libraryTrashQueue) ?? []
         clientWatchlists = try container.decodeIfPresent([String: CargoClientWatchlist].self, forKey: .clientWatchlists) ?? [:]
         watchlistAcquisitions = try container.decodeIfPresent([UUID: CargoWatchlistAcquisition].self, forKey: .watchlistAcquisitions) ?? [:]
@@ -703,6 +707,7 @@ struct CargoState: Codable, Sendable {
         case imdbWatchlistLastUpdated
         case imdbLiteBookmarks
         case personalCatalog
+        case myServices
         case libraryTrashQueue
         case clientWatchlists
         case watchlistAcquisitions

@@ -7,7 +7,7 @@ import struct CargoRemoteKit.CargoShelf
 import enum CargoRemoteKit.CargoShelfMedia
 
 extension SettingsWindowController {
-    /// Library · Sources · Automation · Playback · Devices · Theater · General · About.
+    /// Library · Sources · Automation · Playback · Services · Devices · Theater · General · About.
     static func cargo(
         coordinator: CargoCoordinator,
         devicesPage: ((DevicesPage) -> Void)? = nil
@@ -20,6 +20,7 @@ extension SettingsWindowController {
             SettingsPage("Sources", symbol: "icloud.and.arrow.down", controller: SourcesPage(coordinator: coordinator)),
             SettingsPage("Automation", symbol: "gearshape.2", controller: AutomationPage(coordinator: coordinator)),
             SettingsPage("Playback", symbol: "play.rectangle", controller: PlaybackPage(coordinator: coordinator)),
+            SettingsPage("Services", symbol: "tv", controller: ServicesPage(coordinator: coordinator)),
             SettingsPage("Devices", symbol: "network", controller: devices),
             SettingsPage("Theater", symbol: "popcorn", controller: TheaterSettingsPage(coordinator: coordinator)),
             SettingsPage("General", symbol: "gearshape", controller: GeneralPage(

@@ -1,6 +1,12 @@
+import struct CargoRemoteKit.CargoServicesConfig
+import struct CargoRemoteKit.CargoTitleAvailability
+import struct CargoRemoteKit.CargoAdvisorReport
 import struct CargoRemoteKit.CargoDiscoverQuery
 import enum CargoRemoteKit.CargoDiscoverKind
 import struct CargoRemoteKit.CargoDiscoverStreamer
+import struct CargoRemoteKit.CargoAvailabilityRequest
+import struct CargoRemoteKit.CargoMyService
+import struct CargoRemoteKit.CargoServicesSetRequest
 import struct CargoRemoteKit.CargoDiscoverStreamersRequest
 import struct CargoRemoteKit.CargoIMDbLiteBookmarkRequest
 import struct CargoRemoteKit.CargoListImportConfirmRequest
@@ -476,6 +482,21 @@ final class CargoRemoteAPIRouter {
         case "/v1/discover/streamers":
             let payload = try imdbLiteRequest(CargoDiscoverStreamersRequest.self, from: request)
             return success(try await controller.discoverStreamers(kind: payload.kind), requestID: requestID)
+        case "/v1/services":
+            _ = try imdbLiteRequest([String: String].self, from: request)
+            return success(try await servicesProvider().servicesConfig(), requestID: requestID)
+        case "/v1/services/set":
+            let payload = try imdbLiteRequest(CargoServicesSetRequest.self, from: request, maxBytes: 16_384)
+            guard payload.services.count <= CargoMyService.maxCount else {
+                throw CargoRemoteAPIError.badRequest("Choose at most \(CargoMyService.maxCount) services.")
+            }
+            return success(try await servicesProvider().setServices(payload), requestID: requestID)
+        case "/v1/availability":
+            let payload = try imdbLiteRequest(CargoAvailabilityRequest.self, from: request)
+            return success(try await servicesProvider().availability(key: payload.key), requestID: requestID)
+        case "/v1/services/advisor":
+            _ = try imdbLiteRequest([String: String].self, from: request)
+            return success(try await servicesProvider().advisorReport(), requestID: requestID)
         case "/v1/imdb-lite/companies":
             let payload = try imdbLiteRequest(CargoAPISearchRequest.self, from: request)
             let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -513,6 +534,13 @@ final class CargoRemoteAPIRouter {
         default:
             throw CargoRemoteAPIError.notFound
         }
+    }
+
+    private func servicesProvider() throws -> CargoRemoteServicesProviding {
+        guard let provider = controller as? CargoRemoteServicesProviding else {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+        return provider
     }
 
     private func imdbLiteRequest<Body: Decodable>(
@@ -1319,6 +1347,22 @@ final class CargoRemoteAPIClient: @unchecked Sendable {
 
     func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
         try await post("v1/discover/streamers", body: CargoDiscoverStreamersRequest(kind: kind))
+    }
+
+    func servicesConfig() async throws -> CargoServicesConfig {
+        try await post("v1/services", body: [String: String]())
+    }
+
+    func setServices(_ services: [CargoMyService]) async throws -> CargoServicesConfig {
+        try await post("v1/services/set", body: CargoServicesSetRequest(services: services))
+    }
+
+    func availability(key: String) async throws -> CargoTitleAvailability {
+        try await post("v1/availability", body: CargoAvailabilityRequest(key: key))
+    }
+
+    func advisorReport() async throws -> CargoAdvisorReport {
+        try await post("v1/services/advisor", body: [String: String]())
     }
 
     func imdbLiteRecent(_ request: CargoIMDbLiteRecentRequest) async throws -> CargoIMDbLiteSearchPage {
