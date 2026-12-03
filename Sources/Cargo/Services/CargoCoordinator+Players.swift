@@ -1,3 +1,4 @@
+import AppKit
 import CargoRemoteKit
 import Foundation
 
@@ -46,5 +47,99 @@ extension CargoCoordinator {
             )
             try playerRegistry.enqueue(command)
         }
+    }
+
+    // MARK: Now Playing actions
+
+    /// Sends one command and shows an alert when it fails.
+    func runPlayerAction(_ action: CargoRemotePlayerAction, on screen: CargoRemotePlayerState) {
+        Task { @MainActor [weak self] in
+            do {
+                try await self?.sendPlayerAction(action, to: screen)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    /// Send to: play the same title on another screen at the same position,
+    /// then stop the source.
+    func moveTitle(from source: CargoRemotePlayerState, to target: CargoRemotePlayerState) {
+        guard let play = CargoHandoff.playAction(
+            for: source, positionSeconds: CargoHandoff.estimatedPosition(of: source, at: Date())
+        ) else { return }
+        Task { @MainActor [weak self] in
+            do {
+                try await self?.sendPlayerAction(play, to: target)
+                try await self?.sendPlayerAction(.stop, to: source)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    /// The Library item behind a screen's title, when this Mac holds the file.
+    private func localItem(for screen: CargoRemotePlayerState) -> LibraryItem? {
+        guard !isRemoteClientMode, let id = screen.libraryItemID else { return nil }
+        return state.libraryItems.first { $0.id == id }
+    }
+
+    /// Continue on This Mac: open the file here and stop the screen. The
+    /// default video app of this Mac cannot start at a position, so the
+    /// position does not carry over.
+    func continueOnThisMac(_ screen: CargoRemotePlayerState) {
+        guard let item = localItem(for: screen) else { return }
+        guard playOnThisMac(item, season: screen.season, episode: screen.episode) else { return }
+        runPlayerAction(.stop, on: screen)
+    }
+
+    /// The Now Playing controls that follow the play/pause line, for the
+    /// status menu and the sidebar menu.
+    func nowPlayingMenuItems(for screen: CargoRemotePlayerState) -> [NSMenuItem] {
+        var items: [NSMenuItem] = []
+        func add(_ title: String, _ action: CargoRemotePlayerAction) {
+            items.append(CargoClosureMenuItem(title: title) { [weak self] in self?.runPlayerAction(action, on: screen) })
+        }
+        add("Back 10 Seconds", .skip(seconds: -10))
+        add("Forward 30 Seconds", .skip(seconds: 30))
+        if screen.season != nil { add("Next Episode", .nextEpisode) }
+
+        let sleep = NSMenuItem(title: screen.sleepTimer.map { "Sleep Timer: \($0.label(at: Date()))" } ?? "Sleep Timer", action: nil, keyEquivalent: "")
+        let sleepMenu = NSMenu()
+        for choice in CargoSleepTimerSetting.menuChoices {
+            let title = choice == .endOfItem && screen.season == nil ? "End of this movie" : choice.title
+            sleepMenu.addItem(CargoClosureMenuItem(title: title) { [weak self] in
+                self?.runPlayerAction(.sleepTimer(choice), on: screen)
+            })
+        }
+        if screen.sleepTimer != nil {
+            sleepMenu.addItem(.separator())
+            sleepMenu.addItem(CargoClosureMenuItem(title: "Turn Off") { [weak self] in
+                self?.runPlayerAction(.sleepTimer(.off), on: screen)
+            })
+        }
+        sleep.submenu = sleepMenu
+        items.append(sleep)
+
+        let targets = CargoHandoff.targets(from: screen, among: playScreens)
+        if !targets.isEmpty {
+            let send = NSMenuItem(title: "Send to", action: nil, keyEquivalent: "")
+            let sendMenu = NSMenu()
+            for target in targets {
+                sendMenu.addItem(CargoClosureMenuItem(title: target.screenName) { [weak self] in
+                    self?.moveTitle(from: screen, to: target)
+                })
+            }
+            send.submenu = sendMenu
+            items.append(send)
+        }
+        if localItem(for: screen) != nil {
+            items.append(CargoClosureMenuItem(title: "Continue on This Mac") { [weak self] in
+                self?.continueOnThisMac(screen)
+            })
+        }
+        items.append(.separator())
+        add("Stop", .stop)
+        return items
     }
 }

@@ -56,6 +56,8 @@ final class CargoRemotePlayerRegistry {
             subtitleTracks: state.subtitleTracks,
             audioTracks: state.audioTracks,
             errorMessage: state.errorMessage,
+            sleepTimerEndsAt: state.sleepTimerEndsAt,
+            sleepAtEndOfItem: state.sleepAtEndOfItem,
             updatedAt: now
         )
         states[peer.id] = stored

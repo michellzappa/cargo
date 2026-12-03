@@ -408,7 +408,10 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let season = screen.season, let episode = screen.episode {
             title += " · " + CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode)
         }
-        let line = NSMenuItem(title: "\(title) · \(screen.screenName)", action: nil, keyEquivalent: "")
+        let line = NSMenuItem(
+            title: "\(title) · \(screen.screenName) · \(CargoNowPlayingFormat.progress(of: screen))",
+            action: nil, keyEquivalent: ""
+        )
         line.isEnabled = false
         items.append(line)
         if screen.status != .loading {
@@ -420,6 +423,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggle.representedObject = screen.screenID
             items.append(toggle)
         }
+        items += coordinator.nowPlayingMenuItems(for: screen)
         for (offset, item) in items.enumerated() {
             item.tag = Self.nowPlayingTag
             statusMenu.insertItem(item, at: 1 + offset)

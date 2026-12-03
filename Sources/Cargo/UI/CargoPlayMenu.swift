@@ -64,7 +64,8 @@ extension CargoCoordinator {
     }
 
     /// Opens the file in the default video app of this Mac.
-    private func playOnThisMac(_ item: LibraryItem, season: Int?, episode: Int?) {
+    @discardableResult
+    func playOnThisMac(_ item: LibraryItem, season: Int?, episode: Int?) -> Bool {
         var opened = false
         if let root = libraryRootURL() {
             let accessing = root.startAccessingSecurityScopedResource()
@@ -84,6 +85,7 @@ extension CargoCoordinator {
             alert.informativeText = "Check that the library drive is connected and that an app on this Mac can open the video."
             alert.runModal()
         }
+        return opened
     }
 }
 

@@ -52,6 +52,8 @@ final class CargoClientModel {
     var pairingNotice: String?
     /// True while the remote sheet shows. The poll loop runs faster then.
     var remoteSheetOpen = false
+    /// Set to start local playback from outside a title page, for Continue Here.
+    var requestedLocalPlayback: CargoPlaybackRequest?
     /// A fixed Default Screen from Settings. Nil means Automatic.
     private(set) var defaultScreenID: UUID?
     private(set) var defaultScreenName: String?
@@ -588,7 +590,7 @@ final class CargoClientModel {
     private var pollInterval: Duration {
         if remoteSheetOpen { return .seconds(1) }
         if !activePlayers.isEmpty || Date() < fastPollUntil { return .seconds(3) }
-        return .seconds(15)
+        return .seconds(5)
     }
 
     private func startPolling() {
@@ -757,10 +759,12 @@ final class CargoClientModel {
         return max(0, value)
     }
 
-    func sendPlayerCommand(_ action: CargoRemotePlayerAction, to screenID: UUID, name: String) async {
+    /// Sends one command. Returns true when the resident accepted it.
+    @discardableResult
+    func sendPlayerCommand(_ action: CargoRemotePlayerAction, to screenID: UUID, name: String) async -> Bool {
         guard let api, isConnected else {
             showPlayerError("Connect to Cargo and try again.")
-            return
+            return false
         }
         do {
             _ = try await api.sendPlayerCommand(target: screenID, action: action, issuedByName: defaultClientName)
@@ -769,11 +773,60 @@ final class CargoClientModel {
             if case .seek(let seconds) = action { seekOverrides[screenID] = (seconds, Date()) }
             try? await Task.sleep(for: .milliseconds(500))
             if let fresh = try? await api.snapshot() { updateSnapshot(fresh) }
+            return true
         } catch CargoRemoteAPIClient.ClientError.api(let error) {
             showPlayerError(error.message)
         } catch {
             showPlayerError("\(name) did not respond")
         }
+        return false
+    }
+
+    // MARK: Handoff
+
+    /// Screens a playing title can move to, other than its own screen.
+    func handoffTargets(from player: CargoRemotePlayerState) -> [CargoPlayScreen] {
+        CargoHandoff.targets(from: player, among: snapshot?.players ?? [])
+            .map { CargoPlayScreen(target: .screen($0.screenID), name: $0.screenName) }
+    }
+
+    /// Continue Here: play on this iPhone at the position of the other screen,
+    /// then stop that screen.
+    func continueHere(_ player: CargoRemotePlayerState) {
+        guard let itemID = player.libraryItemID, CargoHandoff.isTransferable(player.status) else { return }
+        let position = CargoHandoff.startPosition(
+            positionSeconds: self.position(of: player), durationSeconds: player.durationSeconds
+        )
+        choose(.thisDevice)
+        Task {
+            // Wait for the remote sheet to dismiss before the player covers the screen.
+            try? await Task.sleep(for: .milliseconds(450))
+            requestedLocalPlayback = CargoPlaybackRequest(
+                itemID: itemID, season: player.season, episode: player.episode, startPosition: position
+            )
+            await sendPlayerCommand(.stop, to: player.screenID, name: player.screenName)
+        }
+    }
+
+    /// Move what a screen plays to another screen at the same position. The
+    /// source stops only after the target accepted the command.
+    func move(_ player: CargoRemotePlayerState, to target: CargoPlayScreen) async {
+        guard case .screen(let targetID) = target.target,
+              let action = CargoHandoff.playAction(for: player, positionSeconds: position(of: player)) else { return }
+        choose(target.target)
+        guard await sendPlayerCommand(action, to: targetID, name: target.name) else { return }
+        await sendPlayerCommand(.stop, to: player.screenID, name: player.screenName)
+    }
+
+    /// Send what plays on this iPhone to a screen. The caller closes the local player.
+    func sendLocal(_ request: CargoPlaybackRequest, position: Double, durationSeconds: Double?, to target: CargoPlayScreen) async -> Bool {
+        guard case .screen(let id) = target.target else { return false }
+        choose(target.target)
+        let start = CargoHandoff.startPosition(positionSeconds: position, durationSeconds: durationSeconds)
+        return await sendPlayerCommand(
+            .play(libraryItemID: request.itemID, season: request.season, episode: request.episode, startAt: start ?? 0),
+            to: id, name: target.name
+        )
     }
 
     func command(_ action: CargoRemotePlayerAction, to player: CargoRemotePlayerState) async {

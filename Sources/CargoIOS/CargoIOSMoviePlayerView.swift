@@ -33,6 +33,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
     @Binding var request: CargoPlaybackRequest?
     @State private var session: CargoRemotePlaybackSession?
     @State private var startPosition: Double?
+    @State private var openedRequest: CargoPlaybackRequest?
     @State private var error: String?
 
     func body(content: Content) -> some View {
@@ -47,6 +48,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                         return
                     }
                     startPosition = opening.startPosition
+                    openedRequest = opening
                     session = loaded
                 } catch {
                     if !Task.isCancelled { self.error = error.localizedDescription }
@@ -54,7 +56,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
             }
             .fullScreenCover(item: $session) { loaded in
                 CargoIOSMoviePlayerView(
-                    session: loaded, startPosition: startPosition,
+                    session: loaded, startPosition: startPosition, request: openedRequest,
                     onCheckpoint: { position, completed in
                         await model.savePlaybackPosition(loaded, position: position, completed: completed)
                     },
@@ -76,11 +78,15 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
 struct CargoIOSMoviePlayerView: View {
     let session: CargoRemotePlaybackSession
     let startPosition: Double?
+    /// What this player opened. It lets Send to move the title to a screen.
+    var request: CargoPlaybackRequest?
     let onCheckpoint: (Double, Bool) async -> Bool
     let onFinish: () async -> Void
     let onClose: () -> Void
 
+    @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @State private var sleepTimer: CargoSleepTimer?
     @State private var player: AVPlayer?
     @State private var subtitleGroup: AVMediaSelectionGroup?
     @State private var subtitleTracks: [CargoIOSSubtitleTrack] = []
@@ -121,6 +127,7 @@ struct CargoIOSMoviePlayerView: View {
                             object: item
                         ).receive(on: DispatchQueue.main)) { _ in
                             completed = true
+                            sleepTimer = nil
                             checkpoint()
                         }
                 }
@@ -158,6 +165,7 @@ struct CargoIOSMoviePlayerView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done", action: onClose)
                 }
+                ToolbarItem(placement: .topBarTrailing) { moreMenu }
                 if let subtitleGroup {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -228,6 +236,14 @@ struct CargoIOSMoviePlayerView: View {
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
         }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+            // The sleep timer pauses this player. The position saves with the next checkpoint.
+            if let sleepTimer, sleepTimer.isDue(at: now) {
+                self.sleepTimer = nil
+                player?.pause()
+                checkpoint()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { checkpoint() }
         }
@@ -248,6 +264,51 @@ struct CargoIOSMoviePlayerView: View {
                 if let report { _ = await onCheckpoint(report, didComplete) }
                 await onFinish()
             }
+        }
+    }
+
+    /// Sleep timer and Send to for this local player.
+    private var moreMenu: some View {
+        Menu {
+            Menu {
+                ForEach(CargoSleepTimerSetting.menuChoices, id: \.self) { choice in
+                    Button(choice == .endOfItem ? (session.season == nil ? "End of this movie" : choice.title) : choice.title) {
+                        sleepTimer = CargoSleepTimer(choice, now: Date())
+                    }
+                }
+                if sleepTimer != nil {
+                    Button("Turn Off", role: .destructive) { sleepTimer = nil }
+                }
+            } label: {
+                Label(sleepTimer?.label(at: Date()) ?? "Sleep Timer", systemImage: "moon.zzz")
+            }
+            let screens = model.onlineScreens
+            if let request, ready, !screens.isEmpty {
+                Menu {
+                    ForEach(screens) { screen in
+                        Button(screen.name, systemImage: "tv") { send(request, to: screen) }
+                    }
+                } label: {
+                    Label("Send to", systemImage: "arrow.right.circle")
+                }
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+    }
+
+    /// Moves playback to a screen at the current position. This player closes
+    /// after the screen accepted the command.
+    private func send(_ request: CargoPlaybackRequest, to screen: CargoPlayScreen) {
+        let position = player?.currentTime().seconds ?? 0
+        let duration = player?.currentItem?.duration.seconds
+        player?.pause()
+        Task {
+            let sent = await model.sendLocal(
+                request, position: position.isFinite ? position : 0,
+                durationSeconds: duration.flatMap { $0.isFinite ? $0 : nil } ?? session.durationSeconds, to: screen
+            )
+            if sent { onClose() } else { player?.play() }
         }
     }
 
