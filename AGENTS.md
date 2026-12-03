@@ -116,6 +116,12 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   `/v1/discover/query`, trending, recent and genre or company lists, and fills
   the page again after it filters.
 - `CargoTitleMenu` is the one title menu: names and order for every platform.
+  Mac builds it with `coordinator.titleMenu(for:supplied:)`, iPhone with
+  `CargoTitleMenuView`, Apple TV with `CargoTVOSTitleActions`. A page supplies
+  only the actions it alone can run. Never name a title action in a page.
+- `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
+- Discover lists on the clients also filter the loaded rows through
+  `CargoTitleVisibility`, so a title that changes state leaves at once.
 
 A title is on the Watchlist, watched, or neither, and watched wins. Not
 Interested excludes both: marking it removes the Watchlist entry and clears

@@ -221,6 +221,16 @@ struct CargoTVOSTitleDetailView: View {
                 }
                 .cargoSecondaryButtonStyle()
                 .labelStyle(.iconOnly)
+
+                if !watched, let personal = item.personalTitle {
+                    let notInterested = model.isNotInterested(item)
+                    Button(notInterested ? "Undo Not Interested" : "Not Interested",
+                           systemImage: notInterested ? "eye" : "eye.slash") {
+                        Task { await model.setNotInterested(personal, !notInterested) }
+                    }
+                    .cargoSecondaryButtonStyle()
+                    .labelStyle(.iconOnly)
+                }
             }
         }
         .focusSection()

@@ -1,48 +1,109 @@
 import AppKit
 import CargoRemoteKit
 
-/// Watchlist and Watched state for a title, and the menu actions that change it.
+/// The stamp of the state a title index was built from.
+struct CargoTitleIndexStamp: Equatable {
+    let lastUpdated: Date
+    let catalogEntries: Int
+    let saved: Int
+    let imported: Int
+    let library: Int
+}
+
+/// Title state for the Mac. The rules live in `CargoRemoteKit`; this feeds them the Mac's own state and runs
+/// the actions the one title menu offers.
 extension CargoCoordinator {
-    private var importedWatchlistIDs: Set<String> { Set(dashboardState.imdbWatchlistItems.map(\.id)) }
+    /// The index of the current state. It is cached until the state changes.
+    private var titleIndex: CargoTitleStateIndex {
+        let state = dashboardState
+        let stamp = CargoTitleIndexStamp(
+            lastUpdated: state.lastUpdated, catalogEntries: state.personalCatalog.entries.count,
+            saved: state.imdbLiteBookmarks.count, imported: state.imdbWatchlistItems.count,
+            library: state.libraryItems.count
+        )
+        if let cache = titleIndexCache, cache.stamp == stamp { return cache.index }
+        let index = state.titleStateIndex
+        titleIndexCache = (stamp, index)
+        return index
+    }
+
+    func titleState(for title: CargoPersonalTitle?) -> CargoTitleState? {
+        title?.ref.map { titleIndex.state(for: $0) }
+    }
 
     func isOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
-        guard !dashboardState.personalCatalog.isWatched(title) else { return false }
-        return dashboardState.imdbLiteBookmarks.contains { $0.title.personalTitle.matches(title) }
-            || title.imdbID.map(importedWatchlistIDs.contains) == true
+        titleState(for: title)?.onWatchlist == true
     }
 
     func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false) -> [CargoTitleMark] {
-        CargoTitleMark.marks(
-            for: title, catalog: dashboardState.personalCatalog,
-            onWatchlist: title.map(isOnWatchlist) ?? false, inLibrary: inLibrary
-        )
+        CargoTitleMark.marks(for: titleState(for: title), inLibrary: inLibrary)
     }
 
-    /// Add or Remove from Watchlist, then Mark Watched or Unwatched. The same on every page.
-    func titleStateActions(_ title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil) -> [RowAction] {
-        guard let title else { return [] }
+    /// Discover hides what the shared visibility rule hides. The state is live, so a title leaves at once.
+    func isVisibleInDiscover(_ hit: CargoIMDbLiteSearchHit, showWatched: Bool) -> Bool {
+        guard let state = titleState(for: hit.personalTitle) else { return true }
+        return CargoTitleVisibility.isVisible(state, in: .discover, showWatched: showWatched)
+    }
+
+    /// The one title menu as row actions. Names, order and eligibility come from `CargoTitleMenu`. The page
+    /// supplies the actions only it can run (Open, Play, Get, Share, Follow, Trash). Watchlist, Watched,
+    /// Not Interested and Copy run here. `libraryItemID` tells the menu about a file the state does not know.
+    func titleMenu(
+        for title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil, libraryItemID: String? = nil,
+        supplied: [CargoTitleAction: [RowAction]] = [:]
+    ) -> [RowAction] {
+        guard let title, var state = titleState(for: title) else {
+            return CargoTitleAction.allCases.flatMap { supplied[$0] ?? [] }
+        }
+        if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
         var actions: [RowAction] = []
-        let watched = dashboardState.personalCatalog.isWatched(title)
-        if let hit = hit ?? title.watchlistHit {
-            let saved = isIMDbLiteBookmarked(hit)
-            // A title from the imported IMDb list is already on the Watchlist.
-            if saved || !isOnWatchlist(title) {
-                actions.append(RowAction(title: saved ? "Remove from Watchlist" : "Add to Watchlist") { [weak self] in
-                    self?.performTitleChange(leaving: saved ? .leaveToWatch(title.listKey) : nil) {
-                        try await $0.setIMDbLiteBookmark(hit, isSaved: !saved)
-                    }
-                })
+        for item in CargoTitleMenu.items(for: state) {
+            if let rows = supplied[item.action] {
+                actions += rows
+            } else if let row = stateAction(item, title: title, state: state, hit: hit) {
+                actions.append(row)
             }
         }
-        actions.append(RowAction(title: watched ? "Mark Unwatched" : "Mark Watched") { [weak self] in
-            let leaving: CargoUndoAction = watched ? .leaveWatched(title.listKey) : .leaveToWatch(title.listKey)
-            self?.performTitleChange(leaving: leaving) {
-                try await $0.editPersonalCatalog(.setWatched(
-                    title: title, episode: nil, watched: !watched, requestID: UUID()
-                ))
-            }
-        })
         return actions
+    }
+
+    private func stateAction(
+        _ item: CargoTitleMenuItem, title: CargoPersonalTitle, state: CargoTitleState, hit: CargoIMDbLiteSearchHit?
+    ) -> RowAction? {
+        switch item.action {
+        case .watchlist:
+            guard let hit = hit ?? title.watchlistHit else { return nil }
+            let saved = isIMDbLiteBookmarked(hit)
+            return RowAction(title: item.title) { [weak self] in
+                self?.performTitleChange(leaving: saved ? .leaveToWatch(title.listKey) : nil) {
+                    try await $0.setIMDbLiteBookmark(hit, isSaved: !saved)
+                }
+            }
+        case .watched:
+            return RowAction(title: item.title) { [weak self] in
+                let leaving: CargoUndoAction = state.isWatched ? .leaveWatched(title.listKey) : .leaveToWatch(title.listKey)
+                self?.performTitleChange(leaving: leaving) {
+                    try await $0.editPersonalCatalog(.setWatched(
+                        title: title, episode: nil, watched: !state.isWatched, requestID: UUID()
+                    ))
+                }
+            }
+        case .notInterested:
+            return RowAction(title: item.title) { [weak self] in
+                self?.performTitleChange(leaving: state.isNotInterested ? nil : .leaveToWatch(title.listKey)) {
+                    try await $0.editPersonalCatalog(.setNotInterested(
+                        title: title, notInterested: !state.isNotInterested, requestID: UUID()
+                    ))
+                }
+            }
+        case .copy:
+            return RowAction(title: item.title) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(title.displayTitle, forType: .string)
+            }
+        default:
+            return nil
+        }
     }
 
     /// `leaving` hides the title from that list while the change runs.
@@ -58,6 +119,34 @@ extension CargoCoordinator {
         } else {
             Task { await operation() }
         }
+    }
+}
+
+extension CargoState {
+    /// The Mac's state in the Kit types the title rules read. Library items carry only what identity needs.
+    var titleStateIndex: CargoTitleStateIndex {
+        func kitMetadata(_ meta: TMDBMetadata) -> CargoRemoteKit.CargoRemoteTitleMetadata {
+            CargoRemoteKit.CargoRemoteTitleMetadata(
+                tmdbID: meta.tmdbID, imdbID: meta.imdbID, mediaType: meta.mediaType.rawValue, posterURL: nil,
+                overview: nil, rating: nil, externalURL: "", episodeCounts: [:]
+            )
+        }
+        let imported = imdbWatchlistItems.map { item in
+            CargoRemoteKit.CargoRemoteWatchlistItem(
+                id: item.id, title: item.title, year: item.year, titleType: item.titleType, addedAt: item.addedAt,
+                metadata: metadata[item.id].map(kitMetadata)
+            )
+        }
+        let library = libraryItems.map { item in
+            CargoRemoteKit.CargoRemoteLibraryItem(
+                id: item.id, kind: item.kind == .movie ? .movie : .show, title: item.title, year: item.year,
+                relativePath: "", sizeBytes: 0, addedAt: item.addedAt, seasonCount: 0, episodeCount: 0, episodes: [:],
+                metadata: metadata[item.id].map(kitMetadata)
+            )
+        }
+        return CargoTitleStateIndex(
+            personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: imported, library: library
+        )
     }
 }
 

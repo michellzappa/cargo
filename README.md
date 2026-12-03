@@ -8,7 +8,7 @@ Cargo is a movie and TV library app for Mac and iPhone. Use it to find titles, k
 - **Watchlist.** Save titles in Cargo and browse an imported IMDb watchlist. Open a title to see credits, seasons and episodes, and available ratings from TMDB, IMDb, Rotten Tomatoes, and Metacritic.
 - **Library.** Browse the movies and series on your resident Mac. Press **Play** to watch on this device or on an Apple TV that runs Cargo. On iPhone and iPad, you can choose subtitles and resume from a position saved on the resident.
 - **Subscriptions.** Follow series and feeds. See upcoming episodes and track releases through the episode ledger.
-- **Pipeline.** Use **Find Releases** on any title (a window on Mac, an action on the title on iPhone) to search Chill, send a selected release to Put.io, and follow it through Transfers, Files, and Inbox. Cargo can resume downloads, identify and organize video files, and fetch subtitles.
+- **Pipeline.** Use **Get** on any title (a window on Mac, an action on the title on iPhone and Apple TV) to search Chill, send a selected release to Put.io, and follow it through Transfers, Files, and Inbox. Cargo can resume downloads, identify and organize video files, and fetch subtitles.
 - **Theater and History.** Create an expiring screening link from the library. Use History to review viewing entries and transfer or sync activity.
 
 The Mac sidebar groups these pages under **Catalog** and **Pipeline**. On iPhone, **Discover**, **Watchlist**, and **Library** have their own tabs. The remaining pages and Settings are under **More**.

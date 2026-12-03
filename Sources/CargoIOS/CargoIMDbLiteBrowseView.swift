@@ -233,6 +233,10 @@ struct CargoIMDbLiteBrowseView: View {
                 get: { browser.filters.hideOnWatchlist },
                 set: { browser.setHideOnWatchlist($0); filtersChanged() }
             ))
+            Toggle("Show Watched", isOn: Binding(
+                get: { browser.showWatched },
+                set: { browser.setShowWatched($0); filtersChanged() }
+            ))
             if browser.hasActiveState {
                 Button("Clear", systemImage: "xmark.circle", role: .destructive) {
                     browser.clear()
@@ -369,12 +373,12 @@ struct CargoIMDbLiteBrowseView: View {
         } else if !hits.isEmpty {
             if viewMode == .posters {
                 CargoPosterGrid {
-                    ForEach(hits) { hit in
+                    ForEach(visibleHits) { hit in
                         posterTile(hit)
                     }
                 }
             } else {
-                ForEach(hits) { hit in
+                ForEach(visibleHits) { hit in
                     titleRow(hit)
                     Divider()
                 }
@@ -471,29 +475,20 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private func titleMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
-        Button("View Details", systemImage: "info.circle") {
-            selectedDetail = detail(for: hit)
-        }
-        Button("Find Releases", systemImage: "magnifyingglass") {
-            startReleaseSearch(for: hit)
-        }
-        .disabled(!model.isConnected)
-
-        CargoTitleStateMenu(title: hit.personalTitle, hit: hit)
-
-        if let libraryItem = libraryItem(for: hit) {
-            CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
-            Button("Open in Library", systemImage: "film.stack") {
-                model.requestedLibraryItem = libraryItem
-            }
-        }
+        CargoTitleMenuView(
+            title: hit.personalTitle, hit: hit,
+            handlers: [
+                .open: { selectedDetail = detail(for: hit) },
+                .get: { startReleaseSearch(for: hit) }
+            ],
+            custom: libraryItem(for: hit).map { item in
+                [.play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 })]
+            } ?? [:]
+        )
     }
 
     private func marks(for hit: CargoIMDbLiteSearchHit) -> [CargoTitleMark] {
-        CargoTitleMark.marks(
-            for: hit.personalTitle, catalog: model.snapshot?.personalCatalog,
-            onWatchlist: model.isIMDbLiteBookmarked(hit) || hit.isWatchlisted, inLibrary: hit.libraryItemID != nil
-        )
+        model.titleMarks(for: hit.personalTitle, inLibrary: hit.libraryItemID != nil)
     }
 
     private func startReleaseSearch(for hit: CargoIMDbLiteSearchHit) {
@@ -632,14 +627,25 @@ struct CargoIMDbLiteBrowseView: View {
         return model.snapshot?.library.first(where: { $0.id == libraryItemID })
     }
 
+    /// The shared visibility rule on the loaded list. A text search shows everything. The state is live,
+    /// so a title that leaves Discover goes at once and returns after Undo.
+    private var visibleHits: [CargoIMDbLiteSearchHit] {
+        guard browser.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return hits }
+        return hits.filter { model.isVisibleInDiscover($0, showWatched: browser.showWatched) }
+    }
+
     private func subtitle(for hit: CargoIMDbLiteSearchHit) -> String {
-        [
+        let watched: String? = model.titleState(for: hit.personalTitle).flatMap { state in
+            guard state.isWatched else { return nil }
+            return "Watched" + (state.watchedAt.map { " " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
+        }
+        let parts: [String?] = [
             hit.mediaType == .movie ? "Movie" : "TV",
             hit.year.map { String($0) },
-            hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" }
+            hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" },
+            watched
         ]
-        .compactMap { $0 }
-        .joined(separator: " · ")
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {

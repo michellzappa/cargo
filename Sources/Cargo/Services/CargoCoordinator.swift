@@ -1,3 +1,4 @@
+import struct CargoRemoteKit.CargoTitleStateIndex
 import struct CargoRemoteKit.CargoTitleOffer
 import struct CargoRemoteKit.CargoAdvisorReport
 import struct CargoRemoteKit.CargoRemoteKnownScreen
@@ -29,6 +30,9 @@ struct CargoBackgroundCycleSummary: Sendable {
 
 @MainActor
 final class CargoCoordinator {
+    /// The title state index for the current state. Rebuilt when the state stamp changes.
+    var titleIndexCache: (stamp: CargoTitleIndexStamp, index: CargoTitleStateIndex)?
+
     let imdbLitePageCache = CargoIMDbLiteCache<CargoIMDbLiteProviderPageKey, CargoIMDbLiteSearchPage>(
         capacity: 64, lifetime: 300, fallbackLifetime: 86_400
     )

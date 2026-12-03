@@ -32,6 +32,7 @@ struct CargoTVOSBrowseRoute: Hashable {
 struct CargoTVOSDiscoverView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @AppStorage("discoverKind") private var kind: CargoDiscoverKind = .movie
+    @AppStorage("discoverShowWatched") private var showWatched = false
     @State private var genres: [CargoIMDbLiteGenre] = []
     @State private var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
 
@@ -56,9 +57,12 @@ struct CargoTVOSDiscoverView: View {
                     .frame(maxWidth: 560)
                     .focusSection()
 
+                    Toggle("Show Watched", isOn: $showWatched)
+                        .frame(maxWidth: 560)
+
                     ForEach(rows, id: \.title) { row in
                         CargoTVOSDiscoverRow(title: row.title, kind: kind, source: row.source)
-                            .id("\(kind.rawValue)|\(row.title)")
+                            .id("\(kind.rawValue)|\(row.title)|\(showWatched)")
                     }
                     if !kindGenres.isEmpty {
                         CargoTVOSShelf(title: "Genres") {
@@ -112,9 +116,15 @@ private struct CargoTVOSDiscoverRow: View {
     let kind: CargoDiscoverKind
     let source: CargoDiscoverQuerySource
 
-    @State private var hits: [CargoIMDbLiteSearchHit] = []
+    @AppStorage("discoverShowWatched") private var showWatched = false
+    @State private var loaded: [CargoIMDbLiteSearchHit] = []
     @State private var error: String?
     @State private var isLoading = true
+
+    /// The shared visibility rule on the loaded list. The state is live, so a title leaves at once.
+    private var hits: [CargoIMDbLiteSearchHit] {
+        loaded.filter { model.isVisibleInDiscover($0, showWatched: showWatched) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -152,7 +162,9 @@ private struct CargoTVOSDiscoverRow: View {
         isLoading = true
         error = nil
         do {
-            hits = try await model.discover(CargoDiscoverQuery(kind: kind, source: source)).results
+            loaded = try await model.discover(
+                CargoDiscoverQuery(kind: kind, source: source, showWatched: showWatched)
+            ).results
         } catch {
             guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
@@ -201,10 +213,15 @@ struct CargoTVOSBrowseView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let route: CargoTVOSBrowseRoute
 
-    @State private var hits: [CargoIMDbLiteSearchHit] = []
+    @AppStorage("discoverShowWatched") private var showWatched = false
+    @State private var loaded: [CargoIMDbLiteSearchHit] = []
     @State private var nextPage: Int? = 1
     @State private var isLoading = false
     @State private var error: String?
+
+    private var hits: [CargoIMDbLiteSearchHit] {
+        loaded.filter { model.isVisibleInDiscover($0, showWatched: showWatched) }
+    }
 
     var body: some View {
         ScrollView {
@@ -233,7 +250,7 @@ struct CargoTVOSBrowseView: View {
         }
         .scrollIndicators(.hidden)
         .cargoScreenBackground()
-        .task { if hits.isEmpty { await loadNext() } }
+        .task { if loaded.isEmpty { await loadNext() } }
     }
 
     private func loadNext() async {
@@ -242,9 +259,11 @@ struct CargoTVOSBrowseView: View {
         error = nil
         defer { isLoading = false }
         do {
-            let result = try await model.discover(CargoDiscoverQuery(kind: route.kind, source: route.source, page: page))
-            var seen = Set(hits.map(\.id))
-            hits.append(contentsOf: result.results.filter { seen.insert($0.id).inserted })
+            let result = try await model.discover(
+                CargoDiscoverQuery(kind: route.kind, source: route.source, page: page, showWatched: showWatched)
+            )
+            var seen = Set(loaded.map(\.id))
+            loaded.append(contentsOf: result.results.filter { seen.insert($0.id).inserted })
             nextPage = result.nextPage.flatMap { $0 > page ? $0 : nil }
         } catch {
             guard !Task.isCancelled else { return }
@@ -296,6 +315,7 @@ struct CargoTVOSHitPoster: View {
             }
         }
         .buttonStyle(.borderless)
+        .contextMenu { CargoTVOSHitActions(hit: hit) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
     }
@@ -351,5 +371,36 @@ struct CargoTVOSHitPoster: View {
         parts.append(hit.mediaType == .movie ? "Movie" : "Series")
         if let badgeText { parts.append(badgeText) }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// The long-press menu of a title that is not in the Library. Names and order come from `CargoTitleMenu`.
+struct CargoTVOSHitActions: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let hit: CargoIMDbLiteSearchHit
+
+    private static let supported: Set<CargoTitleAction> = [.watchlist, .watched, .notInterested]
+
+    var body: some View {
+        if let state = model.snapshot?.titleState(for: hit.personalTitle) {
+            let personal = hit.personalTitle
+            ForEach(CargoTitleMenu.items(for: state, supported: Self.supported)) { entry in
+                switch entry.action {
+                case .watchlist:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setOnWatchlist(hit, saved: !state.savedInCargo) }
+                    }
+                case .watched:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setWatched(personal, watched: !state.isWatched) }
+                    }
+                case .notInterested:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setNotInterested(personal, !state.isNotInterested) }
+                    }
+                default: EmptyView()
+                }
+            }
+        }
     }
 }

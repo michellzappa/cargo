@@ -35,8 +35,7 @@ struct CargoSeriesSubscriptionMenuAction: View {
     var body: some View {
         if case .subscribeSeries(let imdbID, let tmdbID, let title, let year)? = action {
             let subscribed = model.seriesSubscription(imdbID: imdbID, tmdbID: tmdbID) != nil
-            Button(subscribed ? "Unsubscribe" : "Subscribe",
-                   systemImage: subscribed ? "minus.circle" : "dot.radiowaves.up.forward") {
+            Button(subscribed ? "Unfollow" : "Follow", systemImage: subscribed ? "bell.slash" : "bell") {
                 Task { await model.toggleSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
             }
         }

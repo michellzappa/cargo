@@ -219,10 +219,8 @@ struct CargoIMDbLitePersonView: View {
                             title: credit.title.title,
                             subtitle: titleSubtitle(credit.title),
                             posterURL: credit.title.posterURL,
-                            marks: CargoTitleMark.marks(
-                                for: credit.title.personalTitle, catalog: model.snapshot?.personalCatalog,
-                                onWatchlist: model.isIMDbLiteBookmarked(credit.title) || credit.title.isWatchlisted,
-                                inLibrary: credit.title.libraryItemID != nil
+                            marks: model.titleMarks(
+                                for: credit.title.personalTitle, inLibrary: credit.title.libraryItemID != nil
                             )
                         )
                     }
@@ -298,19 +296,15 @@ struct CargoIMDbLitePersonView: View {
 
     @ViewBuilder
     private func creditMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
-        Button("Find Releases", systemImage: "magnifyingglass") {
-            releaseSearchQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
-        }
-        .disabled(!model.isConnected)
-
-        CargoTitleStateMenu(title: hit.personalTitle, hit: hit)
-
-        if let libraryItem = libraryItem(for: hit) {
-            CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
-            Button("Open in Library", systemImage: "film.stack") {
-                model.requestedLibraryItem = libraryItem
-            }
-        }
+        CargoTitleMenuView(
+            title: hit.personalTitle, hit: hit,
+            handlers: [
+                .get: { releaseSearchQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year) }
+            ],
+            custom: libraryItem(for: hit).map { item in
+                [.play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 })]
+            } ?? [:]
+        )
     }
 
     private func titleSubtitle(_ hit: CargoIMDbLiteSearchHit) -> String {

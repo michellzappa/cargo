@@ -41,7 +41,7 @@ enum CargoDiscoverYearPreset: CaseIterable, Hashable, Sendable {
 /// One removable item in the active source and filter row.
 struct CargoDiscoverChip: Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
-        case source, genre, year, rating, hideInLibrary, hideOnWatchlist
+        case source, genre, year, rating, hideInLibrary, hideOnWatchlist, showWatched
     }
 
     let kind: Kind
@@ -76,6 +76,8 @@ final class CargoDiscoverBrowser {
     private(set) var filters: CargoDiscoverFilters
     private(set) var genreName: String?
     var searchText: String
+    /// Bring watched titles back into Discover. Not Interested titles stay hidden. Kept across launches.
+    private(set) var showWatched: Bool
 
     /// Streaming services per kind. The page loads them from the resident.
     private(set) var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
@@ -86,6 +88,7 @@ final class CargoDiscoverBrowser {
 
     static let ratingChoices: [Double?] = [nil, 6, 7, 8]
     static let defaultsKeyPrefix = "cargo.discover.lastSource."
+    static let showWatchedKey = "cargo.discover.showWatched"
 
     init(
         kind: CargoDiscoverKind = .movie,
@@ -98,12 +101,15 @@ final class CargoDiscoverBrowser {
         self.source = Self.remembered(for: kind, in: defaults) ?? .trending
         self.filters = CargoDiscoverFilters()
         self.searchText = ""
+        self.showWatched = defaults.bool(forKey: Self.showWatchedKey)
     }
 
     // MARK: Query
 
     func query(page: Int = 1) -> CargoDiscoverQuery {
-        CargoDiscoverQuery(kind: kind, source: source, filters: filters, searchText: searchText, page: page)
+        CargoDiscoverQuery(
+            kind: kind, source: source, filters: filters, searchText: searchText, page: page, showWatched: showWatched
+        )
     }
 
     // MARK: Kind and source
@@ -172,6 +178,11 @@ final class CargoDiscoverBrowser {
     func setHideInLibrary(_ value: Bool) { filters.hideInLibrary = value }
     func setHideOnWatchlist(_ value: Bool) { filters.hideOnWatchlist = value }
 
+    func setShowWatched(_ value: Bool) {
+        showWatched = value
+        defaults.set(value, forKey: Self.showWatchedKey)
+    }
+
     /// Resets to Trending with no filters. The search text stays.
     func clear() {
         source = .trending
@@ -194,6 +205,7 @@ final class CargoDiscoverBrowser {
         if let rating = filters.minRating { chips.append(.init(kind: .rating, label: "Rating \(Int(rating))+")) }
         if filters.hideInLibrary { chips.append(.init(kind: .hideInLibrary, label: "Hide in Library")) }
         if filters.hideOnWatchlist { chips.append(.init(kind: .hideOnWatchlist, label: "Hide on Watchlist")) }
+        if showWatched { chips.append(.init(kind: .showWatched, label: "Showing Watched")) }
         return chips
     }
 
@@ -205,6 +217,7 @@ final class CargoDiscoverBrowser {
         case .rating: setMinRating(nil)
         case .hideInLibrary: setHideInLibrary(false)
         case .hideOnWatchlist: setHideOnWatchlist(false)
+        case .showWatched: setShowWatched(false)
         }
     }
 

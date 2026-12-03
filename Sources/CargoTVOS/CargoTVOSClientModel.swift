@@ -145,8 +145,34 @@ final class CargoTVOSClientModel {
         titleDetails[key] = result
     }
 
+    /// The shared state of a title: the same value the Mac and iPhone read.
+    func titleState(for item: CargoRemoteLibraryItem) -> CargoTitleState? {
+        snapshot?.titleState(for: item.personalTitle)
+    }
+
     func isOnWatchlist(_ item: CargoRemoteLibraryItem) -> Bool {
-        item.personalTitle.map { snapshot?.isOnWatchlist($0) == true } ?? false
+        titleState(for: item)?.onWatchlist == true
+    }
+
+    func isNotInterested(_ item: CargoRemoteLibraryItem) -> Bool {
+        titleState(for: item)?.isNotInterested == true
+    }
+
+    func setNotInterested(_ title: CargoPersonalTitle, _ notInterested: Bool) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.editPersonalCatalog(.setNotInterested(
+                title: title, notInterested: notInterested, requestID: UUID()
+            )))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Discover hides what the shared visibility rule hides. The state is live, so a title leaves at once.
+    func isVisibleInDiscover(_ hit: CargoIMDbLiteSearchHit, showWatched: Bool) -> Bool {
+        guard let state = snapshot?.titleState(for: hit.personalTitle) else { return true }
+        return CargoTitleVisibility.isVisible(state, in: .discover, showWatched: showWatched)
     }
 
     /// The Watchlist action for a title: nil when Cargo cannot change it, for
@@ -163,6 +189,28 @@ final class CargoTVOSClientModel {
         do {
             snapshot = try await api.execute(.editPersonalCatalog(.setWatched(
                 title: title, episode: episode?.personalEpisode, watched: watched, requestID: UUID()
+            )))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    func setOnWatchlist(_ hit: CargoIMDbLiteSearchHit, saved: Bool) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.setIMDbLiteBookmark(
+                CargoIMDbLiteBookmarkRequest(key: hit.id, title: saved ? hit : nil, isSaved: saved)
+            )
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    func setWatched(_ title: CargoPersonalTitle, watched: Bool) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.editPersonalCatalog(.setWatched(
+                title: title, episode: nil, watched: watched, requestID: UUID()
             )))
         } catch {
             actionError = error.localizedDescription
