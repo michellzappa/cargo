@@ -15,6 +15,14 @@ extension CargoCoordinator {
         chillStatus = "Token saved · testing…"
     }
 
+    /// True when a token is saved but no check has passed yet, or the last
+    /// check failed. A failed check (network down at launch, a Chill outage)
+    /// must not leave a saved token unused until the next launch, so the next
+    /// search or chart load tries again.
+    var needsChillVerification: Bool {
+        !isChillConnected && !(chillClient is UnconfiguredChillClient)
+    }
+
     func verifyChillConnection() async {
         do {
             let profile = try await chillClient.fetchProfile()
@@ -65,7 +73,7 @@ extension CargoCoordinator {
     /// The stateless core of a Chill search, shared by this Mac's Discover
     /// page and by remote clients searching through the resident.
     func chillReleases(matching query: String) async throws -> [ChillSearchResult] {
-        if !isChillConnected, chillStatus.hasPrefix("Token saved") {
+        if needsChillVerification {
             await verifyChillConnection()
         }
         guard isChillConnected else {
