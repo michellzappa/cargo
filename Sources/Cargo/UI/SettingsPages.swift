@@ -977,7 +977,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         listStack.orientation = .vertical
         listStack.alignment = .leading
         listStack.spacing = 6
-        row("Shelves", listStack)
+        fullWidthRow(listStack)
         note("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed.")
 
         section("TMDB")
@@ -1003,7 +1003,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
 
     private func buildShelfTable() {
         let columns: [(id: String, title: String, width: CGFloat)] = [
-            ("name", "Name", 105), ("folder", "Folder", 100), ("takes", "Takes", 130), ("genres", "Genres", 105)
+            ("name", "Name", 140), ("folder", "Folder", 140), ("takes", "Takes", 150), ("genres", "Genres", 160)
         ]
         for column in columns {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
@@ -1013,8 +1013,10 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
             shelfTable.addTableColumn(tableColumn)
         }
         shelfTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        shelfTable.rowHeight = 24
+        shelfTable.rowHeight = 30
+        shelfTable.intercellSpacing = NSSize(width: 12, height: 0)
         shelfTable.usesAlternatingRowBackgroundColors = true
+        shelfTable.style = .inset
         shelfTable.allowsMultipleSelection = false
         shelfTable.allowsEmptySelection = true
         shelfTable.dataSource = self
@@ -1024,7 +1026,9 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         shelfScroll.hasVerticalScroller = true
         shelfScroll.borderType = .bezelBorder
         shelfScroll.translatesAutoresizingMaskIntoConstraints = false
-        shelfScroll.widthAnchor.constraint(equalToConstant: SettingsForm.contentWidth).isActive = true
+        shelfScroll.widthAnchor.constraint(
+            equalToConstant: SettingsForm.labelColumnWidth + 14 + SettingsForm.contentWidth
+        ).isActive = true
         let height = shelfScroll.heightAnchor.constraint(equalToConstant: 160)
         height.isActive = true
         shelfScrollHeight = height
@@ -1179,6 +1183,25 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        shelfCellContent(tableColumn, row: row).map(Self.centeredCell)
+    }
+
+    /// Text fields and pop-ups have different heights. Each cell centers its
+    /// control on the row, so every column lines up.
+    private static func centeredCell(_ content: NSView) -> NSView {
+        let cell = NSTableCellView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
+            content.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+        ])
+        if let field = content as? NSTextField { cell.textField = field }
+        return cell
+    }
+
+    private func shelfCellContent(_ tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let rows = shelfRows
         guard let column = tableColumn?.identifier, rows.indices.contains(row) else { return nil }
         let shelf = rows[row]
@@ -1194,8 +1217,8 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         case "takes":
             if shelf.isBuiltIn { return staticCell(column, shelf.media.displayName) }
             let popup = NSPopUpButton(frame: .zero, pullsDown: false)
-            popup.controlSize = .small
-            popup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            popup.controlSize = .regular
+            popup.font = .systemFont(ofSize: NSFont.systemFontSize)
             popup.isBordered = false
             for choice in CargoShelfMedia.allCases {
                 popup.addItem(withTitle: choice.displayName)
@@ -1218,8 +1241,8 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
                 return field
             }
             let popup = NSPopUpButton(frame: .zero, pullsDown: true)
-            popup.controlSize = .small
-            popup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            popup.controlSize = .regular
+            popup.font = .systemFont(ofSize: NSFont.systemFontSize)
             popup.isBordered = false
             let names = shelf.genreIDs.map { id in genreCatalog.first { $0.id == id }?.name ?? String(id) }
             popup.addItem(withTitle: names.isEmpty ? "None" : names.joined(separator: ", "))
@@ -1238,12 +1261,11 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
     }
 
     private func textCell(_ column: NSUserInterfaceItemIdentifier) -> NSTextField {
-        if let reused = shelfTable.makeView(withIdentifier: column, owner: self) as? NSTextField { return reused }
         let field = NSTextField()
         field.identifier = column
         field.isBordered = false
         field.drawsBackground = false
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
         field.lineBreakMode = .byTruncatingTail
         field.cell?.usesSingleLineMode = true
         field.delegate = self
@@ -1252,7 +1274,8 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
 
     private func staticCell(_ column: NSUserInterfaceItemIdentifier, _ text: String) -> NSTextField {
         let field = NSTextField(labelWithString: text)
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.identifier = column
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
         field.textColor = .secondaryLabelColor
         field.lineBreakMode = .byTruncatingTail
         return field
@@ -1733,5 +1756,16 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
             let value = max(0, Int(maxViewersField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 5)
             save { $0.theaterDefaultMaxUniqueViewers = value }
         }
+    }
+}
+
+extension SettingsForm {
+    /// A control that spans the label and content columns, for a list that
+    /// needs the full width of the page. It has no label on the left.
+    func fullWidthRow(_ view: NSView) {
+        grid.addRow(with: [view, NSGridCell.emptyContentView])
+        let row = grid.row(at: grid.numberOfRows - 1)
+        row.mergeCells(in: NSRange(location: 0, length: 2))
+        row.cell(at: 0).xPlacement = .leading
     }
 }
