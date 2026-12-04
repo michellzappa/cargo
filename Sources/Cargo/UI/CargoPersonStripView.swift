@@ -103,7 +103,7 @@ final class CargoPersonStripView: NSView {
     private let title: String
     private let members: [CargoIMDbLiteCastMember]
     private let onSelect: ((Int, String) -> Void)?
-    private let scrollView = NSScrollView()
+    private let scrollView = CargoNestedScrollView()
     private let cardsStack = NSStackView()
     private var activePopover: NSPopover?
 
@@ -335,7 +335,7 @@ private final class AllCreditsPopoverViewController: NSViewController {
             row.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -20).isActive = true
         }
 
-        let scrollView = NSScrollView()
+        let scrollView = CargoNestedScrollView()
         scrollView.documentView = listStack
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
