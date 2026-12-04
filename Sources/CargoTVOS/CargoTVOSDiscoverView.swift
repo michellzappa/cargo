@@ -156,14 +156,14 @@ private struct CargoTVOSDiscoverRow: View {
                 }
                 // An empty row shows nothing.
             } else {
-                CargoTVOSShelf(title: title) {
+                CargoTVOSShelf(title: title, firstID: hits.first?.id) {
                     ForEach(hits.prefix(20)) { hit in
                         CargoTVOSHitPoster(hit: hit)
                     }
                     CargoTVOSTile(
                         title: "See All", symbol: "square.grid.2x2.fill",
                         route: CargoTVOSBrowseRoute(title: "\(title) \(kind.title)", kind: kind, source: source),
-                        height: CargoTVOSTheme.posterHeight
+                        matchesPoster: true
                     )
                 }
             }
@@ -198,7 +198,8 @@ struct CargoTVOSTile: View {
     var symbol: String?
     var logoURL: URL?
     let route: CargoTVOSBrowseRoute
-    var height: CGFloat = 146
+    /// A tile in a poster row has the shape of a poster. Any other tile is a short card.
+    var matchesPoster = false
 
     var body: some View {
         NavigationLink(value: route) {
@@ -211,7 +212,7 @@ struct CargoTVOSTile: View {
                         }
                     }
                 } else if let symbol {
-                    Image(systemName: symbol).font(.system(size: 44, weight: .light))
+                    Image(systemName: symbol).font(.title.weight(.light))
                 }
                 Text(title)
                     .font(.cargoCardTitle)
@@ -219,7 +220,9 @@ struct CargoTVOSTile: View {
                     .lineLimit(2)
             }
             .padding(16)
-            .frame(width: CargoTVOSTheme.posterWidth, height: height)
+            .cargoColumnWidth(.poster)
+            .frame(minHeight: matchesPoster ? nil : 146)
+            .aspectRatio(matchesPoster ? CargoTVOSTheme.posterAspect : nil, contentMode: .fit)
         }
         .buttonStyle(.card)
         .accessibilityLabel(title)
@@ -269,6 +272,7 @@ struct CargoTVOSBrowseView: View {
         }
         .scrollIndicators(.hidden)
         .cargoScreenBackground()
+        .cargoFocusMemory(firstID: hits.first?.id)
         .task { if loaded.isEmpty { await loadNext() } }
     }
 
@@ -296,10 +300,14 @@ struct CargoTVOSHitGrid: View {
     let hits: [CargoIMDbLiteSearchHit]
     var onLastAppear: (() -> Void)?
 
-    private let columns = Array(
-        repeating: GridItem(.fixed(CargoTVOSTheme.posterWidth), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
-        count: 6
-    )
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
+            count: CargoTVOSTheme.columns(.poster, for: typeSize)
+        )
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
@@ -334,6 +342,7 @@ struct CargoTVOSHitPoster: View {
             }
         }
         .buttonStyle(.borderless)
+        .cargoFocusItem(hit.id)
         .contextMenu { CargoTVOSHitActions(hit: hit) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
@@ -345,7 +354,7 @@ struct CargoTVOSHitPoster: View {
                 url: CargoTVOSTheme.imageURL(hit.posterURL, width: "w500"),
                 symbol: hit.mediaType == .movie ? "film" : "tv"
             )
-            .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
+            .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
             .overlay(alignment: .topTrailing) {
                 CargoTVOSMarkIcons(marks: model.snapshot?.titleMarks(for: hit.personalTitle) ?? [])
             }
@@ -354,15 +363,16 @@ struct CargoTVOSHitPoster: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(hit.title)
                     .font(.cargoCardTitle)
-                    .lineLimit(1)
+                    .cargoTitleLines()
                 if let year = hit.year {
                     Text(String(year))
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: CargoTVOSTheme.posterWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .cargoColumnWidth(.poster)
     }
 
     @ViewBuilder

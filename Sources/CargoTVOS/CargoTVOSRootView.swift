@@ -95,7 +95,6 @@ struct CargoTVOSSettingsView: View {
                     }
                     ForEach(items) { item in
                         CargoDeviceRow(item: item, iconSize: 64)
-                            .focusable()
                     }
                 }
                 Section("General") {
