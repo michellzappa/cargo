@@ -223,7 +223,8 @@ final class PlaybackTests: XCTestCase {
             token: "test-token",
             playbackSessions: CargoPlaybackSessionStore(mediaEngine: TheaterMediaEngine(cacheRoot: directory.appendingPathComponent("cache")))
         )
-        let server = CargoHTTPServer(configuration: .init(host: "127.0.0.1", port: 0)) { request in
+        let metrics = CargoStreamMetrics()
+        let server = CargoHTTPServer(configuration: .init(host: "127.0.0.1", port: 0), streamMetrics: metrics) { request in
             await router.handle(request)
         }
         try server.start()
@@ -333,5 +334,13 @@ final class PlaybackTests: XCTestCase {
         XCTAssertTrue((200..<300).contains(newerRevoked.statusCode))
         let (_, expired) = try await request(session.playbackURL)
         XCTAssertFalse((200..<300).contains(expired.statusCode))
+
+        let stream = metrics.snapshot()
+        XCTAssertEqual(stream.activeTransfers, 0)
+        XCTAssertEqual(stream.completedTransfers, 1)
+        XCTAssertEqual(stream.interruptedTransfers, 0)
+        XCTAssertEqual(stream.failedRequests, 1)
+        XCTAssertEqual(stream.lastDelivery?.bytes, Int64(rangeBody.count))
+        XCTAssertEqual(stream.lastFailureStatus, expired.statusCode)
     }
 }

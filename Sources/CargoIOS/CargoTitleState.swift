@@ -52,37 +52,72 @@ extension CargoClientModel {
 }
 
 /// The one title menu. Names, order and eligibility come from `CargoTitleMenu`. The call site supplies
-/// the actions only it can run (open, get, share, follow, trash) and the Play control. Watchlist, Watched,
-/// Not Interested and Copy run here.
+/// the actions only it can run and any custom controls. This view runs Watchlist, Watched, Not Interested, Copy and Keep Forever.
 struct CargoTitleMenuView: View {
     @Environment(CargoClientModel.self) private var model
     let title: CargoPersonalTitle?
     var hit: CargoIMDbLiteSearchHit?
     /// Actions the call site runs. An action with no handler is not listed, except the ones this view runs.
     var handlers: [CargoTitleAction: () -> Void] = [:]
-    /// Controls that own their behavior, such as Play, Follow and the Theater share choices.
+    /// Controls that own their behavior, such as Play and pending trash requests.
     var custom: [CargoTitleAction: AnyView] = [:]
+    var follow: CargoTitleDetailAction?
+    var theaterItem: CargoRemoteLibraryItem?
+    var onShare: ((CargoTheaterShareSelection) -> Void)?
+    var showsRewatch = false
 
     var body: some View {
         if let title, let state = model.titleState(for: title) {
-            ForEach(CargoTitleMenu.items(for: state)) { item in
-                if let view = custom[item.action] {
-                    view
-                } else {
-                    row(item, title: title, state: state)
+            let items = CargoTitleMenu.items(for: state, supported: supported(for: title))
+            let status = items.filter { [.watchlist, .watched, .notInterested].contains($0.action) }
+            ForEach(items.filter { [.play, .get].contains($0.action) }) { item in
+                row(item, title: title, state: state)
+            }
+            if let open = items.first(where: { $0.action == .open }) {
+                row(open, title: title, state: state)
+            }
+            if !status.isEmpty {
+                Menu("Watch Status", systemImage: "bookmark") {
+                    ForEach(status) { item in row(item, title: title, state: state) }
+                    if showsRewatch, state.isWatched, title.mediaType == .movie {
+                        CargoLogAnotherWatchButton(title: title, episode: nil)
+                    }
                 }
+            }
+            ForEach(items.filter { [.shareInTheater, .follow, .copy, .keep, .trash].contains($0.action) }) { item in
+                row(item, title: title, state: state)
             }
         }
     }
 
+    private func supported(for title: CargoPersonalTitle) -> Set<CargoTitleAction> {
+        var supported: Set<CargoTitleAction> = [.watched, .notInterested, .copy, .keep]
+        supported.formUnion(handlers.keys)
+        supported.formUnion(custom.keys)
+        if hit != nil || title.watchlistHit != nil { supported.insert(.watchlist) }
+        if follow != nil { supported.insert(.follow) }
+        if theaterItem != nil, onShare != nil { supported.insert(.shareInTheater) }
+        return supported
+    }
+
     @ViewBuilder
     private func row(_ item: CargoTitleMenuItem, title: CargoPersonalTitle, state: CargoTitleState) -> some View {
-        switch item.action {
-        case .watchlist, .watched, .notInterested, .copy, .keep:
-            stateButton(item, title: title, state: state)
-        default:
-            if let handler = handlers[item.action] {
-                Button(item.title, systemImage: item.symbolName, role: item.isDestructive ? .destructive : nil, action: handler)
+        if let view = custom[item.action] {
+            view
+        } else {
+            switch item.action {
+            case .watchlist, .watched, .notInterested, .copy, .keep:
+                stateButton(item, title: title, state: state)
+            case .shareInTheater:
+                if let theaterItem, let onShare {
+                    CargoTheaterShareMenuAction(item: theaterItem, action: item, onShare: onShare)
+                }
+            case .follow:
+                CargoSeriesSubscriptionMenuAction(action: follow, item: item)
+            default:
+                if let handler = handlers[item.action] {
+                    Button(item.title, systemImage: item.symbolName, role: item.isDestructive ? .destructive : nil, action: handler)
+                }
             }
         }
     }
@@ -130,6 +165,23 @@ struct CargoTitleMenuView: View {
         default:
             EmptyView()
         }
+    }
+}
+
+struct CargoLogAnotherWatchButton: View {
+    @Environment(CargoClientModel.self) private var model
+    let title: CargoPersonalTitle
+    let episode: CargoPersonalEpisode?
+
+    var body: some View {
+        Button("Log Another Watch") {
+            Task {
+                await model.execute(.editPersonalCatalog(.recordRewatch(
+                    title: title, episode: episode, requestID: UUID()
+                )))
+            }
+        }
+        .disabled(!model.isConnected)
     }
 }
 

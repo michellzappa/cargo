@@ -15,6 +15,7 @@ struct CargoPlayButton: View {
     var episode: Int? = nil
     var style: Style = .card
     var busy = false
+    var menuItem: CargoTitleMenuItem?
     let onLocal: (CargoPlaybackRequest) -> Void
 
     var body: some View {
@@ -22,7 +23,7 @@ struct CargoPlayButton: View {
             switch style {
             case .card:
                 control
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glassProminent)
                     .buttonBorderShape(.roundedRectangle(radius: 12))
                     .disabled(busy)
             case .row:
@@ -65,13 +66,14 @@ struct CargoPlayButton: View {
 
     @ViewBuilder
     private var label: some View {
-        let title = busy ? "Opening Player…" : "Play"
+        let title = busy ? "Opening Player…" : menuItem?.title ?? "Play"
+        let symbol = menuItem?.symbolName ?? "play.fill"
         if style == .card {
-            Label(title, systemImage: "play.fill")
+            Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
         } else {
-            Label(title, systemImage: "play.fill")
+            Label(title, systemImage: symbol)
         }
     }
 
@@ -98,13 +100,17 @@ struct CargoPlayButton: View {
 /// Play in a long-press menu, for a title that is a movie in the Library.
 /// A series plays from its episode rows.
 struct CargoPlayMenuItem: View {
+    @Environment(CargoClientModel.self) private var model
     let item: CargoRemoteLibraryItem?
     var busy = false
     let onLocal: (CargoPlaybackRequest) -> Void
 
     var body: some View {
         if let item, item.kind == .movie {
-            CargoPlayButton(itemID: item.id, style: .menu, busy: busy, onLocal: onLocal)
+            let menuItem = model.titleState(for: item.personalTitle).flatMap {
+                CargoTitleMenu.items(for: $0, supported: [.play]).first
+            }
+            CargoPlayButton(itemID: item.id, style: .menu, busy: busy, menuItem: menuItem, onLocal: onLocal)
         }
     }
 }

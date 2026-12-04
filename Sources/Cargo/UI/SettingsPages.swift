@@ -5,9 +5,9 @@ import HouseKit
 import ItsytvCore
 
 extension SettingsWindowController {
-    /// Library · Sources · Automation · Playback · Services · Devices · Theater · General · About.
     static func cargo(
         coordinator: CargoCoordinator,
+        diagnostics: CargoDiagnosticsPage,
         devicesPage: ((DevicesPage) -> Void)? = nil
     ) -> SettingsWindowController {
         let devices = DevicesPage(coordinator: coordinator)
@@ -20,6 +20,7 @@ extension SettingsWindowController {
             SettingsPage("Playback", symbol: "play.rectangle", controller: PlaybackPage(coordinator: coordinator)),
             SettingsPage("Services", symbol: "tv", controller: ServicesPage(coordinator: coordinator)),
             SettingsPage("Devices", symbol: "network", controller: devices),
+            SettingsPage("Diagnostics", symbol: "waveform.path", controller: diagnostics),
             SettingsPage("Theater", symbol: "popcorn", controller: TheaterSettingsPage(coordinator: coordinator)),
             SettingsPage("General", symbol: "gearshape", controller: GeneralPage(
                 launchAtLogin: (

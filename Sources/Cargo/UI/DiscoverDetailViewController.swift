@@ -62,7 +62,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let scrollView = NSScrollView()
     private let contentStack = NSStackView()
     private let heroCard = NSVisualEffectView()
-    private let backdropView = NSImageView()
+    private let backdropView = DiscoverBackdropView()
     private let factsSkeleton = TitleDetailSkeleton(height: 20, widths: [56, 64, 47])
     private let synopsisSkeleton = TitleDetailSkeleton(height: 52, widths: [0, 0, 144], vertical: true)
     private let castSkeleton = TitleDetailSkeleton(height: 86, widths: [58, 58, 58])
@@ -140,6 +140,7 @@ final class DiscoverDetailViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
+        view.clipsToBounds = true
 
         let topBar = NSStackView()
         topBar.orientation = .horizontal
@@ -1036,6 +1037,14 @@ final class DiscoverDetailViewController: NSViewController {
         presentAsSheet(trailer)
     }
 
+}
+
+/// The scroll pane and aspect constraint size the backdrop. Image pixels
+/// must never contribute a minimum size to the dashboard window.
+private final class DiscoverBackdropView: NSImageView {
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
 }
 
 private final class TitleDetailSkeleton: NSView {

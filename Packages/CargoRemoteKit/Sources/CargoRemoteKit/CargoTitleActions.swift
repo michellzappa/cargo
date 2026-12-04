@@ -28,6 +28,13 @@ public struct CargoTitleMenuItem: Equatable, Identifiable, Sendable {
 }
 
 public enum CargoTitleMenu {
+    public static let get = CargoTitleMenuItem(
+        action: .get, title: "Get", symbolName: "arrow.down.circle", isDestructive: false
+    )
+    public static let shareInTheater = CargoTitleMenuItem(
+        action: .shareInTheater, title: "Share in Theater", symbolName: "person.2.wave.2", isDestructive: false
+    )
+
     /// The items for a title.
     ///
     /// - Open: always. Play or Resume: when the Library has the title. Get: when it does not.
@@ -46,8 +53,8 @@ public enum CargoTitleMenu {
         add(.open, "Open", "info.circle")
         if state.isInLibrary {
             add(.play, state.canResume ? "Resume" : "Play", "play.fill")
-        } else {
-            add(.get, "Get", "arrow.down.circle")
+        } else if supported.contains(.get) {
+            items.append(get)
         }
         if !state.isWatched {
             // A title from the imported IMDb list is already on the Watchlist and Cargo cannot remove it.
@@ -62,7 +69,7 @@ public enum CargoTitleMenu {
             add(.notInterested, state.isNotInterested ? "Undo Not Interested" : "Not Interested",
                 state.isNotInterested ? "eye" : "eye.slash")
         }
-        if state.isInLibrary { add(.shareInTheater, "Share in Theater", "person.2.wave.2") }
+        if state.isInLibrary, supported.contains(.shareInTheater) { items.append(shareInTheater) }
         if state.ref.mediaType == .tv {
             let followed = state.series?.isFollowed == true
             add(.follow, followed ? "Unfollow" : "Follow", followed ? "bell.slash" : "bell")

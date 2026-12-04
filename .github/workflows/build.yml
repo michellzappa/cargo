@@ -31,6 +31,7 @@ jobs:
           { read -r build; read -r commit; } < <(./scripts/build-number.sh)
           echo "APP_BUILD=$build" >> "$GITHUB_ENV"
           echo "APP_COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)" >> "$GITHUB_ENV"
       - name: Build
         run: xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Debug -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
       - name: Test
@@ -39,6 +40,6 @@ jobs:
       - name: Build (Release)
         run: xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Release -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
       - name: Build iOS companion
-        run: xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
+        run: xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedData MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
       - name: Build tvOS companion
         run: xcodebuild build -project Cargo.xcodeproj -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet

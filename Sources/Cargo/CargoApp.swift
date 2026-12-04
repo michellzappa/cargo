@@ -18,9 +18,18 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let notificationService = CargoNotificationService()
     private lazy var mainWindowController = MainWindowController(coordinator: coordinator)
     private var devicesPage: DevicesPage?
-    private lazy var settingsWindowController = SettingsWindowController.cargo(coordinator: coordinator) { [weak self] page in
-        self?.devicesPage = page
-    }
+    private let connectionSampler = CargoConnectionSampler()
+    private let streamMetrics = CargoStreamMetrics()
+    private lazy var settingsWindowController = SettingsWindowController.cargo(
+        coordinator: coordinator,
+        diagnostics: CargoDiagnosticsPage(
+            sampler: connectionSampler,
+            streamMetrics: streamMetrics,
+            playerRegistry: remotePlayerRegistry,
+            listenerStatus: { [weak self] in self?.residentListenerStatus ?? "Stopped" }
+        ),
+        devicesPage: { [weak self] page in self?.devicesPage = page }
+    )
     private lazy var remoteAPIController = CargoRemoteController(coordinator: coordinator)
     private let remoteAPIEventFeed = CargoRemoteEventFeed()
     private lazy var remotePlayerRegistry = CargoRemotePlayerRegistry(presence: coordinator.remotePresenceRegistry)
@@ -30,6 +39,11 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var remoteAPIScope: CargoRemoteNetworkScope?
     private var theaterServer: TheaterHTTPServer?
     private var theaterServerConfig: TheaterHTTPServer.Configuration?
+
+    private var residentListenerStatus: String {
+        guard remoteAPIServer != nil, let scope = remoteAPIScope else { return "Stopped" }
+        return "\(scope.displayName) · Port \(CargoHTTPServer.Configuration.defaultPort)"
+    }
 
     static func main() {
         if CargoCLI.isInvocation { CargoCLI.runAndExit() }
@@ -198,13 +212,14 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 playerRegistry: remotePlayerRegistry,
                 knownScreens: coordinator.knownScreens,
                 screenPairings: coordinator.screenPairings,
-                waker: coordinator.screenWaker
+                waker: coordinator.screenWaker,
+                connectionSampler: connectionSampler
             )
             let configuration = CargoHTTPServer.Configuration(
                 host: scope.bindHost,
                 port: CargoHTTPServer.Configuration.defaultPort
             )
-            let server = CargoHTTPServer(configuration: configuration) { request in
+            let server = CargoHTTPServer(configuration: configuration, streamMetrics: streamMetrics) { request in
                 await router.handle(request)
             }
             try server.start()

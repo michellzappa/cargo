@@ -40,7 +40,6 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     private var activeTask: Task<Void, Never>?
 
     private var posterGridController: PosterGridViewController?
-    private var detailController: DiscoverDetailViewController?
 
     private lazy var scopePicker: NSPopUpButton = {
         let picker = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -288,11 +287,15 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return viewMode == .posters
     }
 
+    override func titleCardVisibilityChanged() {
+        super.titleCardVisibilityChanged()
+        updatePresentation()
+    }
+
     private func updatePresentation() {
         guard let posterGridController else { return }
-        let showingDetail = detailController != nil
-        let showingGrid = !showingDetail && shouldShowPosterGrid
-        list.view.isHidden = showingDetail || showingGrid
+        let showingGrid = !showsTitleCard && shouldShowPosterGrid
+        list.view.isHidden = showsTitleCard || showingGrid
         posterGridController.view.isHidden = !showingGrid
         schedulePaginationCheck()
     }
@@ -370,42 +373,23 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return values.isEmpty ? nil : values.joined(separator: " / ")
     }
 
-    private func showDetail(for hit: CargoIMDbLiteSearchHit) {
-        dismissDetail()
+    func showDetail(for hit: CargoIMDbLiteSearchHit) {
         let detail = DiscoverDetailViewController(
             seed: DiscoverTitle(hit: hit),
             coordinator: coordinator,
-            onBack: { [weak self] in self?.dismissDetail() },
+            onBack: { [weak self] in self?.closeTitleCard() },
             onPersonSelected: { [weak self] id, name in
-                self?.dismissDetail()
+                self?.closeTitleCard()
                 self?.openPerson(id: id, name: name)
             },
             onCompanySelected: { [weak self] company in
-                self?.dismissDetail()
+                self?.closeTitleCard()
                 self?.browse(company: company)
             },
             onTitleSelected: { [weak self] nextHit in self?.showDetail(for: nextHit) },
             backButtonTitle: "Back to Discover"
         )
-        detailController = detail
-        addChild(detail)
-        detail.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(detail.view)
-        NSLayoutConstraint.activate([
-            detail.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            detail.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            detail.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            detail.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ])
-        updatePresentation()
-    }
-
-    private func dismissDetail() {
-        guard let detail = detailController else { return }
-        detail.view.removeFromSuperview()
-        detail.removeFromParent()
-        detailController = nil
-        updatePresentation()
+        presentTitleCard(detail)
     }
 
     private func loadInitialTitlesIfAvailable() {
@@ -421,7 +405,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         Task { @MainActor [weak self] in
             guard let self else { return }
             paginationCheckPending = false
-            guard detailController == nil, selectedPersonName == nil, view.window?.isVisible == true,
+            guard !showsTitleCard, selectedPersonName == nil, view.window?.isVisible == true,
                   !view.isHiddenOrHasHiddenAncestor, !isLoading else { return }
             view.layoutSubtreeIfNeeded()
             if scope == .people, list.isNearScrollEnd {
@@ -528,7 +512,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     private func returnToTitles() {
-        dismissDetail()
+        closeTitleCard()
         scope = .titles
         scopePicker.selectItem(at: CargoDiscoverScope.titles.rawValue)
         selectedPerson = nil
@@ -639,7 +623,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         if isLoading, scope == .titles, titleResults.isEmpty { hasRequestedTitles = false }
         activeTask?.cancel()
         isLoading = false
-        dismissDetail()
+        closeTitleCard()
         selectedPerson = nil
         selectedPersonName = nil
         loadError = nil
@@ -734,7 +718,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     @objc private func backToPeople() {
-        dismissDetail()
+        closeTitleCard()
         activeTask?.cancel()
         selectedPerson = nil
         selectedPersonName = nil
@@ -745,7 +729,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     @objc private func submitSearch(_ sender: NSSearchField) {
         let query = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        dismissDetail()
+        closeTitleCard()
         if scope == .titles {
             browser.searchText = query
             reloadTitlesFromBrowser()

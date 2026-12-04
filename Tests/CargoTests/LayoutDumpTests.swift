@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 import XCTest
 @testable import Cargo
 
@@ -6,6 +7,56 @@ import XCTest
 /// and its list fills the content pane. Prints the frame tree for inspection.
 @MainActor
 final class LayoutDumpTests: XCTestCase {
+    func testDiscoverDetailPreservesWindowSizeWhenArtworkLoads() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoDiscoverLayoutTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        let coordinator = CargoCoordinator(store: store, client: UnconfiguredPutIOClient(), chillClient: UnconfiguredChillClient())
+        let dashboard = MainWindowController(coordinator: coordinator)
+        let window = try XCTUnwrap(dashboard.window)
+        window.isRestorable = false
+        window.setFrameAutosaveName("")
+        dashboard.navigation.select(.discover)
+        let page = try XCTUnwrap(dashboard.navigation.currentPage as? IMDbLiteDiscoverPageViewController)
+        let header = try XCTUnwrap(page.view.subviews.first { $0 is CargoWrappingView })
+        let hit = CargoIMDbLiteSearchHit(
+            tmdbID: 1, imdbID: nil, mediaType: .movie, title: String(repeating: "A long title ", count: 32),
+            year: nil, overview: nil, posterURL: nil, tmdbRating: nil, libraryItemID: nil, isWatchlisted: false
+        )
+
+        for width in [820.0, 1020.0, 1450.0] {
+            window.setContentSize(NSSize(width: width, height: 680))
+            window.layoutIfNeeded()
+            let frame = window.frame
+            page.showDetail(for: hit)
+            window.layoutIfNeeded()
+            XCTAssertEqual(window.frame, frame, "Opening a title at width \(width)")
+            XCTAssertTrue(header.isHidden)
+
+            let detail = try XCTUnwrap(page.children.compactMap { $0 as? DiscoverDetailViewController }.first)
+            let scroll = try XCTUnwrap(detail.view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let stack = try XCTUnwrap(scroll.documentView as? NSStackView)
+            let artwork = try XCTUnwrap(stack.arrangedSubviews.first as? NSImageView)
+            artwork.image = NSImage(size: NSSize(width: 3_000, height: 1_688), flipped: false) { _ in true }
+            artwork.isHidden = false
+            window.layoutIfNeeded()
+
+            XCTAssertEqual(artwork.intrinsicContentSize.width, NSView.noIntrinsicMetric)
+            XCTAssertEqual(window.frame, frame, "Loading artwork at width \(width)")
+            XCTAssertEqual(stack.frame.width, scroll.contentView.bounds.width, accuracy: 1)
+            XCTAssertLessThanOrEqual(artwork.frame.height, 360)
+            XCTAssertGreaterThan(artwork.frame.height, 0)
+
+            let topBar = try XCTUnwrap(detail.view.subviews.compactMap { $0 as? NSStackView }.first)
+            let backButton = try XCTUnwrap(topBar.arrangedSubviews.first as? NSButton)
+            backButton.performClick(nil)
+            window.layoutIfNeeded()
+            XCTAssertFalse(header.isHidden)
+            XCTAssertEqual(window.frame, frame, "Returning to Discover at width \(width)")
+        }
+    }
+
     func testPagesFillContentPane() throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("CargoLayoutTests-\(UUID().uuidString)", isDirectory: true)

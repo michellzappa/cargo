@@ -466,6 +466,19 @@ public struct CargoIMDbLiteEpisode: Codable, Equatable, Identifiable, Sendable {
 
     public var id: String { "S\(seasonNumber)E\(episodeNumber)" }
 
+    /// Keep library episodes visible while metadata loads or when TMDB omits them.
+    public static func seasonEpisodes(
+        season: Int,
+        metadata: [Self],
+        libraryNumbers: [Int]
+    ) -> [Self] {
+        let missingNumbers = Set(libraryNumbers).subtracting(metadata.map(\.episodeNumber))
+        let libraryOnly = missingNumbers.map { number in
+            Self(seasonNumber: season, episodeNumber: number, title: "Episode \(number)", isAired: true)
+        }
+        return (metadata + libraryOnly).sorted { $0.episodeNumber < $1.episodeNumber }
+    }
+
     public init(
         seasonNumber: Int,
         episodeNumber: Int,
@@ -2235,26 +2248,31 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return discovery
     }
 
-    public func health() async throws -> CargoAPIHealth { try await get("v1/health") }
+    public func health() async throws -> CargoAPIHealth {
+        try await request(url: baseURL.appendingPathComponent("v1/health"), timeout: 5)
+    }
+    public func connectionMetrics() async throws -> CargoConnectionMetrics {
+        try await request(url: baseURL.appendingPathComponent("v1/connection/metrics"), timeout: 5)
+    }
     public func snapshot() async throws -> CargoRemoteSnapshot { try await get("v1/state") }
     public func presence() async throws -> CargoRemotePresence { try await get("v1/presence") }
     public func events(since: UInt64? = nil) async throws -> CargoRemoteEvent {
         var components = URLComponents(url: baseURL.appendingPathComponent("v1/events"), resolvingAgainstBaseURL: false)
         if let since { components?.queryItems = [URLQueryItem(name: "since", value: String(since))] }
         guard let url = components?.url else { throw ClientError.invalidResponse }
-        return try await request(url: url)
+        return try await request(url: url, timeout: 10)
     }
 
     public func registerPresence(_ registration: CargoRemotePresenceRegistration) async throws -> CargoRemotePresence {
-        try await post("v1/presence/register", body: registration)
+        try await post("v1/presence/register", body: registration, timeout: 5)
     }
 
     public func heartbeatPresence(clientID: UUID) async throws -> CargoRemotePresence {
-        try await post("v1/presence/heartbeat", body: CargoRemotePresenceHeartbeat(id: clientID))
+        try await post("v1/presence/heartbeat", body: CargoRemotePresenceHeartbeat(id: clientID), timeout: 5)
     }
 
     public func unregisterPresence(clientID: UUID) async throws -> CargoRemotePresence {
-        try await post("v1/presence/unregister", body: CargoRemotePresenceHeartbeat(id: clientID))
+        try await post("v1/presence/unregister", body: CargoRemotePresenceHeartbeat(id: clientID), timeout: 5)
     }
 
     public func search(query: String) async throws -> CargoRemoteSearchState {

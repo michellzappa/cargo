@@ -196,6 +196,7 @@ class PageViewController: NSViewController {
     let list = ListTableViewController()
     private var header: CargoWrappingView?
     private var titleCard: DiscoverDetailViewController?
+    private let titleCardHost = CargoTitleCardHostView()
     var showsTitleCard: Bool { titleCard != nil }
 
     /// Secondary line shown under the window title.
@@ -276,34 +277,47 @@ class PageViewController: NSViewController {
     }
 
     func openTitleCard(_ seed: DiscoverTitle) {
-        closeTitleCard()
         let detail = DiscoverDetailViewController(
             seed: seed, coordinator: coordinator,
             onBack: { [weak self] in self?.closeTitleCard() },
             onTitleSelected: { [weak self] in self?.openTitleCard(DiscoverTitle(hit: $0)) },
             backButtonTitle: "Back to \(page.title)"
         )
+        presentTitleCard(detail)
+    }
+
+    func presentTitleCard(_ detail: DiscoverDetailViewController) {
+        closeTitleCard()
         titleCard = detail
         addChild(detail)
-        detail.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(detail.view)
+        // The host sets the frame. With no autoresizing constraints the
+        // layout engine shrinks the detail to its fitting height.
+        detail.view.translatesAutoresizingMaskIntoConstraints = true
+        detail.view.autoresizingMask = []
+        titleCardHost.translatesAutoresizingMaskIntoConstraints = false
+        titleCardHost.clipsToBounds = true
+        titleCardHost.addSubview(detail.view)
+        detail.view.frame = titleCardHost.bounds
+        view.addSubview(titleCardHost)
         NSLayoutConstraint.activate([
-            detail.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            detail.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            detail.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            detail.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            titleCardHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            titleCardHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            titleCardHost.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            titleCardHost.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         titleCardVisibilityChanged()
     }
 
     func titleCardVisibilityChanged() {
+        header?.isHidden = showsTitleCard
         list.view.isHidden = showsTitleCard
     }
 
-    private func closeTitleCard() {
+    func closeTitleCard() {
         guard let titleCard else { return }
         titleCard.view.removeFromSuperview()
         titleCard.removeFromParent()
+        titleCardHost.removeFromSuperview()
         self.titleCard = nil
         titleCardVisibilityChanged()
     }
@@ -442,6 +456,14 @@ class PageViewController: NSViewController {
         case .needsReview: .highlight("In Inbox")
         case .failed: .failure(status.displayName)
         }
+    }
+}
+
+/// Resize the detail from the dashboard pane. Keep its fitting size out of
+/// the window's constraint system when metadata or artwork changes.
+private final class CargoTitleCardHostView: NSView {
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        subviews.first?.frame = bounds
     }
 }
 
@@ -1132,6 +1154,7 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     override func titleCardVisibilityChanged() {
+        super.titleCardVisibilityChanged()
         updateWatchlistPresentation()
     }
 
@@ -1446,7 +1469,6 @@ final class LibraryPageViewController: PageViewController {
 
     private var viewMode = ViewMode.posters
     private var posterGridController: PosterGridViewController?
-    private var detailController: DiscoverDetailViewController?
     private var searchQuery = ""
 
     private lazy var clearSearchButton: NSButton = {
@@ -1578,7 +1600,7 @@ final class LibraryPageViewController: PageViewController {
 
     func openSearchResult(id: String) {
         guard let item = coordinator.dashboardState.libraryItems.first(where: { $0.id == id }) else { return }
-        if detailController != nil { hideDetail() }
+        closeTitleCard()
         showDetail(for: item, metadata: coordinator.dashboardState.metadata[item.id])
     }
 
@@ -1762,9 +1784,14 @@ final class LibraryPageViewController: PageViewController {
         sections().flatMap(\.rows)
     }
 
+    override func titleCardVisibilityChanged() {
+        super.titleCardVisibilityChanged()
+        updateLibraryPresentation()
+    }
+
     private func updateLibraryPresentation() {
         guard let posterGridController else { return }
-        if detailController != nil {
+        if showsTitleCard {
             setHidden(true, for: list.view)
             setHidden(true, for: posterGridController.view)
             return
@@ -1780,7 +1807,7 @@ final class LibraryPageViewController: PageViewController {
     }
 
     private func showDetail(for item: LibraryItem, metadata: TMDBMetadata?) {
-        guard detailController == nil else { return }
+        guard !showsTitleCard else { return }
         let title = DiscoverTitle(
             id: item.id,
             title: item.title,
@@ -1800,7 +1827,7 @@ final class LibraryPageViewController: PageViewController {
         let detail = DiscoverDetailViewController(
             seed: title,
             coordinator: coordinator,
-            onBack: { [weak self] in self?.hideDetail() },
+            onBack: { [weak self] in self?.closeTitleCard() },
             onShareInTheater: { [weak self] in
                 self?.shareLibraryItemInTheater(item, singleEpisode: false)
             },
@@ -1809,25 +1836,7 @@ final class LibraryPageViewController: PageViewController {
             } : nil,
             backButtonTitle: "Back to Library"
         )
-        detailController = detail
-        addChild(detail)
-        detail.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(detail.view)
-        NSLayoutConstraint.activate([
-            detail.view.leadingAnchor.constraint(equalTo: list.view.leadingAnchor),
-            detail.view.trailingAnchor.constraint(equalTo: list.view.trailingAnchor),
-            detail.view.topAnchor.constraint(equalTo: list.view.topAnchor),
-            detail.view.bottomAnchor.constraint(equalTo: list.view.bottomAnchor)
-        ])
-        updateLibraryPresentation()
-    }
-
-    private func hideDetail() {
-        guard let detail = detailController else { return }
-        detail.view.removeFromSuperview()
-        detail.removeFromParent()
-        detailController = nil
-        updateLibraryPresentation()
+        presentTitleCard(detail)
     }
 
     @objc private func sortChanged(_ sender: NSPopUpButton) {

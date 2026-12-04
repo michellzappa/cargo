@@ -26,8 +26,10 @@ struct CargoTVOSPlayerView: View {
     let onFinish: () async -> Void
     let onClose: () -> Void
 
-    @State private var isPreparingResume = false
+    @State private var itemReady = false
+    @State private var resumeAttempt = 0
     @State private var resumeFailed = false
+    @State private var startOver = false
     @State private var lastSavedPosition: Double?
     @State private var showsUpNext = false
     @State private var autoplayStarted = false
@@ -69,48 +71,57 @@ struct CargoTVOSPlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            if let player {
-                CargoTVOSSystemPlayer(
-                    player: player,
-                    nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
-                    showsCancel: autoplayStarted,
-                    sleepTimer: controller.sleepTimer,
-                    episodes: seasonEpisodes,
-                    currentEpisode: session.season.flatMap { season in
-                        session.episode.map { CargoEpisodeKey(season: season, episode: $0) }
-                    },
-                    onPlayNext: onPlayNext,
-                    onCancel: cancelAutoplay,
-                    onPlayEpisode: onPlayEpisode,
-                    onSetSleepTimer: { controller.setSleepTimer($0) }
-                )
-                .ignoresSafeArea()
-                .onReceive(NotificationCenter.default.publisher(
-                    for: AVPlayerItem.didPlayToEndTimeNotification,
-                    object: player.currentItem
-                )) { _ in
-                    completed = true
-                    let stopsAtEnd = controller.sleepTimer?.atEndOfItem == true
-                    // The sleep timer for "End of this episode" is done: the player closes next.
-                    controller.sleepTimer = nil
-                    checkpoint()
-                    if nextEpisode != nil, !stopsAtEnd {
-                        // Up Next: the countdown task plays the next episode.
-                        autoplayStarted = true
-                    } else {
-                        // Back to the title page. Its main button now offers the next episode.
-                        Task {
-                            try? await Task.sleep(for: .seconds(3))
-                            if completed { onClose() }
+            if let player, let item = player.currentItem {
+                if isReady, failure == nil {
+                    CargoTVOSSystemPlayer(
+                        player: player,
+                        nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
+                        showsCancel: autoplayStarted,
+                        sleepTimer: controller.sleepTimer,
+                        episodes: seasonEpisodes,
+                        currentEpisode: session.season.flatMap { season in
+                            session.episode.map { CargoEpisodeKey(season: season, episode: $0) }
+                        },
+                        onPlayNext: onPlayNext,
+                        onCancel: cancelAutoplay,
+                        onPlayEpisode: onPlayEpisode,
+                        onSetSleepTimer: { controller.setSleepTimer($0) }
+                    )
+                    .ignoresSafeArea()
+                }
+                Color.clear
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
+                        if status == .readyToPlay { itemReady = true }
+                        if status == .failed { showFailure(for: item) }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(
+                        for: AVPlayerItem.didPlayToEndTimeNotification,
+                        object: item
+                    )) { _ in
+                        completed = true
+                        let stopsAtEnd = controller.sleepTimer?.atEndOfItem == true
+                        // The sleep timer for "End of this episode" is done: the player closes next.
+                        controller.sleepTimer = nil
+                        checkpoint()
+                        if nextEpisode != nil, !stopsAtEnd {
+                            // Up Next: the countdown task plays the next episode.
+                            autoplayStarted = true
+                        } else {
+                            // Back to the title page. Its main button now offers the next episode.
+                            Task {
+                                try? await Task.sleep(for: .seconds(3))
+                                if completed { onClose() }
+                            }
                         }
                     }
-                }
-                .onReceive(NotificationCenter.default.publisher(
-                    for: AVPlayerItem.failedToPlayToEndTimeNotification,
-                    object: player.currentItem
-                )) { _ in
-                    failure = player.currentItem?.error?.localizedDescription ?? "The video could not be played."
-                }
+                    .onReceive(NotificationCenter.default.publisher(
+                        for: AVPlayerItem.failedToPlayToEndTimeNotification,
+                        object: item
+                    )) { _ in
+                        showFailure(for: item)
+                    }
             }
 
             if let banner = controller.bannerText {
@@ -179,12 +190,13 @@ struct CargoTVOSPlayerView: View {
                     HStack(spacing: 28) {
                         Button("Try Resume Again") {
                             resumeFailed = false
-                            Task { await seekAndPlay() }
+                            resumeAttempt += 1
                         }
                         .cargoPrimaryButtonStyle()
                         Button("Start Over") {
                             resumeFailed = false
-                            Task { await startFromBeginning() }
+                            startOver = true
+                            resumeAttempt += 1
                         }
                         .cargoSecondaryButtonStyle()
                     }
@@ -194,7 +206,8 @@ struct CargoTVOSPlayerView: View {
             } else if !isReady, showsOpening {
                 VStack(spacing: 24) {
                     ProgressView()
-                    Text(isPreparingResume ? "Preparing to Resume…" : "Opening \(session.title)…")
+                    Text(startPosition == nil || startPosition == 0 || startOver
+                        ? "Opening \(session.title)…" : "Preparing to Resume…")
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                 }
@@ -214,6 +227,22 @@ struct CargoTVOSPlayerView: View {
             }
             autoplayCountdown = nil
             onPlayNext()
+        }
+        .task(id: player?.currentItem) {
+            guard let item = player?.currentItem else { return }
+            await applyExternalMetadata(to: item)
+        }
+        .task(id: player?.currentItem) {
+            guard let item = player?.currentItem, let asset = item.asset as? AVURLAsset else { return }
+            await loadAudio(from: asset)
+        }
+        .task(id: player?.currentItem) {
+            guard let item = player?.currentItem, subtitleGroup == nil,
+                  let asset = item.asset as? AVURLAsset else { return }
+            await loadSubtitles(from: asset, for: item)
+        }
+        .task(id: itemReady ? resumeAttempt : nil) {
+            if itemReady, !isReady, failure == nil { await seekAndPlay() }
         }
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
@@ -294,65 +323,53 @@ struct CargoTVOSPlayerView: View {
             failure = "The resident returned an invalid playback address."
             return
         }
-        isPreparingResume = startPosition != nil
         let asset = AVURLAsset(url: url)
-        let group = try? await asset.loadMediaSelectionGroup(for: .legible)
-        let audible = try? await asset.loadMediaSelectionGroup(for: .audible)
-        guard !Task.isCancelled else { return }
         let item = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.allowsExternalPlayback = false
-        controller.subtitleGroup = group
-        controller.audioGroup = audible
+        if subtitlePreference != .system {
+            await loadSubtitles(from: asset, for: item)
+        }
+        guard !Task.isCancelled else { return }
         controller.player = newPlayer
+    }
+
+    private func loadAudio(from asset: AVURLAsset) async {
+        let group = try? await asset.loadMediaSelectionGroup(for: .audible)
+        guard !Task.isCancelled else { return }
+        controller.audioGroup = group
+    }
+
+    private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
+        let group = try? await asset.loadMediaSelectionGroup(for: .legible)
+        guard !Task.isCancelled else { return }
+        controller.subtitleGroup = group
         if subtitlePreference != .system, let group {
             applySubtitlePreference(subtitlePreference, to: item, in: group)
         }
-        Task { await applyExternalMetadata(to: item) }
-        await seekAndPlay()
     }
 
     private func seekAndPlay() async {
-        guard let player, let item = player.currentItem else { return }
-        if let position = startPosition, position > 0 {
-            let target = CMTime(seconds: position, preferredTimescale: 600)
-            if session.mode == .hls {
-                let clock = ContinuousClock()
-                let deadline = clock.now.advanced(by: .seconds(15))
-                while !item.seekableTimeRanges.contains(where: {
-                    let range = $0.timeRangeValue
-                    return target >= range.start && target < range.end
-                }) {
-                    guard !Task.isCancelled else { return }
-                    if clock.now >= deadline {
-                        resumeFailed = true
-                        return
-                    }
-                    try? await Task.sleep(for: .milliseconds(500))
-                }
-            }
-            let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
-            let didSeek = await player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance)
-            guard !Task.isCancelled else { return }
+        guard let player, let item = player.currentItem, !Task.isCancelled else { return }
+        if let position = startOver ? 0 : startPosition, startOver || position != 0 {
+            let didSeek = await CargoPlaybackStart.seek(player: player, item: item, position: position, mode: session.mode)
+            guard !Task.isCancelled, player.currentItem === item, failure == nil else { return }
             guard didSeek else {
-                resumeFailed = true
+                if startOver {
+                    failure = "The stream could not seek to its beginning."
+                } else {
+                    resumeFailed = true
+                }
                 return
             }
         }
         isReady = true
-        isPreparingResume = false
         player.play()
     }
 
-    private func startFromBeginning() async {
-        guard let player else { return }
-        let didSeek = await player.seek(to: .zero)
-        guard didSeek else {
-            failure = "The stream could not seek to its beginning."
-            return
-        }
-        isReady = true
-        player.play()
+    private func showFailure(for item: AVPlayerItem) {
+        player?.pause()
+        failure = item.error?.localizedDescription ?? "The video could not be played."
     }
 
     private func checkpointPosition() -> Double? {

@@ -428,11 +428,8 @@ struct CargoTitleDetailView: View {
     @State private var finishedEnrichmentID: String?
     @State private var releaseSearchQuery: String?
     @State private var showingTrailer = false
-    @State private var bookmarkFeedback = 0
-    @State private var changingSubscription = false
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var theaterSelection: CargoTheaterShareSelection?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -506,12 +503,25 @@ struct CargoTitleDetailView: View {
     }
 
     private var libraryEpisodes: [CargoTitleDetailEpisode] {
-        guard let item = resolvedLibraryItem, item.kind == .show else { return detail.episodes }
-        return item.episodes.keys.sorted().flatMap { season in
-            item.episodes[season, default: []].sorted().map {
-                CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: $0)
+        let primary = resolvedLibraryItem
+        let libraryIDs = Set(model.titleState(for: personalTitle)?.libraryItemIDs ?? [])
+        var items = (model.snapshot?.library ?? []).filter {
+            $0.kind == .show && $0.id != primary?.id && libraryIDs.contains($0.id)
+        }
+        if let primary, primary.kind == .show { items.insert(primary, at: 0) }
+        guard !items.isEmpty else { return detail.episodes }
+        var episodes: [CargoEpisodeKey: CargoTitleDetailEpisode] = [:]
+        for item in items {
+            for (season, numbers) in item.episodes {
+                for number in numbers {
+                    let key = CargoEpisodeKey(season: season, episode: number)
+                    if episodes[key] == nil {
+                        episodes[key] = CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: number)
+                    }
+                }
             }
         }
+        return episodes.keys.sorted().compactMap { episodes[$0] }
     }
 
     private var hasReleaseAction: Bool {
@@ -527,8 +537,12 @@ struct CargoTitleDetailView: View {
     }
 
     private var personalTitle: CargoPersonalTitle? {
-        guard let hit = resolvedBookmarkHit else { return nil }
-        return .init(mediaType: hit.mediaType, tmdbID: hit.tmdbID, imdbID: hit.imdbID, title: hit.title, year: hit.year)
+        if let hit = resolvedBookmarkHit { return hit.personalTitle }
+        if let title = resolvedLibraryItem?.personalTitle { return title }
+        if case .subscribeSeries(let imdbID, let tmdbID, let title, let year)? = seriesSubscriptionAction {
+            return .init(mediaType: .tv, tmdbID: tmdbID, imdbID: imdbID, title: title, year: year)
+        }
+        return nil
     }
 
     var body: some View {
@@ -689,6 +703,22 @@ struct CargoTitleDetailView: View {
                         .accessibilityHidden(true)
                     }
 
+                    let localEpisodes = libraryEpisodes
+                    if !localEpisodes.isEmpty || enrichment?.seasonSummaries?.isEmpty == false || enrichment?.nextEpisodeToAir != nil {
+                        CargoSeasonsEpisodesView(
+                            tmdbID: enrichment?.tmdbID ?? resolvedLibraryItem?.metadata?.tmdbID ?? resolvedBookmarkHit?.tmdbID,
+                            showTitle: detail.title,
+                            seasons: enrichment?.seasonSummaries ?? [],
+                            nextEpisode: enrichment?.nextEpisodeToAir,
+                            libraryEpisodes: localEpisodes,
+                            preferredSeason: resolvedLibraryItem.flatMap { model.snapshot?.nextUp(for: $0).episode?.season },
+                            personalTitle: personalTitle,
+                            isOpeningPlayback: openingPlayback != nil,
+                            onPlay: { openingPlayback = $0 },
+                            onAction: performAction
+                        )
+                    }
+
                     if isLoadingDetails {
                         VStack(alignment: .leading, spacing: 8) {
                             detailSkeleton(width: 80, height: 14)
@@ -741,44 +771,6 @@ struct CargoTitleDetailView: View {
                                 Text(enrichment.directorOrCreator.joined(separator: ", "))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
-                    if let enrichment,
-                       enrichment.mediaType == "tv",
-                       let seasonSummaries = enrichment.seasonSummaries,
-                       !seasonSummaries.isEmpty {
-                        CargoSeasonsEpisodesView(
-                            tmdbID: enrichment.tmdbID,
-                            showTitle: enrichment.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? detail.title
-                                : enrichment.title,
-                            seasons: seasonSummaries,
-                            nextEpisode: enrichment.nextEpisodeToAir,
-                            ownedEpisodesBySeason: ownedEpisodesBySeason(for: enrichment),
-                            libraryShow: resolvedLibraryItem,
-                            personalTitle: personalTitle,
-                            onPlay: { openingPlayback = $0 },
-                            onAction: performAction
-                        )
-                    } else if !libraryEpisodes.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Episodes")
-                                .font(.headline)
-                            ForEach(libraryEpisodes) { episode in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(episode.label)
-                                        .font(.subheadline.weight(.semibold))
-                                    CargoPlayButton(
-                                        itemID: episode.libraryItemID,
-                                        season: episode.season,
-                                        episode: episode.episode,
-                                        style: .row,
-                                        busy: openingPlayback != nil,
-                                        onLocal: { openingPlayback = $0 }
-                                    )
-                                }
                             }
                         }
                     }
@@ -908,81 +900,73 @@ struct CargoTitleDetailView: View {
             }
     }
 
+    @ViewBuilder
     private var titleActions: some View {
-        let columns = dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 150, maximum: 224), spacing: 8, alignment: .leading)]
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-            if model.isConnected, let item = resolvedLibraryItem, item.kind == .movie {
-                CargoPlayButton(
-                    itemID: item.id, style: .card, busy: openingPlayback != nil,
-                    onLocal: { openingPlayback = $0 }
-                )
-            }
-            if model.snapshot?.theaterSharingEnabled == true, let item = resolvedLibraryItem {
-                ForEach(CargoTheaterShareSelection.choices(for: item), id: \.selection.id) { choice in
-                    titleAction(choice.label, icon: "play.rectangle") { theaterSelection = choice.selection }
-                        .disabled(!model.isConnected)
-                }
-            }
-            if let action = detail.action, !hasReleaseAction {
-                titleAction(actionLabel(for: action), icon: actionSymbol(for: action)) {
-                    performAction(action)
-                }
-            }
-            if model.isConnected || hasReleaseAction {
-                titleAction("Find Releases", icon: "magnifyingglass") {
-                    if let action = detail.action, hasReleaseAction {
-                        performAction(action)
-                    } else {
-                        releaseSearchQuery = releaseQuery
+        let playableMovie = model.isConnected && resolvedLibraryItem?.kind == .movie ? resolvedLibraryItem : nil
+        let canFindReleases = model.isConnected || hasReleaseAction
+        let state = model.titleState(for: personalTitle)
+        let theaterItem = model.snapshot?.theaterSharingEnabled == true ? resolvedLibraryItem : nil
+        let hasLibraryTitle = resolvedLibraryItem != nil || state?.isInLibrary == true
+        let showGet = canFindReleases && !hasLibraryTitle
+        let showMore = state != nil || theaterItem != nil || trailerRequest != nil || (hasLibraryTitle && canFindReleases)
+
+        if playableMovie != nil || showGet || showMore {
+            HStack(spacing: 8) {
+                if let playableMovie {
+                    CargoPlayButton(
+                        itemID: playableMovie.id, style: .card, busy: openingPlayback != nil,
+                        menuItem: state.flatMap { CargoTitleMenu.items(for: $0, supported: [.play]).first },
+                        onLocal: { openingPlayback = $0 }
+                    )
+                } else if showGet {
+                    let get = CargoTitleMenu.get
+                    Button(action: findReleases) {
+                        Label(get.title, systemImage: get.symbolName)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
                     }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .accessibilityHint("Finds releases for this title")
                 }
-            }
-            if let hit = resolvedBookmarkHit {
-                let saved = model.isIMDbLiteBookmarked(hit)
-                let listed = model.isOnWatchlist(hit.personalTitle)
-                titleAction(saved || listed ? "On Watchlist" : "Add to Watchlist",
-                            icon: saved || listed ? "bookmark.fill" : "bookmark") {
-                    Task {
-                        await model.setIMDbLiteBookmark(hit, isSaved: !saved)
-                        if model.isIMDbLiteBookmarked(hit) != saved {
-                            bookmarkFeedback += 1
+
+                if showMore {
+                    Menu {
+                        if hasLibraryTitle && canFindReleases {
+                            Button("Find Releases", systemImage: "magnifyingglass", action: findReleases)
                         }
+                        if trailerRequest != nil {
+                            Button("Watch Trailer", systemImage: "play.rectangle") { showingTrailer = true }
+                        }
+                        CargoTitleMenuView(
+                            title: personalTitle, hit: resolvedBookmarkHit,
+                            follow: seriesSubscriptionAction,
+                            theaterItem: theaterItem, onShare: { theaterSelection = $0 },
+                            showsRewatch: true
+                        )
+                        if let theaterItem, state?.isInLibrary != true {
+                            CargoTheaterShareMenuAction(item: theaterItem, action: CargoTitleMenu.shareInTheater) {
+                                theaterSelection = $0
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(minWidth: 34, minHeight: 34)
                     }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .accessibilityLabel("More Title Actions")
                 }
-                .accessibilityHint(saved ? "Removes this title from your Watchlist" : "Adds this title to your Watchlist")
-                .disabled(!model.isConnected || (listed && !saved))
-            }
-            if let title = personalTitle {
-                CargoWatchedControl(title: title, episode: nil)
-                if !model.isWatched(title) {
-                    let notInterested = model.isNotInterested(title)
-                    titleAction(notInterested ? "Undo Not Interested" : "Not Interested",
-                                icon: notInterested ? "eye" : "eye.slash") {
-                        Task { await model.setNotInterested(title, !notInterested) }
-                    }
-                    .disabled(!model.isConnected)
-                }
-            }
-            if trailerRequest != nil {
-                titleAction("Watch Trailer", icon: "play.rectangle") { showingTrailer = true }
-            }
-            if case .subscribeSeries(let imdbID, let tmdbID, let title, let year)? = seriesSubscriptionAction {
-                let subscribed = model.seriesSubscription(imdbID: imdbID, tmdbID: tmdbID) != nil
-                titleAction(subscribed ? "Unfollow" : "Follow", icon: subscribed ? "bell.slash" : "bell") {
-                    changingSubscription = true
-                    Task {
-                        await model.toggleSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year)
-                        changingSubscription = false
-                    }
-                }
-                .disabled(changingSubscription || !model.isConnected)
-                .accessibilityHint(subscribed ? "Stops following this series" : "Follows new episodes only")
             }
         }
-        .controlSize(.regular)
-        .sensoryFeedback(.success, trigger: bookmarkFeedback)
+    }
+
+    private func findReleases() {
+        if let action = detail.action, hasReleaseAction {
+            performAction(action)
+        } else {
+            releaseSearchQuery = releaseQuery
+        }
     }
 
     private func detailSkeleton(width: CGFloat? = nil, height: CGFloat) -> some View {
@@ -1006,18 +990,6 @@ struct CargoTitleDetailView: View {
     private var trailerRequest: URLRequest? {
         guard let url = enrichment?.trailerURL else { return nil }
         return CargoTrailerEmbed.playbackRequest(for: url, bundleID: Bundle.main.bundleIdentifier)
-    }
-
-    private func titleAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-        }
-        .buttonBorderShape(.roundedRectangle(radius: 12))
-        .buttonStyle(.glass)
     }
 
     private func capsuleChip(_ text: String) -> some View {
@@ -1088,21 +1060,6 @@ struct CargoTitleDetailView: View {
         )
     }
 
-    private func ownedEpisodesBySeason(for enrichment: CargoIMDbLiteTitle) -> [Int: Set<Int>] {
-        var result: [Int: Set<Int>] = [:]
-        for episode in libraryEpisodes {
-            result[episode.season, default: []].insert(episode.episode)
-        }
-        if enrichment.tmdbID > 0, let library = model.snapshot?.library {
-            for item in library where item.kind == .show && item.metadata?.tmdbID == enrichment.tmdbID {
-                for (season, episodes) in item.episodes {
-                    result[season, default: []].formUnion(episodes)
-                }
-            }
-        }
-        return result
-    }
-
     private func performAction(_ action: CargoTitleDetailAction) {
         onAction(action)
         switch action {
@@ -1110,22 +1067,6 @@ struct CargoTitleDetailView: View {
             if dismissesAfterSearch { dismiss() }
         case .subscribeSeries:
             dismiss()
-        }
-    }
-
-    private func actionLabel(for action: CargoTitleDetailAction) -> String {
-        switch action {
-        case .searchReleases:
-            "Find Releases"
-        case .subscribeSeries:
-            "Subscribe"
-        }
-    }
-
-    private func actionSymbol(for action: CargoTitleDetailAction) -> String {
-        switch action {
-        case .searchReleases: "magnifyingglass"
-        case .subscribeSeries: "dot.radiowaves.left.and.right"
         }
     }
 }
@@ -1150,13 +1091,7 @@ struct CargoWatchedControl: View {
                     Button("Mark Unwatched") { setWatched(false) }
                     // A whole series has no single watch to log again.
                     if episode != nil || title.mediaType == .movie {
-                        Button("Log Another Watch") {
-                            Task {
-                                await model.execute(.editPersonalCatalog(.recordRewatch(
-                                    title: title, episode: episode, requestID: UUID()
-                                )))
-                            }
-                        }
+                        CargoLogAnotherWatchButton(title: title, episode: episode)
                     }
                 } label: {
                     label("Watched", systemImage: "checkmark.circle.fill")

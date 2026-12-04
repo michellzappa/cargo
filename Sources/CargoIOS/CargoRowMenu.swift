@@ -30,14 +30,21 @@ struct CargoCopyAction: View {
 
 struct CargoSeriesSubscriptionMenuAction: View {
     @Environment(CargoClientModel.self) private var model
+    @State private var changing = false
     let action: CargoTitleDetailAction?
+    let item: CargoTitleMenuItem
 
     var body: some View {
         if case .subscribeSeries(let imdbID, let tmdbID, let title, let year)? = action {
-            let subscribed = model.seriesSubscription(imdbID: imdbID, tmdbID: tmdbID) != nil
-            Button(subscribed ? "Unfollow" : "Follow", systemImage: subscribed ? "bell.slash" : "bell") {
-                Task { await model.toggleSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+            Button(item.title, systemImage: item.symbolName) {
+                changing = true
+                Task {
+                    await model.toggleSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year)
+                    changing = false
+                }
             }
+            .disabled(changing || !model.isConnected)
+            .accessibilityHint("Changes whether Cargo follows new episodes")
         }
     }
 }

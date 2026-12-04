@@ -41,6 +41,9 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     GENERATE_INFOPLIST_FILE: NO
     SWIFT_STRICT_CONCURRENCY: complete
+    # Xcode fallback for iOS. The device installer reads the release version
+    # from Resources/Info.plist, which also supplies the macOS release tag.
+    MARKETING_VERSION: "0.9.1"
     # Both are overridden on the command line by scripts/build-app.sh and the
     # release workflow (see scripts/build-number.sh); Xcode-only builds get these.
     CURRENT_PROJECT_VERSION: "0"
@@ -123,7 +126,6 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Resources/CargoIOS.entitlements
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: CargoAccent
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
@@ -147,7 +149,6 @@ targets:
         PRODUCT_NAME: CargoIOSShare
         INFOPLIST_FILE: Resources/CargoIOSShare-Info.plist
         CODE_SIGN_ENTITLEMENTS: Resources/CargoIOSShare.entitlements
-        CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
