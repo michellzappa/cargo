@@ -174,13 +174,14 @@ struct CargoPosterCard: View {
 
             Text(title)
                 .font(.headline)
-                .lineLimit(2, reservesSpace: true)
+                .lineLimit(2)
 
-            Text(subtitle ?? " ")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2, reservesSpace: true)
-                .accessibilityHidden(subtitle?.isEmpty != false)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
         }
         .contentShape(Rectangle())
     }
