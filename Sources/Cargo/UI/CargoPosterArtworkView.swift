@@ -11,6 +11,16 @@ final class CargoPosterArtworkView: NSView {
     private let markStack = NSStackView()
     private let markSize: CGFloat
 
+    /// True while a context menu or a selection belongs to this title. Draws
+    /// the shared focus treatment: a ring and a slight lift. It never animates,
+    /// so Reduce Motion needs no special case.
+    var isFocused = false {
+        didSet {
+            guard isFocused != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
     /// State icons in the top right corner.
     var marks: [CargoTitleMark] = [] {
         didSet {
@@ -105,8 +115,28 @@ final class CargoPosterArtworkView: NSView {
         layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
     }
 
+    /// The focus ring and lift, drawn over the artwork inside the rounded rect.
+    private func drawFocus() {
+        guard isFocused, !bounds.isEmpty else { return }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius)
+        shape.addClip()
+        NSColor.white.withAlphaComponent(0.10).setFill()
+        shape.fill()
+        let width: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 5 : 3
+        let ring = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2),
+            xRadius: max(0, cornerRadius - width / 2), yRadius: max(0, cornerRadius - width / 2)
+        )
+        ring.lineWidth = width
+        NSColor.keyboardFocusIndicatorColor.setStroke()
+        ring.stroke()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        defer { drawFocus() }
         if isPoster, loadTask != nil,
            let gradient = NSGradient(colors: [.clear, NSColor.labelColor.withAlphaComponent(0.06), .clear]) {
             gradient.draw(in: NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius), angle: 45)
