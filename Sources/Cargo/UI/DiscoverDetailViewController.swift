@@ -1140,7 +1140,7 @@ private final class ChipView: NSView {
 private final class RecommendationStripView: NSView {
     private static let stripHeight: CGFloat = 196
 
-    private let scrollView = NSScrollView()
+    private let scrollView = CargoNestedScrollView()
     private let cardsStack = NSStackView()
 
     init(

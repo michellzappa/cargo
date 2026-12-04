@@ -17,7 +17,7 @@ final class CargoSeasonsEpisodesView: NSView {
     private let onPlayEpisode: ((String, Int, Int, NSView) -> Void)?
 
     private let mainStack = NSStackView()
-    private let pillsScrollView = NSScrollView()
+    private let pillsScrollView = CargoNestedScrollView()
     private let pillsStack = NSStackView()
     private let contentContainer = NSView()
     private var pillButtons: [Int: SeasonPillButton] = [:]
