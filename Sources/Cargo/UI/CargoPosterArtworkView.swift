@@ -12,28 +12,42 @@ final class CargoPosterArtworkView: NSView {
     private let markSize: CGFloat
 
     /// True while a context menu or a selection belongs to this title. Shows
-    /// the shared focus treatment: a warm gold glow behind the artwork. Nothing
-    /// covers the poster. It never animates, so Reduce Motion needs no special
-    /// case.
+    /// the shared focus treatment: a soft warm gold glow behind the artwork.
+    /// Nothing covers the poster. The glow fades in and out; with Reduce
+    /// Motion it shows and hides at once.
     var isFocused = false {
         didSet {
             guard isFocused != oldValue else { return }
-            updateGlow()
+            updateGlow(animated: true)
         }
     }
 
     /// The glow is the layer shadow. The layer does not clip, so the shadow
     /// can show outside the rounded rect. `draw(_:)` clips the artwork itself.
-    private func updateGlow() {
+    /// The shadow path is inset, so the glow comes from behind the poster
+    /// and has no hard edge.
+    private func updateGlow(animated: Bool = false) {
         guard let layer else { return }
+        let inset = min(bounds.width, bounds.height) * 0.08
         layer.shadowPath = CGPath(
-            roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil
+            roundedRect: bounds.insetBy(dx: inset, dy: inset),
+            cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil
         )
         layer.shadowColor = Theme.accentColor.cgColor
         layer.shadowOffset = .zero
         let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        layer.shadowRadius = strong ? 10 : 16
-        layer.shadowOpacity = isFocused ? (strong ? 1 : 0.85) : 0
+        layer.shadowRadius = strong ? 14 : 22
+        let target: Float = isFocused ? (strong ? 0.9 : 0.55) : 0
+        guard layer.shadowOpacity != target else { return }
+        if animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fade = CABasicAnimation(keyPath: "shadowOpacity")
+            fade.fromValue = layer.presentation()?.shadowOpacity ?? layer.shadowOpacity
+            fade.toValue = target
+            fade.duration = isFocused ? 0.2 : 0.35
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(fade, forKey: "glow")
+        }
+        layer.shadowOpacity = target
     }
 
     override func layout() {
