@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 final class CargoDiagnosticsPage: SettingsForm {
     private let sampler: CargoConnectionSampler
+    private let cpuSampler: CargoProcessCPUSampler
     private let streamMetrics: CargoStreamMetrics
     private let playerRegistry: CargoRemotePlayerRegistry
     private let listenerStatus: () -> String
@@ -17,17 +18,20 @@ final class CargoDiagnosticsPage: SettingsForm {
     private let problems = SettingsForm.label("")
     private let delivery = SettingsForm.label("")
     private let players = SettingsForm.label("", wraps: true)
+    private let streams = SettingsForm.label("", wraps: true)
     private let chart = NSHostingView(rootView: CargoDiagnosticsChart(samples: []))
     private var samples: [CargoConnectionMetrics] = []
     private var samplingTask: Task<Void, Never>?
 
     init(
         sampler: CargoConnectionSampler,
+        cpuSampler: CargoProcessCPUSampler,
         streamMetrics: CargoStreamMetrics,
         playerRegistry: CargoRemotePlayerRegistry,
         listenerStatus: @escaping () -> String
     ) {
         self.sampler = sampler
+        self.cpuSampler = cpuSampler
         self.streamMetrics = streamMetrics
         self.playerRegistry = playerRegistry
         self.listenerStatus = listenerStatus
@@ -41,9 +45,10 @@ final class CargoDiagnosticsPage: SettingsForm {
         row("Mac CPU", cpu)
         row("Mac upload", upload)
         row("Last minute", chart)
-        note("Mac upload includes Cargo and other Ethernet and Wi-Fi traffic.")
+        note("Cargo counts everything Cargo does, such as sync and metadata, not only streaming. ffmpeg is its child processes (ffmpeg and ffprobe), and its time is part of the Cargo number. Mac upload includes Cargo and other Ethernet and Wi-Fi traffic.")
 
         section("Playback")
+        row("Streams", streams)
         row("Screens", players)
         row("Media transfers", transfers)
         row("Last media delivery", delivery)
@@ -81,7 +86,14 @@ final class CargoDiagnosticsPage: SettingsForm {
         samples.removeAll { $0.sampledAt < cutoff }
         chart.rootView = CargoDiagnosticsChart(samples: samples)
         listener.stringValue = listenerStatus()
-        cpu.stringValue = metrics.cpuPercent.map { "\($0.formatted(.number.precision(.fractionLength(1))))%" } ?? "Waiting for sample"
+        let share = cpuSampler.sample()
+        cpu.stringValue = metrics.cpuPercent.map { total in
+            var text = Self.percent(total)
+            if let share {
+                text += " · Cargo \(Self.percent(share.cargoPercent)) (ffmpeg \(Self.percent(share.childPercent)))"
+            }
+            return text
+        } ?? "Waiting for sample"
         upload.stringValue = metrics.uploadBitsPerSecond.map(Self.megabitsPerSecond) ?? "Waiting for sample"
 
         let streams = streamMetrics.snapshot()
@@ -98,10 +110,17 @@ final class CargoDiagnosticsPage: SettingsForm {
             delivery.stringValue = "No media delivered yet"
         }
 
+        let active = streamMetrics.streams()
+        self.streams.stringValue = active.isEmpty ? "No active streams" : active.map(\.summary).joined(separator: "\n")
+
         let screens = playerRegistry.players().filter { $0.status != .idle && $0.status != .ended }
         players.stringValue = screens.isEmpty ? "No active screens" : screens.map { screen in
             [screen.screenName, screen.status.rawValue.capitalized, screen.title].compactMap { $0 }.joined(separator: " · ")
         }.joined(separator: "\n")
+    }
+
+    private static func percent(_ value: Double) -> String {
+        "\(value.formatted(.number.precision(.fractionLength(1))))%"
     }
 
     private static func megabitsPerSecond(_ bits: Double) -> String {

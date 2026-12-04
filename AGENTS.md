@@ -116,6 +116,18 @@ zip plus `SHA256SUMS` to GitHub Releases.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 
+## Diagnostics
+
+`CargoStreamMetrics` tracks one stream per playback session (title, screen,
+mode, source quality, rate over 5 s). The router registers the session at
+creation, because media requests carry only the session ID. The screen name
+comes from `X-Cargo-Client-ID` on that create call, else the remote address.
+A stream ends 15 s after its last byte. `CargoProcessCPUSampler` reports
+Cargo's CPU (own process plus child processes) as a share of the whole Mac.
+`cargoctl streams` and the `cargo_streams` MCP tool read
+`/v1/diagnostics/streams`. Theater streams (`TheaterHTTPServer`) are not
+tracked.
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:

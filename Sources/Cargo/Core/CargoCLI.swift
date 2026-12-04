@@ -99,6 +99,8 @@ enum CargoCLI {
       list-import extract <url>              read a list page, match titles, change nothing
       list-import confirm <url> <typed-tmdb-key>...   add reviewed titles to the watchlist
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
+      streams                  Mac CPU and Cargo's share of it (ffmpeg apart), and every active stream: title, screen,
+                               mode (direct, remux, transcode), delivered rate now, source resolution, codec and bitrate
       players                  the player state of every connected screen
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
@@ -228,6 +230,8 @@ enum CargoCLI {
             return try await residentSnapshot()
         case "devices":
             return filtered(try await devices(), options: options)
+        case "streams":
+            return try await residentData(path: "/v1/diagnostics/streams")
         case "players":
             return filtered(try await residentData(path: "/v1/players"), options: options)
         case "player":

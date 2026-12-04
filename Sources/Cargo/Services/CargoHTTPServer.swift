@@ -85,6 +85,7 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
     typealias OutboundOut = HTTPServerResponsePart
 
     private static let maximumBodyBytes = 256 * 1024
+    private static let chunkBytes = 4 * 1024 * 1024
     private static let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-stream")
 
     private let responder: CargoHTTPServer.Responder
@@ -194,9 +195,25 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
                 let handle = try NIOFileHandle(path: slice.fileURL.path)
                 let start = Int(clamping: slice.offset)
                 let end = Int(clamping: slice.offset + slice.length)
-                let region = FileRegion(fileHandle: handle, readerIndex: start, endIndex: end)
-                let completion = isPlayback ? mediaWritePromise(response: response, bytes: slice.length, context: context) : nil
-                context.write(wrapOutboundOut(.body(.fileRegion(region))), promise: completion)
+                let session = isPlayback ? Self.sessionID(in: requestHead?.uri) : nil
+                let stream = isPlayback
+                    ? streamMetrics?.beginTransfer(session: session, remote: context.remoteAddress?.ipAddress)
+                    : nil
+                // Each chunk reports its bytes when the kernel takes them, so
+                // the rate follows the real delivery, not the request size.
+                var offset = start
+                repeat {
+                    let next = min(offset + Self.chunkBytes, end)
+                    let region = FileRegion(fileHandle: handle, readerIndex: offset, endIndex: next)
+                    let promise: EventLoopPromise<Void>? = isPlayback
+                        ? mediaWritePromise(
+                            response: response, bytes: slice.length, chunkBytes: Int64(next - offset),
+                            isLast: next >= end, stream: stream, context: context
+                        )
+                        : nil
+                    context.write(wrapOutboundOut(.body(.fileRegion(region))), promise: promise)
+                    offset = next
+                } while offset < end
                 context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { [writer] _ in
                     try? handle.close()
                     writer.close()
@@ -221,25 +238,36 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
     }
 
     private func mediaWritePromise(
-        response: CargoAPIResponse, bytes: Int64, context: ChannelHandlerContext
+        response: CargoAPIResponse, bytes: Int64, chunkBytes: Int64, isLast: Bool,
+        stream: String?, context: ChannelHandlerContext
     ) -> EventLoopPromise<Void> {
         let completion = context.eventLoop.makePromise(of: Void.self)
         let startedAt = ContinuousClock.now
         let requestID = response.requestID
-        streamMetrics?.beginTransfer()
-        completion.futureResult.whenComplete { [streamMetrics] result in
+        let metrics = streamMetrics
+        completion.futureResult.whenComplete { result in
+            if case .success = result, let stream {
+                metrics?.recordBytes(chunkBytes, stream: stream)
+            }
+            // The last chunk ends the transfer. A failed chunk fails the last one too.
+            guard isLast else { return }
             let duration = startedAt.duration(to: .now)
             let elapsedMS = duration / .milliseconds(1)
             switch result {
             case .success:
-                streamMetrics?.endTransfer(bytes: bytes, duration: duration, completed: true)
+                metrics?.endTransfer(bytes: bytes, duration: duration, completed: true, stream: stream)
                 Self.logger.info("stream \(requestID, privacy: .public) sent \(bytes, privacy: .public) bytes in \(elapsedMS, privacy: .public) ms")
             case .failure:
-                streamMetrics?.endTransfer(bytes: bytes, duration: duration, completed: false)
+                metrics?.endTransfer(bytes: bytes, duration: duration, completed: false, stream: stream)
                 Self.logger.info("stream \(requestID, privacy: .public) interrupted after \(elapsedMS, privacy: .public) ms")
             }
         }
         return completion
+    }
+
+    private static func sessionID(in uri: String?) -> String? {
+        guard let uri else { return nil }
+        return URLComponents(string: "http://cargo.local\(uri)")?.queryItems?.first { $0.name == "session" }?.value
     }
 
     private func writeError(

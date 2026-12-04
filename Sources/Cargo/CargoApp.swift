@@ -20,10 +20,12 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var devicesPage: DevicesPage?
     private let connectionSampler = CargoConnectionSampler()
     private let streamMetrics = CargoStreamMetrics()
+    private let cpuSampler = CargoProcessCPUSampler()
     private lazy var settingsWindowController = SettingsWindowController.cargo(
         coordinator: coordinator,
         diagnostics: CargoDiagnosticsPage(
             sampler: connectionSampler,
+            cpuSampler: cpuSampler,
             streamMetrics: streamMetrics,
             playerRegistry: remotePlayerRegistry,
             listenerStatus: { [weak self] in self?.residentListenerStatus ?? "Stopped" }
@@ -213,7 +215,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 knownScreens: coordinator.knownScreens,
                 screenPairings: coordinator.screenPairings,
                 waker: coordinator.screenWaker,
-                connectionSampler: connectionSampler
+                connectionSampler: connectionSampler,
+                streamMetrics: streamMetrics,
+                cpuSampler: cpuSampler
             )
             let configuration = CargoHTTPServer.Configuration(
                 host: scope.bindHost,
