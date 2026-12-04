@@ -19,10 +19,23 @@ struct RowAction {
     var confirmation: Confirmation? = nil
     /// Set for Play. The menu offers these instead of running `handler`.
     var choices: (@MainActor () -> [CargoPlayChoice])? = nil
+    /// Set for a submenu such as Watch Status. The menu shows the children and ignores `handler`.
+    var children: [RowAction] = []
     let handler: @MainActor () -> Void
 
     static func separator() -> RowAction {
         RowAction(title: "", isSeparatorBefore: true) {}
+    }
+}
+
+extension Collection where Element == RowAction {
+    /// The enabled action with this title. It also looks inside submenus.
+    func action(titled title: String) -> RowAction? {
+        for action in self {
+            if action.title == title, action.isEnabled { return action }
+            if let child = action.children.action(titled: title) { return child }
+        }
+        return nil
     }
 }
 
@@ -72,6 +85,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         let isDestructive: Bool
         let isEnabled: Bool
         let isSeparatorBefore: Bool
+        let children: [ActionRenderKey]
     }
 
     private struct RowRenderKey: Equatable {
@@ -233,7 +247,8 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                     title: action.title,
                     isDestructive: action.isDestructive,
                     isEnabled: action.isEnabled,
-                    isSeparatorBefore: action.isSeparatorBefore
+                    isSeparatorBefore: action.isSeparatorBefore,
+                    children: action.children.map(key)
                 )
             }
             return .row(RowRenderKey(
@@ -347,6 +362,14 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                 menu.addItem(CargoClosureMenuItem.play(title: action.title, choices: choices()))
                 continue
             }
+            if !action.children.isEmpty {
+                menu.addItem(CargoClosureMenuItem.submenu(title: action.title, children: action.children) { [weak self] child in
+                    guard let self else { return }
+                    let rows = self.targetRows
+                    if rows.isEmpty { child.handler() } else { self.perform(child, on: rows) }
+                })
+                continue
+            }
             let title = count > 1 ? "\(action.title)  (\(count))" : action.title
             let item = NSMenuItem(title: title, action: #selector(performMenuAction(_:)), keyEquivalent: "")
             item.target = self
@@ -371,7 +394,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
     }
 
     private func perform(_ template: RowAction, on rows: [ListRow]) {
-        let actions = rows.compactMap { row in row.menuActions.first { $0.title == template.title && $0.isEnabled } }
+        let actions = rows.compactMap { row in row.menuActions.action(titled: template.title) }
         guard !actions.isEmpty else { return }
         if let confirmation = template.confirmation {
             let alert = NSAlert()

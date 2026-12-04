@@ -413,7 +413,7 @@ struct CargoTVOSHitActions: View {
     var body: some View {
         if let state = model.snapshot?.titleState(for: hit.personalTitle) {
             let personal = hit.personalTitle
-            ForEach(CargoTitleMenu.items(for: state, supported: Self.supported)) { entry in
+            CargoTVOSMenuSections(sections: CargoTitleMenu.sections(for: state, supported: Self.supported)) { entry in
                 switch entry.action {
                 case .watchlist:
                     Button(entry.title, systemImage: entry.symbolName) {

@@ -133,10 +133,18 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   Library, Watchlist and History show everything. The resident applies it in
   `/v1/discover/query`, trending, recent and genre or company lists, and fills
   the page again after it filters.
-- `CargoTitleMenu` is the one title menu: names and order for every platform.
-  Mac builds it with `coordinator.titleMenu(for:supplied:)`, iPhone with
-  `CargoTitleMenuView`, Apple TV with `CargoTVOSTitleActions`. A page supplies
-  only the actions it alone can run. Never name a title action in a page.
+- `CargoTitleMenu` is the one title menu: names, order and groups for every
+  platform. `CargoTitleMenu.sections(for:supported:)` returns the sections:
+  primary (Play, Resume, Get), Open, Watch Status (a submenu with Watchlist,
+  Watched, Not Interested and Log Another Watch for a watched movie) and more
+  (Share in Theater, Follow, Copy, Keep Forever, Trash). Every platform renders
+  the sections with a separator between them and lists only the actions it can
+  run (`supported`). Mac builds it with `coordinator.titleMenu(for:supplied:)`
+  (`RowAction.children` is the submenu), iPhone with `CargoTitleMenuView`,
+  Apple TV with `CargoTVOSMenuSections` in `CargoTVOSTitleActions`,
+  `CargoTVOSHitActions` and the title page More menu. Apple TV has no Follow,
+  because its client model has no subscription command. A page supplies only
+  the actions it alone can run. Never name a title action in a page.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
 - Discover lists on the clients also filter the loaded rows through
   `CargoTitleVisibility`, so a title that changes state leaves at once.

@@ -11,6 +11,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         let isDestructive: Bool
         let isEnabled: Bool
         let isSeparatorBefore: Bool
+        let children: [ActionRenderKey]
     }
 
     private struct RowRenderKey: Equatable {
@@ -92,7 +93,8 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
                     title: action.title,
                     isDestructive: action.isDestructive,
                     isEnabled: action.isEnabled,
-                    isSeparatorBefore: action.isSeparatorBefore
+                    isSeparatorBefore: action.isSeparatorBefore,
+                    children: action.children.map(key)
                 )
             }
             return RowRenderKey(
@@ -220,6 +222,10 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
             if action.isSeparatorBefore { menu.addItem(.separator()) }
             if let choices = action.choices {
                 menu.addItem(CargoClosureMenuItem.play(title: action.title, choices: choices()))
+                continue
+            }
+            if !action.children.isEmpty {
+                menu.addItem(CargoClosureMenuItem.submenu(title: action.title, children: action.children) { $0.handler() })
                 continue
             }
             let item = NSMenuItem(title: action.title, action: #selector(performMenuAction(_:)), keyEquivalent: "")

@@ -68,24 +68,14 @@ struct CargoTitleMenuView: View {
 
     var body: some View {
         if let title, let state = model.titleState(for: title) {
-            let items = CargoTitleMenu.items(for: state, supported: supported(for: title))
-            let status = items.filter { [.watchlist, .watched, .notInterested].contains($0.action) }
-            ForEach(items.filter { [.play, .get].contains($0.action) }) { item in
-                row(item, title: title, state: state)
-            }
-            if let open = items.first(where: { $0.action == .open }) {
-                row(open, title: title, state: state)
-            }
-            if !status.isEmpty {
-                Menu("Watch Status", systemImage: "bookmark") {
-                    ForEach(status) { item in row(item, title: title, state: state) }
-                    if showsRewatch, state.isWatched, title.mediaType == .movie {
-                        CargoLogAnotherWatchButton(title: title, episode: nil)
+            ForEach(CargoTitleMenu.sections(for: state, supported: supported(for: title))) { section in
+                if let name = section.title, let symbol = section.symbolName {
+                    Menu(name, systemImage: symbol) {
+                        ForEach(section.items) { item in row(item, title: title, state: state) }
                     }
+                } else {
+                    ForEach(section.items) { item in row(item, title: title, state: state) }
                 }
-            }
-            ForEach(items.filter { [.shareInTheater, .follow, .copy, .keep, .trash].contains($0.action) }) { item in
-                row(item, title: title, state: state)
             }
         }
     }
@@ -96,6 +86,7 @@ struct CargoTitleMenuView: View {
         supported.formUnion(custom.keys)
         if hit != nil || title.watchlistHit != nil { supported.insert(.watchlist) }
         if follow != nil { supported.insert(.follow) }
+        if showsRewatch { supported.insert(.logAnotherWatch) }
         if theaterItem != nil, onShare != nil { supported.insert(.shareInTheater) }
         return supported
     }
@@ -112,6 +103,8 @@ struct CargoTitleMenuView: View {
                 if let theaterItem, let onShare {
                     CargoTheaterShareMenuAction(item: theaterItem, action: item, onShare: onShare)
                 }
+            case .logAnotherWatch:
+                CargoLogAnotherWatchButton(title: title, episode: nil)
             case .follow:
                 CargoSeriesSubscriptionMenuAction(action: follow, item: item)
             default:

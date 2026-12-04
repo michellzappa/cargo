@@ -553,7 +553,7 @@ struct CargoTVOSPosterButton: View {
     }
 }
 
-/// The long-press menu of a title. Names and order come from `CargoTitleMenu`, the one menu on Mac,
+/// The long-press menu of a title. Names, groups and order come from `CargoTitleMenu`, the one menu on Mac,
 /// iPhone and Apple TV. The remote runs Play, Watchlist, Watched, Not Interested and Keep Forever.
 struct CargoTVOSTitleActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
@@ -570,7 +570,7 @@ struct CargoTVOSTitleActions: View {
 
     var body: some View {
         if let personal = item.personalTitle, let state {
-            ForEach(CargoTitleMenu.items(for: state, supported: Self.supported)) { entry in
+            CargoTVOSMenuSections(sections: CargoTitleMenu.sections(for: state, supported: Self.supported)) { entry in
                 switch entry.action {
                 case .play: playButtons
                 case .watchlist:

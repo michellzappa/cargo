@@ -1,6 +1,27 @@
 import CargoRemoteKit
 import SwiftUI
 
+/// Renders the sections of `CargoTitleMenu` on Apple TV: a divider between groups and a Menu for
+/// Watch Status. A page supplies the button for each item it runs.
+struct CargoTVOSMenuSections<Row: View>: View {
+    let sections: [CargoTitleMenuSection]
+    @ViewBuilder let row: (CargoTitleMenuItem) -> Row
+
+    var body: some View {
+        ForEach(sections) { section in
+            Section {
+                if let name = section.title, let symbol = section.symbolName {
+                    Menu(name, systemImage: symbol) {
+                        ForEach(section.items) { row($0) }
+                    }
+                } else {
+                    ForEach(section.items) { row($0) }
+                }
+            }
+        }
+    }
+}
+
 /// The action row of a title page, shared by the Library page and the Get
 /// page: the main button, a Watchlist button and one More menu. The page
 /// supplies the main button (and any extra button). The More menu comes from
@@ -30,8 +51,13 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         self.extra = extra()
     }
 
-    /// Open, Play, Get and Watchlist have their own place on a title page.
-    private static var supported: Set<CargoTitleAction> { [.watched, .notInterested, .keep] }
+    /// Open, Play and Get have their own place on a title page. Watchlist is in the menu when the page
+    /// can run it, next to its own button.
+    private var supported: Set<CargoTitleAction> {
+        var supported: Set<CargoTitleAction> = [.watched, .notInterested, .keep]
+        if watchlist != nil { supported.insert(.watchlist) }
+        return supported
+    }
 
     var body: some View {
         HStack(spacing: 28) {
@@ -58,21 +84,27 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         .focusSection()
     }
 
-    private var menuItems: [CargoTitleMenuItem] {
+    private var sections: [CargoTitleMenuSection] {
         guard let state, personal != nil else { return [] }
-        return CargoTitleMenu.items(for: state, supported: Self.supported)
+        return CargoTitleMenu.sections(for: state, supported: supported)
     }
 
-    private var hasMenuItems: Bool { !menuItems.isEmpty }
+    private var hasMenuItems: Bool { !sections.isEmpty }
 
     @ViewBuilder
     private var moreItems: some View {
         if let startOver {
-            Button("Start Over", systemImage: "arrow.counterclockwise", action: startOver)
+            Section {
+                Button("Start Over", systemImage: "arrow.counterclockwise", action: startOver)
+            }
         }
         if let personal, let state {
-            ForEach(menuItems) { entry in
+            CargoTVOSMenuSections(sections: sections) { entry in
                 switch entry.action {
+                case .watchlist:
+                    if let watchlist {
+                        Button(entry.title, systemImage: entry.symbolName, action: watchlist.toggle)
+                    }
                 case .watched:
                     Button(entry.title, systemImage: entry.symbolName) {
                         Task { await model.setWatched(personal, watched: !state.isWatched) }
