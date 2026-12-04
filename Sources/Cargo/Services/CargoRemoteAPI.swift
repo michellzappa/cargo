@@ -21,6 +21,16 @@ struct CargoAPIRequest: Sendable {
     }
 }
 
+/// The body of `/v1/diagnostics/streams`. `cargoctl streams` prints it.
+struct CargoStreamDiagnostics: Codable, Sendable {
+    var generatedAt: Date
+    /// The whole Mac, as `/v1/connection/metrics` reports it.
+    var macCPUPercent: Double?
+    /// Cargo's share of the same scale. Nil until two samples exist.
+    var cpuShare: CargoCPUShare?
+    var streams: [CargoStreamSnapshot]
+}
+
 struct CargoAPIResponse: Sendable {
     let statusCode: Int
     let requestID: String
@@ -186,6 +196,8 @@ final class CargoRemoteAPIRouter {
     private var playbackWriters: [String: PlaybackWriter] = [:]
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
     private let connectionSampler: CargoConnectionSampler
+    private let streamMetrics: CargoStreamMetrics
+    private let cpuSampler: CargoProcessCPUSampler
 
     init(
         controller: CargoRemoteControlling,
@@ -198,8 +210,12 @@ final class CargoRemoteAPIRouter {
         knownScreens: CargoKnownScreens = CargoKnownScreens(),
         screenPairings: CargoScreenPairingStore = CargoScreenPairingStore(),
         waker: CargoScreenWaking? = nil,
-        connectionSampler: CargoConnectionSampler = CargoConnectionSampler()
+        connectionSampler: CargoConnectionSampler = CargoConnectionSampler(),
+        streamMetrics: CargoStreamMetrics = CargoStreamMetrics(),
+        cpuSampler: CargoProcessCPUSampler = CargoProcessCPUSampler()
     ) {
+        self.streamMetrics = streamMetrics
+        self.cpuSampler = cpuSampler
         self.knownScreens = knownScreens
         self.screenPairings = screenPairings
         self.waker = waker
@@ -285,6 +301,17 @@ final class CargoRemoteAPIRouter {
             let metrics = connectionSampler.sample()
             logger.info("host metrics: CPU \(metrics.cpuPercent ?? -1, privacy: .public) percent, upload \(metrics.uploadBitsPerSecond ?? -1, privacy: .public) bit/s")
             return success(metrics, requestID: requestID)
+        case "/v1/diagnostics/streams":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(
+                CargoStreamDiagnostics(
+                    generatedAt: Date(),
+                    macCPUPercent: connectionSampler.sample().cpuPercent,
+                    cpuShare: cpuSampler.sample(),
+                    streams: streamMetrics.streams()
+                ),
+                requestID: requestID
+            )
         case "/v1/state":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(currentSnapshot(clientID: clientID), requestID: requestID)
@@ -504,6 +531,7 @@ final class CargoRemoteAPIRouter {
                 episode: payload.episode
             )
             let session = try await playbackSessions.create(from: target)
+            await registerStream(session: session, request: request, clientID: try clientID(from: request))
             let now = Date()
             playbackWriters = playbackWriters.filter { $0.value.expiresAt > now }
             playbackWriters[target.progressID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
@@ -520,6 +548,29 @@ final class CargoRemoteAPIRouter {
                 throw CargoRemoteAPIError.playbackUnavailable(error.localizedDescription)
             }
         }
+    }
+
+    /// Tells the stream metrics which title, screen and quality a session has.
+    /// The media requests carry only the session ID, so this is the one place
+    /// that knows the screen. A request without a client ID uses its address.
+    private func registerStream(session: CargoRemotePlaybackSession, request: CargoAPIRequest, clientID: UUID?) async {
+        guard let record = await playbackSessions.record(for: session.id) else { return }
+        let client = clientID.flatMap { presenceRegistry.peer(id: $0)?.name } ?? request.remoteAddress ?? "Unknown client"
+        let probe = record.probe
+        let bitrate = probe.durationSeconds.flatMap { $0 > 0 ? Double(probe.fileSizeBytes) * 8 / $0 : nil }
+        let mode: CargoStreamMode = record.mode == .direct ? .direct : (probe.canCopyVideoIntoHLS ? .remux : .transcode)
+        streamMetrics.register(
+            session: session.id,
+            info: CargoStreamInfo(
+                title: record.title,
+                client: client,
+                mode: mode,
+                sourceWidth: probe.width,
+                sourceHeight: probe.height,
+                videoCodec: probe.videoCodec,
+                sourceBitsPerSecond: bitrate
+            )
+        )
     }
 
     private func revokePlaybackSession(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

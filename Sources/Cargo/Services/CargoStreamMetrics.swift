@@ -1,6 +1,180 @@
 import Foundation
 import os
 
+/// How Cargo serves one playback session.
+enum CargoStreamMode: String, Codable, Sendable {
+    case direct
+    case remux
+    case transcode
+
+    var label: String {
+        switch self {
+        case .direct: "Direct file"
+        case .remux: "Remux to HLS"
+        case .transcode: "Transcode to HLS"
+        }
+    }
+}
+
+/// What Cargo knows about a stream when the player opens its session.
+struct CargoStreamInfo: Codable, Equatable, Sendable {
+    var title: String
+    var client: String
+    var mode: CargoStreamMode
+    var sourceWidth: Int?
+    var sourceHeight: Int?
+    var videoCodec: String?
+    var sourceBitsPerSecond: Double?
+}
+
+/// One active stream with its current delivery rate.
+struct CargoStreamSnapshot: Codable, Equatable, Sendable {
+    var id: String
+    var info: CargoStreamInfo
+    var startedAt: Date
+    var idleSeconds: Double
+    var bytesSent: Int64
+    var rateBitsPerSecond: Double
+
+    var summary: String {
+        var parts = [info.client, info.title, info.mode.label, "\(Self.rate(rateBitsPerSecond)) now"]
+        if let source = sourceLabel { parts.append("source \(source)") }
+        return parts.joined(separator: " · ")
+    }
+
+    var sourceLabel: String? {
+        var parts: [String] = []
+        if let height = info.sourceHeight { parts.append("\(height)p") }
+        if let codec = info.videoCodec { parts.append(Self.codecName(codec)) }
+        if let bits = info.sourceBitsPerSecond, bits > 0 { parts.append(Self.rate(bits)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    static func rate(_ bitsPerSecond: Double) -> String {
+        if bitsPerSecond >= 1_000_000 {
+            return String(format: "%.1f Mbps", bitsPerSecond / 1_000_000)
+        }
+        return String(format: "%.0f kbps", bitsPerSecond / 1000)
+    }
+
+    static func codecName(_ codec: String) -> String {
+        switch codec.lowercased() {
+        case "h264": "H.264"
+        case "hevc", "h265": "HEVC"
+        case "av1": "AV1"
+        case "vp9": "VP9"
+        case "mpeg4": "MPEG-4"
+        default: codec.uppercased()
+        }
+    }
+}
+
+/// Bytes sent in a short rolling window. The rate is bits per second over
+/// the window, or over the stream's age while the stream is younger.
+struct CargoRateWindow: Equatable, Sendable {
+    static let seconds: TimeInterval = 5
+
+    private var entries: [(at: Date, bytes: Int64)] = []
+
+    mutating func add(_ bytes: Int64, at now: Date) {
+        entries.append((now, bytes))
+        trim(now: now)
+    }
+
+    mutating func trim(now: Date) {
+        let cutoff = now.addingTimeInterval(-Self.seconds)
+        entries.removeAll { $0.at < cutoff }
+    }
+
+    func bitsPerSecond(now: Date, since start: Date) -> Double {
+        let cutoff = now.addingTimeInterval(-Self.seconds)
+        let bytes = entries.filter { $0.at >= cutoff }.reduce(Int64(0)) { $0 + $1.bytes }
+        let span = min(Self.seconds, max(1, now.timeIntervalSince(start)))
+        return Double(bytes) * 8 / span
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.entries.count == rhs.entries.count
+            && zip(lhs.entries, rhs.entries).allSatisfy { $0.at == $1.at && $0.bytes == $1.bytes }
+    }
+}
+
+/// The pure state of all streams. HLS segment requests of one session
+/// share one stream key. A stream ends after `idleLimit` seconds without a
+/// byte or an open request. The caller passes the clock.
+struct CargoStreamTracker: Sendable {
+    static let idleLimit: TimeInterval = 15
+    static let sessionLifetime: TimeInterval = 6 * 60 * 60
+
+    private struct Stream {
+        var info: CargoStreamInfo
+        let startedAt: Date
+        var lastActivity: Date
+        var bytes: Int64 = 0
+        var openRequests = 0
+        var window = CargoRateWindow()
+    }
+
+    private var sessions: [String: (info: CargoStreamInfo, registeredAt: Date)] = [:]
+    private var streams: [String: Stream] = [:]
+
+    mutating func register(session: String, info: CargoStreamInfo, now: Date) {
+        sessions = sessions.filter { now.timeIntervalSince($0.value.registeredAt) < Self.sessionLifetime }
+        sessions[session] = (info, now)
+    }
+
+    /// `session` is the playback session ID of the request, if any.
+    /// A request without a known session falls back to its remote address.
+    private func resolve(session: String?, remote: String?) -> (key: String, info: CargoStreamInfo) {
+        if let session, let known = sessions[session] { return (session, known.info) }
+        let client = remote ?? "Unknown client"
+        let key = "remote:\(client)"
+        return (key, CargoStreamInfo(title: "Unknown title", client: client, mode: .direct))
+    }
+
+    @discardableResult
+    mutating func begin(session: String?, remote: String?, now: Date) -> String {
+        let resolved = resolve(session: session, remote: remote)
+        var stream = streams[resolved.key] ?? Stream(info: resolved.info, startedAt: now, lastActivity: now)
+        stream.openRequests += 1
+        stream.lastActivity = now
+        streams[resolved.key] = stream
+        return resolved.key
+    }
+
+    mutating func add(bytes: Int64, key: String, now: Date) {
+        guard var stream = streams[key] else { return }
+        stream.bytes += bytes
+        stream.lastActivity = now
+        stream.window.add(bytes, at: now)
+        streams[key] = stream
+    }
+
+    mutating func end(key: String, now: Date) {
+        guard var stream = streams[key] else { return }
+        stream.openRequests = max(0, stream.openRequests - 1)
+        stream.lastActivity = now
+        streams[key] = stream
+    }
+
+    mutating func snapshots(now: Date) -> [CargoStreamSnapshot] {
+        streams = streams.filter { _, stream in
+            stream.openRequests > 0 || now.timeIntervalSince(stream.lastActivity) < Self.idleLimit
+        }
+        return streams.map { key, stream in
+            CargoStreamSnapshot(
+                id: key,
+                info: stream.info,
+                startedAt: stream.startedAt,
+                idleSeconds: max(0, now.timeIntervalSince(stream.lastActivity)),
+                bytesSent: stream.bytes,
+                rateBitsPerSecond: stream.window.bitsPerSecond(now: now, since: stream.startedAt)
+            )
+        }
+        .sorted { ($0.info.client, $0.startedAt) < ($1.info.client, $1.startedAt) }
+    }
+}
+
 /// The HTTP event loop records media writes. The Mac settings page reads a copy.
 final class CargoStreamMetrics: Sendable {
     struct Delivery: Sendable {
@@ -18,32 +192,56 @@ final class CargoStreamMetrics: Sendable {
         var lastDelivery: Delivery?
     }
 
-    private let state = OSAllocatedUnfairLock(initialState: Snapshot())
+    private struct State: Sendable {
+        var totals = Snapshot()
+        var tracker = CargoStreamTracker()
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     func snapshot() -> Snapshot {
-        state.withLock { $0 }
+        state.withLock { $0.totals }
     }
 
-    func beginTransfer() {
-        state.withLock { $0.activeTransfers += 1 }
+    /// The active streams, one per playback session.
+    func streams(now: Date = .now) -> [CargoStreamSnapshot] {
+        state.withLock { $0.tracker.snapshots(now: now) }
     }
 
-    func endTransfer(bytes: Int64, duration: Duration, completed: Bool) {
+    func register(session: String, info: CargoStreamInfo, now: Date = .now) {
+        state.withLock { $0.tracker.register(session: session, info: info, now: now) }
+    }
+
+    /// Starts one media transfer. Returns the key of its stream.
+    @discardableResult
+    func beginTransfer(session: String? = nil, remote: String? = nil, now: Date = .now) -> String {
         state.withLock {
-            $0.activeTransfers -= 1
+            $0.totals.activeTransfers += 1
+            return $0.tracker.begin(session: session, remote: remote, now: now)
+        }
+    }
+
+    func recordBytes(_ bytes: Int64, stream key: String, now: Date = .now) {
+        state.withLock { $0.tracker.add(bytes: bytes, key: key, now: now) }
+    }
+
+    func endTransfer(bytes: Int64, duration: Duration, completed: Bool, stream key: String? = nil, now: Date = .now) {
+        state.withLock {
+            $0.totals.activeTransfers -= 1
+            if let key { $0.tracker.end(key: key, now: now) }
             if completed {
-                $0.completedTransfers += 1
-                $0.lastDelivery = Delivery(bytes: bytes, duration: duration, finishedAt: .now)
+                $0.totals.completedTransfers += 1
+                $0.totals.lastDelivery = Delivery(bytes: bytes, duration: duration, finishedAt: now)
             } else {
-                $0.interruptedTransfers += 1
+                $0.totals.interruptedTransfers += 1
             }
         }
     }
 
     func recordFailure(status: Int? = nil) {
         state.withLock {
-            $0.failedRequests += 1
-            if let status { $0.lastFailureStatus = status }
+            $0.totals.failedRequests += 1
+            if let status { $0.totals.lastFailureStatus = status }
         }
     }
 }

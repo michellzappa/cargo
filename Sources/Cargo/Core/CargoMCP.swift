@@ -585,6 +585,13 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_streams",
+            description: "Mac CPU and Cargo's share of it (with ffmpeg apart), and every active media stream: title, screen, mode (direct, remux, transcode), delivered rate now, and the source resolution, codec and bitrate.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["streams"] }
+        ),
+        Tool(
             name: "cargo_players",
             description: "The player state of every connected screen (Apple TV, iPhone): status, title, position, tracks and the screen ID.",
             properties: listOptions,
