@@ -203,6 +203,13 @@ Shelf (`moveLocalLibraryItem`) never overwrites and refuses a title that a
 Theater link uses. The shelf commands are cases of `CargoRemoteCommand` in
 CargoRemoteKit.
 
+The Mac shows the built-ins as shelf rows: the Settings shelf list and the Library
+shelf pop-up list Movies and TV Shows first. They are not in `settings.shelves`.
+Their folders are `moviesDirectoryName` and `tvShowsDirectoryName`, and
+`shelfID == nil` on the wire still means built-in. The Library has no All tab.
+It lists Movies, TV Shows, each shelf, and Unmatched while some title has no
+TMDB match.
+
 ## My services and the advisor
 
 The resident stores `myServices` (TMDB provider IDs, optional euro price) in
