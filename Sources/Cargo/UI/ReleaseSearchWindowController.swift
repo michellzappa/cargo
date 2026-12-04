@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 
 /// "Find releases": searches Chill for a title and sends a release to Put.io.
 /// It replaces the old Chill sidebar page. Discover rows, title details, the library and the
@@ -112,7 +113,10 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
                 guard let url = URL(string: result.link) else { return }
                 NSWorkspace.shared.open(url)
             }
-            let details = [result.indexer, result.displayTraits].filter { !$0.isEmpty }.joined(separator: " · ")
+            // "Uploaded 3d ago". Chill sends a date that indexers round, so the age is approximate.
+            let age = CargoReleaseDisplay.ageText(result.uploadedAt).map { "Uploaded \($0) ago" }
+            let details = [result.indexer, result.displayTraits, age].compactMap { $0 }.filter { !$0.isEmpty }
+                .joined(separator: " · ")
             return ListRow(
                 id: result.id,
                 title: result.releaseTitle,
