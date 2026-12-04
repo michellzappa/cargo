@@ -68,6 +68,15 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     case company(CargoIMDbLiteCompany)
     case person(id: Int, name: String)
 
+    /// Which kinds offer this source in the Discover interface. The API still accepts older queries.
+    public func isOffered(for kind: CargoDiscoverKind) -> Bool {
+        switch self {
+        case .new: kind == .tv
+        case .chart: kind == .movie
+        default: true
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case type, chart, id, name, company
     }

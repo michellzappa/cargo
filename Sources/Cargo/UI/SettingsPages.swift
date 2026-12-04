@@ -695,6 +695,71 @@ class CargoPage: SettingsForm {
     }
 }
 
+private extension CargoPage {
+    /// Fill the pane so full-width checkbox rows wrap at its trailing margin.
+    func useAvailableSettingsWidth() {
+        guard let content = grid.superview else { return }
+        grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20).isActive = true
+    }
+
+    @discardableResult
+    func checkbox(_ title: String, isOn: Bool, onChange: @escaping (Bool) -> Void) -> NSButton {
+        let control = SettingsCheckbox(title: title, onChange: onChange)
+        control.controlSize = .small
+        control.state = isOn ? .on : .off
+        control.cell?.wraps = true
+        control.cell?.usesSingleLineMode = false
+        control.cell?.lineBreakMode = .byWordWrapping
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let row = grid.addRow(with: [control, NSGridCell.emptyContentView])
+        row.mergeCells(in: NSRange(location: 0, length: 2))
+        row.cell(at: 0).xPlacement = .fill
+        return control
+    }
+}
+
+@MainActor
+private final class SettingsCheckbox: NSButton {
+    private let onChange: (Bool) -> Void
+
+    override var intrinsicContentSize: NSSize {
+        let naturalSize = super.intrinsicContentSize
+        guard let cell, cell.wraps else { return naturalSize }
+        let width = bounds.width > 0 ? bounds.width : naturalSize.width
+        let measuredSize = cell.cellSize(forBounds: NSRect(
+            x: 0,
+            y: 0,
+            width: width,
+            height: .greatestFiniteMagnitude
+        ))
+        return NSSize(width: naturalSize.width, height: max(naturalSize.height, measuredSize.height))
+    }
+
+    init(title: String, onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+        super.init(frame: .zero)
+        setButtonType(.switch)
+        self.title = title
+        target = self
+        action = #selector(changed(_:))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = frame.width != newSize.width
+        super.setFrameSize(newSize)
+        if widthChanged { invalidateIntrinsicContentSize() }
+    }
+
+    @objc private func changed(_ sender: NSButton) {
+        onChange(sender.state == .on)
+    }
+}
+
 // MARK: - Sources
 
 /// Optional places Cargo gets media from: Put.io, Chill and an IMDb watchlist.
@@ -1532,10 +1597,11 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
 // MARK: - Automation
 
 final class AutomationPage: CargoPage, NSTextFieldDelegate {
-    private var switches: [(NSSwitch, WritableKeyPath<CargoSettings, Bool>)] = []
+    private var checkboxes: [(NSButton, WritableKeyPath<CargoSettings, Bool>)] = []
     private let cleanupDaysField = SettingsForm.textField(placeholder: "30", width: 70)
 
     override func build() {
+        useAvailableSettingsWidth()
         section("Background cycle")
         let toggles: [(String, WritableKeyPath<CargoSettings, Bool>)] = [
             ("Sync new completed Put.io media", \.automaticSyncEnabled),
@@ -1547,33 +1613,33 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
             ("Fetch subtitles after organizing", \.automaticSubtitlesEnabled)
         ]
         for (title, keyPath) in toggles {
-            let control = toggle(title, isOn: coordinator.state.settings[keyPath: keyPath]) { [weak self] value in
+            let control = checkbox(title, isOn: coordinator.state.settings[keyPath: keyPath]) { [weak self] value in
                 self?.save { $0[keyPath: keyPath] = value }
             }
-            switches.append((control, keyPath))
+            checkboxes.append((control, keyPath))
         }
         note("Put.io deletion happens only after a verified local copy and skips the trash. Extracted archives are removed the same way. Inbox cleanup removes non-media sidecars only when a nested folder has no media or subfolders left.")
 
         section("Library clean-up")
-        let cleanup = toggle("Move watched titles to the Trash", isOn: coordinator.state.settings.libraryCleanup.enabled) { [weak self] value in
+        let cleanup = checkbox("Move watched titles to the Trash", isOn: coordinator.state.settings.libraryCleanup.enabled) { [weak self] value in
             self?.save { $0.libraryCleanup.enabled = value }
         }
-        switches.append((cleanup, \.libraryCleanup.enabled))
+        checkboxes.append((cleanup, \.libraryCleanup.enabled))
         cleanupDaysField.delegate = self
         row("Wait (days)", cleanupDaysField)
         note("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline.")
 
         section("Notifications")
-        let notifications = toggle("Send notifications", isOn: coordinator.state.settings.notificationsEnabled) { [weak self] value in
+        let notifications = checkbox("Send notifications", isOn: coordinator.state.settings.notificationsEnabled) { [weak self] value in
             self?.save { $0.notificationsEnabled = value }
         }
-        switches.append((notifications, \.notificationsEnabled))
+        checkboxes.append((notifications, \.notificationsEnabled))
         row(nil, statusLabel)
     }
 
     override func refresh() {
         let settings = coordinator.state.settings
-        for (control, keyPath) in switches {
+        for (control, keyPath) in checkboxes {
             control.state = settings[keyPath: keyPath] ? .on : .off
         }
         if !isEditing(cleanupDaysField) { cleanupDaysField.stringValue = String(settings.libraryCleanup.waitDays) }
@@ -1590,12 +1656,24 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
 // MARK: - Theater
 
 final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
-    private var enabledSwitch: NSSwitch?
-    private var bindAllSwitch: NSSwitch?
-    private var funnelSwitch: NSSwitch?
-    private var allowDownloadSwitch: NSSwitch?
+    private var enabledCheckbox: NSButton?
+    private var bindAllCheckbox: NSButton?
+    private var funnelCheckbox: NSButton?
+    private var allowDownloadCheckbox: NSButton?
     private let portField = SettingsForm.textField(placeholder: "39818", width: 90)
-    private let customURLField = SettingsForm.textField(placeholder: "https://watch.example.com (optional)", width: 280)
+    private let customURLField: NSTextField = {
+        let field = NSTextField()
+        field.controlSize = .small
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.placeholderString = "https://watch.example.com (optional)"
+        field.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.lineBreakMode = .byClipping
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }()
     private let expiryField = SettingsForm.textField(placeholder: "30", width: 70)
     private let maxViewsField = SettingsForm.textField(placeholder: "10", width: 70)
     private let maxViewersField = SettingsForm.textField(placeholder: "5", width: 70)
@@ -1606,19 +1684,20 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
     private lazy var refreshStatusButton = SettingsForm.button("Check", target: self, action: #selector(refreshExposure))
 
     override func build() {
+        useAvailableSettingsWidth()
         section("Theater Server")
-        enabledSwitch = toggle("Run isolated Theater streaming server", isOn: coordinator.state.settings.theaterEnabled) { [weak self] value in
+        enabledCheckbox = checkbox("Run isolated Theater streaming server", isOn: coordinator.state.settings.theaterEnabled) { [weak self] value in
             self?.save { $0.theaterEnabled = value }
         }
         portField.delegate = self
         row("Port", portField)
-        bindAllSwitch = toggle("Listen on all network interfaces (LAN)", isOn: coordinator.state.settings.theaterBindAllInterfaces) { [weak self] value in
+        bindAllCheckbox = checkbox("Listen on all network interfaces (LAN)", isOn: coordinator.state.settings.theaterBindAllInterfaces) { [weak self] value in
             self?.save { $0.theaterBindAllInterfaces = value }
         }
         note("Theater runs on its own HTTP port separate from Cargo's Control API (39817). Keep LAN off when using Tailscale Funnel or a local reverse proxy.")
 
         section("Public Links")
-        funnelSwitch = toggle("Use Tailscale Funnel HTTPS when no custom URL is set", isOn: coordinator.state.settings.theaterUseTailscaleFunnel) { [weak self] value in
+        funnelCheckbox = checkbox("Use Tailscale Funnel HTTPS when no custom URL is set", isOn: coordinator.state.settings.theaterUseTailscaleFunnel) { [weak self] value in
             self?.save { $0.theaterUseTailscaleFunnel = value }
             Task { @MainActor [weak self] in await self?.coordinator.refreshTheaterExposureStatus() }
         }
@@ -1635,7 +1714,7 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
         row("Expire after (days)", expiryField)
         row("Max full views", maxViewsField)
         row("Max unique viewers", maxViewersField)
-        allowDownloadSwitch = toggle("Allow viewer to download file and subtitles", isOn: coordinator.state.settings.theaterDefaultAllowDownload) { [weak self] value in
+        allowDownloadCheckbox = checkbox("Allow viewer to download file and subtitles", isOn: coordinator.state.settings.theaterDefaultAllowDownload) { [weak self] value in
             self?.save { $0.theaterDefaultAllowDownload = value }
         }
         note("Use 0 for unlimited days, views, or viewers. Full views count once playback reaches 80%. Viewer caps store only a per-share salted hash, never raw IP addresses.")
@@ -1651,10 +1730,10 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
 
     override func refresh() {
         let settings = coordinator.state.settings
-        enabledSwitch?.state = settings.theaterEnabled ? .on : .off
-        bindAllSwitch?.state = settings.theaterBindAllInterfaces ? .on : .off
-        funnelSwitch?.state = settings.theaterUseTailscaleFunnel ? .on : .off
-        allowDownloadSwitch?.state = settings.theaterDefaultAllowDownload ? .on : .off
+        enabledCheckbox?.state = settings.theaterEnabled ? .on : .off
+        bindAllCheckbox?.state = settings.theaterBindAllInterfaces ? .on : .off
+        funnelCheckbox?.state = settings.theaterUseTailscaleFunnel ? .on : .off
+        allowDownloadCheckbox?.state = settings.theaterDefaultAllowDownload ? .on : .off
 
         if !isEditing(portField) { portField.stringValue = String(settings.theaterPort) }
         if !isEditing(customURLField) { customURLField.stringValue = settings.theaterPublicBaseURL }

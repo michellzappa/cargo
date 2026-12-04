@@ -64,6 +64,22 @@ final class DiscoverBrowserTests: XCTestCase {
         XCTAssertEqual(fresh.source, .chart(.rottenTomatoes))
     }
 
+    func testNewIsOnlyOfferedForTVAndAnOldMovieSelectionFallsBack() throws {
+        let defaults = makeDefaults()
+        defaults.set(try JSONEncoder().encode(CargoDiscoverQuerySource.new),
+                     forKey: CargoDiscoverBrowser.defaultsKeyPrefix + CargoDiscoverKind.movie.rawValue)
+        let browser = makeBrowser(defaults)
+        XCTAssertEqual(browser.source, .trending)
+        XCTAssertFalse(browser.sourceGroups.flatMap(\.items).contains { $0.source == .new })
+
+        browser.setKind(.tv)
+        XCTAssertTrue(browser.sourceGroups.flatMap(\.items).contains { $0.source == .new })
+        browser.select(.new)
+        XCTAssertEqual(browser.source, .new)
+        browser.setKind(.movie)
+        XCTAssertEqual(browser.source, .trending)
+    }
+
     func testBrowseSourceSurvivesKindSwitchAndIsNotRemembered() {
         let defaults = makeDefaults()
         let browser = makeBrowser(defaults)

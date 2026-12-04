@@ -26,7 +26,7 @@ struct CargoTVOSShelvesView: View {
                     }
                     shelf("On Your Watchlist", items: model.watchlistLibraryItems)
                     shelf("Leaving Soon", items: model.leavingSoon)
-                    shelf("Recently Added", items: Array(model.recentlyAdded.prefix(20)))
+                    shelf("Recently Added", items: Array(model.recentlyAdded.prefix(20)), showsSeriesYear: true)
                 }
                 .padding(.bottom, 60)
             }
@@ -44,11 +44,13 @@ struct CargoTVOSShelvesView: View {
     }
 
     @ViewBuilder
-    private func shelf(_ title: String, items: [CargoRemoteLibraryItem]) -> some View {
+    private func shelf(
+        _ title: String, items: [CargoRemoteLibraryItem], showsSeriesYear: Bool = false
+    ) -> some View {
         if !items.isEmpty {
             CargoTVOSShelf(title: title, firstID: items.first?.id) {
                 ForEach(items) { item in
-                    CargoTVOSPosterButton(item: item)
+                    CargoTVOSPosterButton(item: item, showsSeriesYear: showsSeriesYear)
                 }
             }
         }
@@ -510,6 +512,12 @@ private struct CargoTVOSTitleRouteView: View {
 struct CargoTVOSPosterButton: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
+    var showsSeriesYear = false
+
+    private var displayYear: Int? {
+        if item.kind == .movie { return item.year }
+        return showsSeriesYear ? item.metadata?.year : nil
+    }
 
     var body: some View {
         NavigationLink(value: CargoTVOSTitleRoute(itemID: item.id)) {
@@ -526,7 +534,7 @@ struct CargoTVOSPosterButton: View {
                         Text(leaving)
                             .font(.cargoMetadata)
                             .foregroundStyle(.orange)
-                    } else if let year = item.year {
+                    } else if let year = displayYear {
                         Text(String(year))
                             .font(.cargoMetadata)
                             .foregroundStyle(.secondary)
@@ -546,7 +554,7 @@ struct CargoTVOSPosterButton: View {
 
     private var accessibilityText: String {
         var parts = [item.title]
-        if let year = item.year { parts.append(String(year)) }
+        if let year = displayYear { parts.append(String(year)) }
         parts.append(item.kind == .movie ? "Movie" : "Series")
         parts += (model.snapshot?.titleMarks(for: item.personalTitle) ?? []).map(\.label)
         return parts.joined(separator: ", ")

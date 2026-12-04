@@ -326,6 +326,8 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
     public let tmdbID: Int
     public let imdbID: String?
     public let mediaType: String
+    /// Movie release year or series first-air year from TMDB.
+    public let year: Int?
     public let posterURL: String?
     public let overview: String?
     public let rating: Double?
@@ -336,6 +338,7 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
         tmdbID: Int,
         imdbID: String? = nil,
         mediaType: String,
+        year: Int? = nil,
         posterURL: String?,
         overview: String?,
         rating: Double?,
@@ -345,6 +348,7 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
         self.tmdbID = tmdbID
         self.imdbID = imdbID
         self.mediaType = mediaType
+        self.year = year
         self.posterURL = posterURL
         self.overview = overview
         self.rating = rating

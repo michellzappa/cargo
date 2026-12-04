@@ -163,11 +163,6 @@ extension CargoCoordinator {
                     try await $0.editPersonalCatalog(.setKeepForever(title: title, keep: !state.isKept))
                 }
             }
-        case .copy:
-            return RowAction(title: item.title) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(title.displayTitle, forType: .string)
-            }
         default:
             return nil
         }
