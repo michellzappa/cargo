@@ -858,6 +858,7 @@ struct CargoTitleDetailView: View {
                                             .frame(width: 112)
                                         }
                                         .buttonStyle(.plain)
+                                        .contextMenu { recommendationMenu(hit) }
                                     }
                                 }
                             }
@@ -971,6 +972,21 @@ struct CargoTitleDetailView: View {
         } else {
             releaseSearchQuery = releaseQuery
         }
+    }
+
+    private func recommendationMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
+        let title = hit.personalTitle
+        let libraryID = model.titleState(for: title)?.libraryItemIDs.first ?? hit.libraryItemID
+        let libraryItem = model.snapshot?.library.first { $0.id == libraryID }
+        return CargoTitleMenuView(
+            title: title, hit: hit,
+            handlers: [
+                .get: { releaseSearchQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year) }
+            ],
+            custom: libraryItem.map { item in
+                [.play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 })]
+            } ?? [:]
+        )
     }
 
     private func detailSkeleton(width: CGFloat? = nil, height: CGFloat) -> some View {
