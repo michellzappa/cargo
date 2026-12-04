@@ -919,7 +919,7 @@ struct CargoTitleDetailView: View {
                         onLocal: { openingPlayback = $0 }
                     )
                 } else if showGet {
-                    let get = CargoTitleMenu.get
+                    let get = state.flatMap { CargoTitleMenu.pageActions(for: $0, supported: [.get]).primary } ?? CargoTitleMenu.get
                     Button(action: findReleases) {
                         Label(get.title, systemImage: get.symbolName)
                             .font(.subheadline.weight(.semibold))
@@ -932,17 +932,12 @@ struct CargoTitleDetailView: View {
 
                 if showMore {
                     Menu {
-                        if hasLibraryTitle && canFindReleases {
-                            Button("Find Releases", systemImage: "magnifyingglass", action: findReleases)
-                        }
-                        if trailerRequest != nil {
-                            Button("Watch Trailer", systemImage: "play.rectangle") { showingTrailer = true }
-                        }
                         CargoTitleMenuView(
                             title: personalTitle, hit: resolvedBookmarkHit,
+                            handlers: pageHandlers(canFindReleases: canFindReleases),
                             follow: seriesSubscriptionAction,
                             theaterItem: theaterItem, onShare: { theaterSelection = $0 },
-                            showsRewatch: true
+                            showsRewatch: true, isPage: true
                         )
                         if let theaterItem, state?.isInLibrary != true {
                             CargoTheaterShareMenuAction(item: theaterItem, action: CargoTitleMenu.shareInTheater) {
@@ -959,6 +954,14 @@ struct CargoTitleDetailView: View {
                 }
             }
         }
+    }
+
+    /// The page extras this page runs. `CargoTitleMenu.pageActions` decides when each one shows.
+    private func pageHandlers(canFindReleases: Bool) -> [CargoTitleAction: () -> Void] {
+        var handlers: [CargoTitleAction: () -> Void] = [:]
+        if canFindReleases { handlers[.findReleases] = findReleases }
+        if trailerRequest != nil { handlers[.watchTrailer] = { showingTrailer = true } }
+        return handlers
     }
 
     private func findReleases() {

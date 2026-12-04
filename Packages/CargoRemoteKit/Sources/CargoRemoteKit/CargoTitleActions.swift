@@ -14,6 +14,10 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case copy
     case keep
     case trash
+    /// Page extras. `CargoTitleMenu.sections` never lists them. Only `pageActions` does.
+    case findReleases
+    case watchTrailer
+    case startOver
 }
 
 /// The one title menu: the same names and the same order on Mac, iPhone and Apple TV.
@@ -38,6 +42,8 @@ public struct CargoTitleMenuSection: Equatable, Identifiable, Sendable {
         case open
         /// The "Watch Status" submenu: Watchlist, Watched, Not Interested, Log Another Watch.
         case watchStatus
+        /// Page extras: Start Over, Find Releases, Watch Trailer. Only `pageActions` returns this section.
+        case page
         /// Share in Theater, Follow, Copy, Keep Forever, Trash.
         case more
     }
@@ -60,6 +66,48 @@ public enum CargoTitleMenu {
     public static let shareInTheater = CargoTitleMenuItem(
         action: .shareInTheater, title: "Share in Theater", symbolName: "person.2.wave.2", isDestructive: false
     )
+
+    public static let findReleases = CargoTitleMenuItem(
+        action: .findReleases, title: "Find Releases", symbolName: "magnifyingglass", isDestructive: false
+    )
+    public static let watchTrailer = CargoTitleMenuItem(
+        action: .watchTrailer, title: "Watch Trailer", symbolName: "play.rectangle", isDestructive: false
+    )
+    public static let startOver = CargoTitleMenuItem(
+        action: .startOver, title: "Start Over", symbolName: "arrow.counterclockwise", isDestructive: false
+    )
+
+    /// The action row of a title page on every platform: one primary button and one More menu.
+    /// The primary item is the first item of the primary section (Play, Resume or Get). The More
+    /// menu lists the page extras first, then the other sections of `sections(for:supported:)`.
+    ///
+    /// - Start Over: when `supported` has it and the title has progress.
+    /// - Find Releases: when `supported` has it and the title is in the Library.
+    /// - Watch Trailer: when `supported` has it. The page adds it only when a trailer exists.
+    public static func pageActions(
+        for state: CargoTitleState, supported: Set<CargoTitleAction>
+    ) -> (primary: CargoTitleMenuItem?, more: [CargoTitleMenuSection]) {
+        var sections = sections(for: state, supported: supported)
+        var primary: CargoTitleMenuItem?
+        if let first = sections.first, first.kind == .primary {
+            primary = first.items.first
+            let rest = Array(first.items.dropFirst())
+            sections.removeFirst()
+            if !rest.isEmpty {
+                sections.insert(
+                    CargoTitleMenuSection(kind: .primary, title: nil, symbolName: nil, items: rest), at: 0
+                )
+            }
+        }
+        var extras: [CargoTitleMenuItem] = []
+        if supported.contains(.startOver), state.canResume { extras.append(startOver) }
+        if supported.contains(.findReleases), state.isInLibrary { extras.append(findReleases) }
+        if supported.contains(.watchTrailer) { extras.append(watchTrailer) }
+        if !extras.isEmpty {
+            sections.insert(CargoTitleMenuSection(kind: .page, title: nil, symbolName: nil, items: extras), at: 0)
+        }
+        return (primary, sections)
+    }
 
     /// The sections for a title, in menu order: primary (Play, Resume or Get), open, Watch Status
     /// (a submenu) and more. A section with no items is left out.

@@ -145,6 +145,9 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   `CargoTVOSHitActions` and the title page More menu. Apple TV has no Follow,
   because its client model has no subscription command. A page supplies only
   the actions it alone can run. Never name a title action in a page.
+- A title page shows the primary item and one More menu from `CargoTitleMenu.pageActions`
+  on every platform. The More menu lists the page extras (Start Over, Find Releases, Watch
+  Trailer) first. Never add a flat button for a title action to a page.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
 - Discover lists on the clients also filter the loaded rows through
   `CargoTitleVisibility`, so a title that changes state leaves at once.

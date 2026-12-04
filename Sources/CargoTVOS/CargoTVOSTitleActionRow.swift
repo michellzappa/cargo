@@ -23,15 +23,15 @@ struct CargoTVOSMenuSections<Row: View>: View {
 }
 
 /// The action row of a title page, shared by the Library page and the Get
-/// page: the main button, a Watchlist button and one More menu. The page
-/// supplies the main button (and any extra button). The More menu comes from
-/// `CargoTitleMenu`, the same list as the long-press menu.
+/// page: the main button and one More menu. The page supplies the main button
+/// (and any extra button). The More menu comes from `CargoTitleMenu.pageActions`,
+/// the same list as the long-press menu, with the page extras first.
 struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     @Environment(CargoTVOSClientModel.self) private var model
 
     let personal: CargoPersonalTitle?
     let state: CargoTitleState?
-    /// Nil hides the button, for example for a title from the imported list.
+    /// Nil hides Watchlist in the menu, for example for a title from the imported list.
     var watchlist: (saved: Bool, toggle: () -> Void)?
     /// Nil hides Start Over.
     var startOver: (() -> Void)?
@@ -51,11 +51,12 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         self.extra = extra()
     }
 
-    /// Open, Play and Get have their own place on a title page. Watchlist is in the menu when the page
-    /// can run it, next to its own button.
+    /// Open, Play and Get have their own place on a title page. Watchlist is in the Watch Status menu
+    /// when the page can run it.
     private var supported: Set<CargoTitleAction> {
         var supported: Set<CargoTitleAction> = [.watched, .notInterested, .keep]
         if watchlist != nil { supported.insert(.watchlist) }
+        if startOver != nil { supported.insert(.startOver) }
         return supported
     }
 
@@ -63,20 +64,13 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         HStack(spacing: 28) {
             primary
             extra
-            if let watchlist, state?.isWatched != true {
-                Button(action: watchlist.toggle) {
-                    Label(watchlist.saved ? "Remove from Watchlist" : "Add to Watchlist",
-                          systemImage: watchlist.saved ? "checkmark" : "plus")
-                }
-                .cargoSecondaryButtonStyle()
-                .labelStyle(.iconOnly)
-            }
             if startOver != nil || hasMenuItems {
                 Menu {
                     moreItems
                 } label: {
                     Label("More", systemImage: "ellipsis")
                 }
+                .accessibilityLabel("More Title Actions")
                 .cargoSecondaryButtonStyle()
                 .labelStyle(.iconOnly)
             }
@@ -86,21 +80,20 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
 
     private var sections: [CargoTitleMenuSection] {
         guard let state, personal != nil else { return [] }
-        return CargoTitleMenu.sections(for: state, supported: supported)
+        return CargoTitleMenu.pageActions(for: state, supported: supported).more
     }
 
     private var hasMenuItems: Bool { !sections.isEmpty }
 
     @ViewBuilder
     private var moreItems: some View {
-        if let startOver {
-            Section {
-                Button("Start Over", systemImage: "arrow.counterclockwise", action: startOver)
-            }
-        }
-        if let personal, let state {
+        if let personal, let state, hasMenuItems {
             CargoTVOSMenuSections(sections: sections) { entry in
                 switch entry.action {
+                case .startOver:
+                    if let startOver {
+                        Button(entry.title, systemImage: entry.symbolName, action: startOver)
+                    }
                 case .watchlist:
                     if let watchlist {
                         Button(entry.title, systemImage: entry.symbolName, action: watchlist.toggle)
@@ -120,6 +113,10 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                 default: EmptyView()
                 }
             }
+        } else if let startOver {
+            // No title state yet: the page still knows the title has progress.
+            let item = CargoTitleMenu.startOver
+            Button(item.title, systemImage: item.symbolName, action: startOver)
         }
     }
 }

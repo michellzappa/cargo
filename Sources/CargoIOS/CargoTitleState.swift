@@ -65,10 +65,19 @@ struct CargoTitleMenuView: View {
     var theaterItem: CargoRemoteLibraryItem?
     var onShare: ((CargoTheaterShareSelection) -> Void)?
     var showsRewatch = false
+    /// A title page shows the More menu of `CargoTitleMenu.pageActions`: page extras first, and no primary item.
+    var isPage = false
+
+    private func sections(for state: CargoTitleState, title: CargoPersonalTitle) -> [CargoTitleMenuSection] {
+        let supported = supported(for: title)
+        return isPage
+            ? CargoTitleMenu.pageActions(for: state, supported: supported).more
+            : CargoTitleMenu.sections(for: state, supported: supported)
+    }
 
     var body: some View {
         if let title, let state = model.titleState(for: title) {
-            ForEach(CargoTitleMenu.sections(for: state, supported: supported(for: title))) { section in
+            ForEach(sections(for: state, title: title)) { section in
                 if let name = section.title, let symbol = section.symbolName {
                     Menu(name, systemImage: symbol) {
                         ForEach(section.items) { item in row(item, title: title, state: state) }

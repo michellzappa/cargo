@@ -141,3 +141,33 @@ final class CargoClosureMenuItem: NSMenuItem {
         return item
     }
 }
+
+extension NSMenu {
+    /// A menu for row actions, such as the More menu of a title page. It runs the handler of the
+    /// action the user picks. A title page builds it from the same row actions as the row menus.
+    @MainActor
+    convenience init(rowActions: [RowAction]) {
+        self.init()
+        autoenablesItems = false
+        for action in rowActions {
+            if action.isSeparatorBefore {
+                addItem(.separator())
+                if action.title.isEmpty { continue }
+            }
+            if let choices = action.choices {
+                addItem(CargoClosureMenuItem.play(title: action.title, choices: choices()))
+            } else if !action.children.isEmpty {
+                addItem(CargoClosureMenuItem.submenu(title: action.title, children: action.children) { $0.handler() })
+            } else {
+                let item = CargoClosureMenuItem(title: action.title, handler: action.handler)
+                item.isEnabled = action.isEnabled
+                if action.isDestructive {
+                    item.attributedTitle = NSAttributedString(
+                        string: action.title, attributes: [.foregroundColor: NSColor.systemRed]
+                    )
+                }
+                addItem(item)
+            }
+        }
+    }
+}
