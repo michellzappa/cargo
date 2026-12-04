@@ -1,12 +1,22 @@
 import CargoRemoteKit
 import SwiftUI
 
-/// The tab bar of a connected TV: Home, Discover, Library, Search and Settings.
+/// The navigation of a connected TV: a sidebar with Home, Discover, Watchlist and Search on top,
+/// the Library section (Movies, TV Shows, custom shelves) and Settings last.
 struct CargoTVOSHomeView: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    @State private var tab = CargoTVOSTab.home
+    /// The selection is optional because `TabSection` needs an optional selection.
+    @State private var tab: CargoTVOSTab?
 
-    private enum CargoTVOSTab: Hashable { case home, discover, library, search, settings }
+    /// The Start On setting ("home" or "library") picks the tab of a launch.
+    init() {
+        let startOn = UserDefaults.standard.string(forKey: CargoTVOSStartOn.storageKey)
+        _tab = State(initialValue: startOn == CargoTVOSStartOn.library ? .movies : .home)
+    }
+
+    private enum CargoTVOSTab: Hashable {
+        case home, discover, watchlist, search, movies, shows, shelf(String), settings
+    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -16,17 +26,32 @@ struct CargoTVOSHomeView: View {
             Tab("Discover", systemImage: "sparkles.tv.fill", value: .discover) {
                 CargoTVOSDiscoverView()
             }
-            Tab("Library", systemImage: "rectangle.stack.fill", value: .library) {
-                CargoTVOSLibraryGridView()
+            Tab("Watchlist", systemImage: "bookmark.fill", value: .watchlist) {
+                CargoTVOSWatchlistView()
             }
             Tab(value: .search, role: .search) {
                 CargoTVOSSearchView()
+            }
+            TabSection("Library") {
+                Tab("Movies", systemImage: "film.fill", value: CargoTVOSTab.movies) {
+                    CargoTVOSLibraryGridView(scope: .movies)
+                }
+                Tab("TV Shows", systemImage: "tv.fill", value: CargoTVOSTab.shows) {
+                    CargoTVOSLibraryGridView(scope: .shows)
+                }
+                ForEach(model.shelves) { shelf in
+                    Tab(shelf.name, systemImage: "rectangle.stack.fill", value: CargoTVOSTab.shelf(shelf.id)) {
+                        CargoTVOSLibraryGridView(scope: .shelf(shelf.id))
+                    }
+                }
             }
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
                 CargoTVOSSettingsView()
                     .cargoScreenBackground()
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
+        .modifier(CargoTVOSSidebarHeader())
         .onChange(of: model.pendingTitleID) { _, id in
             if id != nil { tab = .home }
         }
@@ -35,6 +60,34 @@ struct CargoTVOSHomeView: View {
                 .padding(.bottom, 8)
         }
         .task { await model.refresh() }
+    }
+}
+
+/// The values of the Start On setting.
+enum CargoTVOSStartOn {
+    static let storageKey = "startOn"
+    static let home = "home"
+    static let library = "library"
+}
+
+/// The sidebar header: the resident name and the connection state. It needs tvOS 27.
+private struct CargoTVOSSidebarHeader: ViewModifier {
+    @Environment(CargoTVOSClientModel.self) private var model
+
+    func body(content: Content) -> some View {
+        if #available(tvOS 27, *) {
+            content.tabViewSidebarHeader {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.residentName ?? "Cargo")
+                        .font(.cargoCardTitle)
+                    Text(model.isConnected ? "Connected" : "Not connected")
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 

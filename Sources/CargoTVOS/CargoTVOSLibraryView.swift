@@ -3,14 +3,11 @@ import SwiftUI
 
 // MARK: Home
 
-/// Home: rows that scroll to the screen edge. Continue Watching, Recently
-/// Added, Movies and TV Shows.
+/// Home: what to watch now. Continue Watching, Leaving Soon, Watchlist titles that are in the
+/// Library, and Recently Added. The sidebar reaches Movies, TV Shows and the custom shelves.
 struct CargoTVOSShelvesView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var path = NavigationPath()
-
-    private var movies: [CargoRemoteLibraryItem] { model.libraryItems.filter { $0.kind == .movie && $0.shelfID == nil } }
-    private var shows: [CargoRemoteLibraryItem] { model.libraryItems.filter { $0.kind == .show && $0.shelfID == nil } }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -27,14 +24,9 @@ struct CargoTVOSShelvesView: View {
                             }
                         }
                     }
+                    shelf("On Your Watchlist", items: model.watchlistLibraryItems)
                     shelf("Leaving Soon", items: model.leavingSoon)
                     shelf("Recently Added", items: Array(model.recentlyAdded.prefix(20)))
-                    shelf("Movies", items: movies)
-                    shelf("TV Shows", items: shows)
-                    // Documentaries and other shelves sit apart from fiction.
-                    ForEach(model.shelves) { custom in
-                        shelf(custom.name, items: model.libraryItems.filter { $0.shelfID == custom.id })
-                    }
                 }
                 .padding(.bottom, 60)
             }
@@ -93,26 +85,33 @@ private enum CargoTVOSLibrarySort: String, CaseIterable, Identifiable {
     var label: String { self == .title ? "Title" : "Date Added" }
 }
 
-/// Library: every title in the HIG 6-column grid, by kind, sorted by title
-/// or date added.
+/// Which part of the Library a tab shows. Movies and TV Shows are the built-in shelves.
+enum CargoTVOSLibraryScope: Hashable {
+    case movies, shows
+    case shelf(String)
+}
+
+/// One Library tab: the titles of one scope in the HIG 6-column grid, sorted by title or date added.
 struct CargoTVOSLibraryGridView: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    /// "all", "movies", "shows" or a shelf ID.
-    @AppStorage("libraryKindID") private var kindID = "all"
+    let scope: CargoTVOSLibraryScope
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .title
 
     private var items: [CargoRemoteLibraryItem] {
         let source = sort == .title ? model.libraryItems : model.recentlyAdded
-        switch kindID {
-        case "all": return source
-        case "movies": return source.filter { $0.kind == .movie && $0.shelfID == nil }
-        case "shows": return source.filter { $0.kind == .show && $0.shelfID == nil }
-        default: return source.filter { $0.shelfID == kindID }
+        switch scope {
+        case .movies: return source.filter { $0.kind == .movie && $0.shelfID == nil }
+        case .shows: return source.filter { $0.kind == .show && $0.shelfID == nil }
+        case .shelf(let id): return source.filter { $0.shelfID == id }
         }
     }
 
-    private var kindChoices: [(id: String, label: String)] {
-        [("all", "All"), ("movies", "Movies"), ("shows", "TV Shows")] + model.shelves.map { ($0.id, $0.name) }
+    private var heading: String {
+        switch scope {
+        case .movies: "Movies"
+        case .shows: "TV Shows"
+        case .shelf(let id): model.shelves.first { $0.id == id }?.name ?? "Library"
+        }
     }
 
     var body: some View {
@@ -120,11 +119,7 @@ struct CargoTVOSLibraryGridView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
                     HStack(spacing: 40) {
-                        Picker("Show", selection: $kindID) {
-                            ForEach(kindChoices, id: \.id) { Text($0.label).tag($0.id) }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: 760)
+                        Text(heading).font(.cargoHero)
                         Spacer()
                         Picker("Sort By", selection: $sort) {
                             ForEach(CargoTVOSLibrarySort.allCases) { Text($0.label).tag($0) }
@@ -136,6 +131,9 @@ struct CargoTVOSLibraryGridView: View {
 
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
+                    } else if items.isEmpty {
+                        ContentUnavailableView("No Titles", systemImage: "rectangle.stack")
+                            .frame(maxWidth: .infinity, minHeight: 400)
                     } else {
                         CargoTVOSPosterGrid(items: items)
                     }
@@ -145,6 +143,103 @@ struct CargoTVOSLibraryGridView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoTitleDestination()
+        }
+    }
+}
+
+// MARK: Watchlist
+
+extension CargoTVOSClientModel {
+    /// The titles Cargo saved, newest first. The Watchlist hides watched titles and the titles the shared
+    /// visibility rule hides. The imported IMDb list is read only and stays out, like on the Mac advisor.
+    var watchlistHits: [CargoIMDbLiteSearchHit] {
+        (snapshot?.imdbLiteBookmarks ?? [])
+            .sorted { $0.savedAt > $1.savedAt }
+            .map(\.title)
+            .filter { hit in
+                guard let state = snapshot?.titleState(for: hit.personalTitle) else { return true }
+                return !state.isWatched && CargoTitleVisibility.isVisible(state, in: .watchlist)
+            }
+    }
+
+    /// Watchlist titles that are in the Library.
+    var watchlistLibraryItems: [CargoRemoteLibraryItem] {
+        watchlistHits.compactMap { hit in
+            if case .ready(let id) = stage(for: hit) { return libraryItem(id: id) }
+            return nil
+        }
+    }
+
+    /// Watchlist titles that are not in the Library yet.
+    var watchlistOtherHits: [CargoIMDbLiteSearchHit] {
+        watchlistHits.filter { hit in
+            if case .ready(let id) = stage(for: hit), libraryItem(id: id) != nil { return false }
+            return true
+        }
+    }
+}
+
+/// Watchlist: saved titles. Titles in the Library first, then the others, then Not Interested.
+struct CargoTVOSWatchlistView: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 56) {
+                    Text("Watchlist").font(.cargoHero)
+                    let inLibrary = model.watchlistLibraryItems
+                    let others = model.watchlistOtherHits
+                    if inLibrary.isEmpty, others.isEmpty {
+                        ContentUnavailableView(
+                            "Nothing on Your Watchlist",
+                            systemImage: "bookmark",
+                            description: Text("Choose Add to Watchlist in the menu of a title.")
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 400)
+                    }
+                    if !inLibrary.isEmpty {
+                        VStack(alignment: .leading, spacing: 28) {
+                            Text("In Your Library").font(.cargoSection)
+                            CargoTVOSPosterGrid(items: inLibrary)
+                        }
+                    }
+                    if !others.isEmpty {
+                        VStack(alignment: .leading, spacing: 28) {
+                            Text("Not in Your Library").font(.cargoSection)
+                            CargoTVOSHitGrid(hits: others)
+                        }
+                    }
+                    notInterested
+                }
+                .padding(.bottom, 60)
+            }
+            .scrollIndicators(.hidden)
+            .cargoScreenBackground()
+            .cargoTitleDestination()
+        }
+    }
+
+    /// Titles marked Not Interested stay out of Discover. A button here undoes one.
+    @ViewBuilder
+    private var notInterested: some View {
+        let entries = model.snapshot?.personalCatalog.notInterestedTitles ?? []
+        if !entries.isEmpty {
+            VStack(alignment: .leading, spacing: 28) {
+                Text("Not Interested").font(.cargoSection)
+                Text("These titles stay out of Discover.")
+                    .font(.cargoMetadata)
+                    .foregroundStyle(.secondary)
+                ForEach(entries, id: \.title.listKey) { entry in
+                    Button {
+                        Task { await model.setNotInterested(entry.title, false) }
+                    } label: {
+                        Label("\(entry.title.displayTitle) · Undo", systemImage: "arrow.uturn.backward")
+                    }
+                    .cargoSecondaryButtonStyle()
+                }
+            }
+            .focusSection()
         }
     }
 }
@@ -169,13 +264,37 @@ struct CargoTVOSPosterGrid: View {
 
 // MARK: Search
 
-/// Search: titles in the Library first, then every other title from IMDb Lite.
+/// The searches of this Apple TV: at most 10, newest first, kept on the device.
+enum CargoTVOSRecentSearches {
+    private static let key = "recentSearches"
+    static let limit = 10
+
+    static func load() -> [String] { UserDefaults.standard.stringArray(forKey: key) ?? [] }
+
+    static func add(_ text: String) -> [String] {
+        var list = load().filter { $0.caseInsensitiveCompare(text) != .orderedSame }
+        list.insert(text, at: 0)
+        list = Array(list.prefix(limit))
+        UserDefaults.standard.set(list, forKey: key)
+        return list
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+}
+
+/// Search: titles in the Library first, then every other title from IMDb Lite. An empty query shows
+/// Recent Searches and Trending.
 struct CargoTVOSSearchView: View {
     @Environment(CargoTVOSClientModel.self) private var model
+    @State private var path = NavigationPath()
     @State private var query = ""
     @State private var remote: [CargoIMDbLiteSearchHit] = []
     @State private var isSearching = false
     @State private var remoteError: String?
+    @State private var recent = CargoTVOSRecentSearches.load()
+    @State private var trending: [CargoIMDbLiteSearchHit] = []
 
     private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -196,11 +315,20 @@ struct CargoTVOSSearchView: View {
         }
     }
 
+    /// Title completions: Library titles first, then IMDb Lite hits.
+    private var suggestions: [String] {
+        guard !text.isEmpty else { return [] }
+        var seen = Set<String>()
+        let names = results.map(\.title) + remote.map(\.title)
+        return names.filter { seen.insert($0.lowercased()).inserted && $0.caseInsensitiveCompare(text) != .orderedSame }
+            .prefix(8).map { $0 }
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 if text.isEmpty {
-                    EmptyView()
+                    idle
                 } else if results.isEmpty, otherTitles.isEmpty, !isSearching {
                     if let remoteError {
                         ContentUnavailableView("Search Is Not Available", systemImage: "wifi.exclamationmark", description: Text(remoteError))
@@ -230,10 +358,71 @@ struct CargoTVOSSearchView: View {
             }
             .scrollIndicators(.hidden)
             .searchable(text: $query, prompt: "Movies and shows")
+            .searchSuggestions {
+                ForEach(suggestions, id: \.self) { name in
+                    Text(name).searchCompletion(name)
+                }
+            }
+            .onSubmit(of: .search) { remember() }
             .cargoScreenBackground()
             .cargoTitleDestination()
             .task(id: text) { await searchRemote() }
+            .task { await loadTrending() }
         }
+        // Opening a result from a query stores the query.
+        .onChange(of: path.count) { old, new in
+            if new > old { remember() }
+        }
+    }
+
+    /// Recent Searches, then Trending, while the query is empty.
+    @ViewBuilder
+    private var idle: some View {
+        VStack(alignment: .leading, spacing: 56) {
+            if !recent.isEmpty {
+                VStack(alignment: .leading, spacing: 28) {
+                    HStack(spacing: 40) {
+                        Text("Recent Searches").font(.cargoSection)
+                        Spacer()
+                        Button("Clear", systemImage: "xmark.circle") {
+                            CargoTVOSRecentSearches.clear()
+                            recent = []
+                        }
+                        .cargoSecondaryButtonStyle()
+                    }
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: CargoTVOSTheme.itemSpacing) {
+                            ForEach(recent, id: \.self) { entry in
+                                Button(entry, systemImage: "clock.arrow.circlepath") { query = entry }
+                                    .cargoSecondaryButtonStyle()
+                            }
+                        }
+                    }
+                    .scrollClipDisabled()
+                    .scrollIndicators(.hidden)
+                }
+                .focusSection()
+            }
+            if !trending.isEmpty {
+                CargoTVOSShelf(title: "Trending") {
+                    ForEach(trending.filter { model.isVisibleInDiscover($0, showWatched: false) }.prefix(20)) { hit in
+                        CargoTVOSHitPoster(hit: hit)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 60)
+    }
+
+    private func remember() {
+        guard !text.isEmpty else { return }
+        recent = CargoTVOSRecentSearches.add(text)
+    }
+
+    private func loadTrending() async {
+        guard trending.isEmpty,
+              let page = try? await model.discover(CargoDiscoverQuery(kind: .movie, source: .trending)) else { return }
+        trending = page.results
     }
 
     private func searchRemote() async {
