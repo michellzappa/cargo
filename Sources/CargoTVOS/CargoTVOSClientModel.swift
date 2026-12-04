@@ -388,7 +388,11 @@ final class CargoTVOSClientModel {
             connectionError = nil
             writeTopShelfCache()
         } catch {
-            connectionError = error.localizedDescription
+            // One failed request is not an outage. Report down only after the
+            // resident fails its health checks. Keep the old snapshot.
+            let outage = await api.confirmOutage(after: error)
+            guard self.api === api, !Task.isCancelled else { return }
+            connectionError = outage ? error.localizedDescription : nil
         }
     }
 
@@ -572,6 +576,10 @@ final class CargoTVOSClientModel {
                     }
                 } catch {
                     if Task.isCancelled { return }
+                    if Self.isPeerMissing(error), await self.reregisterPresence(api) {
+                        failures = 0
+                        continue
+                    }
                     try? await Task.sleep(for: .seconds(backoff[min(failures, backoff.count - 1)]))
                     failures += 1
                 }
@@ -712,8 +720,33 @@ final class CargoTVOSClientModel {
         let previous = statePostChain
         statePostChain = Task {
             await previous?.value
-            _ = try? await api.postPlayerState(state)
+            do {
+                _ = try await api.postPlayerState(state)
+            } catch where Self.isPeerMissing(error) {
+                _ = await self.reregisterPresence(api)
+            } catch {}
         }
+    }
+
+    /// The resident answers 404 `presence_peer_not_found` after a restart. It
+    /// answered, so this is not an outage.
+    private static func isPeerMissing(_ error: Error) -> Bool {
+        if case CargoRemoteAPIClient.ClientError.api(let apiError) = error {
+            return apiError.code == "presence_peer_not_found"
+        }
+        return false
+    }
+
+    /// Registers this screen again with the same ID. Returns true on success.
+    private func reregisterPresence(_ api: CargoRemoteAPIClient) async -> Bool {
+        guard self.api === api else { return false }
+        guard let fresh = try? await api.registerPresence(
+            CargoRemotePresenceRegistration(id: clientID, name: screenName, platform: "tvOS")
+        ) else { return false }
+        guard self.api === api else { return false }
+        presence = fresh
+        reportPlayerState(force: true)
+        return true
     }
 
     private func startPolling() {
@@ -723,13 +756,22 @@ final class CargoTVOSClientModel {
                 try? await Task.sleep(for: .seconds(30))
                 guard !Task.isCancelled, let self, let api = self.api else { return }
                 do {
-                    self.presence = try await api.heartbeatPresence(clientID: self.clientID)
+                    do {
+                        self.presence = try await api.heartbeatPresence(clientID: self.clientID)
+                    } catch where Self.isPeerMissing(error) {
+                        // The resident restarted and lost its peer registry.
+                        _ = await self.reregisterPresence(api)
+                    }
                     self.snapshot = try await api.snapshot()
                     self.lastRefreshAt = Date()
                     self.connectionError = nil
                     self.writeTopShelfCache()
                 } catch {
-                    self.connectionError = error.localizedDescription
+                    // Playback proves the link only if health checks agree: a slow
+                    // snapshot is not an outage.
+                    let outage = await api.confirmOutage(after: error)
+                    guard !Task.isCancelled, self.api === api else { return }
+                    self.connectionError = outage ? error.localizedDescription : nil
                 }
             }
         }

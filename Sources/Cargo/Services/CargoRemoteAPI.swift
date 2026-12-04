@@ -1508,8 +1508,12 @@ final class CargoRemoteClientSession {
             status = "Connected to \(presence?.residentName ?? "Cargo")"
             link = .connected
         } catch {
-            status = error.localizedDescription
-            link = .down
+            if await client.confirmOutage(after: error) {
+                status = error.localizedDescription
+                link = .down
+            } else {
+                link = .connected
+            }
         }
         notifyChange()
     }
@@ -1586,8 +1590,15 @@ final class CargoRemoteClientSession {
                     self.status = "Connected to \(self.presence?.residentName ?? "Cargo")"
                     self.link = .connected
                 } catch {
-                    self.status = "Connection lost: \(error.localizedDescription)"
-                    self.link = .down
+                    // One failed request is not an outage: confirm with health checks.
+                    let outage = await client.confirmOutage(after: error)
+                    guard !Task.isCancelled, self.client === client else { return }
+                    if outage {
+                        self.status = "Connection lost: \(error.localizedDescription)"
+                        self.link = .down
+                    } else {
+                        self.link = .connected
+                    }
                 }
                 self.notifyChange()
             }

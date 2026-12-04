@@ -336,7 +336,7 @@ final class CargoClientModel {
             markConnected()
         } catch {
             guard self.api === api, !Task.isCancelled else { return }
-            fail(error.localizedDescription)
+            await failIfUnreachable(error, api: api, message: error.localizedDescription)
         }
     }
 
@@ -758,7 +758,21 @@ final class CargoClientModel {
             markConnected()
         } catch {
             guard self.api === api, !Task.isCancelled else { return }
-            fail("Connection lost: \(error.localizedDescription)")
+            await failIfUnreachable(error, api: api, message: "Connection lost: \(error.localizedDescription)")
+        }
+    }
+
+    /// One failed request is not an outage. Fail the link only after the
+    /// resident fails its health checks. Otherwise keep the old data, and the
+    /// next poll brings fresh data. A running player counts the same way: the
+    /// health checks decide.
+    private func failIfUnreachable(_ error: Error, api: CargoRemoteAPIClient, message: String) async {
+        let outage = await api.confirmOutage(after: error)
+        guard self.api === api, !Task.isCancelled else { return }
+        if outage {
+            fail(message)
+        } else {
+            markConnected()
         }
     }
 
