@@ -119,4 +119,25 @@ final class CargoClosureMenuItem: NSMenuItem {
         }
         return item
     }
+
+    /// The item for a row action with children. `run` runs the child that the user picks.
+    @MainActor
+    static func submenu(
+        title: String, children: [RowAction], run: @escaping @MainActor (RowAction) -> Void
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for child in children {
+            if child.isSeparatorBefore { submenu.addItem(.separator()) }
+            let entry = CargoClosureMenuItem(title: child.title) { run(child) }
+            entry.isEnabled = child.isEnabled
+            if child.isDestructive {
+                entry.attributedTitle = NSAttributedString(string: child.title, attributes: [.foregroundColor: NSColor.systemRed])
+            }
+            submenu.addItem(entry)
+        }
+        item.submenu = submenu
+        return item
+    }
 }

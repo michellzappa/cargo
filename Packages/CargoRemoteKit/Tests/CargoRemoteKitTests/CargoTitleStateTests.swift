@@ -243,7 +243,7 @@ final class CargoTitleStateTests: XCTestCase {
         state.canResume = true
         XCTAssertEqual(
             CargoTitleMenu.items(for: state).map(\.title),
-            ["Open", "Resume", "Add to Watchlist", "Mark Watched", "Not Interested", "Share in Theater", "Copy", "Keep Forever", "Trash"]
+            ["Resume", "Open", "Add to Watchlist", "Mark Watched", "Not Interested", "Share in Theater", "Copy", "Keep Forever", "Trash"]
         )
     }
 
@@ -251,12 +251,12 @@ final class CargoTitleStateTests: XCTestCase {
         var state = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
         XCTAssertEqual(
             CargoTitleMenu.items(for: state).map(\.title),
-            ["Open", "Get", "Add to Watchlist", "Mark Watched", "Not Interested", "Follow", "Copy"]
+            ["Get", "Open", "Add to Watchlist", "Mark Watched", "Not Interested", "Follow", "Copy"]
         )
         state.isWatched = true
         state.series = CargoSeriesProgress(isFollowed: true)
         XCTAssertEqual(
-            CargoTitleMenu.items(for: state).map(\.title), ["Open", "Get", "Mark Unwatched", "Unfollow", "Copy"]
+            CargoTitleMenu.items(for: state).map(\.title), ["Get", "Open", "Mark Unwatched", "Unfollow", "Copy"]
         )
         state.isWatched = false
         state.isNotInterested = true
@@ -267,7 +267,40 @@ final class CargoTitleStateTests: XCTestCase {
         var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
         state.libraryItemIDs = ["a"]
         let actions = CargoTitleMenu.items(for: state, supported: [.open, .play, .watched]).map(\.action)
-        XCTAssertEqual(actions, [.open, .play, .watched])
+        XCTAssertEqual(actions, [.play, .open, .watched])
+    }
+
+    func testSectionsGroupTheMenu() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        state.libraryItemIDs = ["a"]
+        let sections = CargoTitleMenu.sections(for: state)
+        XCTAssertEqual(sections.map(\.kind), [.primary, .open, .watchStatus, .more])
+        let status = try XCTUnwrap(sections.first { $0.kind == .watchStatus })
+        XCTAssertEqual(status.title, "Watch Status")
+        XCTAssertEqual(status.symbolName, "bookmark")
+        XCTAssertEqual(status.items.map(\.action), [.watchlist, .watched, .notInterested])
+        XCTAssertEqual(sections.filter(\.isSubmenu).map(\.kind), [.watchStatus])
+        XCTAssertEqual(sections.last?.items.map(\.action), [.shareInTheater, .copy, .keep, .trash])
+        XCTAssertEqual(CargoTitleMenu.items(for: state).map(\.action), sections.flatMap(\.items).map(\.action))
+    }
+
+    func testLogAnotherWatchOnlyForWatchedMovie() throws {
+        var movieState = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        XCTAssertFalse(CargoTitleMenu.items(for: movieState).map(\.action).contains(.logAnotherWatch))
+        movieState.isWatched = true
+        let status = try XCTUnwrap(CargoTitleMenu.sections(for: movieState).first { $0.kind == .watchStatus })
+        XCTAssertEqual(status.items.map(\.action), [.watched, .logAnotherWatch])
+        XCTAssertFalse(CargoTitleMenu.items(for: movieState, supported: [.watched]).map(\.action).contains(.logAnotherWatch))
+        var showState = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
+        showState.isWatched = true
+        XCTAssertFalse(CargoTitleMenu.items(for: showState).map(\.action).contains(.logAnotherWatch))
+    }
+
+    func testSectionsDropEmptyGroups() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        state.libraryItemIDs = ["a"]
+        let sections = CargoTitleMenu.sections(for: state, supported: [.play, .keep])
+        XCTAssertEqual(sections.map(\.kind), [.primary, .more])
     }
 
     // MARK: Wire

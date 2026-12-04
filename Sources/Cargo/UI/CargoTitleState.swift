@@ -56,7 +56,7 @@ extension CargoCoordinator {
 
     /// The one title menu as row actions. Names, order and eligibility come from `CargoTitleMenu`. The page
     /// supplies the actions only it can run (Open, Play, Get, Share, Follow, Trash). Watchlist, Watched,
-    /// Not Interested and Copy run here. `libraryItemID` tells the menu about a file the state does not know.
+    /// Not Interested, Log Another Watch, Keep Forever and Copy run here. Watch Status is a submenu. `libraryItemID` tells the menu about a file the state does not know.
     func titleMenu(
         for title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil, libraryItemID: String? = nil,
         supplied: [CargoTitleAction: [RowAction]] = [:]
@@ -66,12 +66,22 @@ extension CargoCoordinator {
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
         var actions: [RowAction] = []
-        for item in CargoTitleMenu.items(for: state) {
-            if let rows = supplied[item.action] {
-                actions += rows
-            } else if let row = stateAction(item, title: title, state: state, hit: hit) {
-                actions.append(row)
+        for section in CargoTitleMenu.sections(for: state) {
+            var rows: [RowAction] = []
+            for item in section.items {
+                if let supplied = supplied[item.action] {
+                    rows += supplied
+                } else if let row = stateAction(item, title: title, state: state, hit: hit) {
+                    rows.append(row)
+                }
             }
+            guard !rows.isEmpty else { continue }
+            if let name = section.title {
+                rows = [RowAction(title: name, children: rows) {}]
+            }
+            // One separator between sections, as on every platform.
+            if !actions.isEmpty { rows[0].isSeparatorBefore = true }
+            actions += rows
         }
         return actions
     }
@@ -103,6 +113,12 @@ extension CargoCoordinator {
                     try await $0.editPersonalCatalog(.setNotInterested(
                         title: title, notInterested: !state.isNotInterested, requestID: UUID()
                     ))
+                }
+            }
+        case .logAnotherWatch:
+            return RowAction(title: item.title) { [weak self] in
+                self?.performTitleChange(leaving: nil) {
+                    try await $0.editPersonalCatalog(.recordRewatch(title: title, episode: nil, requestID: UUID()))
                 }
             }
         case .keep:
