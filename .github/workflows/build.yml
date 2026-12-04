@@ -25,7 +25,7 @@ jobs:
           repository: michellzappa/easysubs
           path: easysubs
       - name: Feature map
-        run: node vendor/factory/features.mjs --check
+        run: node Vendor/factory/features.mjs --check
       - run: command -v xcodegen >/dev/null || brew install xcodegen
       - run: xcodegen generate
       - name: Stamp build identity

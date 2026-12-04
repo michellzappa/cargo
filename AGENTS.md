@@ -251,12 +251,14 @@ outside the map explains why and updates the map in the same PR.
 
 - A PR that adds, removes or changes a feature on a surface updates its row
   in the same PR.
-- Run `node vendor/factory/features.mjs --write` after each edit. It writes
+- Run `node Vendor/factory/features.mjs --write` after each edit. It writes
   `FEATURES.md`. Never edit `FEATURES.md` by hand.
 - `partial` and `planned` need a ref to an open issue, like `cargo#185`.
-- CI runs `node vendor/factory/features.mjs --check`.
-  `node vendor/factory/features.mjs --gaps` lists the open gaps.
-- `vendor/factory/` is a copy. Never edit it. Run `node
+- CI runs `node Vendor/factory/features.mjs --check`.
+  `node Vendor/factory/features.mjs --gaps` lists the open gaps.
+- The factory copy sits in `Vendor/factory/`, next to `Vendor/itsytv-core`. The
+  sync tool writes `vendor/factory`, which is the same folder on a
+  case-insensitive disk. Never edit the copy. Run `node
   ~/Dev/factory/tools/sync.mjs <this repo>` to update it. Cargo has not
   adopted the changelog standard yet. The sync also copies its tool.
 
