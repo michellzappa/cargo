@@ -11,14 +11,34 @@ final class CargoPosterArtworkView: NSView {
     private let markStack = NSStackView()
     private let markSize: CGFloat
 
-    /// True while a context menu or a selection belongs to this title. Draws
-    /// the shared focus treatment: a ring and a slight lift. It never animates,
-    /// so Reduce Motion needs no special case.
+    /// True while a context menu or a selection belongs to this title. Shows
+    /// the shared focus treatment: a warm gold glow behind the artwork. Nothing
+    /// covers the poster. It never animates, so Reduce Motion needs no special
+    /// case.
     var isFocused = false {
         didSet {
             guard isFocused != oldValue else { return }
-            needsDisplay = true
+            updateGlow()
         }
+    }
+
+    /// The glow is the layer shadow. The layer does not clip, so the shadow
+    /// can show outside the rounded rect. `draw(_:)` clips the artwork itself.
+    private func updateGlow() {
+        guard let layer else { return }
+        layer.shadowPath = CGPath(
+            roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil
+        )
+        layer.shadowColor = Theme.accentColor.cgColor
+        layer.shadowOffset = .zero
+        let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        layer.shadowRadius = strong ? 10 : 16
+        layer.shadowOpacity = isFocused ? (strong ? 1 : 0.85) : 0
+    }
+
+    override func layout() {
+        super.layout()
+        if isFocused { updateGlow() }
     }
 
     /// State icons in the top right corner.
@@ -57,7 +77,8 @@ final class CargoPosterArtworkView: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
         layer?.cornerRadius = cornerRadius
-        layer?.masksToBounds = true
+        // No clip: the focus glow is a shadow outside the bounds.
+        layer?.masksToBounds = false
         layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
 
         placeholder.image = Theme.symbol("film", pointSize: placeholderSize, weight: .light)
@@ -115,28 +136,8 @@ final class CargoPosterArtworkView: NSView {
         layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
     }
 
-    /// The focus ring and lift, drawn over the artwork inside the rounded rect.
-    private func drawFocus() {
-        guard isFocused, !bounds.isEmpty else { return }
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius)
-        shape.addClip()
-        NSColor.white.withAlphaComponent(0.10).setFill()
-        shape.fill()
-        let width: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 5 : 3
-        let ring = NSBezierPath(
-            roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2),
-            xRadius: max(0, cornerRadius - width / 2), yRadius: max(0, cornerRadius - width / 2)
-        )
-        ring.lineWidth = width
-        NSColor.keyboardFocusIndicatorColor.setStroke()
-        ring.stroke()
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        defer { drawFocus() }
         if isPoster, loadTask != nil,
            let gradient = NSGradient(colors: [.clear, NSColor.labelColor.withAlphaComponent(0.06), .clear]) {
             gradient.draw(in: NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius), angle: 45)
