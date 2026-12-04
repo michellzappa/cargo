@@ -11,7 +11,6 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case logAnotherWatch
     case shareInTheater
     case follow
-    case copy
     case keep
     case trash
     /// Page extras. `CargoTitleMenu.sections` never lists them. Only `pageActions` does.
@@ -155,7 +154,6 @@ public enum CargoTitleMenu {
             let followed = state.series?.isFollowed == true
             more.append(item(.follow, followed ? "Unfollow" : "Follow", followed ? "bell.slash" : "bell"))
         }
-        more.append(item(.copy, "Copy", "doc.on.doc"))
         if state.isInLibrary {
             more.append(item(.keep, state.isKept ? "Allow Clean-up" : "Keep Forever", state.isKept ? "pin.slash" : "pin"))
             more.append(item(.trash, "Trash", "trash", destructive: true))

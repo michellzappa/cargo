@@ -90,7 +90,7 @@ struct CargoTitleMenuView: View {
     }
 
     private func supported(for title: CargoPersonalTitle) -> Set<CargoTitleAction> {
-        var supported: Set<CargoTitleAction> = [.watched, .notInterested, .copy, .keep]
+        var supported: Set<CargoTitleAction> = [.watched, .notInterested, .keep]
         supported.formUnion(handlers.keys)
         supported.formUnion(custom.keys)
         if hit != nil || title.watchlistHit != nil { supported.insert(.watchlist) }
@@ -106,7 +106,7 @@ struct CargoTitleMenuView: View {
             view
         } else {
             switch item.action {
-            case .watchlist, .watched, .notInterested, .copy, .keep:
+            case .watchlist, .watched, .notInterested, .keep:
                 stateButton(item, title: title, state: state)
             case .shareInTheater:
                 if let theaterItem, let onShare {
@@ -162,8 +162,6 @@ struct CargoTitleMenuView: View {
                 Task { await model.setKeepForever(title, !state.isKept) }
             }
             .disabled(!model.isConnected)
-        case .copy:
-            Button(item.title, systemImage: item.symbolName) { UIPasteboard.general.string = title.displayTitle }
         default:
             EmptyView()
         }
