@@ -165,6 +165,25 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
     private let detailLabel = Theme.label(style: .detail, wraps: false)
     private var action: RowAction?
     private var menuActions: [RowAction] = []
+    private var isMenuOpen = false { didSet { updateFocus() } }
+
+    /// Selection and the open context menu both show the focus treatment.
+    /// Clicks still deselect at once, so only a keyboard selection stays lit.
+    override var isSelected: Bool {
+        didSet { updateFocus() }
+    }
+
+    private func updateFocus() {
+        posterView.isFocused = isMenuOpen || isSelected
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        isMenuOpen = true
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
+    }
 
     override func loadView() {
         let card = PosterCardView()
@@ -196,6 +215,7 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
     }
 
     func configure(with row: ListRow) {
+        isMenuOpen = false
         posterView.load(row.thumbnail)
         posterView.marks = row.marks
         action = row.primaryAction
