@@ -890,11 +890,9 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
 // MARK: - Library
 
 
-final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
+final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let libraryPath = NSPathControl()
     private let stagingField = SettingsForm.textField(width: 220)
-    private let moviesField = SettingsForm.textField(width: 220)
-    private let tvShowsField = SettingsForm.textField(width: 220)
     private let tmdbKeyField: NSSecureTextField = {
         let field = NSSecureTextField()
         field.controlSize = .small
@@ -913,15 +911,47 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         return field
     }()
     private let omdbStatusLabel = SettingsForm.caption("")
-    private let shelfPopup = SettingsForm.popup()
-    private let shelfNameField = SettingsForm.textField(width: 220)
-    private let shelfFolderField = SettingsForm.textField(width: 220)
-    private let shelfMediaPopup = SettingsForm.popup()
-    private let shelfGenresField = SettingsForm.textField(placeholder: "99", width: 220)
-    private var selectedShelfID: String?
-    private var shownShelfIDs: [String] = []
-    private lazy var addShelfButton = SettingsForm.button("Add Shelf", target: self, action: #selector(addShelf))
-    private lazy var removeShelfButton = SettingsForm.button("Remove Shelf", target: self, action: #selector(removeShelf))
+    private let shelfTable = NSTableView()
+    private let shelfScroll = NSScrollView()
+    private var shelfScrollHeight: NSLayoutConstraint?
+    private var shelfSignature = ""
+    private var genreCatalog: [CargoIMDbLiteGenre] = []
+    private var genreLoading = false
+    private var genreLastAttempt: Date?
+    private lazy var shelfControls: NSSegmentedControl = {
+        let images = [NSImage.addTemplateName, NSImage.removeTemplateName].map { NSImage(named: $0) ?? NSImage() }
+        let control = NSSegmentedControl(images: images, trackingMode: .momentary, target: self, action: #selector(shelfControlPressed(_:)))
+        control.segmentStyle = .smallSquare
+        control.setWidth(26, forSegment: 0)
+        control.setWidth(26, forSegment: 1)
+        control.setToolTip("Add a shelf", forSegment: 0)
+        control.setToolTip("Remove the selected shelf", forSegment: 1)
+        return control
+    }()
+
+    /// One row of the shelf list. Movies and TV Shows come first. They stand for the built-in folders
+    /// (`shelfID == nil` on the wire), so they are not in `settings.shelves`.
+    private struct ShelfRow {
+        static let moviesID = "builtin:movies"
+        static let showsID = "builtin:shows"
+        let id: String
+        let name: String
+        let folder: String
+        let media: CargoShelfMedia
+        let genreIDs: [Int]
+        var isBuiltIn: Bool { id.hasPrefix("builtin:") }
+    }
+
+    private var shelfRows: [ShelfRow] {
+        let settings = coordinator.state.settings
+        let builtIn = [
+            ShelfRow(id: ShelfRow.moviesID, name: "Movies", folder: settings.moviesDirectoryName, media: .movies, genreIDs: []),
+            ShelfRow(id: ShelfRow.showsID, name: "TV Shows", folder: settings.tvShowsDirectoryName, media: .tv, genreIDs: [])
+        ]
+        return builtIn + settings.shelves.map {
+            ShelfRow(id: $0.id, name: $0.name, folder: $0.folderName, media: $0.media, genreIDs: $0.genreIDs)
+        }
+    }
 
     override func build() {
         section("Local library")
@@ -936,29 +966,19 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         libraryPath.widthAnchor.constraint(equalToConstant: 300).isActive = true
         row("Library folder", libraryPath)
         note("Your library folder. Cargo never rearranges it; it only adds into the folders below.")
-        for (title, field) in [("Staging folder", stagingField), ("Movies folder", moviesField), ("TV Shows folder", tvShowsField)] {
+        for (title, field) in [("Staging folder", stagingField)] {
             field.delegate = self
             row(title, field)
         }
 
         section("Shelves")
-        for choice in CargoShelfMedia.allCases {
-            shelfMediaPopup.addItem(withTitle: choice.displayName)
-            shelfMediaPopup.lastItem?.representedObject = choice.rawValue
-        }
-        shelfPopup.target = self
-        shelfPopup.action = #selector(shelfSelected)
-        shelfMediaPopup.target = self
-        shelfMediaPopup.action = #selector(commitShelf)
-        shelfNameField.delegate = self
-        shelfFolderField.delegate = self
-        shelfGenresField.delegate = self
-        row("Shelf", [shelfPopup, addShelfButton, removeShelfButton])
-        row("Name", shelfNameField)
-        row("Folder", shelfFolderField)
-        row("Takes", shelfMediaPopup)
-        row("TMDB genres", shelfGenresField)
-        note("A shelf is a special-interest folder under the library folder, such as Documentaries. A new file whose TMDB match has one of the genre IDs (99 is Documentary) goes to the shelf, with the same layout as Movies and TV Shows. Cargo never moves a title that is already in the library. Use Move to Shelf on a title for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed.")
+        buildShelfTable()
+        let listStack = NSStackView(views: [shelfScroll, shelfControls])
+        listStack.orientation = .vertical
+        listStack.alignment = .leading
+        listStack.spacing = 6
+        row("Shelves", listStack)
+        note("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed.")
 
         section("TMDB")
         tmdbKeyField.delegate = self
@@ -981,60 +1001,113 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         coordinator.retryMetadataMisses()
     }
 
-    private var currentShelf: CargoShelf? {
-        let shelves = coordinator.state.settings.shelves
-        return shelves.first { $0.id == selectedShelfID } ?? shelves.first
+    private func buildShelfTable() {
+        let columns: [(id: String, title: String, width: CGFloat)] = [
+            ("name", "Name", 105), ("folder", "Folder", 100), ("takes", "Takes", 130), ("genres", "Genres", 105)
+        ]
+        for column in columns {
+            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
+            tableColumn.title = column.title
+            tableColumn.width = column.width
+            tableColumn.minWidth = 60
+            shelfTable.addTableColumn(tableColumn)
+        }
+        shelfTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        shelfTable.rowHeight = 24
+        shelfTable.usesAlternatingRowBackgroundColors = true
+        shelfTable.allowsMultipleSelection = false
+        shelfTable.allowsEmptySelection = true
+        shelfTable.dataSource = self
+        shelfTable.delegate = self
+        shelfTable.setAccessibilityLabel("Shelves")
+        shelfScroll.documentView = shelfTable
+        shelfScroll.hasVerticalScroller = true
+        shelfScroll.borderType = .bezelBorder
+        shelfScroll.translatesAutoresizingMaskIntoConstraints = false
+        shelfScroll.widthAnchor.constraint(equalToConstant: SettingsForm.contentWidth).isActive = true
+        let height = shelfScroll.heightAnchor.constraint(equalToConstant: 160)
+        height.isActive = true
+        shelfScrollHeight = height
+    }
+
+    private var selectedShelfRow: ShelfRow? {
+        let rows = shelfRows
+        let index = shelfTable.selectedRow
+        return rows.indices.contains(index) ? rows[index] : nil
+    }
+
+    /// The list is about 5 rows tall and grows with its content, up to 9 rows.
+    private func sizeShelfList(rowCount: Int) {
+        let visibleRows = min(max(rowCount, 5), 9)
+        shelfScrollHeight?.constant = CGFloat(visibleRows) * shelfTable.rowHeight + 28
     }
 
     private func refreshShelves(_ settings: CargoSettings) {
-        let shelves = settings.shelves
-        let ids = shelves.map(\.id)
-        if ids != shownShelfIDs || shelves.map(\.name) != (0..<shelfPopup.numberOfItems).map({ shelfPopup.item(at: $0)?.title ?? "" }) {
-            shownShelfIDs = ids
-            shelfPopup.removeAllItems()
-            for shelf in shelves {
-                shelfPopup.addItem(withTitle: shelf.name)
-                shelfPopup.lastItem?.representedObject = shelf.id
+        loadGenresIfNeeded()
+        let rows = shelfRows
+        let remote = coordinator.isRemoteClientMode
+        let held = Set(coordinator.state.libraryItems.compactMap(\.shelfID))
+        let signature = rows.map { "\($0.id)|\($0.name)|\($0.folder)|\($0.media.rawValue)|\($0.genreIDs)" }.joined(separator: ";")
+            + "|\(genreCatalog.count)|\(remote)"
+        if signature != shelfSignature, shelfTable.editedRow < 0 || rows.count != shelfTable.numberOfRows {
+            shelfSignature = signature
+            let selected = selectedShelfRow?.id
+            shelfTable.reloadData()
+            sizeShelfList(rowCount: rows.count)
+            if let selected, let index = rows.firstIndex(where: { $0.id == selected }) {
+                shelfTable.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             }
         }
-        let shelf = currentShelf
-        selectedShelfID = shelf?.id
-        if let shelf, let index = ids.firstIndex(of: shelf.id) { shelfPopup.selectItem(at: index) }
-        let enabled = shelf != nil && !coordinator.isRemoteClientMode
-        for control in [shelfNameField, shelfFolderField, shelfGenresField] as [NSControl] { control.isEnabled = enabled }
-        shelfMediaPopup.isEnabled = enabled
-        shelfPopup.isEnabled = shelf != nil
-        addShelfButton.isEnabled = !coordinator.isRemoteClientMode
-        removeShelfButton.isEnabled = enabled
-        guard let shelf else {
-            for field in [shelfNameField, shelfFolderField, shelfGenresField] where !isEditing(field) { field.stringValue = "" }
-            return
+        shelfTable.isEnabled = !remote
+        shelfControls.setEnabled(!remote, forSegment: 0)
+        var canRemove = false
+        var removeTip = "Remove the selected shelf"
+        if let row = selectedShelfRow, !remote {
+            if row.isBuiltIn {
+                removeTip = "Movies and TV Shows are built in and cannot be removed."
+            } else if held.contains(row.id) {
+                removeTip = "\(row.name) holds titles. Move them to another shelf first."
+            } else {
+                canRemove = true
+            }
         }
-        if !isEditing(shelfNameField) { shelfNameField.stringValue = shelf.name }
-        if !isEditing(shelfFolderField) { shelfFolderField.stringValue = shelf.folderName }
-        if !isEditing(shelfGenresField) { shelfGenresField.stringValue = shelf.genreIDs.map(String.init).joined(separator: ", ") }
-        if let index = CargoShelfMedia.allCases.firstIndex(of: shelf.media) { shelfMediaPopup.selectItem(at: index) }
+        shelfControls.setEnabled(canRemove, forSegment: 1)
+        shelfControls.setToolTip(removeTip, forSegment: 1)
     }
 
-    @objc private func shelfSelected() {
-        selectedShelfID = shelfPopup.selectedItem?.representedObject as? String
-        refresh()
+    /// The TMDB genre names for the Genres pull-down. With no list (no TMDB key, offline), the column shows IDs.
+    private func loadGenresIfNeeded() {
+        guard genreCatalog.isEmpty, !genreLoading, coordinator.hasTMDBKey || coordinator.isRemoteClientMode else { return }
+        if let last = genreLastAttempt, Date().timeIntervalSince(last) < 60 { return }
+        genreLoading = true
+        genreLastAttempt = Date()
+        Task {
+            let genres = (try? await coordinator.imdbLiteGenres()) ?? []
+            genreLoading = false
+            if !genres.isEmpty {
+                genreCatalog = genres
+                refresh()
+            }
+        }
     }
 
-    @objc private func commitShelf() {
-        guard var shelf = currentShelf else { return }
-        let genres = shelfGenresField.stringValue.split(whereSeparator: { $0 == "," || $0 == " " }).map { Int($0) }
-        guard !genres.contains(nil) else {
-            statusLabel.stringValue = "Genre IDs are numbers, such as 99."
-            return
+    private func genres(for media: CargoShelfMedia, keeping chosen: [Int]) -> [CargoIMDbLiteGenre] {
+        genreCatalog.filter { genre in
+            chosen.contains(genre.id) || genre.mediaTypes.contains { type in
+                switch (media, type) {
+                case (.both, _), (.movies, .movie), (.tv, .tv): true
+                default: false
+                }
+            }
         }
-        shelf.name = shelfNameField.stringValue
-        shelf.folderName = shelfFolderField.stringValue
-        shelf.genreIDs = genres.compactMap { $0 }
-        if let raw = shelfMediaPopup.selectedItem?.representedObject as? String, let media = CargoShelfMedia(rawValue: raw) {
-            shelf.media = media
-        }
-        guard shelf != currentShelf else { return }
+    }
+
+    /// Saves one edit to a shelf. `edit` returns false when it rejects the input. `saveShelf` holds the save rules.
+    private func commitShelf(id: String, edit: (inout CargoShelf) -> Bool) {
+        guard var shelf = coordinator.state.settings.shelves.first(where: { $0.id == id }) else { return }
+        let original = shelf
+        guard edit(&shelf) else { refresh(); return }
+        guard shelf != original else { return }
         do {
             try coordinator.saveShelf(shelf)
             statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
@@ -1044,33 +1117,190 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
         refresh()
     }
 
-    @objc private func addShelf() {
-        let existing = coordinator.state.settings.shelves
-        var name = "New Shelf"
-        var number = 2
-        let taken = Set(existing.map { $0.folderName.lowercased() })
-        while taken.contains(name.lowercased()) { name = "New Shelf \(number)"; number += 1 }
-        let id = CargoShelf.makeID(from: name, existing: existing.map(\.id))
+    /// The Movies and TV Shows folder names are the built-in directory settings.
+    private func commitBuiltInFolder(id: String, folder: String) {
+        let settings = coordinator.state.settings
+        var movies = settings.moviesDirectoryName
+        var shows = settings.tvShowsDirectoryName
+        if id == ShelfRow.moviesID { movies = folder } else { shows = folder }
+        guard movies != settings.moviesDirectoryName || shows != settings.tvShowsDirectoryName else { return }
         do {
-            try coordinator.saveShelf(CargoShelf(id: id, name: name, folderName: name, media: .both, genreIDs: []))
-            selectedShelfID = id
-            statusLabel.stringValue = "Added \(name). Set its name, folder and genres."
+            try coordinator.saveDirectorySettings(staging: settings.stagingDirectoryName, movies: movies, tvShows: shows)
+            statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
         } catch {
             statusLabel.stringValue = error.localizedDescription
         }
         refresh()
     }
 
-    @objc private func removeShelf() {
-        guard let shelf = currentShelf else { return }
+    @objc private func shelfControlPressed(_ sender: NSSegmentedControl) {
+        if sender.selectedSegment == 0 { addShelf() } else { removeShelf() }
+    }
+
+    private func addShelf() {
+        let existing = coordinator.state.settings.shelves
+        var name = "New Shelf"
+        var number = 2
+        let taken = Set(existing.map { $0.folderName.lowercased() })
+            .union([coordinator.state.settings.moviesDirectoryName.lowercased(), coordinator.state.settings.tvShowsDirectoryName.lowercased()])
+        while taken.contains(name.lowercased()) { name = "New Shelf \(number)"; number += 1 }
+        let id = CargoShelf.makeID(from: name, existing: existing.map(\.id))
         do {
-            try coordinator.removeShelf(id: shelf.id)
-            selectedShelfID = nil
-            statusLabel.stringValue = "Removed \(shelf.name). Its folder stays on the SSD."
+            try coordinator.saveShelf(CargoShelf(id: id, name: name, folderName: name, media: .both, genreIDs: []))
+            statusLabel.stringValue = "Added \(name)."
         } catch {
             statusLabel.stringValue = error.localizedDescription
         }
         refresh()
+        if let index = shelfRows.firstIndex(where: { $0.id == id }) {
+            shelfTable.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            shelfTable.scrollRowToVisible(index)
+            shelfTable.editColumn(0, row: index, with: nil, select: true)
+        }
+    }
+
+    private func removeShelf() {
+        guard let row = selectedShelfRow, !row.isBuiltIn else { return }
+        do {
+            try coordinator.removeShelf(id: row.id)
+            statusLabel.stringValue = "Removed \(row.name). Its folder stays on the SSD."
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+        refresh()
+    }
+
+    // MARK: Shelf table
+
+    func numberOfRows(in tableView: NSTableView) -> Int { shelfRows.count }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        refreshShelves(coordinator.state.settings)
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let rows = shelfRows
+        guard let column = tableColumn?.identifier, rows.indices.contains(row) else { return nil }
+        let shelf = rows[row]
+        let editable = !coordinator.isRemoteClientMode
+        switch column.rawValue {
+        case "name", "folder":
+            let isName = column.rawValue == "name"
+            let field = textCell(column)
+            field.stringValue = isName ? shelf.name : shelf.folder
+            field.isEditable = editable && !(isName && shelf.isBuiltIn)
+            field.textColor = field.isEditable ? .labelColor : .secondaryLabelColor
+            return field
+        case "takes":
+            if shelf.isBuiltIn { return staticCell(column, shelf.media.displayName) }
+            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+            popup.controlSize = .small
+            popup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            popup.isBordered = false
+            for choice in CargoShelfMedia.allCases {
+                popup.addItem(withTitle: choice.displayName)
+                popup.lastItem?.representedObject = choice.rawValue
+            }
+            if let index = CargoShelfMedia.allCases.firstIndex(of: shelf.media) { popup.selectItem(at: index) }
+            popup.isEnabled = editable
+            popup.identifier = NSUserInterfaceItemIdentifier(shelf.id)
+            popup.target = self
+            popup.action = #selector(takesChanged(_:))
+            return popup
+        default:
+            if shelf.isBuiltIn { return staticCell(column, "Everything else") }
+            if genreCatalog.isEmpty {
+                let field = textCell(column)
+                field.stringValue = shelf.genreIDs.map(String.init).joined(separator: ", ")
+                field.placeholderString = "TMDB IDs"
+                field.isEditable = editable
+                field.textColor = .labelColor
+                return field
+            }
+            let popup = NSPopUpButton(frame: .zero, pullsDown: true)
+            popup.controlSize = .small
+            popup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            popup.isBordered = false
+            let names = shelf.genreIDs.map { id in genreCatalog.first { $0.id == id }?.name ?? String(id) }
+            popup.addItem(withTitle: names.isEmpty ? "None" : names.joined(separator: ", "))
+            for genre in genres(for: shelf.media, keeping: shelf.genreIDs) {
+                let item = NSMenuItem(title: genre.name, action: #selector(genreToggled(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = genre.id
+                item.state = shelf.genreIDs.contains(genre.id) ? .on : .off
+                item.representedObject = shelf.id
+                popup.menu?.addItem(item)
+            }
+            popup.isEnabled = editable
+            popup.toolTip = names.joined(separator: ", ")
+            return popup
+        }
+    }
+
+    private func textCell(_ column: NSUserInterfaceItemIdentifier) -> NSTextField {
+        if let reused = shelfTable.makeView(withIdentifier: column, owner: self) as? NSTextField { return reused }
+        let field = NSTextField()
+        field.identifier = column
+        field.isBordered = false
+        field.drawsBackground = false
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.lineBreakMode = .byTruncatingTail
+        field.cell?.usesSingleLineMode = true
+        field.delegate = self
+        return field
+    }
+
+    private func staticCell(_ column: NSUserInterfaceItemIdentifier, _ text: String) -> NSTextField {
+        let field = NSTextField(labelWithString: text)
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.textColor = .secondaryLabelColor
+        field.lineBreakMode = .byTruncatingTail
+        return field
+    }
+
+    @objc private func takesChanged(_ sender: NSPopUpButton) {
+        guard let id = sender.identifier?.rawValue,
+              let raw = sender.selectedItem?.representedObject as? String, let media = CargoShelfMedia(rawValue: raw) else { return }
+        commitShelf(id: id) { $0.media = media; return true }
+    }
+
+    @objc private func genreToggled(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        commitShelf(id: id) { shelf in
+            if let index = shelf.genreIDs.firstIndex(of: sender.tag) {
+                shelf.genreIDs.remove(at: index)
+            } else {
+                shelf.genreIDs.append(sender.tag)
+            }
+            return true
+        }
+    }
+
+    /// Commits an inline edit of the Name, Folder or ID-fallback Genres cell.
+    private func commitShelfCell(_ field: NSTextField) {
+        let rowIndex = shelfTable.row(for: field)
+        let rows = shelfRows
+        guard rows.indices.contains(rowIndex), let column = field.identifier?.rawValue else { return }
+        let shelf = rows[rowIndex]
+        let value = field.stringValue
+        if shelf.isBuiltIn {
+            if column == "folder" { commitBuiltInFolder(id: shelf.id, folder: value) }
+            return
+        }
+        commitShelf(id: shelf.id) { edited in
+            switch column {
+            case "name": edited.name = value
+            case "folder": edited.folderName = value
+            default:
+                let genres = value.split(whereSeparator: { $0 == "," || $0 == " " }).map { Int($0) }
+                guard !genres.contains(nil) else {
+                    statusLabel.stringValue = "Genre IDs are numbers, such as 99."
+                    return false
+                }
+                edited.genreIDs = genres.compactMap { $0 }
+            }
+            return true
+        }
     }
 
     @objc private func openTMDBSignup() {
@@ -1084,7 +1314,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
     override func refresh() {
         let settings = coordinator.state.settings
         libraryPath.url = settings.libraryRootPath.map { URL(fileURLWithPath: $0) }
-        for (field, value) in [(stagingField, settings.stagingDirectoryName), (moviesField, settings.moviesDirectoryName), (tvShowsField, settings.tvShowsDirectoryName)]
+        for (field, value) in [(stagingField, settings.stagingDirectoryName)]
         where !isEditing(field) {
             field.stringValue = value
         }
@@ -1150,8 +1380,8 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
             } catch {
                 statusLabel.stringValue = error.localizedDescription
             }
-        } else if field === shelfNameField || field === shelfFolderField || field === shelfGenresField {
-            commitShelf()
+        } else if field.superview === shelfTable || shelfTable.row(for: field) >= 0 {
+            commitShelfCell(field)
         } else {
             commitDirectoryNames()
         }
@@ -1159,14 +1389,12 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate {
 
     private func commitDirectoryNames() {
         let settings = coordinator.state.settings
-        guard stagingField.stringValue != settings.stagingDirectoryName
-            || moviesField.stringValue != settings.moviesDirectoryName
-            || tvShowsField.stringValue != settings.tvShowsDirectoryName else { return }
+        guard stagingField.stringValue != settings.stagingDirectoryName else { return }
         do {
             try coordinator.saveDirectorySettings(
                 staging: stagingField.stringValue,
-                movies: moviesField.stringValue,
-                tvShows: tvShowsField.stringValue
+                movies: settings.moviesDirectoryName,
+                tvShows: settings.tvShowsDirectoryName
             )
             statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
         } catch {
@@ -1310,7 +1538,7 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
         switches.append((cleanup, \.libraryCleanup.enabled))
         cleanupDaysField.delegate = self
         row("Wait (days)", cleanupDaysField)
-        note("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline. The Library tab Leaving Soon lists the titles that go in the next 7 days.")
+        note("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline.")
 
         section("Notifications")
         let notifications = toggle("Send notifications", isOn: coordinator.state.settings.notificationsEnabled) { [weak self] value in

@@ -253,3 +253,52 @@ final class StatusBadgeView: NSView {
         badge = current
     }
 }
+
+/// A pull-down sort control. It shows the sort icon. Its menu has a "Sort By" header and a checkmark on the current choice.
+final class SortPullDownButton: NSPopUpButton, NSMenuDelegate {
+    private let current: () -> String
+    private let onPick: (String) -> Void
+
+    init(options: [(raw: String, label: String)], current: @escaping () -> String, onPick: @escaping (String) -> Void) {
+        self.current = current
+        self.onPick = onPick
+        super.init(frame: .zero, pullsDown: true)
+        bezelStyle = .automatic
+        controlSize = .regular
+        toolTip = "Sort By"
+        setAccessibilityLabel("Sort By")
+        menu?.delegate = self
+        // The first item of a pull-down menu is the button face.
+        let face = NSMenuItem()
+        face.image = NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "Sort By")
+        addItem(withTitle: "")
+        menu?.items[0].image = face.image
+        imagePosition = .imageOnly
+        menu?.addItem(NSMenuItem.sectionHeader(title: "Sort By"))
+        for option in options {
+            let item = NSMenuItem(title: option.label, action: #selector(pick(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = option.raw
+            menu?.addItem(item)
+        }
+        updateChecks()
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func pick(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        onPick(raw)
+        updateChecks()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) { updateChecks() }
+
+    private func updateChecks() {
+        let now = current()
+        for item in menu?.items ?? [] {
+            guard let raw = item.representedObject as? String else { continue }
+            item.state = raw == now ? .on : .off
+        }
+    }
+}

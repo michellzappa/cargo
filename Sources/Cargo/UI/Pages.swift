@@ -349,6 +349,32 @@ class PageViewController: NSViewController {
         return control
     }
 
+    /// The standard macOS view toggle: icon-only, select one, like Finder's view switch.
+    func viewModeToggle(selected: Int, action: Selector) -> NSSegmentedControl {
+        let specs = [("list.bullet", "List"), ("square.grid.2x2", "Posters")]
+        let images = specs.map { NSImage(systemSymbolName: $0.0, accessibilityDescription: $0.1) ?? NSImage() }
+        let control = NSSegmentedControl(images: images, trackingMode: .selectOne, target: self, action: action)
+        control.segmentStyle = .automatic
+        control.controlSize = .regular
+        for (index, spec) in specs.enumerated() {
+            control.setToolTip(spec.1, forSegment: index)
+            control.setWidth(34, forSegment: index)
+        }
+        control.setAccessibilityLabel("View")
+        control.selectedSegment = selected
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return control
+    }
+
+    /// The standard sort control: a pull-down with the sort icon, a "Sort By" header and a checkmark on the current choice.
+    func sortPullDown(options: [(raw: String, label: String)], current: @escaping () -> String, onPick: @escaping (String) -> Void) -> NSPopUpButton {
+        let popup = SortPullDownButton(options: options, current: current, onPick: onPick)
+        popup.setContentHuggingPriority(.required, for: .horizontal)
+        popup.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return popup
+    }
+
     func modernFilterPopup(width: CGFloat? = nil, symbolName: String? = nil) -> NSPopUpButton {
         let popup = ModernPillPopupButton(frame: .zero, pullsDown: false)
         popup.controlSize = .large
@@ -962,11 +988,7 @@ final class WatchlistPageViewController: PageViewController {
         return button
     }()
 
-    private lazy var viewModeControl: NSSegmentedControl = {
-        let control = modernFilterSegments(labels: ["List", "Posters"], action: #selector(viewModeChanged(_:)))
-        control.selectedSegment = viewMode.rawValue
-        return control
-    }()
+    private lazy var viewModeControl: NSSegmentedControl = viewModeToggle(selected: viewMode.rawValue, action: #selector(viewModeChanged(_:)))
 
     enum Sort: String, CaseIterable {
         case added, year, title, status
@@ -1096,20 +1118,11 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     private func sortPopup() -> NSPopUpButton {
-        let popup = modernFilterPopup(symbolName: "arrow.up.arrow.down")
-        for option in Sort.allCases {
-            popup.addItem(withTitle: "Sort by \(option.label)")
-            popup.lastItem?.representedObject = option.rawValue
-        }
-        popup.selectItem(at: Sort.allCases.firstIndex(of: sort) ?? 0)
-        popup.target = self
-        popup.action = #selector(sortChanged(_:))
-        return popup
-    }
-
-    @objc private func sortChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.selectedItem?.representedObject as? String, let next = Sort(rawValue: raw) else { return }
-        sort = next
+        sortPullDown(
+            options: Sort.allCases.map { ($0.rawValue, $0.label) },
+            current: { [weak self] in self?.sort.rawValue ?? "" },
+            onPick: { [weak self] raw in if let next = Sort(rawValue: raw) { self?.sort = next } }
+        )
     }
 
     override func viewDidLoad() {
@@ -1479,11 +1492,7 @@ final class LibraryPageViewController: PageViewController {
         return button
     }()
 
-    private lazy var viewModeControl: NSSegmentedControl = {
-        let control = modernFilterSegments(labels: ["List", "Posters"], action: #selector(viewModeChanged(_:)))
-        control.selectedSegment = viewMode.rawValue
-        return control
-    }()
+    private lazy var viewModeControl: NSSegmentedControl = viewModeToggle(selected: viewMode.rawValue, action: #selector(viewModeChanged(_:)))
 
     enum Sort: String, CaseIterable {
         case added, title, size
@@ -1506,24 +1515,31 @@ final class LibraryPageViewController: PageViewController {
 
     /// The tabs above the list.
     enum Tab: Int, CaseIterable {
-        case all, movies, shows, incomplete, unmatched, leavingSoon, health
+        case movies, shows, unmatched
         var label: String {
             switch self {
-            case .all: "All"
             case .movies: "Movies"
             case .shows: "TV Shows"
-            case .incomplete: "Incomplete"
             case .unmatched: "Unmatched"
-            case .leavingSoon: "Leaving Soon"
-            case .health: "Health"
             }
         }
-        static let defaultsKey = "cargo.library.tab"
+        /// The old key stored an index that included the removed tabs. The new key stores the name, so an old or unknown value, such as "all", falls back to Movies.
+        static let defaultsKey = "cargo.library.tabName"
+        var storedName: String {
+            switch self {
+            case .movies: "movies"
+            case .shows: "shows"
+            case .unmatched: "unmatched"
+            }
+        }
+        static func stored(_ name: String?) -> Tab {
+            allCases.first { $0.storedName == name } ?? .movies
+        }
     }
 
-    private var tab: Tab = Tab(rawValue: UserDefaults.standard.integer(forKey: Tab.defaultsKey)) ?? .all {
+    private var tab: Tab = Tab.stored(UserDefaults.standard.string(forKey: Tab.defaultsKey)) {
         didSet {
-            UserDefaults.standard.set(tab.rawValue, forKey: Tab.defaultsKey)
+            UserDefaults.standard.set(tab.storedName, forKey: Tab.defaultsKey)
             reload()
         }
     }
@@ -1535,48 +1551,67 @@ final class LibraryPageViewController: PageViewController {
             reload()
         }
     }
-    private var tabControl: NSSegmentedControl?
-    private var tabControlShelfIDs: [String] = []
+    private var tabControl: NSPopUpButton?
+    private var tabControlSignature: [String] = []
 
     private var libraryShelves: [CargoShelf] { coordinator.dashboardState.settings.shelves }
 
-    private func tabLabels() -> [String] {
-        Tab.allCases.map(\.label) + libraryShelves.map(\.name)
+    /// Unmatched shows only while some local title has no TMDB match.
+    private var hasUnmatched: Bool {
+        guard !coordinator.isRemoteClientMode else { return false }
+        let state = coordinator.dashboardState
+        return state.libraryItems.contains { state.metadata[$0.id] == nil }
+    }
+
+    /// The pop-up lists the shelves: Movies, TV Shows, each custom shelf, then Unmatched when it has titles.
+    private func shelfMenuEntries() -> [(key: String, title: String)] {
+        var entries: [(String, String)] = [("movies", Tab.movies.label), ("shows", Tab.shows.label)]
+        entries += libraryShelves.map { ("shelf:" + $0.id, $0.name) }
+        if hasUnmatched { entries.append(("unmatched", Tab.unmatched.label)) }
+        return entries
+    }
+
+    private var selectedKey: String {
+        if let id = selectedShelfID { return "shelf:" + id }
+        return tab.storedName
     }
 
     private func syncTabControl() {
         guard let control = tabControl else { return }
-        let ids = libraryShelves.map(\.id)
-        if ids != tabControlShelfIDs {
-            tabControlShelfIDs = ids
-            let labels = tabLabels()
-            control.segmentCount = labels.count
-            for (index, label) in labels.enumerated() { control.setLabel(label, forSegment: index) }
-            // A removed shelf falls back to All.
-            if let id = selectedShelfID, !ids.contains(id) { selectedShelfID = nil }
+        // A removed shelf or an empty Unmatched list falls back to Movies.
+        if let id = selectedShelfID, !libraryShelves.contains(where: { $0.id == id }) { selectedShelfID = nil }
+        if selectedShelfID == nil, tab == .unmatched, !hasUnmatched { tab = .movies }
+        let entries = shelfMenuEntries()
+        let signature = entries.map { $0.key + "|" + $0.title }
+        if signature != tabControlSignature {
+            tabControlSignature = signature
+            control.removeAllItems()
+            for entry in entries {
+                if entry.key == "unmatched" { control.menu?.addItem(.separator()) }
+                control.addItem(withTitle: entry.title)
+                control.lastItem?.representedObject = entry.key
+            }
         }
-        if let id = selectedShelfID, let index = ids.firstIndex(of: id) {
-            control.selectedSegment = Tab.allCases.count + index
-        } else {
-            control.selectedSegment = tab.rawValue
+        if let index = control.menu?.items.firstIndex(where: { ($0.representedObject as? String) == selectedKey }) {
+            control.selectItem(at: index)
         }
     }
 
-    private lazy var spaceView = LibrarySpaceView()
-
     override func headerAccessories() -> [NSView]? {
-        [leadingAccessoryView(), spaceView, accessoryView()].compactMap { $0 }
+        [leadingAccessoryView(), accessoryView()].compactMap { $0 }
     }
 
     override func leadingAccessoryView() -> NSView? {
-        let control = modernFilterSegments(labels: tabLabels(), action: #selector(tabChanged(_:)))
+        let control = NSPopUpButton(frame: .zero, pullsDown: false)
+        control.controlSize = .regular
+        control.target = self
+        control.action = #selector(tabChanged(_:))
+        control.toolTip = "Shelf"
+        control.setAccessibilityLabel("Shelf")
+        control.setContentHuggingPriority(.required, for: .horizontal)
         tabControl = control
-        tabControlShelfIDs = libraryShelves.map(\.id)
-        if let id = selectedShelfID, let index = tabControlShelfIDs.firstIndex(of: id) {
-            control.selectedSegment = Tab.allCases.count + index
-        } else {
-            control.selectedSegment = tab.rawValue
-        }
+        tabControlSignature = []
+        syncTabControl()
         let stack = NSStackView(views: [clearSearchButton, control])
         stack.orientation = .horizontal
         stack.alignment = .centerY
@@ -1592,8 +1627,13 @@ final class LibraryPageViewController: PageViewController {
 
     func focusSearchResult(id: String) {
         guard let item = coordinator.dashboardState.libraryItems.first(where: { $0.id == id }) else { return }
-        if tab != .all { tab = .all }
-        if selectedShelfID != nil { selectedShelfID = nil }
+        if let shelfID = item.shelfID {
+            if selectedShelfID != shelfID { selectedShelfID = shelfID }
+        } else {
+            if selectedShelfID != nil { selectedShelfID = nil }
+            let wanted: Tab = item.kind == .movie ? .movies : .shows
+            if tab != wanted { tab = wanted }
+        }
         searchQuery = item.title
         reload()
     }
@@ -1604,30 +1644,25 @@ final class LibraryPageViewController: PageViewController {
         showDetail(for: item, metadata: coordinator.dashboardState.metadata[item.id])
     }
 
-    @objc private func tabChanged(_ sender: NSSegmentedControl) {
-        let index = sender.selectedSegment - Tab.allCases.count
-        if index >= 0, libraryShelves.indices.contains(index) {
-            selectedShelfID = libraryShelves[index].id
+    @objc private func tabChanged(_ sender: NSPopUpButton) {
+        guard let key = sender.selectedItem?.representedObject as? String else { return }
+        if key.hasPrefix("shelf:") {
+            selectedShelfID = String(key.dropFirst("shelf:".count))
         } else {
             let wasShelf = selectedShelfID != nil
-            tab = Tab(rawValue: sender.selectedSegment) ?? .all
+            tab = Tab.stored(key)
             if wasShelf { selectedShelfID = nil }
         }
     }
 
     override var subtitle: String {
-        if tab == .health, let report = coordinator.dashboardFileHealth { return report.summaryLine }
         let items = coordinator.dashboardState.libraryItems
         guard !items.isEmpty else { return "" }
         let movies = items.filter { $0.kind == .movie }.count
         let shows = items.filter { $0.kind == .show }
         let episodes = shows.reduce(0) { $0 + $1.episodeCount }
         let size = items.reduce(Int64(0)) { $0 + $1.sizeBytes }
-        var line = "\(movies) movies · \(shows.count) shows · \(episodes) episodes · \(Formatters.bytes(size))"
-        if let leaving = coordinator.dashboardLibraryCleanup?.leavingSoon(at: Date()).count, leaving > 0 {
-            line += " · \(leaving) leaving soon"
-        }
-        return line
+        return "\(movies) movies · \(shows.count) shows · \(episodes) episodes · \(Formatters.bytes(size))"
     }
 
     override var emptyState: EmptyState {
@@ -1722,14 +1757,11 @@ final class LibraryPageViewController: PageViewController {
     }
 
     override func accessoryView() -> NSView? {
-        let popup = modernFilterPopup(symbolName: "arrow.up.arrow.down")
-        for option in Sort.allCases {
-            popup.addItem(withTitle: "Sort by \(option.label)")
-            popup.lastItem?.representedObject = option.rawValue
-        }
-        popup.selectItem(at: Sort.allCases.firstIndex(of: sort) ?? 0)
-        popup.target = self
-        popup.action = #selector(sortChanged(_:))
+        let popup = sortPullDown(
+            options: Sort.allCases.map { ($0.rawValue, $0.label) },
+            current: { [weak self] in self?.sort.rawValue ?? "" },
+            onPick: { [weak self] raw in if let next = Sort(rawValue: raw) { self?.sort = next } }
+        )
         let stack = NSStackView(views: [pendingTrashButton, viewModeControl, popup])
         stack.orientation = .horizontal
         stack.alignment = .centerY
@@ -1741,7 +1773,6 @@ final class LibraryPageViewController: PageViewController {
         syncTabControl()
         viewModeControl.selectedSegment = viewMode.rawValue
         pendingTrashButton.isHidden = coordinator.dashboardPendingLibraryTrash.isEmpty
-        spaceView.update(coordinator.dashboardLibraryDisk)
         refreshHeaderLayout()
     }
 
@@ -1837,11 +1868,6 @@ final class LibraryPageViewController: PageViewController {
             backButtonTitle: "Back to Library"
         )
         presentTitleCard(detail)
-    }
-
-    @objc private func sortChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.selectedItem?.representedObject as? String, let next = Sort(rawValue: raw) else { return }
-        sort = next
     }
 
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
@@ -1961,21 +1987,10 @@ final class LibraryPageViewController: PageViewController {
             guard matchesSearch else { return false }
             if let shelfID = selectedShelfID { return item.shelfID == shelfID }
             switch tab {
-            case .all: return true
             case .movies: return item.kind == .movie && item.shelfID == nil
             case .shows: return item.kind == .show && item.shelfID == nil
-            case .incomplete: return !coordinator.missingEpisodes(for: item).isEmpty
             case .unmatched: return state.metadata[item.id] == nil
-            case .leavingSoon: return cleanup?.leavingSoon(at: now).contains { $0.id == item.id } == true
-            case .health: return health?.findings(forLibraryItem: item.id).isEmpty == false
             }
-        }
-        if selectedShelfID == nil, tab == .leavingSoon {
-            // The title that leaves first comes first.
-            let order = cleanup?.leavingSoon(at: now).map(\.id) ?? []
-            return [ListSection(rows: visible.sorted {
-                (order.firstIndex(of: $0.id) ?? 0) < (order.firstIndex(of: $1.id) ?? 0)
-            }.map(row))]
         }
         if selectedShelfID != nil {
             return [ListSection(rows: sorted(visible).map(row))]
@@ -1990,7 +2005,6 @@ final class LibraryPageViewController: PageViewController {
         }
         if tab == .movies { return [ListSection(rows: movies)] }
         if tab == .shows { return [ListSection(rows: shows)] }
-        if tab == .incomplete { return [ListSection(rows: sorted(visible.filter { $0.kind == .show }).map(row))] }
         if tab == .unmatched, movies.isEmpty || shows.isEmpty, shelfSections.isEmpty { return [ListSection(rows: movies + shows)] }
         return [ListSection(title: "Movies", rows: movies), ListSection(title: "TV Shows", rows: shows)] + shelfSections
     }
@@ -2005,13 +2019,9 @@ final class LibraryPageViewController: PageViewController {
             guard matchesSearch else { return false }
             if let shelfID = selectedShelfID { return item.shelfID == shelfID }
             switch tab {
-            case .all: return true
             case .movies: return item.kind == .movie && item.shelfID == nil
             case .shows: return item.kind == .show && item.shelfID == nil
-            case .incomplete: return item.kind == .show
             case .unmatched: return false
-            case .leavingSoon: return cleanup?.leavingSoon(at: now).contains { $0.id == item.id } == true
-            case .health: return health?.findings(forLibraryItem: item.id).isEmpty == false
             }
         }
         let rows = sorted(visible).map { item in
@@ -2053,7 +2063,7 @@ final class LibraryPageViewController: PageViewController {
         return [ListSection(rows: rows)]
     }
 
-    /// The file health badge, lines and actions of one library row (#104). The lines show in the Health tab only.
+    /// The file health badge, lines and actions of one library row (#104). The lines show on every row that has findings.
     private func healthParts(for item: LibraryItem, report: CargoFileHealthReport?) -> (badge: String?, details: [String], actions: [RowAction]) {
         let findings = report?.findings(forLibraryItem: item.id) ?? []
         guard !findings.isEmpty else { return (nil, [], []) }
@@ -2068,7 +2078,7 @@ final class LibraryPageViewController: PageViewController {
                 run { try await self.coordinator.requestLibrarySubtitles(for: item) }
             })
         }
-        let lines = tab == .health ? Array(findings.prefix(6)).map(\.line) + (findings.count > 6 ? ["\(findings.count - 6) more"] : []) : []
+        let lines = Array(findings.prefix(6)).map(\.line) + (findings.count > 6 ? ["\(findings.count - 6) more"] : [])
         return (report?.badge(forLibraryItem: item.id), lines, actions)
     }
 

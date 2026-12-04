@@ -103,15 +103,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return field
     }()
 
-    private lazy var viewModeSegment: NSSegmentedControl = {
-        let control = modernFilterSegments(labels: ["List", "Posters"], action: #selector(viewModeChanged(_:)))
-        control.setImage(Theme.symbol("list.bullet", pointSize: 13, weight: .medium), forSegment: 0)
-        control.setImage(Theme.symbol("square.grid.2x2", pointSize: 13, weight: .medium), forSegment: 1)
-        control.selectedSegment = viewMode.rawValue
-        control.setToolTip("List view", forSegment: 0)
-        control.setToolTip("Poster grid", forSegment: 1)
-        return control
-    }()
+    private lazy var viewModeSegment: NSSegmentedControl = viewModeToggle(selected: viewMode.rawValue, action: #selector(viewModeChanged(_:)))
 
     deinit {
         activeTask?.cancel()
