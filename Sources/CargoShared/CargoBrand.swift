@@ -1,4 +1,8 @@
 import CoreGraphics
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+#endif
 
 enum CargoBrand {
     // The same gold used by the Theater player.
@@ -49,3 +53,29 @@ enum CargoBrand {
         }
     }
 }
+
+#if canImport(UIKit)
+/// The Cargo play mark from `CargoBrand`: a gold disc with a dark triangle.
+struct CargoBrandMark: View {
+    var side: CGFloat = 120
+
+    var body: some View {
+        Image(uiImage: Self.image(side: side))
+            .resizable()
+            .frame(width: side, height: side)
+            .accessibilityLabel("Cargo")
+    }
+
+    private static func image(side: CGFloat) -> UIImage {
+        let size = CGSize(width: side, height: side)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            CargoBrand.drawPlayMark(
+                in: context.cgContext,
+                rect: CGRect(origin: .zero, size: size),
+                color: CargoBrand.yellow,
+                playColor: CGColor(srgbRed: 19 / 255, green: 19 / 255, blue: 24 / 255, alpha: 1)
+            )
+        }
+    }
+}
+#endif

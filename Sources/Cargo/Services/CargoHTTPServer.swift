@@ -1,4 +1,5 @@
 import Foundation
+import os
 @preconcurrency import NIOCore
 @preconcurrency import NIOHTTP1
 @preconcurrency import NIOPosix
@@ -19,12 +20,18 @@ final class CargoHTTPServer: @unchecked Sendable {
 
     private let configuration: Configuration
     private let responder: Responder
+    private let streamMetrics: CargoStreamMetrics?
     private let group: MultiThreadedEventLoopGroup
     private var serverChannel: Channel?
     private var stopped = false
 
-    init(configuration: Configuration = .localhost, responder: @escaping Responder) {
+    init(
+        configuration: Configuration = .localhost,
+        streamMetrics: CargoStreamMetrics? = nil,
+        responder: @escaping Responder
+    ) {
         self.configuration = configuration
+        self.streamMetrics = streamMetrics
         self.responder = responder
         self.group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
     }
@@ -41,13 +48,13 @@ final class CargoHTTPServer: @unchecked Sendable {
             // A restart while a client is connected leaves its sockets in
             // TIME_WAIT; without this the port is unbindable for ~2 minutes.
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-            .childChannelInitializer { [responder] channel in
+            .childChannelInitializer { [responder, streamMetrics] channel in
                 channel.pipeline.configureHTTPServerPipeline(
                     withPipeliningAssistance: false,
                     withErrorHandling: true
                 ).flatMapThrowing {
                     try channel.pipeline.syncOperations.addHandler(
-                        CargoHTTPHandler(responder: responder)
+                        CargoHTTPHandler(responder: responder, streamMetrics: streamMetrics)
                     )
                 }
             }
@@ -78,16 +85,19 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
     typealias OutboundOut = HTTPServerResponsePart
 
     private static let maximumBodyBytes = 256 * 1024
+    private static let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-stream")
 
     private let responder: CargoHTTPServer.Responder
+    private let streamMetrics: CargoStreamMetrics?
     private var requestHead: HTTPRequestHead?
     private var requestBody = ByteBuffer()
     private var requestBodyBytes = 0
     private var responseStarted = false
     private var responderTask: Task<Void, Never>?
 
-    init(responder: @escaping CargoHTTPServer.Responder) {
+    init(responder: @escaping CargoHTTPServer.Responder, streamMetrics: CargoStreamMetrics?) {
         self.responder = responder
+        self.streamMetrics = streamMetrics
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -155,6 +165,10 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
     }
 
     fileprivate func write(_ response: CargoAPIResponse, context: ChannelHandlerContext) {
+        let isPlayback = requestHead?.uri.hasPrefix("/v1/playback/stream/") == true
+        if isPlayback, response.statusCode >= 400 {
+            streamMetrics?.recordFailure(status: response.statusCode)
+        }
         var headers = HTTPHeaders()
         headers.add(name: "Content-Type", value: response.contentType)
         for (name, value) in response.headers {
@@ -181,12 +195,17 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
                 let start = Int(clamping: slice.offset)
                 let end = Int(clamping: slice.offset + slice.length)
                 let region = FileRegion(fileHandle: handle, readerIndex: start, endIndex: end)
-                context.write(wrapOutboundOut(.body(.fileRegion(region))), promise: nil)
+                let completion = isPlayback ? mediaWritePromise(response: response, bytes: slice.length, context: context) : nil
+                context.write(wrapOutboundOut(.body(.fileRegion(region))), promise: completion)
                 context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { [writer] _ in
                     try? handle.close()
                     writer.close()
                 }
             } catch {
+                if isPlayback {
+                    streamMetrics?.recordFailure()
+                    Self.logger.error("stream \(response.requestID, privacy: .public) could not open the media file")
+                }
                 writer.close()
             }
         } else {
@@ -199,6 +218,28 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
                 writer.close()
             }
         }
+    }
+
+    private func mediaWritePromise(
+        response: CargoAPIResponse, bytes: Int64, context: ChannelHandlerContext
+    ) -> EventLoopPromise<Void> {
+        let completion = context.eventLoop.makePromise(of: Void.self)
+        let startedAt = ContinuousClock.now
+        let requestID = response.requestID
+        streamMetrics?.beginTransfer()
+        completion.futureResult.whenComplete { [streamMetrics] result in
+            let duration = startedAt.duration(to: .now)
+            let elapsedMS = duration / .milliseconds(1)
+            switch result {
+            case .success:
+                streamMetrics?.endTransfer(bytes: bytes, duration: duration, completed: true)
+                Self.logger.info("stream \(requestID, privacy: .public) sent \(bytes, privacy: .public) bytes in \(elapsedMS, privacy: .public) ms")
+            case .failure:
+                streamMetrics?.endTransfer(bytes: bytes, duration: duration, completed: false)
+                Self.logger.info("stream \(requestID, privacy: .public) interrupted after \(elapsedMS, privacy: .public) ms")
+            }
+        }
+        return completion
     }
 
     private func writeError(

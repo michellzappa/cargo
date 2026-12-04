@@ -8,7 +8,9 @@ struct CargoRootView: View {
 
     var body: some View {
         Group {
-            if model.isConnected || model.hasSavedResident {
+            if model.hasSavedResident, model.snapshot == nil, !model.isConnected, !model.userDisconnected {
+                CargoResidentLaunchView()
+            } else if model.isConnected || model.hasSavedResident {
                 CargoDashboardView()
             } else {
                 CargoConnectView()
@@ -53,6 +55,31 @@ struct CargoRootView: View {
         } message: {
             Text(model.actionError ?? "The resident rejected the request.")
         }
+    }
+}
+
+private struct CargoResidentLaunchView: View {
+    @Environment(CargoClientModel.self) private var model
+    @State private var showConnectionSettings = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            CargoBrandMark(side: 76)
+                .accessibilityHidden(true)
+            Text("Cargo").font(.largeTitle.bold())
+            if case .failed = model.connectionState {
+                Text("Can’t reach your Mac").foregroundStyle(.secondary)
+                Button("Try Again") { Task { await model.retrySavedConnection() } }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Text("Connecting to your Mac…").foregroundStyle(.secondary)
+            }
+            Button("Connection Settings") { showConnectionSettings = true }
+                .font(.footnote)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: $showConnectionSettings) { CargoConnectView() }
     }
 }
 
@@ -711,19 +738,7 @@ struct CargoLibraryView: View {
     private func libraryMenuControls(_ item: CargoRemoteLibraryItem) -> [CargoTitleAction: AnyView] {
         let pending = pendingTrash.first(where: { $0.libraryItemID == item.id })
         var custom: [CargoTitleAction: AnyView] = [
-            .play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 }),
-            .follow: AnyView(CargoSeriesSubscriptionMenuAction(action: item.kind == .show ? model.seriesSubscribeAction(
-                imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
-                tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
-            ) : nil)),
-            .shareInTheater: AnyView(Group {
-                if model.snapshot?.theaterSharingEnabled == true {
-                    ForEach(CargoTheaterShareSelection.choices(for: item), id: \.selection.id) { choice in
-                        Button(choice.label, systemImage: "play.rectangle") { theaterSelection = choice.selection }
-                            .disabled(!model.isConnected)
-                    }
-                }
-            })
+            .play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 })
         ]
         if let pending {
             custom[.trash] = AnyView(Button("Cancel Trash Request", systemImage: "xmark.circle") {
@@ -741,7 +756,13 @@ struct CargoLibraryView: View {
                 .open: { selectedDetail = detail(for: item) },
                 .trash: { model.trashLibraryItemWithUndo(itemID: item.id) }
             ],
-            custom: libraryMenuControls(item)
+            custom: libraryMenuControls(item),
+            follow: item.kind == .show ? model.seriesSubscribeAction(
+                imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
+                tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
+            ) : nil,
+            theaterItem: model.snapshot?.theaterSharingEnabled == true ? item : nil,
+            onShare: { theaterSelection = $0 }
         )
         CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
     }
@@ -911,10 +932,6 @@ struct CargoFilesView: View {
                     Task { await model.execute(.requestExtraction(remoteFileID: file.id)) }
                 }
                 .buttonStyle(.bordered)
-                Button(role: .destructive) { delete(file) } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
             }
             .contextMenu {
                 Button("Extract on Put.io", systemImage: "archivebox") {
@@ -956,10 +973,6 @@ struct CargoFilesView: View {
             }
             .disabled(job.map { $0.status != .failed } ?? false)
             .buttonStyle(.bordered)
-            Button(role: .destructive) { delete(file) } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
         }
         .contextMenu {
             Button(actionTitle, systemImage: "arrow.down.circle") {
@@ -1562,20 +1575,6 @@ struct CargoWatchlistView: View {
         )
     }
 
-    private func watchlistMenuControls(_ item: CargoRemoteWatchlistItem) -> [CargoTitleAction: AnyView] {
-        var custom: [CargoTitleAction: AnyView] = [:]
-        let type = item.titleType?.lowercased() ?? ""
-        if item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series") {
-            custom[.follow] = AnyView(CargoSeriesSubscriptionMenuAction(action: model.seriesSubscribeAction(
-                imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
-            )))
-        }
-        if let library = model.libraryMatch(for: releaseQuery(for: item)) {
-            custom[.play] = AnyView(CargoPlayMenuItem(item: library, busy: openingPlayback != nil) { openingPlayback = $0 })
-        }
-        return custom
-    }
-
     @ViewBuilder private func watchlistMenu(_ item: CargoRemoteWatchlistItem) -> some View {
         CargoTitleMenuView(
             title: item.personalTitle,
@@ -1583,7 +1582,12 @@ struct CargoWatchlistView: View {
                 .open: { selectedItem = item },
                 .get: { directReleaseItem = item }
             ],
-            custom: watchlistMenuControls(item)
+            custom: model.libraryMatch(for: releaseQuery(for: item)).map { library in
+                [.play: AnyView(CargoPlayMenuItem(item: library, busy: openingPlayback != nil) { openingPlayback = $0 })]
+            } ?? [:],
+            follow: item.personalTitle.mediaType == .tv ? model.seriesSubscribeAction(
+                imdbID: item.id, tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
+            ) : nil
         )
     }
 }
@@ -1742,8 +1746,14 @@ struct CargoSettingsView: View {
                 } label: {
                     LabeledContent("Devices", value: model.deviceList.isEmpty ? "" : "\(model.deviceList.filter(\.isOnline).count) online")
                 }
-                Button("Refresh") { Task { await model.refresh() } }
-                Button("Disconnect", role: .destructive) { Task { await model.disconnectByUser() } }
+                NavigationLink("Connection Diagnostics") { CargoConnectionDiagnosticsView() }
+                if model.isConnected {
+                    Button("Refresh") { Task { await model.refresh() } }
+                    Button("Disconnect", role: .destructive) { Task { await model.disconnectByUser() } }
+                } else {
+                    Button("Reconnect") { Task { await model.retrySavedConnection() } }
+                        .disabled(model.connectionState == .connecting)
+                }
                 if let lastError = model.lastError {
                     Text(lastError).foregroundStyle(.secondary)
                 }

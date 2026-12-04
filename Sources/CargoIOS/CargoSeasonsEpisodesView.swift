@@ -37,49 +37,41 @@ struct CargoEpisodeStillImage: View {
 struct CargoSeasonsEpisodesView: View {
     @Environment(CargoClientModel.self) private var model
 
-    let tmdbID: Int
+    let tmdbID: Int?
     let showTitle: String
     let seasons: [CargoIMDbLiteSeasonSummary]
     let nextEpisode: CargoIMDbLiteEpisodeStub?
-    let ownedEpisodesBySeason: [Int: Set<Int>]
-    let libraryShow: CargoRemoteLibraryItem?
+    let libraryEpisodes: [CargoTitleDetailEpisode]
+    let preferredSeason: Int?
     let personalTitle: CargoPersonalTitle?
+    let isOpeningPlayback: Bool
     let onPlay: (CargoPlaybackRequest) -> Void
     let onAction: (CargoTitleDetailAction) -> Void
 
-    @State private var selectedSeasonNumber: Int
+    @State private var chosenSeason: Int?
     @State private var loadedSeasons: [Int: CargoIMDbLiteSeason] = [:]
     @State private var loadingSeason: Int?
     @State private var loadError: String?
     @State private var retryTask: Task<Void, Never>?
 
-    init(
-        tmdbID: Int,
-        showTitle: String,
-        seasons: [CargoIMDbLiteSeasonSummary],
-        nextEpisode: CargoIMDbLiteEpisodeStub?,
-        ownedEpisodesBySeason: [Int: Set<Int>],
-        libraryShow: CargoRemoteLibraryItem?,
-        personalTitle: CargoPersonalTitle?,
-        onPlay: @escaping (CargoPlaybackRequest) -> Void,
-        onAction: @escaping (CargoTitleDetailAction) -> Void
-    ) {
-        let sortedSeasons = seasons.sorted { $0.seasonNumber < $1.seasonNumber }
-        self.tmdbID = tmdbID
-        self.showTitle = showTitle
-        self.seasons = sortedSeasons
-        self.nextEpisode = nextEpisode
-        self.ownedEpisodesBySeason = ownedEpisodesBySeason
-        self.libraryShow = libraryShow
-        self.personalTitle = personalTitle
-        self.onPlay = onPlay
-        self.onAction = onAction
-        self._selectedSeasonNumber = State(
-            initialValue: Self.initialSeasonNumber(
-                seasons: sortedSeasons,
-                ownedEpisodesBySeason: ownedEpisodesBySeason
-            )
-        )
+    private var seasonNumbers: [Int] {
+        Set(seasons.map(\.seasonNumber)).union(libraryEpisodes.map(\.season)).sorted()
+    }
+
+    private var selectedSeasonNumber: Int? {
+        if let chosenSeason, seasonNumbers.contains(chosenSeason) { return chosenSeason }
+        if let preferredSeason, seasonNumbers.contains(preferredSeason) { return preferredSeason }
+        let ownedSeasons = Set(libraryEpisodes.map(\.season))
+        return ownedSeasons.filter { $0 > 0 }.min()
+            ?? ownedSeasons.min()
+            ?? seasonNumbers.first(where: { $0 > 0 })
+            ?? seasonNumbers.first
+    }
+
+    private struct SeasonLoad: Equatable {
+        let tmdbID: Int?
+        let season: Int?
+        let isConnected: Bool
     }
 
     var body: some View {
@@ -95,10 +87,14 @@ struct CargoSeasonsEpisodesView: View {
 
             seasonContent
         }
-        .task(id: "\(tmdbID)-\(selectedSeasonNumber)-\(model.isConnected)") {
+        .task(id: SeasonLoad(tmdbID: tmdbID, season: selectedSeasonNumber, isConnected: model.isConnected)) {
             retryTask?.cancel()
             retryTask = nil
-            await performSeasonLoad(for: selectedSeasonNumber, force: false)
+            loadingSeason = nil
+            loadError = nil
+            if let selectedSeasonNumber, model.isConnected {
+                await performSeasonLoad(for: selectedSeasonNumber, force: false)
+            }
         }
         .onDisappear {
             retryTask?.cancel()
@@ -141,93 +137,87 @@ struct CargoSeasonsEpisodesView: View {
     }
 
     private var seasonPickerPills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(seasons) { summary in
-                    let isSelected = summary.seasonNumber == selectedSeasonNumber
-                    Button {
-                        selectedSeasonNumber = summary.seasonNumber
-                    } label: {
-                        Text(pillTitle(for: summary))
-                            .font(.caption.weight(isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? Color.cargoAccent : Color.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(
-                                isSelected ? Color.cargoAccent.opacity(0.18) : Color.secondary.opacity(0.12),
-                                in: Capsule()
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(
-                                        isSelected ? Color.cargoAccent.opacity(0.55) : Color.secondary.opacity(0.25),
-                                        lineWidth: 1
-                                    )
-                            )
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(seasonNumbers, id: \.self) { season in
+                        let isSelected = season == selectedSeasonNumber
+                        Button {
+                            chosenSeason = season
+                        } label: {
+                            Text(pillTitle(for: season))
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? Color.cargoAccent : Color.secondary)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(
+                                    isSelected ? Color.cargoAccent.opacity(0.18) : Color.secondary.opacity(0.12),
+                                    in: Capsule()
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .id(season)
                     }
-                    .buttonStyle(.plain)
                 }
+            }
+            .onChange(of: selectedSeasonNumber, initial: true) { _, season in
+                if let season { reader.scrollTo(season, anchor: .center) }
             }
         }
     }
 
     @ViewBuilder
     private var seasonContent: some View {
-        if let season = loadedSeasons[selectedSeasonNumber] {
-            if season.episodes.isEmpty {
-                infoCard(message: "No episodes listed for Season \(selectedSeasonNumber).")
-            } else {
+        if let season = selectedSeasonNumber {
+            let local = libraryEpisodes.filter { $0.season == season }
+            let metadata = loadedSeasons[season].flatMap { $0.tmdbID == tmdbID ? $0 : nil }
+            let episodes = CargoIMDbLiteEpisode.seasonEpisodes(
+                season: season,
+                metadata: metadata?.episodes ?? [],
+                libraryNumbers: local.map(\.episode)
+            )
+            if !episodes.isEmpty {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(season.episodes) { episode in
+                    ForEach(episodes) { episode in
+                        let libraryID = local.first { $0.episode == episode.episodeNumber }?.libraryItemID
+                            ?? episode.libraryItemID
                         CargoEpisodeRow(
                             showTitle: showTitle,
                             episode: episode,
-                            isOwnedInLibrary: ownedEpisodesBySeason[episode.seasonNumber]?.contains(episode.episodeNumber) ?? false,
                             isConnected: model.isConnected,
-                            localLibraryID: episode.libraryItemID ?? libraryItemID(for: episode),
+                            localLibraryID: libraryID,
                             personalTitle: personalTitle,
+                            isOpeningPlayback: isOpeningPlayback,
                             onPlay: onPlay,
                             onAction: onAction
                         )
                     }
                 }
-            }
-        } else if loadingSeason == selectedSeasonNumber {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Loading Season \(selectedSeasonNumber)…")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12)
-        } else if let loadError {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Could not load Season \(selectedSeasonNumber)", systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.red)
-
-                Text(loadError)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Button("Retry") {
-                    let targetSeason = selectedSeasonNumber
-                    retryTask?.cancel()
-                    retryTask = Task {
-                        await performSeasonLoad(for: targetSeason, force: true)
+            } else if loadingSeason == season {
+                ProgressView("Loading \(seasonName(season))…")
+                    .padding(.vertical, 12)
+            } else if let loadError {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Could not load \(seasonName(season))", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.weight(.medium))
+                    Text(loadError)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Retry") {
+                        retryTask?.cancel()
+                        retryTask = Task { await performSeasonLoad(for: season, force: true) }
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!model.isConnected)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .padding(12)
+            } else if metadata != nil {
+                infoCard(message: "No episodes listed for \(seasonName(season)).")
+            } else if !model.isConnected {
+                infoCard(message: "Connect to Cargo to load episode details.")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
-            )
         }
     }
 
@@ -244,32 +234,23 @@ struct CargoSeasonsEpisodesView: View {
             )
     }
 
-    private func pillTitle(for summary: CargoIMDbLiteSeasonSummary) -> String {
-        let base = "Season \(summary.seasonNumber)"
-        guard let ownedEpisodes = ownedEpisodesBySeason[summary.seasonNumber], !ownedEpisodes.isEmpty else {
-            return base
-        }
-        let owned: Int
-        if summary.episodeCount > 0 {
-            owned = ownedEpisodes.filter { (1...summary.episodeCount).contains($0) }.count
-        } else {
-            owned = ownedEpisodes.count
-        }
+    private func seasonName(_ season: Int) -> String {
+        season == 0 ? "Specials" : "Season \(season)"
+    }
+
+    private func pillTitle(for season: Int) -> String {
+        let base = seasonName(season)
+        let owned = Set(libraryEpisodes.filter { $0.season == season }.map(\.episode)).count
         guard owned > 0 else { return base }
-        if summary.episodeCount > 0 {
-            return "\(base) (\(owned)/\(summary.episodeCount))"
+        if let count = seasons.first(where: { $0.seasonNumber == season })?.episodeCount, count >= owned {
+            return "\(base) (\(owned)/\(count))"
         }
         return "\(base) (\(owned))"
     }
 
-    private func libraryItemID(for episode: CargoIMDbLiteEpisode) -> String? {
-        guard let libraryShow, libraryShow.kind == .show,
-              libraryShow.episodes[episode.seasonNumber, default: []].contains(episode.episodeNumber) else { return nil }
-        return libraryShow.id
-    }
-
     private func performSeasonLoad(for targetSeason: Int, force: Bool) async {
-        if !force, loadedSeasons[targetSeason] != nil {
+        guard let tmdbID, tmdbID > 0 else { return }
+        if !force, loadedSeasons[targetSeason]?.tmdbID == tmdbID {
             if selectedSeasonNumber == targetSeason {
                 loadingSeason = nil
                 loadError = nil
@@ -294,49 +275,15 @@ struct CargoSeasonsEpisodesView: View {
             loadError = error.localizedDescription
         }
     }
-
-    private static func initialSeasonNumber(
-        seasons: [CargoIMDbLiteSeasonSummary],
-        ownedEpisodesBySeason: [Int: Set<Int>]
-    ) -> Int {
-        guard !seasons.isEmpty else { return 1 }
-
-        let seasonsWithOwned = seasons.filter { summary in
-            let owned = ownedEpisodesBySeason[summary.seasonNumber] ?? []
-            if summary.episodeCount > 0 {
-                return owned.contains { (1...summary.episodeCount).contains($0) }
-            }
-            return !owned.isEmpty
-        }
-
-        let totalEpisodes = seasons.reduce(0) { $0 + max(0, $1.episodeCount) }
-        let totalOwned = seasons.reduce(0) { sum, summary in
-            let owned = ownedEpisodesBySeason[summary.seasonNumber] ?? []
-            if summary.episodeCount > 0 {
-                return sum + owned.filter { (1...summary.episodeCount).contains($0) }.count
-            }
-            return sum + owned.count
-        }
-
-        if totalOwned > 0,
-           (totalEpisodes == 0 || totalOwned < totalEpisodes),
-           let latestOwned = seasonsWithOwned.map(\.seasonNumber).max() {
-            return latestOwned
-        }
-
-        return seasons.first(where: { $0.seasonNumber == 1 })?.seasonNumber
-            ?? seasons.first?.seasonNumber
-            ?? 1
-    }
 }
 
 private struct CargoEpisodeRow: View {
     let showTitle: String
     let episode: CargoIMDbLiteEpisode
-    let isOwnedInLibrary: Bool
     let isConnected: Bool
     let localLibraryID: String?
     let personalTitle: CargoPersonalTitle?
+    let isOpeningPlayback: Bool
     let onPlay: (CargoPlaybackRequest) -> Void
     let onAction: (CargoTitleDetailAction) -> Void
 
@@ -348,7 +295,7 @@ private struct CargoEpisodeRow: View {
             locale: Locale(identifier: "en_US_POSIX"),
             max(0, episode.episodeNumber)
         )
-        return "E\(number) · \(episode.title)"
+        return episode.title == "Episode \(episode.episodeNumber)" ? episode.title : "E\(number) · \(episode.title)"
     }
 
     private var metadataLine: String {
@@ -372,7 +319,7 @@ private struct CargoEpisodeRow: View {
     }
 
     private var statusBadge: (label: String, isAccent: Bool) {
-        if episode.libraryItemID != nil || isOwnedInLibrary {
+        if localLibraryID != nil {
             return ("In Library", true)
         }
         if !episode.isAired {
@@ -438,6 +385,7 @@ private struct CargoEpisodeRow: View {
                     season: episode.seasonNumber,
                     episode: episode.episodeNumber,
                     style: .row,
+                    busy: isOpeningPlayback,
                     onLocal: onPlay
                 )
             } else if episode.isAired {

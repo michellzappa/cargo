@@ -1,7 +1,7 @@
 import CargoRemoteKit
 import Foundation
-import UIKit
 import Observation
+import os
 import Security
 import UIKit
 
@@ -82,6 +82,10 @@ final class CargoClientModel {
     private var eventRevision: UInt64?
     private var pollTask: Task<Void, Never>?
     private var restoreAttempted = false
+    @ObservationIgnored private var isActive = true
+    @ObservationIgnored private var connectionAttempt = UUID()
+    @ObservationIgnored private var pollInFlight = false
+    private let connectionLogger = Logger(subsystem: "app.cargo.CargoIOS", category: "connection")
     private let credentials = CargoIOSCredentials()
     /// The Share extension reads the address and token from here.
     private let sharedCredentials = CargoSharedCredentialStore()
@@ -127,7 +131,7 @@ final class CargoClientModel {
             phase: phase,
             residentName: presence?.residentName ?? UserDefaults.standard.string(forKey: "residentName"),
             hasSnapshot: snapshot != nil,
-            isFirstConnect: !hasSavedResident,
+            isFirstConnect: !hasSavedResident || snapshot == nil,
             isUserDisconnected: userDisconnected
         )
     }
@@ -190,7 +194,7 @@ final class CargoClientModel {
     }
 
     func restoreConnection() async {
-        guard !restoreAttempted else { return }
+        guard !restoreAttempted, !userDisconnected else { return }
         restoreAttempted = true
         // A pairing made before the Share extension existed has no shared item yet.
         if sharedCredentials.read() == nil, let token = credentials.readToken(), !token.isEmpty {
@@ -203,15 +207,34 @@ final class CargoClientModel {
 
     func retrySavedConnection() async {
         guard connectionState != .connecting else { return }
+        userDisconnected = false
+        if api != nil {
+            await pollOnce()
+            return
+        }
         restoreAttempted = false
         await restoreConnection()
     }
 
     func connect(address: String, token: String, clientName: String = "", clearSnapshot: Bool = true) async {
-        await disconnect(clearSnapshot: clearSnapshot)
+        guard connectionState != .connecting else { return }
+        let attempt = UUID()
+        connectionAttempt = attempt
         userDisconnected = false
+        let previousAPI = api
+        api = nil
+        presence = nil
+        eventRevision = nil
+        lastHeartbeat = .distantPast
+        if clearSnapshot { snapshot = nil }
         connectionState = .connecting
         lastError = nil
+        defer {
+            if connectionAttempt == attempt, connectionState == .connecting {
+                connectionState = .disconnected
+            }
+            startPolling()
+        }
 
         var address = address.trimmingCharacters(in: .whitespacesAndNewlines)
         var suppliedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -228,10 +251,15 @@ final class CargoClientModel {
             fail("Paste the resident Cargo token or open a pairing link.")
             return
         }
+        if let previousAPI, previousAPI.baseURL != baseURL {
+            _ = try? await previousAPI.unregisterPresence(clientID: clientID)
+            guard connectionAttempt == attempt, !Task.isCancelled else { return }
+        }
 
         let remote = CargoRemoteAPIClient(baseURL: baseURL, token: resolvedToken, clientID: clientID)
         do {
             let health = try await remote.health()
+            guard connectionAttempt == attempt, !Task.isCancelled else { return }
             guard health.apiVersion == "v1" else {
                 fail("This resident uses an unsupported Cargo API version.")
                 return
@@ -244,21 +272,26 @@ final class CargoClientModel {
             )
             let remotePresence = try await remote.registerPresence(registration)
             let remoteSnapshot = try await remote.snapshot()
+            guard connectionAttempt == attempt, !Task.isCancelled else { return }
 
+            try credentials.saveToken(resolvedToken)
             api = remote
             presence = remotePresence
             updateSnapshot(remoteSnapshot)
             eventRevision = nil
             residentAddress = baseURL.absoluteString
             UserDefaults.standard.set(residentAddress, forKey: "residentAddress")
-            try credentials.saveToken(resolvedToken)
             hasSavedToken = true
             shareCredentialsWithExtension(address: residentAddress, token: resolvedToken)
-            connectionState = .connected(remotePresence.residentName)
             UserDefaults.standard.set(remotePresence.residentName, forKey: "residentName")
-            startPolling()
+            markConnected()
         } catch {
-            fail(error.localizedDescription)
+            guard connectionAttempt == attempt else { return }
+            if Task.isCancelled {
+                connectionState = .disconnected
+            } else {
+                fail(error.localizedDescription)
+            }
         }
     }
 
@@ -272,38 +305,46 @@ final class CargoClientModel {
         await connect(address: link.serverURL, token: link.token)
     }
 
-    /// The user chose Disconnect. The connection toast stays silent until the
-    /// next connect.
     func disconnectByUser() async {
-        await disconnect()
         userDisconnected = true
-    }
-
-    func disconnect(clearSnapshot: Bool = true) async {
+        connectionAttempt = UUID()
         pollTask?.cancel()
         pollTask = nil
-        if let api, presence != nil {
-            _ = try? await api.unregisterPresence(clientID: clientID)
-        }
+        let previousAPI = api
         api = nil
         presence = nil
         eventRevision = nil
         connectionState = .disconnected
-        if clearSnapshot { snapshot = nil }
+        lastError = nil
+        if let previousAPI {
+            _ = try? await previousAPI.unregisterPresence(clientID: clientID)
+        }
     }
 
     func refresh() async {
-        guard let api else { return }
+        guard let api else {
+            if !userDisconnected { await retrySavedConnection() }
+            return
+        }
         do {
             async let remotePresence = api.presence()
             async let remoteSnapshot = api.snapshot()
-            presence = try await remotePresence
-            updateSnapshot(try await remoteSnapshot)
-            connectionState = .connected(presence?.residentName ?? "Cargo")
-            lastError = nil
+            let (freshPresence, freshSnapshot) = try await (remotePresence, remoteSnapshot)
+            guard self.api === api, !Task.isCancelled else { return }
+            presence = freshPresence
+            updateSnapshot(freshSnapshot)
+            markConnected()
         } catch {
+            guard self.api === api, !Task.isCancelled else { return }
             fail(error.localizedDescription)
         }
+    }
+
+    func connectionMetrics() async throws -> CargoConnectionMetrics {
+        guard let api else { throw WatchlistConnectionError.offline }
+        let result = try await api.connectionMetrics()
+        guard self.api === api else { throw WatchlistConnectionError.offline }
+        return result
     }
 
     /// Re-reads who is connected. The Devices list calls it while it is visible.
@@ -646,13 +687,9 @@ final class CargoClientModel {
     }
 
     func setActive(_ active: Bool) {
+        isActive = active
         if active {
-            if api != nil {
-                startPolling()
-                Task { await pollOnce() }
-            } else if hasSavedResident {
-                Task { await retrySavedConnection() }
-            }
+            startPolling(immediately: true)
         } else {
             pollTask?.cancel()
             pollTask = nil
@@ -665,20 +702,31 @@ final class CargoClientModel {
         return .seconds(5)
     }
 
-    private func startPolling() {
-        pollTask?.cancel()
+    private func startPolling(immediately: Bool = false) {
+        guard isActive, !userDisconnected, hasSavedResident, pollTask == nil else { return }
         pollTask = Task { [weak self] in
+            if immediately { await self?.checkConnection() }
             while !Task.isCancelled {
                 guard let interval = self?.pollInterval else { return }
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled, let self else { return }
-                await self.pollOnce()
+                await self.checkConnection()
             }
         }
     }
 
+    private func checkConnection() async {
+        if api != nil {
+            await pollOnce()
+        } else {
+            await retrySavedConnection()
+        }
+    }
+
     private func pollOnce() async {
-        guard let api else { return }
+        guard let api, !pollInFlight else { return }
+        pollInFlight = true
+        defer { pollInFlight = false }
         do {
             if Date().timeIntervalSince(lastHeartbeat) >= 14 {
                 let currentPresence: CargoRemotePresence
@@ -707,8 +755,7 @@ final class CargoClientModel {
                     updateSnapshot(updated)
                 }
             }
-            connectionState = .connected(presence?.residentName ?? "Cargo")
-            lastError = nil
+            markConnected()
         } catch {
             guard self.api === api, !Task.isCancelled else { return }
             fail("Connection lost: \(error.localizedDescription)")
@@ -916,8 +963,17 @@ final class CargoClientModel {
     }
 
     private func fail(_ message: String) {
+        if lastError != message {
+            connectionLogger.error("Resident request failed: \(message, privacy: .private)")
+        }
         connectionState = .failed(message)
         lastError = message
+    }
+
+    private func markConnected() {
+        if !isConnected { connectionLogger.info("Resident connection restored") }
+        connectionState = .connected(presence?.residentName ?? "Cargo")
+        lastError = nil
     }
 
     private func updateSnapshot(_ value: CargoRemoteSnapshot) {

@@ -5,6 +5,37 @@ import Foundation
 // Stored state lives in CargoCoordinator.swift; this file holds the behaviour
 // for one concern so the core file stays readable.
 extension CargoCoordinator {
+    static func episodeSeries(for fileName: String) -> (title: String, episode: CargoEpisodeKey)? {
+        guard let parsed = LibraryOrganizer.parsedEpisode(from: fileName) else { return nil }
+        let title = CargoTitleMatch.normalize(parsed.showTitle)
+        return (
+            title.isEmpty ? parsed.showTitle.lowercased() : title,
+            CargoEpisodeKey(season: parsed.season, episode: parsed.episode)
+        )
+    }
+
+    func queuedLocalSyncIDs() -> [UUID] {
+        let queued = state.localJobs.filter { $0.status == .queued || $0.status == .downloading }
+        var ids = queued.map(\.id)
+        var episodesByTitle: [String: [(index: Int, episode: CargoEpisodeKey)]] = [:]
+        for (index, job) in queued.enumerated() {
+            guard let series = Self.episodeSeries(for: job.name) else { continue }
+            episodesByTitle[series.title, default: []].append((index, series.episode))
+        }
+
+        // Keep the queue positions of each title and order its episodes in
+        // those positions. Other titles keep their place in the queue.
+        for episodes in episodesByTitle.values {
+            let ordered = episodes.sorted {
+                ($0.episode, $0.index) < ($1.episode, $1.index)
+            }
+            for (slot, job) in zip(episodes, ordered) {
+                ids[slot.index] = queued[job.index].id
+            }
+        }
+        return ids
+    }
+
     func enqueueLocalSync(remoteFileID: Int) {
         guard let remoteFile = state.remoteFiles.first(where: { $0.id == remoteFileID })
             ?? state.remoteMediaFiles.first(where: { $0.id == remoteFileID }) else {

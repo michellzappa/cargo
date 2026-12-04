@@ -11,9 +11,10 @@ struct CargoTVOSTitleDetailView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
-    @State private var selectedSeason: Int?
+    @State private var chosenSeason: Int?
     @State private var loadedSeasons: [Int: CargoIMDbLiteSeason] = [:]
     @State private var loadingSeason: Int?
+    @State private var seasonRetry = 0
     @State private var failedSeasons: Set<Int> = []
     @State private var showOverview = false
     @State private var availability: CargoTitleAvailability?
@@ -41,7 +42,25 @@ struct CargoTVOSTitleDetailView: View {
     private var seasonNumbers: [Int] {
         var numbers = Set(item.episodes.keys)
         if let counts = item.metadata?.episodeCounts { numbers.formUnion(counts.keys) }
-        return numbers.filter { $0 > 0 }.sorted()
+        numbers.formUnion(details?.seasonSummaries?.map(\.seasonNumber) ?? [])
+        return numbers.sorted()
+    }
+
+    private var selectedSeason: Int? {
+        if let chosenSeason, seasonNumbers.contains(chosenSeason) { return chosenSeason }
+        if let next = model.nextUp(for: item).episode?.season, seasonNumbers.contains(next) { return next }
+        let ownedSeasons = item.episodes.keys.filter { !(item.episodes[$0] ?? []).isEmpty }
+        return ownedSeasons.filter { $0 > 0 }.min()
+            ?? ownedSeasons.min()
+            ?? seasonNumbers.first(where: { $0 > 0 })
+            ?? seasonNumbers.first
+    }
+
+    private struct SeasonLoad: Equatable {
+        let tmdbID: Int?
+        let season: Int?
+        let isConnected: Bool
+        let retry: Int
     }
 
     var body: some View {
@@ -59,19 +78,23 @@ struct CargoTVOSTitleDetailView: View {
         .scrollClipDisabled()
         .background { backdrop }
         .defaultFocus($focus, .primary)
-        .task(id: item.id) {
-            if selectedSeason == nil {
-                selectedSeason = model.nextUp(for: item).episode?.season
-                    ?? seasonNumbers.first(where: { !(item.episodes[$0] ?? []).isEmpty })
-                    ?? seasonNumbers.first
-            }
+        .task(id: item.personalTitle?.key) {
             await model.loadDetails(for: item)
-            if let tmdbID = item.metadata?.tmdbID, let type = item.metadata?.mediaType, type == "movie" || type == "tv" {
-                availability = try? await model.availability(key: "tmdb:\(type):\(tmdbID)")
+        }
+        .task(id: item.personalTitle?.key) {
+            if let key = item.personalTitle?.key {
+                availability = try? await model.availability(key: key)
             }
         }
-        .task(id: selectedSeason) {
-            if let selectedSeason { await load(season: selectedSeason) }
+        .task(id: SeasonLoad(
+            tmdbID: item.metadata?.tmdbID,
+            season: selectedSeason,
+            isConnected: model.isConnected,
+            retry: seasonRetry
+        )) {
+            if let selectedSeason, model.isConnected {
+                await load(season: selectedSeason)
+            }
         }
         .sheet(isPresented: $showOverview) { overviewSheet }
         .navigationDestination(item: $releaseRequest) { request in
@@ -298,14 +321,7 @@ struct CargoTVOSTitleDetailView: View {
             VStack(alignment: .leading, spacing: 32) {
                 VStack(alignment: .leading, spacing: 20) {
                     if seasonNumbers.count > 1 {
-                        Picker("Season", selection: $selectedSeason) {
-                            ForEach(seasonNumbers, id: \.self) { season in
-                                Text(seasonNumbers.count > 7 ? "\(season)" : "Season \(season)")
-                                    .tag(Optional(season))
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: min(CGFloat(seasonNumbers.count) * 220, 1760), alignment: .leading)
+                        seasonPicker
                     }
                     HStack(spacing: 28) {
                         Text(seasonSummary)
@@ -322,6 +338,40 @@ struct CargoTVOSTitleDetailView: View {
                 .focusSection()
 
                 episodesRow
+                    .id(selectedSeason)
+            }
+        }
+    }
+
+    private func seasonName(_ season: Int) -> String {
+        season == 0 ? "Specials" : "Season \(season)"
+    }
+
+    private var seasonPicker: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 20) {
+                    ForEach(seasonNumbers, id: \.self) { season in
+                        let selected = season == selectedSeason
+                        Button {
+                            chosenSeason = season
+                        } label: {
+                            Label {
+                                Text(seasonName(season))
+                            } icon: {
+                                if selected { Image(systemName: "checkmark") }
+                            }
+                        }
+                        .cargoSecondaryButtonStyle()
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .id(season)
+                    }
+                }
+            }
+            .scrollClipDisabled()
+            .scrollIndicators(.hidden)
+            .onChange(of: selectedSeason, initial: true) { _, season in
+                if let season { reader.scrollTo(season, anchor: .center) }
             }
         }
     }
@@ -329,51 +379,48 @@ struct CargoTVOSTitleDetailView: View {
     private var seasonSummary: String {
         guard let season = selectedSeason else { return "" }
         let owned = (item.episodes[season] ?? []).count
-        let total = loadedSeasons[season]?.episodes.count ?? item.metadata?.episodeCounts[season] ?? owned
-        var parts = ["Season \(season)"]
-        parts.append(total == 1 ? "1 episode" : "\(total) episodes")
-        parts.append("\(owned) in Library")
-        if failedSeasons.contains(season) { parts.append("Episode details are not available") }
-        return parts.joined(separator: " · ")
-    }
-
-    /// The loaded TMDB season, plus every SSD episode TMDB does not list.
-    /// Without TMDB data the row lists the SSD episodes as "Episode N".
-    private var episodes: [CargoIMDbLiteEpisode] {
-        guard let season = selectedSeason else { return [] }
-        var list = loadedSeasons[season]?.episodes ?? []
-        let listed = Set(list.map(\.episodeNumber))
-        for number in (item.episodes[season] ?? []).sorted() where !listed.contains(number) {
-            list.append(CargoIMDbLiteEpisode(
-                seasonNumber: season, episodeNumber: number, title: "Episode \(number)", isAired: true
-            ))
+        let total = loadedSeasons[season]?.episodes.count
+            ?? details?.seasonSummaries?.first { $0.seasonNumber == season }?.episodeCount
+            ?? item.metadata?.episodeCounts[season]
+        var parts = [seasonName(season)]
+        if let total, total >= owned {
+            parts.append(total == 1 ? "1 episode" : "\(total) episodes")
         }
-        return list.sorted { $0.episodeNumber < $1.episodeNumber }
+        parts.append("\(owned) in Library")
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
     private var episodesRow: some View {
-        let isLoading = selectedSeason != nil && loadingSeason == selectedSeason
-            && loadedSeasons[selectedSeason ?? 0] == nil
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
-                if isLoading, episodes.isEmpty {
-                    ForEach(0..<4, id: \.self) { _ in
-                        CargoTVOSArtwork(url: nil, symbol: "tv")
-                            .cargoColumnWidth(.still)
-                            .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                            .redacted(reason: .placeholder)
-                    }
-                } else {
-                    ForEach(episodes) { episode in
-                        episodeCard(episode)
+        if let season = selectedSeason {
+            let episodes = CargoIMDbLiteEpisode.seasonEpisodes(
+                season: season,
+                metadata: loadedSeasons[season]?.episodes ?? [],
+                libraryNumbers: item.episodes[season] ?? []
+            )
+            if !episodes.isEmpty {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
+                        ForEach(episodes) { episode in
+                            episodeCard(episode)
+                        }
                     }
                 }
+                .scrollClipDisabled()
+                .scrollIndicators(.hidden)
+                .focusSection()
+            } else if loadingSeason == season {
+                ProgressView("Loading episodes…")
+            } else if failedSeasons.contains(season) {
+                Button("Retry Episode Details", systemImage: "arrow.clockwise") {
+                    seasonRetry += 1
+                }
+                .cargoSecondaryButtonStyle()
+            } else if loadedSeasons[season] != nil {
+                Text("No episodes listed for \(seasonName(season)).")
+                    .foregroundStyle(.secondary)
             }
         }
-        .scrollClipDisabled()
-        .scrollIndicators(.hidden)
-        .focusSection()
     }
 
     private func episodeCard(_ episode: CargoIMDbLiteEpisode) -> some View {
@@ -413,7 +460,7 @@ struct CargoTVOSTitleDetailView: View {
                     .opacity(available ? 1 : 0.45)
                     .hoverEffect(.highlight)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(episode.episodeNumber). \(episode.title)")
+                    Text(episode.title == "Episode \(episode.episodeNumber)" ? episode.title : "\(episode.episodeNumber). \(episode.title)")
                         .font(.cargoCardTitle)
                         .cargoTitleLines()
                     Text(detail)
@@ -452,10 +499,9 @@ struct CargoTVOSTitleDetailView: View {
     }
 
     private func load(season: Int) async {
-        guard loadedSeasons[season] == nil, let tmdbID = item.metadata?.tmdbID, tmdbID > 0 else {
-            if item.metadata?.tmdbID == nil { failedSeasons.insert(season) }
-            return
-        }
+        guard let tmdbID = item.metadata?.tmdbID, tmdbID > 0,
+              loadedSeasons[season]?.tmdbID != tmdbID else { return }
+        failedSeasons.remove(season)
         loadingSeason = season
         defer { if loadingSeason == season { loadingSeason = nil } }
         do {

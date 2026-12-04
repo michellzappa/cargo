@@ -90,13 +90,22 @@ struct CargoIOSMoviePlayerView: View {
     @State private var player: AVPlayer?
     @State private var subtitleGroup: AVMediaSelectionGroup?
     @State private var subtitleTracks: [CargoIOSSubtitleTrack] = []
+    @State private var audioGroup: AVMediaSelectionGroup?
+    @State private var selectedAudio: AVMediaSelectionOption?
     @State private var ready = false
     @State private var itemReady = false
     @State private var resumeAttempt = 0
     @State private var resumeFailed = false
+    @State private var startOver = false
     @State private var completed = false
     @State private var lastSavedPosition: Double?
     @State private var failure: String?
+    @State private var controlsVisible = false
+    @State private var controlActivity = 0
+    @State private var isPlaying = false
+    @State private var isScrubbing = false
+    @State private var playhead = 0.0
+    @State private var playbackSpeed: Float = 1
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
     private var subtitlePreferenceValue = "system"
 
@@ -104,104 +113,107 @@ struct CargoIOSMoviePlayerView: View {
         CargoPlaybackSubtitlePreference(storageValue: subtitlePreferenceValue)
     }
 
+    private var controlsDismissal: Int? {
+        guard controlsVisible, isPlaying, !isScrubbing, !UIAccessibility.isVoiceOverRunning else { return nil }
+        return controlActivity
+    }
+
+    private var duration: Double? {
+        [player?.currentItem?.duration.seconds, session.durationSeconds].compactMap { $0 }
+            .first { $0.isFinite && $0 > 0 }
+    }
+
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let player, let item = player.currentItem {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let player, let item = player.currentItem {
+                if ready, failure == nil {
                     CargoAVKitMoviePlayer(player: player)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(ready)
-                        .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
-                            if status == .readyToPlay { itemReady = true }
-                            if status == .failed { showFailure() }
-                        }
-                        .onReceive(NotificationCenter.default.publisher(
-                            for: AVPlayerItem.failedToPlayToEndTimeNotification,
-                            object: item
-                        ).receive(on: DispatchQueue.main)) { _ in
-                            showFailure()
-                        }
-                        .onReceive(NotificationCenter.default.publisher(
-                            for: AVPlayerItem.didPlayToEndTimeNotification,
-                            object: item
-                        ).receive(on: DispatchQueue.main)) { _ in
-                            completed = true
-                            sleepTimer = nil
-                            checkpoint()
-                        }
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    Button(action: toggleControls) { Color.clear.contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(controlsVisible ? "Hide playback controls" : "Show playback controls")
+                        .ignoresSafeArea()
                 }
-                if let failure {
-                    ContentUnavailableView("Can’t Start Playback", systemImage: "exclamationmark.triangle", description: Text(failure))
-                        .background(Color.black)
-                } else if resumeFailed {
-                    VStack(spacing: 12) {
-                        Text("The saved position is still buffering.")
-                        Button("Try Resume Again") {
-                            resumeFailed = false
-                            resumeAttempt += 1
-                        }
-                        .buttonStyle(.bordered)
-                        Button("Start from Beginning") {
-                            resumeFailed = false
-                            player?.seek(to: .zero)
-                            beginPlayback()
-                        }
-                        .buttonStyle(.bordered)
+                Color.clear
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
+                        if status == .readyToPlay { itemReady = true }
+                        if status == .failed { showFailure() }
                     }
+                    .onReceive(player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)) {
+                        isPlaying = $0 != .paused
+                    }
+                    .onReceive(NotificationCenter.default.publisher(
+                        for: AVPlayerItem.failedToPlayToEndTimeNotification,
+                        object: item
+                    ).receive(on: DispatchQueue.main)) { _ in
+                        showFailure()
+                    }
+                    .onReceive(NotificationCenter.default.publisher(
+                        for: AVPlayerItem.didPlayToEndTimeNotification,
+                        object: item
+                    ).receive(on: DispatchQueue.main)) { _ in
+                        completed = true
+                        sleepTimer = nil
+                        controlsVisible = true
+                        refreshPlayhead()
+                        checkpoint()
+                    }
+            }
+            if let failure {
+                ContentUnavailableView("Can’t Start Playback", systemImage: "exclamationmark.triangle", description: Text(failure))
+                    .background(Color.black)
+            } else if resumeFailed {
+                VStack(spacing: 12) {
+                    Text("The saved position is still buffering.")
+                    Button("Try Resume Again") {
+                        resumeFailed = false
+                        resumeAttempt += 1
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Start from Beginning") {
+                        resumeFailed = false
+                        startOver = true
+                        resumeAttempt += 1
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            } else if !ready {
+                ProgressView(startPosition == nil || startPosition == 0 || startOver
+                    ? "Opening Player…" : "Preparing to Resume…")
                     .padding()
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                } else if !ready {
-                    ProgressView(startPosition == nil ? "Opening Player…" : "Preparing to Resume…")
-                        .padding()
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                        .allowsHitTesting(false)
-                }
+                    .allowsHitTesting(false)
             }
-            .navigationTitle(session.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Done", action: onClose)
-                }
-                ToolbarItem(placement: .topBarTrailing) { moreMenu }
-                if let subtitleGroup {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Section("Subtitle preference") {
-                                Button {
-                                    chooseSubtitlePreference(.system)
-                                } label: {
-                                    subtitlePreferenceLabel("System default", selected: subtitlePreference == .system)
-                                }
-                                Button {
-                                    chooseSubtitlePreference(.off)
-                                } label: {
-                                    subtitlePreferenceLabel("Off", selected: subtitlePreference == .off)
-                                }
-                                .disabled(!subtitleGroup.allowsEmptySelection)
-
-                                ForEach(subtitleTracks) { track in
-                                    Button {
-                                        chooseSubtitlePreference(.language(track.languageCode))
-                                    } label: {
-                                        subtitlePreferenceLabel(
-                                            track.title,
-                                            selected: subtitlePreference == .language(track.languageCode)
-                                        )
-                                    }
-                                }
-                            }
-                            if UIAccessibility.isClosedCaptioningEnabled {
-                                Text("iPhone caption settings take priority when playback opens.")
-                            }
-                        } label: {
-                            Label("Subtitles", systemImage: "captions.bubble")
-                        }
+        }
+        .overlay {
+            if ready, failure == nil {
+                if controlsVisible { playbackControls }
+            } else {
+                VStack {
+                    HStack {
+                        closeButton
+                        Spacer()
                     }
+                    Spacer()
                 }
+                .padding()
             }
+        }
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .accessibilityAction(.escape, onClose)
+        .task(id: controlsDismissal) {
+            guard controlsDismissal != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            controlsVisible = false
         }
         .task {
             guard player == nil else { return }
@@ -210,33 +222,33 @@ struct CargoIOSMoviePlayerView: View {
                 return
             }
             let asset = AVURLAsset(url: url)
-            let loadedSubtitleGroup = try? await asset.loadMediaSelectionGroup(for: .legible)
-            guard !Task.isCancelled else { return }
-
             let item = AVPlayerItem(asset: asset)
             applySubtitleStyle(to: item)
             let newPlayer = AVPlayer(playerItem: item)
             newPlayer.allowsExternalPlayback = false
-            subtitleGroup = loadedSubtitleGroup
-            subtitleTracks = Self.subtitleTracks(in: loadedSubtitleGroup)
-            player = newPlayer
-
-            // The automatic track is chosen by AVFoundation. Apply a saved
-            // explicit choice only when caption accessibility is not active.
-            if subtitlePreference != .system, let loadedSubtitleGroup {
-                applySubtitlePreference(
-                    subtitlePreference,
-                    to: item,
-                    in: loadedSubtitleGroup,
-                    allowAccessibilityOverride: false
-                )
+            // A saved choice must be in place before playback begins.
+            if subtitlePreference != .system, !UIAccessibility.isClosedCaptioningEnabled {
+                await loadSubtitles(from: asset, for: item)
             }
+            guard !Task.isCancelled else { return }
+            player = newPlayer
         }
-        .task(id: itemReady ? resumeAttempt : nil) { if itemReady, !ready { await seekToStartPosition() } }
+        .task(id: player?.currentItem) {
+            guard let item = player?.currentItem, let asset = item.asset as? AVURLAsset else { return }
+            if subtitleGroup == nil { await loadSubtitles(from: asset, for: item) }
+            let group = try? await asset.loadMediaSelectionGroup(for: .audible)
+            guard !Task.isCancelled, player?.currentItem === item else { return }
+            audioGroup = group
+            selectedAudio = group.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
+        }
+        .task(id: itemReady ? resumeAttempt : nil) {
+            if itemReady, !ready, failure == nil { await seekToStartPosition() }
+        }
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+            if controlsVisible, !isScrubbing { refreshPlayhead() }
             // The sleep timer pauses this player. The position saves with the next checkpoint.
             if let sleepTimer, sleepTimer.isDue(at: now) {
                 self.sleepTimer = nil
@@ -267,6 +279,88 @@ struct CargoIOSMoviePlayerView: View {
         }
     }
 
+    private var closeButton: some View {
+        Button("Close Player", systemImage: "xmark", action: onClose)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+    }
+
+    private var playbackControls: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                closeButton
+                Spacer()
+                if let subtitleGroup { subtitleMenu(subtitleGroup) }
+                moreMenu
+            }
+            .padding(8)
+            .background(.regularMaterial, in: Capsule())
+
+            Spacer()
+
+            VStack(spacing: 4) {
+                HStack(spacing: 24) {
+                    Button("Back 15 Seconds", systemImage: "gobackward.15") { skip(-15) }
+                    Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill") {
+                        togglePlayback()
+                    }
+                    Button("Forward 15 Seconds", systemImage: "goforward.15") { skip(15) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+
+                if let duration {
+                    Slider(value: $playhead, in: 0...duration, onEditingChanged: finishScrubbing)
+                        .accessibilityLabel("Playback position")
+                        .accessibilityValue(Self.playbackTime(playhead))
+                        .accessibilityAdjustableAction { direction in
+                            switch direction {
+                            case .increment: skip(15)
+                            case .decrement: skip(-15)
+                            @unknown default: break
+                            }
+                        }
+                    HStack {
+                        Text(Self.playbackTime(playhead))
+                        Spacer()
+                        Text(Self.playbackTime(duration))
+                    }
+                    .font(.caption.monospacedDigit())
+                }
+            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .padding()
+        .tint(.white)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func subtitleMenu(_ group: AVMediaSelectionGroup) -> some View {
+        Menu {
+            Button { chooseSubtitlePreference(.system) } label: {
+                subtitlePreferenceLabel("System default", selected: subtitlePreference == .system)
+            }
+            Button { chooseSubtitlePreference(.off) } label: {
+                subtitlePreferenceLabel("Off", selected: subtitlePreference == .off)
+            }
+            .disabled(!group.allowsEmptySelection)
+            ForEach(subtitleTracks) { track in
+                Button { chooseSubtitlePreference(.language(track.languageCode)) } label: {
+                    subtitlePreferenceLabel(track.title, selected: subtitlePreference == .language(track.languageCode))
+                }
+            }
+            if UIAccessibility.isClosedCaptioningEnabled {
+                Text("iPhone caption settings take priority when playback opens.")
+            }
+        } label: {
+            Label("Subtitles", systemImage: "captions.bubble")
+                .labelStyle(.iconOnly)
+        }
+    }
+
     /// Sleep timer and Send to for this local player.
     private var moreMenu: some View {
         Menu {
@@ -282,6 +376,31 @@ struct CargoIOSMoviePlayerView: View {
             } label: {
                 Label(sleepTimer?.label(at: Date()) ?? "Sleep Timer", systemImage: "moon.zzz")
             }
+            if let audioGroup, audioGroup.options.count > 1 {
+                Menu("Audio", systemImage: "speaker.wave.2") {
+                    ForEach(audioGroup.options, id: \.self) { option in
+                        Button {
+                            player?.currentItem?.select(option, in: audioGroup)
+                            selectedAudio = option
+                            controlActivity += 1
+                        } label: {
+                            subtitlePreferenceLabel(option.displayName, selected: selectedAudio == option)
+                        }
+                    }
+                }
+            }
+            Menu("Playback Speed", systemImage: "speedometer") {
+                ForEach([Float(0.5), 1, 1.25, 1.5, 2], id: \.self) { speed in
+                    Button {
+                        playbackSpeed = speed
+                        player?.defaultRate = speed
+                        if isPlaying { player?.rate = speed }
+                        controlActivity += 1
+                    } label: {
+                        subtitlePreferenceLabel("\(speed.formatted())×", selected: playbackSpeed == speed)
+                    }
+                }
+            }
             let screens = model.onlineScreens
             if let request, ready, !screens.isEmpty {
                 Menu {
@@ -294,7 +413,59 @@ struct CargoIOSMoviePlayerView: View {
             }
         } label: {
             Label("More", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
         }
+    }
+
+    private func toggleControls() {
+        controlsVisible.toggle()
+        if controlsVisible { refreshPlayhead() }
+    }
+
+    private func refreshPlayhead() {
+        guard let position = player?.currentTime().seconds, position.isFinite else { return }
+        playhead = min(max(position, 0), duration ?? .infinity)
+    }
+
+    private func togglePlayback() {
+        guard let player else { return }
+        controlActivity += 1
+        if player.timeControlStatus != .paused {
+            player.pause()
+            checkpoint()
+        } else if completed {
+            completed = false
+            seek(to: 0)
+            player.play()
+        } else {
+            player.play()
+        }
+    }
+
+    private func skip(_ delta: Double) {
+        refreshPlayhead()
+        seek(to: playhead + delta)
+    }
+
+    private func finishScrubbing(_ editing: Bool) {
+        isScrubbing = editing
+        if !editing { seek(to: playhead) }
+    }
+
+    private func seek(to position: Double) {
+        let target = min(max(position, 0), duration ?? .infinity)
+        controlActivity += 1
+        if let duration, target < duration { completed = false }
+        playhead = target
+        player?.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+    }
+
+    private static func playbackTime(_ position: Double) -> String {
+        let seconds = Int(position.rounded(.down))
+        if seconds >= 3600 {
+            return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     /// Moves playback to a screen at the current position. This player closes
@@ -313,38 +484,31 @@ struct CargoIOSMoviePlayerView: View {
     }
 
     private func seekToStartPosition() async {
-        guard let player, let item = player.currentItem else { return }
-        if let position = startPosition {
-            let target = CMTime(seconds: position, preferredTimescale: 600)
-            if session.mode == .hls {
-                let clock = ContinuousClock()
-                let deadline = clock.now.advanced(by: .seconds(15))
-                while !item.seekableTimeRanges.contains(where: {
-                    let range = $0.timeRangeValue
-                    return target >= range.start && target < range.end
-                }) {
-                    guard !Task.isCancelled else { return }
-                    if clock.now >= deadline {
-                        resumeFailed = true
-                        return
-                    }
-                    try? await Task.sleep(for: .milliseconds(500))
-                }
-            }
-            let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
-            let didSeek = await player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance)
-            guard !Task.isCancelled else { return }
+        guard let player, let item = player.currentItem, !Task.isCancelled else { return }
+        if let position = startOver ? 0 : startPosition, startOver || position != 0 {
+            let didSeek = await CargoPlaybackStart.seek(player: player, item: item, position: position, mode: session.mode)
+            guard !Task.isCancelled, player.currentItem === item, failure == nil else { return }
             guard didSeek else {
-                resumeFailed = true
+                if startOver {
+                    failure = "The stream could not seek to its beginning."
+                } else {
+                    resumeFailed = true
+                }
                 return
             }
         }
-        beginPlayback()
+        ready = true
+        player.play()
     }
 
-    private func beginPlayback() {
-        ready = true
-        player?.play()
+    private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
+        let group = try? await asset.loadMediaSelectionGroup(for: .legible)
+        guard !Task.isCancelled else { return }
+        subtitleGroup = group
+        subtitleTracks = Self.subtitleTracks(in: group)
+        if subtitlePreference != .system, let group {
+            applySubtitlePreference(subtitlePreference, to: item, in: group, allowAccessibilityOverride: false)
+        }
     }
 
     private func checkpointPosition() -> Double? {
@@ -467,6 +631,7 @@ private struct CargoAVKitMoviePlayer: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = player
+        controller.showsPlaybackControls = false
         controller.videoGravity = .resizeAspect
         controller.allowsPictureInPicturePlayback = false
         return controller

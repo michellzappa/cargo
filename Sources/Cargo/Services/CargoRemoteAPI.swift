@@ -185,6 +185,7 @@ final class CargoRemoteAPIRouter {
     static let wakeCooldownSeconds: TimeInterval = 20
     private var playbackWriters: [String: PlaybackWriter] = [:]
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
+    private let connectionSampler: CargoConnectionSampler
 
     init(
         controller: CargoRemoteControlling,
@@ -196,11 +197,13 @@ final class CargoRemoteAPIRouter {
         playbackSessions: CargoPlaybackSessionStore = CargoPlaybackSessionStore(),
         knownScreens: CargoKnownScreens = CargoKnownScreens(),
         screenPairings: CargoScreenPairingStore = CargoScreenPairingStore(),
-        waker: CargoScreenWaking? = nil
+        waker: CargoScreenWaking? = nil,
+        connectionSampler: CargoConnectionSampler = CargoConnectionSampler()
     ) {
         self.knownScreens = knownScreens
         self.screenPairings = screenPairings
         self.waker = waker
+        self.connectionSampler = connectionSampler
         self.controller = controller
         self.token = token
         self.localCLIToken = localCLIToken
@@ -225,6 +228,7 @@ final class CargoRemoteAPIRouter {
     }
 
     func handle(_ request: CargoAPIRequest) async -> CargoAPIResponse {
+        let startedAt = DispatchTime.now()
         let requestID = UUID().uuidString.lowercased()
         let response: CargoAPIResponse
         do {
@@ -247,8 +251,9 @@ final class CargoRemoteAPIRouter {
             response = failure(.internalFailure, requestID: requestID)
         }
 
+        let elapsedMS = (DispatchTime.now().uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1_000_000
         logger.info(
-            "request \(requestID, privacy: .public) \(request.method, privacy: .public) \(request.path, privacy: .public) -> \(response.statusCode, privacy: .public)"
+            "request \(requestID, privacy: .public) \(request.method, privacy: .public) \(request.path, privacy: .public) -> \(response.statusCode, privacy: .public) in \(elapsedMS, privacy: .public) ms"
         )
         return response
     }
@@ -275,6 +280,11 @@ final class CargoRemoteAPIRouter {
                 CargoAPIHealth(status: "ok", apiVersion: "v1", generatedAt: Date(), appVersion: CargoBuild.label),
                 requestID: requestID
             )
+        case "/v1/connection/metrics":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            let metrics = connectionSampler.sample()
+            logger.info("host metrics: CPU \(metrics.cpuPercent ?? -1, privacy: .public) percent, upload \(metrics.uploadBitsPerSecond ?? -1, privacy: .public) bit/s")
+            return success(metrics, requestID: requestID)
         case "/v1/state":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(currentSnapshot(clientID: clientID), requestID: requestID)

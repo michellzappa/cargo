@@ -125,11 +125,11 @@ struct CargoTVOSReconnectView: View {
 
     var body: some View {
         VStack(spacing: 36) {
-            CargoTVOSBrandMark(side: 140)
+            CargoBrandMark(side: 140)
             if isTrying {
-                ProgressView()
                 Text("Connecting to \(name)…")
                     .font(.cargoSection)
+                    .foregroundStyle(.secondary)
             } else {
                 Text("Cannot reach \(name)")
                     .font(.cargoSection)

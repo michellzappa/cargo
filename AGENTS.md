@@ -15,6 +15,12 @@ XcodeGen owns the project. Edit `project.yml`, then run `xcodegen generate`.
   `~/Applications/Cargo.app` (`--system` for `/Applications`). `--debug`
   builds Debug. It also installs `cargoctl` and `cargo-mcp` to `~/.local/bin`.
   This is for mz's Mac.
+- After making and verifying Cargo changes for mz, install the signed build on
+  mz-mini with `./scripts/build-app.sh`. Relaunch Cargo and use `cargoctl status`
+  to verify the running build.
+- Use `./scripts/install-ios.sh Air` for signed installs on mz's iPhone. It
+  reads the release version from `Resources/Info.plist` and advances the
+  installed build number when the git count does not advance.
 - The green gate is the CI build (`.github/workflows/build.yml`):
 
 ```bash
@@ -26,6 +32,10 @@ not build Swift on the laptop.
 
 CI also runs `xcodebuild test` and a Release build. Release can fail where
 Debug passes (`-O`, strict concurrency), so run both.
+
+Opening a page, list, or title must preserve the Mac window frame. Wrap or
+scroll content inside the pane. Change the window size only at the user's
+request.
 
 ## Inspect and drive the app
 

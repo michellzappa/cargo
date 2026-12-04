@@ -7,17 +7,30 @@ struct CargoTheaterShareSelection: Identifiable {
     let singleEpisode: Bool
 
     var id: String { "\(item.id):\(singleEpisode)" }
+}
 
-    /// The share choices for a Library title. Menus and the title page both list these.
-    static func choices(for item: CargoRemoteLibraryItem) -> [(label: String, selection: CargoTheaterShareSelection)] {
-        var result = [(
-            label: item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…",
-            selection: CargoTheaterShareSelection(item: item, singleEpisode: false)
-        )]
-        if item.kind == .show, item.episodeCount > 0 {
-            result.append((label: "Share Episode in Theater…", selection: CargoTheaterShareSelection(item: item, singleEpisode: true)))
+struct CargoTheaterShareMenuAction: View {
+    @Environment(CargoClientModel.self) private var model
+    let item: CargoRemoteLibraryItem
+    let action: CargoTitleMenuItem
+    let onShare: (CargoTheaterShareSelection) -> Void
+
+    var body: some View {
+        Group {
+            if item.kind == .show, item.episodeCount > 0 {
+                Menu(action.title, systemImage: action.symbolName) {
+                    Button("Entire Series", systemImage: "tv") { share(singleEpisode: false) }
+                    Button("One Episode", systemImage: "play.rectangle") { share(singleEpisode: true) }
+                }
+            } else {
+                Button(action.title, systemImage: action.symbolName) { share(singleEpisode: false) }
+            }
         }
-        return result
+        .disabled(!model.isConnected)
+    }
+
+    private func share(singleEpisode: Bool) {
+        onShare(CargoTheaterShareSelection(item: item, singleEpisode: singleEpisode))
     }
 }
 

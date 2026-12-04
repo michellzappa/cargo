@@ -70,6 +70,11 @@ import Testing
         #expect(try #require(rule.toast(now: at(5))).message == "Reconnecting to Studio…")
         rule.update(input(.down), now: at(6))
         #expect(try #require(rule.toast(now: at(6))).message == "Can't reach Studio")
+        #expect(rule.nextChange(now: at(6)) == at(10))
+        #expect(rule.toast(now: at(10)) == nil)
+        rule.update(input(.connecting), now: at(15))
+        #expect(rule.toast(now: at(15)) == nil)
+        #expect(rule.nextChange(now: at(15)) == nil)
     }
 
     @Test func recoveryShowsConnectedForTwoSeconds() throws {

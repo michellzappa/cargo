@@ -17,7 +17,7 @@ struct CargoTVOSPairingView: View {
                 codePanel
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 24) {
-                        CargoTVOSBrandMark(side: 88)
+                        CargoBrandMark(side: 88)
                         Text("Cargo")
                             .font(.cargoHero)
                     }

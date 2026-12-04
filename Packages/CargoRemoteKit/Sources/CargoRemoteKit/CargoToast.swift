@@ -73,6 +73,7 @@ public enum CargoLinkPhase: Equatable, Sendable {
 public struct CargoConnectionToastRule: Sendable {
     public static let graceSeconds: TimeInterval = 3
     public static let recoveredSeconds: TimeInterval = 2
+    private static let outageSeconds: TimeInterval = 10
 
     public struct Input: Equatable, Sendable {
         public var phase: CargoLinkPhase
@@ -127,7 +128,7 @@ public struct CargoConnectionToastRule: Sendable {
     public func toast(now: Date) -> CargoToast? {
         guard !input.isFirstConnect, !input.isUserDisconnected else { return nil }
         let name = input.residentName.flatMap { $0.isEmpty ? nil : $0 } ?? "your Mac"
-        if let downSince, now.timeIntervalSince(downSince) >= Self.graceSeconds {
+        if let downSince, (Self.graceSeconds..<Self.outageSeconds).contains(now.timeIntervalSince(downSince)) {
             if input.phase == .connecting {
                 return CargoToast(
                     id: "connection.reconnecting", kind: .connection, symbol: "arrow.triangle.2.circlepath",
@@ -153,8 +154,10 @@ public struct CargoConnectionToastRule: Sendable {
     /// The next moment when `toast(now:)` changes without a new input.
     public func nextChange(now: Date) -> Date? {
         if let downSince {
-            let due = downSince.addingTimeInterval(Self.graceSeconds)
-            return due > now ? due : nil
+            let starts = downSince.addingTimeInterval(Self.graceSeconds)
+            let ends = downSince.addingTimeInterval(Self.outageSeconds)
+            if now < starts { return starts }
+            return now < ends ? ends : nil
         }
         if let recoveredAt {
             let due = recoveredAt.addingTimeInterval(Self.recoveredSeconds)

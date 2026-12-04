@@ -1,5 +1,6 @@
 import CargoRemoteKit
 import AppKit
+import struct CargoRemoteKit.CargoConnectionMetrics
 import Foundation
 import XCTest
 @testable import Cargo
@@ -1350,6 +1351,20 @@ final class CargoTests: XCTestCase {
             "v1"
         )
 
+        let metricsPath = "/v1/connection/metrics"
+        let unauthorizedMetrics = await router.handle(
+            CargoAPIRequest(method: "GET", uri: metricsPath, headers: [:], body: Data())
+        )
+        XCTAssertEqual(unauthorizedMetrics.statusCode, 401)
+        let metrics = await router.handle(
+            CargoAPIRequest(method: "GET", uri: metricsPath, headers: ["authorization": "Bearer test-token"], body: Data())
+        )
+        XCTAssertEqual(metrics.statusCode, 200)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let sample = try XCTUnwrap(try decoder.decode(CargoAPIEnvelope<CargoConnectionMetrics>.self, from: metrics.body).data)
+        XCTAssertLessThan(abs(sample.sampledAt.timeIntervalSinceNow), 5)
+
         let stateResponse = await router.handle(
             CargoAPIRequest(
                 method: "GET",
@@ -1710,6 +1725,32 @@ final class CargoTests: XCTestCase {
 
         coordinator.enqueueLocalSync(remoteFileID: 61)
         XCTAssertEqual(coordinator.state.localJobs.map(\.remoteFileID), [61])
+    }
+
+    @MainActor
+    func testBackgroundQueueOrdersEpisodesForEachSeries() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoBackgroundTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CargoStore(stateURL: directory.appendingPathComponent("state.json"))
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        let files: [(name: String, status: LocalSyncStatus)] = [
+            ("Show.S02E01.mkv", .queued),
+            ("Another.Show.S01E02.mkv", .queued),
+            ("Film.2026.mkv", .queued),
+            ("Show.S01E01.mkv", .downloading),
+            ("Another.Show.S01E01.mkv", .failed),
+            ("Show.S01E03.mkv", .queued)
+        ]
+        let jobs = files.enumerated().map { index, file in
+            LocalSyncJob(
+                id: UUID(), remoteFileID: index + 1, name: file.name, status: file.status,
+                progress: 0, destination: nil, errorMessage: nil, updatedAt: .distantPast
+            )
+        }
+        coordinator.state.localJobs = jobs
+
+        XCTAssertEqual(coordinator.queuedLocalSyncIDs(), [jobs[3].id, jobs[1].id, jobs[2].id, jobs[5].id, jobs[0].id])
     }
 
     @MainActor

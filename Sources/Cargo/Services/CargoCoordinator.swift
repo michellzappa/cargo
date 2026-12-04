@@ -894,11 +894,17 @@ final class CargoCoordinator {
             }
         }
 
-        let queuedJobIDs = state.localJobs
-            .filter { $0.status == .queued }
-            .map(\.id)
-        for jobID in queuedJobIDs {
+        var waitingSeries = Set<String>()
+        var publishedSeries = Set<String>()
+        for jobID in queuedLocalSyncIDs() {
             guard let jobBeforeDownload = state.localJobs.first(where: { $0.id == jobID }) else { continue }
+            let series = Self.episodeSeries(for: jobBeforeDownload.name)?.title
+            if let series, waitingSeries.contains(series) { continue }
+            if jobBeforeDownload.status == .downloading {
+                if let series { waitingSeries.insert(series) }
+                continue
+            }
+            guard jobBeforeDownload.status == .queued else { continue }
             let deletedFileIDsBefore = Set(state.deletedRemoteFileIDs)
             let deletedFolderIDsBefore = Set(state.deletedRemoteFolderIDs)
             await processLocalSync(remoteFileID: jobBeforeDownload.remoteFileID)
@@ -921,6 +927,11 @@ final class CargoCoordinator {
                     _ = try await organizeLocalJobRouted(jobID: jobID)
                     summary.downloaded.append(jobAfterDownload.name)
                     summary.organized.append(jobAfterDownload.name)
+                    // Publish each show's first new episode before downloading
+                    // the rest of the batch.
+                    if let series, publishedSeries.insert(series).inserted {
+                        await scanLibrary()
+                    }
                 } catch {
                     let detail = "\(jobAfterDownload.name): \(error.localizedDescription)"
                     summary.failures.append(detail)
@@ -931,6 +942,10 @@ final class CargoCoordinator {
             case .failed:
                 let detail = "\(jobAfterDownload.name): \(jobAfterDownload.errorMessage ?? "Download failed.")"
                 summary.failures.append(detail)
+            case .queued:
+                // A partial copy resumes next cycle. Keep its place in the
+                // season without holding up other titles.
+                if let series { waitingSeries.insert(series) }
             default:
                 break
             }
