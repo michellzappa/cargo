@@ -65,8 +65,44 @@ extension CargoCoordinator {
             return CargoTitleAction.allCases.flatMap { supplied[$0] ?? [] }
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
+        return rowActions(CargoTitleMenu.sections(for: state), title: title, state: state, hit: hit, supplied: supplied)
+    }
+
+    /// The action row of a title page on the Mac, from `CargoTitleMenu.pageActions`: the primary item
+    /// for the page's main button and the More menu as row actions. `handlers` are the actions only the
+    /// page can run. An action with no handler is not offered. The menu item names come from the package.
+    func titlePageActions(
+        for title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil, libraryItemID: String? = nil,
+        handlers: [CargoTitleAction: @MainActor () -> Void]
+    ) -> (primary: CargoTitleMenuItem?, more: [RowAction]) {
+        // Open and Trash have no place on the page: the page is the open title.
+        var supported = Set(CargoTitleAction.allCases)
+        supported.subtract([.open, .trash, .startOver])
+        if handlers[.watchTrailer] == nil { supported.remove(.watchTrailer) }
+        guard let title, var state = titleState(for: title) else {
+            // No identity yet: the page can still offer Get and the trailer.
+            let trailer = handlers[.watchTrailer].map {
+                [RowAction(title: CargoTitleMenu.watchTrailer.title, handler: $0)]
+            }
+            return (CargoTitleMenu.get, trailer ?? [])
+        }
+        if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
+        let page = CargoTitleMenu.pageActions(for: state, supported: supported)
+        var supplied: [CargoTitleAction: [RowAction]] = [:]
+        for item in page.more.flatMap(\.items) {
+            if let handler = handlers[item.action] {
+                supplied[item.action] = [RowAction(title: item.title, handler: handler)]
+            }
+        }
+        return (page.primary, rowActions(page.more, title: title, state: state, hit: hit, supplied: supplied))
+    }
+
+    private func rowActions(
+        _ sections: [CargoTitleMenuSection], title: CargoPersonalTitle, state: CargoTitleState,
+        hit: CargoIMDbLiteSearchHit?, supplied: [CargoTitleAction: [RowAction]]
+    ) -> [RowAction] {
         var actions: [RowAction] = []
-        for section in CargoTitleMenu.sections(for: state) {
+        for section in sections {
             var rows: [RowAction] = []
             for item in section.items {
                 if let supplied = supplied[item.action] {

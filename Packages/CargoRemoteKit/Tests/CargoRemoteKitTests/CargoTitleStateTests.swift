@@ -284,6 +284,50 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(CargoTitleMenu.items(for: state).map(\.action), sections.flatMap(\.items).map(\.action))
     }
 
+    func testPageActionsForLibraryMovie() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        state.libraryItemIDs = ["a"]
+        let page = CargoTitleMenu.pageActions(
+            for: state, supported: [.play, .watchlist, .watched, .notInterested, .keep, .findReleases, .watchTrailer, .startOver]
+        )
+        XCTAssertEqual(page.primary?.title, "Play")
+        XCTAssertEqual(page.more.map(\.kind), [.page, .watchStatus, .more])
+        XCTAssertEqual(page.more.first?.items.map(\.title), ["Find Releases", "Watch Trailer"])
+        XCTAssertFalse(page.more.flatMap(\.items).map(\.action).contains(.play))
+    }
+
+    func testPageActionsForLibrarySeriesWithProgress() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
+        state.libraryItemIDs = ["a"]
+        state.canResume = true
+        let page = CargoTitleMenu.pageActions(
+            for: state, supported: [.play, .watched, .follow, .findReleases, .startOver]
+        )
+        XCTAssertEqual(page.primary?.title, "Resume")
+        XCTAssertEqual(page.more.first?.items.map(\.action), [.startOver, .findReleases])
+        XCTAssertEqual(page.more.flatMap(\.items).map(\.action), [.startOver, .findReleases, .watched, .follow])
+    }
+
+    func testPageActionsForTitleNotInLibrary() throws {
+        let state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        let page = CargoTitleMenu.pageActions(
+            for: state, supported: [.get, .watchlist, .watched, .findReleases, .startOver, .watchTrailer]
+        )
+        XCTAssertEqual(page.primary?.title, "Get")
+        XCTAssertEqual(page.more.map(\.kind), [.page, .watchStatus])
+        XCTAssertEqual(page.more.first?.items.map(\.action), [.watchTrailer])
+    }
+
+    func testPageActionsForWatchedTitle() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        state.libraryItemIDs = ["a"]
+        state.isWatched = true
+        let page = CargoTitleMenu.pageActions(for: state, supported: [.play, .watchlist, .watched, .logAnotherWatch])
+        XCTAssertEqual(page.primary?.title, "Play")
+        XCTAssertEqual(page.more.map(\.kind), [.watchStatus])
+        XCTAssertEqual(page.more.first?.items.map(\.action), [.watched, .logAnotherWatch])
+    }
+
     func testLogAnotherWatchOnlyForWatchedMovie() throws {
         var movieState = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
         XCTAssertFalse(CargoTitleMenu.items(for: movieState).map(\.action).contains(.logAnotherWatch))

@@ -75,22 +75,17 @@ final class DiscoverDetailViewController: NSViewController {
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let provenanceLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    private lazy var primaryActions = CargoWrappingView(views: [searchButton, bookmarkButton, watchedButton, keepButton, watchTrailerButton])
-    private lazy var actionStack = CargoWrappingView(views: [
-        playButton, sendButton, subscribeButton, shareTheaterButton, shareEpisodeTheaterButton
-    ])
-    private let watchedButton = CargoWatchedButton()
+    /// The action row of the page: one primary button and one More menu, as on iPhone and Apple TV.
+    private lazy var primaryActions = CargoWrappingView(views: [primaryButton, moreButton])
+    private lazy var actionStack = CargoWrappingView(views: [sendButton, shareEpisodeTheaterButton])
+    private let primaryButton = NSButton(title: "Get", target: nil, action: nil)
+    private let moreButton = NSButton(title: "", target: nil, action: nil)
+    /// What the primary button does, from `CargoTitleMenu.pageActions`.
+    private var primaryAction: CargoTitleAction = .get
     private let sectionsStack = NSStackView()
-    private let shareTheaterButton = NSButton(title: "Share in Theater…", target: nil, action: nil)
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
-    private let keepButton = NSButton(title: "Keep Forever", target: nil, action: nil)
     private let cleanupLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    private let watchTrailerButton = NSButton(title: "Watch Trailer", target: nil, action: nil)
-    private let searchButton = NSButton(title: "Find Releases", target: nil, action: nil)
     private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
-    private let subscribeButton = NSButton(title: "Subscribe", target: nil, action: nil)
-    private let bookmarkButton = NSButton(title: "Add to Watchlist", target: nil, action: nil)
-    private let playButton = NSButton(title: "Play", target: nil, action: nil)
     private let contextLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let statusLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private var tmdbMetadata: TMDBMetadata?
@@ -179,9 +174,6 @@ final class DiscoverDetailViewController: NSViewController {
         contentStack.addArrangedSubview(primaryActions)
         contentStack.addArrangedSubview(cleanupLabel)
         cleanupLabel.isHidden = true
-        keepButton.target = self
-        keepButton.action = #selector(keepForever)
-        keepButton.isHidden = true
         contentStack.addArrangedSubview(actionStack)
         contentStack.addArrangedSubview(statusLabel)
         contentStack.addArrangedSubview(castSkeleton)
@@ -298,47 +290,32 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func configureActions() {
-        for button in [
-            shareTheaterButton,
-            shareEpisodeTheaterButton,
-            watchTrailerButton,
-            searchButton,
-            sendButton,
-            bookmarkButton,
-            subscribeButton
-        ] {
+        for button in [shareEpisodeTheaterButton, sendButton] {
             button.bezelStyle = .rounded
             button.controlSize = .small
         }
-        shareTheaterButton.image = Theme.symbol("popcorn", pointSize: 12, weight: .medium)
-        shareTheaterButton.imagePosition = .imageLeading
-        shareTheaterButton.target = self
-        shareTheaterButton.action = #selector(shareInTheater)
         shareEpisodeTheaterButton.target = self
         shareEpisodeTheaterButton.action = #selector(shareEpisodeInTheater)
-        watchTrailerButton.image = Theme.symbol("play.fill", pointSize: 11, weight: .medium)
-        watchTrailerButton.imagePosition = .imageLeading
-        watchTrailerButton.target = self
-        watchTrailerButton.action = #selector(openTrailer)
-        watchTrailerButton.isHidden = true
-        playButton.bezelStyle = .rounded
-        playButton.controlSize = .small
-        playButton.target = self
-        playButton.action = #selector(playMovie(_:))
-        searchButton.target = self
-        searchButton.action = #selector(searchReleases)
         sendButton.target = self
         sendButton.action = #selector(sendToPutIO)
-        bookmarkButton.target = self
-        bookmarkButton.action = #selector(toggleBookmark)
-        subscribeButton.target = self
-        subscribeButton.action = #selector(toggleSubscription)
-        searchButton.image = Theme.symbol("magnifyingglass", pointSize: 12)
-        searchButton.imagePosition = .imageLeading
-        for button in [searchButton, bookmarkButton, watchedButton, watchTrailerButton] {
-            button.controlSize = .regular
-            button.bezelStyle = .rounded
-        }
+
+        // The prominent push button: Return runs it.
+        primaryButton.bezelStyle = .push
+        primaryButton.controlSize = .regular
+        primaryButton.keyEquivalent = "\r"
+        primaryButton.imagePosition = .imageLeading
+        primaryButton.target = self
+        primaryButton.action = #selector(runPrimaryAction(_:))
+
+        moreButton.bezelStyle = .push
+        moreButton.controlSize = .regular
+        moreButton.title = ""
+        moreButton.image = Theme.symbol("ellipsis.circle", pointSize: 13, weight: .medium)
+        moreButton.imagePosition = .imageOnly
+        moreButton.setAccessibilityLabel("More Title Actions")
+        moreButton.toolTip = "More Title Actions"
+        moreButton.target = self
+        moreButton.action = #selector(showMoreMenu(_:))
     }
 
     private func configureSections() {
@@ -410,13 +387,8 @@ final class DiscoverDetailViewController: NSViewController {
         overviewLabel.stringValue = metadata?.overview ?? seed.overview ?? "No synopsis available."
         updateDetailSkeleton()
 
-        shareTheaterButton.title = seed.kind == .series ? "Share Series in Theater…" : "Share in Theater…"
-        shareTheaterButton.isHidden = onShareInTheater == nil
         shareEpisodeTheaterButton.isHidden = onShareEpisodeInTheater == nil
         sendButton.isHidden = onSend == nil
-        refreshBookmarkButton()
-        refreshSubscribeButton()
-        refreshPlaybackButton()
         refreshPersonalActions()
         updateActionLayout()
 
@@ -606,9 +578,6 @@ final class DiscoverDetailViewController: NSViewController {
             self.loadAvailability(for: loaded)
             self.applyIMDbLitePresentation(loaded)
             self.rebuildDetailSections(metadata: self.tmdbMetadata)
-            self.refreshBookmarkButton()
-            self.refreshSubscribeButton()
-            self.refreshPlaybackButton()
             self.refreshPersonalActions()
         }
     }
@@ -702,7 +671,7 @@ final class DiscoverDetailViewController: NSViewController {
             awardsLabel.isHidden = true
         }
 
-        watchTrailerButton.isHidden = loaded.trailerURL == nil
+        refreshPersonalActions()
         updateActionLayout()
     }
 
@@ -721,38 +690,67 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     @objc private func refreshPersonalActions() {
-        refreshPlaybackButton()
-        refreshBookmarkButton()
-        defer { primaryActions.refreshLayout() }
-        guard let title = personalTitle else {
-            watchedButton.isHidden = true
-            keepButton.isHidden = true
-            cleanupLabel.isHidden = true
-            return
-        }
+        refreshPrimaryAction()
+        refreshProvenance()
         refreshCleanup()
-        watchedButton.isHidden = false
-        watchedButton.configure(title: title, episode: nil, coordinator: coordinator)
-        watchedButton.controlSize = .regular
+        primaryActions.refreshLayout()
     }
 
-    /// The clean-up line and the Keep Forever button of a title in the library.
+    /// The clean-up line of a title in the library. Keep Forever is in the More menu.
     private func refreshCleanup() {
         let cleanup = coordinator.dashboardLibraryCleanup
         let libraryItem = matchingLibraryItem(metadata: tmdbMetadata)
-        let line = libraryItem.flatMap { cleanup?.pageLine(forLibraryItem: $0.id) }
-        keepButton.isHidden = !(libraryItem.map { cleanup?.canKeep(forLibraryItem: $0.id) == true } ?? false)
+        let line = personalTitle == nil ? nil : libraryItem.flatMap { cleanup?.pageLine(forLibraryItem: $0.id) }
         cleanupLabel.stringValue = line ?? ""
         cleanupLabel.isHidden = line == nil
     }
 
-    @objc private func keepForever() {
-        guard let title = personalTitle else { return }
-        Task { @MainActor [coordinator] in
-            do { try await coordinator.editPersonalCatalog(.setKeepForever(title: title, keep: true)) }
-            catch { NSAlert(error: error).runModal() }
-            refreshPersonalActions()
+    private var hasTrailer: Bool { imdbLiteTitle?.trailerURL != nil }
+
+    /// The page actions from `CargoTitleMenu.pageActions`, with what only this page can run.
+    private var pageActions: (primary: CargoTitleMenuItem?, more: [RowAction]) {
+        let libraryItem = matchingLibraryItem(metadata: tmdbMetadata)
+        var handlers: [CargoTitleAction: @MainActor () -> Void] = [
+            .findReleases: { [weak self] in self?.searchReleases() }
+        ]
+        if hasTrailer { handlers[.watchTrailer] = { [weak self] in self?.openTrailer() } }
+        if onShareInTheater != nil { handlers[.shareInTheater] = { [weak self] in self?.shareInTheater() } }
+        if isSeries, subscriptionIsAvailable {
+            handlers[.follow] = { [weak self] in self?.toggleSubscription() }
         }
+        return coordinator.titlePageActions(
+            for: personalTitle, hit: resolvedBookmarkHit, libraryItemID: libraryItem?.id, handlers: handlers
+        )
+    }
+
+    private func refreshPrimaryAction() {
+        let primary = pageActions.primary
+        let canPlay = !isSeries && matchingLibraryItem(metadata: tmdbMetadata) != nil
+        // A series plays from its episodes, so only Get shows for it.
+        guard let primary, primary.action == .get || canPlay else {
+            primaryButton.isHidden = true
+            return
+        }
+        primaryAction = primary.action
+        primaryButton.isHidden = false
+        primaryButton.title = primary.title
+        primaryButton.image = Theme.symbol(primary.symbolName, pointSize: 12, weight: .medium)
+        primaryButton.toolTip = primary.action == .get ? "Find releases for this title" : nil
+    }
+
+    @objc private func runPrimaryAction(_ sender: NSButton) {
+        switch primaryAction {
+        case .play, .open:
+            guard !isSeries, let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
+            coordinator.play(item, from: sender)
+        default:
+            searchReleases()
+        }
+    }
+
+    @objc private func showMoreMenu(_ sender: NSButton) {
+        let menu = NSMenu(rowActions: pageActions.more)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
     }
 
     private func makeWhereToWatchSection(
@@ -869,16 +867,6 @@ final class DiscoverDetailViewController: NSViewController {
         return matches.count == 1 ? matches.first : nil
     }
 
-    private func refreshPlaybackButton() {
-        playButton.isHidden = isSeries || matchingLibraryItem(metadata: tmdbMetadata) == nil
-        updateActionLayout()
-    }
-
-    @objc private func playMovie(_ sender: NSButton) {
-        guard !isSeries, let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
-        coordinator.play(item, from: sender)
-    }
-
     private func loadPoster(_ url: URL?, into imageView: NSImageView) {
         guard let url else {
             imageView.image = Theme.symbol("film", pointSize: 32, weight: .light)
@@ -966,49 +954,10 @@ final class DiscoverDetailViewController: NSViewController {
         provenanceLabel.isHidden = false
     }
 
-    private func refreshBookmarkButton() {
-        defer {
-            primaryActions.refreshLayout()
-            refreshProvenance()
-        }
-        guard let hit = resolvedBookmarkHit else {
-            bookmarkButton.isHidden = true
-            return
-        }
-        bookmarkButton.isHidden = false
-        let isSaved = coordinator.isIMDbLiteBookmarked(hit)
-        let listed = coordinator.isOnWatchlist(hit.personalTitle)
-        // An imported IMDb title is on the Watchlist but Cargo cannot remove it.
-        bookmarkButton.isEnabled = isSaved || !listed
-        bookmarkButton.title = isSaved || listed ? "On Watchlist" : "Add to Watchlist"
-        bookmarkButton.toolTip = isSaved ? "Remove this title from your Watchlist"
-            : listed ? "This title is on your IMDb Watchlist" : "Add this title to your Watchlist"
-        bookmarkButton.image = Theme.symbol(isSaved || listed ? "bookmark.fill" : "bookmark", pointSize: 12, weight: .medium)
-        bookmarkButton.imagePosition = .imageLeading
-    }
-
-    @objc private func toggleBookmark() {
-        guard let hit = resolvedBookmarkHit else { return }
-        let nextSaved = !coordinator.isIMDbLiteBookmarked(hit)
-        bookmarkButton.isEnabled = false
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer { self.refreshBookmarkButton() }
-            do {
-                try await coordinator.setIMDbLiteBookmark(hit, isSaved: nextSaved)
-            } catch {
-                NSAlert(error: error).runModal()
-            }
-        }
-    }
-
-    /// Series only. A subscription needs TMDB's ID, so the button waits for the TMDB lookup.
-    private func refreshSubscribeButton() {
-        defer { actionStack.refreshLayout() }
-        subscribeButton.isHidden = !isSeries
-        let subscribed = coordinator.dashboardSeriesSubscription(imdbID: resolvedIMDbID) != nil
-        subscribeButton.title = subscribed ? "Unsubscribe" : "Subscribe"
-        subscribeButton.isEnabled = subscribed || ((tmdbMetadata != nil || imdbLiteTitle != nil) && resolvedIMDbID != nil)
+    /// A subscription needs TMDB's ID, so Follow waits for the TMDB lookup.
+    private var subscriptionIsAvailable: Bool {
+        coordinator.dashboardSeriesSubscription(imdbID: resolvedIMDbID) != nil
+            || ((tmdbMetadata != nil || imdbLiteTitle != nil) && resolvedIMDbID != nil)
     }
 
     @objc private func toggleSubscription() {
@@ -1026,7 +975,7 @@ final class DiscoverDetailViewController: NSViewController {
             } catch {
                 NSAlert(error: error).runModal()
             }
-            refreshSubscribeButton()
+            refreshPersonalActions()
         }
     }
 
