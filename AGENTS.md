@@ -149,7 +149,7 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   platform. `CargoTitleMenu.sections(for:supported:)` returns the sections:
   primary (Play, Resume, Get), Open, Watch Status (a submenu with Watchlist,
   Watched, Not Interested and Log Another Watch for a watched movie) and more
-  (Share in Theater, Follow, Copy, Keep Forever, Trash). Every platform renders
+  (Share in Theater, Follow, Keep Forever, Trash). Every platform renders
   the sections with a separator between them and lists only the actions it can
   run (`supported`). Mac builds it with `coordinator.titleMenu(for:supplied:)`
   (`RowAction.children` is the submenu), iPhone with `CargoTitleMenuView`,
