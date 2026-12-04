@@ -8,6 +8,8 @@ One Mac holds the library. Cargo calls it the **resident**. It downloads, organi
 - **iPhone** is the remote and the place to curate: Discover, the Watchlist, title pages, Now Playing, and Import from Link from the Share sheet.
 - **Apple TV** is for watching: Home rows, Library, Search, Get, and the player.
 
+[FEATURES.md](FEATURES.md) lists every feature and its state on the Mac, iPhone, Apple TV and `cargoctl`.
+
 ## What you can do
 
 - **Discover.** Pick Movies or TV, then a source: Trending, New, Top rated, a chart (IMDb MovieMeter, IMDb Top 250, Rotten Tomatoes, Trakt, YTS), or a streaming service such as Netflix. Filter by genre, year and rating. Search titles, people and production companies. Discover hides titles you have watched or marked Not Interested.

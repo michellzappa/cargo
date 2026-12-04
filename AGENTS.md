@@ -241,6 +241,27 @@ Watchlist titles only, not the imported IMDb list.
 Read it before you add UI. Name the surfaces in the issue. A PR that adds UI
 outside the map explains why and updates the map in the same PR.
 
+## Feature map
+
+`features.json` says what each surface does: `mac`, `ios`, `tv` and `cli`
+(cargoctl and cargo-mcp). It holds one status per feature and surface:
+`ships`, `partial`, `planned` or `no`. The surface jobs are in `PLAN.md`
+"Surfaces (app map)". The standard is
+[feature-map.md](https://github.com/michellzappa/factory/blob/main/standards/feature-map.md).
+
+- A PR that adds, removes or changes a feature on a surface updates its row
+  in the same PR.
+- Run `node Vendor/factory/features.mjs --write` after each edit. It writes
+  `FEATURES.md`. Never edit `FEATURES.md` by hand.
+- `partial` and `planned` need a ref to an open issue, like `cargo#185`.
+- CI runs `node Vendor/factory/features.mjs --check`.
+  `node Vendor/factory/features.mjs --gaps` lists the open gaps.
+- The factory copy sits in `Vendor/factory/`, next to `Vendor/itsytv-core`. The
+  sync tool writes `vendor/factory`, which is the same folder on a
+  case-insensitive disk. Never edit the copy. Run `node
+  ~/Dev/factory/tools/sync.mjs <this repo>` to update it. Cargo has not
+  adopted the changelog standard yet. The sync also copies its tool.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active
