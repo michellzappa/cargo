@@ -80,6 +80,7 @@ extension CargoRemoteTitleMetadata {
             tmdbID: metadata.tmdbID,
             imdbID: metadata.imdbID,
             mediaType: metadata.mediaType.rawValue,
+            year: metadata.year,
             posterURL: metadata.posterURL?.absoluteString,
             overview: metadata.overview,
             rating: metadata.voteAverage,
