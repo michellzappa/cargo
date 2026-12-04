@@ -626,8 +626,7 @@ final class CargoTVOSClientModel {
                 commandError = ("Nothing is playing. Start a title to set a sleep timer.", Date().addingTimeInterval(6))
                 break
             }
-            controller.sleepTimer = CargoSleepTimer(setting, now: Date())
-            controller.showBanner(controller.sleepTimer.map { "Sleep timer: \($0.label(at: Date()))" } ?? "Sleep timer off")
+            controller.setSleepTimer(setting)
         }
         reportPlayerState(force: true)
     }

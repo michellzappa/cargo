@@ -7,14 +7,20 @@ import UIKit
 
 /// The full-screen player. The system player UI owns the transport bar,
 /// scrubbing, the info panel and the subtitle and audio menus. Cargo adds
-/// the title metadata, the Next Episode action near the end, and its
-/// panels for a failure or a resume that cannot seek yet.
+/// the title metadata, the Next Episode action near the end, an Up Next
+/// countdown that plays the next episode, an Episodes tab, a Sleep Timer
+/// menu, and its panels for a failure or a resume that cannot seek yet.
 struct CargoTVOSPlayerView: View {
     let controller: CargoTVOSPlayerController
     let startPosition: Double?
     let artworkURL: URL?
     let overview: String?
+    let genres: [String]
+    let contentRating: String?
     let nextEpisode: CargoEpisodeKey?
+    /// The episodes of the current season that are in the Library.
+    let seasonEpisodes: [CargoEpisodeKey]
+    let onPlayEpisode: (CargoEpisodeKey) -> Void
     let onCheckpoint: (Double, Bool) async -> Bool
     let onPlayNext: () -> Void
     let onFinish: () async -> Void
@@ -24,6 +30,14 @@ struct CargoTVOSPlayerView: View {
     @State private var resumeFailed = false
     @State private var lastSavedPosition: Double?
     @State private var showsUpNext = false
+    @State private var autoplayStarted = false
+    @State private var autoplayCountdown: Int?
+    @State private var showsOpening = false
+
+    /// Seconds of the Up Next countdown after the episode ends.
+    private static let autoplaySeconds = 10
+    /// The HIG asks for the loader only after a short wait.
+    private static let openingDelay: Duration = .seconds(2)
 
     private var session: CargoRemotePlaybackSession { controller.session }
     private var player: AVPlayer? { controller.player }
@@ -59,7 +73,16 @@ struct CargoTVOSPlayerView: View {
                 CargoTVOSSystemPlayer(
                     player: player,
                     nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
-                    onPlayNext: onPlayNext
+                    showsCancel: autoplayStarted,
+                    sleepTimer: controller.sleepTimer,
+                    episodes: seasonEpisodes,
+                    currentEpisode: session.season.flatMap { season in
+                        session.episode.map { CargoEpisodeKey(season: season, episode: $0) }
+                    },
+                    onPlayNext: onPlayNext,
+                    onCancel: cancelAutoplay,
+                    onPlayEpisode: onPlayEpisode,
+                    onSetSleepTimer: { controller.setSleepTimer($0) }
                 )
                 .ignoresSafeArea()
                 .onReceive(NotificationCenter.default.publisher(
@@ -67,13 +90,19 @@ struct CargoTVOSPlayerView: View {
                     object: player.currentItem
                 )) { _ in
                     completed = true
+                    let stopsAtEnd = controller.sleepTimer?.atEndOfItem == true
                     // The sleep timer for "End of this episode" is done: the player closes next.
                     controller.sleepTimer = nil
                     checkpoint()
-                    // Back to the title page. Its main button now offers the next episode.
-                    Task {
-                        try? await Task.sleep(for: .seconds(3))
-                        if completed { onClose() }
+                    if nextEpisode != nil, !stopsAtEnd {
+                        // Up Next: the countdown task plays the next episode.
+                        autoplayStarted = true
+                    } else {
+                        // Back to the title page. Its main button now offers the next episode.
+                        Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            if completed { onClose() }
+                        }
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(
@@ -104,6 +133,27 @@ struct CargoTVOSPlayerView: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 40)
                 .allowsHitTesting(false)
+
+            if let autoplayCountdown, let nextEpisode {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Text("Next episode in \(autoplayCountdown) s")
+                                .font(.cargoSection)
+                            Text(nextEpisode.label)
+                                .font(.cargoMetadata)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 40)
+                        .padding(.vertical, 24)
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                    }
+                }
+                .padding(60)
+                .allowsHitTesting(false)
+            }
 
             if let failure {
                 VStack(spacing: 18) {
@@ -141,7 +191,7 @@ struct CargoTVOSPlayerView: View {
                 }
                 .padding(56)
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
-            } else if !isReady {
+            } else if !isReady, showsOpening {
                 VStack(spacing: 24) {
                     ProgressView()
                     Text(isPreparingResume ? "Preparing to Resume…" : "Opening \(session.title)…")
@@ -151,6 +201,20 @@ struct CargoTVOSPlayerView: View {
             }
         }
         .task(id: session.id) { await preparePlayer() }
+        .task(id: session.id) {
+            try? await Task.sleep(for: Self.openingDelay)
+            if !Task.isCancelled { showsOpening = true }
+        }
+        .task(id: autoplayStarted) {
+            guard autoplayStarted else { return }
+            for seconds in (1...Self.autoplaySeconds).reversed() {
+                autoplayCountdown = seconds
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            autoplayCountdown = nil
+            onPlayNext()
+        }
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
         }
@@ -167,6 +231,13 @@ struct CargoTVOSPlayerView: View {
                 await onFinish()
             }
         }
+    }
+
+    /// Menu or Cancel stops the countdown and closes the player, as today.
+    private func cancelAutoplay() {
+        autoplayStarted = false
+        autoplayCountdown = nil
+        onClose()
     }
 
     /// Offers the next episode in the last 45 seconds, as the TV app does.
@@ -188,6 +259,12 @@ struct CargoTVOSPlayerView: View {
         }
         if let overview, !overview.isEmpty {
             metadata.append(Self.metadataItem(.commonIdentifierDescription, value: overview as NSString))
+        }
+        if !genres.isEmpty {
+            metadata.append(Self.metadataItem(.quickTimeMetadataGenre, value: genres.joined(separator: ", ") as NSString))
+        }
+        if let contentRating, !contentRating.isEmpty {
+            metadata.append(Self.metadataItem(.iTunesMetadataContentRating, value: contentRating as NSString))
         }
         item.externalMetadata = metadata
         guard let artworkURL,
@@ -326,28 +403,92 @@ struct CargoTVOSPlayerView: View {
 }
 
 /// `AVPlayerViewController` with no Cargo controls drawn over it. Next
-/// Episode is a system contextual action.
+/// Episode and Cancel are system contextual actions. Sleep Timer is a
+/// transport bar menu. Episodes is a tab in the info panel.
 private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
     let nextEpisodeTitle: String?
+    let showsCancel: Bool
+    let sleepTimer: CargoSleepTimer?
+    let episodes: [CargoEpisodeKey]
+    let currentEpisode: CargoEpisodeKey?
     let onPlayNext: () -> Void
+    let onCancel: () -> Void
+    let onPlayEpisode: (CargoEpisodeKey) -> Void
+    let onSetSleepTimer: (CargoSleepTimerSetting) -> Void
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = player
+        // Match the display to the frame rate and dynamic range of the file.
+        controller.appliesPreferredDisplayCriteriaAutomatically = true
+        controller.transportBarIncludesTitleView = true
+        if episodes.count > 1, currentEpisode != nil {
+            let list = UIHostingController(rootView: CargoTVOSEpisodesTab(
+                episodes: episodes, current: currentEpisode, onPlay: onPlayEpisode
+            ))
+            list.title = "Episodes"
+            controller.customInfoViewControllers = [list]
+        }
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player { controller.player = player }
+        controller.transportBarCustomMenuItems = [sleepTimerMenu()]
+        var actions: [UIAction] = []
         if let nextEpisodeTitle {
-            guard controller.contextualActions.first?.title != nextEpisodeTitle else { return }
-            let action = UIAction(title: nextEpisodeTitle, image: UIImage(systemName: "forward.end.fill")) { _ in
+            actions.append(UIAction(title: nextEpisodeTitle, image: UIImage(systemName: "forward.end.fill")) { _ in
                 onPlayNext()
+            })
+        }
+        if showsCancel {
+            actions.append(UIAction(title: "Cancel", image: UIImage(systemName: "xmark")) { _ in
+                onCancel()
+            })
+        }
+        guard controller.contextualActions.map(\.title) != actions.map(\.title) else { return }
+        controller.contextualActions = actions
+    }
+
+    /// Off plus the choices a remote offers. The mark follows the running timer.
+    private func sleepTimerMenu() -> UIMenu {
+        let active: CargoSleepTimerSetting? = switch sleepTimer {
+        case nil: .off
+        case let timer? where timer.atEndOfItem: .endOfItem
+        default: nil
+        }
+        let children = ([CargoSleepTimerSetting.off] + CargoSleepTimerSetting.menuChoices).map { setting in
+            UIAction(title: setting.title, state: setting == active ? .on : .off) { _ in
+                onSetSleepTimer(setting)
             }
-            controller.contextualActions = [action]
-        } else if !controller.contextualActions.isEmpty {
-            controller.contextualActions = []
+        }
+        return UIMenu(title: "Sleep Timer", image: UIImage(systemName: "moon.zzz"), children: children)
+    }
+}
+
+/// The Episodes tab: the Library episodes of the season that plays now.
+private struct CargoTVOSEpisodesTab: View {
+    let episodes: [CargoEpisodeKey]
+    let current: CargoEpisodeKey?
+    let onPlay: (CargoEpisodeKey) -> Void
+
+    var body: some View {
+        List(episodes, id: \.self) { key in
+            Button {
+                onPlay(key)
+            } label: {
+                HStack {
+                    Text("Episode \(key.episode)")
+                    Spacer()
+                    if key == current {
+                        Label("Playing", systemImage: "play.fill")
+                            .labelStyle(.titleAndIcon)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .disabled(key == current)
         }
     }
 }

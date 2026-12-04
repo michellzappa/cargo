@@ -26,7 +26,16 @@ struct CargoTVOSRootView: View {
                     startPosition: model.playbackStartPosition,
                     artworkURL: item?.posterImageURL,
                     overview: item?.kind == .movie ? item?.metadata?.overview : nil,
+                    genres: item.flatMap { model.details(for: $0)?.genres } ?? [],
+                    contentRating: item.flatMap { model.details(for: $0)?.certification },
                     nextEpisode: model.nextEpisode(after: controller),
+                    seasonEpisodes: item.map { item in
+                        model.libraryEpisodes(of: item).filter { $0.season == controller.session.season }
+                    } ?? [],
+                    onPlayEpisode: { key in
+                        guard let item else { return }
+                        Task { await model.play(item, episode: key) }
+                    },
                     onCheckpoint: { position, completed in
                         await model.savePlaybackPosition(session, position: position, completed: completed)
                     },
@@ -34,6 +43,7 @@ struct CargoTVOSRootView: View {
                     onFinish: { await model.closePlayback(session) },
                     onClose: { model.stopPlayback(sessionID: session.id) }
                 )
+                .id(session.id)
             }
         }
         .alert("Can’t Play This Title", isPresented: Binding(

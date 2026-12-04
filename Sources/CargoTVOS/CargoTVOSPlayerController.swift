@@ -21,6 +21,13 @@ final class CargoTVOSPlayerController {
     /// unless the model carries a timed one over from the last episode.
     var sleepTimer: CargoSleepTimer?
 
+    /// Sets or clears the sleep timer and shows it. One rule for the remote
+    /// command and the transport bar menu.
+    func setSleepTimer(_ setting: CargoSleepTimerSetting) {
+        sleepTimer = CargoSleepTimer(setting, now: Date())
+        showBanner(sleepTimer.map { "Sleep timer: \($0.label(at: Date()))" } ?? "Sleep timer off")
+    }
+
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
 
     init(session: CargoRemotePlaybackSession, itemID: String) {
