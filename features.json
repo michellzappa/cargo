@@ -1,0 +1,1311 @@
+{
+  "surfaces": [
+    {
+      "id": "mac",
+      "name": "Mac",
+      "job": "Run Cargo. The resident holds the library and every setting."
+    },
+    {
+      "id": "ios",
+      "name": "iPhone",
+      "job": "Remote and curate: Discover, Watchlist, title pages, Now Playing, Handoff and Import from Link."
+    },
+    {
+      "id": "tv",
+      "name": "Apple TV",
+      "job": "Watch: Home rows, Library, Search, Get and the player."
+    },
+    {
+      "id": "cli",
+      "name": "cargoctl and cargo-mcp",
+      "job": "Every capability, first. Scripts and AI clients drive Cargo here."
+    }
+  ],
+  "features": [
+    {
+      "id": "discover-rows",
+      "name": "Discover rows: Trending, New and Top Rated",
+      "area": "Discover",
+      "owner": "CargoDiscoverQuery (CargoRemoteKit), resident /v1/discover/query",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "discover-charts",
+      "name": "Discover charts: IMDb MovieMeter and Top 250, Rotten Tomatoes, Trakt, YTS",
+      "area": "Discover",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "Apple TV has the IMDb Top 250 row only."
+    },
+    {
+      "id": "discover-filters",
+      "name": "Filter Discover by genre, year and rating",
+      "area": "Discover",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "Apple TV has the Show Watched toggle only."
+    },
+    {
+      "id": "discover-hide-watched",
+      "name": "Discover hides watched and Not Interested titles, with Show Watched",
+      "area": "Discover",
+      "owner": "CargoTitleVisibility (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "discover-streaming",
+      "name": "Browse by streaming service",
+      "area": "Discover",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "partial",
+        "cli": "ships"
+      },
+      "notes": "Apple TV lists a few services in a Discover row.",
+      "refs": [
+        "cargo#214",
+        "cargo#211"
+      ]
+    },
+    {
+      "id": "discover-company",
+      "name": "Browse by production company",
+      "area": "Discover",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "discover-people",
+      "name": "Browse people and their filmographies",
+      "area": "Discover",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "discover-list-view",
+      "name": "Discover list view that compares titles",
+      "area": "Discover",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#46"
+      ]
+    },
+    {
+      "id": "discover-genre-lists",
+      "name": "Browse by genre",
+      "area": "Discover",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "search-titles",
+      "name": "Search movies and TV shows",
+      "area": "Search",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "search-people-companies",
+      "name": "Search people and production companies",
+      "area": "Search",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "search-recent",
+      "name": "Recent searches",
+      "area": "Search",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "Kept on the Apple TV."
+    },
+    {
+      "id": "title-page",
+      "name": "Title page with credits, seasons and episodes",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "cargoctl reads the same data with imdb-lite."
+    },
+    {
+      "id": "title-menu",
+      "name": "One title menu: Play, Get, Watch Status and More",
+      "area": "Title page",
+      "owner": "CargoTitleMenu (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "Apple TV lists fewer actions. cargoctl has its own commands."
+    },
+    {
+      "id": "title-marks",
+      "name": "Title marks: Library, Watchlist, watched, Not Interested",
+      "area": "Title page",
+      "owner": "CargoTitleState (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "title-trailer",
+      "name": "Watch Trailer",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "no"
+      }
+    },
+    {
+      "id": "title-ratings",
+      "name": "Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "partial",
+        "ios": "partial",
+        "tv": "partial",
+        "cli": "ships"
+      },
+      "notes": "The design for one chip per source is open.",
+      "refs": [
+        "cargo#187"
+      ]
+    },
+    {
+      "id": "title-where-to-watch",
+      "name": "Where to watch: streaming availability in your region",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "partial",
+        "ios": "partial",
+        "tv": "partial",
+        "cli": "ships"
+      },
+      "notes": "Service icons with links replace the text lines.",
+      "refs": [
+        "cargo#188"
+      ]
+    },
+    {
+      "id": "title-series-state",
+      "name": "Ended or returning state on a series page",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#139"
+      ]
+    },
+    {
+      "id": "title-trivia",
+      "name": "Trivia and connections",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#25"
+      ]
+    },
+    {
+      "id": "watchlist",
+      "name": "Watchlist: save titles in Cargo",
+      "area": "Watchlist",
+      "owner": "CargoCoordinator+PersonalCatalog",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "watchlist-imdb",
+      "name": "Import an IMDb watchlist",
+      "area": "Watchlist",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "no"
+      },
+      "notes": "The imported list is read only."
+    },
+    {
+      "id": "watched",
+      "name": "Mark watched and log another watch",
+      "area": "Watchlist",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "not-interested",
+      "name": "Not Interested list with Undo",
+      "area": "Watchlist",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "history",
+      "name": "History of activity and viewing",
+      "area": "Watchlist",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "history-keeps-entries",
+      "name": "Keep viewing history after the media leaves the SSD",
+      "area": "Watchlist",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#38"
+      ]
+    },
+    {
+      "id": "viewing-diary",
+      "name": "Viewing diary, year in review and export",
+      "area": "Watchlist",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#106"
+      ]
+    },
+    {
+      "id": "import-from-link",
+      "name": "Import from Link: read a web page, match titles, add to the Watchlist",
+      "area": "Import from Link",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "partial",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "iPhone also has a Share extension.",
+      "refs": [
+        "cargo#203",
+        "cargo#204"
+      ]
+    },
+    {
+      "id": "followed-lists",
+      "name": "Followed list sources that import again on a schedule",
+      "area": "Import from Link",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#114"
+      ]
+    },
+    {
+      "id": "library-browse",
+      "name": "Browse the Library: Movies, TV Shows and filters",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "shelves-browse",
+      "name": "Browse shelves",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "partial",
+        "cli": "ships"
+      },
+      "notes": "Apple TV cannot browse the folders inside a shelf.",
+      "refs": [
+        "cargo#210"
+      ]
+    },
+    {
+      "id": "shelves-manage",
+      "name": "Create and edit shelves and genre routing",
+      "area": "Library and shelves",
+      "owner": "CargoShelf (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "shelves-move",
+      "name": "Move a title to a shelf",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "shelves-sort",
+      "name": "Per-shelf sort order",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#118"
+      ]
+    },
+    {
+      "id": "shelves-metadata",
+      "name": "Per-shelf metadata source",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#117"
+      ]
+    },
+    {
+      "id": "shelves-smart",
+      "name": "Smart shelves: tags and rule-based collections",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#116"
+      ]
+    },
+    {
+      "id": "library-health",
+      "name": "File health checks and fixes",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Apple TV shows one line for an unreadable file."
+    },
+    {
+      "id": "library-disk",
+      "name": "Disk space, forecast and largest titles",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "library-quality",
+      "name": "Quality profiles and quiet upgrades",
+      "area": "Library and shelves",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#103"
+      ]
+    },
+    {
+      "id": "play-here",
+      "name": "Play on this device",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "partial",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "The Mac opens the file in the default app.",
+      "refs": [
+        "cargo#126"
+      ]
+    },
+    {
+      "id": "play-resume",
+      "name": "Resume from where you stopped, on any screen",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      }
+    },
+    {
+      "id": "play-subtitles",
+      "name": "Pick the subtitle and audio track in the player",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "partial",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#126"
+      ]
+    },
+    {
+      "id": "play-subtitles-default",
+      "name": "Start with subtitles on and remember the choice",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "planned",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#212"
+      ]
+    },
+    {
+      "id": "play-subtitles-fetch",
+      "name": "Fetch subtitles from OpenSubtitles",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "play-subtitle-sync",
+      "name": "Correct subtitle sync automatically",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#158"
+      ]
+    },
+    {
+      "id": "play-skip",
+      "name": "Skip Intro and Skip Credits",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#208"
+      ]
+    },
+    {
+      "id": "play-sleep-timer",
+      "name": "Sleep timer",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "play-recovery",
+      "name": "Playback recovers after the resident restarts",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "partial",
+        "tv": "partial",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#195",
+        "cargo#196"
+      ]
+    },
+    {
+      "id": "play-seekable",
+      "name": "First play is seekable without a wait for key frames",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#97"
+      ]
+    },
+    {
+      "id": "play-transcode",
+      "name": "Remux and transcode with FFmpeg",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "The resident does the work. Clients only play."
+    },
+    {
+      "id": "play-live-activity",
+      "name": "Live Activity and lock-screen controls",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#124"
+      ]
+    },
+    {
+      "id": "play-widget",
+      "name": "Mac widget for Now Playing",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#125"
+      ]
+    },
+    {
+      "id": "remote-control",
+      "name": "Remote: play, pause, seek and next episode on a screen",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "remote-tracks",
+      "name": "Remote: pick the subtitle and audio track of a screen",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "refs": [
+        "cargo#217"
+      ]
+    },
+    {
+      "id": "play-on-screen",
+      "name": "Play a title on a Cargo screen",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "partial",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "The Mac sends movies. Episodes still need the same menu.",
+      "refs": [
+        "cargo#63"
+      ]
+    },
+    {
+      "id": "handoff",
+      "name": "Handoff: move a playing title to another screen",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "wake-apple-tv",
+      "name": "Wake an Apple TV and open Cargo on it",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "A play command to an offline screen wakes it."
+    },
+    {
+      "id": "remote-pickup",
+      "name": "Tell the controller when a command is not picked up",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#64"
+      ]
+    },
+    {
+      "id": "ios-screen",
+      "name": "iPhone as a screen that others control",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "no",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#65"
+      ]
+    },
+    {
+      "id": "tv-profiles",
+      "name": "Profiles on Apple TV",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "planned",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#175"
+      ]
+    },
+    {
+      "id": "tv-focus",
+      "name": "Gold focus glow on the active title",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "partial",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#192"
+      ]
+    },
+    {
+      "id": "tv-home",
+      "name": "Home rows: Continue Watching, Leaving Soon, Recently Added",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "partial",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#209",
+        "cargo#201"
+      ]
+    },
+    {
+      "id": "get-release",
+      "name": "Get: find releases in Chill and send one to Put.io",
+      "area": "Get and releases",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "get-season",
+      "name": "Get a season or an episode",
+      "area": "Get and releases",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "partial"
+      },
+      "refs": [
+        "cargo#216"
+      ]
+    },
+    {
+      "id": "get-follow",
+      "name": "Follow a Get until it lands in the Library",
+      "area": "Get and releases",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "transfers",
+      "name": "Transfers: list, add by link, retry",
+      "area": "Transfers and Inbox",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "partial"
+      },
+      "notes": "cargoctl lists transfers. The rest goes through cargoctl command.",
+      "refs": [
+        "cargo#216"
+      ]
+    },
+    {
+      "id": "putio-files",
+      "name": "Put.io files and trash",
+      "area": "Transfers and Inbox",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "inbox",
+      "name": "Inbox: review and organize downloaded files",
+      "area": "Transfers and Inbox",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "partial"
+      },
+      "refs": [
+        "cargo#216"
+      ]
+    },
+    {
+      "id": "organize-auto",
+      "name": "Organize identified files into Movies, TV Shows and shelves",
+      "area": "Transfers and Inbox",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      },
+      "notes": "The resident does it by itself. Settings choose the steps."
+    },
+    {
+      "id": "download-verify",
+      "name": "Verify the local copy before Put.io trash",
+      "area": "Transfers and Inbox",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      }
+    },
+    {
+      "id": "subscriptions",
+      "name": "Follow series and feeds",
+      "area": "Subscriptions",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "subscriptions-schedule",
+      "name": "Upcoming episodes and the episode ledger",
+      "area": "Subscriptions",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "subscriptions-picker",
+      "name": "Poster-based Add Series picker",
+      "area": "Subscriptions",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#27"
+      ]
+    },
+    {
+      "id": "subscriptions-calendar",
+      "name": "Calendar feed for episodes and digital releases",
+      "area": "Subscriptions",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#108"
+      ]
+    },
+    {
+      "id": "keep-forever",
+      "name": "Keep Forever",
+      "area": "Clean-up and Keep Forever",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "leaving-soon",
+      "name": "Leaving Soon notice and badges",
+      "area": "Clean-up and Keep Forever",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "cleanup-rules",
+      "name": "Clean-up rules and Run Now",
+      "area": "Clean-up and Keep Forever",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "partial"
+      },
+      "notes": "cargoctl reads the rules and runs a clean-up. It cannot change them.",
+      "refs": [
+        "cargo#215"
+      ]
+    },
+    {
+      "id": "trash-library",
+      "name": "Move a Library title to the Trash, with Undo",
+      "area": "Clean-up and Keep Forever",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "partial"
+      },
+      "refs": [
+        "cargo#216"
+      ]
+    },
+    {
+      "id": "trash-pending",
+      "name": "Pending Trash list",
+      "area": "Clean-up and Keep Forever",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "services-mine",
+      "name": "My services: the services you pay for, with prices",
+      "area": "My services and advisor",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "services-advisor",
+      "name": "Advisor: which service to pause and which to add",
+      "area": "My services and advisor",
+      "owner": "CargoServices (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "services-price-history",
+      "name": "Price history for streaming services",
+      "area": "My services and advisor",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#111"
+      ]
+    },
+    {
+      "id": "services-alerts",
+      "name": "Leaving-soon alerts for streaming services",
+      "area": "My services and advisor",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#110"
+      ]
+    },
+    {
+      "id": "theater-share",
+      "name": "Share an expiring Theater link to one title",
+      "area": "Theater",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "partial",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "Creating a link from the title page is not easy to find on iPhone.",
+      "refs": [
+        "cargo#33"
+      ]
+    },
+    {
+      "id": "theater-manage",
+      "name": "Update, revoke and delete Theater links",
+      "area": "Theater",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "theater-server",
+      "name": "Theater server, public links and defaults",
+      "area": "Theater",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "theater-protect",
+      "name": "Defer SSD Trash while Theater links need the file",
+      "area": "Theater",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#39"
+      ]
+    },
+    {
+      "id": "settings-resident",
+      "name": "Resident settings: library folder, keys, Put.io, Chill, automation, notifications",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#215"
+      ]
+    },
+    {
+      "id": "settings-device",
+      "name": "Settings for this device: start tab and screen name",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      }
+    },
+    {
+      "id": "pairing-link",
+      "name": "Pair a device with a link",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "pairing-tv",
+      "name": "Pair an Apple TV with a code",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "pairing-tokens",
+      "name": "One token for each paired device",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#73",
+        "cargo#7"
+      ]
+    },
+    {
+      "id": "second-mac",
+      "name": "A second Mac as a client of one resident",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "partial",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#40"
+      ]
+    },
+    {
+      "id": "notifications",
+      "name": "Notifications for meaningful changes",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      }
+    },
+    {
+      "id": "keyboard-nav",
+      "name": "Full keyboard navigation",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "partial",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      },
+      "refs": [
+        "cargo#185"
+      ]
+    },
+    {
+      "id": "connection-status",
+      "name": "Connection status, reconnect and toasts",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      }
+    },
+    {
+      "id": "diagnostics",
+      "name": "Streams, devices, CPU and connection quality",
+      "area": "Diagnostics",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "logs",
+      "name": "Cargo's unified log",
+      "area": "Diagnostics",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "top-shelf",
+      "name": "Apple TV Top Shelf: what you watch and what is new",
+      "area": "Top Shelf",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "ships",
+        "cli": "no"
+      }
+    },
+    {
+      "id": "mcp-tools",
+      "name": "MCP tools for AI clients",
+      "area": "cargo-mcp",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "Each tool runs one cargoctl command."
+    },
+    {
+      "id": "mcp-digest",
+      "name": "Weekly digest and a tonight picker",
+      "area": "cargo-mcp",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#107"
+      ]
+    }
+  ]
+}
