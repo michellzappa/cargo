@@ -37,9 +37,10 @@ struct CargoTVOSDiscoverView: View {
     @State private var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
 
     private var rows: [(title: String, source: CargoDiscoverQuerySource)] {
-        var rows: [(String, CargoDiscoverQuerySource)] = [("Trending", .trending), ("New", .new), ("Top Rated", .topRated)]
-        if kind == .movie { rows.append(("IMDb Top 250", .chart(.imdbTop250))) }
-        return rows
+        let candidates: [(String, CargoDiscoverQuerySource)] = [
+            ("Trending", .trending), ("New", .new), ("Top Rated", .topRated), ("IMDb Top 250", .chart(.imdbTop250))
+        ]
+        return candidates.filter { $0.1.isOffered(for: kind) }
     }
 
     private var kindGenres: [CargoIMDbLiteGenre] {

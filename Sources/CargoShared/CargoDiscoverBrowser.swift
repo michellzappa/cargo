@@ -131,13 +131,13 @@ final class CargoDiscoverBrowser {
         remember(source, for: kind)
     }
 
-    /// Whether a source applies to the current kind. Charts are Movies only.
+    /// Whether the current kind and streamer list support this source.
     func fits(_ candidate: CargoDiscoverQuerySource) -> Bool {
+        guard candidate.isOffered(for: kind) else { return false }
         switch candidate {
-        case .chart: kind == .movie
         case .streamer(let id, _):
-            streamers[kind].map { $0.isEmpty || $0.contains { $0.providerID == id } } ?? true
-        default: true
+            return streamers[kind].map { $0.isEmpty || $0.contains { $0.providerID == id } } ?? true
+        default: return true
         }
     }
 
@@ -236,7 +236,8 @@ final class CargoDiscoverBrowser {
         func item(_ source: CargoDiscoverQuerySource) -> CargoDiscoverSourceItem {
             .init(source: source, title: Self.sourceTitle(source), isSelected: source == self.source)
         }
-        var groups = [CargoDiscoverSourceGroup(title: "Feeds", items: [.trending, .new, .topRated].map(item))]
+        let feeds: [CargoDiscoverQuerySource] = [.trending, .new, .topRated]
+        var groups = [CargoDiscoverSourceGroup(title: "Feeds", items: feeds.filter(fits).map(item))]
         if kind == .movie {
             groups.append(.init(title: "Charts", items: CargoDiscoverChart.allCases.map { item(.chart($0)) }))
         }
@@ -301,8 +302,8 @@ final class CargoDiscoverBrowser {
 
     private static func remembered(for kind: CargoDiscoverKind, in defaults: UserDefaults) -> CargoDiscoverQuerySource? {
         guard let data = defaults.data(forKey: defaultsKeyPrefix + kind.rawValue) else { return nil }
-        guard let source = try? JSONDecoder().decode(CargoDiscoverQuerySource.self, from: data) else { return nil }
-        if case .chart = source, kind != .movie { return nil }
+        guard let source = try? JSONDecoder().decode(CargoDiscoverQuerySource.self, from: data),
+              source.isOffered(for: kind) else { return nil }
         return source
     }
 }
