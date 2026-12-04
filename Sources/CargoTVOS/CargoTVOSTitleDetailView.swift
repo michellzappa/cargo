@@ -360,7 +360,8 @@ struct CargoTVOSTitleDetailView: View {
                 if isLoading, episodes.isEmpty {
                     ForEach(0..<4, id: \.self) { _ in
                         CargoTVOSArtwork(url: nil, symbol: "tv")
-                            .frame(width: CargoTVOSTheme.stillSize.width, height: CargoTVOSTheme.stillSize.height)
+                            .cargoColumnWidth(.still)
+                            .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
                             .redacted(reason: .placeholder)
                     }
                 } else {
@@ -399,18 +400,13 @@ struct CargoTVOSTitleDetailView: View {
         return Button(action: play) {
             VStack(alignment: .leading, spacing: 14) {
                 CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(episode.stillURL, width: "w780"), symbol: "tv")
-                    .frame(width: CargoTVOSTheme.stillSize.width, height: CargoTVOSTheme.stillSize.height)
+                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
                     .overlay(alignment: .bottom) {
                         if available { CargoTVOSProgressBar(fraction: CargoTVOSFormat.fraction(progress)) }
                     }
                     .overlay(alignment: .topTrailing) {
                         if watched {
-                            Image(systemName: CargoTitleMark.watched.symbolName)
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 46, height: 46)
-                                .background(.black.opacity(0.72), in: Circle())
-                                .padding(12)
+                            CargoTVOSMarkIcons(marks: [.watched])
                         }
                     }
                     .overlay { if pending { ProgressView() } }
@@ -419,14 +415,15 @@ struct CargoTVOSTitleDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(episode.episodeNumber). \(episode.title)")
                         .font(.cargoCardTitle)
-                        .lineLimit(1)
+                        .cargoTitleLines()
                     Text(detail)
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .cargoTitleLines()
                 }
-                .frame(width: CargoTVOSTheme.stillSize.width, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .cargoColumnWidth(.still)
         }
         .buttonStyle(.borderless)
         .onPlayPauseCommand { play() }

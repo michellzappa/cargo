@@ -18,7 +18,7 @@ struct CargoTVOSShelvesView: View {
                     }
                     let continueItems = model.continueWatching
                     if !continueItems.isEmpty {
-                        CargoTVOSShelf(title: "Continue Watching") {
+                        CargoTVOSShelf(title: "Continue Watching", firstID: continueItems.first?.id) {
                             ForEach(continueItems) { entry in
                                 CargoTVOSContinueCard(entry: entry)
                             }
@@ -46,7 +46,7 @@ struct CargoTVOSShelvesView: View {
     @ViewBuilder
     private func shelf(_ title: String, items: [CargoRemoteLibraryItem]) -> some View {
         if !items.isEmpty {
-            CargoTVOSShelf(title: title) {
+            CargoTVOSShelf(title: title, firstID: items.first?.id) {
                 ForEach(items) { item in
                     CargoTVOSPosterButton(item: item)
                 }
@@ -56,9 +56,11 @@ struct CargoTVOSShelvesView: View {
 }
 
 /// A titled row. Its first item lines up with the safe-area edge, and the
-/// row scrolls to the screen edge.
+/// row scrolls to the screen edge. The row remembers its last focused item.
+/// `firstID` is the item that takes focus first.
 struct CargoTVOSShelf<Content: View>: View {
     let title: String
+    var firstID: String?
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -74,6 +76,7 @@ struct CargoTVOSShelf<Content: View>: View {
             .scrollIndicators(.hidden)
         }
         .focusSection()
+        .cargoFocusMemory(firstID: firstID)
     }
 }
 
@@ -142,6 +145,7 @@ struct CargoTVOSLibraryGridView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
+            .cargoFocusMemory(firstID: items.first?.id)
             .cargoTitleDestination()
         }
     }
@@ -216,6 +220,7 @@ struct CargoTVOSWatchlistView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
+            .cargoFocusMemory(firstID: (model.watchlistLibraryItems.first?.id ?? model.watchlistOtherHits.first?.id))
             .cargoTitleDestination()
         }
     }
@@ -246,11 +251,14 @@ struct CargoTVOSWatchlistView: View {
 
 struct CargoTVOSPosterGrid: View {
     let items: [CargoRemoteLibraryItem]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private let columns = Array(
-        repeating: GridItem(.fixed(CargoTVOSTheme.posterWidth), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
-        count: 6
-    )
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
+            count: CargoTVOSTheme.columns(.poster, for: typeSize)
+        )
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
@@ -507,13 +515,13 @@ struct CargoTVOSPosterButton: View {
         NavigationLink(value: CargoTVOSTitleRoute(itemID: item.id)) {
             VStack(alignment: .leading, spacing: 16) {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
-                    .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
+                    .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
                     .overlay(alignment: .topTrailing) { CargoTVOSTitleMarks(item: item) }
                     .hoverEffect(.highlight)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .font(.cargoCardTitle)
-                        .lineLimit(1)
+                        .cargoTitleLines()
                     if let leaving = model.leavingBadge(item) {
                         Text(leaving)
                             .font(.cargoMetadata)
@@ -524,10 +532,12 @@ struct CargoTVOSPosterButton: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .frame(width: CargoTVOSTheme.posterWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .cargoColumnWidth(.poster)
         }
         .buttonStyle(.borderless)
+        .cargoFocusItem(item.id)
         .onPlayPauseCommand { Task { await model.playNextUp(item) } }
         .contextMenu { CargoTVOSTitleActions(item: item) }
         .accessibilityElement(children: .combine)
@@ -645,7 +655,7 @@ private struct CargoTVOSContinueCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 16) {
                 CargoTVOSArtwork(url: imageURL, symbol: item.fallbackSymbol)
-                    .frame(width: CargoTVOSTheme.landscapeSize.width, height: CargoTVOSTheme.landscapeSize.height)
+                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
                     .overlay(alignment: .bottom) {
                         CargoTVOSProgressBar(fraction: CargoTVOSFormat.fraction(entry.progress))
                     }
@@ -660,16 +670,18 @@ private struct CargoTVOSContinueCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .font(.cargoCardTitle)
-                        .lineLimit(1)
+                        .cargoTitleLines()
                     Text(detail)
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .cargoTitleLines()
                 }
-                .frame(width: CargoTVOSTheme.landscapeSize.width, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .cargoColumnWidth(.card)
         }
         .buttonStyle(.borderless)
+        .cargoFocusItem(item.id)
         .onPlayPauseCommand { Task { await model.play(item, episode: entry.nextUp.episode) } }
         .contextMenu { CargoTVOSTitleActions(item: item) }
         .task(id: item.id) { await model.loadDetails(for: item) }

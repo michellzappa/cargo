@@ -119,7 +119,7 @@ struct CargoTVOSPlayerView: View {
                         .font(.cargoMetadata)
                         .padding(.horizontal, 32)
                         .padding(.vertical, 16)
-                        .glassEffect(.regular, in: Capsule())
+                        .cargoPanel(in: Capsule())
                         .padding(.top, 40)
                     Spacer()
                 }
@@ -148,7 +148,7 @@ struct CargoTVOSPlayerView: View {
                         }
                         .padding(.horizontal, 40)
                         .padding(.vertical, 24)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                        .cargoPanel(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
                     }
                 }
                 .padding(60)
@@ -171,7 +171,7 @@ struct CargoTVOSPlayerView: View {
                         .cargoPrimaryButtonStyle()
                 }
                 .padding(56)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
+                .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
             } else if resumeFailed {
                 VStack(spacing: 20) {
                     Text("The saved position is still buffering.")
@@ -190,7 +190,7 @@ struct CargoTVOSPlayerView: View {
                     }
                 }
                 .padding(56)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
+                .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
             } else if !isReady, showsOpening {
                 VStack(spacing: 24) {
                     ProgressView()

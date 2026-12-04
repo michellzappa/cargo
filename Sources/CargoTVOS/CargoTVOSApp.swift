@@ -17,6 +17,8 @@ struct CargoTVOSApp: App {
             CargoTVOSRootView()
                 .environment(model)
                 .preferredColorScheme(.dark)
+                // tvOS 27 no longer tints buttons with the asset catalog accent.
+                .tint(CargoTVOSTheme.accent)
                 .cargoScreenBackground()
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     model.setAppActive(phase == .active)

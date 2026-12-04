@@ -16,17 +16,30 @@ enum CargoTVOSTheme {
         RoundedRectangle(cornerRadius: artworkRadius, style: .continuous)
     }
 
-    // The HIG 6-column grid: 6 x 260 pt with 40 pt gaps fills the 1760 pt
-    // between the 80 pt safe-area edges.
+    /// The fixed poster size of a title page header. Shelves and grids size
+    /// their items by column count instead (`cargoColumnWidth`).
     static let posterWidth: CGFloat = 260
     static let posterHeight: CGFloat = 390
     static let itemSpacing: CGFloat = 40
     /// The HIG asks for at least 100 pt between rows of titled items.
     static let rowSpacing: CGFloat = 100
-    /// Four episode stills per screen width.
-    static let stillSize = CGSize(width: 410, height: 231)
-    /// Three Continue Watching cards per screen width.
-    static let landscapeSize = CGSize(width: 560, height: 315)
+    /// Posters are 2:3. Stills and Continue Watching cards are 16:9.
+    static let posterAspect: CGFloat = 2.0 / 3.0
+    static let landscapeAspect: CGFloat = 16.0 / 9.0
+
+    /// The kinds of item that a row or grid sizes by column count.
+    enum ColumnKind { case poster, card, still }
+
+    /// How many items fit across the screen. The count drops as the text
+    /// size grows, so larger text gets larger items.
+    static func columns(_ kind: ColumnKind, for size: DynamicTypeSize) -> Int {
+        let level = size.isAccessibilitySize ? 2 : size >= .xLarge ? 1 : 0
+        switch kind {
+        case .poster: return [6, 5, 4][level]
+        case .card: return [3, 2, 2][level]
+        case .still: return [4, 3, 3][level]
+        }
+    }
 
     /// TMDB serves one image at many widths. The resident sends small
     /// posters; a TV needs larger ones.
@@ -53,7 +66,63 @@ extension Font {
     static let cargoBody = Font.body
 }
 
+/// Sizes an item to its share of the container width, with the column count
+/// of the current text size.
+private struct CargoTVOSColumnWidth: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let kind: CargoTVOSTheme.ColumnKind
+
+    func body(content: Content) -> some View {
+        content.containerRelativeFrame(
+            .horizontal,
+            count: CargoTVOSTheme.columns(kind, for: typeSize),
+            spacing: CargoTVOSTheme.itemSpacing
+        )
+    }
+}
+
+/// Lets a title use two lines at accessibility text sizes.
+private struct CargoTVOSTitleLines: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        content.lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+    }
+}
+
+/// A solid dark fill for panels that use glass, when Reduce Transparency is on.
+private struct CargoTVOSPanel<S: InsettableShape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content
+                .background(Color(white: 0.12), in: shape)
+                .overlay(shape.strokeBorder(.white.opacity(0.3), lineWidth: 1))
+        } else {
+            content.glassEffect(.regular, in: shape)
+        }
+    }
+}
+
 extension View {
+    /// Sizes the item as one of N columns across its container.
+    func cargoColumnWidth(_ kind: CargoTVOSTheme.ColumnKind) -> some View {
+        modifier(CargoTVOSColumnWidth(kind: kind))
+    }
+
+    /// One title line, two at accessibility text sizes.
+    func cargoTitleLines() -> some View {
+        modifier(CargoTVOSTitleLines())
+    }
+
+    /// A glass banner or panel. A solid fill replaces the glass when the
+    /// person turns on Reduce Transparency.
+    func cargoPanel<S: InsettableShape>(in shape: S) -> some View {
+        modifier(CargoTVOSPanel(shape: shape))
+    }
+
     /// The gold capsule for the one main action on a screen.
     func cargoPrimaryButtonStyle() -> some View {
         buttonStyle(.glassProminent)
@@ -104,7 +173,7 @@ struct CargoTVOSArtwork: View {
 
     private var placeholder: some View {
         Image(systemName: symbol)
-            .font(.system(size: 44, weight: .light))
+            .font(.title.weight(.light))
             .foregroundStyle(.secondary)
     }
 }
@@ -128,14 +197,15 @@ struct CargoTVOSTitleMarks: View {
 /// The round mark icons on a poster corner.
 struct CargoTVOSMarkIcons: View {
     let marks: [CargoTitleMark]
+    @ScaledMetric(relativeTo: .callout) private var side: CGFloat = 46
 
     var body: some View {
         VStack(spacing: 8) {
             ForEach(marks) { mark in
                 Image(systemName: mark.symbolName)
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
+                    .frame(width: side, height: side)
                     .background(.black.opacity(0.72), in: Circle())
                     .accessibilityLabel(mark.label)
             }

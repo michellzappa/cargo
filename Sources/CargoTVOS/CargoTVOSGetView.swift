@@ -505,6 +505,7 @@ struct CargoTVOSReleaseListView: View {
     @State private var sentID: String?
     @State private var requestIDs: [String: UUID] = [:]
     @FocusState private var focusedID: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var servicesProblem: String? {
         guard let snapshot = model.snapshot else { return nil }
@@ -535,8 +536,11 @@ struct CargoTVOSReleaseListView: View {
                                 .cargoSecondaryButtonStyle()
                         }
                     } else {
-                        CargoTVOSReleaseColumnHeader()
-                            .padding(.horizontal, 24)
+                        // The stacked rows at accessibility sizes have no columns.
+                        if !typeSize.isAccessibilitySize {
+                            CargoTVOSReleaseColumnHeader()
+                                .padding(.horizontal, 24)
+                        }
                     }
                     ForEach(releases) { release in
                         releaseButton(release)
@@ -654,19 +658,65 @@ private struct CargoTVOSReleaseRow: View {
 
     let release: CargoRemoteSearchResult
     let state: SendState
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: CargoTVOSReleaseColumns.spacing) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(release.title)
-                    .font(.cargoCardTitle)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                if !sourceLine.isEmpty {
-                    Text(sourceLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        if typeSize.isAccessibilitySize {
+            stackedRow
+        } else {
+            columnRow
+        }
+    }
+
+    /// At accessibility text sizes the columns do not fit. The row stacks:
+    /// the title, then the chips, then one line of numbers and the action.
+    private var stackedRow: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            titleBlock
+            CargoFlowLayout(spacing: 8) {
+                ForEach(CargoReleaseDisplay.chips(release)) { chip in
+                    CargoTVOSReleaseChip(chip: chip)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 24) {
+                Text(numbersLine)
+                    .font(.cargoMetadata)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                action
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var numbersLine: String {
+        var parts = ["\(release.seeders) seeds"]
+        if release.peers > 0 { parts.append("\(release.peers) peers") }
+        if let size = CargoReleaseDisplay.sizeText(release) { parts.append(size) }
+        if let age = CargoReleaseDisplay.ageText(release.uploadedAt) { parts.append(age) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(release.title)
+                .font(.cargoCardTitle)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if !sourceLine.isEmpty {
+                Text(sourceLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+
+    private var columnRow: some View {
+        HStack(spacing: CargoTVOSReleaseColumns.spacing) {
+            titleBlock
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             CargoFlowLayout(spacing: 8) {
                 ForEach(CargoReleaseDisplay.chips(release)) { chip in
