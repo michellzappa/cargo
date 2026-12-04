@@ -1,34 +1,47 @@
 # Cargo
 
-Cargo is a movie and TV library app for Mac and iPhone. Use it to find titles, keep a watchlist, organize your files, and watch movies from your library. The Mac that holds the library is the **resident**. A paired iPhone or second Mac can browse the same library and control transfers.
+Cargo is a movie and TV library for Mac, iPhone and Apple TV. Find a title, fetch it through Put.io, keep it on an SSD at home, and watch it on any of your screens.
+
+One Mac holds the library. Cargo calls it the **resident**. It downloads, organizes and streams the files. The other devices pair with it over your home network or Tailscale:
+
+- **Mac** runs Cargo and holds every setting.
+- **iPhone** is the remote and the place to curate: Discover, the Watchlist, title pages, Now Playing, and Import from Link from the Share sheet.
+- **Apple TV** is for watching: Home rows, Library, Search, Get, and the player.
 
 ## What you can do
 
-- **Discover.** Switch between Movies and TV, then pick one source: Trending, New, Top rated, a Chill movie chart (IMDb MovieMeter, IMDb Top 250, Rotten Tomatoes, Trakt, YTS), or a streamer such as Netflix or Disney+. Narrow the list with genre, year, minimum rating, and by hiding titles already in Library or on the Watchlist. Removable chips show the active source and filters. Search titles inside the chosen kind, or search people and production companies. Switch between posters and a list with short synopses and library status.
-- **Watchlist.** Save titles in Cargo and browse an imported IMDb watchlist. Open a title to see credits, seasons and episodes, and available ratings from TMDB, IMDb, Rotten Tomatoes, and Metacritic.
-- **Library.** Browse the movies and series on your resident Mac. Press **Play** to watch on this device or on an Apple TV that runs Cargo. On iPhone and iPad, you can choose subtitles and resume from a position saved on the resident.
-- **Subscriptions.** Follow series and feeds. See upcoming episodes and track releases through the episode ledger.
-- **Pipeline.** Use **Get** on any title (a window on Mac, an action on the title on iPhone and Apple TV) to search Chill, send a selected release to Put.io, and follow it through Transfers, Files, and Inbox. Cargo can resume downloads, identify and organize video files, and fetch subtitles.
-- **Theater and History.** Create an expiring screening link from the library. Use History to review viewing entries and transfer or sync activity.
+- **Discover.** Pick Movies or TV, then a source: Trending, New, Top rated, a chart (IMDb MovieMeter, IMDb Top 250, Rotten Tomatoes, Trakt, YTS), or a streaming service such as Netflix. Filter by genre, year and rating. Search titles, people and production companies. Discover hides titles you have watched or marked Not Interested.
+- **Watchlist.** Save titles in Cargo, or import an IMDb watchlist or a list from any web page. A title page shows credits, seasons, ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic, and where it streams.
+- **Get.** One button on every title page, on every device. It searches Chill for releases, sends the one you pick to Put.io, and follows it through Transfers and the Inbox until it lands in the Library. Then the button turns into **Play**.
+- **Library.** Movies, TV Shows and your own shelves, such as Documentaries. A shelf can take new files by genre. Play on this device or on an Apple TV, with subtitles and resume from where you stopped on any screen.
+- **Clean-up.** When you finish a title, Cargo can move it to the Trash after a wait you set. Titles leave only after a Leaving Soon notice, and **Keep Forever** holds a title on the SSD.
+- **Subscriptions.** Follow a series or a feed. See upcoming episodes and track each release in the episode ledger.
+- **My services.** Tell Cargo which streaming services you pay for. Title pages show where a title streams, and the advisor shows which services your Watchlist uses most.
+- **Theater.** Share an expiring link to one title from your library. It plays in a browser.
+- **Diagnostics.** See each stream, the device that plays it, its bitrate, and how much CPU Cargo uses.
 
-The Mac sidebar groups these pages under **Catalog** and **Pipeline**. On iPhone, **Discover**, **Watchlist**, and **Library** have their own tabs. The remaining pages and Settings are under **More**.
+## On Apple TV
+
+Home shows Continue Watching, Recently Added, Leaving Soon and your shelves. Discover and Search find titles you do not have yet: **Get** lists the releases, sends one to Put.io, and shows its progress. Playback uses the system player, with resume, subtitles and audio tracks. Each title page has one main button (Play, Resume or Get) and a More menu with the same actions as the iPhone and the Mac.
+
+When Cargo sits in the top row of the Home Screen, the Top Shelf shows what you are watching and what is new. Select a poster to open the title, or press play to start it.
+
+To pair, open Cargo on the Apple TV and scan the code with Cargo on your iPhone, or enter the code on the Mac. The resident can wake the Apple TV and start a title on it from the iPhone or from `cargoctl`.
 
 ## Set up Cargo
 
-1. On a Mac running macOS 14 or later, open Cargo and choose a library folder in **Settings → Library**. Cargo keeps access to that folder with a macOS bookmark.
-2. Add a TMDB API key in **Settings → Library** for Discover and title metadata. Add an OMDb API key there if you want additional ratings when available.
-3. Connect Put.io in **Settings → Sources** if you use transfers. Add a Chill token in **Settings → Sources** for release search. Use **Settings → Automation** to choose which transfer and import steps Cargo runs for you.
-4. To pair a device, select **Settings → Devices → Copy pairing link** on the resident. Open that link on the other Mac or iPhone, or paste it into Cargo’s connection screen. Use your trusted local network or a Tailscale connection. The iPhone and iPad app requires iOS 26 or later.
+1. On a Mac with macOS 14 or later, open Cargo and choose a library folder in **Settings → Library**.
+2. Add a TMDB API key in **Settings → Library** for Discover and title details. An OMDb key there adds IMDb, Rotten Tomatoes and Metacritic ratings.
+3. Connect Put.io and add a Chill token in **Settings → Sources**. **Settings → Automation** chooses which transfer and import steps run by themselves.
+4. To pair an iPhone or another Mac, choose **Settings → Devices → Copy pairing link** and open the link on that device. The iPhone app needs iOS 26, the Apple TV app tvOS 26.
 
-An IMDb watchlist URL (**Settings → Sources**) and an OpenSubtitles account (**Settings → Playback**) are optional. To wake an Apple TV, pair the Apple TV in **Settings → Devices** on the resident. FFmpeg and FFprobe on the resident let Cargo convert library formats such as MKV for iPhone playback and Theater.
+An IMDb watchlist URL (**Settings → Sources**) and an OpenSubtitles account (**Settings → Playback**) are optional. FFmpeg on the resident lets Cargo play formats such as MKV on iPhone, Apple TV and Theater.
 
-A pairing link includes a credential for the resident. Share it only with trusted devices.
-
-On iPhone, open a movie’s Library title card or choose an episode in a show you have in Library. Select **Play**. If an Apple TV screen is available, choose **This iPhone**, **This iPad** or the screen. After you stop partway through, **Play** offers **Resume** at the saved position and **Start from Beginning**.
+A pairing link holds a credential for the resident. Share it only with your own devices.
 
 ## From release to library
 
-Open a title and select **Search Releases**. After you confirm a release with **Send to Put.io**, you can follow it in Transfers. Cargo downloads completed videos to the library’s staging folder, `_Inbox`. Inbox shows the proposed destination and lets you organize files that need a decision.
+Open a title and select **Get**. After you confirm a release with **Send to Put.io**, you can follow it in Transfers. Cargo downloads completed videos to the library’s staging folder, `_Inbox`. Inbox shows the proposed destination and lets you organize files that need a decision.
 
 Cargo can organize identified files into paths such as these.
 
@@ -50,11 +63,11 @@ xcodebuild test -project Cargo.xcodeproj -scheme Cargo -derivedDataPath build/De
 xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedDataIOS CODE_SIGNING_ALLOWED=NO
 ```
 
-The `CargoTVOS` scheme builds the Apple TV client. It needs tvOS 26. Install the tvOS component in Xcode and choose an Apple TV simulator or a device paired with Xcode. On first launch, scan the pairing code with Cargo on your iPhone, or enter the code on the Mac. The TV app has Home (Continue Watching, Recently Added, Movies, TV Shows), Discover, Library, Search and Settings, title pages with a backdrop and a row of episode stills, and the system player for movies and episodes. Discover and Search list titles you do not have. Their title page has a **Get** button: it lists the Chill releases (best first), sends the one you pick to Put.io, shows the stage, and turns into **Play** when the title is in the Library. The title page reads backdrop, runtime and genres from the resident title endpoint (`v1/imdb-lite/title`), so the Library snapshot does not change.
+The `CargoTVOS` scheme builds the Apple TV client. It needs tvOS 26: install the tvOS component in Xcode and choose an Apple TV simulator or a device paired with Xcode. The title page reads backdrop, runtime and genres from the resident title endpoint (`v1/imdb-lite/title`), so the Library snapshot does not change.
 
 ### Apple TV Top Shelf
 
-When Cargo sits in the top row of the Apple TV Home Screen, the Top Shelf shows one row of vertical posters (up to 20 titles). Order: titles playing or paused on any Cargo screen, then Continue Watching (with a progress bar), then Recently Added (newest 12). Each title shows once. Select a poster to open the title in Cargo. Press play on it to start playback with the normal resume rule. These actions use `cargo://title?id=` and `cargo://play?id=` links.
+The Top Shelf shows one row of up to 20 posters: titles playing or paused on any Cargo screen, then Continue Watching, then Recently Added. It uses `cargo://title?id=` and `cargo://play?id=` links.
 
 The `CargoTVOS` app writes the poster list (`topshelf.json`) into the App Group container `group.app.cargo.CargoTVOS` each time its snapshot refreshes. It then asks tvOS to reload the Top Shelf. The `CargoTVOSTopShelf` extension reads only that file. It makes no network call and holds no token. With an empty cache, tvOS shows the static Top Shelf image. A signed device build needs the App Groups capability on both App IDs (`app.cargo.CargoTVOS` and `app.cargo.CargoTVOS.TopShelf`). Automatic signing registers it. The app still keeps the resident credentials in the shared Keychain group (`$(AppIdentifierPrefix)app.cargo.CargoTVOS.shared`).
 
@@ -81,6 +94,7 @@ cargoctl players
 cargoctl player "Living Room" play movie:Arrival-2016 1:12:04
 cargoctl player "Living Room" pause
 cargoctl screens
+cargoctl streams
 cargoctl wake "Living Room"
 ```
 
@@ -92,10 +106,11 @@ The resident remembers every Apple TV screen that registered with it. `cargoctl 
 
 `cargoctl discover` runs the same query as the Discover page. `cargo-mcp` exposes Cargo commands to local MCP clients over stdio, including `cargo_discover` and `cargo_discover_streamers`. Configure the client to run `~/.local/bin/cargo-mcp`. The [standalone IMDb Lite tool](imdb-lite/README.md) provides title search and metadata from the terminal.
 
-The AppKit resident and SwiftUI iPhone app share remote models and a typed HTTP client in [CargoRemoteKit](Packages/CargoRemoteKit). The resident API listens on loopback by default at `127.0.0.1:39817`. Paired clients use bearer authentication. Private movie streams use a short-lived URL for the selected movie. The resident keeps its provider credentials in Keychain.
+The AppKit resident and the SwiftUI iPhone and Apple TV apps share remote models and a typed HTTP client in [CargoRemoteKit](Packages/CargoRemoteKit). The resident API listens on loopback by default at `127.0.0.1:39817`. Paired clients use bearer authentication. Private movie streams use a short-lived URL for the selected movie. The resident keeps its provider credentials in Keychain.
 
 - [Mac app and resident](Sources/Cargo)
 - [iPhone app](Sources/CargoIOS)
+- [Apple TV app](Sources/CargoTVOS)
 - [Shared UI and presentation logic](Sources/CargoShared)
 
 ## License
