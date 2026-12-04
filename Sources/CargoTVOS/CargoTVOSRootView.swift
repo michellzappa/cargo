@@ -59,6 +59,7 @@ struct CargoTVOSSettingsView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var confirmForget = false
     @State private var screenNameDraft = ""
+    @AppStorage(CargoTVOSStartOn.storageKey) private var startOn = CargoTVOSStartOn.home
 
     var body: some View {
         NavigationStack {
@@ -87,18 +88,10 @@ struct CargoTVOSSettingsView: View {
                             .focusable()
                     }
                 }
-                Section("Not Interested") {
-                    let entries = model.snapshot?.personalCatalog.notInterestedTitles ?? []
-                    if entries.isEmpty {
-                        Text("Titles you mark Not Interested stay out of Discover. Undo one here.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(entries, id: \.title.listKey) { entry in
-                        Button {
-                            Task { await model.setNotInterested(entry.title, false) }
-                        } label: {
-                            LabeledContent(entry.title.displayTitle, value: "Undo")
-                        }
+                Section("General") {
+                    Picker("Start On", selection: $startOn) {
+                        Text("Home").tag(CargoTVOSStartOn.home)
+                        Text("Library").tag(CargoTVOSStartOn.library)
                     }
                 }
                 Section("Screen") {

@@ -49,20 +49,25 @@ struct CargoTVOSDiscoverView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 64) {
-                    Picker("Show", selection: $kind) {
-                        ForEach(CargoDiscoverKind.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 560)
-                    .focusSection()
-
-                    Toggle("Show Watched", isOn: $showWatched)
+                LazyVStack(alignment: .leading, spacing: 64) {
+                    HStack(spacing: 40) {
+                        Picker("Show", selection: $kind) {
+                            ForEach(CargoDiscoverKind.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                         .frame(maxWidth: 560)
+                        Spacer()
+                        Menu {
+                            Toggle("Show Watched", isOn: $showWatched)
+                        } label: {
+                            Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                    }
+                    .focusSection()
 
                     ForEach(rows, id: \.title) { row in
                         CargoTVOSDiscoverRow(title: row.title, kind: kind, source: row.source)
-                            .id("\(kind.rawValue)|\(row.title)|\(showWatched)")
+                            .id("\(kind.rawValue)|\(row.title)")
                     }
                     if !kindGenres.isEmpty {
                         CargoTVOSShelf(title: "Genres") {
@@ -120,6 +125,9 @@ private struct CargoTVOSDiscoverRow: View {
     @State private var loaded: [CargoIMDbLiteSearchHit] = []
     @State private var error: String?
     @State private var isLoading = true
+    @State private var hasLoaded = false
+    /// Whether the resident answer included watched titles.
+    @State private var loadedWatched = false
 
     /// The shared visibility rule on the loaded list. The state is live, so a title leaves at once.
     private var hits: [CargoIMDbLiteSearchHit] {
@@ -127,21 +135,26 @@ private struct CargoTVOSDiscoverRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        Group {
             if hits.isEmpty {
-                Text(title).font(.cargoSection)
                 if let error {
-                    HStack(spacing: 32) {
-                        Text(error).font(.cargoMetadata).foregroundStyle(.secondary)
-                        Button("Try Again") { Task { await load() } }
-                            .cargoSecondaryButtonStyle()
+                    VStack(alignment: .leading, spacing: 28) {
+                        Text(title).font(.cargoSection)
+                        HStack(spacing: 32) {
+                            Text(error).font(.cargoMetadata).foregroundStyle(.secondary)
+                            Button("Try Again") { Task { await load() } }
+                                .cargoSecondaryButtonStyle()
+                        }
                     }
+                    .focusSection()
                 } else if isLoading {
-                    ProgressView()
-                        .frame(height: CargoTVOSTheme.posterHeight)
-                } else {
-                    Text("Nothing to show.").font(.cargoMetadata).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 28) {
+                        Text(title).font(.cargoSection)
+                        ProgressView()
+                            .frame(height: CargoTVOSTheme.posterHeight)
+                    }
                 }
+                // An empty row shows nothing.
             } else {
                 CargoTVOSShelf(title: title) {
                     ForEach(hits.prefix(20)) { hit in
@@ -155,7 +168,11 @@ private struct CargoTVOSDiscoverRow: View {
                 }
             }
         }
-        .task { await load() }
+        // Show Watched off filters the loaded rows. Show Watched on loads again, because the
+        // resident left the watched titles out of the first answer.
+        .task(id: showWatched) {
+            if !hasLoaded || (showWatched && !loadedWatched) { await load() }
+        }
     }
 
     private func load() async {
@@ -165,6 +182,8 @@ private struct CargoTVOSDiscoverRow: View {
             loaded = try await model.discover(
                 CargoDiscoverQuery(kind: kind, source: source, showWatched: showWatched)
             ).results
+            hasLoaded = true
+            loadedWatched = showWatched
         } catch {
             guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
