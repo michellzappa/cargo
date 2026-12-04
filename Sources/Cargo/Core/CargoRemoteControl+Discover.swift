@@ -100,7 +100,7 @@ extension CargoRemoteController {
         let provider = try discoverProvider()
         switch list {
         case .chart(let chart):
-            if !coordinator.isChillConnected, coordinator.chillStatus.hasPrefix("Token saved") {
+            if coordinator.needsChillVerification {
                 await coordinator.verifyChillConnection()
             }
             guard coordinator.isChillConnected else {

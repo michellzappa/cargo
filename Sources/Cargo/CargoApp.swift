@@ -92,7 +92,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startRemoteAPI()
         startTheaterServer()
         startRemoteClientIfConfigured()
-        if !coordinator.isChillConnected, coordinator.chillStatus.hasPrefix("Token saved") {
+        if coordinator.needsChillVerification {
             Task { await coordinator.verifyChillConnection() }
         }
 
