@@ -180,7 +180,14 @@ public enum CargoDeepLink: Equatable, Sendable {
 
 // MARK: - Top Shelf cache
 
-/// One poster on the Top Shelf.
+/// The Top Shelf section an item belongs to.
+public enum CargoTopShelfSection: String, Codable, Sendable {
+    /// Playing, paused, resumable and Up Next titles.
+    case continueWatching
+    case recentlyAdded
+}
+
+/// One title on the Top Shelf.
 public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
     public let libraryItemID: String
     public let title: String
@@ -188,18 +195,55 @@ public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
     public let episode: Int?
     /// A TMDB https poster URL.
     public let posterURL: URL
+    /// A 16:9 https backdrop URL, or nil. The snapshot has no backdrop for
+    /// library items yet, so the app writes nil and the Top Shelf shows posters.
+    public let backdropURL: URL?
     /// 0...1, or nil for a title with no progress bar.
     public let progress: Double?
+    public var section: CargoTopShelfSection
 
     public var id: String { libraryItemID }
 
-    public init(libraryItemID: String, title: String, season: Int? = nil, episode: Int? = nil, posterURL: URL, progress: Double? = nil) {
+    public init(
+        libraryItemID: String, title: String, season: Int? = nil, episode: Int? = nil, posterURL: URL,
+        backdropURL: URL? = nil, progress: Double? = nil, section: CargoTopShelfSection = .continueWatching
+    ) {
         self.libraryItemID = libraryItemID
         self.title = title
         self.season = season
         self.episode = episode
         self.posterURL = posterURL
+        self.backdropURL = backdropURL
         self.progress = progress
+        self.section = section
+    }
+
+    /// An old cache has no `section` and no `backdropURL`. An item with a
+    /// progress value was in Continue Watching. Any other item was in Recently Added.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        libraryItemID = try values.decode(String.self, forKey: .libraryItemID)
+        title = try values.decode(String.self, forKey: .title)
+        season = try values.decodeIfPresent(Int.self, forKey: .season)
+        episode = try values.decodeIfPresent(Int.self, forKey: .episode)
+        posterURL = try values.decode(URL.self, forKey: .posterURL)
+        backdropURL = try values.decodeIfPresent(URL.self, forKey: .backdropURL)
+        progress = try values.decodeIfPresent(Double.self, forKey: .progress)
+        section = try values.decodeIfPresent(CargoTopShelfSection.self, forKey: .section)
+            ?? (progress == nil ? .recentlyAdded : .continueWatching)
+    }
+
+    /// The title with the episode label, for example "Severance - S2 E4".
+    public var displayTitle: String {
+        guard let season, let episode else { return title }
+        return "\(title) - \(CargoEpisodeKey(season: season, episode: episode).label)"
+    }
+
+    func withoutBackdrop() -> Self {
+        Self(
+            libraryItemID: libraryItemID, title: title, season: season, episode: episode, posterURL: posterURL,
+            backdropURL: nil, progress: progress, section: section
+        )
     }
 
     public var display: CargoDeepLink { .title(id: libraryItemID) }
@@ -224,18 +268,30 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
-    /// Order: playing or paused titles, Continue Watching, Recently Added. One
-    /// item per title (the first wins). Items without an https poster drop out.
-    /// At most `maxItems`.
+    /// Order: playing or paused titles, Continue Watching, Recently Added. Each
+    /// item gets the section of its list. One item per title (the first wins).
+    /// Items without an https poster drop out. A backdrop that is not https
+    /// is removed. At most `maxItems`.
     public static func ordered(nowPlaying: [CargoTopShelfItem], continueWatching: [CargoTopShelfItem], recentlyAdded: [CargoTopShelfItem]) -> [CargoTopShelfItem] {
+        func isHTTPS(_ url: URL) -> Bool { url.scheme?.lowercased() == "https" }
+        let staged = (nowPlaying + continueWatching).map { ($0, CargoTopShelfSection.continueWatching) }
+            + recentlyAdded.map { ($0, CargoTopShelfSection.recentlyAdded) }
         var seen = Set<String>()
         var result: [CargoTopShelfItem] = []
-        for item in nowPlaying + continueWatching + recentlyAdded {
-            guard item.posterURL.scheme?.lowercased() == "https", seen.insert(item.libraryItemID).inserted else { continue }
+        for (staged, section) in staged {
+            guard isHTTPS(staged.posterURL), seen.insert(staged.libraryItemID).inserted else { continue }
+            var item = staged
+            item.section = section
+            if let backdrop = item.backdropURL, !isHTTPS(backdrop) { item = item.withoutBackdrop() }
             result.append(item)
             if result.count == maxItems { break }
         }
         return result
+    }
+
+    /// Items of one section, in cache order.
+    public func items(in section: CargoTopShelfSection) -> [CargoTopShelfItem] {
+        items.filter { $0.section == section }
     }
 
     public init(snapshot: CargoRemoteSnapshot, now: Date = Date()) {

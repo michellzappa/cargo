@@ -51,4 +51,39 @@ final class CargoTopShelfTests: XCTestCase {
         store.clear()
         XCTAssertNil(store.read())
     }
+
+    func testSectionsFollowTheList() {
+        let result = CargoTopShelfCache.ordered(
+            nowPlaying: [item("p")], continueWatching: [item("a")], recentlyAdded: [item("a"), item("r")]
+        )
+        let cache = CargoTopShelfCache(items: result)
+        XCTAssertEqual(cache.items(in: .continueWatching).map(\.libraryItemID), ["p", "a"])
+        XCTAssertEqual(cache.items(in: .recentlyAdded).map(\.libraryItemID), ["r"])
+    }
+
+    func testBackdropMustBeHTTPS() {
+        let secure = CargoTopShelfItem(libraryItemID: "a", title: "a", posterURL: URL(string: "https://x/a.jpg")!, backdropURL: URL(string: "https://x/b.jpg")!)
+        let plain = CargoTopShelfItem(libraryItemID: "b", title: "b", posterURL: URL(string: "https://x/a.jpg")!, backdropURL: URL(string: "http://x/b.jpg")!)
+        let result = CargoTopShelfCache.ordered(nowPlaying: [], continueWatching: [secure, plain], recentlyAdded: [])
+        XCTAssertNotNil(result[0].backdropURL)
+        XCTAssertNil(result[1].backdropURL)
+    }
+
+    func testDisplayTitleHasEpisodeLabel() {
+        XCTAssertEqual(item("Show", season: 2, episode: 4).displayTitle, "Show - S2 E4")
+        XCTAssertEqual(item("Movie").displayTitle, "Movie")
+    }
+
+    func testOldCacheDecodes() throws {
+        let json = """
+        {"updatedAt":"2026-01-01T00:00:00Z","items":[
+        {"libraryItemID":"a","title":"A","season":1,"episode":2,"posterURL":"https://x/a.jpg","progress":0.4},
+        {"libraryItemID":"b","title":"B","posterURL":"https://x/b.jpg"}]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let cache = try decoder.decode(CargoTopShelfCache.self, from: Data(json.utf8))
+        XCTAssertEqual(cache.items.map(\.section), [.continueWatching, .recentlyAdded])
+        XCTAssertNil(cache.items[0].backdropURL)
+    }
 }
