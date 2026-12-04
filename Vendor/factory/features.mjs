@@ -7,6 +7,8 @@
 //   node vendor/factory/features.mjs --check   features.json follows the standard and FEATURES.md is current (exit 1 on a problem)
 //   node vendor/factory/features.mjs --write   write FEATURES.md from features.json
 //   node vendor/factory/features.mjs --gaps    list the partial and planned cells with their refs
+//   node vendor/factory/features.mjs --pr <base>   a PR that touches a surface changes the map or says "Parity: none"
+//                                              (PR body from $PR_BODY or --body-file <file>; exit 1 on a problem)
 //
 // The repo may set its file names in features.config.json:
 //   { "file": "features.json", "output": "FEATURES.md" }
@@ -24,7 +26,7 @@ const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const REF_RE = /^[a-z0-9-]+#\d+$/;
 const NEEDS_REF = ['partial', 'planned'];
 const TOP_FIELDS = ['surfaces', 'features'];
-const SURFACE_FIELDS = ['id', 'name', 'job'];
+const SURFACE_FIELDS = ['id', 'name', 'job', 'paths'];
 const FEATURE_FIELDS = ['id', 'name', 'area', 'owner', 'surfaces', 'notes', 'refs'];
 
 /** features.config.json. Every key is optional. */
@@ -56,6 +58,9 @@ export function mapProblems(map) {
     else surfaceIds.push(s.id);
     if (!isText(s.name)) p.push(`${at}: name is required`);
     if (!isText(s.job)) p.push(`${at}: job is required`);
+    if (s.paths !== undefined && (!Array.isArray(s.paths) || s.paths.length === 0 || !s.paths.every(isText))) {
+      p.push(`${at}: paths is a non-empty list of path globs`);
+    }
     for (const key of Object.keys(s)) if (!SURFACE_FIELDS.includes(key)) p.push(`${at}: unknown field "${key}"`);
   }
 
@@ -164,6 +169,50 @@ export function writeRepo(root, config = readConfig(root)) {
   return map.features.length;
 }
 
+/** A path glob as a RegExp. "**" matches any folders, "*" matches inside one folder. */
+export function globToRegExp(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      i++;
+      if (glob[i + 1] === '/') {
+        i++;
+        re += '(?:.*/)?';
+      } else re += '.*';
+    } else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+
+/** The line that opts a PR out of the parity gate. */
+export const PARITY_NONE = /^\s*Parity:\s*none\b/im;
+
+/**
+ * The parity gate for one PR. `changed` is the list of changed paths, `body` the PR body.
+ * Returns { problems, touched, untouched }: the surfaces whose paths the PR touches, and the
+ * ships or partial surfaces it leaves alone (a hint, never a failure).
+ */
+export function prCheck(map, config, changed, body = '') {
+  const surfaces = map.surfaces.filter((s) => s.paths);
+  const touched = surfaces.filter((s) => s.paths.some((g) => changed.some((f) => globToRegExp(g).test(f))));
+  const mapChanged = changed.includes(config.file);
+  const problems = [];
+  if (touched.length && !mapChanged && !PARITY_NONE.test(body)) {
+    problems.push(
+      `the PR changes files of ${touched.map((s) => s.id).join(', ')} but not ${config.file}, and the PR body has no "Parity: none" line.`,
+      `Update the rows of the feature in ${config.file} and run --write, or add "Parity: none" to the PR body when no feature changes.`,
+    );
+  }
+  const touchedIds = touched.map((s) => s.id);
+  const untouched = touched.length
+    ? surfaces.filter((s) => !touchedIds.includes(s.id)).map((s) => s.id)
+    : [];
+  return { problems, touched: touchedIds, untouched };
+}
+
 function repoRoot() {
   return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
 }
@@ -194,7 +243,25 @@ function main(argv) {
     console.log(`features: ${list.length} gap(s)`);
     return;
   }
-  console.error('usage: features.mjs [--check | --write | --gaps]');
+  if (mode === '--pr') {
+    const base = argv[1];
+    if (!base) throw new Error('usage: features.mjs --pr <base> [--body-file <file>]');
+    const at = argv.indexOf('--body-file');
+    const body = at > 0 ? readFileSync(argv[at + 1], 'utf8') : (process.env.PR_BODY ?? '');
+    const map = JSON.parse(readFileSync(join(root, config.file), 'utf8'));
+    const changed = execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+    const { problems, touched, untouched } = prCheck(map, config, changed, body);
+    if (problems.length) {
+      for (const m of problems) console.error(m);
+      console.error('\nSee standards/every-platform.md in github.com/michellzappa/factory.');
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`features: parity ok (${touched.length ? `touches ${touched.join(', ')}` : 'no surface paths touched'})`);
+    if (untouched.length) console.log(`features: not touched by this PR: ${untouched.join(', ')}. Check each row is ships, planned or no on purpose.`);
+    return;
+  }
+  console.error('usage: features.mjs [--check | --write | --gaps | --pr <base>]');
   process.exitCode = 2;
 }
 
