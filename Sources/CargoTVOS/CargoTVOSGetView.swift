@@ -142,7 +142,7 @@ struct CargoTVOSGetTitleView: View {
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: 1100, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.card)
                     .accessibilityHint("Shows the full description")
                 }
                 if let provenance = model.snapshot?.provenance(forKey: hit.id) {
@@ -184,41 +184,25 @@ struct CargoTVOSGetTitleView: View {
     // MARK: Actions
 
     private var actions: some View {
-        HStack(spacing: 28) {
-            primaryButton
-                .focused($focus, equals: .primary)
-            if case .ready(let id) = stage {
-                NavigationLink(value: CargoTVOSTitleRoute(itemID: id)) {
-                    Label("Open in Library", systemImage: "rectangle.stack")
+        let saved = model.snapshot?.isBookmarked(hit) == true
+        let toggle: () -> Void = { Task { await model.setBookmark(hit, saved: !saved) } }
+        return Group {
+            CargoTVOSTitleActionRow(
+                personal: hit.personalTitle,
+                state: model.snapshot?.titleState(for: hit.personalTitle),
+                watchlist: (saved: saved, toggle: toggle)
+            ) {
+                primaryButton
+                    .focused($focus, equals: .primary)
+            } extra: {
+                if case .ready(let id) = stage {
+                    NavigationLink(value: CargoTVOSTitleRoute(itemID: id)) {
+                        Label("Open in Library", systemImage: "rectangle.stack")
+                    }
+                    .cargoSecondaryButtonStyle()
                 }
-                .cargoSecondaryButtonStyle()
-            }
-            let saved = model.snapshot?.isBookmarked(hit) == true
-            Button(saved ? "Remove from Watchlist" : "Add to Watchlist", systemImage: saved ? "bookmark.fill" : "bookmark") {
-                Task { await model.setBookmark(hit, saved: !saved) }
-            }
-            .cargoSecondaryButtonStyle()
-            .labelStyle(.iconOnly)
-            let personal = hit.personalTitle
-            let titleState = model.snapshot?.titleState(for: personal)
-            let watched = titleState?.isWatched == true
-            Button(watched ? "Mark Unwatched" : "Mark Watched",
-                   systemImage: watched ? "checkmark.circle.fill" : "checkmark.circle") {
-                Task { await model.setWatched(personal, watched: !watched) }
-            }
-            .cargoSecondaryButtonStyle()
-            .labelStyle(.iconOnly)
-            if !watched {
-                let notInterested = titleState?.isNotInterested == true
-                Button(notInterested ? "Undo Not Interested" : "Not Interested",
-                       systemImage: notInterested ? "eye" : "eye.slash") {
-                    Task { await model.setNotInterested(personal, !notInterested) }
-                }
-                .cargoSecondaryButtonStyle()
-                .labelStyle(.iconOnly)
             }
         }
-        .focusSection()
     }
 
     @ViewBuilder
@@ -351,25 +335,31 @@ struct CargoTVOSGetTitleView: View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Details").font(.cargoSection)
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 60, alignment: .topLeading),
-                              GridItem(.flexible(), spacing: 60, alignment: .topLeading)],
-                    alignment: .leading, spacing: 18
-                ) {
-                    ForEach(rows) { row in
-                        HStack(alignment: .firstTextBaseline, spacing: 16) {
-                            Text(row.label)
-                                .font(.cargoMetadata)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 190, alignment: .leading)
-                            Text(row.value)
-                                .font(.cargoMetadata)
-                                .lineLimit(3)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                Button {} label: {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: 60, alignment: .topLeading),
+                                  GridItem(.flexible(), spacing: 60, alignment: .topLeading)],
+                        alignment: .leading, spacing: 18
+                    ) {
+                        ForEach(rows) { row in
+                            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                                Text(row.label)
+                                    .font(.cargoMetadata)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 190, alignment: .leading)
+                                Text(row.value)
+                                    .font(.cargoMetadata)
+                                    .lineLimit(3)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                     }
+                    .padding(28)
                 }
+                .buttonStyle(.card)
+                .accessibilityElement(children: .combine)
             }
+            .focusSection()
         }
         if !detail.cast.isEmpty {
             castRow(detail.cast)
@@ -385,17 +375,20 @@ struct CargoTVOSGetTitleView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 32) {
                     ForEach(cast.prefix(20)) { member in
-                        VStack(spacing: 8) {
-                            CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
-                                .frame(width: 130, height: 130)
-                                .clipShape(Circle())
-                            Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
-                            if let role = member.role, !role.isEmpty {
-                                Text(role).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Button {} label: {
+                            VStack(spacing: 8) {
+                                CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
+                                    .frame(width: 130, height: 130)
+                                    .clipShape(Circle())
+                                    .hoverEffect(.highlight)
+                                Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
+                                if let role = member.role, !role.isEmpty {
+                                    Text(role).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
                             }
+                            .frame(width: 160)
                         }
-                        .frame(width: 160)
-                        .focusable()
+                        .buttonStyle(.borderless)
                         .accessibilityElement(children: .combine)
                     }
                 }
@@ -420,24 +413,28 @@ struct CargoTVOSGetTitleView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 90, alignment: .leading)
                         ForEach(items.prefix(8)) { provider in
-                            HStack(spacing: 8) {
-                                if let url = CargoTVOSTheme.imageURL(provider.logoURL, width: "w92") {
-                                    AsyncImage(url: url) { phase in
-                                        if case .success(let image) = phase { image.resizable().scaledToFit() }
+                            Button {} label: {
+                                HStack(spacing: 8) {
+                                    if let url = CargoTVOSTheme.imageURL(provider.logoURL, width: "w92") {
+                                        AsyncImage(url: url) { phase in
+                                            if case .success(let image) = phase { image.resizable().scaledToFit() }
+                                        }
+                                        .frame(width: 36, height: 36)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
-                                    .frame(width: 36, height: 36)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    Text(provider.name).font(.cargoMetadata)
                                 }
-                                Text(provider.name).font(.cargoMetadata)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(.white.opacity(0.08), in: Capsule())
+                            .buttonStyle(.card)
+                            .accessibilityLabel("\(provider.name), \(label)")
                         }
                     }
                 }
             }
         }
+        .focusSection()
     }
 
     private func recommendationsRow(_ hits: [CargoIMDbLiteSearchHit]) -> some View {

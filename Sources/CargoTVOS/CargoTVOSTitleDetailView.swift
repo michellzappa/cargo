@@ -18,9 +18,19 @@ struct CargoTVOSTitleDetailView: View {
     @State private var showOverview = false
     @State private var availability: CargoTitleAvailability?
     @State private var notInLibrary: CargoIMDbLiteEpisode?
+    @State private var releaseRequest: CargoTVOSReleaseRequest?
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case primary }
+
+    /// The hit the release list needs. Nil when Cargo does not know the TMDB ID.
+    private var releaseHit: CargoIMDbLiteSearchHit? { item.personalTitle?.watchlistHit }
+
+    private func getRequest(season: Int, episode: Int? = nil) -> CargoTVOSReleaseRequest {
+        CargoTVOSReleaseRequest(
+            query: CargoReleaseRanking.query(title: item.title, season: season, episode: episode)
+        )
+    }
 
     private var details: CargoIMDbLiteTitle? { model.details(for: item) }
     private var overview: String? {
@@ -64,14 +74,29 @@ struct CargoTVOSTitleDetailView: View {
             if let selectedSeason { await load(season: selectedSeason) }
         }
         .sheet(isPresented: $showOverview) { overviewSheet }
+        .navigationDestination(item: $releaseRequest) { request in
+            if let releaseHit { CargoTVOSReleaseListView(hit: releaseHit, request: request) }
+        }
         .alert(
             "Not in Your Library",
             isPresented: Binding(get: { notInLibrary != nil }, set: { if !$0 { notInLibrary = nil } })
         ) {
-            Button("OK") { notInLibrary = nil }
+            if let episode = notInLibrary, releaseHit != nil {
+                Button("Get \(CargoTVOSFormat.episode(season: episode.seasonNumber, episode: episode.episodeNumber))") {
+                    releaseRequest = getRequest(season: episode.seasonNumber, episode: episode.episodeNumber)
+                    notInLibrary = nil
+                }
+                Button("Get Season \(episode.seasonNumber)") {
+                    releaseRequest = getRequest(season: episode.seasonNumber)
+                    notInLibrary = nil
+                }
+                Button("Cancel", role: .cancel) { notInLibrary = nil }
+            } else {
+                Button("OK") { notInLibrary = nil }
+            }
         } message: {
             if let episode = notInLibrary {
-                Text("\(CargoTVOSFormat.episode(season: episode.seasonNumber, episode: episode.episodeNumber)) is not on \(model.residentName ?? "your Mac"). Cargo can only play episodes that are in your Library.")
+                Text("\(CargoTVOSFormat.episode(season: episode.seasonNumber, episode: episode.episodeNumber)) is not on \(model.residentName ?? "your Mac"). Cargo plays only episodes that are in your Library.")
             }
         }
     }
@@ -146,7 +171,7 @@ struct CargoTVOSTitleDetailView: View {
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: 1100, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.card)
                     .accessibilityHint("Shows the full description")
                 }
                 if let metadata = item.metadata,
@@ -202,7 +227,20 @@ struct CargoTVOSTitleDetailView: View {
         let next = model.nextUp(for: item)
         let key = CargoTVOSClientModel.playbackKey(itemID: item.id, episode: next.episode)
         let canPlay = item.kind == .movie || next.episode != nil
-        return HStack(spacing: 28) {
+        var watchlist: (saved: Bool, toggle: () -> Void)?
+        if let action = model.watchlistAction(for: item) {
+            let toggle: () -> Void = { Task { await model.setOnWatchlist(item, saved: !action.saved) } }
+            watchlist = (saved: action.saved, toggle: toggle)
+        }
+        let startOver: (() -> Void)? = next.progress == nil ? nil : {
+            Task { await model.play(item, episode: next.episode, startAt: 0) }
+        }
+        return CargoTVOSTitleActionRow(
+            personal: item.personalTitle,
+            state: model.titleState(for: item),
+            watchlist: watchlist,
+            startOver: startOver
+        ) {
             Button {
                 Task { await model.play(item, episode: next.episode) }
             } label: {
@@ -215,44 +253,7 @@ struct CargoTVOSTitleDetailView: View {
             .cargoPrimaryButtonStyle()
             .focused($focus, equals: .primary)
             .disabled(!canPlay)
-
-            if next.progress != nil {
-                Button("Start Over", systemImage: "arrow.counterclockwise") {
-                    Task { await model.play(item, episode: next.episode, startAt: 0) }
-                }
-                .cargoSecondaryButtonStyle()
-            }
-
-            if let action = model.watchlistAction(for: item) {
-                Button(action.saved ? "Remove from Watchlist" : "Add to Watchlist",
-                       systemImage: action.saved ? "bookmark.fill" : "bookmark") {
-                    Task { await model.setOnWatchlist(item, saved: !action.saved) }
-                }
-                .cargoSecondaryButtonStyle()
-                .labelStyle(.iconOnly)
-            }
-
-            if item.personalTitle != nil {
-                let watched = model.isWatched(item)
-                Button(watched ? "Mark Unwatched" : "Mark Watched",
-                       systemImage: watched ? "checkmark.circle.fill" : "checkmark.circle") {
-                    Task { await model.setWatched(item, watched: !watched) }
-                }
-                .cargoSecondaryButtonStyle()
-                .labelStyle(.iconOnly)
-
-                if !watched, let personal = item.personalTitle {
-                    let notInterested = model.isNotInterested(item)
-                    Button(notInterested ? "Undo Not Interested" : "Not Interested",
-                           systemImage: notInterested ? "eye" : "eye.slash") {
-                        Task { await model.setNotInterested(personal, !notInterested) }
-                    }
-                    .cargoSecondaryButtonStyle()
-                    .labelStyle(.iconOnly)
-                }
-            }
         }
-        .focusSection()
     }
 
     /// "Resume at 1:02:13", "Play", "Resume S2 E4 at 12:30", "Play S1 E1".
@@ -306,9 +307,17 @@ struct CargoTVOSTitleDetailView: View {
                         .pickerStyle(.segmented)
                         .frame(maxWidth: min(CGFloat(seasonNumbers.count) * 220, 1760), alignment: .leading)
                     }
-                    Text(seasonSummary)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 28) {
+                        Text(seasonSummary)
+                            .font(.cargoMetadata)
+                            .foregroundStyle(.secondary)
+                        if let season = selectedSeason, (item.episodes[season] ?? []).isEmpty, releaseHit != nil {
+                            Button("Get Season \(season)", systemImage: "arrow.down.circle") {
+                                releaseRequest = getRequest(season: season)
+                            }
+                            .cargoSecondaryButtonStyle()
+                        }
+                    }
                 }
                 .focusSection()
 
