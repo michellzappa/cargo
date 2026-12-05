@@ -218,7 +218,7 @@ struct CargoIOSMoviePlayerView: View {
         .task {
             guard player == nil else { return }
             guard let url = URL(string: session.playbackURL), url.host != nil else {
-                failure = "The resident returned an invalid playback address."
+                fail("The resident returned an invalid playback address.")
                 return
             }
             let asset = AVURLAsset(url: url)
@@ -490,7 +490,7 @@ struct CargoIOSMoviePlayerView: View {
             guard !Task.isCancelled, player.currentItem === item, failure == nil else { return }
             guard didSeek else {
                 if startOver {
-                    failure = "The stream could not seek to its beginning."
+                    fail("The stream could not seek to its beginning.")
                 } else {
                     resumeFailed = true
                 }
@@ -611,10 +611,23 @@ struct CargoIOSMoviePlayerView: View {
     }
 
     private func showFailure() {
-        player?.pause()
-        failure = session.expiresAt <= Date()
+        fail(session.expiresAt <= Date()
             ? "Playback expired. Close the player and open the title again."
-            : "Check the connection to your Cargo Mac, then open the title again."
+            : "Check the connection to your Cargo Mac, then open the title again.")
+    }
+
+    /// Shows the failure and sends it to the resident with its error code.
+    private func fail(_ message: String) {
+        player?.pause()
+        guard failure == nil else { return }
+        failure = message
+        model.reportPlaybackError(CargoPlaybackErrorReport.make(
+            session: session,
+            libraryItemID: request?.itemID ?? model.libraryItemID(forPlayback: session),
+            platform: "iOS",
+            item: player?.currentItem,
+            message: message
+        ))
     }
 }
 

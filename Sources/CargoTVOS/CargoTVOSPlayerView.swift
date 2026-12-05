@@ -315,7 +315,7 @@ struct CargoTVOSPlayerView: View {
     private func preparePlayer() async {
         guard player == nil else { return }
         guard let url = URL(string: session.playbackURL), url.host != nil else {
-            failure = "The resident returned an invalid playback address."
+            controller.fail("The resident returned an invalid playback address.", item: nil)
             return
         }
         let asset = AVURLAsset(url: url)
@@ -346,7 +346,7 @@ struct CargoTVOSPlayerView: View {
             guard !Task.isCancelled, player.currentItem === item, failure == nil else { return }
             guard didSeek else {
                 if startOver {
-                    failure = "The stream could not seek to its beginning."
+                    controller.fail("The stream could not seek to its beginning.", item: item)
                 } else {
                     resumeFailed = true
                 }
@@ -358,8 +358,7 @@ struct CargoTVOSPlayerView: View {
     }
 
     private func showFailure(for item: AVPlayerItem) {
-        player?.pause()
-        failure = item.error?.localizedDescription ?? "The video could not be played."
+        controller.fail(item.error?.localizedDescription ?? "The video could not be played.", item: item)
     }
 
     private func checkpointPosition() -> Double? {

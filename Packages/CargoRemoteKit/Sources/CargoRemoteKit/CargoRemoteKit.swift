@@ -1010,6 +1010,55 @@ public struct CargoRemotePlaybackSessionRevocation: Codable, Equatable, Sendable
     }
 }
 
+/// A player failure a screen sends to the resident, so the resident log
+/// keeps every playback error. The resident adds the file and the stream
+/// mode from the playback session.
+public struct CargoPlaybackErrorReport: Codable, Equatable, Sendable {
+    public let playbackSessionID: String
+    public let libraryItemID: String?
+    public let title: String
+    public let season: Int?
+    public let episode: Int?
+    public let platform: String
+    public let positionSeconds: Double?
+    /// The text the screen shows.
+    public let message: String
+    public let errorDomain: String?
+    public let errorCode: Int?
+    /// The underlying errors, outermost first, as "domain code: text".
+    public let underlying: [String]
+    /// The last lines of the player's error log (AVPlayerItemErrorLog).
+    public let errorLog: [String]
+
+    public init(
+        playbackSessionID: String,
+        libraryItemID: String?,
+        title: String,
+        season: Int?,
+        episode: Int?,
+        platform: String,
+        positionSeconds: Double?,
+        message: String,
+        errorDomain: String?,
+        errorCode: Int?,
+        underlying: [String] = [],
+        errorLog: [String] = []
+    ) {
+        self.playbackSessionID = playbackSessionID
+        self.libraryItemID = libraryItemID
+        self.title = title
+        self.season = season
+        self.episode = episode
+        self.platform = platform
+        self.positionSeconds = positionSeconds
+        self.message = message
+        self.errorDomain = errorDomain
+        self.errorCode = errorCode
+        self.underlying = underlying
+        self.errorLog = errorLog
+    }
+}
+
 /// A movie or TV episode's last saved playback position on the resident.
 public struct CargoRemotePlaybackProgress: Codable, Equatable, Identifiable, Sendable {
     public let libraryItemID: String
@@ -2268,6 +2317,9 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         self.clientID = clientID
         self.session = session
         self.encoder = JSONEncoder()
+        // The resident decodes dates as ISO 8601. The default encoder writes
+        // numbers, and the resident refused every player state with 400.
+        self.encoder.dateEncodingStrategy = .iso8601
         self.decoder = JSONDecoder()
         self.decoder.dateDecodingStrategy = .iso8601
     }
@@ -2425,6 +2477,11 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     public func revokePlaybackSession(id: String) async throws {
         let payload = CargoRemotePlaybackSessionRevocation(id: id)
         let _: CargoRemotePlaybackSessionRevocation = try await post("v1/playback/sessions/revoke", body: payload)
+    }
+
+    /// Sends a player failure to the resident log.
+    public func reportPlaybackError(_ report: CargoPlaybackErrorReport) async throws {
+        let _: CargoPlaybackErrorReport = try await post("v1/playback/errors", body: report)
     }
 
     public func updatePlaybackProgress(

@@ -108,6 +108,7 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertEqual(args[args.firstIndex(of: "-frames:v")! + 1], "100")
         XCTAssertEqual(args[args.firstIndex(of: "-output_ts_offset")! + 1], "7.484000")
         XCTAssertEqual(args[args.firstIndex(of: "-c:a")! + 1], "copy")
+        XCTAssertEqual(args[args.firstIndex(of: "-bsf:v")! + 1], "h264_mp4toannexb")
         let last = CargoVODPlanner.ffmpegArguments(
             source: "/m/a.mkv", output: "/o/x.ts", segment: segments[2], copyAudio: false
         )

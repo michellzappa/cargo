@@ -29,6 +29,18 @@ final class CargoTVOSPlayerController {
     }
 
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
+    /// Sends a player failure to the resident log. The model sets it.
+    @ObservationIgnored var onFailure: ((CargoPlaybackErrorReport) -> Void)?
+
+    /// Shows the failure and sends it to the resident with its error code.
+    func fail(_ message: String, item: AVPlayerItem?) {
+        player?.pause()
+        guard failure == nil else { return }
+        failure = message
+        onFailure?(CargoPlaybackErrorReport.make(
+            session: session, libraryItemID: itemID, platform: "tvOS", item: item, message: message
+        ))
+    }
 
     init(session: CargoRemotePlaybackSession, itemID: String) {
         self.session = session

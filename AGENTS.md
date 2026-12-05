@@ -128,6 +128,17 @@ Cargo's CPU (own process plus child processes) as a share of the whole Mac.
 `/v1/diagnostics/streams`. Theater streams (`TheaterHTTPServer`) are not
 tracked.
 
+Every player failure on Apple TV and iPhone goes to the resident log. The
+player posts a `CargoPlaybackErrorReport` (message, error domain and code,
+underlying errors, the AVPlayer error log) to `/v1/playback/errors`. The
+resident logs it with the file and stream mode of the session. A changed
+`errorMessage` in a player state is logged too, and so is the reason of every
+refused request. Read them with `cargoctl logs`.
+
+H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
+an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
+raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:
