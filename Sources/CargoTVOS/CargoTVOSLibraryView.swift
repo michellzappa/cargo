@@ -578,7 +578,8 @@ struct CargoTVOSTitleActions: View {
 
     var body: some View {
         if let personal = item.personalTitle, let state {
-            CargoTVOSMenuSections(sections: CargoTitleMenu.sections(for: state, supported: Self.supported)) { entry in
+            let sections = CargoTitleMenu.sections(for: state, supported: Self.supported, cleanup: model.snapshot?.libraryCleanup)
+            CargoTVOSMenuSections(sections: sections) { entry in
                 switch entry.action {
                 case .play: playButtons
                 case .watchlist:

@@ -285,7 +285,7 @@ final class CargoTitleStateTests: XCTestCase {
         state.canResume = true
         XCTAssertEqual(
             CargoTitleMenu.items(for: state).map(\.title),
-            ["Resume", "Open", "Add to Watchlist", "Mark Watched", "Not Interested", "Share in Theater", "Keep Forever", "Trash"]
+            ["Resume", "Open", "Add to Watchlist", "Mark Watched", "Not Interested", "Share in Theater", "Trash"]
         )
     }
 
@@ -322,7 +322,7 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(status.symbolName, "bookmark")
         XCTAssertEqual(status.items.map(\.action), [.watchlist, .watched, .notInterested])
         XCTAssertEqual(sections.filter(\.isSubmenu).map(\.kind), [.watchStatus])
-        XCTAssertEqual(sections.last?.items.map(\.action), [.shareInTheater, .keep, .trash])
+        XCTAssertEqual(sections.last?.items.map(\.action), [.shareInTheater, .trash])
         XCTAssertEqual(CargoTitleMenu.items(for: state).map(\.action), sections.flatMap(\.items).map(\.action))
     }
 

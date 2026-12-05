@@ -733,7 +733,7 @@ struct CargoLibraryView: View {
         }
     }
 
-    /// Keep Forever for a title that is done and not kept.
+    /// Keep Forever for a title in Leaving Soon.
     @ViewBuilder
     private func keepSwipe(_ item: CargoRemoteLibraryItem) -> some View {
         if model.snapshot?.libraryCleanup?.canKeep(forLibraryItem: item.id) == true, let title = item.personalTitle {
@@ -787,7 +787,7 @@ struct CargoLibraryView: View {
         ContentUnavailableView(
             "No library titles",
             systemImage: "film.stack",
-            description: Text(filter == .all ? "The resident library is empty." : "No titles match this filter.")
+            description: Text(filter == .all && !hideWatched ? "The resident library is empty." : "No titles match this filter.")
         )
         .frame(maxWidth: .infinity, minHeight: 220)
     }

@@ -1938,7 +1938,7 @@ final class LibraryPageViewController: PageViewController {
             }
             let personal = item.personalTitle(metadata: meta)
             var menu = coordinator.titleMenu(
-                for: personal, libraryItemID: item.id,
+                for: personal, libraryItemID: item.id, cleanup: cleanup,
                 supplied: [
                     .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: theater,
                     .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
@@ -2050,7 +2050,7 @@ final class LibraryPageViewController: PageViewController {
                 marks: coordinator.titleMarks(for: personal),
                 primaryAction: openDetail,
                 menuActions: coordinator.titleMenu(
-                    for: personal, libraryItemID: item.id,
+                    for: personal, libraryItemID: item.id, cleanup: cleanup,
                     supplied: [
                         .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: [shareInTheater],
                         .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],

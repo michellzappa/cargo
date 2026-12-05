@@ -56,16 +56,18 @@ extension CargoCoordinator {
 
     /// The one title menu as row actions. Names, order and eligibility come from `CargoTitleMenu`. The page
     /// supplies the actions only it can run (Open, Play, Get, Share, Follow, Trash). Watchlist, Watched,
-    /// Not Interested, Log Another Watch, Keep Forever and Copy run here. Watch Status is a submenu. `libraryItemID` tells the menu about a file the state does not know.
+    /// Not Interested, Log Another Watch and Keep Forever run here. Watch Status is a submenu. `libraryItemID` tells the menu about a file the state does not know.
     func titleMenu(
         for title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil, libraryItemID: String? = nil,
+        cleanup: CargoCleanupReport? = nil,
         supplied: [CargoTitleAction: [RowAction]] = [:]
     ) -> [RowAction] {
         guard let title, var state = titleState(for: title) else {
             return CargoTitleAction.allCases.flatMap { supplied[$0] ?? [] }
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
-        return rowActions(CargoTitleMenu.sections(for: state), title: title, state: state, hit: hit, supplied: supplied)
+        let sections = CargoTitleMenu.sections(for: state, cleanup: cleanup ?? dashboardLibraryCleanup)
+        return rowActions(sections, title: title, state: state, hit: hit, supplied: supplied)
     }
 
     /// The action row of a title page on the Mac, from `CargoTitleMenu.pageActions`: the primary item
@@ -87,7 +89,7 @@ extension CargoCoordinator {
             return (CargoTitleMenu.get, trailer ?? [])
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
-        let page = CargoTitleMenu.pageActions(for: state, supported: supported)
+        let page = CargoTitleMenu.pageActions(for: state, supported: supported, cleanup: dashboardLibraryCleanup)
         var supplied: [CargoTitleAction: [RowAction]] = [:]
         for item in page.more.flatMap(\.items) {
             if let handler = handlers[item.action] {
