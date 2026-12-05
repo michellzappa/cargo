@@ -45,9 +45,9 @@ extension CargoCoordinator {
         }
     }
 
-    /// Play for a row menu. Empty for a series, which plays from its episodes.
+    /// Play for a row menu. A movie or a downloaded video plays. Empty for a series, which plays from its episodes.
     func playRowActions(_ item: LibraryItem?) -> [RowAction] {
-        guard let item, item.kind == .movie else { return [] }
+        guard let item, item.kind == .movie || item.kind == .video else { return [] }
         return [RowAction(title: "Play", choices: { [weak self] in self?.playChoices(item) ?? [] }) {}]
     }
 
