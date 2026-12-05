@@ -906,6 +906,19 @@ final class CargoTVOSClientModel {
         try await connectedAPI().youtubeChannel(channel, pageToken: pageToken)
     }
 
+    /// Adds a seed to Discover: a topic, a channel ID or a playlist link. Returns false when the resident refused it.
+    /// An error shows in the same alert as every other command.
+    @discardableResult
+    func addDiscoverSeed(_ text: String) async -> Bool {
+        do {
+            _ = try await connectedAPI().youtubeSeeds(CargoYouTubeSeedRequest(action: .add, text: text))
+            return true
+        } catch {
+            actionError = error.localizedDescription
+            return false
+        }
+    }
+
     /// The Library item of a downloaded video.
     func libraryVideo(videoID: String) -> CargoRemoteLibraryItem? {
         snapshot?.library.first { $0.kind == .video && $0.videoID == videoID }

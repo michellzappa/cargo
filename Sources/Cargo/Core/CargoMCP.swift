@@ -638,6 +638,40 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_youtube_seeds",
+            description: "The YouTube Discover seeds of the running resident: topics, channels and playlists that are injected into the mix, each with ID, weight (normal or boost) and end date, and the quota units they cost per day (a topic costs 100 units a day, a channel or playlist 8, of the 1,500 budget).",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["youtube", "seeds"] }
+        ),
+        Tool(
+            name: "cargo_youtube_seed_add",
+            description: "Add a seed to YouTube Discover: a topic (search text), a @handle or channel link, or a playlist link. The same seed again edits its weight and end date. A topic costs 100 quota units a day.",
+            properties: [
+                "seed": ["type": "string", "description": "A topic, a @handle, a channel ID or link, or a playlist link."],
+                "boost": ["type": "boolean", "description": "Double the weight of the seed. Optional."],
+                "until": ["type": "string", "description": "Last day, YYYY-MM-DD. Optional."]
+            ],
+            required: ["seed"],
+            arguments: { input in
+                guard let seed = input["seed"] as? String, !seed.isEmpty else { throw InvalidArguments(message: "seed is required.") }
+                var command = ["youtube", "seed", "add", seed]
+                if input["boost"] as? Bool == true { command.append("--boost") }
+                if let until = input["until"] as? String, !until.isEmpty { command += ["--until", until] }
+                return command
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_seed_remove",
+            description: "Remove a YouTube Discover seed by the ID that cargo_youtube_seeds lists.",
+            properties: ["id": ["type": "string", "description": "The seed ID."]],
+            required: ["id"],
+            arguments: { input in
+                guard let id = input["id"] as? String, !id.isEmpty else { throw InvalidArguments(message: "id is required.") }
+                return ["youtube", "seed", "remove", id]
+            }
+        ),
+        Tool(
             name: "cargo_youtube_feedback",
             description: "Tell YouTube Discover what you think of a video. not-interested hides the video for good, fewer-channel halves the weight of its channel, more raises the weight of its channel. The signal stays on the resident.",
             properties: [

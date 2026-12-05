@@ -633,6 +633,20 @@ final class CargoClientModel {
         return try await api.youtubeChannel(channel, pageToken: pageToken)
     }
 
+    /// The Discover seeds: list, add, edit or remove.
+    func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.youtubeSeeds(request)
+    }
+
+    /// Removes a seed after the undo delay. The list hides it at once.
+    func removeSeedWithUndo(_ seed: CargoYouTubeSeed, completion: @escaping @MainActor (CargoYouTubeSeedList?) -> Void) {
+        enqueueWithUndo(.discoverSeed(seed.id)) { model in
+            let list = try? await model.youtubeSeeds(CargoYouTubeSeedRequest(action: .remove, id: seed.id))
+            completion(list)
+        }
+    }
+
     /// The Library item of a downloaded video.
     func libraryVideo(videoID: String) -> CargoRemoteLibraryItem? {
         snapshot?.library.first { $0.kind == .video && $0.videoID == videoID }

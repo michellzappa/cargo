@@ -800,6 +800,9 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         uniqueKeysWithValues: CargoYouTubeStatus.toolNames.map { ($0, SettingsForm.caption("")) }
     )
     private let youtubeFixLabel = SettingsForm.label("", wraps: true)
+    private lazy var seedsView = YouTubeSeedsView(coordinator: coordinator) { [weak self] in
+        self?.statusLabel.stringValue = $0
+    }
     /// The yt-dlp version from the last check. The check runs once per page load and on Check Again.
     private var ytDlpVersion: String?
     private var checkingYouTube = false
@@ -837,6 +840,11 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         row(nil, SettingsForm.button("Check Again", target: self, action: #selector(checkYouTubeTools)))
         note("YouTube search needs your own YouTube Data API v3 key from Google Cloud. The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
         checkYouTubeTools()
+
+        section("YouTube Discover")
+        row("Seeds", seedsView)
+        note("A seed is a topic, a channel or a playlist that Cargo adds to the Discover mix. Boost doubles its weight. A topic costs 100 quota units a day. A channel or a playlist costs 8.")
+        seedsView.reload()
 
         section("IMDb Watchlist (optional)")
         watchlistURLField.delegate = self

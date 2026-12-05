@@ -51,4 +51,24 @@ extension CargoCoordinator {
     func youtubeDiscoverFeedback(videoID: String, action: CargoYouTubeFeedbackAction) async throws {
         try await youtubeDiscover.feedback(videoID: videoID, action: action)
     }
+
+    /// Runs one seed request: list, add, edit or remove. The Mac settings page, the route and the CLI use it.
+    func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
+        let until = try request.until.map { text -> Date in
+            guard let date = CargoYouTubeSeedText.day(from: text) else { throw YouTubeDiscoverService.SeedError.badDay }
+            return date
+        }
+        switch request.action {
+        case .list:
+            return youtubeDiscover.seedList()
+        case .add:
+            return try await youtubeDiscover.addSeed(text: request.text ?? "", weight: request.weight ?? .normal, until: until)
+        case .edit:
+            return try youtubeDiscover.editSeed(
+                id: request.id ?? "", weight: request.weight, until: until, clearUntil: request.clearUntil == true
+            )
+        case .remove:
+            return try youtubeDiscover.removeSeed(id: request.id ?? "")
+        }
+    }
 }

@@ -157,6 +157,7 @@ struct CargoYouTubeChannelPageView: View {
     @State private var error: String?
     @State private var isLoadingMore = false
     @State private var openingPlayback: CargoPlaybackRequest?
+    @State private var seedAdded = false
 
     var body: some View {
         ScrollView {
@@ -209,7 +210,23 @@ struct CargoYouTubeChannelPageView: View {
                 if !page.metaLine.isEmpty {
                     Text(page.metaLine).font(.footnote).foregroundStyle(.secondary)
                 }
+                if model.isYouTubeReady {
+                    Button(seedAdded ? "Added to Discover" : "Add to Discover") { Task { await addSeed(page) } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(seedAdded || !model.isConnected)
+                }
             }
+        }
+    }
+
+    private func addSeed(_ page: CargoYouTubeChannelPage) async {
+        do {
+            _ = try await model.youtubeSeeds(CargoYouTubeSeedRequest(action: .add, text: page.channelID))
+            seedAdded = true
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
