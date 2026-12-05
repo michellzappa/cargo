@@ -92,6 +92,8 @@ extension CargoRemoteTitleMetadata {
 
 extension CargoRemoteLibraryItem {
     init(_ item: LibraryItem, metadata: TMDBMetadata? = nil) {
+        let localArt = item.kind == .video && item.videoID == nil
+            ? CargoLocalVideoArt.shared.entry(forPath: item.relativePath) : nil
         self.init(
             id: item.id,
             kind: item.kind.twin(),
@@ -107,8 +109,10 @@ extension CargoRemoteLibraryItem {
             shelfID: item.shelfID,
             videoID: item.videoID,
             channel: item.channel,
-            durationSeconds: item.durationSeconds,
+            durationSeconds: item.durationSeconds ?? localArt?.durationSeconds,
+            // A local video has a frame the resident made. The path names no file, only an HMAC.
             thumbnailURL: item.videoID.map(CargoVideoNaming.thumbnailURL(videoID:))
+                ?? localArt?.thumbnail.map { CargoLocalVideoArt.apiPrefix + $0 }
         )
     }
 }

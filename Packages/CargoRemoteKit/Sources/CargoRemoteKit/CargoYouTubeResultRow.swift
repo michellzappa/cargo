@@ -131,8 +131,9 @@ extension CargoRemoteLibraryItem {
         return parts.joined(separator: " · ")
     }
 
-    /// The thumbnail of a downloaded video. A video has no poster and no TMDB data.
+    /// The thumbnail of a video. A video has no poster and no TMDB data. A YouTube video has a YouTube URL.
+    /// A local video has a frame the resident made, as a path on the resident's API.
     public var videoThumbnailURL: URL? {
-        thumbnailURL.flatMap { URL(string: $0) }
+        CargoResidentAddress.resolve(thumbnailURL)
     }
 }

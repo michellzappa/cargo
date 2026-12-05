@@ -755,10 +755,14 @@ struct CargoLibraryView: View {
                             .contextMenu { libraryMenu(item) }
                         }
                     }
-                    let videos = visibleItems.filter { $0.kind == .video }
-                    if !videos.isEmpty {
+                    // One group per folder: a channel, or a folder such as THOY 30min on the Practice shelf.
+                    let folders = CargoVideoFolders.group(visibleItems.filter { $0.kind == .video }, folder: \.channel)
+                    ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
                         LazyVStack(alignment: .leading, spacing: 12) {
-                            ForEach(videos) { videoRow($0) }
+                            if let name = folder.name {
+                                Text(name).font(.headline)
+                            }
+                            ForEach(folder.items) { videoRow($0) }
                         }
                         .padding(.top, 12)
                     }
@@ -772,11 +776,7 @@ struct CargoLibraryView: View {
                 if visibleItems.isEmpty {
                     libraryEmptyState
                 } else {
-                    ForEach(visibleItems) { item in
-                        if item.kind == .video {
-                            videoRow(item)
-                                .swipeActions(edge: .trailing) { keepSwipe(item) }
-                        } else {
+                    ForEach(visibleItems.filter { $0.kind != .video }) { item in
                         Button {
                             selectedDetail = detail(for: item)
                         } label: {
@@ -791,6 +791,17 @@ struct CargoLibraryView: View {
                         .buttonStyle(.plain)
                         .contextMenu { libraryMenu(item) }
                         .swipeActions(edge: .trailing) { keepSwipe(item) }
+                    }
+                    // Videos after the titles, one section per folder.
+                    let folders = CargoVideoFolders.group(visibleItems.filter { $0.kind == .video }, folder: \.channel)
+                    ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
+                        Section {
+                            ForEach(folder.items) { item in
+                                videoRow(item)
+                                    .swipeActions(edge: .trailing) { keepSwipe(item) }
+                            }
+                        } header: {
+                            if let name = folder.name { Text(name) }
                         }
                     }
                 }
@@ -802,7 +813,7 @@ struct CargoLibraryView: View {
     private func videoRow(_ item: CargoRemoteLibraryItem) -> some View {
         HStack(alignment: .center, spacing: 8) {
             CargoMediaLine(
-                title: item.title, subtitle: item.videoDetailLine, posterURL: item.thumbnailURL,
+                title: item.title, subtitle: item.videoDetailLine, posterURL: item.videoThumbnailURL?.absoluteString,
                 badge: statusBadge(for: item), isVideo: true
             )
             CargoPlayButton(

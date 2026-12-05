@@ -2030,7 +2030,7 @@ final class LibraryPageViewController: PageViewController {
             }
         }
         if selectedShelfID != nil {
-            return [ListSection(rows: sorted(visible).map(row))]
+            return shelfSections(sorted(visible), row: row)
         }
         // Documentaries and other shelves sit apart from fiction.
         let builtIn = visible.filter { $0.shelfID == nil }
@@ -2048,12 +2048,24 @@ final class LibraryPageViewController: PageViewController {
 
     /// `Channel · 4:05 · size · added date`. The channel and length text are the shared video line.
     private func videoDetail(_ item: LibraryItem) -> String {
-        let length = item.durationSeconds.map { " · " + CargoYouTubeDuration.clock(seconds: $0) } ?? ""
+        let seconds = item.durationSeconds ?? CargoLocalVideoArt.shared.entry(forPath: item.relativePath)?.durationSeconds
+        let length = seconds.map { " · " + CargoYouTubeDuration.clock(seconds: $0) } ?? ""
         return "\(item.channel ?? "YouTube")\(length) · \(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))"
     }
 
+    /// YouTube's thumbnail, or for a local video the frame the resident made (a file on this Mac).
     private static func videoThumbnail(_ item: LibraryItem) -> URL? {
         item.videoID.flatMap { URL(string: CargoVideoNaming.thumbnailURL(videoID: $0)) }
+            ?? CargoLocalVideoArt.shared.fileURL(forPath: item.relativePath)
+    }
+
+    /// A shelf's titles. Videos sit in one section per folder (a channel, or a folder such as THOY 30min).
+    private func shelfSections(_ items: [LibraryItem], row: (LibraryItem) -> ListRow) -> [ListSection] {
+        let videos = items.filter { $0.kind == .video }
+        let others = items.filter { $0.kind != .video }
+        var sections = others.isEmpty ? [] : [ListSection(rows: others.map(row))]
+        sections += CargoVideoFolders.group(videos, folder: \.channel).map { ListSection(title: $0.name, rows: $0.items.map(row)) }
+        return sections.isEmpty ? [ListSection(rows: [])] : sections
     }
 
     /// Double-click on a video plays it on the first choice: This Mac when the file is here, else a screen.

@@ -24,6 +24,13 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
+- Local videos get thumbnails, lengths and folders. A shelf that takes
+  Videos now also holds your own files, such as yoga classes: each file
+  becomes a video with a frame from the file as its thumbnail and its length
+  in the line below. The resident makes the frames with ffmpeg and keeps them
+  in its Caches folder, never on the SSD. Videos show in one group per
+  folder (THOY 15min, THOY 30min) on Mac, iPhone, iPad and Apple TV. Local
+  videos stay out of the Apple TV YouTube row and out of watched clean-up.
 - Performances go to Music, stories to Documentaries. TMDB tags a concert
   film and a music documentary both Music and Documentary. When a new title
   fits a shelf with the Music genre and another shelf, Cargo looks for a
