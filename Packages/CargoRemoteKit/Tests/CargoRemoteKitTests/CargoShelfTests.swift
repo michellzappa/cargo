@@ -112,4 +112,11 @@ final class CargoShelfPerformanceRoutingTests: XCTestCase {
         XCTAssertFalse(CargoShelf.isPerformance(["Searching for Sugar Man", "musician", "biography"]))
         XCTAssertFalse(CargoShelf.isPerformance(["Operation Finale", "Piano Concerto"]))
     }
+
+    func testYouTubeDownloadPrefersTheYouTubeShelfOverAnEarlierVideoShelf() {
+        let practice = CargoShelf(id: "practice", name: "Practice", folderName: "Practice", media: .video, genreIDs: [])
+        XCTAssertEqual(CargoShelf.youtubeDownloadShelf(in: [documentaries, practice, .youtube])?.id, "youtube")
+        XCTAssertEqual(CargoShelf.youtubeDownloadShelf(in: [documentaries, practice])?.id, "practice")
+        XCTAssertNil(CargoShelf.youtubeDownloadShelf(in: [CargoShelf.documentaries]))
+    }
 }
