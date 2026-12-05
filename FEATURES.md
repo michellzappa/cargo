@@ -209,7 +209,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | YouTube key and tool check | ✓ | – | – | ✓ | Settings live on the resident. |
-| Search YouTube | ○ | ○ | ○ | ✓ | cargo#246 |
-| Get a YouTube video to the SSD | ○ | ○ | ○ | ✓ | iPhone also takes YouTube links from the Share extension. cargo#246 |
-| YouTube shelf, one folder per channel | ○ | ○ | ○ | ✓ | cargo#246 |
-| Play a YouTube video now, streamed through the resident | ○ | ○ | ○ | ✓ | Every paired screen can already play the play ID. The Play now buttons come with cargo#246. cargo#246, cargo#247 |
+| Search YouTube | ✓ | ✓ | ✓ | ✓ | Search scope Titles \| YouTube on Mac Discover, iPhone Discover and Apple TV Search. It shows only when the resident has the key and the tools. |
+| Get a YouTube video to the SSD | ✓ | ✓ | ✓ | ✓ | iPhone also takes YouTube links from the Share extension (a Get sheet). Jobs show in the Mac and iPhone Transfers lists. Apple TV has no Transfers list, so the result row shows the job. |
+| YouTube shelf, one folder per channel | ✓ | ✓ | ✓ | ✓ | Video items show the thumbnail, channel and length. Mac Library, iPhone Library and an Apple TV Home row. |
+| Play a YouTube video now, streamed through the resident | ✓ | ✓ | ✓ | ✓ | Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Keep Forever and Trash. |

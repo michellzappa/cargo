@@ -174,11 +174,7 @@ public struct CargoTitleStateIndex: Sendable {
         let savedInCargo = saved.contains { $0.matches(title) }
         let isImported = imported.contains { $0.matches(title) }
         let itemIDs = library.filter { $0.ref.matches(title) }.map(\.id)
-        let resumable = progress.contains { item in
-            guard itemIDs.contains(item.libraryItemID), item.positionSeconds > 5 else { return false }
-            guard let duration = item.durationSeconds, duration > 0 else { return true }
-            return item.positionSeconds / duration < 0.95
-        }
+        let resumable = progress.contains { itemIDs.contains($0.libraryItemID) && $0.isResumable }
         var series: CargoSeriesProgress?
         if title.mediaType == .tv {
             let watchedEpisodes = related.compactMap { item -> CargoPersonalEpisode? in

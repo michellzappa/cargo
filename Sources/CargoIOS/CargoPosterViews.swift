@@ -39,6 +39,9 @@ actor CargoPosterImageCache {
 struct CargoPosterImage: View {
     let urlString: String?
     var cornerRadius: CGFloat = 12
+    /// Width over height. A poster is 2:3. A video thumbnail is 16:9.
+    var aspect: CGFloat = 2.0 / 3.0
+    var placeholderSymbol = "film.stack"
 
     @State private var image: UIImage?
     @State private var loadedURL: String?
@@ -46,7 +49,7 @@ struct CargoPosterImage: View {
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
             .fill(.quaternary)
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .aspectRatio(aspect, contentMode: .fit)
             .overlay {
                 if loadedURL == urlString, let image {
                     Image(uiImage: image)
@@ -56,7 +59,7 @@ struct CargoPosterImage: View {
                     LinearGradient(colors: [.clear, .white.opacity(0.06), .clear],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else {
-                    Image(systemName: "film.stack")
+                    Image(systemName: placeholderSymbol)
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.tertiary)
                 }
@@ -258,6 +261,8 @@ struct CargoMediaLine: View {
     let progress: Double?
     let error: String?
     let marks: [CargoTitleMark]
+    /// A video thumbnail is 16:9. Poster rows keep 2:3.
+    let isVideo: Bool
 
     init(
         title: String,
@@ -266,8 +271,10 @@ struct CargoMediaLine: View {
         badge: String? = nil,
         progress: Double? = nil,
         error: String? = nil,
-        marks: [CargoTitleMark] = []
+        marks: [CargoTitleMark] = [],
+        isVideo: Bool = false
     ) {
+        self.isVideo = isVideo
         self.title = title
         self.subtitle = subtitle
         self.posterURL = posterURL
@@ -279,8 +286,11 @@ struct CargoMediaLine: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            CargoPosterImage(urlString: posterURL, cornerRadius: 8)
-                .frame(width: 56, height: 84)
+            CargoPosterImage(
+                urlString: posterURL, cornerRadius: 8, aspect: isVideo ? 16.0 / 9.0 : 2.0 / 3.0,
+                placeholderSymbol: isVideo ? "play.rectangle" : "film.stack"
+            )
+                .frame(width: isVideo ? 112 : 56, height: isVideo ? 63 : 84)
                 .clipped()
                 .overlay(alignment: .topTrailing) {
                     CargoTitleMarks(marks: marks, size: 18).padding(2)

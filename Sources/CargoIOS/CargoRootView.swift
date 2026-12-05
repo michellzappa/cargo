@@ -162,6 +162,7 @@ struct CargoDashboardView: View {
     private var moreBadgeCount: Int {
         guard let snapshot = model.snapshot else { return 0 }
         let activeTransfers = snapshot.transfers.filter { $0.status != .completed }.count
+            + (snapshot.downloadJobs?.filter(\.isInProgress).count ?? 0)
         let reviewJobs = snapshot.syncJobs.filter { $0.status == .needsReview }.count
         return activeTransfers + reviewJobs
     }
@@ -310,7 +311,7 @@ private struct CargoMoreHubView: View {
         guard let snapshot = model.snapshot else { return nil }
         switch destination {
         case .subscriptions: return snapshot.subscriptions.count
-        case .transfers: return snapshot.transfers.count
+        case .transfers: return snapshot.transfers.count + (snapshot.downloadJobs?.filter(\.isInProgress).count ?? 0)
         case .inbox: return snapshot.syncJobs.filter { $0.status != .completed }.count
         case .files: return snapshot.mediaFiles.count
         case .theater: return snapshot.theaterShares.filter { $0.status == .active }.count
@@ -331,11 +332,20 @@ struct CargoTransfersView: View {
         (model.snapshot?.transfers ?? []).filter { !model.undoQueue.hides(.transfer($0.id)) }
     }
 
+    /// The jobs of the download sources (YouTube), beside the Put.io transfers.
+    private var downloadJobs: [CargoDownloadJob] { model.snapshot?.downloadJobs ?? [] }
+
     var body: some View {
         List {
-            if model.snapshot != nil, transfers.isEmpty {
+            if model.snapshot != nil, transfers.isEmpty, downloadJobs.isEmpty {
                 ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
             }
+                ForEach(downloadJobs) { job in
+                    CargoMediaLine(
+                        title: job.title, subtitle: job.statusLine, posterURL: nil,
+                        progress: job.state == .running ? job.progress : nil
+                    )
+                }
                 ForEach(sort.ordered(transfers, date: { $0.updatedAt }, title: { name(for: $0) })) { transfer in
                     let libraryItem = model.libraryMatch(for: transfer)
                     transferRow(transfer, libraryItem: libraryItem)
@@ -727,8 +737,9 @@ struct CargoLibraryView: View {
                 if visibleItems.isEmpty {
                     libraryEmptyState
                 } else {
+                    // A video has a 16:9 thumbnail, not a poster. Videos list below the poster grid.
                     CargoPosterGrid {
-                        ForEach(visibleItems) { item in
+                        ForEach(visibleItems.filter { $0.kind != .video }) { item in
                             Button {
                                 selectedDetail = detail(for: item)
                             } label: {
@@ -744,6 +755,13 @@ struct CargoLibraryView: View {
                             .contextMenu { libraryMenu(item) }
                         }
                     }
+                    let videos = visibleItems.filter { $0.kind == .video }
+                    if !videos.isEmpty {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(videos) { videoRow($0) }
+                        }
+                        .padding(.top, 12)
+                    }
                 }
             }
             .padding()
@@ -755,6 +773,10 @@ struct CargoLibraryView: View {
                     libraryEmptyState
                 } else {
                     ForEach(visibleItems) { item in
+                        if item.kind == .video {
+                            videoRow(item)
+                                .swipeActions(edge: .trailing) { keepSwipe(item) }
+                        } else {
                         Button {
                             selectedDetail = detail(for: item)
                         } label: {
@@ -769,10 +791,26 @@ struct CargoLibraryView: View {
                         .buttonStyle(.plain)
                         .contextMenu { libraryMenu(item) }
                         .swipeActions(edge: .trailing) { keepSwipe(item) }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// A downloaded video: thumbnail, channel and duration, with Play beside it. It has no title page.
+    private func videoRow(_ item: CargoRemoteLibraryItem) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            CargoMediaLine(
+                title: item.title, subtitle: item.videoDetailLine, posterURL: item.thumbnailURL,
+                badge: statusBadge(for: item), isVideo: true
+            )
+            CargoPlayButton(
+                itemID: item.id, style: .row, busy: openingPlayback != nil,
+                menuItem: model.snapshot.flatMap { CargoTitleMenu.videoSections(for: $0.videoMenuState(for: item), supported: [.play]).first?.items.first }
+            ) { openingPlayback = $0 }
+        }
+        .contextMenu { libraryMenu(item) }
     }
 
     /// Keep Forever for a title in Leaving Soon.
@@ -808,6 +846,13 @@ struct CargoLibraryView: View {
     }
 
     @ViewBuilder private func libraryMenu(_ item: CargoRemoteLibraryItem) -> some View {
+        if item.kind == .video {
+            CargoVideoMenuView(
+                item: item, busy: openingPlayback != nil,
+                onLocal: { openingPlayback = $0 }, onTrash: { model.trashLibraryItemWithUndo(itemID: item.id) }
+            )
+            CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
+        } else {
         CargoTitleMenuView(
             title: item.personalTitle,
             handlers: [
@@ -823,6 +868,7 @@ struct CargoLibraryView: View {
             onShare: { theaterSelection = $0 }
         )
         CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
+        }
     }
 
     private var libraryEmptyState: some View {

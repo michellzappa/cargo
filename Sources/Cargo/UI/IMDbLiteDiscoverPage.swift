@@ -43,7 +43,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private lazy var scopePicker: NSPopUpButton = {
         let picker = NSPopUpButton(frame: .zero, pullsDown: false)
-        picker.addItems(withTitles: CargoDiscoverScope.allCases.map(\.label))
+        picker.addItems(withTitles: CargoDiscoverScope.available(youtubeReady: false).map(\.label))
         picker.target = self
         picker.action = #selector(changeScope(_:))
         picker.setAccessibilityLabel("Search scope")
@@ -161,9 +161,12 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load Discover", detail: loadError)
         }
         if isLoading || lookup.isLoading {
-            return EmptyState(symbol: "sparkles", title: "Loading…", detail: "Fetching results from TMDB.")
+            return EmptyState(
+                symbol: "sparkles", title: "Loading…",
+                detail: scope == .youtube ? "Searching YouTube." : "Fetching results from TMDB."
+            )
         }
-        if !coordinator.hasTMDBKey && !coordinator.isRemoteClientMode {
+        if !coordinator.hasTMDBKey && !coordinator.isRemoteClientMode && scope != .youtube {
             return EmptyState(
                 symbol: "sparkles",
                 title: "Add a TMDB API key",
@@ -213,7 +216,27 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         updatePresentation()
     }
 
+    /// The scope list. YouTube shows only while the resident has the key and the tools. When it goes, the
+    /// page falls back to Titles.
+    private func refreshScopePicker() {
+        let scopes = CargoDiscoverScope.available(youtubeReady: coordinator.dashboardYouTubeReady)
+        if scopePicker.numberOfItems != scopes.count {
+            scopePicker.removeAllItems()
+            scopePicker.addItems(withTitles: scopes.map(\.label))
+        }
+        if let index = scopes.firstIndex(of: scope) {
+            scopePicker.selectItem(at: index)
+        } else {
+            scope = .titles
+            lookup.clear()
+            scopePicker.selectItem(at: 0)
+            searchField.stringValue = browser.searchText
+            DispatchQueue.main.async { [weak self] in self?.reload() }
+        }
+    }
+
     override func refreshAccessories() {
+        refreshScopePicker()
         let isTitlesMode = scope == .titles
         let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
         kindSegment.isHidden = !isTitlesMode
@@ -266,6 +289,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                         id: match.id, title: company.name, details: [company.originCountry].compactMap { $0 },
                         thumbnail: company.logoURL.flatMap(URL.init(string:)), primaryAction: open, menuActions: [open]
                     )
+                case .video(let row):
+                    return youtubeRow(for: row)
                 }
             })]
         }
@@ -290,6 +315,33 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         list.view.isHidden = showsTitleCard || showingGrid
         posterGridController.view.isHidden = !showingGrid
         schedulePaginationCheck()
+    }
+
+    /// One YouTube result: thumbnail, channel, length and age, with Play now and Get.
+    /// `CargoYouTubeResultRow` in CargoRemoteKit owns the text.
+    private func youtubeRow(for row: CargoYouTubeResultRow) -> ListRow {
+        let state = coordinator.youtubeGetState(videoID: row.videoID)
+        let get = RowAction(title: CargoTitleMenu.get.title, isEnabled: state.canGet) { [weak self] in
+            self?.run { try await self?.coordinator.getYouTube(videoID: row.videoID, title: row.title) }
+        }
+        let playNow = coordinator.playNowRowAction(row)
+        var details = [row.detailLine].filter { !$0.isEmpty }
+        var badge: StatusBadge?
+        var progress: Double?
+        switch state {
+        case .available:
+            break
+        case .inProgress(let job):
+            details.append(job.statusLine)
+            badge = .neutral(state.label)
+            progress = job.state == .running ? job.progress : nil
+        case .inLibrary:
+            badge = .success(state.label)
+        }
+        return ListRow(
+            id: "video-\(row.id)", title: row.title, details: details, badge: badge, progress: progress,
+            thumbnail: row.thumbnailURL, primaryAction: playNow ?? get, menuActions: [playNow, get].compactMap { $0 }
+        )
     }
 
     private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
@@ -742,6 +794,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             guard let coordinator else { throw CancellationError() }
             if scope == .people {
                 return .init(people: try await coordinator.imdbLitePeople(query: query, page: page))
+            }
+            if scope == .youtube {
+                return .init(videos: try await coordinator.searchYouTube(query: query))
             }
             return .init(companies: try await coordinator.imdbLiteCompanies(query: query), query: query)
         }

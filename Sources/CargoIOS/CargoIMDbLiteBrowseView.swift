@@ -44,7 +44,7 @@ struct CargoIMDbLiteBrowseView: View {
             placement: .navigationBarDrawer(displayMode: .always), prompt: Text(scope.prompt)
         )
         .searchScopes(Binding(get: { scope }, set: { changeScope($0) }), activation: .onSearchPresentation) {
-            ForEach(CargoDiscoverScope.allCases) { choice in
+            ForEach(CargoDiscoverScope.available(youtubeReady: model.isYouTubeReady)) { choice in
                 Text(choice.label).tag(choice)
             }
         }
@@ -53,6 +53,9 @@ struct CargoIMDbLiteBrowseView: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .onChange(of: searchPresented) { _, _ in leaveDismissedSearch() }
+        .onChange(of: model.isYouTubeReady) { _, ready in
+            if !ready, scope == .youtube { changeScope(.titles) }
+        }
         .toolbar {
             if scope == .titles {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -300,6 +303,9 @@ struct CargoIMDbLiteBrowseView: View {
                 .buttonStyle(.plain)
             case .company(let company):
                 companyRow(company)
+            case .video(let row):
+                CargoYouTubeResultView(row: row, busy: openingPlayback != nil) { openingPlayback = $0 }
+                Divider()
             }
         }
         if let error = lookup.error {
@@ -528,6 +534,9 @@ struct CargoIMDbLiteBrowseView: View {
         lookup.search(scope: scope, text: query, debounce: debounce) { [model] scope, text, page in
             if scope == .people {
                 return .init(people: try await model.searchIMDbLitePeople(query: text, page: page))
+            }
+            if scope == .youtube {
+                return .init(videos: try await model.searchYouTube(query: text))
             }
             return .init(companies: try await model.searchIMDbLiteCompanies(query: text), query: text)
         }

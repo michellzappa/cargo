@@ -157,6 +157,12 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   `CargoTVOSHitActions` and the title page More menu. Apple TV has no Follow,
   because its client model has no subscription command. A page supplies only
   the actions it alone can run. Never name a title action in a page.
+- A downloaded YouTube video has no `CargoTitleState` (no TMDB or IMDb ID). Its menu is
+  `CargoTitleMenu.videoSections` with `CargoVideoMenuState`: Play or Resume, Keep Forever
+  and Trash. A YouTube search result is `CargoYouTubeResultRow` (CargoRemoteKit): the apps
+  only render it. Get state is `snapshot.youtubeGetState(videoID:)`. The YouTube scope, Get
+  and Play now show only while `snapshot.isYouTubeReady` (the key and every tool). A YouTube
+  search runs on submit, never while the person types, because each search costs API quota.
 - A title page shows the primary item and one More menu from `CargoTitleMenu.pageActions`
   on every platform. The More menu lists the page extras (Start Over, Find Releases, Watch
   Trailer) first. Never add a flat button for a title action to a page.
