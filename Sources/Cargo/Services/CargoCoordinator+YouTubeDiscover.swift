@@ -6,6 +6,7 @@ import Foundation
 extension CargoCoordinator {
     func makeYouTubeDiscover() -> YouTubeDiscoverService {
         let service = YouTubeDiscoverService(client: youtubeClient)
+        service.inputs.followedChannelIDs = { [weak self] in self?.state.youtubeFollows.map(\.channelID) ?? [] }
         service.inputs.region = { TMDBClient.watchRegion }
         service.inputs.excludedVideoIDs = { [weak self] in self?.youtubeDiscoverExcludedVideoIDs() ?? [] }
         service.inputs.derivedSignals = { [weak self] in self?.youtubeDiscoverDerivedSignals() ?? [] }

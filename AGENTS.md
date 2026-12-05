@@ -376,6 +376,8 @@ ADR 0003 (`docs/adr/0003-youtube-discovery.md`) is the spec. Every number sits i
   person opens does not count. Never add a Discover call outside that task.
 - Routes: `/v1/youtube/discover` and `/v1/youtube/feedback`. CLI: `youtube discover`,
   `youtube feedback`. A feedback name is `CargoYouTubeFeedbackAction`, one list for every screen.
+- The Following source reads `state.youtubeFollows` (#248) through `inputs.followedChannelIDs`. Follow and
+  Unfollow record a signal with `noteChannel` in `CargoCoordinator+YouTubeFollow.swift`.
 - The screens draw `CargoYouTubeDiscoverState` and never rank. A hide goes through `CargoUndoQueue`
   (`.discoverVideo`, `.discoverChannel`) and the screen filters with `state.hiding(videoID:)` and
   `hiding(channelID:)`. The feedback goes to the resident after the undo delay. Add a new row in the
