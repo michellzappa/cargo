@@ -54,6 +54,13 @@ struct CargoTVOSHomeView: View {
         // Back at the root of another tab returns to Home before it leaves Cargo.
         .environment(\.cargoBackToHome, tab == .home || tab == nil ? nil : { tab = .home })
         .modifier(CargoTVOSSidebarHeader())
+        // Saved data before the resident answers: dimmed and without colour. The
+        // animation covers only these two effects, not the new data.
+        .animation(.easeInOut(duration: 0.8)) { content in
+            content
+                .saturation(model.isWaitingForResident ? 0 : 1)
+                .brightness(model.isWaitingForResident ? -0.25 : 0)
+        }
         .onChange(of: model.pendingTitleID) { _, id in
             if id != nil { tab = .home }
         }
@@ -61,7 +68,9 @@ struct CargoTVOSHomeView: View {
             CargoTVOSToastHost(compact: false)
                 .padding(.bottom, 8)
         }
-        .task { await model.refresh() }
+        .task(id: model.isConnected) {
+            if model.isConnected { await model.refresh() }
+        }
     }
 }
 
@@ -82,7 +91,7 @@ private struct CargoTVOSSidebarHeader: ViewModifier {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(model.residentName ?? "Cargo")
                         .font(.cargoCardTitle)
-                    Text(model.isConnected ? "Connected" : "Not connected")
+                    Text(model.isConnected ? "Connected" : model.isWaitingForResident ? "Connecting" : "Not connected")
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                 }
@@ -112,7 +121,7 @@ struct CargoTVOSToastHost: View {
             showsActions: !compact
         ) { toast in
             switch toast.kind {
-            case .connection: Task { await model.refresh() }
+            case .connection: Task { await model.retryConnection() }
             case .undo: model.undoQueue.undoAll()
             case .error, .info: break
             }
@@ -125,22 +134,26 @@ struct CargoTVOSToastHost: View {
     }
 }
 
-/// A paired TV whose resident has not answered yet. It never shows the
-/// pairing code: pairing is only for a TV without a saved token.
+/// A paired TV whose resident has not answered yet and that has no saved data
+/// for Home. It never shows the pairing code: pairing is only for a TV without a
+/// saved token. The words show only when the connect takes longer than 2 seconds.
 struct CargoTVOSReconnectView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var confirmForget = false
+    @State private var showsConnectingText = false
 
     private var name: String { model.residentName ?? "your Mac" }
     private var isTrying: Bool { model.isConnecting || model.connectionError == nil }
 
     var body: some View {
         VStack(spacing: 36) {
-            CargoBrandMark(side: 140)
+            CargoTVOSGlowingMark(isBreathing: isTrying)
             if isTrying {
                 Text("Connecting to \(name)…")
                     .font(.cargoSection)
                     .foregroundStyle(.secondary)
+                    .opacity(showsConnectingText ? 1 : 0)
+                    .animation(.easeIn(duration: 0.8), value: showsConnectingText)
             } else {
                 Text("Cannot reach \(name)")
                     .font(.cargoSection)
@@ -172,11 +185,8 @@ struct CargoTVOSReconnectView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .cargoScreenBackground()
         .task {
-            while !Task.isCancelled, !model.isConnected, model.hasSavedResident {
-                try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled, !model.isConnecting else { continue }
-                await model.restoreConnection()
-            }
+            try? await Task.sleep(for: .seconds(2))
+            showsConnectingText = true
         }
         .confirmationDialog("Forget \(name)?", isPresented: $confirmForget) {
             Button("Forget", role: .destructive) {
@@ -186,5 +196,40 @@ struct CargoTVOSReconnectView: View {
         } message: {
             Text("Cargo removes the saved token from this Apple TV. You will need to pair it again.")
         }
+    }
+}
+
+/// The play mark on a soft gold glow. While the TV connects, the glow breathes
+/// in place of a spinner. With Reduce Motion it stays still.
+private struct CargoTVOSGlowingMark: View {
+    let isBreathing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        CargoBrandMark(side: 140)
+            .background {
+                if isBreathing && !reduceMotion {
+                    glow.phaseAnimator([false, true]) { content, isUp in
+                        content
+                            .scaleEffect(isUp ? 1.08 : 0.9)
+                            .opacity(isUp ? 1 : 0.45)
+                    } animation: { _ in
+                        .easeInOut(duration: 1.6)
+                    }
+                } else {
+                    glow.opacity(0.6)
+                }
+            }
+    }
+
+    private var glow: some View {
+        Circle()
+            .fill(RadialGradient(
+                colors: [CargoTVOSTheme.accent.opacity(0.38), CargoTVOSTheme.accent.opacity(0.12), .clear],
+                center: .center, startRadius: 0, endRadius: 240
+            ))
+            .frame(width: 480, height: 480)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

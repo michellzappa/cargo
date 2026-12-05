@@ -63,6 +63,10 @@ final class CargoTVOSClientModel {
     private let sharedCredentials = CargoSharedCredentialStore()
     private var pendingLink: CargoDeepLink?
     private let topShelfCache = CargoTopShelfCacheStore()
+    private let savedSnapshot = CargoTVOSSavedSnapshot()
+    /// True after the first connect of a launch from saved data failed. Home then
+    /// leaves its dimmed look and the connection toast explains the state.
+    private(set) var restoreFailed = false
 
     private struct PlaybackConnection {
         let api: CargoRemoteAPIClient
@@ -83,6 +87,8 @@ final class CargoTVOSClientModel {
         hasSavedResident = CargoSharedCredentialStore().read() != nil
             || (!address.isEmpty && CargoTVOSCredentials().readToken()?.isEmpty == false)
         lastCommandID = UserDefaults.standard.string(forKey: "lastPlayerCommandID").flatMap(UUID.init)
+        // A paired TV opens Home at once from the last saved snapshot.
+        if hasSavedResident { snapshot = savedSnapshot.read() }
         codePairing.onApproved = { [weak self] address, token in
             guard let self else { return nil }
             await self.connect(address: address, token: token)
@@ -98,6 +104,14 @@ final class CargoTVOSClientModel {
 
     var isConnected: Bool { api != nil && snapshot != nil }
 
+    /// True while Home shows the saved snapshot of an earlier launch and the resident
+    /// has not answered yet. Actions need the resident and stay off.
+    var isShowingSavedData: Bool { api == nil && snapshot != nil }
+
+    /// True during the first connect of a launch from saved data. Home shows dimmed
+    /// and without colour until the resident answers or the connect fails.
+    var isWaitingForResident: Bool { isShowingSavedData && !restoreFailed }
+
     /// What the connection toast rule reads. The pairing and reconnect screens
     /// own the first connect: until a snapshot arrives, no toast shows.
     var toastInput: CargoConnectionToastRule.Input {
@@ -107,7 +121,10 @@ final class CargoTVOSClientModel {
         } else {
             phase = connectionError == nil ? .connected : .down
         }
-        return .init(phase: phase, residentName: residentName, hasSnapshot: snapshot != nil, isFirstConnect: !isConnected)
+        return .init(
+            phase: phase, residentName: residentName, hasSnapshot: snapshot != nil,
+            isFirstConnect: snapshot == nil, isRestoring: isShowingSavedData
+        )
     }
 
     /// The Library without the titles that wait in the Trash undo queue.
@@ -362,13 +379,32 @@ final class CargoTVOSClientModel {
         let address = stored?.address ?? residentAddress
         guard !address.isEmpty, let token = stored?.token ?? credentials.readToken(), !token.isEmpty else {
             hasSavedResident = false
+            dropSavedSnapshot()
             return
         }
         await connect(address: address, token: token)
-        if !isConnected, tokenRejected {
+        guard !isConnected else { return }
+        restoreFailed = true
+        if tokenRejected {
             connectionError = "\(residentName ?? "The resident") no longer accepts this Apple TV. Pair it again."
             hasSavedResident = false
+            dropSavedSnapshot()
         }
+    }
+
+    /// The Retry of the connection toast: a new connect while Home shows saved data, else a refresh.
+    func retryConnection() async {
+        if api == nil {
+            await restoreConnection()
+        } else {
+            await refresh()
+        }
+    }
+
+    /// Without a resident, saved data has no use: the TV shows pairing.
+    private func dropSavedSnapshot() {
+        savedSnapshot.clear()
+        if api == nil { snapshot = nil }
     }
 
     func connectFromPairingInput() async {
@@ -429,7 +465,7 @@ final class CargoTVOSClientModel {
             UserDefaults.standard.set(remotePresence.residentName, forKey: "residentName")
             startPolling()
             startScreen()
-            writeTopShelfCache()
+            persistSnapshot()
             consumePendingLink()
         } catch {
             if registeredPresence { _ = try? await remote.unregisterPresence(clientID: clientID) }
@@ -470,6 +506,8 @@ final class CargoTVOSClientModel {
         credentials.deleteToken()
         sharedCredentials.delete()
         topShelfCache.clear()
+        savedSnapshot.clear()
+        restoreFailed = false
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
@@ -488,7 +526,7 @@ final class CargoTVOSClientModel {
             snapshot = newSnapshot
             lastRefreshAt = Date()
             connectionError = nil
-            writeTopShelfCache()
+            persistSnapshot()
             return nil
         } catch {
             // One failed request is not an outage. Report down only after the
@@ -576,7 +614,7 @@ final class CargoTVOSClientModel {
         issuedBy: String? = nil
     ) async {
         guard let api, isConnected else {
-            playbackError = "Connect Cargo to play from your Library."
+            playbackError = "Cargo cannot reach \(residentName ?? "your Mac"). Check that the Mac is awake and Cargo is open."
             return
         }
         do {
@@ -904,7 +942,7 @@ final class CargoTVOSClientModel {
                     self.snapshot = try await api.snapshot()
                     self.lastRefreshAt = Date()
                     self.connectionError = nil
-                    self.writeTopShelfCache()
+                    self.persistSnapshot()
                 } catch {
                     // Playback proves the link only if health checks agree: a slow
                     // snapshot is not an outage.
@@ -1071,10 +1109,14 @@ final class CargoTVOSClientModel {
     /// Writes the Top Shelf poster cache from the snapshot. Asks tvOS to reload
     /// the Top Shelf only when the posters change. The extension reads the
     /// cache and makes no network call.
-    private func writeTopShelfCache() {
-        guard let snapshot else { return }
+    /// Saves a fresh snapshot for the Top Shelf and for the next launch.
+    private func persistSnapshot() {
+        guard let snapshot, api != nil else { return }
         if topShelfCache.write(CargoTopShelfCache(snapshot: snapshot)) {
             TVTopShelfContentProvider.topShelfContentDidChange()
+        }
+        Task.detached(priority: .utility) { [savedSnapshot] in
+            savedSnapshot.write(snapshot)
         }
     }
 

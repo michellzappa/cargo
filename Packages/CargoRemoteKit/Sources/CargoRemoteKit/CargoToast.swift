@@ -73,6 +73,8 @@ public enum CargoLinkPhase: Equatable, Sendable {
 public struct CargoConnectionToastRule: Sendable {
     public static let graceSeconds: TimeInterval = 3
     public static let recoveredSeconds: TimeInterval = 2
+    /// The wait before a launch from saved data says that it connects.
+    public static let restoringGraceSeconds: TimeInterval = 1.5
     private static let outageSeconds: TimeInterval = 10
 
     public struct Input: Equatable, Sendable {
@@ -85,16 +87,21 @@ public struct CargoConnectionToastRule: Sendable {
         /// True after the user chose Disconnect. A link the user ended is not an
         /// outage, so nothing shows until the user connects again.
         public var isUserDisconnected: Bool
+        /// True while the app shows saved data from an earlier launch and the
+        /// resident has not answered yet. The toast then says "Connecting", and
+        /// "Can't reach" stays until the resident answers.
+        public var isRestoring: Bool
 
         public init(
             phase: CargoLinkPhase, residentName: String?, hasSnapshot: Bool, isFirstConnect: Bool,
-            isUserDisconnected: Bool = false
+            isUserDisconnected: Bool = false, isRestoring: Bool = false
         ) {
             self.phase = phase
             self.residentName = residentName
             self.hasSnapshot = hasSnapshot
             self.isFirstConnect = isFirstConnect
             self.isUserDisconnected = isUserDisconnected
+            self.isRestoring = isRestoring
         }
     }
 
@@ -105,6 +112,7 @@ public struct CargoConnectionToastRule: Sendable {
     public init() {}
 
     public mutating func update(_ new: Input, now: Date) {
+        let grace = input.isRestoring ? Self.restoringGraceSeconds : Self.graceSeconds
         input = new
         if new.isFirstConnect || new.isUserDisconnected {
             downSince = nil
@@ -113,7 +121,7 @@ public struct CargoConnectionToastRule: Sendable {
         }
         switch new.phase {
         case .connected:
-            if let downSince, now.timeIntervalSince(downSince) >= Self.graceSeconds {
+            if let downSince, now.timeIntervalSince(downSince) >= grace {
                 recoveredAt = now
             }
             downSince = nil
@@ -128,6 +136,16 @@ public struct CargoConnectionToastRule: Sendable {
     public func toast(now: Date) -> CargoToast? {
         guard !input.isFirstConnect, !input.isUserDisconnected else { return nil }
         let name = input.residentName.flatMap { $0.isEmpty ? nil : $0 } ?? "your Mac"
+        if input.isRestoring {
+            guard let downSince, now.timeIntervalSince(downSince) >= Self.restoringGraceSeconds else { return nil }
+            if input.phase == .connecting {
+                return CargoToast(
+                    id: "connection.restoring", kind: .connection, symbol: "arrow.triangle.2.circlepath",
+                    message: "Connecting to \(name)…"
+                )
+            }
+            return downToast(name: name)
+        }
         if let downSince, (Self.graceSeconds..<Self.outageSeconds).contains(now.timeIntervalSince(downSince)) {
             if input.phase == .connecting {
                 return CargoToast(
@@ -135,12 +153,7 @@ public struct CargoConnectionToastRule: Sendable {
                     message: "Reconnecting to \(name)…", tint: .warning, showsProgress: true
                 )
             }
-            return CargoToast(
-                id: "connection.down", kind: .connection, symbol: "wifi.exclamationmark",
-                message: "Can't reach \(name)",
-                detail: input.hasSnapshot ? "Showing saved data" : nil,
-                actionLabel: "Retry", tint: .warning
-            )
+            return downToast(name: name)
         }
         if let recoveredAt, now.timeIntervalSince(recoveredAt) < Self.recoveredSeconds {
             return CargoToast(
@@ -151,8 +164,21 @@ public struct CargoConnectionToastRule: Sendable {
         return nil
     }
 
+    private func downToast(name: String) -> CargoToast {
+        CargoToast(
+            id: "connection.down", kind: .connection, symbol: "wifi.exclamationmark",
+            message: "Can't reach \(name)",
+            detail: input.hasSnapshot ? "Showing saved data" : nil,
+            actionLabel: "Retry", tint: .warning
+        )
+    }
+
     /// The next moment when `toast(now:)` changes without a new input.
     public func nextChange(now: Date) -> Date? {
+        if input.isRestoring, let downSince {
+            let starts = downSince.addingTimeInterval(Self.restoringGraceSeconds)
+            return now < starts ? starts : nil
+        }
         if let downSince {
             let starts = downSince.addingTimeInterval(Self.graceSeconds)
             let ends = downSince.addingTimeInterval(Self.outageSeconds)

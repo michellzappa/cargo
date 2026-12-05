@@ -5,8 +5,9 @@ import UIKit
 /// The one place for the Apple TV look: background, accent, sizes, type and
 /// button shapes. Views use these tokens and never their own values.
 enum CargoTVOSTheme {
-    /// Every screen sits on this near-black background.
-    static let background = Color(red: 0.035, green: 0.035, blue: 0.043)
+    /// Every screen sits on this near-black background. The launch screen uses
+    /// the same color asset, so a launch shows no black frame before Home.
+    static let background = Color("CargoTVBackground")
     /// The Cargo gold from `Theme.xcassets`, shared with Mac and iPhone.
     static let accent = Color("CargoAccent")
 
