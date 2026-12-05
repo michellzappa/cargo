@@ -368,8 +368,11 @@ final class CargoRemoteAPIRouter {
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try postPlayerState(request, requestID: requestID, clientID: clientID)
         case "/v1/players/commands":
-            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return try postPlayerCommand(request, requestID: requestID, clientID: clientID)
+            switch request.method {
+            case "POST": return try postPlayerCommand(request, requestID: requestID, clientID: clientID)
+            case "GET": return success(playerRegistry.commandReceipts(), requestID: requestID)
+            default: throw CargoRemoteAPIError.methodNotAllowed
+            }
         case "/v1/players/commands/next":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await nextPlayerCommand(request, requestID: requestID, clientID: clientID)
@@ -1002,7 +1005,7 @@ final class CargoRemoteAPIRouter {
             action: body.action
         )
         do {
-            try playerRegistry.enqueue(command)
+            try playerRegistry.enqueue(command, screenName: peer?.name ?? known?.name)
         } catch {
             throw CargoRemoteAPIError.playerQueueFull
         }

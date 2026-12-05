@@ -122,6 +122,8 @@ enum CargoCLI {
       streams                  Mac CPU and Cargo's share of it (ffmpeg apart), and every active stream: title, screen,
                                mode (direct, remux, transcode), delivered rate now, source resolution, codec and bitrate
       players                  the player state of every connected screen
+      players commands         the player commands of the last minutes, oldest first: screen, sender and status
+                               (pending, delivered, or expired when the screen did not take it in 60 s)
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
                                sleep takes minutes (1 to 600), end (end of the episode) or off.
@@ -256,6 +258,9 @@ enum CargoCLI {
         case "streams":
             return try await residentData(path: "/v1/diagnostics/streams")
         case "players":
+            if arguments.dropFirst().first == "commands" {
+                return filtered(try await residentData(path: "/v1/players/commands"), options: options)
+            }
             return filtered(try await residentData(path: "/v1/players"), options: options)
         case "player":
             return try await player(Array(arguments.dropFirst()))
