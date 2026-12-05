@@ -6,6 +6,7 @@ final class KeychainStore {
     private let service = "app.cargo.Cargo"
     private let account = "putio-access-token"
     private let chillAccount = "chill-user-token"
+    private let youtubeAccount = "youtube-api-key"
     private let tmdbAccount = "tmdb-api-key"
     private let omdbAccount = "omdb-api-key"
     private let openSubtitlesAccount = "opensubtitles-password"
@@ -38,6 +39,10 @@ final class KeychainStore {
     func readChillToken() -> String? { read(account: chillAccount) }
     func saveChillToken(_ token: String) throws { try save(token, account: chillAccount) }
     func deleteChillToken() throws { try delete(account: chillAccount) }
+
+    func readYouTubeKey() -> String? { read(account: youtubeAccount) }
+    func saveYouTubeKey(_ key: String) throws { try save(key, account: youtubeAccount) }
+    func deleteYouTubeKey() throws { try delete(account: youtubeAccount) }
 
     func readOpenSubtitlesPassword() -> String? { read(account: openSubtitlesAccount) }
     func saveOpenSubtitlesPassword(_ password: String) throws {

@@ -594,6 +594,13 @@ enum CargoMCP {
             arguments: { _ in ["streams"] }
         ),
         Tool(
+            name: "cargo_youtube_status",
+            description: "The YouTube setup on the resident: whether the Data API key is set (never the key), and whether yt-dlp, deno and ffmpeg are found, with the yt-dlp version. Says what is missing and the command that fixes it.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["youtube", "status"] }
+        ),
+        Tool(
             name: "cargo_players",
             description: "The player state of every connected screen (Apple TV, iPhone): status, title, position, tracks and the screen ID.",
             properties: listOptions,

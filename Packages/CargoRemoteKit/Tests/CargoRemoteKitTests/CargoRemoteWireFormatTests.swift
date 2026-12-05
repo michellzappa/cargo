@@ -120,9 +120,15 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 5)
+        XCTAssertEqual(fixtures.count, 7)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
+            case "youtube":
+                if name == "youtube_status" {
+                    try assertRoundTrip(CargoYouTubeStatus.self, json, name)
+                } else {
+                    try assertRoundTrip(CargoLocalYouTubeRequest.self, json, name)
+                }
             case "hit": try assertRoundTrip(CargoSearchHit.self, json, name)
             case "ref": try assertRoundTrip(CargoAcquisitionRef.self, json, name)
             case "job": try assertRoundTrip(CargoDownloadJob.self, json, name)
@@ -148,6 +154,31 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertEqual(try text(CargoDownloadJob(
             id: "job-2", sourceID: "youtube", title: "B video", state: .failed, error: "yt-dlp failed"
         )), fixtures["job_failed"])
+        XCTAssertEqual(try text(CargoYouTubeStatus(keySet: false, tools: [
+            CargoYouTubeTool(name: "yt-dlp", found: true, version: "2026.11.30"),
+            CargoYouTubeTool(name: "deno", found: false),
+            CargoYouTubeTool(name: "ffmpeg", found: true)
+        ])), fixtures["youtube_status"])
+        XCTAssertEqual(try text(CargoLocalYouTubeRequest(action: .setKey, key: "k")), fixtures["youtube_request"])
+    }
+
+    func testYouTubeStatusSaysWhatIsMissingAndHowToFixIt() {
+        let none = CargoYouTubeStatus(keySet: false, tools: CargoYouTubeStatus.toolNames.map { CargoYouTubeTool(name: $0, found: false) })
+        XCTAssertFalse(none.isReady)
+        XCTAssertEqual(none.summary, "No API key · Missing yt-dlp, deno, ffmpeg")
+        XCTAssertEqual(none.installCommand, "brew install yt-dlp deno ffmpeg")
+        XCTAssertEqual(none.fixes.count, 2)
+        let ready = CargoYouTubeStatus(keySet: true, tools: CargoYouTubeStatus.toolNames.map { CargoYouTubeTool(name: $0, found: true) })
+        XCTAssertTrue(ready.isReady)
+        XCTAssertEqual(ready.connection, CargoRemoteConnection(connected: true, status: "Ready"))
+        XCTAssertTrue(ready.fixes.isEmpty)
+    }
+
+    func testOlderResidentSnapshotHasNoYouTubeConnection() throws {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try fixture("RemoteWireSnapshot").utf8)) as? [String: Any])
+        XCTAssertNotNil(object.removeValue(forKey: "youtube"))
+        let snapshot = try decoder.decode(CargoRemoteSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(snapshot.youtube)
     }
 
     func testEventKeepsItsWireFormat() throws {

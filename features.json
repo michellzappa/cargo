@@ -1308,6 +1308,19 @@
       ]
     },
     {
+      "id": "youtube-setup",
+      "name": "YouTube key and tool check",
+      "area": "YouTube",
+      "owner": "CargoYouTubeStatus (CargoRemoteKit), /v1/local/youtube",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "Settings live on the resident."
+    },
+    {
       "id": "youtube-search",
       "name": "Search YouTube",
       "area": "YouTube",

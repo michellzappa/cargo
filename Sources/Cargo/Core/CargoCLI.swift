@@ -99,6 +99,10 @@ enum CargoCLI {
       imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
       list-import extract <url>              read a list page, match titles, change nothing
       list-import confirm <url> <typed-tmdb-key>...   add reviewed titles to the watchlist
+      youtube status           the YouTube setup: whether the API key is set, and whether yt-dlp, deno and ffmpeg are
+                               found (with the yt-dlp version). Says what is missing and how to fix it.
+      youtube key set          read the YouTube Data API key from stdin and save it in the Keychain: pbpaste | cargoctl youtube key set
+      youtube key clear        remove the YouTube Data API key
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
       streams                  Mac CPU and Cargo's share of it (ffmpeg apart), and every active stream: title, screen,
                                mode (direct, remux, transcode), delivered rate now, source resolution, codec and bitrate
@@ -209,6 +213,9 @@ enum CargoCLI {
         }
         if command == "cleanup" {
             return try await handleCleanup(Array(arguments.dropFirst()))
+        }
+        if command == "youtube" {
+            return try await handleYouTube(Array(arguments.dropFirst()))
         }
         if command == "health" {
             return try await handleHealth(Array(arguments.dropFirst()))
@@ -1132,6 +1139,46 @@ enum CargoCLI {
     }
 
     // MARK: - File health
+
+    /// `youtube status | key set | key clear`. The key comes from stdin, never from an argument,
+    /// so it stays out of the shell history and the process list. The output never holds the key.
+    private static func handleYouTube(_ arguments: [String]) async throws -> Any {
+        let usage = "Use cargoctl youtube status, youtube key set (key on stdin) or youtube key clear."
+        let request: CargoLocalYouTubeRequest
+        switch (arguments.first, arguments.dropFirst().first) {
+        case ("status", nil):
+            request = CargoLocalYouTubeRequest(action: .status)
+        case ("key", "clear") where arguments.count == 2:
+            request = CargoLocalYouTubeRequest(action: .clearKey)
+        case ("key", "set") where arguments.count == 2:
+            guard isatty(STDIN_FILENO) == 0 else {
+                throw Failure(message: "Pipe the key in, so it stays out of the shell history: pbpaste | cargoctl youtube key set")
+            }
+            let key = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty else { throw Failure(message: "No key on stdin.") }
+            request = CargoLocalYouTubeRequest(action: .setKey, key: key)
+        default:
+            throw Failure(message: usage)
+        }
+        let raw = try await residentData(
+            path: CargoRemoteAPIRouter.localYouTubePath,
+            method: "POST",
+            body: JSONEncoder().encode(request),
+            localOnly: true
+        )
+        guard JSONSerialization.isValidJSONObject(raw),
+              let status = try? JSONDecoder().decode(
+                  CargoYouTubeStatus.self, from: JSONSerialization.data(withJSONObject: raw)
+              ) else {
+            throw Failure(message: "The resident API returned an unexpected YouTube status.")
+        }
+        var result = raw as? [String: Any] ?? [:]
+        result["ready"] = status.isReady
+        result["summary"] = status.summary
+        result["fixes"] = status.fixes
+        return result
+    }
 
     private static func handleHealth(_ arguments: [String]) async throws -> Any {
         let snapshot = try await residentSnapshot()

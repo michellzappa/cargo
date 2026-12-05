@@ -3,5 +3,7 @@
 "hit_youtube": {"ref":{"id":"dQw4w9WgXcQ","type":"youtubeVideo"},"sourceID":"youtube","title":"A video"},
 "ref_chillEpisode": {"episode":2,"imdbID":"tt0795176","season":1,"type":"chillEpisode"},
 "job_running": {"id":"job-1","progress":0.5,"sourceID":"youtube","state":"running","title":"A video"},
-"job_failed": {"error":"yt-dlp failed","id":"job-2","sourceID":"youtube","state":"failed","title":"B video"}
+"job_failed": {"error":"yt-dlp failed","id":"job-2","sourceID":"youtube","state":"failed","title":"B video"},
+"youtube_status": {"keySet":false,"tools":[{"found":true,"name":"yt-dlp","version":"2026.11.30"},{"found":false,"name":"deno"},{"found":true,"name":"ffmpeg"}]},
+"youtube_request": {"action":"setKey","key":"k"}
 }

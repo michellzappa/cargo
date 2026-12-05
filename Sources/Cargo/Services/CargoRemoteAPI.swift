@@ -181,6 +181,8 @@ final class CargoRemoteAPIRouter {
     /// A second secret that only `cargoctl` on this Mac holds. Paired clients never get it.
     private let localCLIToken: String?
     static let localTheaterSharePath = "/v1/local/theater-share"
+    /// The YouTube key and tool check. The key travels in the body, so this route is local-only too.
+    static let localYouTubePath = "/v1/local/youtube"
     private let encoder: JSONEncoder
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
@@ -252,6 +254,10 @@ final class CargoRemoteAPIRouter {
                 // A paired client's token never opens this route.
                 guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
                 response = try await localTheaterShare(request, requestID: requestID)
+            } else if request.path == Self.localYouTubePath {
+                // A paired client's token never opens this route. It carries the API key.
+                guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
+                response = try await localYouTube(request, requestID: requestID)
             } else {
                 // Playback URLs use a short-lived capability in the query. `path`
                 // strips that query before request logging.
@@ -1093,6 +1099,23 @@ final class CargoRemoteAPIRouter {
             return success(try await sharing.createLocalTheaterShare(payload), requestID: requestID)
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo rejected the share.")
+        }
+    }
+
+    private func localYouTube(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+        guard request.body.count <= 4 * 1024,
+              let payload = try? decoder.decode(CargoLocalYouTubeRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON action: status, setKey or clearKey.")
+        }
+        if payload.action == .setKey, (payload.key ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw CargoRemoteAPIError.badRequest("Provide the API key.")
+        }
+        guard let setup = controller as? CargoLocalYouTubeSetup else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await setup.youtubeSetup(payload), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not change the YouTube key.")
         }
     }
 

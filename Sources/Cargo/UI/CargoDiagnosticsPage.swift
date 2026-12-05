@@ -17,6 +17,7 @@ final class CargoDiagnosticsPage: SettingsForm {
     private let transfers = SettingsForm.label("")
     private let problems = SettingsForm.label("")
     private let delivery = SettingsForm.label("")
+    private let ytDlp = SettingsForm.label("")
     private let players = SettingsForm.label("", wraps: true)
     private let streams = SettingsForm.label("", wraps: true)
     private let chart = NSHostingView(rootView: CargoDiagnosticsChart(samples: []))
@@ -54,10 +55,28 @@ final class CargoDiagnosticsPage: SettingsForm {
         row("Last media delivery", delivery)
         row("Problems", problems)
         note("A seek or a player closing can interrupt a transfer. Counts are for this Cargo run.")
+
+        section("YouTube")
+        row("yt-dlp", ytDlp)
+        note("YouTube breaks old yt-dlp versions often. When a download fails with an extractor error, run brew upgrade yt-dlp.")
+    }
+
+    /// Reads `yt-dlp --version` off the main actor. It runs when the page opens, not every second.
+    private func checkYtDlp() {
+        guard let executable = CargoYouTubeTools.path(of: "yt-dlp") else {
+            ytDlp.stringValue = "Not found · brew install yt-dlp"
+            return
+        }
+        ytDlp.stringValue = "Checking…"
+        Task { @MainActor [weak self] in
+            let version = await CargoYouTubeTools.ytDlpVersion(at: executable)
+            self?.ytDlp.stringValue = version.map { "Version \($0)" } ?? "Found · version unreadable"
+        }
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        checkYtDlp()
         update()
         samplingTask?.cancel()
         samplingTask = Task { @MainActor [weak self] in

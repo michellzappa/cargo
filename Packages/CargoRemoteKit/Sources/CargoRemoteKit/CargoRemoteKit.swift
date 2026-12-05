@@ -1549,6 +1549,9 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Present on residents that know about Apple TV playback. Optional so a
     /// newer client can still connect to an older resident.
     public let appleTV: CargoRemoteConnection?
+    /// The YouTube key and tool check: connected when the key is set and the tools are found.
+    /// Never holds the key. Optional so a newer client can still connect to an older resident.
+    public var youtube: CargoRemoteConnection?
     public let disk: CargoRemoteDiskUsage?
     public let remoteFolderID: Int
     public let remoteFolderName: String
@@ -1673,7 +1676,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
-        case chillSearch, watchlistStatus, watchlistURL
+        case chillSearch, watchlistStatus, watchlistURL, youtube
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
@@ -1685,6 +1688,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         putIO = try c.decode(CargoRemoteConnection.self, forKey: .putIO)
         chill = try c.decode(CargoRemoteConnection.self, forKey: .chill)
         appleTV = try c.decodeIfPresent(CargoRemoteConnection.self, forKey: .appleTV)
+        youtube = try c.decodeIfPresent(CargoRemoteConnection.self, forKey: .youtube)
         disk = try c.decodeIfPresent(CargoRemoteDiskUsage.self, forKey: .disk)
         remoteFolderID = try c.decode(Int.self, forKey: .remoteFolderID)
         remoteFolderName = try c.decode(String.self, forKey: .remoteFolderName)
