@@ -439,6 +439,31 @@ final class CargoClientModel {
         return session
     }
 
+    /// Replaces a playback session the resident lost, most often after a
+    /// restart (#195). The new session plays the same item. Nil: refused.
+    func restartPlayback(_ old: CargoRemotePlaybackSession) async -> CargoRemotePlaybackSession? {
+        guard let connection = playbackConnections[old.id] else { return nil }
+        let api = self.api ?? connection.api
+        let target = connection.target
+        guard let session = try? await api.createPlaybackSession(
+            itemID: target.itemID, season: target.season, episode: target.episode
+        ) else { return nil }
+        guard playbackConnections.removeValue(forKey: old.id) != nil else {
+            // The player closed while the new session opened.
+            try? await api.revokePlaybackSession(id: session.id)
+            return nil
+        }
+        playbackConnections[session.id] = PlaybackConnection(api: api, target: target)
+        // The resident lost the old session. A revoke is harmless if it kept it.
+        Task { try? await connection.api.revokePlaybackSession(id: old.id) }
+        return session
+    }
+
+    /// The resident name for player text. "your Mac" before the first answer.
+    var residentDisplayName: String {
+        presence?.residentName ?? UserDefaults.standard.string(forKey: "residentName") ?? "your Mac"
+    }
+
     /// Sends a player failure to the resident log.
     func reportPlaybackError(_ report: CargoPlaybackErrorReport) {
         guard let connection = playbackConnections[report.playbackSessionID] ?? api.map({

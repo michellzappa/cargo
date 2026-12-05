@@ -15,36 +15,14 @@ struct CargoTVOSRootView: View {
             }
         }
         .task { await model.restoreConnection() }
-        .fullScreenCover(item: Binding(
-            get: { model.playbackSession },
-            set: { model.playbackSession = $0 }
-        )) { session in
-            if let controller = model.playerController, controller.session.id == session.id {
-                let item = model.libraryItem(id: controller.itemID)
-                CargoTVOSPlayerView(
-                    controller: controller,
-                    startPosition: model.playbackStartPosition,
-                    artworkURL: item?.posterImageURL,
-                    overview: item?.kind == .movie ? item?.metadata?.overview : nil,
-                    genres: item.flatMap { model.details(for: $0)?.genres } ?? [],
-                    contentRating: item.flatMap { model.details(for: $0)?.certification },
-                    nextEpisode: model.nextEpisode(after: controller),
-                    seasonEpisodes: item.map { item in
-                        model.libraryEpisodes(of: item).filter { $0.season == controller.session.season }
-                    } ?? [],
-                    onPlayEpisode: { key in
-                        guard let item else { return }
-                        Task { await model.play(item, episode: key) }
-                    },
-                    onCheckpoint: { position, completed in
-                        await model.savePlaybackPosition(session, position: position, completed: completed)
-                    },
-                    onPlayNext: { Task { await model.playNextEpisode() } },
-                    onFinish: { await model.closePlayback(session) },
-                    onClose: { model.stopPlayback(sessionID: session.id) }
-                )
-                .id(session.id)
-            }
+        // The cover keys on "a player is open", not on the session. A new
+        // session (next episode, or a recovery after a resident restart)
+        // swaps the player inside the cover and never closes it.
+        .fullScreenCover(isPresented: Binding(
+            get: { model.playbackSession != nil },
+            set: { if !$0 { model.playbackSession = nil } }
+        )) {
+            CargoTVOSPlayerCover()
         }
         .alert("Can’t Play This Title", isPresented: Binding(
             get: { model.playbackError != nil },
@@ -61,6 +39,45 @@ struct CargoTVOSRootView: View {
             Button("OK") { model.actionError = nil }
         } message: {
             Text(model.actionError ?? "")
+        }
+    }
+}
+
+/// The player of the open session. `.id` gives each session a fresh view.
+private struct CargoTVOSPlayerCover: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+
+    var body: some View {
+        if let session = model.playbackSession,
+           let controller = model.playerController, controller.session.id == session.id {
+            let item = model.libraryItem(id: controller.itemID)
+            CargoTVOSPlayerView(
+                controller: controller,
+                startPosition: model.playbackStartPosition,
+                residentName: model.residentName,
+                artworkURL: item?.posterImageURL,
+                overview: item?.kind == .movie ? item?.metadata?.overview : nil,
+                genres: item.flatMap { model.details(for: $0)?.genres } ?? [],
+                contentRating: item.flatMap { model.details(for: $0)?.certification },
+                nextEpisode: model.nextEpisode(after: controller),
+                seasonEpisodes: item.map { item in
+                    model.libraryEpisodes(of: item).filter { $0.season == controller.session.season }
+                } ?? [],
+                onPlayEpisode: { key in
+                    guard let item else { return }
+                    Task { await model.play(item, episode: key) }
+                },
+                onCheckpoint: { position, completed in
+                    await model.savePlaybackPosition(session, position: position, completed: completed)
+                },
+                onPlayNext: { Task { await model.playNextEpisode() } },
+                onRecover: { position in await model.recoverPlayback(from: controller, at: position) },
+                onFinish: { await model.closePlayback(session) },
+                onClose: { model.stopPlayback(sessionID: session.id) }
+            )
+            .id(session.id)
+        } else {
+            Color.black.ignoresSafeArea()
         }
     }
 }

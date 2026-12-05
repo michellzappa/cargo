@@ -10,9 +10,15 @@ import UIKit
 /// the title metadata, the Next Episode action near the end, an Up Next
 /// countdown that plays the next episode, an Episodes tab, a Sleep Timer
 /// menu, and its panels for a failure or a resume that cannot seek yet.
+///
+/// A lost stream recovers without a click (#195). When the item fails, the
+/// error log shows HTTP 410, or the player stalls, the view checks the stream
+/// URL. A gone session gets a new one at the same position, with a short
+/// "Reconnecting" state. A control outage alone never covers the video (#202).
 struct CargoTVOSPlayerView: View {
     let controller: CargoTVOSPlayerController
     let startPosition: Double?
+    let residentName: String?
     let artworkURL: URL?
     let overview: String?
     let genres: [String]
@@ -23,6 +29,8 @@ struct CargoTVOSPlayerView: View {
     let onPlayEpisode: (CargoEpisodeKey) -> Void
     let onCheckpoint: (Double, Bool) async -> Bool
     let onPlayNext: () -> Void
+    /// Opens a new session for the same item at a position. False: refused.
+    let onRecover: (Double) async -> Bool
     let onFinish: () async -> Void
     let onClose: () -> Void
 
@@ -35,6 +43,8 @@ struct CargoTVOSPlayerView: View {
     @State private var autoplayStarted = false
     @State private var autoplayCountdown: Int?
     @State private var showsOpening = false
+    @State private var stallStartedAt: Date?
+    @State private var recoveryTask: Task<Void, Never>?
 
     /// Seconds of the Up Next countdown after the episode ends.
     private static let autoplaySeconds = 10
@@ -89,7 +99,7 @@ struct CargoTVOSPlayerView: View {
                     .accessibilityHidden(true)
                     .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
                         if status == .readyToPlay { itemReady = true }
-                        if status == .failed { showFailure(for: item) }
+                        if status == .failed { handleTrouble(.itemFailed, item: item) }
                     }
                     .onReceive(NotificationCenter.default.publisher(
                         for: AVPlayerItem.didPlayToEndTimeNotification,
@@ -115,7 +125,15 @@ struct CargoTVOSPlayerView: View {
                         for: AVPlayerItem.failedToPlayToEndTimeNotification,
                         object: item
                     )) { _ in
-                        showFailure(for: item)
+                        handleTrouble(.itemFailed, item: item)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(
+                        for: AVPlayerItem.newErrorLogEntryNotification,
+                        object: item
+                    ).receive(on: DispatchQueue.main)) { _ in
+                        guard let event = item.errorLog()?.events.last,
+                              CargoPlaybackRecovery.isSessionGone(statusCode: event.errorStatusCode) else { return }
+                        handleTrouble(.sessionGone, item: item)
                     }
             }
 
@@ -133,12 +151,8 @@ struct CargoTVOSPlayerView: View {
                 .allowsHitTesting(false)
             }
 
-            // Full screen playback hides every toast except the connection one,
-            // shown small and without a button, so it never takes focus.
-            CargoTVOSToastHost(compact: true)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 40)
-                .allowsHitTesting(false)
+            // No connection toast covers the video. The stream does not need the
+            // control link, and a lost stream shows "Reconnecting" below.
 
             if let autoplayCountdown, let nextEpisode {
                 VStack {
@@ -198,6 +212,16 @@ struct CargoTVOSPlayerView: View {
                 }
                 .padding(56)
                 .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
+            } else if controller.isReconnecting {
+                VStack(spacing: 24) {
+                    ProgressView()
+                    Text("Reconnecting to \(residentName ?? "your Mac")…")
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(48)
+                .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
+                .allowsHitTesting(false)
             } else if !isReady, showsOpening {
                 VStack(spacing: 24) {
                     ProgressView()
@@ -242,10 +266,12 @@ struct CargoTVOSPlayerView: View {
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
         }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
             updateUpNext()
+            watchForStall(now: now)
         }
         .onDisappear {
+            recoveryTask?.cancel()
             let report = checkpointPosition()
             let didComplete = completed
             player?.pause()
@@ -354,7 +380,69 @@ struct CargoTVOSPlayerView: View {
             }
         }
         isReady = true
+        controller.isReconnecting = false
         player.play()
+    }
+
+    /// A long stall can mean the resident restarted. Check the stream then.
+    private func watchForStall(now: Date) {
+        guard isReady, failure == nil, !completed, let player, let item = player.currentItem,
+              player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+            stallStartedAt = nil
+            return
+        }
+        let since = stallStartedAt ?? now
+        stallStartedAt = since
+        if now.timeIntervalSince(since) >= CargoPlaybackRecovery.stallSeconds {
+            handleTrouble(.stalled, item: item)
+        }
+    }
+
+    /// Checks the stream after a failure, a 410 or a long stall. A gone
+    /// session gets a new one at the current position. A resident that does
+    /// not answer gets `giveUpSeconds`, then the failure panel names it.
+    private func handleTrouble(_ trigger: CargoPlaybackRecovery.Trigger, item: AVPlayerItem) {
+        guard recoveryTask == nil, failure == nil, !completed else { return }
+        guard let url = URL(string: session.playbackURL) else {
+            showFailure(for: item)
+            return
+        }
+        let position = isReady ? controller.positionSeconds : (startPosition ?? 0)
+        let recoveries = controller.recoveries
+        recoveryTask = Task {
+            var sawOutage = false
+            let action = await CargoPlaybackRecovery.decide(
+                trigger: trigger,
+                recoveries: recoveries,
+                check: { await CargoPlaybackRecovery.check(url) },
+                onWaiting: {
+                    sawOutage = true
+                    controller.isReconnecting = true
+                }
+            )
+            guard !Task.isCancelled else { return }
+            switch action {
+            case .recreate:
+                controller.isReconnecting = true
+                player?.pause()
+                // On success the model swaps in a new player view.
+                if await onRecover(position) { return }
+                controller.isReconnecting = false
+                controller.fail("Cargo could not restart this stream. Open the title again.", item: item)
+            case .keepPlaying:
+                controller.isReconnecting = false
+                stallStartedAt = nil
+            case .fail, .wait:
+                controller.isReconnecting = false
+                if sawOutage {
+                    let name = residentName ?? "your Mac"
+                    controller.fail("Can’t reach \(name). Check that the Mac is awake and Cargo is open.", item: item)
+                } else {
+                    showFailure(for: item)
+                }
+            }
+            recoveryTask = nil
+        }
     }
 
     private func showFailure(for item: AVPlayerItem) {
