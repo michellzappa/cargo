@@ -130,16 +130,18 @@ build_here() {
   local build
   { read -r build; read -r commit; } < <(./scripts/build-number.sh)
   step "build $build ($commit)"
-  run "xcodegen" "fix project.yml" xcodegen generate --quiet
-  ((${#failures[@]})) && return
-  run "Mac Debug build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Debug
-  run "Mac tests" "see the failing test" xcbuild test -scheme Cargo
-  run "CargoRemoteKit tests" "see the failing test" swift test --package-path Packages/CargoRemoteKit
+  # The build stops at the first failure: the mini's time is shared.
+  brun "xcodegen" "fix project.yml" xcodegen generate --quiet &&
+  brun "Mac Debug build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Debug &&
+  brun "Mac tests" "see the failing test" xcbuild test -scheme Cargo &&
+  brun "CargoRemoteKit tests" "see the failing test" swift test --package-path Packages/CargoRemoteKit &&
   # Release is what ships; -O and strict concurrency can fail where Debug passes.
-  run "Mac Release build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Release
-  run "iOS build" "see the xcodebuild error" xcbuild build -scheme CargoIOS -sdk iphonesimulator
-  run "tvOS build" "see the xcodebuild error" xcbuild build -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator'
+  brun "Mac Release build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Release &&
+  brun "iOS build" "see the xcodebuild error" xcbuild build -scheme CargoIOS -sdk iphonesimulator &&
+  brun "tvOS build" "see the xcodebuild error" xcbuild build -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' ||
+  true
 }
+brun() { run "$@"; ((${#failures[@]} == 0)); }
 
 build() {
   if [[ -n "${CI:-}" || "${CARGO_VERIFY_LOCAL:-}" == 1 ]]; then build_here; return; fi
