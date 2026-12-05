@@ -184,6 +184,16 @@ mz runs the release cut. Agents never run it, never tag and never change
   same stack.
 - The Put.io token and the OpenSubtitles password live in the Keychain.
   Never write them to the JSON state file or to logs.
+- Apple TV launch: a paired TV opens Home at once from the last snapshot
+  (`CargoTVOSSavedSnapshot`, app Caches, Theater links removed). Home shows the
+  saved data in full colour: no dimming, because the usual connect takes under a
+  second and a dim reads as a flicker. The connection toast takes `isRestoring`: it says
+  "Connecting" after 1.5 s and "Can't reach" stays until the resident answers.
+  Actions guard on `isConnected`, never on `snapshot`. Without a saved file
+  (first pairing, tvOS purged Caches) the launch falls back to the reconnect
+  screen. The launch screen and `CargoTVOSTheme.background` share the color
+  asset `CargoTVBackground` in `Theme.xcassets` (`render-icons` rewrites
+  `TVAssets.xcassets`, so the color cannot live there).
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 
