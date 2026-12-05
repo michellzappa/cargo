@@ -52,6 +52,9 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
     public let sleepTimerEndsAt: Date?
     /// True while a sleep timer waits for the end of the item.
     public let sleepAtEndOfItem: Bool
+    /// True while the screen's app runs in front. The Apple TV app reports false
+    /// when it leaves the foreground. Older screens omit it and count as in front.
+    public let inFront: Bool
     public let updatedAt: Date
 
     public var id: UUID { screenID }
@@ -65,7 +68,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
     private enum CodingKeys: String, CodingKey {
         case screenID, screenName, platform, status, libraryItemID, title, season, episode
         case positionSeconds, durationSeconds, subtitleTrackID, audioTrackID
-        case subtitleTracks, audioTracks, errorMessage, sleepTimerEndsAt, sleepAtEndOfItem, updatedAt
+        case subtitleTracks, audioTracks, errorMessage, sleepTimerEndsAt, sleepAtEndOfItem, inFront, updatedAt
     }
 
     public init(
@@ -86,6 +89,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         errorMessage: String? = nil,
         sleepTimerEndsAt: Date? = nil,
         sleepAtEndOfItem: Bool = false,
+        inFront: Bool = true,
         updatedAt: Date
     ) {
         self.screenID = screenID
@@ -105,6 +109,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         self.errorMessage = errorMessage
         self.sleepTimerEndsAt = sleepTimerEndsAt
         self.sleepAtEndOfItem = sleepAtEndOfItem
+        self.inFront = inFront
         self.updatedAt = updatedAt
     }
 
@@ -127,6 +132,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
         sleepTimerEndsAt = try c.decodeIfPresent(Date.self, forKey: .sleepTimerEndsAt)
         sleepAtEndOfItem = try c.decodeIfPresent(Bool.self, forKey: .sleepAtEndOfItem) ?? false
+        inFront = try c.decodeIfPresent(Bool.self, forKey: .inFront) ?? true
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }
 }

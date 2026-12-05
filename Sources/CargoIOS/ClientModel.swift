@@ -834,14 +834,28 @@ final class CargoClientModel {
 
     var deviceSymbol: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
 
+    /// Apple TVs whose Cargo app runs in front, in list order.
+    var frontScreenIDs: [UUID] {
+        (snapshot?.players ?? []).filter { $0.platform == "tvOS" && $0.inFront }.map(\.screenID)
+    }
+
     var currentTarget: CargoPlayTarget {
-        if let defaultScreenID {
-            return sessionTarget ?? .screen(defaultScreenID)
-        }
-        if case .screen = lastTarget, playTargets.contains(where: { $0.target == lastTarget }) {
-            return lastTarget
-        }
-        return .thisDevice
+        CargoPlayTargetRule.resolve(
+            defaultScreenID: defaultScreenID,
+            sessionTarget: sessionTarget,
+            lastTarget: lastTarget,
+            frontScreenIDs: frontScreenIDs,
+            knownScreenIDs: playTargets.compactMap { if case .screen(let id) = $0.target { id } else { nil } }
+        )
+    }
+
+    var remoteBarVisible: Bool { featuredPlayer != nil || frontTargetScreen != nil }
+
+    /// The Apple TV that shows the remote bar: it is the current target and
+    /// runs Cargo in front.
+    var frontTargetScreen: CargoRemotePlayerState? {
+        guard case .screen(let id) = currentTarget, frontScreenIDs.contains(id) else { return nil }
+        return snapshot?.players.first { $0.screenID == id }
     }
 
     func name(of target: CargoPlayTarget) -> String {
@@ -864,6 +878,8 @@ final class CargoClientModel {
     }
 
     private func choose(_ target: CargoPlayTarget) {
+        // A local play while an Apple TV runs in front is a one-off: the TV stays the target.
+        if target == .thisDevice, defaultScreenID == nil, !frontScreenIDs.isEmpty { return }
         lastTarget = target
         sessionTarget = target
         switch target {
@@ -1156,11 +1172,6 @@ private struct CargoIOSCredentials {
 
         var errorDescription: String? { "Cargo could not save the resident token." }
     }
-}
-
-enum CargoPlayTarget: Hashable {
-    case thisDevice
-    case screen(UUID)
 }
 
 struct CargoPlayScreen: Identifiable, Equatable {

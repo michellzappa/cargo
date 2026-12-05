@@ -713,6 +713,18 @@
       }
     },
     {
+      "id": "remote-tv-default",
+      "name": "Play on an Apple TV by default while Cargo is open there, with a remote bar",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "owner": "CargoPlayTargetRule (CargoRemoteKit)"
+    },
+    {
       "id": "remote-tracks",
       "name": "Remote: pick the subtitle and audio track of a screen",
       "area": "Remote control and screens",
