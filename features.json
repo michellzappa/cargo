@@ -648,6 +648,18 @@
       ]
     },
     {
+      "id": "play-check",
+      "name": "Playback check: decode a title's first media piece and read player errors",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "cargoctl playback check and errors, cargo_playback in MCP. The screens report every player failure to the resident."
+    },
+    {
       "id": "play-seekable",
       "name": "First play is seekable without a wait for key frames",
       "area": "Playback",
@@ -865,11 +877,8 @@
         "mac": "ships",
         "ios": "ships",
         "tv": "ships",
-        "cli": "partial"
-      },
-      "refs": [
-        "cargo#216"
-      ]
+        "cli": "ships"
+      }
     },
     {
       "id": "get-follow",
@@ -890,12 +899,8 @@
         "mac": "ships",
         "ios": "ships",
         "tv": "no",
-        "cli": "partial"
-      },
-      "notes": "cargoctl lists transfers. The rest goes through cargoctl command.",
-      "refs": [
-        "cargo#216"
-      ]
+        "cli": "ships"
+      }
     },
     {
       "id": "putio-files",
@@ -1040,11 +1045,8 @@
         "mac": "ships",
         "ios": "ships",
         "tv": "ships",
-        "cli": "partial"
-      },
-      "refs": [
-        "cargo#216"
-      ]
+        "cli": "ships"
+      }
     },
     {
       "id": "trash-pending",

@@ -96,6 +96,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Skip Intro and Skip Credits | – | ○ | ○ | – | cargo#208 |
 | Sleep timer | ✓ | ✓ | ✓ | ✓ |  |
 | Playback recovers after the resident restarts | – | ◐ | ◐ | – | cargo#195, cargo#196 |
+| Playback check: decode a title's first media piece and read player errors | – | – | – | ✓ | cargoctl playback check and errors, cargo_playback in MCP. The screens report every player failure to the resident. |
 | First play is seekable without a wait for key frames | – | ○ | ○ | – | cargo#97 |
 | Remux and transcode with FFmpeg | ✓ | – | – | ✓ | The resident does the work. Clients only play. |
 | Live Activity and lock-screen controls | – | ○ | – | – | cargo#124 |
@@ -122,14 +123,14 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Get: find releases in Chill and send one to Put.io | ✓ | ✓ | ✓ | ✓ | Apple TV centers search progress in the results area. |
-| Get a season or an episode | ✓ | ✓ | ✓ | ◐ | cargo#216 |
+| Get a season or an episode | ✓ | ✓ | ✓ | ✓ |  |
 | Follow a Get until it lands in the Library | ✓ | ✓ | ✓ | ✓ |  |
 
 ## Transfers and Inbox
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Transfers: list, add by link, retry | ✓ | ✓ | – | ◐ | cargoctl lists transfers. The rest goes through cargoctl command. cargo#216 |
+| Transfers: list, add by link, retry | ✓ | ✓ | – | ✓ |  |
 | Put.io files and trash | ✓ | ✓ | – | ✓ |  |
 | Inbox: review and organize downloaded files | ✓ | ✓ | – | ◐ | cargo#216 |
 | Organize identified files into Movies, TV Shows and shelves | ✓ | – | – | – | The resident does it by itself. Settings choose the steps. |
@@ -151,7 +152,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Keep Forever | ✓ | ✓ | ✓ | ✓ |  |
 | Leaving Soon notice and badges | ✓ | ✓ | ✓ | ✓ |  |
 | Clean-up rules and Run Now | ✓ | – | – | ◐ | cargoctl reads the rules and runs a clean-up. It cannot change them. cargo#215 |
-| Move a Library title to the Trash, with Undo | ✓ | ✓ | ✓ | ◐ | cargo#216 |
+| Move a Library title to the Trash, with Undo | ✓ | ✓ | ✓ | ✓ |  |
 | Pending Trash list | ✓ | ✓ | – | ✓ |  |
 
 ## My services
