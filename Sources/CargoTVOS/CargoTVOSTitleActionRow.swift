@@ -35,18 +35,22 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     var watchlist: (saved: Bool, toggle: () -> Void)?
     /// Nil hides Start Over.
     var startOver: (() -> Void)?
+    /// The Library item that Trash moves, and what the page does once it is queued. Nil hides Trash.
+    var trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)?
     let primary: Primary
     let extra: Extra
 
     init(
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: (saved: Bool, toggle: () -> Void)? = nil, startOver: (() -> Void)? = nil,
+        trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
         @ViewBuilder primary: () -> Primary, @ViewBuilder extra: () -> Extra
     ) {
         self.personal = personal
         self.state = state
         self.watchlist = watchlist
         self.startOver = startOver
+        self.trash = trash
         self.primary = primary()
         self.extra = extra()
     }
@@ -57,6 +61,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         var supported: Set<CargoTitleAction> = [.watched, .notInterested, .keep]
         if watchlist != nil { supported.insert(.watchlist) }
         if startOver != nil { supported.insert(.startOver) }
+        if trash != nil { supported.insert(.trash) }
         return supported
     }
 
@@ -110,6 +115,10 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                     Button(entry.title, systemImage: entry.symbolName) {
                         Task { await model.setKeepForever(personal, !state.isKept) }
                     }
+                case .trash:
+                    if let trash {
+                        CargoTVOSTrashButton(item: trash.item, entry: entry, onQueued: trash.onQueued)
+                    }
                 default: EmptyView()
                 }
             }
@@ -125,10 +134,11 @@ extension CargoTVOSTitleActionRow where Extra == EmptyView {
     init(
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: (saved: Bool, toggle: () -> Void)? = nil, startOver: (() -> Void)? = nil,
+        trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
         @ViewBuilder primary: () -> Primary
     ) {
         self.init(
-            personal: personal, state: state, watchlist: watchlist, startOver: startOver,
+            personal: personal, state: state, watchlist: watchlist, startOver: startOver, trash: trash,
             primary: primary, extra: { EmptyView() }
         )
     }

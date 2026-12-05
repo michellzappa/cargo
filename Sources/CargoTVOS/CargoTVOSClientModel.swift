@@ -18,6 +18,8 @@ final class CargoTVOSClientModel {
     private(set) var isRefreshing = false
     /// The one connection toast. `CargoTVOSToastHost` feeds it `toastInput`.
     let connectionToasts = CargoConnectionToastController()
+    /// The undo queue of a Trash. `CargoTVOSToastHost` shows its Undo toast.
+    let undoQueue = CargoUndoQueue()
     var connectionError: String?
     var playbackError: String?
     var playbackSession: CargoRemotePlaybackSession?
@@ -103,11 +105,16 @@ final class CargoTVOSClientModel {
         return .init(phase: phase, residentName: residentName, hasSnapshot: snapshot != nil, isFirstConnect: !isConnected)
     }
 
+    /// The Library without the titles that wait in the Trash undo queue.
+    private var visibleLibrary: [CargoRemoteLibraryItem] {
+        (snapshot?.library ?? []).filter { !isTrashQueued($0.id) }
+    }
+
     var libraryItems: [CargoRemoteLibraryItem] {
-        snapshot?.library.sorted {
+        visibleLibrary.sorted {
             let left = $0.title.localizedStandardCompare($1.title)
             return left == .orderedSame ? ($0.year ?? 0) > ($1.year ?? 0) : left == .orderedAscending
-        } ?? []
+        }
     }
 
     /// The shelves beside Movies and TV Shows. Empty on a resident that has none.
@@ -120,7 +127,7 @@ final class CargoTVOSClientModel {
     }
 
     var recentlyAdded: [CargoRemoteLibraryItem] {
-        (snapshot?.library ?? []).sorted { $0.addedAt > $1.addedAt }
+        visibleLibrary.sorted { $0.addedAt > $1.addedAt }
     }
 
     /// Home hides completed titles and returns at most `limit` visible items.
@@ -135,7 +142,7 @@ final class CargoTVOSClientModel {
 
     /// The titles that leave the SSD in the next 7 days, the soonest first.
     var leavingSoon: [CargoRemoteLibraryItem] {
-        let library = snapshot?.library ?? []
+        let library = visibleLibrary
         return (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
             library.first { $0.id == title.id }
         }
@@ -161,7 +168,57 @@ final class CargoTVOSClientModel {
         }
     }
 
-    var continueWatching: [CargoContinueWatchingEntry] { snapshot?.continueWatching ?? [] }
+    // MARK: Library Trash (the undo queue of Mac and iPhone)
+
+    /// True while a Trash waits in the undo queue or runs. Lists hide the title at once.
+    func isTrashQueued(_ itemID: String) -> Bool {
+        undoQueue.hides(.libraryTrash(itemID))
+    }
+
+    /// The resident's Trash request for a title that waits, for example for a Theater link.
+    func pendingTrash(for item: CargoRemoteLibraryItem) -> CargoLibraryTrashRequest? {
+        snapshot?.pendingLibraryTrash.first { $0.libraryItemID == item.id }
+    }
+
+    /// Hides the title, shows Undo for 6 seconds, then asks the resident for a Trash plan
+    /// and confirms it. A series moves with all its seasons. A failure shows in the action alert.
+    func trashWithUndo(_ item: CargoRemoteLibraryItem) {
+        guard let api, isConnected else {
+            actionError = "Connect to Cargo and try again."
+            return
+        }
+        let message = CargoLibraryTrashPlan.pendingMessage(title: item.title, isSeries: item.kind == .show)
+        undoQueue.enqueue(.libraryTrash(item.id), message: message) { [weak self] in
+            guard let self else { return }
+            guard self.api === api, self.isConnected else {
+                self.actionError = "Cargo did not move \(item.title) to Trash because the connection changed."
+                return
+            }
+            do {
+                let prepared = try await api.execute(.prepareLibraryTrash(id: item.id))
+                guard let plan = prepared.libraryTrashPlan else {
+                    self.actionError = "The resident did not return a Trash plan for \(item.title)."
+                    return
+                }
+                self.snapshot = try await api.execute(.confirmLibraryTrash(planID: plan.id))
+            } catch {
+                self.actionError = "Cargo could not move \(item.title) to Trash. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cancelTrash(_ request: CargoLibraryTrashRequest) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.cancelLibraryTrash(id: request.id))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    var continueWatching: [CargoContinueWatchingEntry] {
+        (snapshot?.continueWatching ?? []).filter { !isTrashQueued($0.libraryItem.id) }
+    }
 
     // MARK: Episodes and next up (the rule lives in CargoRemoteKit)
 

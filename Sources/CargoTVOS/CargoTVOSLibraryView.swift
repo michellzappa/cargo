@@ -179,7 +179,7 @@ extension CargoTVOSClientModel {
     /// Watchlist titles that are in the Library.
     var watchlistLibraryItems: [CargoRemoteLibraryItem] {
         watchlistHits.compactMap { hit in
-            if case .ready(let id) = stage(for: hit) { return libraryItem(id: id) }
+            if case .ready(let id) = stage(for: hit), !isTrashQueued(id) { return libraryItem(id: id) }
             return nil
         }
     }
@@ -663,7 +663,7 @@ struct CargoTVOSTitleActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
-    private static let supported: Set<CargoTitleAction> = [.play, .watchlist, .watched, .notInterested, .keep]
+    private static let supported: Set<CargoTitleAction> = [.play, .watchlist, .watched, .notInterested, .keep, .trash]
 
     /// The title is in the Library, so the menu offers Play even before the state lists the file.
     private var state: CargoTitleState? {
@@ -698,6 +698,7 @@ struct CargoTVOSTitleActions: View {
                     Button(entry.title, systemImage: entry.symbolName) {
                         Task { await model.setKeepForever(personal, !state.isKept) }
                     }
+                case .trash: CargoTVOSTrashButton(item: item, entry: entry)
                 default: EmptyView()
                 }
             }
@@ -724,6 +725,30 @@ struct CargoTVOSTitleActions: View {
         let verb = next.progress == nil ? "Play" : "Resume"
         guard kind == .show, let episode = next.episode else { return verb }
         return "\(verb) \(episode.label)"
+    }
+}
+
+/// The Trash item of a title menu. It goes through the undo queue: the title hides at once and the
+/// toast names what moves, with Undo for 6 seconds. A title whose Trash waits on the resident offers
+/// Cancel Trash Request instead, like on Mac and iPhone.
+struct CargoTVOSTrashButton: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let item: CargoRemoteLibraryItem
+    let entry: CargoTitleMenuItem
+    /// Runs after the title enters the undo queue, for example to close its page.
+    var onQueued: (() -> Void)?
+
+    var body: some View {
+        if let request = model.pendingTrash(for: item) {
+            Button("Cancel Trash Request", systemImage: "xmark.circle") {
+                Task { await model.cancelTrash(request) }
+            }
+        } else {
+            Button(entry.title, systemImage: entry.symbolName, role: .destructive) {
+                model.trashWithUndo(item)
+                onQueued?()
+            }
+        }
     }
 }
 

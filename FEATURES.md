@@ -151,7 +151,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Keep Forever | ✓ | ✓ | ✓ | ✓ |  |
 | Leaving Soon notice and badges | ✓ | ✓ | ✓ | ✓ |  |
 | Clean-up rules and Run Now | ✓ | – | – | ◐ | cargoctl reads the rules and runs a clean-up. It cannot change them. cargo#215 |
-| Move a Library title to the Trash, with Undo | ✓ | ✓ | – | ◐ | cargo#216 |
+| Move a Library title to the Trash, with Undo | ✓ | ✓ | ✓ | ◐ | cargo#216 |
 | Pending Trash list | ✓ | ✓ | – | ✓ |  |
 
 ## My services

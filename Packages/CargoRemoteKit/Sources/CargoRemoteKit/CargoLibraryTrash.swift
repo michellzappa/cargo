@@ -15,6 +15,11 @@ public struct CargoLibraryTrashPlan: Codable, Equatable, Identifiable, Sendable 
 
     public var actionTitle: String { protectingShares > 0 ? "Trash after shares expire" : "Move to Trash" }
 
+    /// The undo toast of a Trash that waits: it names what moves. A series moves with all its seasons.
+    public static func pendingMessage(title: String, isSeries: Bool) -> String {
+        isSeries ? "Moving \(title), all seasons, to Trash…" : "Moving \(title) to Trash…"
+    }
+
     public var confirmationDetail: String {
         let target = isSeries ? "Cargo will move the entire show folder, including all seasons, to macOS Trash."
             : "Cargo will move the movie file to macOS Trash."
