@@ -248,6 +248,7 @@ struct CargoTVOSPlayerView: View {
         .onDisappear {
             let report = checkpointPosition()
             let didComplete = completed
+            controller.stopHealthMonitor()
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             Task {
@@ -325,6 +326,7 @@ struct CargoTVOSPlayerView: View {
         await loadSubtitles(from: asset, for: item)
         guard !Task.isCancelled else { return }
         controller.player = newPlayer
+        controller.monitorHealth()
     }
 
     private func loadAudio(from asset: AVURLAsset) async {

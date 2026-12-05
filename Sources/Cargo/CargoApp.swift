@@ -21,12 +21,17 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let connectionSampler = CargoConnectionSampler()
     private let streamMetrics = CargoStreamMetrics()
     private let cpuSampler = CargoProcessCPUSampler()
+    private let buildThrottle = CargoBuildThrottle()
+    private var buildThrottleTask: Task<Void, Never>?
+    /// Held while a stream plays: no App Nap, no idle sleep, low timer latency.
+    private var streamActivity: NSObjectProtocol?
     private lazy var settingsWindowController = SettingsWindowController.cargo(
         coordinator: coordinator,
         diagnostics: CargoDiagnosticsPage(
             sampler: connectionSampler,
             cpuSampler: cpuSampler,
             streamMetrics: streamMetrics,
+            buildThrottle: buildThrottle,
             playerRegistry: remotePlayerRegistry,
             listenerStatus: { [weak self] in self?.residentListenerStatus ?? "Stopped" }
         ),
@@ -93,6 +98,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         startRemoteAPI()
+        startBuildThrottle()
         startTheaterServer()
         startRemoteClientIfConfigured()
         if coordinator.needsChillVerification {
@@ -141,6 +147,8 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         refreshTask?.cancel()
+        buildThrottleTask?.cancel()
+        buildThrottle.release()
         remoteAPIServer?.stop()
         bonjour.stop()
         theaterServer?.stop()
@@ -148,6 +156,35 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             await CargoVODHLS.shared.releaseAll()
             await TheaterMediaEngine.shared.stopAll()
             await coordinator.remoteClientSession.disconnect()
+        }
+    }
+
+    /// Every 5 s: build processes go to the background band while a stream
+    /// plays. The first step gives back the priority a crashed run left.
+    private func startBuildThrottle() {
+        buildThrottle.release()
+        buildThrottleTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, let self else { return }
+                let streaming = !self.streamMetrics.streams().isEmpty
+                self.buildThrottle.update(streaming: streaming)
+                self.holdStreamActivity(streaming)
+            }
+        }
+    }
+
+    /// Cargo has no window most of the time, so macOS may put it in App Nap:
+    /// lower CPU and I/O priority and late timers. A stream must not wait for that.
+    private func holdStreamActivity(_ streaming: Bool) {
+        if streaming, streamActivity == nil {
+            streamActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled, .latencyCritical],
+                reason: "Cargo is streaming to a screen"
+            )
+        } else if !streaming, let activity = streamActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            streamActivity = nil
         }
     }
 
@@ -220,7 +257,8 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 waker: coordinator.screenWaker,
                 connectionSampler: connectionSampler,
                 streamMetrics: streamMetrics,
-                cpuSampler: cpuSampler
+                cpuSampler: cpuSampler,
+                buildThrottle: buildThrottle
             )
             let configuration = CargoHTTPServer.Configuration(
                 host: scope.bindHost,

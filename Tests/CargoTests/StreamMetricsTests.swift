@@ -1,4 +1,5 @@
 import XCTest
+import CargoRemoteKit
 @testable import Cargo
 
 final class StreamMetricsTests: XCTestCase {
@@ -69,7 +70,7 @@ final class StreamMetricsTests: XCTestCase {
         )
         XCTAssertEqual(
             snapshot.summary,
-            "Living Room · Dune: Part Two · Transcode to HLS · 4.2 Mbps now · source 2160p HEVC 18.3 Mbps"
+            "Living Room · Dune: Part Two · Transcode to HLS · 4.2 Mbps sent · source 2160p HEVC 18.3 Mbps"
         )
         XCTAssertEqual(CargoStreamSnapshot.rate(640_000), "640 kbps")
     }
@@ -104,5 +105,78 @@ final class StreamMetricsTests: XCTestCase {
         let counters = CargoProcessCPUCounters.read()
         XCTAssertGreaterThan(counters.selfSeconds, 0)
         XCTAssertGreaterThanOrEqual(counters.childSeconds, 0)
+    }
+
+    private func report(_ event: CargoPlaybackHealthReport.Event, buffered: Double = 38, stalls: Int = 0) -> CargoPlaybackHealthReport {
+        CargoPlaybackHealthReport(
+            playbackSessionID: "s1", platform: "tvOS", event: event, positionSeconds: 120,
+            bufferedSeconds: buffered, observedBitsPerSecond: 40_000_000, indicatedBitsPerSecond: nil,
+            stallCount: stalls
+        )
+    }
+
+    func testPlayerReportShowsOnStreamAndKeepsItAlive() {
+        var tracker = CargoStreamTracker()
+        tracker.register(session: "s1", info: info(), now: t0)
+        let key = tracker.begin(session: "s1", remote: nil, now: t0)
+        tracker.add(bytes: 1000, key: key, now: t0)
+        tracker.end(key: key, now: t0)
+        // A player with a long buffer sends no request for 40 s, but reports.
+        let later = t0.addingTimeInterval(40)
+        let stream = tracker.recordPlayer(report(.sample, stalls: 1), now: later)
+        XCTAssertEqual(stream?.secondsSinceLastByte ?? -1, 40, accuracy: 0.001)
+        let shown = tracker.snapshots(now: later.addingTimeInterval(5)).first
+        XCTAssertEqual(shown?.player?.bufferedSeconds, 38)
+        XCTAssertEqual(shown?.playerLabel, "player gets 40.0 Mbps, 38 s buffered, 1 stall")
+    }
+
+    func testPlayerReportForUnknownSessionIsIgnored() {
+        var tracker = CargoStreamTracker()
+        XCTAssertNil(tracker.recordPlayer(report(.sample), now: t0))
+        XCTAssertTrue(tracker.snapshots(now: t0).isEmpty)
+    }
+
+    func testOldPlayerReportStopsShowing() {
+        var tracker = CargoStreamTracker()
+        tracker.register(session: "s1", info: info(), now: t0)
+        _ = tracker.recordPlayer(report(.stallStart, stalls: 1), now: t0)
+        let key = tracker.begin(session: "s1", remote: nil, now: t0.addingTimeInterval(50))
+        XCTAssertEqual(key, "s1")
+        XCTAssertNil(tracker.snapshots(now: t0.addingTimeInterval(50)).first?.player)
+    }
+
+    func testStallCauseGuess() {
+        var context = CargoStallContext(
+            loadAverage: 60, cores: 12, secondsSinceLastByte: 8, sendBitsPerSecond: 0,
+            sourceBitsPerSecond: 2_000_000, buildsThrottled: 0
+        )
+        XCTAssertEqual(context.likelyCause, "Mac busy: load 60.0 on 12 cores")
+        context.loadAverage = 4
+        XCTAssertEqual(context.likelyCause, "no request: Cargo sent nothing for 8 s")
+        context.secondsSinceLastByte = 1
+        XCTAssertEqual(context.likelyCause, "network: Cargo was sending, the player did not get it in time")
+        XCTAssertEqual(
+            context.text,
+            "load 4.0/12 cores, sending 0 kbps, source 2.0 Mbps, last byte 1.0 s ago, builds in background 0"
+        )
+    }
+
+    func testBuildThrottleTargetsBuildTreesOfThisUserOnly() {
+        let home = "/Users/mz"
+        let processes = [
+            CargoProcessEntry(pid: 10, parent: 1, uid: 501, name: "Runner.Listener", path: "/Users/mz/actions-runners/a/bin/Runner.Listener"),
+            CargoProcessEntry(pid: 11, parent: 10, uid: 501, name: "Runner.Worker", path: "/Users/mz/actions-runners/a/bin/Runner.Worker"),
+            CargoProcessEntry(pid: 12, parent: 11, uid: 501, name: "bash", path: "/bin/bash"),
+            CargoProcessEntry(pid: 13, parent: 12, uid: 501, name: "swift-frontend", path: "/x/swift-frontend"),
+            CargoProcessEntry(pid: 20, parent: 1, uid: 501, name: "xcodebuild", path: "/x/xcodebuild"),
+            CargoProcessEntry(pid: 21, parent: 20, uid: 501, name: "clang", path: "/x/clang"),
+            CargoProcessEntry(pid: 30, parent: 1, uid: 501, name: "java", path: "/Users/mz/opt/jdk-21/bin/java"),
+            CargoProcessEntry(pid: 31, parent: 1, uid: 501, name: "java", path: "/usr/bin/java"),
+            CargoProcessEntry(pid: 40, parent: 1, uid: 0, name: "xcodebuild", path: "/x/xcodebuild"),
+            CargoProcessEntry(pid: 50, parent: 1, uid: 501, name: "Cargo", path: "/Users/mz/Applications/Cargo.app/Contents/MacOS/Cargo"),
+            CargoProcessEntry(pid: 51, parent: 50, uid: 501, name: "ffmpeg", path: "/opt/homebrew/bin/ffmpeg"),
+        ]
+        let targets = CargoBuildThrottle.targets(in: processes, home: home, ownPID: 50, uid: 501)
+        XCTAssertEqual(targets, [11, 12, 13, 20, 21, 30])
     }
 }

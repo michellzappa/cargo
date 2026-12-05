@@ -88,6 +88,7 @@ struct CargoIOSMoviePlayerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var sleepTimer: CargoSleepTimer?
     @State private var player: AVPlayer?
+    @State private var healthMonitor: CargoPlaybackHealthMonitor?
     @State private var subtitleGroup: AVMediaSelectionGroup?
     @State private var subtitleTracks: [CargoIOSSubtitleTrack] = []
     @State private var audioGroup: AVMediaSelectionGroup?
@@ -232,6 +233,11 @@ struct CargoIOSMoviePlayerView: View {
             }
             guard !Task.isCancelled else { return }
             player = newPlayer
+            let monitor = CargoPlaybackHealthMonitor(sessionID: session.id, platform: "iOS") { [model] report in
+                model.reportPlaybackHealth(report)
+            }
+            monitor.attach(newPlayer)
+            healthMonitor = monitor
         }
         .task(id: player?.currentItem) {
             guard let item = player?.currentItem, let asset = item.asset as? AVURLAsset else { return }
@@ -270,6 +276,7 @@ struct CargoIOSMoviePlayerView: View {
         .onDisappear {
             let report = checkpointPosition()
             let didComplete = completed
+            healthMonitor?.stop()
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             Task {

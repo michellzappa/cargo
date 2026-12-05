@@ -447,6 +447,12 @@ final class CargoClientModel {
         Task { try? await connection.api.reportPlaybackError(report) }
     }
 
+    /// Sends the player's buffer, rate and stalls to the resident of the session.
+    func reportPlaybackHealth(_ report: CargoPlaybackHealthReport) {
+        guard let api = playbackConnections[report.playbackSessionID]?.api ?? api else { return }
+        Task { try? await api.reportPlaybackHealth(report) }
+    }
+
     func libraryItemID(forPlayback session: CargoRemotePlaybackSession) -> String? {
         playbackConnections[session.id]?.target.itemID
     }
