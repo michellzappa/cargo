@@ -121,6 +121,20 @@ extension CargoCoordinator {
         sleep.submenu = sleepMenu
         items.append(sleep)
 
+        if !screen.subtitleTracks.isEmpty {
+            let tracks: [(String, String?)] = [("Off", nil)] + screen.subtitleTracks.map { ($0.label, $0.id) }
+            items.append(trackMenu("Subtitles", tracks: tracks, selectedID: screen.subtitleTrackID) { [weak self] id in
+                self?.runPlayerAction(.setSubtitle(trackID: id), on: screen)
+            })
+        }
+        if !screen.audioTracks.isEmpty {
+            let tracks: [(String, String?)] = screen.audioTracks.map { ($0.label, $0.id) }
+            items.append(trackMenu("Audio", tracks: tracks, selectedID: screen.audioTrackID) { [weak self] id in
+                guard let id else { return }
+                self?.runPlayerAction(.setAudio(trackID: id), on: screen)
+            })
+        }
+
         let targets = CargoHandoff.targets(from: screen, among: playScreens)
         if !targets.isEmpty {
             let send = NSMenuItem(title: "Send to", action: nil, keyEquivalent: "")
@@ -141,5 +155,20 @@ extension CargoCoordinator {
         items.append(.separator())
         add("Stop", .stop)
         return items
+    }
+
+    private func trackMenu(
+        _ title: String, tracks: [(label: String, id: String?)], selectedID: String?,
+        select: @escaping (String?) -> Void
+    ) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu()
+        for track in tracks {
+            let item = CargoClosureMenuItem(title: track.label) { select(track.id) }
+            item.state = track.id == selectedID ? .on : .off
+            menu.addItem(item)
+        }
+        parent.submenu = menu
+        return parent
     }
 }
