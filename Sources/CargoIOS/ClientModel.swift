@@ -666,6 +666,30 @@ final class CargoClientModel {
         return try await api.youtubeChannel(channel, pageToken: pageToken)
     }
 
+    /// The Discover rows of the YouTube scope. `refresh` asks the resident to read the feeds again.
+    func youtubeDiscover(refresh: Bool) async throws -> CargoYouTubeDiscoverState {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.youtubeDiscover(refresh: refresh)
+    }
+
+    /// Feedback on one Discover video. Not Interested and Fewer from This Channel hide the item at once and
+    /// send after the undo delay. More Like This sends at once.
+    func discoverFeedback(videoID: String, channelID: String?, action: CargoYouTubeFeedbackAction) {
+        let hide: CargoUndoAction
+        switch action {
+        case .notInterested: hide = .discoverVideo(videoID)
+        case .fewerFromChannel: hide = channelID.map { .discoverChannel($0) } ?? .discoverVideo(videoID)
+        case .moreLikeThis:
+            Task {
+                do { try await api?.youtubeFeedback(videoID: videoID, action: action) } catch { actionError = error.localizedDescription }
+            }
+            return
+        }
+        enqueueWithUndo(hide) { model in
+            do { try await model.api?.youtubeFeedback(videoID: videoID, action: action) } catch { model.actionError = error.localizedDescription }
+        }
+    }
+
     /// The Discover seeds: list, add, edit or remove.
     func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }

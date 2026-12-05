@@ -6,6 +6,8 @@ import Foundation
 
 /// The numbers of ADR 0003. One place, so no screen and no job keeps a second copy.
 public enum CargoYouTubeDiscoverPlan {
+    /// The ID of the For You row. Apple TV Home shows this row.
+    public static let forYouRowID = "for-you"
     /// Quota units per day that Discover may spend, out of the 10,000 of the key.
     public static let dailyBudgetUnits = 1_500
     /// The resident refreshes the feeds this often, and when a client asks.
@@ -184,6 +186,15 @@ public enum CargoYouTubeFeedbackAction: String, Codable, CaseIterable, Sendable 
         case .notInterested: .notInterested
         case .fewerFromChannel: .fewerFromChannel
         case .moreLikeThis: .moreLikeThis
+        }
+    }
+
+    /// The SF Symbol of the menu item.
+    public var symbolName: String {
+        switch self {
+        case .notInterested: "eye.slash"
+        case .fewerFromChannel: "person.crop.circle.badge.minus"
+        case .moreLikeThis: "sparkles"
         }
     }
 
@@ -528,7 +539,7 @@ public enum CargoDiscoverRanker {
             let items = list.prefix(limit).map(CargoYouTubeDiscoverItem.init)
             if !items.isEmpty { rows.append(CargoYouTubeDiscoverRow(id: id, title: title, items: Array(items))) }
         }
-        add("for-you", "For You", forYou(
+        add(CargoYouTubeDiscoverPlan.forYouRowID, "For You", forYou(
             candidates: candidates, signals: signals, excluded: excluded, now: now, random: random
         ))
         add("following", "New from Following", eligible.filter { $0.source == .following }

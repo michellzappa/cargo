@@ -41,6 +41,25 @@ extension CargoCoordinator {
         return try await youtubeChannelPage(channel: channel, pageToken: pageToken)
     }
 
+    /// The Discover rows, from the resident (own or paired).
+    func loadYouTubeDiscover(refresh: Bool) async throws -> CargoYouTubeDiscoverState {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.youtubeDiscover(refresh: refresh)
+        }
+        return await youtubeDiscoverState(row: nil, refresh: refresh)
+    }
+
+    /// Sends feedback on one Discover video to the resident.
+    func sendYouTubeFeedback(videoID: String, action: CargoYouTubeFeedbackAction) async throws {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            try await client.youtubeFeedback(videoID: videoID, action: action)
+        } else {
+            try await youtubeDiscoverFeedback(videoID: videoID, action: action)
+        }
+    }
+
     /// The Discover seeds, from the resident (own or paired). A change goes to the same resident.
     func loadYouTubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
         if isRemoteClientMode {

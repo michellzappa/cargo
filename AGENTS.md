@@ -376,6 +376,10 @@ ADR 0003 (`docs/adr/0003-youtube-discovery.md`) is the spec. Every number sits i
   person opens does not count. Never add a Discover call outside that task.
 - Routes: `/v1/youtube/discover` and `/v1/youtube/feedback`. CLI: `youtube discover`,
   `youtube feedback`. A feedback name is `CargoYouTubeFeedbackAction`, one list for every screen.
+- The screens draw `CargoYouTubeDiscoverState` and never rank. A hide goes through `CargoUndoQueue`
+  (`.discoverVideo`, `.discoverChannel`) and the screen filters with `state.hiding(videoID:)` and
+  `hiding(channelID:)`. The feedback goes to the resident after the undo delay. Add a new row in the
+  ranker (`CargoDiscoverRanker.rows`), never in a screen.
 - Seeds (`CargoYouTubeSeed`, route `/v1/youtube/seeds`) are in `youtube-discover.json`. A topic runs
   `search.list` (100 units) at most once a day and keeps its video IDs. The text rules (what is a topic,
   a channel or a playlist, the daily cost line) live in `CargoYouTubeSeeds.swift`. Removing a seed goes

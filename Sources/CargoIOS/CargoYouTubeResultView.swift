@@ -8,6 +8,8 @@ struct CargoYouTubeResultView: View {
     let row: CargoYouTubeResultRow
     var busy = false
     let onLocal: (CargoPlaybackRequest) -> Void
+    /// Set on a Discover row: the feedback menu. A search result has none.
+    var feedback: ((CargoYouTubeFeedbackAction) -> Void)?
     private var getState: CargoYouTubeGetState {
         model.snapshot?.youtubeGetState(videoID: row.videoID) ?? .available
     }
@@ -72,6 +74,12 @@ struct CargoYouTubeResultView: View {
             CargoPlayButton(
                 itemID: row.playID, style: .menu, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
             )
+        }
+        if let feedback {
+            Divider()
+            ForEach(CargoYouTubeFeedbackAction.allCases, id: \.self) { action in
+                Button(action.title, systemImage: action.symbolName) { feedback(action) }
+            }
         }
     }
 }
