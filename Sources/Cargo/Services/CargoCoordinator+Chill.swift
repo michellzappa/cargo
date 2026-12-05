@@ -95,14 +95,22 @@ extension CargoCoordinator {
 
     func sendChillResult(_ result: ChillSearchResult) async throws {
         if try await executeRemoteIfNeeded(.sendChillRelease(url: result.link, title: result.releaseTitle)) { return }
-        try await sendChillTransfer(url: result.link, title: result.releaseTitle)
+        try await sources.start(.release(url: result.link), title: result.releaseTitle)
     }
 
+    /// The sources of this Mac. One registry serves every command.
+    var sources: CargoSources { CargoSources(coordinator: self) }
+
     func sendChillRelease(url: String, title: String?) async throws {
-        try await sendChillTransfer(url: url, title: title)
+        try await sources.start(.release(url: url), title: title)
     }
 
     func sendChillEpisode(imdbID: String, season: Int, episode: Int) async throws {
+        try await sources.start(.chillEpisode(imdbID: imdbID, season: season, episode: episode), title: nil)
+    }
+
+    /// The `putio` downloader runs this for a `chillEpisode` reference.
+    func sendChillEpisodeTransfer(imdbID: String, season: Int, episode: Int) async throws {
         guard let download = try await chillClient.episodeDownload(
             imdbID: imdbID,
             season: season,
