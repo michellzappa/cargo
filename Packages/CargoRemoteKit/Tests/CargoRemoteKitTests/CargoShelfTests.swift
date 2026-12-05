@@ -78,3 +78,38 @@ final class CargoShelfSymbolTests: XCTestCase {
         XCTAssertEqual(decoded.displaySymbol, "music.note")
     }
 }
+
+final class CargoShelfPerformanceRoutingTests: XCTestCase {
+    private let documentaries = CargoShelf.documentaries
+    private let music = CargoShelf(id: "music", name: "Music", folderName: "Music", genreIDs: [10402])
+    private let musicAndDoc = [10402, 99]
+
+    func testPerformanceGoesToMusicWhateverTheOrder() {
+        for shelves in [[documentaries, music], [music, documentaries]] {
+            XCTAssertEqual(CargoShelf.route(kind: .movie, genreIDs: musicAndDoc, shelves: shelves, isPerformance: true)?.id, "music")
+        }
+    }
+
+    func testStoryGoesToDocumentariesWhateverTheOrder() {
+        for shelves in [[documentaries, music], [music, documentaries]] {
+            XCTAssertEqual(CargoShelf.route(kind: .movie, genreIDs: musicAndDoc, shelves: shelves, isPerformance: false)?.id, "documentaries")
+        }
+    }
+
+    func testSingleMatchIgnoresThePerformanceTest() {
+        XCTAssertEqual(CargoShelf.route(kind: .movie, genreIDs: [10402], shelves: [documentaries, music])?.id, "music")
+        XCTAssertEqual(CargoShelf.route(kind: .movie, genreIDs: [99], shelves: [documentaries, music], isPerformance: true)?.id, "documentaries")
+        XCTAssertFalse(CargoShelf.needsPerformanceTest([documentaries]))
+    }
+
+    func testPerformanceWords() {
+        XCTAssertTrue(CargoShelf.isPerformance(["Radiohead The King of Limbs Live from the Basement (2011).mp4"]))
+        XCTAssertTrue(CargoShelf.isPerformance(["Nine.Inch.Noize.Coachella.2026.1080p.WEB.mp4"]))
+        XCTAssertTrue(CargoShelf.isPerformance(["concert film"]))
+        XCTAssertTrue(CargoShelf.isPerformance(["Akhnaten (Met Opera, 2019)"]))
+        XCTAssertTrue(CargoShelf.isPerformance(["filmed theater"]))
+        XCTAssertFalse(CargoShelf.isPerformance(["Eat That Question Frank Zappa in His Own Words (2016).mp4"]))
+        XCTAssertFalse(CargoShelf.isPerformance(["Searching for Sugar Man", "musician", "biography"]))
+        XCTAssertFalse(CargoShelf.isPerformance(["Operation Finale", "Piano Concerto"]))
+    }
+}

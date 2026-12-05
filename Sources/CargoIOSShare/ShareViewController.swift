@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The Share extension for Import from Link. It reads the shared link, finds the
 /// resident address and token in the shared Keychain group, and shows the same
-/// review sheet as the app.
+/// review sheet as the app. A YouTube link opens a Get sheet instead.
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -21,11 +21,17 @@ final class ShareViewController: UIViewController {
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
         let root: AnyView
-        if let link, let service = Self.service() {
+        if let link, let videoID = CargoYouTubeLink.videoID(from: link) {
+            if let api = Self.api() {
+                root = AnyView(CargoShareYouTubeGetView(link: link, videoID: videoID, api: api, onClose: close))
+            } else {
+                root = AnyView(CargoShareMessageView(title: "Get from YouTube", message: "Open Cargo and pair it first.", onClose: close))
+            }
+        } else if let link, let service = Self.service() {
             root = AnyView(CargoListImportView(service: service, initialLink: link, onClose: close))
         } else {
             let message = link == nil ? "Share a link to a page that lists movies or TV shows." : "Open Cargo and pair it first."
-            root = AnyView(CargoShareMessageView(message: message, onClose: close))
+            root = AnyView(CargoShareMessageView(title: "Import from Link", message: message, onClose: close))
         }
         let host = UIHostingController(rootView: root)
         addChild(host)
@@ -40,11 +46,15 @@ final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
     }
 
-    /// The paired resident, or nil when the app never paired.
-    private static func service() -> CargoListImportService? {
+    /// The client of the paired resident, or nil when the app never paired.
+    private static func api() -> CargoRemoteAPIClient? {
         guard let credentials = CargoSharedCredentialStore().read(),
               let baseURL = URL(string: credentials.address), baseURL.host != nil, !credentials.token.isEmpty else { return nil }
-        let api = CargoRemoteAPIClient(baseURL: baseURL, token: credentials.token, clientID: credentials.clientID)
+        return CargoRemoteAPIClient(baseURL: baseURL, token: credentials.token, clientID: credentials.clientID)
+    }
+
+    private static func service() -> CargoListImportService? {
+        guard let api = api() else { return nil }
         return CargoListImportService(
             extract: { try await api.listImportExtract(url: $0) },
             confirm: { try await api.listImportConfirm($0) }
@@ -81,12 +91,13 @@ final class ShareViewController: UIViewController {
 
 /// A short notice with a Close button, for a missing pairing or a shared item with no link.
 private struct CargoShareMessageView: View {
+    let title: String
     let message: String
     let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Import from Link")
+            Text(title)
                 .font(.title2.weight(.semibold))
             Text(message)
                 .multilineTextAlignment(.center)
@@ -96,5 +107,73 @@ private struct CargoShareMessageView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The Get sheet for a shared YouTube link. Get sends `youtubeGet` to the resident. Cancel closes.
+private struct CargoShareYouTubeGetView: View {
+    private enum Phase: Equatable {
+        case idle
+        case sending
+        case started
+        case failed(String)
+    }
+
+    let link: String
+    let videoID: String
+    let api: CargoRemoteAPIClient
+    let onClose: () -> Void
+    @State private var phase: Phase = .idle
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Get from YouTube")
+                .font(.title2.weight(.semibold))
+            Text(link)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+            switch phase {
+            case .idle, .sending:
+                Text("Cargo downloads this video to the YouTube shelf.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+            case .started:
+                Text("The download started. Follow it in Transfers.")
+                    .multilineTextAlignment(.center)
+            case .failed(let message):
+                Text(message)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.red)
+            }
+            HStack(spacing: 12) {
+                if phase == .started {
+                    Button("Done", action: onClose)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Cancel", action: onClose)
+                        .buttonStyle(.bordered)
+                        .disabled(phase == .sending)
+                    Button(phase == .sending ? "Getting…" : "Get") { get() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(phase == .sending)
+                }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func get() {
+        phase = .sending
+        Task { @MainActor in
+            do {
+                _ = try await api.execute(.youtubeGet(videoID: videoID))
+                phase = .started
+            } catch {
+                phase = .failed(error.localizedDescription)
+            }
+        }
     }
 }

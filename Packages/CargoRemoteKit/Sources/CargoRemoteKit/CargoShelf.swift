@@ -112,14 +112,50 @@ public struct CargoShelf: Codable, Equatable, Identifiable, Sendable {
         return (shelves + [youtube], true)
     }
 
-    /// The first shelf, in list order, that takes this kind of media and
-    /// carries one of the title's TMDB genres. Nil means the built-in folder.
-    public static func route(
+    public static let musicGenreID = 10402
+
+    /// The shelves that take this kind of media and carry one of the title's
+    /// TMDB genres, in list order.
+    public static func matches(
         kind: CargoRemoteLibraryKind, genreIDs: [Int], shelves: [CargoShelf]
-    ) -> CargoShelf? {
+    ) -> [CargoShelf] {
         let wanted = Set(genreIDs)
-        guard !wanted.isEmpty else { return nil }
-        return shelves.first { $0.media.accepts(kind) && !wanted.isDisjoint(with: $0.genreIDs) }
+        guard !wanted.isEmpty else { return [] }
+        return shelves.filter { $0.media.accepts(kind) && !wanted.isDisjoint(with: $0.genreIDs) }
+    }
+
+    /// True when more than one shelf matches and one of them takes Music.
+    /// Only then does the performance test change the result.
+    public static func needsPerformanceTest(_ matches: [CargoShelf]) -> Bool {
+        matches.count > 1 && matches.contains { $0.genreIDs.contains(musicGenreID) }
+    }
+
+    /// The shelf for a new title. Nil means the built-in folder.
+    /// One match wins. With several (TMDB tags a concert film and a music
+    /// documentary both Music and Documentary), a performance goes to the
+    /// first shelf that takes Music and a story goes to the first other shelf.
+    public static func route(
+        kind: CargoRemoteLibraryKind, genreIDs: [Int], shelves: [CargoShelf], isPerformance: Bool = false
+    ) -> CargoShelf? {
+        let found = matches(kind: kind, genreIDs: genreIDs, shelves: shelves)
+        guard needsPerformanceTest(found) else { return found.first }
+        let isMusic: (CargoShelf) -> Bool = { $0.genreIDs.contains(musicGenreID) }
+        if isPerformance { return found.first(where: isMusic) }
+        return found.first { !isMusic($0) } ?? found.first
+    }
+
+    /// Words that mark a filmed performance (a concert, an opera, a ballet,
+    /// a filmed stage show) in a title, a release name or a TMDB keyword.
+    private static let performancePattern =
+        #"\b(concerts?|live (at|from|in)|unplugged|operas?|ballets?|live performance|filmed (theat(er|re)|stage)|stage performance|tiny desk|coachella|glastonbury|lollapalooza)\b"#
+
+    /// True when any text carries a performance word. Dots and underscores
+    /// in release names count as spaces.
+    public static func isPerformance(_ texts: [String]) -> Bool {
+        texts.contains { text in
+            let plain = text.replacingOccurrences(of: "[._]+", with: " ", options: .regularExpression)
+            return plain.range(of: performancePattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
     }
 
     /// Why a shelf list is not valid, or nil. `reserved` holds the built-in

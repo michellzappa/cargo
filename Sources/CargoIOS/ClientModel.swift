@@ -596,6 +596,21 @@ final class CargoClientModel {
         return try await api.imdbLiteTrending(page: page)
     }
 
+    /// The resident has the YouTube key and tools. The Search scope, Get and Play now show only then.
+    var isYouTubeReady: Bool { snapshot?.isYouTubeReady == true }
+
+    /// Searches YouTube through the resident. A pasted YouTube link returns its one video.
+    func searchYouTube(query: String) async throws -> [CargoYouTubeResultRow] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let result = try await api.searchYouTube(query: query)
+        return CargoYouTubeResultRow.rows(from: result.hits)
+    }
+
+    /// Starts a YouTube download. The resident reports an error through the same alert as every command.
+    func getYouTube(videoID: String) async {
+        await execute(.youtubeGet(videoID: videoID))
+    }
+
     func searchIMDbLitePeople(query: String, page: Int = 1) async throws -> CargoIMDbLitePeoplePage {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         return try await api.searchIMDbLitePeople(query: query, page: page)

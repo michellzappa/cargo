@@ -1032,6 +1032,18 @@ struct TMDBClient: Sendable {
         )
     }
 
+    private struct KeywordEnvelope: Decodable {
+        struct Keyword: Decodable { let name: String }
+        let keywords: [Keyword]?
+        let results: [Keyword]?
+    }
+
+    /// The TMDB keyword names of one title. Movies list them under `keywords`, shows under `results`.
+    func keywordNames(tmdbID: Int, type: TMDBMetadata.MediaType) async throws -> [String] {
+        let envelope: KeywordEnvelope = try await get("\(type.rawValue)/\(tmdbID)/keywords", [:])
+        return (envelope.keywords ?? envelope.results ?? []).map(\.name)
+    }
+
     func get<T: Decodable>(_ path: String, _ query: [String: String]) async throws -> T {
         guard !apiKey.isEmpty else { throw ClientError.missingKey }
         var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!

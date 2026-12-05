@@ -581,7 +581,35 @@ final class TransfersPageViewController: PageViewController {
                 menuActions: actions
             )
         }
-        return [ListSection(rows: rows)]
+        return [ListSection(rows: downloadJobRows(state: state) + rows)]
+    }
+
+    /// The jobs of the download sources (YouTube), beside the Put.io transfers. The text comes from CargoRemoteKit.
+    private func downloadJobRows(state: CargoState) -> [ListRow] {
+        state.youtubeJobs.map { job in
+            var menu: [RowAction] = [copyAction("Copy Name", job.title)]
+            if job.state == .failed, let videoID = job.youtubeVideoID {
+                menu.insert(RowAction(title: "Retry") { [weak self] in
+                    self?.run { try await self?.coordinator.getYouTube(videoID: videoID, title: job.title) }
+                }, at: 0)
+            }
+            let badge: StatusBadge
+            switch job.state {
+            case .failed: badge = .failure("Failed")
+            case .done: badge = .success("Done")
+            case .queued: badge = .neutral("Queued")
+            case .running: badge = .neutral("Downloading")
+            }
+            return ListRow(
+                id: "job-\(job.id)",
+                title: job.title,
+                details: [job.statusLine],
+                badge: badge,
+                progress: job.state == .running ? job.progress : nil,
+                thumbnail: job.youtubeVideoID.flatMap { URL(string: CargoVideoNaming.thumbnailURL(videoID: $0)) },
+                menuActions: menu
+            )
+        }
     }
 
     private func libraryItem(for transfer: RemoteTransfer, displayName: String, state: CargoState) -> LibraryItem? {
@@ -1908,8 +1936,7 @@ final class LibraryPageViewController: PageViewController {
             }
             switch item.kind {
             case .video:
-                let length = item.durationSeconds.map { " · " + CargoYouTubeDuration.clock(seconds: $0) } ?? ""
-                details.append("\(item.channel ?? "YouTube")\(length) · \(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))")
+                details.append(videoDetail(item))
             case .movie:
                 let subs = SubtitleService.hasSubtitle(url) ? " · subtitles" : ""
                 details.append("\(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))\(subs)")
@@ -1943,17 +1970,21 @@ final class LibraryPageViewController: PageViewController {
                 })
             }
             let personal = item.personalTitle(metadata: meta)
-            var menu = coordinator.titleMenu(
-                for: personal, libraryItemID: item.id, cleanup: cleanup,
-                supplied: [
-                    .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: theater,
-                    .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
-                    .trash: [trashAction(for: item)]
-                ]
-            )
+            // A downloaded video has no title page. Its menu is Play or Resume, Keep Forever and Trash,
+            // from `CargoTitleMenu.videoSections`.
+            var menu = item.kind == .video
+                ? coordinator.videoMenu(for: item, supplied: [.play: coordinator.playRowActions(item), .trash: [trashAction(for: item)]])
+                : coordinator.titleMenu(
+                    for: personal, libraryItemID: item.id, cleanup: cleanup,
+                    supplied: [
+                        .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: theater,
+                        .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
+                        .trash: [trashAction(for: item)]
+                    ]
+                )
             menu.append(reveal)
             if let primary { menu.insert(primary, at: 0) }
-            menu.append(RowAction(title: "Get Subtitles") { [weak self] in
+            if item.kind != .video { menu.append(RowAction(title: "Get Subtitles") { [weak self] in
                 guard let self else { return }
                 run {
                     let result = await self.coordinator.fetchSubtitles(for: item)
@@ -1963,9 +1994,9 @@ final class LibraryPageViewController: PageViewController {
                         : "Saved \(result.saved) subtitle\(result.saved == 1 ? "" : "s")" + (result.failed > 0 ? " · \(result.failed) not found" : "")
                     alert.runModal()
                 }
-            })
+            }) }
             menu.append(copyAction("Copy Path", url.path))
-            menu.append(contentsOf: shelfMoveActions(for: item))
+            if item.kind != .video { menu.append(contentsOf: shelfMoveActions(for: item)) }
             let healthParts = healthParts(for: item, report: health)
             details.append(contentsOf: healthParts.details)
             menu.insert(contentsOf: healthParts.actions, at: 0)
@@ -1981,9 +2012,9 @@ final class LibraryPageViewController: PageViewController {
                 title: item.displayTitle,
                 details: details,
                 badge: badge,
-                thumbnail: meta?.posterURL,
+                thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal),
-                primaryAction: openDetail,
+                primaryAction: item.kind == .video ? playAction(for: item) : openDetail,
                 menuActions: menu
             )
         }
@@ -2015,6 +2046,21 @@ final class LibraryPageViewController: PageViewController {
         return [ListSection(title: "Movies", rows: movies), ListSection(title: "TV Shows", rows: shows)] + shelfSections
     }
 
+    /// `Channel · 4:05 · size · added date`. The channel and length text are the shared video line.
+    private func videoDetail(_ item: LibraryItem) -> String {
+        let length = item.durationSeconds.map { " · " + CargoYouTubeDuration.clock(seconds: $0) } ?? ""
+        return "\(item.channel ?? "YouTube")\(length) · \(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))"
+    }
+
+    private static func videoThumbnail(_ item: LibraryItem) -> URL? {
+        item.videoID.flatMap { URL(string: CargoVideoNaming.thumbnailURL(videoID: $0)) }
+    }
+
+    /// Double-click on a video plays it on the first choice: This Mac when the file is here, else a screen.
+    private func playAction(for item: LibraryItem) -> RowAction {
+        RowAction(title: "Play") { [weak self] in self?.coordinator.playChoices(item).first?.handler() }
+    }
+
     private func remoteSections(state: CargoState) -> [ListSection] {
         let cleanup = coordinator.dashboardLibraryCleanup
         let health = coordinator.dashboardFileHealth
@@ -2032,7 +2078,9 @@ final class LibraryPageViewController: PageViewController {
         }
         let rows = sorted(visible).map { item in
             let meta = state.metadata[item.id]
-            let detail = item.kind == .movie
+            let detail = item.kind == .video
+                ? videoDetail(item)
+                : item.kind == .movie
                 ? "Movie · \(Formatters.bytes(item.sizeBytes)) · \(item.relativePath)"
                 : "TV show · \(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(item.relativePath)"
             let openDetail = RowAction(title: "Open") { [weak self] in
@@ -2052,17 +2100,20 @@ final class LibraryPageViewController: PageViewController {
                     ?? cleanup?.badge(forLibraryItem: item.id, now: now).map({ .warning($0) })
                     ?? healthParts.badge.map({ .warning($0) })
                     ?? (item.kind == .show ? .neutral("Resident library") : nil),
-                thumbnail: meta?.posterURL,
+                thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal),
-                primaryAction: openDetail,
-                menuActions: coordinator.titleMenu(
-                    for: personal, libraryItemID: item.id, cleanup: cleanup,
-                    supplied: [
-                        .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: [shareInTheater],
-                        .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
-                        .trash: [trashAction(for: item)]
-                    ]
-                ) + [copyAction("Copy Relative Path", item.relativePath)] + shelfMoveActions(for: item)
+                primaryAction: item.kind == .video ? playAction(for: item) : openDetail,
+                menuActions: (item.kind == .video
+                    ? coordinator.videoMenu(for: item, supplied: [.play: coordinator.playRowActions(item), .trash: [trashAction(for: item)]])
+                    : coordinator.titleMenu(
+                        for: personal, libraryItemID: item.id, cleanup: cleanup,
+                        supplied: [
+                            .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: [shareInTheater],
+                            .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
+                            .trash: [trashAction(for: item)]
+                        ]
+                    )) + [copyAction("Copy Relative Path", item.relativePath)]
+                    + (item.kind == .video ? [] : shelfMoveActions(for: item))
                     + healthParts.actions
             )
         }

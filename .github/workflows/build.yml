@@ -38,6 +38,10 @@ jobs:
         run: xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Debug -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
       - name: Test
         run: xcodebuild test -project Cargo.xcodeproj -scheme Cargo -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
+      # The Cargo scheme runs only CargoTests. The package tests (wire format,
+      # YouTube search, clean-up, shelves) run here so a break turns the check red.
+      - name: Test CargoRemoteKit
+        run: swift test --package-path Packages/CargoRemoteKit
       # Release is what ships; -O and strict concurrency can fail where Debug passes.
       - name: Build (Release)
         run: xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Release -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet

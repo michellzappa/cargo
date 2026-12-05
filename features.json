@@ -1326,14 +1326,12 @@
       "area": "YouTube",
       "owner": "YouTubeClient, /v1/youtube/search",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
-        "tv": "planned",
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "ships"
       },
-      "refs": [
-        "cargo#246"
-      ]
+      "notes": "Search scope Titles | YouTube on Mac Discover, iPhone Discover and Apple TV Search. It shows only when the resident has the key and the tools."
     },
     {
       "id": "youtube-get",
@@ -1341,15 +1339,12 @@
       "area": "YouTube",
       "owner": "YouTubeDownloader, CargoCoordinator+YouTubeDownload, youtubeGet command",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
-        "tv": "planned",
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "ships"
       },
-      "refs": [
-        "cargo#246"
-      ],
-      "notes": "iPhone also takes YouTube links from the Share extension."
+      "notes": "iPhone also takes YouTube links from the Share extension (a Get sheet). Jobs show in the Mac and iPhone Transfers lists. Apple TV has no Transfers list, so the result row shows the job."
     },
     {
       "id": "youtube-shelf",
@@ -1357,14 +1352,12 @@
       "area": "YouTube",
       "owner": "CargoShelf.youtube, LibraryIndex video items, CargoVideoSidecar",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
-        "tv": "planned",
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "ships"
       },
-      "refs": [
-        "cargo#246"
-      ]
+      "notes": "Video items show the thumbnail, channel and length. Mac Library, iPhone Library and an Apple TV Home row."
     },
     {
       "id": "youtube-play-now",
@@ -1372,16 +1365,12 @@
       "area": "YouTube",
       "owner": "CargoYouTubeStream, CargoPlaybackSessionStore, youtube: play ID",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
-        "tv": "planned",
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "ships"
       },
-      "refs": [
-        "cargo#246",
-        "cargo#247"
-      ],
-      "notes": "Every paired screen can already play the play ID. The Play now buttons come with cargo#246."
+      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Keep Forever and Trash."
     }
   ]
 }

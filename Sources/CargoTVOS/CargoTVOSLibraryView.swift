@@ -26,7 +26,15 @@ struct CargoTVOSShelvesView: View {
                     }
                     shelf("On Your Watchlist", items: model.watchlistLibraryItems)
                     shelf("Leaving Soon", items: model.leavingSoon)
-                    shelf("Recently Added", items: model.recentlyAddedForHome(), showsSeriesYear: true)
+                    shelf("Recently Added", items: model.recentlyAddedForHome().filter { $0.kind != .video }, showsSeriesYear: true)
+                    let videos = model.recentVideos()
+                    if !videos.isEmpty {
+                        CargoTVOSShelf(title: "YouTube", firstID: videos.first?.id) {
+                            ForEach(videos) { item in
+                                CargoTVOSVideoCard(item: item)
+                            }
+                        }
+                    }
                 }
                 .padding(.bottom, 60)
             }
@@ -262,10 +270,31 @@ struct CargoTVOSPosterGrid: View {
         )
     }
 
+    private var cardColumns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
+            count: CargoTVOSTheme.columns(.card, for: typeSize)
+        )
+    }
+
     var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
-            ForEach(items) { item in
-                CargoTVOSPosterButton(item: item)
+        // A downloaded video has a 16:9 thumbnail, not a poster. Videos sit in a card grid below the posters.
+        let posters = items.filter { $0.kind != .video }
+        let videos = items.filter { $0.kind == .video }
+        VStack(alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
+            if !posters.isEmpty {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
+                    ForEach(posters) { item in
+                        CargoTVOSPosterButton(item: item)
+                    }
+                }
+            }
+            if !videos.isEmpty {
+                LazyVGrid(columns: cardColumns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
+                    ForEach(videos) { item in
+                        CargoTVOSVideoCard(item: item)
+                    }
+                }
             }
         }
         .focusSection()
@@ -305,6 +334,11 @@ struct CargoTVOSSearchView: View {
     @State private var remoteError: String?
     @State private var recent = CargoTVOSRecentSearches.load()
     @State private var trending: [CargoIMDbLiteSearchHit] = []
+    @State private var scope = CargoDiscoverScope.titles
+    @State private var videos: [CargoYouTubeResultRow] = []
+    @State private var isSearchingVideos = false
+    @State private var videoError: String?
+    @State private var videoQuery = ""
 
     private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -334,10 +368,14 @@ struct CargoTVOSSearchView: View {
             .prefix(8).map { $0 }
     }
 
+    private var showsYouTube: Bool { scope == .youtube && model.isYouTubeReady }
+
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                if text.isEmpty {
+                if showsYouTube {
+                    youtubeContent
+                } else if text.isEmpty {
                     idle
                 } else if results.isEmpty, otherTitles.isEmpty, !isSearching {
                     if let remoteError {
@@ -367,21 +405,65 @@ struct CargoTVOSSearchView: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .searchable(text: $query, prompt: "Movies and shows")
+            .searchable(text: $query, prompt: showsYouTube ? "Search YouTube or paste a link" : "Movies and shows")
+            .modifier(CargoTVOSSearchScopes(scope: $scope, enabled: model.isYouTubeReady))
             .searchSuggestions {
-                ForEach(suggestions, id: \.self) { name in
-                    Text(name).searchCompletion(name)
+                if !showsYouTube {
+                    ForEach(suggestions, id: \.self) { name in
+                        Text(name).searchCompletion(name)
+                    }
                 }
             }
-            .onSubmit(of: .search) { remember() }
+            .onSubmit(of: .search) {
+                if showsYouTube {
+                    Task { await searchYouTube() }
+                } else {
+                    remember()
+                }
+            }
+            .onChange(of: model.isYouTubeReady) { _, ready in
+                if !ready { scope = .titles }
+            }
             .cargoScreenBackground()
             .cargoTitleDestination()
-            .task(id: text) { await searchRemote() }
+            .task(id: "\(text)|\(scope.rawValue)") { await searchRemote() }
             .task { await loadTrending() }
         }
         // Opening a result from a query stores the query.
         .onChange(of: path.count) { old, new in
             if new > old { remember() }
+        }
+    }
+
+    /// YouTube results. A search runs when the person submits it, never while they type: each one costs API quota.
+    @ViewBuilder
+    private var youtubeContent: some View {
+        if isSearchingVideos {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+        } else if let videoError {
+            ContentUnavailableView("YouTube Search Failed", systemImage: "exclamationmark.triangle", description: Text(videoError))
+        } else if videos.isEmpty {
+            ContentUnavailableView(
+                videoQuery.isEmpty ? CargoDiscoverScope.youtube.emptyPrompt : "No results for \u{201C}\(videoQuery)\u{201D}",
+                systemImage: CargoDiscoverScope.youtube.symbol
+            )
+        } else {
+            CargoTVOSYouTubeResults(rows: videos)
+        }
+    }
+
+    private func searchYouTube() async {
+        let search = text
+        guard !search.isEmpty else { return }
+        videoQuery = search
+        videoError = nil
+        isSearchingVideos = true
+        defer { isSearchingVideos = false }
+        do {
+            videos = try await model.searchYouTube(search)
+        } catch {
+            videos = []
+            videoError = error.localizedDescription
         }
     }
 
@@ -437,6 +519,7 @@ struct CargoTVOSSearchView: View {
 
     private func searchRemote() async {
         remoteError = nil
+        guard scope == .titles else { return }
         guard !text.isEmpty else {
             remote = []
             isSearching = false
@@ -577,7 +660,9 @@ struct CargoTVOSTitleActions: View {
     }
 
     var body: some View {
-        if let personal = item.personalTitle, let state {
+        if item.kind == .video {
+            CargoTVOSVideoActions(item: item)
+        } else if let personal = item.personalTitle, let state {
             let sections = CargoTitleMenu.sections(for: state, supported: Self.supported, cleanup: model.snapshot?.libraryCleanup)
             CargoTVOSMenuSections(sections: sections) { entry in
                 switch entry.action {
@@ -696,5 +781,22 @@ private struct CargoTVOSContinueCard: View {
         .task(id: item.id) { await model.loadDetails(for: item) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Continue watching \(item.title), \(detail)")
+    }
+}
+
+/// The Titles | YouTube scope control of Search. It shows only when the resident has the YouTube key and tools.
+private struct CargoTVOSSearchScopes: ViewModifier {
+    @Binding var scope: CargoDiscoverScope
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.searchScopes($scope) {
+                Text(CargoDiscoverScope.titles.label).tag(CargoDiscoverScope.titles)
+                Text(CargoDiscoverScope.youtube.label).tag(CargoDiscoverScope.youtube)
+            }
+        } else {
+            content
+        }
     }
 }
