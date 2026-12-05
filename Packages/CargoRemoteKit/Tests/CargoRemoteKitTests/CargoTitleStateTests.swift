@@ -205,6 +205,25 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .discover, showWatched: true), "Show Watched keeps Not Interested hidden")
     }
 
+    func testRecentlyAddedHidesWatchedAndKeepsSeriesWithUnwatchedEpisodes() throws {
+        var watchedMovie = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        watchedMovie.isWatched = true
+        XCTAssertFalse(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedMovie))
+
+        var watchedSeries = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
+        watchedSeries.isWatched = true
+        XCTAssertFalse(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries))
+        XCTAssertTrue(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries, hasUnwatchedEpisodes: true))
+
+        watchedSeries.isWatched = false
+        XCTAssertTrue(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries))
+        XCTAssertFalse(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries, isFullyWatchedSeries: true))
+        XCTAssertTrue(CargoTitleVisibility.isVisibleInRecentlyAdded(
+            watchedSeries, hasUnwatchedEpisodes: true, isFullyWatchedSeries: true
+        ))
+        XCTAssertTrue(CargoTitleVisibility.isVisible(watchedMovie, in: .library))
+    }
+
     func testOtherContextsShowEverything() throws {
         let ref = try XCTUnwrap(movie(949, nil).ref)
         var state = CargoTitleState(ref: ref)

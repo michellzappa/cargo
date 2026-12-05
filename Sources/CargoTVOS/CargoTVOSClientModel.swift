@@ -117,6 +117,33 @@ final class CargoTVOSClientModel {
         (snapshot?.library ?? []).sorted { $0.addedAt > $1.addedAt }
     }
 
+    /// Home hides completed titles and returns at most `limit` visible items.
+    func recentlyAddedForHome(limit: Int = 20) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        let items = recentlyAdded
+        guard let snapshot else { return Array(items.prefix(limit)) }
+        return Array(items.lazy.filter { item in
+            guard let state = titleState(for: item) else { return true }
+            guard item.kind == .show else { return CargoTitleVisibility.isVisibleInRecentlyAdded(state) }
+
+            let episodes = snapshot.libraryEpisodes(of: item)
+            let metadataCounts = item.metadata?.episodeCounts.filter { $0.key > 0 && $0.value > 0 } ?? [:]
+            let libraryCoversKnownEpisodes = !metadataCounts.contains { season, expected in
+                item.episodes[season, default: []].filter { $0 > 0 }.count < expected
+            }
+            let watchedEpisodeCount = state.series?.episodesWatched ?? 0
+            let couldBeFullyWatched = !episodes.isEmpty && libraryCoversKnownEpisodes
+                && watchedEpisodeCount >= episodes.count
+            let shouldCheckEpisodes = state.isWatched || couldBeFullyWatched
+            let hasUnwatchedEpisodes = shouldCheckEpisodes
+                && episodes.contains { !snapshot.isWatched(item, episode: $0) }
+            let isFullyWatchedSeries = couldBeFullyWatched && !hasUnwatchedEpisodes
+            return CargoTitleVisibility.isVisibleInRecentlyAdded(
+                state, hasUnwatchedEpisodes: hasUnwatchedEpisodes, isFullyWatchedSeries: isFullyWatchedSeries
+            )
+        }.prefix(limit))
+    }
+
     /// The titles that leave the SSD in the next 7 days, the soonest first.
     var leavingSoon: [CargoRemoteLibraryItem] {
         let library = snapshot?.library ?? []

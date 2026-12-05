@@ -26,7 +26,7 @@ struct CargoTVOSShelvesView: View {
                     }
                     shelf("On Your Watchlist", items: model.watchlistLibraryItems)
                     shelf("Leaving Soon", items: model.leavingSoon)
-                    shelf("Recently Added", items: Array(model.recentlyAdded.prefix(20)), showsSeriesYear: true)
+                    shelf("Recently Added", items: model.recentlyAddedForHome(), showsSeriesYear: true)
                 }
                 .padding(.bottom, 60)
             }

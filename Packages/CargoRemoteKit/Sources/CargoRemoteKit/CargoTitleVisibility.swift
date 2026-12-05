@@ -29,6 +29,17 @@ public enum CargoTitleVisibility {
         return true
     }
 
+    /// Recently Added hides watched titles, except a series that still has an unwatched library episode.
+    public static func isVisibleInRecentlyAdded(
+        _ state: CargoTitleState, hasUnwatchedEpisodes: Bool = false, isFullyWatchedSeries: Bool = false
+    ) -> Bool {
+        if state.ref.mediaType == .tv {
+            if hasUnwatchedEpisodes { return true }
+            if isFullyWatchedSeries { return false }
+        }
+        return !state.isWatched
+    }
+
     /// Drops the hidden items of a list. Items with no valid ref stay.
     public static func filter<Item>(
         _ items: [Item], in context: Context, showWatched: Bool = false,
