@@ -363,8 +363,12 @@ outside the map explains why and updates the map in the same PR.
 - Run `node Vendor/factory/features.mjs --write` after each edit. It writes
   `FEATURES.md`. Never edit `FEATURES.md` by hand.
 - `partial` and `planned` need a ref to an open issue, like `cargo#185`.
-- CI runs `node Vendor/factory/features.mjs --check`.
+- CI (`.github/workflows/checks.yml`, Linux) runs
+  `node Vendor/factory/features.mjs --check`.
   `node Vendor/factory/features.mjs --gaps` lists the open gaps.
+- Each surface lists its code in `paths`. Shared code (`Sources/CargoShared`,
+  `Packages/CargoRemoteKit`) is in no `paths`. A new folder for a surface goes
+  into its `paths` in the same PR.
 - The factory copy sits in `Vendor/factory/`, next to `Vendor/itsytv-core`. The
   sync tool writes `vendor/factory`, which is the same folder on a
   case-insensitive disk. Never edit the copy. Run `node
@@ -377,6 +381,29 @@ Cargo is the `cargo` target of the factory (`michellzappa/factory`). The
 procedure is `RUN.md` there, the rules are `standards/factory.md`, and the
 Cargo playbook is `targets/cargo.md`. `docs/MILESTONES.md` ranks the
 milestones. The first milestone with open issues is the active one.
+
+## Parity
+
+Cargo follows the factory
+[every-platform standard](https://github.com/michellzappa/factory/blob/main/standards/every-platform.md).
+A change ships on every surface in one pass.
+
+- One PR changes every surface that `features.json` marks `ships` or
+  `partial` for the feature. When the change needs more than one repo, open
+  linked PRs and merge them in order: the shared source first.
+- A surface that cannot follow now is `partial` or `planned` in the same PR,
+  with an open issue in `refs`. Never leave a `ships` cell that is not true.
+- Shared rules live once, in CargoRemoteKit or in the resident's response. A
+  surface only renders them. Name the module in the feature's `owner`.
+- A PR body has the line `Parity: none` when no feature changes (a bug fix, a
+  refactor, a dependency bump). CI runs
+  `node Vendor/factory/features.mjs --pr origin/main` on each pull request,
+  with the PR body in `PR_BODY`. It fails when the diff touches the `paths`
+  of a surface, `features.json` is not in the diff, and the body has no
+  `Parity: none` line. Editing the PR body runs the check again.
+- A deliberate difference between surfaces is written down with its reason
+  in `PLAN.md` "Deliberate differences". A difference that is not written
+  down is a bug.
 
 ## Writing
 

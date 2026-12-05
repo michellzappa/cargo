@@ -1,0 +1,28 @@
+name: Checks
+# Cheap checks on Linux. No path filter: every pull request runs them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # "edited" runs the parity gate again after a change to the PR body.
+    types: [opened, synchronize, reopened, edited]
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Feature map
+        run: node Vendor/factory/features.mjs --check
+      - name: Parity (every-platform standard)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+        run: node Vendor/factory/features.mjs --pr "origin/$BASE_REF"

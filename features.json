@@ -3,22 +3,42 @@
     {
       "id": "mac",
       "name": "Mac",
-      "job": "Run Cargo. The resident holds the library and every setting."
+      "job": "Run Cargo. The resident holds the library and every setting.",
+      "paths": [
+        "Sources/Cargo/**",
+        "Resources/Info.plist",
+        "Resources/Cargo.entitlements"
+      ]
     },
     {
       "id": "ios",
       "name": "iPhone",
-      "job": "Remote and curate: Discover, Watchlist, title pages, Now Playing, Handoff and Import from Link."
+      "job": "Remote and curate: Discover, Watchlist, title pages, Now Playing, Handoff and Import from Link.",
+      "paths": [
+        "Sources/CargoIOS/**",
+        "Sources/CargoIOSShare/**",
+        "Resources/CargoIOS*"
+      ]
     },
     {
       "id": "tv",
       "name": "Apple TV",
-      "job": "Watch: Home rows, Library, Search, Get and the player."
+      "job": "Watch: Home rows, Library, Search, Get and the player.",
+      "paths": [
+        "Sources/CargoTVOS/**",
+        "Sources/CargoTVOSTopShelf/**",
+        "Resources/CargoTVOS*",
+        "Resources/TVAssets.xcassets/**"
+      ]
     },
     {
       "id": "cli",
       "name": "cargoctl and cargo-mcp",
-      "job": "Every capability, first. Scripts and AI clients drive Cargo here."
+      "job": "Every capability, first. Scripts and AI clients drive Cargo here.",
+      "paths": [
+        "Sources/Cargo/Core/CargoCLI*.swift",
+        "Sources/Cargo/Core/CargoMCP*.swift"
+      ]
     }
   ],
   "features": [
