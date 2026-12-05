@@ -1041,7 +1041,7 @@
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
-        "tv": "no",
+        "tv": "ships",
         "cli": "partial"
       },
       "refs": [
