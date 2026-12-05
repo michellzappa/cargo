@@ -117,6 +117,16 @@ final class CargoTVOSClientModel {
         (snapshot?.library ?? []).sorted { $0.addedAt > $1.addedAt }
     }
 
+    /// Home hides completed titles and returns at most `limit` visible items.
+    func recentlyAddedForHome(limit: Int = 20) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        let items = recentlyAdded
+        guard let snapshot else { return Array(items.prefix(limit)) }
+        return Array(items.lazy.filter {
+            CargoTitleVisibility.isVisibleInRecentlyAdded($0, snapshot: snapshot)
+        }.prefix(limit))
+    }
+
     /// The titles that leave the SSD in the next 7 days, the soonest first.
     var leavingSoon: [CargoRemoteLibraryItem] {
         let library = snapshot?.library ?? []
