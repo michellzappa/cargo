@@ -246,15 +246,17 @@ Their folders are `moviesDirectoryName` and `tvShowsDirectoryName`, and
 It lists Movies, TV Shows, each shelf, and Unmatched while some title has no
 TMDB match.
 
-## My services and the advisor
+## My services
 
-The resident stores `myServices` (TMDB provider IDs, optional euro price) in
+The resident stores `myServices` (TMDB provider IDs and names, no prices) in
 its state file. `CargoRemoteController+Services` serves `/v1/services`,
-`/v1/services/set`, `/v1/availability` and `/v1/services/advisor`. Offers come
-from one TMDB `watch/providers` call per title, cached 24 hours in
-`titleOffersCache`. The advisor math is pure and lives in `CargoServices.swift`
-in CargoRemoteKit. TMDB has no leaving-soon data. The advisor counts saved
-Watchlist titles only, not the imported IMDb list.
+`/v1/services/set`, `/v1/availability` and `/v1/services/watchlist`. Offers
+come from one TMDB `watch/providers` call per title, cached 24 hours in
+`titleOffersCache`. The Watchlist status math (on my services, not on them,
+not streaming) is pure and lives in `CargoServices.swift` in CargoRemoteKit.
+TMDB has no leaving-soon data. The status covers saved Watchlist titles only,
+not the imported IMDb list. Cargo keeps no prices and gives no subscription
+advice: mz removed both on 2026-12-05.
 
 ## Surfaces
 

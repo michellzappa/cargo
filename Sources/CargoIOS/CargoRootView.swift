@@ -1296,7 +1296,7 @@ struct CargoWatchlistView: View {
     }
 
     private func serviceStatus(of bookmark: CargoIMDbLiteBookmark) -> CargoWatchlistServiceStatus? {
-        model.advisorReport?.statuses[bookmark.id]
+        model.watchlistServiceReport?.statuses[bookmark.id]
     }
 
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
@@ -1363,7 +1363,7 @@ struct CargoWatchlistView: View {
                 }
             }
             .refreshable { await model.refresh() }
-            .task { _ = try? await model.refreshAdvisor() }
+            .task { _ = try? await model.refreshWatchlistServices() }
             .navigationTitle("My Watchlist")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -1664,7 +1664,7 @@ struct CargoWatchlistView: View {
             hit.year.map { String($0) },
             hit.mediaType == .movie ? "Movie" : "TV",
             hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" },
-            model.advisorReport?.statuses[hit.id].map(\.badge)
+            model.watchlistServiceReport?.statuses[hit.id].map(\.badge)
         ]
         .compactMap { $0 }
         .joined(separator: " · ")

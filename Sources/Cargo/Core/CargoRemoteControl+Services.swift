@@ -1,10 +1,10 @@
 import CargoRemoteKit
 import Foundation
 
-/// The resident side of My services, availability and the advisor.
+/// The resident side of My services, availability and the Watchlist service status.
 extension CargoRemoteController {
-    /// TMDB calls in flight at once while the advisor checks the Watchlist.
-    private static let advisorConcurrency = 4
+    /// TMDB calls in flight at once while Cargo checks the Watchlist.
+    private static let watchlistConcurrency = 4
 
     func servicesConfig() async throws -> CargoServicesConfig {
         var options: [Int: CargoDiscoverStreamer] = [:]
@@ -41,16 +41,16 @@ extension CargoRemoteController {
         return Self.availability(key: "tmdb:\(type.rawValue):\(id)", offers: offers, mine: coordinator.state.myServices)
     }
 
-    /// One report for the Watchlist: rows per service, a status per title and plain suggestions.
-    func advisorReport() async throws -> CargoAdvisorReport {
+    /// A status per Watchlist title: on my services, not on them, or not streaming.
+    func watchlistServiceReport() async throws -> CargoWatchlistServiceReport {
         let state = coordinator.state
         let bookmarks = state.imdbLiteBookmarks.filter {
             !state.personalCatalog.isWatched($0.title.personalTitle) && coordinator.isVisibleOnWatchlist($0.title.personalTitle)
         }
         _ = try discoverProviderForServices()
         var results: [(key: String, offers: [CargoTitleOffer]?)] = []
-        for start in stride(from: 0, to: bookmarks.count, by: Self.advisorConcurrency) {
-            let batch = bookmarks[start..<min(start + Self.advisorConcurrency, bookmarks.count)].map(\.title)
+        for start in stride(from: 0, to: bookmarks.count, by: Self.watchlistConcurrency) {
+            let batch = bookmarks[start..<min(start + Self.watchlistConcurrency, bookmarks.count)].map(\.title)
             let tasks = batch.map { hit in
                 Task { (hit.id, try? await self.titleOffers(mediaType: hit.mediaType.rawValue, tmdbID: hit.tmdbID)) }
             }
@@ -58,8 +58,8 @@ extension CargoRemoteController {
             for task in tasks { found.append(await task.value) }
             results += found.map { (key: $0.0, offers: $0.1) }
         }
-        let checked = results.compactMap { result in result.offers.map { CargoServiceAdvisor.Title(key: result.key, offers: $0) } }
-        return CargoServiceAdvisor.report(
+        let checked = results.compactMap { result in result.offers.map { CargoWatchlistServices.Title(key: result.key, offers: $0) } }
+        return CargoWatchlistServices.report(
             region: TMDBClient.watchRegion, titles: checked, unchecked: results.count - checked.count,
             mine: state.myServices
         )
@@ -99,7 +99,7 @@ protocol CargoRemoteServicesProviding: AnyObject {
     func servicesConfig() async throws -> CargoServicesConfig
     func setServices(_ request: CargoServicesSetRequest) async throws -> CargoServicesConfig
     func availability(key: String) async throws -> CargoTitleAvailability
-    func advisorReport() async throws -> CargoAdvisorReport
+    func watchlistServiceReport() async throws -> CargoWatchlistServiceReport
 }
 
 extension CargoRemoteController: CargoRemoteServicesProviding {}

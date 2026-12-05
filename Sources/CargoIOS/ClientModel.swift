@@ -31,8 +31,8 @@ final class CargoClientModel {
     }
 
     var snapshot: CargoRemoteSnapshot?
-    /// The last advisor report. The Watchlist reads its statuses.
-    var advisorReport: CargoAdvisorReport?
+    /// The last Watchlist service report. The Watchlist reads its statuses.
+    var watchlistServiceReport: CargoWatchlistServiceReport?
     var requestedLibraryItem: CargoRemoteLibraryItem?
     var requestedDiscoverGenre: CargoIMDbLiteGenre?
     /// A Browse source (person) another screen asks Discover to open.
@@ -561,7 +561,7 @@ final class CargoClientModel {
     func setServices(_ services: [CargoMyService]) async throws -> CargoServicesConfig {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         let config = try await api.setServices(services)
-        advisorReport = nil
+        watchlistServiceReport = nil
         return config
     }
 
@@ -572,10 +572,10 @@ final class CargoClientModel {
 
     /// Builds a fresh report and keeps it for the Watchlist filter and badges.
     @discardableResult
-    func refreshAdvisor() async throws -> CargoAdvisorReport {
+    func refreshWatchlistServices() async throws -> CargoWatchlistServiceReport {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
-        let report = try await api.advisorReport()
-        advisorReport = report
+        let report = try await api.watchlistServiceReport()
+        watchlistServiceReport = report
         return report
     }
 

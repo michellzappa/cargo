@@ -154,13 +154,12 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Move a Library title to the Trash, with Undo | ✓ | ✓ | – | ◐ | cargo#216 |
 | Pending Trash list | ✓ | ✓ | – | ✓ |  |
 
-## My services and advisor
+## My services
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| My services: the services you pay for, with prices | ✓ | ✓ | – | ✓ |  |
-| Advisor: which service to pause and which to add | ✓ | ✓ | – | ✓ |  |
-| Price history for streaming services | ○ | ○ | – | ○ | cargo#111 |
+| My services: the streaming services you have | ✓ | ✓ | – | ✓ |  |
+| Watchlist status: on my services, not on them, or not streaming | ✓ | ✓ | – | ✓ |  |
 | Leaving-soon alerts for streaming services | ○ | ○ | – | ○ | cargo#110 |
 
 ## Theater

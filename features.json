@@ -1061,8 +1061,8 @@
     },
     {
       "id": "services-mine",
-      "name": "My services: the services you pay for, with prices",
-      "area": "My services and advisor",
+      "name": "My services: the streaming services you have",
+      "area": "My services",
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
@@ -1071,35 +1071,21 @@
       }
     },
     {
-      "id": "services-advisor",
-      "name": "Advisor: which service to pause and which to add",
-      "area": "My services and advisor",
-      "owner": "CargoServices (CargoRemoteKit)",
+      "id": "services-watchlist-status",
+      "name": "Watchlist status: on my services, not on them, or not streaming",
+      "area": "My services",
+      "owner": "CargoWatchlistServices (CargoRemoteKit)",
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
         "tv": "no",
         "cli": "ships"
       }
-    },
-    {
-      "id": "services-price-history",
-      "name": "Price history for streaming services",
-      "area": "My services and advisor",
-      "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
-        "tv": "no",
-        "cli": "planned"
-      },
-      "refs": [
-        "cargo#111"
-      ]
     },
     {
       "id": "services-alerts",
       "name": "Leaving-soon alerts for streaming services",
-      "area": "My services and advisor",
+      "area": "My services",
       "surfaces": {
         "mac": "planned",
         "ios": "planned",

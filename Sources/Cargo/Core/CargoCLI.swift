@@ -79,14 +79,14 @@ enum CargoCLI {
                                watched ones back. A --search list shows everything. Charts (movies only): moviemeter, top250, rt, trakt, yts
       discover streamers [--kind movie|tv]
                                streaming services for the resident's region, with their IDs
-      services                 the streaming services mz pays for, with prices, and the choices for the resident's region
-      services set <provider-id> [--price <eur-per-month>]
-                               add a service or change its price. Use IDs from cargoctl services.
+      services                 the streaming services mz has, and the choices for the resident's region
+      services set <provider-id>
+                               add a service. Use IDs from cargoctl services.
       services remove <provider-id>
                                remove a service
       availability <typed-tmdb-key>
                                where one title streams in the resident's region, with mz's services marked
-      advisor                  per service: Watchlist titles it streams and cost per title; which service to pause and which to add
+      watchlist-services       per Watchlist title: on my services, not on them, or not streaming
       imdb-lite <title-key>    title details by IMDb ID or typed TMDB ID
       imdb-lite season <tmdb-id> <season>
       imdb-lite search <title-or-id> [--type all|movie|tv] [--page <n>]
@@ -285,8 +285,8 @@ enum CargoCLI {
             }
             let body = try JSONEncoder().encode(CargoAvailabilityRequest(key: "tmdb:\(type.rawValue):\(id)"))
             return try await residentData(path: "/v1/availability", method: "POST", body: body)
-        case "advisor":
-            return try await residentData(path: "/v1/services/advisor", method: "POST", body: Data("{}".utf8))
+        case "watchlist-services":
+            return try await residentData(path: "/v1/services/watchlist", method: "POST", body: Data("{}".utf8))
         case "imdb-lite":
             return try await imdbLite(Array(arguments.dropFirst()))
         case "list-import":
@@ -445,24 +445,15 @@ enum CargoCLI {
         }
     }
 
-    /// `services`, `services set <id> [--price <eur>]` and `services remove <id>`.
+    /// `services`, `services set <id>` and `services remove <id>`.
     private static func services(_ arguments: [String]) async throws -> Any {
         let empty = Data("{}".utf8)
         guard let action = arguments.first else {
             return try await residentData(path: "/v1/services", method: "POST", body: empty)
         }
-        guard action == "set" || action == "remove", arguments.count >= 2,
+        guard action == "set" || action == "remove", arguments.count == 2,
               let providerID = Int(arguments[1]), providerID > 0 else {
-            throw Failure(message: "Use cargoctl services set <provider id> [--price <eur>] or cargoctl services remove <provider id>.")
-        }
-        var price: Double?
-        var rest = arguments.dropFirst(2)
-        while let flag = rest.popFirst() {
-            guard action == "set", flag == "--price", let raw = rest.popFirst(), let value = Double(raw),
-                  value >= 0, value <= CargoMyService.maxPrice else {
-                throw Failure(message: "Use --price <euros per month>, from 0 to \(Int(CargoMyService.maxPrice)).")
-            }
-            price = value
+            throw Failure(message: "Use cargoctl services set <provider id> or cargoctl services remove <provider id>.")
         }
         let current = try await residentData(path: "/v1/services", method: "POST", body: empty)
         guard let config = current as? [String: Any] else { throw Failure(message: "Cargo returned an unexpected services reply.") }
@@ -470,16 +461,14 @@ enum CargoCLI {
         let options = (config["options"] as? [[String: Any]]) ?? []
         if action == "remove" {
             services.removeAll { $0["providerID"] as? Int == providerID }
-        } else if let index = services.firstIndex(where: { $0["providerID"] as? Int == providerID }) {
-            if let price { services[index]["monthlyPrice"] = price }
+        } else if services.contains(where: { $0["providerID"] as? Int == providerID }) {
+            return config
         } else {
             guard let option = options.first(where: { $0["providerID"] as? Int == providerID }),
                   let name = option["name"] as? String else {
                 throw Failure(message: "No streaming service with ID \(providerID) in this region. Run cargoctl services.")
             }
-            var entry: [String: Any] = ["providerID": providerID, "name": name]
-            if let price { entry["monthlyPrice"] = price }
-            services.append(entry)
+            services.append(["providerID": providerID, "name": name])
         }
         let body = try JSONSerialization.data(withJSONObject: ["services": services])
         return try await residentData(path: "/v1/services/set", method: "POST", body: body)

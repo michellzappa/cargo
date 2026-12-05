@@ -127,8 +127,8 @@ final class CargoCoordinator {
     var state: CargoState {
         didSet { scheduleChangeNotification() }
     }
-    /// The last advisor report. The Watchlist reads its statuses for the service filter and badges.
-    var advisorReport: CargoAdvisorReport? {
+    /// The last Watchlist service report. The Watchlist reads its statuses for the service filter and badges.
+    var watchlistServiceReport: CargoWatchlistServiceReport? {
         didSet { scheduleChangeNotification() }
     }
     var putIOStatus = "Not connected yet" {

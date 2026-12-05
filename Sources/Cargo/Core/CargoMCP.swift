@@ -198,11 +198,10 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_services",
-            description: "List the streaming services mz pays for (with monthly prices) and the services TMDB lists for the resident's region. Or add a service, change its price, or remove it.",
+            description: "List the streaming services mz has and the services TMDB lists for the resident's region. Or add or remove a service. Title pages and the Watchlist mark titles on these services.",
             properties: [
                 "action": ["type": "string", "enum": ["list", "set", "remove"], "description": "Defaults to list."],
-                "provider_id": ["type": "integer", "minimum": 1, "description": "TMDB provider ID from the list. Required for set or remove."],
-                "price": ["type": "number", "minimum": 0, "maximum": 1000, "description": "Monthly price in euros. Optional for set."]
+                "provider_id": ["type": "integer", "minimum": 1, "description": "TMDB provider ID from the list. Required for set or remove."]
             ],
             required: [],
             arguments: { input in
@@ -211,12 +210,7 @@ enum CargoMCP {
                 guard action == "set" || action == "remove", let id = input["provider_id"] as? Int else {
                     throw InvalidArguments(message: "set and remove need a provider_id.")
                 }
-                var args = ["services", action, String(id)]
-                if action == "set" {
-                    if let price = input["price"] as? Double { args += ["--price", String(price)] }
-                    else if let price = input["price"] as? Int { args += ["--price", String(price)] }
-                }
-                return args
+                return ["services", action, String(id)]
             }
         ),
         Tool(
@@ -230,11 +224,11 @@ enum CargoMCP {
             }
         ),
         Tool(
-            name: "cargo_advisor",
-            description: "The subscription advisor. For each service (mz's and the top others): how many Watchlist titles it streams and the cost per title. Names the service to pause (fewest titles) and the service to add (most titles).",
+            name: "cargo_watchlist_services",
+            description: "For each Watchlist title (not watched): whether it streams on mz's services, only on other services, or not at all in the resident's region. Keyed by typed TMDB key.",
             properties: [:],
             required: [],
-            arguments: { _ in ["advisor"] }
+            arguments: { _ in ["watchlist-services"] }
         ),
         Tool(
             name: "cargo_imdb_lite_people",
