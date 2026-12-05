@@ -523,6 +523,9 @@ final class CargoRemoteAPIRouter {
               let payload = try? decoder.decode(CargoRemotePlaybackSessionRequest.self, from: request.body) else {
             throw CargoRemoteAPIError.badRequest("Expected a JSON Library item ID and optional season and episode.")
         }
+        if CargoYouTubePlayID.isYouTube(payload.libraryItemID) {
+            return try await createYouTubePlaybackSession(payload, request: request, requestID: requestID)
+        }
         guard !payload.libraryItemID.isEmpty,
               (payload.season == nil) == (payload.episode == nil),
               payload.season.map({ (0...999).contains($0) }) ?? true,
@@ -559,6 +562,37 @@ final class CargoRemoteAPIRouter {
         }
     }
 
+    /// Starts a YouTube stream on the resident (Play now). The session saves no
+    /// position: no playback writer is registered, so progress updates are ignored.
+    private func createYouTubePlaybackSession(
+        _ payload: CargoRemotePlaybackSessionRequest, request: CargoAPIRequest, requestID: String
+    ) async throws -> CargoAPIResponse {
+        guard let videoID = CargoYouTubePlayID.videoID(from: payload.libraryItemID),
+              payload.season == nil, payload.episode == nil else {
+            throw CargoRemoteAPIError.badRequest("Expected youtube: and an 11-character video ID, with no season or episode.")
+        }
+        do {
+            let session = try await playbackSessions.createYouTube(videoID: videoID)
+            await registerStream(session: session, request: request, clientID: try clientID(from: request))
+            return success(session, requestID: requestID)
+        } catch let error as CargoYouTubeResolveError {
+            throw CargoRemoteAPIError.playbackUnavailable(error.localizedDescription)
+        }
+    }
+
+    /// Checks a `play` command for a YouTube video before the resident queues it,
+    /// so the sender sees a missing tool at once and not on the screen.
+    private func validateYouTubePlay(_ itemID: String) throws {
+        guard CargoYouTubePlayID.videoID(from: itemID) != nil else {
+            throw CargoRemoteAPIError.badRequest("Expected youtube: and an 11-character video ID.")
+        }
+        do {
+            try CargoYouTubeRunner.requireTools()
+        } catch {
+            throw CargoRemoteAPIError.playbackUnavailable(error.localizedDescription)
+        }
+    }
+
     /// Tells the stream metrics which title, screen and quality a session has.
     /// The media requests carry only the session ID, so this is the one place
     /// that knows the screen. A request without a client ID uses its address.
@@ -567,7 +601,8 @@ final class CargoRemoteAPIRouter {
         let client = clientID.flatMap { presenceRegistry.peer(id: $0)?.name } ?? request.remoteAddress ?? "Unknown client"
         let probe = record.probe
         let bitrate = probe.durationSeconds.flatMap { $0 > 0 ? Double(probe.fileSizeBytes) * 8 / $0 : nil }
-        let mode: CargoStreamMode = record.mode == .direct ? .direct : (probe.canCopyVideoIntoHLS ? .remux : .transcode)
+        let mode: CargoStreamMode = record.mode == .direct ? .direct
+            : (probe.canCopyVideoIntoHLS && record.youtube == nil ? .remux : .transcode)
         streamMetrics.register(
             session: session.id,
             info: CargoStreamInfo(
@@ -870,6 +905,9 @@ final class CargoRemoteAPIRouter {
             throw CargoRemoteAPIError.badRequest("Expected a JSON player command with a target and an action.")
         }
         try validate(body.action)
+        if case .play(let itemID, _, _, _) = body.action, CargoYouTubePlayID.isYouTube(itemID) {
+            try validateYouTubePlay(itemID)
+        }
         let peer = presenceRegistry.peer(id: body.target)
         let known = knownScreens.screen(id: body.target)
         let route = CargoKnownScreen.route(
