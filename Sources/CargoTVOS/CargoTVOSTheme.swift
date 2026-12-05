@@ -179,7 +179,8 @@ struct CargoTVOSArtwork: View {
 }
 
 extension CargoRemoteLibraryItem {
-    var posterImageURL: URL? { CargoTVOSTheme.imageURL(metadata?.posterURL, width: "w500") }
+    /// A downloaded video has a thumbnail, not a poster.
+    var posterImageURL: URL? { kind == .video ? videoThumbnailURL : CargoTVOSTheme.imageURL(metadata?.posterURL, width: "w500") }
     var fallbackSymbol: String { kind == .video ? "play.rectangle" : kind == .movie ? "film" : "tv" }
 }
 

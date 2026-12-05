@@ -113,6 +113,11 @@ final class CargoTVOSClientModel {
     /// The shelves beside Movies and TV Shows. Empty on a resident that has none.
     var shelves: [CargoShelf] { snapshot?.shelves ?? [] }
 
+    /// The downloaded YouTube videos for the Home row, newest first.
+    func recentVideos(limit: Int = 20) -> [CargoRemoteLibraryItem] {
+        Array(recentlyAdded.lazy.filter { $0.kind == .video }.prefix(limit))
+    }
+
     var recentlyAdded: [CargoRemoteLibraryItem] {
         (snapshot?.library ?? []).sorted { $0.addedAt > $1.addedAt }
     }
@@ -812,6 +817,31 @@ final class CargoTVOSClientModel {
 
     func searchTitles(_ text: String) async throws -> [CargoIMDbLiteSearchHit] {
         try await connectedAPI().searchIMDbLite(query: text).results
+    }
+
+    /// The resident has the YouTube key and tools. The Search scope, Get and Play now show only then.
+    var isYouTubeReady: Bool { snapshot?.isYouTubeReady == true }
+
+    func searchYouTube(_ text: String) async throws -> [CargoYouTubeResultRow] {
+        CargoYouTubeResultRow.rows(from: try await connectedAPI().searchYouTube(query: text).hits)
+    }
+
+    /// Starts a YouTube download. An error shows in the same alert as every other command.
+    func getYouTube(videoID: String) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.youtubeGet(videoID: videoID))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Play now: the play ID goes where a Library item ID goes. A second click while the start runs waits.
+    func playYouTube(_ row: CargoYouTubeResultRow) async {
+        guard pendingPlaybackKey == nil else { return }
+        pendingPlaybackKey = row.playID
+        defer { pendingPlaybackKey = nil }
+        await startPlayback(itemID: row.playID, startAt: 0)
     }
 
     func titleDetail(key: String) async throws -> CargoIMDbLiteTitle {

@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
-    case titles, people, companies
+    case titles, people, companies, youtube
 
     var id: Self { self }
 
@@ -12,7 +12,13 @@ enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
         case .titles: "Titles"
         case .people: "People"
         case .companies: "Companies"
+        case .youtube: "YouTube"
         }
+    }
+
+    /// The scopes a screen offers. YouTube shows only when the resident has the key and the tools.
+    static func available(youtubeReady: Bool) -> [CargoDiscoverScope] {
+        allCases.filter { $0 != .youtube || youtubeReady }
     }
 
     var prompt: String {
@@ -20,6 +26,7 @@ enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
         case .titles: "Title, IMDb ID, or URL"
         case .people: "Name"
         case .companies: "Production company name"
+        case .youtube: "Search YouTube or paste a link"
         }
     }
 
@@ -28,6 +35,7 @@ enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
         case .titles: "Search for a title"
         case .people: "Search for an actor, director, or creator"
         case .companies: "Search for a production company"
+        case .youtube: "Search YouTube, or paste a video link"
         }
     }
 
@@ -36,6 +44,7 @@ enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
         case .titles: "film"
         case .people: "person.crop.circle"
         case .companies: "building.2"
+        case .youtube: "play.rectangle"
         }
     }
 }
@@ -43,11 +52,13 @@ enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
 enum CargoDiscoverMatch: Identifiable {
     case person(CargoIMDbLitePersonSummary)
     case company(CargoIMDbLiteCompany)
+    case video(CargoYouTubeResultRow)
 
     var id: String {
         switch self {
         case .person(let person): "person-\(person.id)"
         case .company(let company): "company-\(company.id)"
+        case .video(let row): "video-\(row.id)"
         }
     }
 }
@@ -61,6 +72,11 @@ struct CargoDiscoverLookupPage {
     init(people page: CargoIMDbLitePeoplePage) {
         matches = page.results.map(CargoDiscoverMatch.person)
         nextPage = page.nextPage
+    }
+
+    init(videos: [CargoYouTubeResultRow]) {
+        matches = videos.map(CargoDiscoverMatch.video)
+        nextPage = nil
     }
 
     init(companies: [CargoIMDbLiteCompany], query: String) {
@@ -110,6 +126,11 @@ final class CargoDiscoverLookup {
 
     func search(scope: CargoDiscoverScope, text: String, debounce: Bool, fetch: @escaping Fetch) {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A YouTube search costs API quota. It runs on submit only, never while the person types.
+        if scope == .youtube, debounce {
+            if query.isEmpty { clear() }
+            return
+        }
         guard scope != .titles, query.count >= (debounce ? 2 : 1) else {
             clear()
             return

@@ -37,6 +37,15 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- YouTube search, Get and Play now on Mac, iPhone and Apple TV. Search has a
+  Titles | YouTube scope that shows only when the resident has the key and
+  the tools. Each result shows the thumbnail, title, channel, length and age,
+  with Get and Play now. Download jobs show in the Mac and iPhone Transfers
+  lists beside the Put.io transfers. The YouTube shelf shows thumbnail, channel
+  and length in the Mac and iPhone Library, and as a row on Apple TV Home. A
+  downloaded video has its own menu: Play or Resume, Keep Forever and Trash.
+  On iPhone, sharing a YouTube link opens a Get sheet instead of Import from
+  Link. Closes #246 and #247.
 - YouTube Get on the resident. `cargoctl youtube get <link or id>` and the
   `cargo_youtube_get` MCP tool download a video with yt-dlp, one job at a time:
   H.264 up to 1080p plus AAC in an MP4. The file lands in

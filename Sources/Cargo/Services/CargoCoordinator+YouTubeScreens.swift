@@ -1,0 +1,112 @@
+import AppKit
+import CargoRemoteKit
+import Foundation
+
+// What the Mac screens need for YouTube: the search scope, Get, Play now and the job list. The Mac runs
+// the same calls on its own resident or through the paired resident, like every other command here.
+extension CargoCoordinator {
+    /// The resident has the YouTube key and every tool. The Search scope, Get and Play now show only then.
+    var dashboardYouTubeReady: Bool {
+        if let snapshot = remoteClientSession.snapshot { return snapshot.isYouTubeReady }
+        return youtubeQuickStatus().isReady
+    }
+
+    /// Searches YouTube. A pasted YouTube link returns its one video.
+    func searchYouTube(query: String) async throws -> [CargoYouTubeResultRow] {
+        let hits: [CargoSearchHit]
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            hits = try await client.searchYouTube(query: query).hits
+        } else {
+            hits = try await youtubeSearch(query: query).hits
+        }
+        return CargoYouTubeResultRow.rows(from: hits)
+    }
+
+    /// Starts a YouTube download on the resident.
+    func getYouTube(videoID: String, title: String? = nil) async throws {
+        if try await executeRemoteIfNeeded(.youtubeGet(videoID: videoID)) { return }
+        _ = try getYouTubeVideo(id: videoID, title: title)
+    }
+
+    /// Where a search result stands: in the Library, in a running job, or free to get.
+    func youtubeGetState(videoID: String) -> CargoYouTubeGetState {
+        let state = dashboardState
+        if let item = state.libraryItems.first(where: { $0.kind == .video && $0.videoID == videoID }) {
+            return .inLibrary(libraryItemID: item.id)
+        }
+        if let job = state.youtubeJobs.first(where: { $0.id == CargoDownloadJob.youtubeJobID(videoID) && $0.isInProgress }) {
+            return .inProgress(job)
+        }
+        return .available
+    }
+
+    /// The screens that Play now can start. A stream has no file, so This Mac is not one of them.
+    func playNowChoices(_ row: CargoYouTubeResultRow) -> [CargoPlayChoice] {
+        let current = currentPlayScreen?.screenID
+        let screens = playScreens
+        return (screens.filter { $0.screenID == current } + screens.filter { $0.screenID != current }).map { screen in
+            CargoPlayChoice(title: screen.screenName, isThisMac: false) { [weak self] in
+                Task { @MainActor [weak self] in
+                    do {
+                        try await self?.sendPlayerAction(
+                            .play(libraryItemID: row.playID, season: nil, episode: nil, startAt: nil), to: screen
+                        )
+                    } catch {
+                        NSAlert(error: error).runModal()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The Play now row action. Nil when the resident lacks the tools.
+    func playNowRowAction(_ row: CargoYouTubeResultRow) -> RowAction? {
+        guard dashboardYouTubeReady else { return nil }
+        return RowAction(title: CargoTitleMenu.playNow.title, choices: { [weak self] in self?.playNowChoices(row) ?? [] }) {}
+    }
+
+    // MARK: Downloaded videos
+
+    /// The menu state of a downloaded video. The shared rules read it.
+    func videoMenuState(for item: LibraryItem) -> CargoVideoMenuState {
+        let state = dashboardState
+        let title = item.videoID.map { CargoPersonalTitle.video(id: $0, title: item.title) }
+        return CargoVideoMenuState(
+            libraryItemID: item.id,
+            canResume: state.playbackProgress.values.contains { $0.libraryItemID == item.id && $0.isResumable },
+            isKept: title.map { state.personalCatalog.isKept($0) } ?? false,
+            canKeep: dashboardLibraryCleanup?.canKeep(forLibraryItem: item.id) ?? false
+        )
+    }
+
+    /// The menu of a downloaded video as row actions. `CargoTitleMenu.videoSections` decides the list:
+    /// Play or Resume, Keep Forever and Trash. The page supplies Play and Trash. Keep Forever runs here.
+    func videoMenu(for item: LibraryItem, supplied: [CargoTitleAction: [RowAction]]) -> [RowAction] {
+        let state = videoMenuState(for: item)
+        var actions: [RowAction] = []
+        for section in CargoTitleMenu.videoSections(for: state, supported: [.play, .keep, .trash]) {
+            var rows: [RowAction] = []
+            for entry in section.items {
+                if let given = supplied[entry.action] {
+                    rows += given
+                } else if entry.action == .keep, let videoID = item.videoID {
+                    let title = CargoPersonalTitle.video(id: videoID, title: item.title)
+                    rows.append(RowAction(title: entry.title) { [weak self] in
+                        Task { @MainActor [weak self] in
+                            do {
+                                try await self?.editPersonalCatalog(.setKeepForever(title: title, keep: !state.isKept))
+                            } catch {
+                                NSAlert(error: error).runModal()
+                            }
+                        }
+                    })
+                }
+            }
+            guard !rows.isEmpty else { continue }
+            if !actions.isEmpty { rows[0].isSeparatorBefore = true }
+            actions += rows
+        }
+        return actions
+    }
+}

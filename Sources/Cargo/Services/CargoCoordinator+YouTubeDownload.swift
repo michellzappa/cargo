@@ -26,7 +26,7 @@ extension CargoCoordinator {
     nonisolated static let youtubeInterruptedMessage = "Cargo quit during the download"
     nonisolated static let youtubeJobHistoryLimit = 50
 
-    nonisolated static func youtubeJobID(_ videoID: String) -> String { "youtube-\(videoID)" }
+    nonisolated static func youtubeJobID(_ videoID: String) -> String { CargoDownloadJob.youtubeJobID(videoID) }
 
     /// Queues one video for download. The job runs when the earlier jobs end.
     @discardableResult
