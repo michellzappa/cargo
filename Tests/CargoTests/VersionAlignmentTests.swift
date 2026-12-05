@@ -1,6 +1,9 @@
 import Foundation
 import XCTest
 
+/// One version for all five targets (factory versioning standard): `VERSION` holds it,
+/// `scripts/build-number.sh` writes `Config/Version.xcconfig`, and every `Info.plist`
+/// reads the generated keys.
 final class VersionAlignmentTests: XCTestCase {
     private var repoRoot: URL {
         URL(fileURLWithPath: #filePath)
@@ -17,13 +20,15 @@ final class VersionAlignmentTests: XCTestCase {
     }
 
     func testAllTargetsShareReleaseVersionAndBuildNumberSettings() throws {
-        let macPlist = try plistDictionary(relativePath: "Resources/Info.plist")
-        let macVersion = try XCTUnwrap(macPlist["CFBundleShortVersionString"] as? String)
-        XCTAssertFalse(macVersion.isEmpty)
-        XCTAssertFalse(macVersion.hasPrefix("$("), "macOS Info.plist provides the literal release version.")
-        XCTAssertEqual(macPlist["CFBundleVersion"] as? String, "$(CURRENT_PROJECT_VERSION)")
+        let version = try String(contentsOf: repoRoot.appendingPathComponent("VERSION"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertNotNil(
+            version.range(of: #"^(0|[1-9]\d*)\.\d\.\d$"#, options: .regularExpression),
+            "VERSION is MAJOR.MINOR.PATCH with one-digit minor and patch."
+        )
 
         for relativePath in [
+            "Resources/Info.plist",
             "Resources/CargoIOS-Info.plist",
             "Resources/CargoIOSShare-Info.plist",
             "Resources/CargoTVOS-Info.plist",
@@ -35,13 +40,11 @@ final class VersionAlignmentTests: XCTestCase {
         }
 
         let projectYML = try String(contentsOf: repoRoot.appendingPathComponent("project.yml"), encoding: .utf8)
-        XCTAssertTrue(
-            projectYML.contains(#"MARKETING_VERSION: "\#(macVersion)""#),
-            "project.yml MARKETING_VERSION should match Resources/Info.plist (\(macVersion))."
-        )
-        XCTAssertFalse(
-            projectYML.contains(#"CURRENT_PROJECT_VERSION: "1""#),
-            "No target should hardcode CURRENT_PROJECT_VERSION to 1."
-        )
+        for key in ["MARKETING_VERSION:", "CURRENT_PROJECT_VERSION:"] {
+            XCTAssertFalse(
+                projectYML.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix(key) },
+                "project.yml must not set \(key) Config/Version.xcconfig holds it."
+            )
+        }
     }
 }
