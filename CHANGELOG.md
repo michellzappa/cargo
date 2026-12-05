@@ -28,6 +28,11 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
+- Apple TV Find Releases: the resolution pill is neutral, and only Get uses
+  the Cargo accent. Get is a larger capsule. A row that waits, sends, is sent
+  or cannot be sent shows a neutral capsule with a readable label (Get,
+  Sending, Sent, Unavailable). The focus stays on the row while Cargo sends
+  it. At accessibility text sizes the action takes its own line. Closes #274.
 - Local videos get thumbnails, lengths and folders. A shelf that takes
   Videos now also holds your own files, such as yoga classes: each file
   becomes a video with a frame from the file as its thumbnail and its length
