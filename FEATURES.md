@@ -74,7 +74,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ |  |
-| Browse shelves | ✓ | ✓ | ◐ | ✓ | A video shelf shows its folders as groups on every surface. The folders inside a movie or TV shelf are not groups yet. cargo#210 |
+| Browse shelves | ✓ | ✓ | ✓ | ✓ |  |
+| Browse the real folders inside a shelf | – | ✓ | ✓ | – | A video shelf shows its folders as groups on every surface. Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The YouTube shelf keeps one section per channel. The Mac Library lists a shelf flat. |
 | Local videos on a video shelf: folder groups, frame thumbnails and lengths | ✓ | ✓ | ✓ | – |  |
 | Create and edit shelves and genre routing | ✓ | – | – | ✓ |  |
 | Move a title to a shelf | ✓ | – | – | ✓ |  |

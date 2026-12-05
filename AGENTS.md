@@ -457,6 +457,12 @@ Top Shelf. Continue Watching and Leaving Soon ignore it. `keepTitles` sets
 `CargoCleanupLibraryItem.isOnKeptShelf`, and `CargoLibraryCleanup` never lists
 such an item. Movies and TV Shows have no options.
 
+iPhone and Apple TV browse a shelf's real folders (#210) with
+`CargoShelfFolders`, built from each item's `relativePath` in the snapshot. No
+request and no file move is involved. A folder with one title and no subfolder
+shows as the title. The YouTube shelf does not browse (`browses(_:)`). The Mac
+Library lists a shelf flat.
+
 The Mac shows the built-ins as shelf rows: the Settings shelf list and the Library
 shelf pop-up list Movies and TV Shows first. They are not in `settings.shelves`.
 Their folders are `moviesDirectoryName` and `tvShowsDirectoryName`, and
