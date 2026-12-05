@@ -880,6 +880,7 @@ final class CargoCoordinator {
         summary.watchlistAdded = await refreshIMDbWatchlist(force: false)
         await scanLibrary()
         await enrichMetadata()
+        await checkYouTubeFollows()
 
         let previousRemoteMediaFileIDs = Set(state.seenRemoteMediaFileIDs)
         let isFirstObservation = !state.remoteMediaBaselineEstablished

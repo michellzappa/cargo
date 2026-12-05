@@ -252,8 +252,19 @@ private struct CargoYouTubeChannelPageView: View {
                 if !page.metaLine.isEmpty {
                     Text(page.metaLine).font(.callout).foregroundStyle(.secondary)
                 }
+                if coordinator.dashboardYouTubeReady {
+                    followButton(page)
+                }
             }
         }
+    }
+
+    private func followButton(_ page: CargoYouTubeChannelPage) -> some View {
+        let following = coordinator.isFollowingYouTubeChannel(page.channelID)
+        return Button(following ? "Following" : "Follow", systemImage: following ? "checkmark" : "plus") {
+            run { try await coordinator.setYouTubeFollow(channelID: page.channelID, follow: !following) }
+        }
+        .help(following ? "Stop following this channel" : "Download the 5 newest uploads and check every 3 hours")
     }
 
     private func load() async {

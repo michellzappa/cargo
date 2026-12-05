@@ -172,6 +172,38 @@ final class YouTubeClient {
         return UploadsPage(hits: hits, nextPageToken: page.nextPageToken)
     }
 
+    // MARK: - Channel follow (#248): channels.list once on follow, then one playlistItems.list per check
+
+    /// The channel behind a channel ID or handle. `channels.list`, 1 unit, cached 24 hours.
+    func followChannelInfo(channel: String) async throws -> ChannelInfo {
+        guard let ref = CargoYouTubeChannelRef(channel) else { throw ClientError.badChannel }
+        return try await channelCache.value(for: ref.text) { [self] in try await loadChannelInfo(ref: ref) }.0
+    }
+
+    /// The IDs of the newest uploads, newest first. `playlistItems.list`, 1 unit. It skips the cache, so
+    /// every check sees the live feed.
+    func latestUploadIDs(playlist: String, count: Int) async throws -> [String] {
+        let body = try await call("playlistItems", [
+            "part": "contentDetails", "playlistId": playlist, "maxResults": String(max(1, min(count, Self.maxResults)))
+        ])
+        return try Self.decode(PlaylistResponse.self, from: body).items.compactMap { $0.contentDetails.videoId }
+    }
+
+    /// What a follow check needs to know about new uploads. `videos.list`, 1 unit for up to 50 IDs.
+    /// A video that is live, upcoming or private has no entry.
+    func downloadableUploads(ids: [String]) async throws -> [String: String] {
+        guard !ids.isEmpty else { return [:] }
+        let details = try await videoDetails(ids: ids, part: "snippet,contentDetails")
+        var result: [String: String] = [:]
+        for (id, video) in details {
+            guard let snippet = video.snippet, (snippet.liveBroadcastContent ?? "none") == "none" else { continue }
+            let seconds = video.contentDetails?.duration.flatMap(CargoYouTubeDuration.seconds(fromISO8601:))
+            if seconds == 0 { continue }
+            result[id] = CargoListPage.decodeEntities(snippet.title)
+        }
+        return result
+    }
+
     // MARK: - API calls
 
     private func searchVideos(query: String) async throws -> [CargoSearchHit] {

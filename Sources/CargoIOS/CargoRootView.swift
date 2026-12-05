@@ -45,6 +45,20 @@ struct CargoRootView: View {
         }
         .sensoryFeedback(.success, trigger: undoFeedback)
         .modifier(CargoScreenPairingPresenter())
+        .sheet(item: Binding(
+            get: { model.requestedYouTubeVideoID.map(CargoYouTubeDeepLinkTarget.init) },
+            set: { if $0 == nil { model.requestedYouTubeVideoID = nil } }
+        )) { target in
+            NavigationStack {
+                CargoYouTubeVideoPage(videoID: target.id)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { model.requestedYouTubeVideoID = nil }
+                        }
+                    }
+            }
+            .environment(model)
+        }
         .alert(
             "Cargo",
             isPresented: Binding(
@@ -57,6 +71,11 @@ struct CargoRootView: View {
             Text(model.actionError ?? "The resident rejected the request.")
         }
     }
+}
+
+/// The video that a shared YouTube link opened.
+private struct CargoYouTubeDeepLinkTarget: Identifiable, Equatable {
+    let id: String
 }
 
 private struct CargoResidentLaunchView: View {

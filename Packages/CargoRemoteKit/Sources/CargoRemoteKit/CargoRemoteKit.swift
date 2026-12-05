@@ -1620,6 +1620,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var youtube: CargoRemoteConnection?
     /// The jobs of the download sources (YouTube today), newest first. Nil on older residents.
     public var downloadJobs: [CargoDownloadJob]?
+    /// The followed YouTube channels (#248). Nil on older residents.
+    public var youtubeFollows: [CargoYouTubeFollow]?
     public let disk: CargoRemoteDiskUsage?
     public let remoteFolderID: Int
     public let remoteFolderName: String
@@ -1744,7 +1746,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case generatedAt, lastUpdated, putIO, chill, appleTV, disk
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
-        case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs
+        case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, createdTheaterLink
     }
@@ -1758,6 +1760,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         appleTV = try c.decodeIfPresent(CargoRemoteConnection.self, forKey: .appleTV)
         youtube = try c.decodeIfPresent(CargoRemoteConnection.self, forKey: .youtube)
         downloadJobs = try c.decodeIfPresent([CargoDownloadJob].self, forKey: .downloadJobs)
+        youtubeFollows = try c.decodeIfPresent([CargoYouTubeFollow].self, forKey: .youtubeFollows)
         disk = try c.decodeIfPresent(CargoRemoteDiskUsage.self, forKey: .disk)
         remoteFolderID = try c.decode(Int.self, forKey: .remoteFolderID)
         remoteFolderName = try c.decode(String.self, forKey: .remoteFolderName)
@@ -2006,13 +2009,17 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case setEpisodeLedgerState(imdbID: String, season: Int, episode: Int, state: CargoRemoteEpisodeLedgerState)
     /// Downloads one YouTube video to the YouTube shelf. The resident runs one job at a time.
     case youtubeGet(videoID: String)
+    /// Follows a YouTube channel (a channel ID or a @handle). The resident downloads its 5 newest uploads, then checks every 3 hours.
+    case youtubeFollow(channel: String)
+    /// Stops following a channel. Videos already downloaded stay.
+    case youtubeUnfollow(channelID: String)
 
     private enum CodingKeys: String, CodingKey {
         case change
         case type, query, id, url, title, remoteFileID, season, episode, requestID
         case imdbID, tmdbID, year, keywords, unwantedKeywords, backfill, paused, state, onlyIfMissing
         case libraryItemID, idOrToken, expiresAfterDays, maxFullViews, maxUniqueViewers, allowDownload
-        case filePath, shelf, shelfID, videoID
+        case filePath, shelf, shelfID, videoID, channel, channelID
     }
     private enum Kind: String, Codable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash, runLibraryCleanup, fetchLibrarySubtitles
@@ -2022,7 +2029,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, refreshTheaterExposure
         case saveShelf, removeShelf, moveToShelf
-        case youtubeGet
+        case youtubeGet, youtubeFollow, youtubeUnfollow
     }
 
     public init(from decoder: Decoder) throws {
@@ -2065,6 +2072,10 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .clearHistory: self = .clearHistory
         case .youtubeGet:
             self = .youtubeGet(videoID: try values.decode(String.self, forKey: .videoID))
+        case .youtubeFollow:
+            self = .youtubeFollow(channel: try values.decode(String.self, forKey: .channel))
+        case .youtubeUnfollow:
+            self = .youtubeUnfollow(channelID: try values.decode(String.self, forKey: .channelID))
         case .saveShelf:
             self = .saveShelf(try values.decode(CargoShelf.self, forKey: .shelf))
         case .removeShelf:
@@ -2180,6 +2191,12 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .youtubeGet(let videoID):
             try type(.youtubeGet)
             try values.encode(videoID, forKey: .videoID)
+        case .youtubeFollow(let channel):
+            try type(.youtubeFollow)
+            try values.encode(channel, forKey: .channel)
+        case .youtubeUnfollow(let channelID):
+            try type(.youtubeUnfollow)
+            try values.encode(channelID, forKey: .channelID)
         case .saveShelf(let shelf):
             try type(.saveShelf)
             try values.encode(shelf, forKey: .shelf)

@@ -166,10 +166,27 @@ The surfaces follow `standards/every-platform.md`. `cargoctl` first.
   MCP tools: `cargo_youtube_video`, `cargo_youtube_channel`.
 - Apple TV has no browser, so it has no Open in YouTube. It has no Trash either, as for every video.
 
+### Channel follow (#248)
+
+- A Follow button on the channel page (Mac, iPhone, Apple TV). Commands `youtubeFollow` (channel ID or
+  @handle) and `youtubeUnfollow`. The snapshot carries `youtubeFollows` (`CargoYouTubeFollow`).
+- Limits (mz, 2026-12-05): the 5 newest uploads per channel, checked every 3 hours, from the background
+  cycle. A check is one `playlistItems.list` call on the uploads playlist (1 unit), plus one `videos.list`
+  call only when a new video appears. `channels.list` runs once, at follow time. Never `search.list`.
+- Each follow keeps a ledger of video IDs that it queued. A video never downloads twice, so watched clean-up
+  does not bring a removed video back. Cargo deletes nothing on its own: watched clean-up (and Keep Forever)
+  apply as for any YouTube video. A live or upcoming video stays unseen until it is a normal upload.
+- Downloads use the normal YouTube queue. A missing tool or shelf shows as the error of the follow.
+- `cargoctl youtube follow|unfollow|following` and MCP tools `cargo_youtube_follow`, `cargo_youtube_unfollow`,
+  `cargo_youtube_following`. The Mac lists followed channels in Settings > Sources > YouTube.
+
+### Share extension (#306)
+
+- A shared YouTube link opens `cargo://youtube/video/<id>` in the iPhone app (`CargoYouTubeDeepLink`),
+  which shows the video page in a sheet. The Get sheet stays as the fallback when the app cannot open.
+
 ## Not now
 
-- **Channel follow** (#248): follow a channel and download its new
-  uploads, like episode subscriptions.
 - Moving Put.io transfers and sync jobs onto `CargoDownloadJob`.
 - Playlists, captions as subtitle files, SponsorBlock, 4K.
 - Search through yt-dlp without an API key.

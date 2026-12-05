@@ -209,6 +209,14 @@ struct CargoYouTubeChannelPageView: View {
                 if !page.metaLine.isEmpty {
                     Text(page.metaLine).font(.footnote).foregroundStyle(.secondary)
                 }
+                if model.isYouTubeReady {
+                    let following = model.snapshot?.isFollowingYouTube(channelID: page.channelID) == true
+                    Button(following ? "Following" : "Follow", systemImage: following ? "checkmark" : "plus") {
+                        Task { await model.setYouTubeFollow(channelID: page.channelID, follow: !following) }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!model.isConnected)
+                }
             }
         }
     }

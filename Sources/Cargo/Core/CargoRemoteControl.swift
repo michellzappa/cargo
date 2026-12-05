@@ -235,6 +235,7 @@ extension CargoRemoteSnapshot {
         }
         state.settings.shelves = shelves
         state.youtubeJobs = downloadJobs ?? []
+        state.youtubeFollows = youtubeFollows ?? []
         state.imdbWatchlistItems = watchlist.map {
             IMDbWatchlistItem(id: $0.id, title: $0.title, year: $0.year, titleType: $0.titleType, addedAt: $0.addedAt)
         }
@@ -442,6 +443,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         )
         snapshot.youtube = coordinator.youtubeQuickStatus().connection
         snapshot.downloadJobs = state.youtubeJobs
+        snapshot.youtubeFollows = state.youtubeFollows
         snapshot.libraryDisk = coordinator.libraryDiskSummary
         snapshot.libraryCleanup = coordinator.libraryCleanupReport()
         snapshot.fileHealth = coordinator.fileHealthReport()
@@ -844,6 +846,10 @@ final class CargoRemoteController: CargoRemoteControlling {
             await coordinator.scanLibrary()
         case .youtubeGet(let videoID):
             try coordinator.getYouTubeVideo(id: videoID)
+        case .youtubeFollow(let channel):
+            try await coordinator.followYouTubeChannel(channel)
+        case .youtubeUnfollow(let channelID):
+            try coordinator.unfollowYouTubeChannel(channelID: channelID)
         case .refreshWatchlist:
             _ = await coordinator.refreshIMDbWatchlist(force: true)
         case .refreshPersonalWatchlist(let url):

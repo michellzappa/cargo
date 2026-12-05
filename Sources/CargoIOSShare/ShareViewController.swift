@@ -1,19 +1,50 @@
 import CargoRemoteKit
 import SwiftUI
+import ObjectiveC
 import UIKit
 import UniformTypeIdentifiers
 
 /// The Share extension for Import from Link. It reads the shared link, finds the
 /// resident address and token in the shared Keychain group, and shows the same
-/// review sheet as the app. A YouTube link opens a Get sheet instead.
+/// review sheet as the app. A YouTube link opens the video page in the Cargo app
+/// (`cargo://youtube/video/<id>`). When the app cannot open, a Get sheet shows instead.
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         Task { @MainActor in
             let link = await Self.sharedLink(from: extensionContext?.inputItems)
+            if let link, let videoID = CargoYouTubeLink.videoID(from: link),
+               let deepLink = CargoYouTubeDeepLink.url(forVideo: videoID), await openInApp(deepLink) {
+                extensionContext?.completeRequest(returningItems: nil)
+                return
+            }
             show(link: link)
         }
+    }
+
+    /// Opens the Cargo app. An extension has no public call for this, so it asks the
+    /// host `UIApplication` through the responder chain. Returns false when no
+    /// application answers or the system refuses.
+    private func openInApp(_ url: URL) async -> Bool {
+        var responder: UIResponder? = self
+        while let current = responder {
+            if current is UIApplication {
+                typealias OpenFunction = @convention(c) (
+                    AnyObject, Selector, URL, [UIApplication.OpenExternalURLOptionsKey: Any], (@convention(block) (Bool) -> Void)?
+                ) -> Void
+                let selector = NSSelectorFromString("openURL:options:completionHandler:")
+                guard current.responds(to: selector), let method = class_getMethodImplementation(type(of: current), selector) else {
+                    return false
+                }
+                let open = unsafeBitCast(method, to: OpenFunction.self)
+                return await withCheckedContinuation { continuation in
+                    open(current, selector, url, [:]) { continuation.resume(returning: $0) }
+                }
+            }
+            responder = current.next
+        }
+        return false
     }
 
     private func show(link: String?) {

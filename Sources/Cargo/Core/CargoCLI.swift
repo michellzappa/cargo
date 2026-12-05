@@ -116,6 +116,13 @@ enum CargoCLI {
       youtube get <link or id> download one YouTube video into the YouTube shelf (yt-dlp, one job at a time). Prints
                                the job. Needs yt-dlp, deno and ffmpeg. Refuses live streams and videos that need a login.
       youtube jobs             the YouTube download jobs, newest first: state, progress and the error of a failed job
+      youtube follow <id or @handle>
+                               follow a YouTube channel: Cargo downloads its 5 newest uploads, then checks every 3
+                               hours (1 quota unit a check, no search.list). Watched clean-up removes them as for
+                               any YouTube video. Prints the followed channel.
+      youtube unfollow <id or @handle>
+                               stop following a channel. Downloaded videos stay.
+      youtube following        the followed channels: name, handle, last check and the error of a failed check
       youtube key set          read the YouTube Data API key from stdin and save it in the Keychain: pbpaste | cargoctl youtube key set
       youtube key clear        remove the YouTube Data API key
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
@@ -1184,10 +1191,21 @@ enum CargoCLI {
 
     // MARK: - File health
 
+    /// True when a followed channel in the snapshot is the channel ID or the @handle.
+    private static func follow(_ follow: [String: Any], matches ref: CargoYouTubeChannelRef) -> Bool {
+        switch ref {
+        case .id(let id):
+            return follow["channelID"] as? String == id
+        case .handle(let handle):
+            let held = (follow["handle"] as? String ?? "").lowercased().replacingOccurrences(of: "@", with: "")
+            return held == handle.lowercased().replacingOccurrences(of: "@", with: "")
+        }
+    }
+
     /// `youtube status | key set | key clear`. The key comes from stdin, never from an argument,
     /// so it stays out of the shell history and the process list. The output never holds the key.
     private static func handleYouTube(_ arguments: [String]) async throws -> Any {
-        let usage = "Use cargoctl youtube status, youtube search <query>, youtube video <link or id>, youtube channel <id or @handle> [--page <token>], youtube get <link or id>, youtube jobs, youtube key set (key on stdin) or youtube key clear."
+        let usage = "Use cargoctl youtube status, youtube search <query>, youtube video <link or id>, youtube channel <id or @handle> [--page <token>], youtube get <link or id>, youtube jobs, youtube follow <id or @handle>, youtube unfollow <id or @handle>, youtube following, youtube key set (key on stdin) or youtube key clear."
         if arguments.first == "play" {
             return try await youtubePlay(Array(arguments.dropFirst()))
         }
@@ -1228,6 +1246,28 @@ enum CargoCLI {
             guard words.count == 1, let ref = CargoYouTubeChannelRef(words[0]) else { throw Failure(message: usage) }
             let body = try JSONEncoder().encode(CargoYouTubeChannelRequest(channel: ref.text, pageToken: token))
             return try await residentData(path: "/v1/youtube/channel", method: "POST", body: body)
+        }
+        if let action = arguments.first, ["follow", "unfollow"].contains(action) {
+            let word = action == "follow" ? "follow" : "unfollow"
+            let text = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let ref = CargoYouTubeChannelRef(text) else {
+                throw Failure(message: "Use cargoctl youtube \(word) <channel ID or @handle>.")
+            }
+            if action == "follow" {
+                _ = try await sendCommand(.youtubeFollow(channel: ref.text))
+                let follows = try await residentSnapshot()["youtubeFollows"] as? [[String: Any]] ?? []
+                return follows.first { Self.follow($0, matches: ref) } ?? ["channel": ref.text, "state": "following"]
+            }
+            let follows = try await residentSnapshot()["youtubeFollows"] as? [[String: Any]] ?? []
+            guard let held = follows.first(where: { Self.follow($0, matches: ref) }),
+                  let channelID = held["channelID"] as? String else {
+                throw Failure(message: "Cargo does not follow that channel. Run cargoctl youtube following.")
+            }
+            _ = try await sendCommand(.youtubeUnfollow(channelID: channelID))
+            return ["unfollowed": held["title"] as? String ?? channelID]
+        }
+        if arguments.first == "following" {
+            return try await residentSnapshot()["youtubeFollows"] as? [[String: Any]] ?? []
         }
         if arguments.first == "jobs" {
             return try await residentSnapshot()["downloadJobs"] as? [[String: Any]] ?? []

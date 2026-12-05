@@ -44,5 +44,7 @@
 "revokeTheaterShare": {"idOrToken":"tok","type":"revokeTheaterShare"},
 "deleteTheaterShare": {"idOrToken":"tok","type":"deleteTheaterShare"},
 "refreshTheaterExposure": {"type":"refreshTheaterExposure"},
-"youtubeGet": {"type":"youtubeGet","videoID":"dQw4w9WgXcQ"}
+"youtubeGet": {"type":"youtubeGet","videoID":"dQw4w9WgXcQ"},
+"youtubeFollow": {"channel":"@veritasium","type":"youtubeFollow"},
+"youtubeUnfollow": {"channelID":"UCHnyfMqiRRG1u-2MsSQLbXA","type":"youtubeUnfollow"}
 }

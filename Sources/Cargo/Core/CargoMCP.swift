@@ -648,6 +648,33 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_youtube_follow",
+            description: "Follow a YouTube channel on the running resident. Cargo downloads its 5 newest uploads, then checks the channel every 3 hours and downloads new uploads (1 quota unit a check, never search.list). Watched clean-up removes them like any YouTube video; Keep Forever exempts. Takes a channel ID or a @handle. Returns the followed channel.",
+            properties: ["channel": ["type": "string", "description": "A channel ID (UC and 22 characters) or a @handle."]],
+            required: ["channel"],
+            arguments: { input in
+                guard let channel = input["channel"] as? String else { throw InvalidArguments(message: "channel is required.") }
+                return ["youtube", "follow", channel]
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_unfollow",
+            description: "Stop following a YouTube channel. Videos that Cargo already downloaded stay. Takes a channel ID or a @handle.",
+            properties: ["channel": ["type": "string", "description": "A channel ID or a @handle."]],
+            required: ["channel"],
+            arguments: { input in
+                guard let channel = input["channel"] as? String else { throw InvalidArguments(message: "channel is required.") }
+                return ["youtube", "unfollow", channel]
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_following",
+            description: "The YouTube channels that the resident follows: name, handle, when the last check ran and the error of a failed check.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["youtube", "following"] }
+        ),
+        Tool(
             name: "cargo_youtube_jobs",
             description: "The YouTube download jobs of the running resident, newest first: video title, state (queued, running, done, failed), progress from 0 to 1, and the error of a failed job.",
             properties: [:],
