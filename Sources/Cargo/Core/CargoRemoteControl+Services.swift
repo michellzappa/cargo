@@ -37,8 +37,10 @@ extension CargoRemoteController {
         guard let parsed = CargoIMDbLiteTitleKey(key), case .tmdb(let type, let id) = parsed else {
             throw CargoRemoteAPIError.badRequest("Use a typed TMDB movie or series key.")
         }
-        let offers = try await titleOffers(mediaType: type.rawValue, tmdbID: id)
-        return Self.availability(key: "tmdb:\(type.rawValue):\(id)", offers: offers, mine: coordinator.state.myServices)
+        let found = try await titleOffers(mediaType: type.rawValue, tmdbID: id)
+        return Self.availability(
+            key: "tmdb:\(type.rawValue):\(id)", offers: found.offers, mine: coordinator.state.myServices, link: found.link
+        )
     }
 
     /// A status per Watchlist title: on my services, not on them, or not streaming.
@@ -52,7 +54,7 @@ extension CargoRemoteController {
         for start in stride(from: 0, to: bookmarks.count, by: Self.watchlistConcurrency) {
             let batch = bookmarks[start..<min(start + Self.watchlistConcurrency, bookmarks.count)].map(\.title)
             let tasks = batch.map { hit in
-                Task { (hit.id, try? await self.titleOffers(mediaType: hit.mediaType.rawValue, tmdbID: hit.tmdbID)) }
+                Task { (hit.id, try? await self.titleOffers(mediaType: hit.mediaType.rawValue, tmdbID: hit.tmdbID).offers) }
             }
             var found: [(String, [CargoTitleOffer]?)] = []
             for task in tasks { found.append(await task.value) }
@@ -69,7 +71,7 @@ extension CargoRemoteController {
         do { return try imdbLiteProvider() } catch { throw CargoRemoteAPIError.metadataUnavailable }
     }
 
-    private func titleOffers(mediaType: String, tmdbID: Int) async throws -> [CargoTitleOffer] {
+    private func titleOffers(mediaType: String, tmdbID: Int) async throws -> TMDBWatchOffers {
         let provider = try discoverProviderForServices()
         let region = TMDBClient.watchRegion
         do {
@@ -84,11 +86,13 @@ extension CargoRemoteController {
         }
     }
 
-    static func availability(key: String, offers: [CargoTitleOffer], mine: [CargoMyService]) -> CargoTitleAvailability {
+    static func availability(
+        key: String, offers: [CargoTitleOffer], mine: [CargoMyService], link: String? = nil
+    ) -> CargoTitleAvailability {
         let mineIDs = Set(mine.map(\.providerID))
         return CargoTitleAvailability(
             key: key, region: TMDBClient.watchRegion, offers: offers,
-            mineProviderIDs: Array(Set(offers.map(\.providerID)).intersection(mineIDs)).sorted()
+            mineProviderIDs: Array(Set(offers.map(\.providerID)).intersection(mineIDs)).sorted(), link: link
         )
     }
 }

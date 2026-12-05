@@ -434,6 +434,15 @@ TMDB has no leaving-soon data. The status covers saved Watchlist titles only,
 not the imported IMDb list. Cargo keeps no prices and gives no subscription
 advice: mz removed both on 2026-12-05.
 
+A title page shows availability as provider chips:
+`CargoTitleAvailability.chips()` (order, the check badge for my services, "+N",
+TMDB's watch page link) and `CargoProviderChipsView`, both in CargoRemoteKit.
+Apple TV passes `opensLinks: false`. `showsOnTitlePage(state:)` hides the chips
+on an owned Library title that Cargo can play. Ratings work the same way:
+`CargoTitleRatings` (order, bands, vote counts, VoiceOver text) and
+`CargoRatingChipsView`. The Mac hosts both views in an `NSHostingView`. No
+surface formats, orders or colours a rating or a provider itself.
+
 ## Surfaces
 
 `PLAN.md` "Surfaces (app map)" gives each app one job and lists what it owns.

@@ -1,5 +1,6 @@
 import CargoRemoteKit
 import AppKit
+import SwiftUI
 import WebKit
 
 struct DiscoverTitle: Equatable, Sendable {
@@ -70,7 +71,8 @@ final class DiscoverDetailViewController: NSViewController {
     private let originalTitleLabel = Theme.label(style: .caption, color: .secondaryLabelColor, wraps: true)
     private let taglineLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
     private let metadataLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
-    private let ratingsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
+    /// One chip per rating source, from `CargoTitleRatings`.
+    private let ratingsView = NSHostingView(rootView: CargoRatingChipsView(ratings: []))
     private let genreLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
@@ -247,9 +249,7 @@ final class DiscoverDetailViewController: NSViewController {
         taglineLabel.isHidden = true
         taglineLabel.preferredMaxLayoutWidth = 520
 
-        ratingsLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
-        ratingsLabel.isHidden = true
-        ratingsLabel.preferredMaxLayoutWidth = 520
+        ratingsView.isHidden = true
         metadataLabel.preferredMaxLayoutWidth = 520
         genreLabel.preferredMaxLayoutWidth = 520
         overviewLabel.preferredMaxLayoutWidth = 520
@@ -268,7 +268,7 @@ final class DiscoverDetailViewController: NSViewController {
             originalTitleLabel,
             taglineLabel,
             metadataLabel,
-            ratingsLabel,
+            ratingsView,
             genreLabel,
             factsSkeleton,
             overviewLabel,
@@ -416,30 +416,16 @@ final class DiscoverDetailViewController: NSViewController {
     }
 
     private func updateRatingsLabel() {
-        if let loaded = imdbLiteTitle {
-            let presentation = CargoTitlePresentation(title: loaded)
-            if !presentation.ratings.isEmpty {
-                let values = presentation.ratings.map { badge in
-                    if let detail = badge.detail, !detail.isEmpty {
-                        return "\(badge.source) \(badge.value) (\(detail))"
-                    }
-                    return "\(badge.source) \(badge.value)"
-                }
-                ratingsLabel.stringValue = values.joined(separator: "  ·  ")
-                ratingsLabel.isHidden = false
-                return
-            }
+        var ratings = imdbLiteTitle.map(CargoTitleRatings.ratings(for:)) ?? []
+        if ratings.isEmpty {
+            ratings = CargoTitleRatings.ratings(
+                imdb: omdbRatings?.imdbRating, rottenTomatoes: omdbRatings?.rottenTomatoes,
+                metacritic: omdbRatings?.metacritic, tmdb: tmdbMetadata?.voteAverage ?? seed.rating,
+                tmdbVotes: tmdbMetadata?.voteCount
+            )
         }
-
-        var values: [String] = []
-        if let rating = tmdbMetadata?.voteAverage ?? seed.rating, rating > 0 {
-            values.append(String(format: "TMDB %.1f/10", rating))
-        }
-        if let rating = omdbRatings?.imdbRating { values.append(String(format: "IMDb %.1f/10", rating)) }
-        if let rating = omdbRatings?.rottenTomatoes { values.append("Rotten Tomatoes \(rating)%") }
-        if let rating = omdbRatings?.metacritic { values.append("Metacritic \(rating)/100") }
-        ratingsLabel.stringValue = values.joined(separator: "  ·  ")
-        ratingsLabel.isHidden = values.isEmpty
+        ratingsView.rootView = CargoRatingChipsView(ratings: ratings)
+        ratingsView.isHidden = ratings.isEmpty
     }
 
     private func rebuildDetailSections(metadata: TMDBMetadata?) {
@@ -448,12 +434,12 @@ final class DiscoverDetailViewController: NSViewController {
             $0.removeFromSuperview()
         }
 
-        if let availability {
-            let line = Theme.label(
-                availability.summary, style: .body,
-                color: availability.isOnMyServices ? .systemGreen : .secondaryLabelColor, wraps: true
-            )
-            sectionsStack.addArrangedSubview(line)
+        // An owned Library title that Cargo can play skips availability.
+        let showsAvailability = coordinator.titleState(for: personalTitle)
+            .map { CargoTitleAvailability.showsOnTitlePage(state: $0) } ?? (matchingLibraryItem(metadata: metadata) == nil)
+        if let availability, showsAvailability {
+            let chips = NSHostingView(rootView: CargoProviderChipsView(chips: availability.chips()))
+            sectionsStack.addArrangedSubview(chips)
         }
 
         if isSeries {

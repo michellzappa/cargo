@@ -1,21 +1,6 @@
 import CargoRemoteKit
 import Foundation
 
-/// A single critic or community score badge displayed on a title detail view.
-struct CargoTitleRatingBadge: Equatable, Identifiable, Sendable {
-    let id: String
-    let source: String
-    let value: String
-    let detail: String?
-
-    var accessibilityLabel: String {
-        if let detail, !detail.isEmpty {
-            return "\(source) \(value), \(detail)"
-        }
-        return "\(source) \(value)"
-    }
-}
-
 /// A named group of cast or crew credits for a title.
 struct CargoTitleCreditSection: Equatable, Identifiable, Sendable {
     let id: String
@@ -31,7 +16,8 @@ struct CargoTitlePresentation: Equatable, Sendable {
     let tagline: String?
     let displayOriginalTitle: String?
     let factPills: [String]
-    let ratings: [CargoTitleRatingBadge]
+    /// The rating chips, from `CargoTitleRatings`.
+    let ratings: [CargoRating]
     let awards: String?
     let genreOptions: [CargoIMDbLiteGenre]
     let creditSections: [CargoTitleCreditSection]
@@ -50,7 +36,7 @@ struct CargoTitlePresentation: Equatable, Sendable {
         }
 
         self.factPills = Self.buildFactPills(for: title)
-        self.ratings = Self.buildRatings(for: title)
+        self.ratings = CargoTitleRatings.ratings(for: title)
         self.awards = Self.trimmedNonEmpty(title.awards)
         var genreIDs = Set<Int>()
         self.genreOptions = (title.genreOptions ?? []).filter { genreIDs.insert($0.id).inserted }
@@ -69,19 +55,7 @@ struct CargoTitlePresentation: Equatable, Sendable {
     }
 
     static func formatVoteCount(_ count: Int) -> String {
-        let clamped = max(0, count)
-        if clamped < 1_000 {
-            return String(clamped)
-        }
-        let posix = Locale(identifier: "en_US_POSIX")
-        if clamped < 1_000_000 {
-            let thousands = ((Double(clamped) / 1_000.0) * 10.0).rounded() / 10.0
-            if thousands < 1_000.0 {
-                return String(format: "%.1fK", locale: posix, thousands)
-            }
-        }
-        let millions = ((Double(clamped) / 1_000_000.0) * 10.0).rounded() / 10.0
-        return String(format: "%.1fM", locale: posix, millions)
+        CargoTitleRatings.compactCount(count)
     }
 
     static func formatRuntime(_ minutes: Int) -> String {
@@ -163,64 +137,6 @@ struct CargoTitlePresentation: Equatable, Sendable {
         }
 
         return pills
-    }
-
-    private static func buildRatings(for title: CargoIMDbLiteTitle) -> [CargoTitleRatingBadge] {
-        let posix = Locale(identifier: "en_US_POSIX")
-        var badges: [CargoTitleRatingBadge] = []
-
-        if let tmdbRating = title.tmdbRating, tmdbRating > 0 {
-            let detail: String?
-            if let voteCount = title.voteCount, voteCount > 0 {
-                let countText = formatVoteCount(voteCount)
-                detail = voteCount == 1 ? "\(countText) vote" : "\(countText) votes"
-            } else {
-                detail = nil
-            }
-            badges.append(
-                CargoTitleRatingBadge(
-                    id: "tmdb",
-                    source: "TMDB",
-                    value: String(format: "%.1f", locale: posix, tmdbRating),
-                    detail: detail
-                )
-            )
-        }
-
-        if let imdbRating = title.imdbRating, imdbRating > 0 {
-            badges.append(
-                CargoTitleRatingBadge(
-                    id: "imdb",
-                    source: "IMDb",
-                    value: String(format: "%.1f", locale: posix, imdbRating),
-                    detail: nil
-                )
-            )
-        }
-
-        if let rottenTomatoes = title.rottenTomatoes, rottenTomatoes >= 0 {
-            badges.append(
-                CargoTitleRatingBadge(
-                    id: "rotten-tomatoes",
-                    source: "Rotten Tomatoes",
-                    value: "\(rottenTomatoes)%",
-                    detail: nil
-                )
-            )
-        }
-
-        if let metacritic = title.metacritic, metacritic >= 0 {
-            badges.append(
-                CargoTitleRatingBadge(
-                    id: "metacritic",
-                    source: "Metacritic",
-                    value: "\(metacritic)/100",
-                    detail: nil
-                )
-            )
-        }
-
-        return badges
     }
 
     private static func buildCreditSections(for title: CargoIMDbLiteTitle) -> [CargoTitleCreditSection] {

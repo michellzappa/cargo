@@ -127,12 +127,12 @@ struct CargoTVOSGetTitleView: View {
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                ratingsRow
-                if let availability {
-                    Text(availability.summary)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(availability.isOnMyServices ? Color.green : Color.secondary)
-                        .lineLimit(1)
+                if !ratings.isEmpty {
+                    CargoRatingChipsView(ratings: ratings, style: .tv)
+                }
+                if let availability,
+                   CargoTitleAvailability.showsOnTitlePage(state: model.snapshot?.titleState(for: hit.personalTitle)) {
+                    CargoProviderChipsView(chips: availability.chips(), style: .tv, opensLinks: false)
                 }
                 if let overview {
                     Button { showOverview = true } label: {
@@ -245,45 +245,15 @@ struct CargoTVOSGetTitleView: View {
 
     // MARK: Ratings and details
 
-    private struct Rating: Identifiable {
-        let source: String
-        let value: String
-        let detail: String?
-        var id: String { source }
-    }
-
-    private var ratings: [Rating] {
-        var rows: [Rating] = []
-        if let value = detail?.imdbRating, value > 0 {
-            rows.append(Rating(source: "IMDb", value: String(format: "%.1f", value), detail: CargoTitleFacts.votes(detail?.voteCount)))
+    /// The rating chips. Before the title loads, only the TMDB score of the hit is known.
+    private var ratings: [CargoRating] {
+        if let detail {
+            let loaded = CargoTitleRatings.ratings(for: detail)
+            if !loaded.isEmpty { return loaded }
         }
-        if let value = detail?.tmdbRating ?? hit.tmdbRating, value > 0 {
-            rows.append(Rating(source: "TMDB", value: String(format: "%.1f", value), detail: nil))
-        }
-        if let value = detail?.rottenTomatoes, value > 0 {
-            rows.append(Rating(source: "Rotten Tomatoes", value: "\(value)%", detail: nil))
-        }
-        if let value = detail?.metacritic, value > 0 {
-            rows.append(Rating(source: "Metacritic", value: String(value), detail: nil))
-        }
-        return rows
-    }
-
-    @ViewBuilder
-    private var ratingsRow: some View {
-        if !ratings.isEmpty {
-            HStack(spacing: 28) {
-                ForEach(ratings) { rating in
-                    HStack(spacing: 8) {
-                        Text(rating.source).foregroundStyle(.secondary)
-                        Text(rating.value).fontWeight(.semibold)
-                        if let detail = rating.detail { Text("(\(detail))").foregroundStyle(.secondary) }
-                    }
-                    .font(.cargoMetadata)
-                }
-            }
-            .accessibilityElement(children: .combine)
-        }
+        return CargoTitleRatings.ratings(
+            imdb: nil, rottenTomatoes: nil, metacritic: nil, tmdb: hit.tmdbRating, tmdbVotes: nil
+        )
     }
 
     private func seasonLabel(_ season: Int) -> String {
