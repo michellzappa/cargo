@@ -565,6 +565,8 @@ struct CargoState: Codable, Sendable {
     /// The YouTube download jobs, newest first. Finished and failed jobs stay as history. A job that was
     /// running when Cargo quit becomes failed at the next start.
     var youtubeJobs: [CargoDownloadJob] = []
+    /// The followed YouTube channels (#248) and the ledger of videos each one already queued.
+    var youtubeFollows: [CargoYouTubeFollow] = []
     var history: [CargoHistoryEntry]
     var seenRemoteMediaFileIDs: [Int]
     var remoteMediaBaselineEstablished: Bool
@@ -697,6 +699,7 @@ struct CargoState: Codable, Sendable {
         remoteFolders = try container.decodeIfPresent([RemoteFile].self, forKey: .remoteFolders) ?? []
         localJobs = try container.decode([LocalSyncJob].self, forKey: .localJobs)
         youtubeJobs = try container.decodeIfPresent([CargoDownloadJob].self, forKey: .youtubeJobs) ?? []
+        youtubeFollows = try container.decodeIfPresent([CargoYouTubeFollow].self, forKey: .youtubeFollows) ?? []
         history = try container.decodeIfPresent([CargoHistoryEntry].self, forKey: .history) ?? []
         seenRemoteMediaFileIDs = try container.decodeIfPresent([Int].self, forKey: .seenRemoteMediaFileIDs) ?? []
         let currentBaseline = try container.decodeIfPresent(Bool.self, forKey: .remoteMediaBaselineEstablished)
@@ -760,6 +763,7 @@ struct CargoState: Codable, Sendable {
         case remoteFolders
         case localJobs
         case youtubeJobs
+        case youtubeFollows
         case history
         case seenRemoteMediaFileIDs
         case remoteMediaBaselineEstablished

@@ -800,6 +800,9 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         uniqueKeysWithValues: CargoYouTubeStatus.toolNames.map { ($0, SettingsForm.caption("")) }
     )
     private let youtubeFixLabel = SettingsForm.label("", wraps: true)
+    private let youtubeFollowsLabel = SettingsForm.label("", wraps: true)
+    private let youtubeUnfollowPopup = SettingsForm.popup()
+    private lazy var youtubeUnfollowButton = SettingsForm.button("Unfollow", target: self, action: #selector(unfollowYouTubeChannel))
     /// The yt-dlp version from the last check. The check runs once per page load and on Check Again.
     private var ytDlpVersion: String?
     private var checkingYouTube = false
@@ -835,6 +838,9 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         }
         row(nil, youtubeFixLabel)
         row(nil, SettingsForm.button("Check Again", target: self, action: #selector(checkYouTubeTools)))
+        row("Followed channels", youtubeFollowsLabel)
+        row(nil, [youtubeUnfollowPopup, youtubeUnfollowButton])
+        note("Follow a channel from its page. Cargo downloads its 5 newest uploads and checks every 3 hours. Watched clean-up removes them; Keep Forever exempts a video.")
         note("YouTube search needs your own YouTube Data API v3 key from Google Cloud. The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
         checkYouTubeTools()
 
@@ -898,6 +904,39 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         }
         youtubeFixLabel.stringValue = status.fixes.joined(separator: "\n")
         youtubeFixLabel.isHidden = status.fixes.isEmpty
+        refreshYouTubeFollows()
+    }
+
+    private func refreshYouTubeFollows() {
+        let follows = coordinator.dashboardYouTubeFollows.sortedByTitle
+        youtubeFollowsLabel.stringValue = follows.isEmpty
+            ? "None"
+            : follows.map { "\($0.title) · \($0.detailLine)" }.joined(separator: "\n")
+        let selected = youtubeUnfollowPopup.selectedItem?.representedObject as? String
+        youtubeUnfollowPopup.removeAllItems()
+        for follow in follows {
+            youtubeUnfollowPopup.addItem(withTitle: follow.title)
+            youtubeUnfollowPopup.lastItem?.representedObject = follow.channelID
+        }
+        if let selected, let index = follows.firstIndex(where: { $0.channelID == selected }) {
+            youtubeUnfollowPopup.selectItem(at: index)
+        }
+        youtubeUnfollowPopup.isHidden = follows.isEmpty
+        youtubeUnfollowButton.isHidden = follows.isEmpty
+    }
+
+    @objc private func unfollowYouTubeChannel() {
+        guard let channelID = youtubeUnfollowPopup.selectedItem?.representedObject as? String else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.coordinator.setYouTubeFollow(channelID: channelID, follow: false)
+                self.statusLabel.stringValue = "Stopped following the channel"
+            } catch {
+                self.statusLabel.stringValue = error.localizedDescription
+            }
+            self.refreshYouTubeFollows()
+        }
     }
 
     @objc private func checkYouTubeTools() {

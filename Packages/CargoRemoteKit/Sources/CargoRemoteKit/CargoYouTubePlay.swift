@@ -22,3 +22,24 @@ public enum CargoYouTubePlayID {
     /// True when the ID asks for a YouTube stream, valid or not.
     public static func isYouTube(_ playID: String) -> Bool { playID.hasPrefix(prefix) }
 }
+
+/// The deep link that opens a YouTube video page in the iPhone app:
+/// `cargo://youtube/video/<id>`. The Share extension builds it. The app routes it.
+public enum CargoYouTubeDeepLink {
+    public static let scheme = "cargo"
+    public static let host = "youtube"
+
+    /// The link for a valid video ID. Nil for a malformed ID.
+    public static func url(forVideo videoID: String) -> URL? {
+        guard CargoYouTubeLink.isValidID(videoID) else { return nil }
+        return URL(string: "\(scheme)://\(host)/video/\(videoID)")
+    }
+
+    /// The video ID in a `cargo://youtube/video/<id>` link. Nil for any other link.
+    public static func videoID(from url: URL) -> String? {
+        guard url.scheme?.lowercased() == scheme, url.host?.lowercased() == host else { return nil }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard parts.count == 2, parts[0] == "video", CargoYouTubeLink.isValidID(parts[1]) else { return nil }
+        return parts[1]
+    }
+}

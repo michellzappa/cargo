@@ -55,6 +55,8 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   Mac that sent it shows "Living Room did not respond". The resident keeps a
   receipt for each command (pending, delivered or expired). `cargoctl players
   commands` and the `cargo_player_commands` tool list them. Closes #64.
+- Follow a YouTube channel. The channel page has a Follow button on Mac, iPhone and Apple TV. Cargo downloads the 5 newest uploads and checks every 3 hours. Settings > Sources > YouTube lists the channels. `cargoctl youtube follow`, `unfollow` and `following`, and MCP tools.
+- A YouTube link shared to the iPhone opens the video page in Cargo. The Get sheet is the fallback.
 - Apple TV: Trash in the long-press menu of a Library title or video and in
   the More menu of a title page. The title leaves every list at once, and a
   toast names what moves (a series moves with all its seasons) with Undo for

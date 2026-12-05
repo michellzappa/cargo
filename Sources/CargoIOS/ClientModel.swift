@@ -50,6 +50,8 @@ final class CargoClientModel {
     var playerError: String?
     /// Shows "<screen> did not respond" when a player command expires.
     let commandNotices = CargoPlayerCommandNotices()
+    /// A YouTube video that a `cargo://youtube/video/<id>` link asked to open. The root view shows its page.
+    var requestedYouTubeVideoID: String?
     /// A screen that waits for this iPhone to approve it. Set by a scan or a link.
     var screenApproval: CargoPendingScreenPairing?
     /// True while the in-app scanner shows.
@@ -643,6 +645,11 @@ final class CargoClientModel {
         await execute(.youtubeGet(videoID: videoID))
     }
 
+    /// Follows or unfollows a YouTube channel on the resident.
+    func setYouTubeFollow(channelID: String, follow: Bool) async {
+        await execute(follow ? .youtubeFollow(channel: channelID) : .youtubeUnfollow(channelID: channelID))
+    }
+
     func searchIMDbLitePeople(query: String, page: Int = 1) async throws -> CargoIMDbLitePeoplePage {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         return try await api.searchIMDbLitePeople(query: query, page: page)
@@ -1100,7 +1107,9 @@ final class CargoClientModel {
 extension CargoClientModel {
     /// A link opened in Cargo: a screen approval or a resident pairing link.
     func handle(url: URL) async {
-        if let link = CargoApproveScreenLink(parsing: url) {
+        if let videoID = CargoYouTubeDeepLink.videoID(from: url) {
+            requestedYouTubeVideoID = videoID
+        } else if let link = CargoApproveScreenLink(parsing: url) {
             await prepareApproval(link)
         } else {
             await connect(pairingURL: url)

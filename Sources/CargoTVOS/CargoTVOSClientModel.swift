@@ -921,6 +921,16 @@ final class CargoTVOSClientModel {
         }
     }
 
+    /// Follows or unfollows a YouTube channel on the resident.
+    func setYouTubeFollow(channelID: String, follow: Bool) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(follow ? .youtubeFollow(channel: channelID) : .youtubeUnfollow(channelID: channelID))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
     /// Play now: the play ID goes where a Library item ID goes. A second click while the start runs waits.
     func playYouTube(_ row: CargoYouTubeResultRow) async {
         guard pendingPlaybackKey == nil else { return }

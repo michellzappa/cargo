@@ -74,4 +74,15 @@ final class CargoYouTubeSearchTests: XCTestCase {
         let spring = try XCTUnwrap(formatter.date(from: "2026-03-08T09:00:00Z"))
         XCTAssertEqual(CargoYouTubeQuota.nextReset(after: spring), formatter.date(from: "2026-03-09T07:00:00Z"))
     }
+
+    func testDeepLinkRoundTripsAndRefusesOthers() {
+        let id = "dQw4w9WgXcQ"
+        let url = CargoYouTubeDeepLink.url(forVideo: id)
+        XCTAssertEqual(url?.absoluteString, "cargo://youtube/video/\(id)")
+        XCTAssertEqual(url.flatMap(CargoYouTubeDeepLink.videoID(from:)), id)
+        XCTAssertNil(CargoYouTubeDeepLink.url(forVideo: "short"))
+        for text in ["cargo://youtube/video/short", "cargo://youtube/channel/\(id)", "cargo://pair?url=x", "https://youtube.com/video/\(id)"] {
+            XCTAssertNil(CargoYouTubeDeepLink.videoID(from: URL(string: text)!), text)
+        }
+    }
 }

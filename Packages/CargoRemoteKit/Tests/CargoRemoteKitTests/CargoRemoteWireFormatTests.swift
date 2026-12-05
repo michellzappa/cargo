@@ -37,7 +37,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testEveryCommandKeepsItsWireFormat() throws {
         let fixtures = try commandFixtures()
-        XCTAssertEqual(fixtures.count, 46)
+        XCTAssertEqual(fixtures.count, 48)
         for (name, json) in fixtures {
             let command = try decoder.decode(CargoRemoteCommand.self, from: Data(json.utf8))
             let encoded = String(decoding: try encoder.encode(command), as: UTF8.self)
@@ -50,8 +50,8 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: Data(fixture.json.utf8)) as? [String: Any]
             return object?["type"] as? String
         })
-        XCTAssertEqual(types.count, 38)
-        XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "editPersonalCatalog", "youtubeGet"]))
+        XCTAssertEqual(types.count, 40)
+        XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "editPersonalCatalog", "youtubeGet", "youtubeFollow", "youtubeUnfollow"]))
     }
 
     func testCommandsBuiltInCodeEncodeToTheFixtures() throws {
@@ -59,6 +59,8 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         let cases: [(String, CargoRemoteCommand)] = [
             ("refresh", .refresh),
             ("youtubeGet", .youtubeGet(videoID: "dQw4w9WgXcQ")),
+            ("youtubeFollow", .youtubeFollow(channel: "@veritasium")),
+            ("youtubeUnfollow", .youtubeUnfollow(channelID: "UCHnyfMqiRRG1u-2MsSQLbXA")),
             ("moveToShelf", .moveToShelf(libraryItemID: "movie:a", shelfID: "docs")),
             ("moveToShelf_nil", .moveToShelf(libraryItemID: "movie:a", shelfID: nil)),
             ("removeShelf", .removeShelf(id: "docs")),
