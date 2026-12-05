@@ -504,6 +504,12 @@ final class CargoRemoteAPIRouter {
         case "/v1/youtube/search":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await youtubeSearch(request, requestID: requestID)
+        case "/v1/youtube/discover":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await youtubeDiscover(request, requestID: requestID)
+        case "/v1/youtube/feedback":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await youtubeFeedback(request, requestID: requestID)
         case "/v1/youtube/video":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await youtubeVideo(request, requestID: requestID)
@@ -1444,6 +1450,30 @@ final class CargoRemoteAPIRouter {
             return success(try await searcher.youtubeSearch(query: query), requestID: requestID)
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not search YouTube.")
+        }
+    }
+
+    private func youtubeDiscover(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoYouTubeDiscoverRequest.self, from: request.body),
+              (payload.row ?? "").count <= 80 else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with an optional row ID and refresh flag.")
+        }
+        guard let discover = controller as? CargoYouTubeDiscovering else { throw CargoRemoteAPIError.notFound }
+        return success(await discover.youtubeDiscover(payload), requestID: requestID)
+    }
+
+    private func youtubeFeedback(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoYouTubeFeedbackRequest.self, from: request.body),
+              CargoYouTubeLink.isValidID(payload.videoID) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with an 11-character videoID and an action.")
+        }
+        guard let discover = controller as? CargoYouTubeDiscovering else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await discover.youtubeFeedback(payload), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not save the feedback.")
         }
     }
 

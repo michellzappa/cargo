@@ -150,6 +150,8 @@ final class CargoCoordinator {
     }
     /// The YouTube search client. It holds the 24-hour cache and the quota block, so one instance serves every search.
     let youtubeClient = YouTubeClient(keyProvider: { KeychainStore().readYouTubeKey() })
+    /// YouTube Discover: the feeds, the signals and the mix. It uses `youtubeClient` and its key.
+    lazy var youtubeDiscover: YouTubeDiscoverService = makeYouTubeDiscover()
     /// The video IDs that wait for the YouTube downloader. It runs one job at a time.
     var youtubeQueue: [String] = []
     var youtubeWorker: Task<Void, Never>?

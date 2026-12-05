@@ -155,7 +155,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 17)
+        XCTAssertEqual(fixtures.count, 20)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
             case "youtube":
@@ -170,6 +170,12 @@ final class CargoRemoteWireFormatTests: XCTestCase {
                 case "ytpage_channel": try assertRoundTrip(CargoYouTubeChannelPage.self, json, name)
                 case "ytpage_videorequest": try assertRoundTrip(CargoYouTubeVideoRequest.self, json, name)
                 default: try assertRoundTrip(CargoYouTubeChannelRequest.self, json, name)
+                }
+            case "ytdiscover":
+                switch name {
+                case "ytdiscover_state": try assertRoundTrip(CargoYouTubeDiscoverState.self, json, name)
+                case "ytdiscover_request": try assertRoundTrip(CargoYouTubeDiscoverRequest.self, json, name)
+                default: try assertRoundTrip(CargoYouTubeFeedbackRequest.self, json, name)
                 }
             case "playaction": try assertRoundTrip(CargoRemotePlayerAction.self, json, name)
             case "playsession": try assertRoundTrip(CargoRemotePlaybackSessionRequest.self, json, name)
@@ -201,6 +207,18 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         )
         XCTAssertEqual(try text(video), fixtures["hit_youtubeFull"])
         XCTAssertEqual(try text(CargoYouTubeSearchState(query: "a video", hits: [video])), fixtures["search_youtube"])
+        let discoverState = CargoYouTubeDiscoverState(
+            rows: [CargoYouTubeDiscoverRow(id: "for-you", title: "For You", items: [
+                CargoYouTubeDiscoverItem(hit: video, channelID: "UCuAXFkgsw1L7xaCfnd5JJOw", source: "following")
+            ])],
+            refreshedAt: Date(timeIntervalSince1970: 1_796_504_400), unitsUsed: 1_500, unitsBudget: 1_500,
+            note: "The Discover budget for today is used up. The mix shows what Cargo saved."
+        )
+        XCTAssertEqual(try text(discoverState), fixtures["ytdiscover_state"])
+        XCTAssertEqual(try text(CargoYouTubeDiscoverRequest(row: "trending", refresh: true)), fixtures["ytdiscover_request"])
+        XCTAssertEqual(
+            try text(CargoYouTubeFeedbackRequest(videoID: "dQw4w9WgXcQ", action: .fewerFromChannel)), fixtures["ytdiscover_feedback"]
+        )
         XCTAssertEqual(try text(CargoAcquisitionRef.chillEpisode(imdbID: "tt0795176", season: 1, episode: 2)), fixtures["ref_chillEpisode"])
         XCTAssertEqual(try text(CargoDownloadJob(
             id: "job-1", sourceID: "youtube", title: "A video", state: .running, progress: 0.5

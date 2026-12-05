@@ -1023,6 +1023,24 @@ extension CargoRemoteController: CargoYouTubePaging {
     }
 }
 
+/// YouTube Discover for paired clients: the rows and the feedback. The resident holds the signals.
+@MainActor
+protocol CargoYouTubeDiscovering: AnyObject {
+    func youtubeDiscover(_ request: CargoYouTubeDiscoverRequest) async -> CargoYouTubeDiscoverState
+    func youtubeFeedback(_ request: CargoYouTubeFeedbackRequest) async throws -> CargoYouTubeDiscoverState
+}
+
+extension CargoRemoteController: CargoYouTubeDiscovering {
+    func youtubeDiscover(_ request: CargoYouTubeDiscoverRequest) async -> CargoYouTubeDiscoverState {
+        await coordinator.youtubeDiscoverState(row: request.row, refresh: request.refresh)
+    }
+
+    func youtubeFeedback(_ request: CargoYouTubeFeedbackRequest) async throws -> CargoYouTubeDiscoverState {
+        try await coordinator.youtubeDiscoverFeedback(videoID: request.videoID, action: request.action)
+        return await coordinator.youtubeDiscoverState(row: nil, refresh: false)
+    }
+}
+
 extension CargoRemoteController: CargoYouTubeSearching {
     func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState {
         try await coordinator.youtubeSearch(query: query)

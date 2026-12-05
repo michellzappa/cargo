@@ -634,6 +634,35 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_youtube_discover",
+            description: "The YouTube Discover mix of the running resident (ADR 0003): rows For You, New from Following, Because you watched <channel>, Trending and Picked for You, each video with ID, title, channel, length, upload date and source. The resident builds the mix from channel feeds, Trending and seeds, with no Google account, and refreshes every 3 hours. The answer shows the quota units used today of the 1,500 budget, and a note when the budget is used up. Needs the Data API key.",
+            properties: [
+                "row": ["type": "string", "description": "One row ID: for-you, following, trending, picked or because-<channel ID>. Optional."],
+                "refresh": ["type": "boolean", "description": "Rebuild the feeds first. Costs quota. Optional."]
+            ],
+            required: [],
+            arguments: { input in
+                var command = ["youtube", "discover"]
+                if let row = input["row"] as? String, !row.isEmpty { command += ["--row", row] }
+                if input["refresh"] as? Bool == true { command.append("--refresh") }
+                return command
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_feedback",
+            description: "Tell YouTube Discover what you think of a video. not-interested hides the video for good, fewer-channel halves the weight of its channel, more raises the weight of its channel. The signal stays on the resident.",
+            properties: [
+                "video": ["type": "string", "description": "A YouTube link or an 11-character video ID."],
+                "action": ["type": "string", "enum": ["not-interested", "fewer-channel", "more"], "description": "The feedback."]
+            ],
+            required: ["video", "action"],
+            arguments: { input in
+                guard let video = input["video"] as? String, !video.isEmpty else { throw InvalidArguments(message: "video is required.") }
+                guard let action = input["action"] as? String, !action.isEmpty else { throw InvalidArguments(message: "action is required.") }
+                return ["youtube", "feedback", video, action]
+            }
+        ),
+        Tool(
             name: "cargo_youtube_play",
             description: "Play a YouTube video now, with no download. The resident reads the video with yt-dlp and streams it through ffmpeg as HLS. Give a screen name or ID (from cargo_players) and that screen plays it, like a Library item. Without a screen the resident opens a session and returns it. A live, members-only or login-only video is refused. Needs yt-dlp and ffmpeg on the resident. The stream saves no position and no viewing event.",
             properties: [
