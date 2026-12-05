@@ -63,6 +63,43 @@ final class PlayerChannelTests: XCTestCase {
         XCTAssertNil(none)
     }
 
+    func testReceiptExpiresWhenNoScreenTakesTheCommand() throws {
+        let (_, players) = makeRegistries()
+        let now = Date()
+        let queued = command(issuedAt: now)
+        try players.enqueue(queued, screenName: "Living Room", now: now)
+        XCTAssertEqual(players.commandReceipts(now: now).map(\.status), [.pending])
+        let receipt = try XCTUnwrap(players.commandReceipts(now: now.addingTimeInterval(61)).first)
+        XCTAssertEqual(receipt.id, queued.id)
+        XCTAssertEqual(receipt.status, .expired)
+        XCTAssertEqual(receipt.notice, "Living Room did not respond")
+        // A receipt stays two minutes after the command expires.
+        XCTAssertTrue(players.commandReceipts(now: now.addingTimeInterval(60 + 121)).isEmpty)
+        XCTAssertTrue(CargoMCP.toolNames.contains("cargo_player_commands"))
+    }
+
+    func testReceiptIsDeliveredWhenTheScreenTakesTheCommandAndAcknowledgedWithAfter() async throws {
+        let (_, players) = makeRegistries()
+        let first = command(action: .pause)
+        let second = command(action: .resume)
+        try players.enqueue(first, screenName: "Living Room")
+        try players.enqueue(second, screenName: "Living Room")
+
+        _ = await players.next(for: screenID, after: nil, wait: 0)
+        var receipts = players.commandReceipts()
+        XCTAssertEqual(receipts.map(\.status), [.delivered, .pending])
+        XCTAssertNotNil(receipts[0].deliveredAt)
+        XCTAssertNil(receipts[0].acknowledgedAt)
+
+        _ = await players.next(for: screenID, after: first.id, wait: 0)
+        _ = await players.next(for: screenID, after: second.id, wait: 0)
+        receipts = players.commandReceipts()
+        XCTAssertEqual(receipts.map(\.status), [.delivered, .delivered])
+        XCTAssertTrue(receipts.allSatisfy { $0.acknowledgedAt != nil })
+        // A delivered command never expires.
+        XCTAssertEqual(players.commandReceipts(now: Date().addingTimeInterval(61)).map(\.status), [.delivered, .delivered])
+    }
+
     func testLongPollWakesWhenACommandArrives() async throws {
         let (_, players) = makeRegistries()
         let poll = Task { @MainActor in await players.next(for: screenID, after: nil, wait: 25) }
@@ -166,6 +203,14 @@ final class PlayerChannelTests: XCTestCase {
         )
         XCTAssertEqual(emptyStatus, 200)
         XCTAssertNil((empty["data"] as? [String: Any])?["command"])
+
+        let (receiptsStatus, receipts) = try await call("GET", "/v1/players/commands")
+        XCTAssertEqual(receiptsStatus, 200)
+        let receipt = try XCTUnwrap((receipts["data"] as? [[String: Any]])?.last)
+        XCTAssertEqual((receipt["id"] as? String)?.lowercased(), sentID.lowercased())
+        XCTAssertEqual(receipt["status"] as? String, "delivered")
+        XCTAssertEqual(receipt["screenName"] as? String, "Living Room")
+        XCTAssertNotNil(receipt["acknowledgedAt"])
 
         let (noClient, _) = try await call("GET", "/v1/players/commands/next")
         XCTAssertEqual(noClient, 400)

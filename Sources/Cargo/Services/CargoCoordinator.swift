@@ -95,6 +95,8 @@ final class CargoCoordinator {
     let keychain = KeychainStore()
     let remoteClientSession = CargoRemoteClientSession()
     let undoQueue = CargoUndoQueue()
+    /// Shows "<screen> did not respond" when a player command from this Mac expires.
+    let playerCommandNotices = CargoPlayerCommandNotices()
     let listImportReviews = CargoListImportReviewCache()
     var subscriptionScheduleAttempts: [Int: Date] = [:]
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]

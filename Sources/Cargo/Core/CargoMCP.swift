@@ -669,8 +669,15 @@ enum CargoMCP {
             arguments: { input in ["players"] + options(input) }
         ),
         Tool(
+            name: "cargo_player_commands",
+            description: "The player commands of the last minutes, oldest first: screen, sender, time and status. Status is pending, delivered (the screen took it; acknowledgedAt is set when the screen confirmed it) or expired (no screen took it in 60 s, so the controller shows that the screen did not respond).",
+            properties: listOptions,
+            required: [],
+            arguments: { input in ["players", "commands"] + options(input) }
+        ),
+        Tool(
             name: "cargo_player",
-            description: "Send one player command to a screen by name or ID. The screen takes it within a second or the command expires after 60 s. Read the result with cargo_players.",
+            description: "Send one player command to a screen by name or ID. The screen takes it within a second or the command expires after 60 s. Read the result with cargo_players, and the delivery with cargo_player_commands.",
             properties: [
                 "screen": ["type": "string", "description": "Screen name or ID from cargo_players."],
                 "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "sleep"]],

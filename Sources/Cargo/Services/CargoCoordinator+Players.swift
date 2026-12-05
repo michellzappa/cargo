@@ -33,20 +33,36 @@ extension CargoCoordinator {
         if case .play = action {
             UserDefaults.standard.set(screen.screenID.uuidString, forKey: Self.lastScreenKey)
         }
+        let command: CargoRemotePlayerCommand
         if isRemoteClientMode {
             guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
-            _ = try await client.sendPlayerCommand(
+            command = try await client.sendPlayerCommand(
                 target: screen.screenID, action: action, issuedByName: remoteClientSession.defaultClientName
             )
         } else if let playerRegistry {
-            let command = CargoRemotePlayerCommand(
+            command = CargoRemotePlayerCommand(
                 targetScreenID: screen.screenID,
                 issuedByName: Host.current().localizedName ?? "Cargo",
                 issuedAt: Date(),
                 action: action
             )
-            try playerRegistry.enqueue(command)
+            try playerRegistry.enqueue(command, screenName: screen.screenName)
+        } else {
+            return
         }
+        if playerCommandNotices.fetch == nil {
+            playerCommandNotices.fetch = { [weak self] in await self?.playerCommandReceipts() }
+        }
+        playerCommandNotices.watch(command)
+    }
+
+    /// The receipts of recent player commands: from the registry on the
+    /// resident, from the resident in client mode. Nil when it cannot be reached.
+    private func playerCommandReceipts() async -> [CargoRemotePlayerCommandReceipt]? {
+        if isRemoteClientMode {
+            return try? await remoteClientSession.client?.playerCommandReceipts()
+        }
+        return playerRegistry?.commandReceipts()
     }
 
     // MARK: Now Playing actions

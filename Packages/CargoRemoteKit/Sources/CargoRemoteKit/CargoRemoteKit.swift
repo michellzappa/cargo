@@ -2527,6 +2527,11 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         )
     }
 
+    /// The receipts of the recent player commands: pending, delivered or expired.
+    public func playerCommandReceipts() async throws -> [CargoRemotePlayerCommandReceipt] {
+        try await get("v1/players/commands")
+    }
+
     /// A screen long-polls for its next command. Pass the ID of the last command
     /// it handled as `after`: the resident keeps a delivered command until then.
     /// Returns nil when `wait` seconds (at most 25) pass with nothing queued.

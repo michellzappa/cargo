@@ -28,7 +28,8 @@ struct CargoRootView: View {
             CargoToastStackView(toasts: [
                 model.connectionToasts.toast,
                 model.undoQueue.toast,
-                model.playerError.map { CargoToast.error(id: "player", message: $0, symbol: "tv") }
+                model.playerError.map { CargoToast.error(id: "player", message: $0, symbol: "tv") },
+                model.commandNotices.toast
             ]) { toast in
                 switch toast.kind {
                 case .connection: Task { await model.retrySavedConnection() }

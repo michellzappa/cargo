@@ -781,14 +781,12 @@
       "name": "Tell the controller when a command is not picked up",
       "area": "Remote control and screens",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
-      "refs": [
-        "cargo#64"
-      ]
+      "notes": "The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts."
     },
     {
       "id": "ios-screen",
