@@ -40,9 +40,9 @@ final class CargoPlaybackHealthMonitor {
         stallObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.playbackStalledNotification, object: nil, queue: .main
         ) { [weak self] notification in
-            let item = notification.object as AnyObject?
+            let item = (notification.object as AnyObject?).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
-                guard let self, let current = self.player?.currentItem, item === current else { return }
+                guard let self, let current = self.player?.currentItem, item == ObjectIdentifier(current) else { return }
                 self.stallStarted()
             }
         }

@@ -60,15 +60,21 @@ final class CargoDiagnosticsPage: SettingsForm {
         row("Problems", problems)
         note("A seek or a player closing can interrupt a transfer. Counts are for this Cargo run. The player part of a stream line comes from the screen: the rate it gets, how many seconds it has loaded ahead, and how often it stalled. Cargo logs each stall with the Mac load and its own send rate at that moment.")
         row("Builds", builds)
-        checkbox("Slow down builds while a stream plays", isOn: buildThrottle.isEnabled) { [weak self] isOn in
-            self?.buildThrottle.isEnabled = isOn
-            self?.update()
-        }
+        let throttleSwitch = NSButton(
+            checkboxWithTitle: "Slow down builds while a stream plays", target: self, action: #selector(toggleBuildThrottle(_:))
+        )
+        throttleSwitch.state = buildThrottle.isEnabled ? .on : .off
+        row("", throttleSwitch)
         note("While a screen plays, CI jobs, xcodebuild, swift-build and Gradle run at low priority. They go back to normal 30 seconds after the last stream ends. Builds still finish, just slower.")
 
         section("YouTube")
         row("yt-dlp", ytDlp)
         note("YouTube breaks old yt-dlp versions often. When a download fails with an extractor error, run brew upgrade yt-dlp.")
+    }
+
+    @objc private func toggleBuildThrottle(_ sender: NSButton) {
+        buildThrottle.isEnabled = sender.state == .on
+        update()
     }
 
     /// Reads `yt-dlp --version` off the main actor. It runs when the page opens, not every second.
