@@ -27,17 +27,17 @@ final class YouTubeClientTests: XCTestCase {
         }
     }
 
-    private static let searchBody = """
+    private nonisolated static let searchBody = """
     {"items":[
       {"id":{"videoId":"aaaaaaaaaaa"},"snippet":{"title":"Rock &amp; Roll","channelTitle":"Chan A","publishedAt":"2020-01-02T03:04:05Z","liveBroadcastContent":"none","thumbnails":{"medium":{"url":"https://i.ytimg.com/a.jpg"}}}},
       {"id":{"videoId":"bbbbbbbbbbb"},"snippet":{"title":"Live now","channelTitle":"Chan B","publishedAt":"2020-01-02T03:04:05Z","liveBroadcastContent":"live"}},
       {"id":{"videoId":"ccccccccccc"},"snippet":{"title":"Soon","channelTitle":"Chan C","publishedAt":"2020-01-02T03:04:05Z","liveBroadcastContent":"upcoming"}}
     ]}
     """
-    private static let videosBody = """
+    private nonisolated static let videosBody = """
     {"items":[{"id":"aaaaaaaaaaa","contentDetails":{"duration":"PT1H2M3S","definition":"hd"}}]}
     """
-    private static let linkBody = """
+    private nonisolated static let linkBody = """
     {"items":[{"id":"dQw4w9WgXcQ","snippet":{"title":"Linked","channelTitle":"Chan L","publishedAt":"2009-10-25T06:57:33Z","liveBroadcastContent":"none"},"contentDetails":{"duration":"PT3M32S"}}]}
     """
 
