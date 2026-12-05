@@ -84,6 +84,8 @@ actor CargoPlaybackSessionStore {
     private let now: () -> Date
     private let youtubeResolver: @Sendable (String) async throws -> CargoYouTubeStream
     private let youtubeToolCheck: @Sendable () throws -> Void
+    /// The sponsor segments of a video (SponsorBlock). Empty when the setting is off.
+    private let sponsorSegments: @Sendable (String, URL?) async -> [CargoSkipSegment]
     private let youtubeSegmentMaker: @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome
     private var sessions: [String: CargoPlaybackSessionRecord] = [:]
     /// YouTube segments in the making, by session ID and segment name.
@@ -95,11 +97,13 @@ actor CargoPlaybackSessionStore {
         now: @escaping () -> Date = Date.init,
         youtubeResolver: @escaping @Sendable (String) async throws -> CargoYouTubeStream = { try await CargoYouTubeRunner.resolve(videoID: $0) },
         youtubeToolCheck: @escaping @Sendable () throws -> Void = { try CargoYouTubeRunner.requireTools() },
+        sponsorSegments: @escaping @Sendable (String, URL?) async -> [CargoSkipSegment] = { _, _ in [] },
         youtubeSegmentMaker: @escaping @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome = {
             await CargoYouTubeSegmenter.make(stream: $0, start: $1, length: $2, output: $3)
         }
     ) {
         self.youtubeToolCheck = youtubeToolCheck
+        self.sponsorSegments = sponsorSegments
         self.mediaEngine = mediaEngine
         self.vodHLS = vodHLS
         self.now = now
@@ -127,6 +131,7 @@ actor CargoPlaybackSessionStore {
             height: stream.height,
             embeddedSubtitles: []
         )
+        let skipSegments = await sponsorSegments(videoID, nil)
         let target = CargoRemotePlaybackTarget(
             libraryItemID: CargoYouTubePlayID.id(forVideo: videoID),
             season: nil,
@@ -144,11 +149,17 @@ actor CargoPlaybackSessionStore {
             tracks: [],
             hlsTimestampPTS: nil,
             hlsPlan: plan,
-            youtube: stream
+            youtube: stream,
+            skipSegments: skipSegments
         )
     }
 
     func create(from target: CargoRemotePlaybackTarget) async throws -> CargoRemotePlaybackSession {
+        // A downloaded YouTube video carries its video ID in the sidecar. Other files have no segments.
+        var skipSegments: [CargoSkipSegment] = []
+        if let videoID = CargoVideoSidecar.read(at: CargoVideoSidecar.url(forVideoAt: target.fileURL))?.videoID {
+            skipSegments = await sponsorSegments(videoID, target.fileURL)
+        }
         let probe = await mediaEngine.probe(fileURL: target.fileURL)
         let discoveredTracks = await mediaEngine.subtitleTracks(for: target.fileURL)
         let safeTracks = discoveredTracks.filter { track in
@@ -198,7 +209,8 @@ actor CargoPlaybackSessionStore {
                     mode: mode,
                     tracks: availableTracks,
                     hlsTimestampPTS: vod.timestampPTS,
-                    hlsPlan: vod.plan
+                    hlsPlan: vod.plan,
+                    skipSegments: skipSegments
                 )
             }
             guard await mediaEngine.ensureHLSSession(token: hlsToken, videoURL: target.fileURL) != nil else {
@@ -215,7 +227,8 @@ actor CargoPlaybackSessionStore {
                 probe: probe,
                 mode: mode,
                 tracks: sessionTracks,
-                hlsTimestampPTS: timestampPTS
+                hlsTimestampPTS: timestampPTS,
+                skipSegments: skipSegments
             )
         }
 
@@ -225,7 +238,8 @@ actor CargoPlaybackSessionStore {
             probe: probe,
             mode: mode,
             tracks: availableTracks,
-            hlsTimestampPTS: nil
+            hlsTimestampPTS: nil,
+            skipSegments: skipSegments
         )
     }
 
@@ -347,7 +361,8 @@ actor CargoPlaybackSessionStore {
         tracks: [TheaterSubtitleTrack],
         hlsTimestampPTS: Int64?,
         hlsPlan: CargoHLSPlan? = nil,
-        youtube: CargoYouTubeStream? = nil
+        youtube: CargoYouTubeStream? = nil,
+        skipSegments: [CargoSkipSegment] = []
     ) -> CargoRemotePlaybackSession {
         let id = TheaterToken.generate()
         let expiresAt = now().addingTimeInterval(Self.sessionLifetime)
@@ -393,7 +408,8 @@ actor CargoPlaybackSessionStore {
             containerFormat: probe.containerFormat,
             videoCodec: probe.videoCodec,
             audioCodec: probe.audioCodec,
-            subtitleTracks: remoteTracks
+            subtitleTracks: remoteTracks,
+            skipSegments: skipSegments
         )
     }
 

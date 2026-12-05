@@ -106,7 +106,9 @@ struct CargoTVOSToastHost: View {
             toasts: [
                 model.connectionToasts.toast,
                 compact ? nil : model.undoQueue.toast,
-                compact ? nil : model.noticeToast
+                compact ? nil : model.noticeToast,
+                // The player has no focus for a button. A rewind into the segment plays it.
+                compact ? model.playerController?.skipPlayback.toast.map(\.withoutAction) : nil
             ],
             style: .tv,
             showsActions: !compact

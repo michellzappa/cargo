@@ -178,13 +178,16 @@ extension CargoCoordinator {
             let run = try await YouTubeProcess.run(
                 executable: ytDlp,
                 arguments: YouTubeDownloadRules.downloadArguments(
-                    videoID: videoID, directory: staging, ffmpegDirectory: directory(of: ffmpeg)
+                    videoID: videoID, directory: staging, ffmpegDirectory: directory(of: ffmpeg),
+                    captionLanguages: YouTubeDownloadRules.captionLanguages(fromSetting: state.settings.subtitleLanguage)
                 ),
                 environment: environment,
                 onLine: { tracker.feed($0) }
             )
             guard run.status == 0 else { throw YouTubeDownloadRules.failure(errorOutput: run.errorOutput) }
-            try YouTubeShelfWriter.place(info: info, staging: staging, root: root, folder: shelf.folderName)
+            let placed = try YouTubeShelfWriter.place(info: info, staging: staging, root: root, folder: shelf.folderName)
+            // The sponsor segments go in a sidecar. The video file stays whole (#308).
+            _ = await sponsorSegments(videoID: videoID, videoFile: placed)
             try? FileManager.default.removeItem(at: staging)
             replaceYouTubeJob(jobID) { job in
                 CargoDownloadJob(id: job.id, sourceID: job.sourceID, title: job.title, state: .done, progress: 1)
