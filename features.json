@@ -415,6 +415,18 @@
       ]
     },
     {
+      "id": "shelves-local-videos",
+      "name": "Local videos on a video shelf: folder groups, frame thumbnails and lengths",
+      "area": "Library and shelves",
+      "owner": "CargoLocalVideoArt (resident), CargoVideoFolders (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      }
+    },
+    {
       "id": "shelves-manage",
       "name": "Create and edit shelves and genre routing",
       "area": "Library and shelves",

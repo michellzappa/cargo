@@ -261,7 +261,8 @@ final class CargoRemoteAPIRouter {
             } else {
                 // Playback URLs use a short-lived capability in the query. `path`
                 // strips that query before request logging.
-                guard isAuthorized(request) || isPublicDiscovery(request) || isPublicPairing(request) || isPlaybackStreamRequest(request) else {
+                guard isAuthorized(request) || isPublicDiscovery(request) || isPublicPairing(request) || isPlaybackStreamRequest(request)
+                        || isLocalVideoArtRequest(request) else {
                     throw CargoRemoteAPIError.unauthorized
                 }
                 response = try await route(request, requestID: requestID)
@@ -399,6 +400,15 @@ final class CargoRemoteAPIRouter {
         case "/v1/playback/progress":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await updatePlaybackProgress(request, requestID: requestID)
+        case let path where path.hasPrefix(CargoLocalVideoArt.apiPrefix):
+            guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
+            let name = String(path.dropFirst(CargoLocalVideoArt.apiPrefix.count))
+            guard let url = CargoLocalVideoArt.shared.fileURL(forThumbnailName: name),
+                  let data = try? Data(contentsOf: url) else { throw CargoRemoteAPIError.notFound }
+            return CargoAPIResponse(
+                statusCode: 200, requestID: requestID, body: request.method == "HEAD" ? Data() : data,
+                contentType: "image/jpeg", headers: ["Cache-Control": "private, max-age=604800"]
+            )
         case let path where path.hasPrefix("/v1/playback/stream/"):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await playbackStream(request, requestID: requestID)
@@ -1266,6 +1276,11 @@ final class CargoRemoteAPIRouter {
         } catch CargoScreenPairingStore.DecisionError.codeMismatch {
             throw CargoRemoteAPIError.pairingCodeMismatch
         }
+    }
+
+    /// A local video thumbnail. Its name is an HMAC only the resident can make, so it needs no token.
+    private func isLocalVideoArtRequest(_ request: CargoAPIRequest) -> Bool {
+        (request.method == "GET" || request.method == "HEAD") && request.path.hasPrefix(CargoLocalVideoArt.apiPrefix)
     }
 
     private func isPlaybackStreamRequest(_ request: CargoAPIRequest) -> Bool {

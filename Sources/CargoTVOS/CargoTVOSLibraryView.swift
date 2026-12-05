@@ -289,12 +289,19 @@ struct CargoTVOSPosterGrid: View {
                     }
                 }
             }
-            if !videos.isEmpty {
-                LazyVGrid(columns: cardColumns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
-                    ForEach(videos) { item in
-                        CargoTVOSVideoCard(item: item)
+            // One grid per folder: a channel, or a folder such as THOY 30min on the Practice shelf.
+            ForEach(Array(CargoVideoFolders.group(videos, folder: \.channel).enumerated()), id: \.offset) { _, folder in
+                VStack(alignment: .leading, spacing: 24) {
+                    if let name = folder.name {
+                        Text(name).font(.cargoCardTitle).foregroundStyle(.secondary)
+                    }
+                    LazyVGrid(columns: cardColumns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
+                        ForEach(folder.items) { item in
+                            CargoTVOSVideoCard(item: item)
+                        }
                     }
                 }
+                .focusSection()
             }
         }
         .focusSection()

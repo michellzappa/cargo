@@ -115,7 +115,8 @@ final class CargoTVOSClientModel {
 
     /// The downloaded YouTube videos for the Home row, newest first.
     func recentVideos(limit: Int = 20) -> [CargoRemoteLibraryItem] {
-        Array(recentlyAdded.lazy.filter { $0.kind == .video }.prefix(limit))
+        // YouTube downloads only. Local videos (the Practice shelf) have no video ID and stay on their shelf.
+        Array(recentlyAdded.lazy.filter { $0.kind == .video && $0.videoID != nil }.prefix(limit))
     }
 
     var recentlyAdded: [CargoRemoteLibraryItem] {
@@ -328,6 +329,7 @@ final class CargoTVOSClientModel {
         }
 
         let remote = CargoRemoteAPIClient(baseURL: baseURL, token: token, clientID: clientID)
+        CargoResidentAddress.baseURL = baseURL
         var registeredPresence = false
         do {
             let health = try await remote.health()

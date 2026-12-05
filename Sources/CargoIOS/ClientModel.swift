@@ -257,6 +257,7 @@ final class CargoClientModel {
         }
 
         let remote = CargoRemoteAPIClient(baseURL: baseURL, token: resolvedToken, clientID: clientID)
+        CargoResidentAddress.baseURL = baseURL
         do {
             let health = try await remote.health()
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
