@@ -101,17 +101,38 @@ enum YouTubeDownloadRules {
 
     /// Arguments for the download run. Cargo never passes cookies, so there is no cookie option here.
     /// `directory` is the staging folder of this job. The files get the video ID as their name.
-    static func downloadArguments(videoID: String, directory: URL, ffmpegDirectory: String) -> [String] {
-        [
+    static func downloadArguments(
+        videoID: String, directory: URL, ffmpegDirectory: String, captionLanguages: [String] = []
+    ) -> [String] {
+        // Captions (#307): manual first, auto captions as the fallback, as SRT beside the video. A caption that
+        // YouTube refuses is a warning in yt-dlp, so it never fails the download.
+        let captions: [String] = captionLanguages.isEmpty ? [] : [
+            "--write-subs", "--write-auto-subs", "--sub-langs", captionLanguages.joined(separator: ","),
+            "--sub-format", "srt/vtt/best", "--convert-subs", "srt"
+        ]
+        return [
             "-f", format,
             "--merge-output-format", "mp4",
             "--ffmpeg-location", ffmpegDirectory,
             "--no-playlist",
-            "--write-thumbnail", "--convert-thumbnails", "jpg",
+            "--write-thumbnail", "--convert-thumbnails", "jpg"
+        ] + captions + [
             "--newline", "--progress", "--no-colors",
             "-o", directory.appendingPathComponent("%(id)s.%(ext)s").path,
             "--", watchURL(videoID: videoID)
         ]
+    }
+
+    /// The caption languages of the subtitle setting (`en` or `en, nl`). Only letters, digits and a hyphen pass,
+    /// so a setting never adds a yt-dlp option. Empty when the setting is empty.
+    static func captionLanguages(fromSetting setting: String) -> [String] {
+        let parts = setting.split(whereSeparator: { ",; ".contains($0) }).map { String($0).lowercased() }
+        let valid = parts.filter { part in
+            !part.isEmpty && part.count <= 12 && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+                && !part.hasPrefix("-")
+        }
+        var seen = Set<String>()
+        return valid.filter { seen.insert($0).inserted }
     }
 
     /// The environment of the child. deno and ffmpeg sit on its PATH, so yt-dlp finds them.
@@ -214,6 +235,14 @@ enum YouTubeShelfWriter {
             placed.append(destination)
             try info.sidecar.encoded().write(to: sidecarURL, options: .withoutOverwriting)
             placed.append(sidecarURL)
+            for caption in captionFiles(in: staging, videoID: info.id) {
+                let target = directory.appendingPathComponent(
+                    destination.deletingPathExtension().lastPathComponent + "." + caption.language + ".srt"
+                )
+                guard !manager.fileExists(atPath: target.path) else { continue }
+                try manager.moveItem(at: caption.url, to: target)
+                placed.append(target)
+            }
             let thumbnail = staging.appendingPathComponent("\(info.id).jpg")
             if manager.fileExists(atPath: thumbnail.path) {
                 try manager.moveItem(at: thumbnail, to: imageURL)
@@ -227,6 +256,18 @@ enum YouTubeShelfWriter {
             throw error
         }
         return destination
+    }
+
+    /// The SRT caption files that yt-dlp wrote for a video: `<id>.<language>.srt`. Sorted by language.
+    static func captionFiles(in staging: URL, videoID: String) -> [(language: String, url: URL)] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? []
+        let prefix = videoID + "."
+        return names.compactMap { name -> (language: String, url: URL)? in
+            guard name.hasPrefix(prefix), name.hasSuffix(".srt") else { return nil }
+            let language = String(name.dropFirst(prefix.count).dropLast(4))
+            guard !language.isEmpty, !language.contains(".") else { return nil }
+            return (language, staging.appendingPathComponent(name))
+        }.sorted { $0.language < $1.language }
     }
 }
 

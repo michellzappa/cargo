@@ -147,6 +147,41 @@ final class YouTubeDownloadTests: XCTestCase {
         XCTAssertEqual(YouTubeDownloadRules.infoArguments(videoID: id).first, "-J")
     }
 
+    func testCaptionArgumentsAskForManualThenAutoSRT() {
+        let directory = URL(fileURLWithPath: "/tmp/stage", isDirectory: true)
+        let plain = YouTubeDownloadRules.downloadArguments(videoID: id, directory: directory, ffmpegDirectory: "/x")
+        XCTAssertFalse(plain.contains("--write-subs"))
+        let arguments = YouTubeDownloadRules.downloadArguments(
+            videoID: id, directory: directory, ffmpegDirectory: "/x", captionLanguages: ["en", "nl"]
+        )
+        func value(after flag: String) -> String? { arguments.firstIndex(of: flag).map { arguments[$0 + 1] } }
+        XCTAssertTrue(arguments.contains("--write-subs"))
+        XCTAssertTrue(arguments.contains("--write-auto-subs"))
+        XCTAssertEqual(value(after: "--sub-langs"), "en,nl")
+        XCTAssertEqual(value(after: "--convert-subs"), "srt")
+        XCTAssertEqual(arguments.suffix(2), ["--", "https://www.youtube.com/watch?v=\(id)"])
+    }
+
+    func testCaptionLanguagesComeFromTheSettingAndStaySafe() {
+        XCTAssertEqual(YouTubeDownloadRules.captionLanguages(fromSetting: "en"), ["en"])
+        XCTAssertEqual(YouTubeDownloadRules.captionLanguages(fromSetting: "EN, pt-BR;en"), ["en", "pt-br"])
+        XCTAssertEqual(YouTubeDownloadRules.captionLanguages(fromSetting: "--exec x"), ["x"])
+        XCTAssertEqual(YouTubeDownloadRules.captionLanguages(fromSetting: ""), [])
+    }
+
+    func testPlaceMovesCaptionsBesideTheVideo() throws {
+        let root = try temporaryRoot()
+        let staging = try stage(root)
+        try Data("1".utf8).write(to: staging.appendingPathComponent("\(id).en.srt"))
+        try Data("2".utf8).write(to: staging.appendingPathComponent("\(id).nl.srt"))
+        let placed = try YouTubeShelfWriter.place(info: try info(), staging: staging, root: root, folder: "YouTube")
+        let stem = placed.deletingPathExtension().lastPathComponent
+        let names = try FileManager.default.contentsOfDirectory(atPath: placed.deletingLastPathComponent().path)
+        XCTAssertTrue(names.contains("\(stem).en.srt"))
+        XCTAssertTrue(names.contains("\(stem).nl.srt"))
+        XCTAssertEqual(TheaterMediaEngine.discoverSidecarSubtitles(for: placed).map(\.language).sorted(), ["en", "nl"])
+    }
+
     func testChildPathStartsWithDenoAndFfmpegDirectories() {
         let environment = YouTubeDownloadRules.environment(
             base: ["PATH": "/usr/bin:/bin:/opt/deno/bin", "HOME": "/Users/x"],
