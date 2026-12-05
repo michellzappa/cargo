@@ -58,6 +58,7 @@ final class CargoRemotePlayerRegistry {
             errorMessage: state.errorMessage,
             sleepTimerEndsAt: state.sleepTimerEndsAt,
             sleepAtEndOfItem: state.sleepAtEndOfItem,
+            inFront: state.inFront,
             updatedAt: now
         )
         states[peer.id] = stored

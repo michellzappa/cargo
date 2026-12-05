@@ -575,7 +575,13 @@ final class CargoTVOSClientModel {
 
     func setAppActive(_ active: Bool) {
         isAppActive = active
-        if active { startScreen() } else { stopScreen() }
+        if active {
+            startScreen()
+        } else {
+            // Tell the resident at once: phones stop treating this screen as the target.
+            reportPlayerState(force: true)
+            stopScreen()
+        }
     }
 
     private func startScreen() {
@@ -711,6 +717,7 @@ final class CargoTVOSClientModel {
                 errorMessage: commandError?.message ?? controller.failure,
                 sleepTimerEndsAt: controller.sleepTimer?.endsAt,
                 sleepAtEndOfItem: controller.sleepTimer?.atEndOfItem ?? false,
+                inFront: isAppActive,
                 updatedAt: now
             )
         } else {
@@ -724,6 +731,7 @@ final class CargoTVOSClientModel {
                 season: season,
                 episode: episode,
                 errorMessage: commandError?.message,
+                inFront: isAppActive,
                 updatedAt: now
             )
         }
@@ -731,7 +739,7 @@ final class CargoTVOSClientModel {
             state.status.rawValue, state.libraryItemID ?? "", "\(state.season ?? -1)", "\(state.episode ?? -1)",
             state.subtitleTrackID ?? "-", state.audioTrackID ?? "-", "\(state.subtitleTracks.count)",
             "\(state.audioTracks.count)", state.errorMessage ?? "",
-            "\(state.sleepTimerEndsAt?.timeIntervalSince1970 ?? 0)", "\(state.sleepAtEndOfItem)"
+            "\(state.sleepTimerEndsAt?.timeIntervalSince1970 ?? 0)", "\(state.sleepAtEndOfItem)", "\(state.inFront)"
         ].joined(separator: "|")
         let heartbeat = state.status == .playing && now.timeIntervalSince(lastPostedAt) >= 5
         guard force || signature != lastPostedSignature || heartbeat else { return }

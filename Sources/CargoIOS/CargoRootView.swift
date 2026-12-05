@@ -40,7 +40,7 @@ struct CargoRootView: View {
             }
             .padding(.horizontal)
             // Keep toasts above the tab bar, and above the mini player when it shows.
-            .padding(.bottom, model.isConnected || model.hasSavedResident ? (model.featuredPlayer == nil ? 72 : 128) : 16)
+            .padding(.bottom, model.isConnected || model.hasSavedResident ? (model.remoteBarVisible ? 128 : 72) : 16)
         }
         .sensoryFeedback(.success, trigger: undoFeedback)
         .modifier(CargoScreenPairingPresenter())
@@ -190,10 +190,13 @@ struct CargoDashboardView: View {
             get: { model.requestedLocalPlayback },
             set: { model.requestedLocalPlayback = $0 }
         ))
-        .modifier(CargoMiniPlayerAccessory(player: model.featuredPlayer) { showRemote = true })
+        .modifier(CargoMiniPlayerAccessory(
+            player: model.featuredPlayer, screen: model.frontTargetScreen
+        ) { showRemote = true })
         .animation(.default, value: model.featuredPlayer?.screenID)
+        .animation(.default, value: model.frontTargetScreen?.screenID)
         .sheet(isPresented: $showRemote) {
-            if let id = model.featuredPlayer?.screenID {
+            if let id = model.featuredPlayer?.screenID ?? model.frontTargetScreen?.screenID {
                 CargoRemoteSheet(initialScreenID: id)
                     .presentationDetents([.large])
             }
@@ -251,20 +254,19 @@ struct CargoDashboardView: View {
 /// Pins the mini player above the tab bar while a screen plays.
 private struct CargoMiniPlayerAccessory: ViewModifier {
     let player: CargoRemotePlayerState?
+    let screen: CargoRemotePlayerState?
     let onOpen: () -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: player != nil) {
-                if let player {
-                    CargoMiniPlayer(player: player, onOpen: onOpen)
-                }
+            content.tabViewBottomAccessory(isEnabled: player != nil || screen != nil) {
+                CargoRemoteBar(player: player, screen: screen, onOpen: onOpen)
             }
         } else {
             // iOS 26.0 cannot hide the system accessory: it shows an empty bar.
             content.safeAreaInset(edge: .bottom, spacing: 0) {
-                if let player {
-                    CargoMiniPlayer(player: player, onOpen: onOpen)
+                if player != nil || screen != nil {
+                    CargoRemoteBar(player: player, screen: screen, onOpen: onOpen)
                         .padding(.vertical, 8)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                         .padding(.horizontal, 8)

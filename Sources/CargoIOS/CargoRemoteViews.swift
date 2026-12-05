@@ -44,22 +44,30 @@ struct CargoPlayButton: View {
         if targets.count == 1, position == nil {
             Button { play(nil, on: .thisDevice) } label: { label }
         } else {
-            Menu {
-                if targets.count == 1 {
-                    resumeChoices(position, on: .thisDevice)
+            if model.frontTargetScreen != nil {
+                // An Apple TV in front is the target: a tap plays there, a long press lists the screens.
+                Menu { targetChoices(targets, position: position) } label: { label } primaryAction: {
+                    play(position, on: model.currentTarget)
+                }
+            } else {
+                Menu { targetChoices(targets, position: position) } label: { label }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func targetChoices(_ targets: [CargoPlayScreen], position: Double?) -> some View {
+        if targets.count == 1 {
+            resumeChoices(position, on: .thisDevice)
+        } else {
+            ForEach(targets) { screen in
+                if position != nil {
+                    Section(screen.name) { resumeChoices(position, on: screen.target) }
                 } else {
-                    ForEach(targets) { screen in
-                        if position != nil {
-                            Section(screen.name) { resumeChoices(position, on: screen.target) }
-                        } else {
-                            Button(screen.name, systemImage: screen.target == .thisDevice ? model.deviceSymbol : "tv") {
-                                play(nil, on: screen.target)
-                            }
-                        }
+                    Button(screen.name, systemImage: screen.target == .thisDevice ? model.deviceSymbol : "tv") {
+                        play(nil, on: screen.target)
                     }
                 }
-            } label: {
-                label
             }
         }
     }
@@ -142,10 +150,13 @@ struct CargoMiniPlayer: View {
                         Text(player.title ?? "Now Playing")
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(subtitle)
+                                .lineLimit(1)
+                            elapsed
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                 }
@@ -175,6 +186,21 @@ struct CargoMiniPlayer: View {
         .sensoryFeedback(.impact(weight: .light), trigger: haptic)
     }
 
+    /// Elapsed time and duration, like the remote sheet. The time moves while the screen plays.
+    private var elapsed: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let position = model.position(of: player, at: context.date)
+            if let duration = player.durationSeconds, duration > 0 {
+                Text("\(CargoClock.text(position)) / \(CargoClock.text(duration))")
+            } else {
+                Text(CargoClock.text(position))
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
+    }
+
     /// A thin line that shows how far the title has played.
     private var progressLine: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -189,6 +215,57 @@ struct CargoMiniPlayer: View {
             .allowsHitTesting(false)
         }
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Apple TV bar
+
+/// The slim bar while an Apple TV is the target and nothing plays. It opens the remote.
+struct CargoTVBar: View {
+    @Environment(CargoClientModel.self) private var model
+    let screen: CargoRemotePlayerState
+    let onOpen: () -> Void
+
+    private var title: String {
+        model.frontScreenIDs.count > 1 ? "\(screen.screenName) · Cargo open" : "Apple TV · Cargo open"
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 12) {
+                Image(systemName: "tv")
+                    .font(.title3)
+                    .frame(width: 24)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint("Opens the remote")
+    }
+}
+
+/// What the bar above the tab bar shows: the mini player, else the Apple TV bar.
+struct CargoRemoteBar: View {
+    let player: CargoRemotePlayerState?
+    let screen: CargoRemotePlayerState?
+    let onOpen: () -> Void
+
+    var body: some View {
+        if let player {
+            CargoMiniPlayer(player: player, onOpen: onOpen)
+        } else if let screen {
+            CargoTVBar(screen: screen, onOpen: onOpen)
+        }
     }
 }
 
@@ -218,8 +295,10 @@ struct CargoRemoteSheet: View {
                 }
                 .pickerStyle(.segmented)
             }
-            if let player {
+            if let player, active.contains(where: { $0.screenID == player.screenID }) {
                 content(player)
+            } else if let player {
+                idleContent(player)
             } else {
                 Text("Nothing is playing.")
                     .foregroundStyle(.secondary)
@@ -237,10 +316,55 @@ struct CargoRemoteSheet: View {
         .onAppear { model.remoteSheetOpen = true }
         .onDisappear { model.remoteSheetOpen = false }
         .onChange(of: model.activePlayers.isEmpty) { _, empty in
-            if empty { dismiss() }
+            if empty, model.frontTargetScreen == nil { dismiss() }
+        }
+        .onChange(of: model.frontTargetScreen?.screenID) { _, id in
+            if id == nil, model.activePlayers.isEmpty { dismiss() }
         }
         .onChange(of: model.activePlayers.map(\.screenID)) { _, ids in
             if !ids.contains(selectedID), let first = ids.first { selectedID = first }
+        }
+    }
+
+    /// Cargo is open on the Apple TV and nothing plays. Up Next titles start there.
+    @ViewBuilder
+    private func idleContent(_ player: CargoRemotePlayerState) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: "tv").font(.system(size: 40)).foregroundStyle(.secondary)
+            Text(player.screenName)
+                .font(.title3.weight(.semibold))
+                .padding(.top, 8)
+            Text("Cargo is open. Nothing is playing.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        let entries = Array((model.snapshot?.continueWatching ?? []).prefix(8))
+        if entries.isEmpty {
+            Spacer(minLength: 0)
+        } else {
+            List(entries) { entry in
+                Button {
+                    haptic += 1
+                    model.play(
+                        .init(
+                            itemID: entry.libraryItem.id, season: entry.season, episode: entry.episode,
+                            startPosition: entry.progress?.positionSeconds
+                        ),
+                        on: .screen(player.screenID), local: { _ in }
+                    )
+                } label: {
+                    HStack {
+                        Text(entry.libraryItem.title).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let season = entry.season, let episode = entry.episode {
+                            Text(CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
         }
     }
 
@@ -431,7 +555,12 @@ struct CargoRemoteSheet: View {
         Task { await model.command(action, to: player) }
     }
 
-    private static func clock(_ seconds: Double) -> String {
+    private static func clock(_ seconds: Double) -> String { CargoClock.text(seconds) }
+}
+
+/// Playback time as `m:ss` or `h:mm:ss`.
+enum CargoClock {
+    static func text(_ seconds: Double) -> String {
         let total = Int(seconds.rounded(.down))
         let hours = total / 3600
         let minutes = (total / 60) % 60

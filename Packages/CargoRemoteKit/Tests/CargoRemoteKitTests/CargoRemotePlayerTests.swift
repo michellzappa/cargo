@@ -36,12 +36,14 @@ final class CargoRemotePlayerTests: XCTestCase {
           "audioTrackID":"aud-1",
           "subtitleTracks":[{"id":"sub-en","label":"English","language":"en","source":"sidecar"}],
           "audioTracks":[{"id":"aud-1","label":"English 5.1","language":"en"}],
+          "inFront":false,
           "updatedAt":"2026-12-01T10:00:00Z"
         }
         """#
         let state = try decoder.decode(CargoRemotePlayerState.self, from: Data(json.utf8))
         XCTAssertEqual(state.screenID, screenID)
         XCTAssertEqual(state.status, .playing)
+        XCTAssertFalse(state.inFront)
         XCTAssertEqual(state.season, 1)
         XCTAssertEqual(state.subtitleTracks.first?.source, .sidecar)
         XCTAssertEqual(state.audioTracks.first?.id, "aud-1")
@@ -55,6 +57,7 @@ final class CargoRemotePlayerTests: XCTestCase {
         XCTAssertEqual(state.status, .idle)
         XCTAssertNil(state.libraryItemID)
         XCTAssertEqual(state.positionSeconds, 0)
+        XCTAssertTrue(state.inFront)
         XCTAssertTrue(state.subtitleTracks.isEmpty)
         XCTAssertTrue(state.audioTracks.isEmpty)
     }
