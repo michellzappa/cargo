@@ -153,7 +153,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 15)
+        XCTAssertEqual(fixtures.count, 17)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
             case "youtube":
@@ -175,6 +175,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             case "hit": try assertRoundTrip(CargoSearchHit.self, json, name)
             case "ref": try assertRoundTrip(CargoAcquisitionRef.self, json, name)
             case "job": try assertRoundTrip(CargoDownloadJob.self, json, name)
+            case "receipt": try assertRoundTrip(CargoRemotePlayerCommandReceipt.self, json, name)
             default: XCTFail("unknown fixture \(name)")
             }
         }
@@ -231,6 +232,17 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertEqual(
             try text(CargoYouTubeChannelRequest(channel: "@achannel", pageToken: "EAAaBlBUOkNBVQ")),
             fixtures["ytpage_channelrequest"]
+        )
+        let command = CargoRemotePlayerCommand(
+            id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
+            targetScreenID: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
+            issuedByName: "cargoctl",
+            issuedAt: Date(timeIntervalSince1970: 1_796_119_200),
+            action: .pause
+        )
+        XCTAssertEqual(
+            try text(CargoRemotePlayerCommandReceipt(command: command, screenName: "Living Room", status: .expired)),
+            fixtures["receipt_expired"]
         )
     }
 

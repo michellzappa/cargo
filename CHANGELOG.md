@@ -51,6 +51,16 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- When a screen does not take a player command within 60 s, the iPhone or
+  Mac that sent it shows "Living Room did not respond". The resident keeps a
+  receipt for each command (pending, delivered or expired). `cargoctl players
+  commands` and the `cargo_player_commands` tool list them. Closes #64.
+- Apple TV: Trash in the long-press menu of a Library title or video and in
+  the More menu of a title page. The title leaves every list at once, and a
+  toast names what moves (a series moves with all its seasons) with Undo for
+  6 seconds. Then the resident moves it through the same Trash queue as Mac
+  and iPhone. A title whose Trash waits offers Cancel Trash Request.
+  Closes #266.
 - YouTube search, Get and Play now on Mac, iPhone and Apple TV. Search has a
   Titles | YouTube scope that shows only when the resident has the key and
   the tools. Each result shows the thumbnail, title, channel, length and age,

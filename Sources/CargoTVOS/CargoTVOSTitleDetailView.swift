@@ -9,6 +9,7 @@ import SwiftUI
 /// the episode row are separate focus sections.
 struct CargoTVOSTitleDetailView: View {
     @Environment(CargoTVOSClientModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let item: CargoRemoteLibraryItem
 
     @State private var chosenSeason: Int?
@@ -262,7 +263,9 @@ struct CargoTVOSTitleDetailView: View {
             personal: item.personalTitle,
             state: model.titleState(for: item),
             watchlist: watchlist,
-            startOver: startOver
+            startOver: startOver,
+            // The title hides in every list at once, so its page closes too.
+            trash: (item: item, onQueued: { dismiss() })
         ) {
             Button {
                 Task { await model.play(item, episode: next.episode) }

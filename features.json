@@ -409,7 +409,7 @@
         "tv": "partial",
         "cli": "ships"
       },
-      "notes": "Apple TV cannot browse the folders inside a shelf.",
+      "notes": "A video shelf shows its folders as groups on every surface. The folders inside a movie or TV shelf are not groups yet.",
       "refs": [
         "cargo#210"
       ]
@@ -793,14 +793,12 @@
       "name": "Tell the controller when a command is not picked up",
       "area": "Remote control and screens",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
-      "refs": [
-        "cargo#64"
-      ]
+      "notes": "The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts."
     },
     {
       "id": "ios-screen",
@@ -1046,7 +1044,7 @@
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
-        "tv": "no",
+        "tv": "ships",
         "cli": "ships"
       }
     },

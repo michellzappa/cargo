@@ -28,7 +28,8 @@ struct CargoRootView: View {
             CargoToastStackView(toasts: [
                 model.connectionToasts.toast,
                 model.undoQueue.toast,
-                model.playerError.map { CargoToast.error(id: "player", message: $0, symbol: "tv") }
+                model.playerError.map { CargoToast.error(id: "player", message: $0, symbol: "tv") },
+                model.commandNotices.toast
             ]) { toast in
                 switch toast.kind {
                 case .connection: Task { await model.retrySavedConnection() }
@@ -343,10 +344,7 @@ struct CargoTransfersView: View {
                 ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
             }
                 ForEach(downloadJobs) { job in
-                    CargoMediaLine(
-                        title: job.title, subtitle: job.statusLine, posterURL: nil,
-                        progress: job.state == .running ? job.progress : nil
-                    )
+                    downloadJobRow(job)
                 }
                 ForEach(sort.ordered(transfers, date: { $0.updatedAt }, title: { name(for: $0) })) { transfer in
                     let libraryItem = model.libraryMatch(for: transfer)
@@ -2434,6 +2432,38 @@ private struct CargoHistorySearch: ViewModifier {
             )
         } else {
             content
+        }
+    }
+}
+
+
+extension CargoTransfersView {
+    /// A YouTube job. Once its video is in the Library, the row opens the video page and has Play.
+    @ViewBuilder
+    fileprivate func downloadJobRow(_ job: CargoDownloadJob) -> some View {
+        let item = job.youtubeVideoID.flatMap { model.libraryVideo(videoID: $0) }
+        let line = CargoMediaLine(
+            title: job.title, subtitle: item?.videoDetailLine ?? job.statusLine,
+            posterURL: item?.videoThumbnailURL?.absoluteString,
+            progress: job.state == .running ? job.progress : nil, isVideo: item != nil
+        )
+        if let item, let videoID = job.youtubeVideoID {
+            HStack(alignment: .center, spacing: 8) {
+                NavigationLink {
+                    CargoYouTubeVideoPage(videoID: videoID)
+                } label: {
+                    line
+                }
+                .buttonStyle(.plain)
+                CargoPlayButton(
+                    itemID: item.id, style: .row, busy: openingPlayback != nil,
+                    menuItem: model.snapshot.flatMap {
+                        CargoTitleMenu.videoSections(for: $0.videoMenuState(for: item), supported: [.play]).first?.items.first
+                    }
+                ) { openingPlayback = $0 }
+            }
+        } else {
+            line
         }
     }
 }

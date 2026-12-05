@@ -32,6 +32,8 @@ enum CargoUndoAction: Hashable {
 final class CargoUndoQueue {
     private let delay: Duration
     @ObservationIgnored private var tasks: [CargoUndoAction: Task<Void, Never>] = [:]
+    /// A message that names the item, for example the title that moves to the Trash.
+    private var messages: [CargoUndoAction: String] = [:]
     @ObservationIgnored var onChange: (() -> Void)?
     private(set) var pending: Set<CargoUndoAction> = []
     private(set) var running: Set<CargoUndoAction> = []
@@ -47,14 +49,16 @@ final class CargoUndoQueue {
     }
 
     var message: String? {
-        if pending.count == 1 { return pending.first?.pendingMessage }
+        if pending.count == 1, let action = pending.first { return messages[action] ?? action.pendingMessage }
         return pending.isEmpty ? nil : "\(pending.count) actions pending"
     }
 
     var undoLabel: String { pending.count > 1 ? "Undo All" : "Undo" }
 
-    func enqueue(_ action: CargoUndoAction, perform: @escaping @MainActor () async -> Void) {
+    /// `message` replaces the generic pending message while this action is the only one.
+    func enqueue(_ action: CargoUndoAction, message: String? = nil, perform: @escaping @MainActor () async -> Void) {
         guard tasks[action] == nil, !running.contains(action) else { return }
+        messages[action] = message
         tasks[action] = Task { [weak self, delay] in
             do {
                 try await Task.sleep(for: delay)
@@ -65,6 +69,7 @@ final class CargoUndoQueue {
             self.tasks[action] = nil
             self.running.insert(action)
             self.pending.remove(action)
+            self.messages[action] = nil
             self.onChange?()
             await perform()
             self.finish(action)
@@ -93,6 +98,7 @@ final class CargoUndoQueue {
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
         pending.removeAll()
+        messages.removeAll()
         onChange?()
     }
 }

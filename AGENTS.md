@@ -253,6 +253,79 @@ Their folders are `moviesDirectoryName` and `tvShowsDirectoryName`, and
 It lists Movies, TV Shows, each shelf, and Unmatched while some title has no
 TMDB match.
 
+### Routing order
+
+`CargoShelf.route(kind:genreIDs:shelves:isPerformance:)` picks the shelf for a
+new file. The rules, in order:
+
+1. Collect every shelf whose media type takes the item and whose genre IDs
+   meet the TMDB genres (`matches`). No match: the built-in Movies or TV Shows.
+2. One match: that shelf.
+3. More than one match and one of them has the Music genre (10402)
+   (`needsPerformanceTest`): a performance goes to the first Music shelf. Any
+   other title goes to the first shelf without the Music genre. TMDB gives
+   concert films and music documentaries both Music and Documentary, so the
+   genres alone cannot separate them.
+4. Otherwise the first match in the order of `settings.shelves`.
+
+`CargoShelf.isPerformance` tests the file name and the title for words such
+as concert, live at, unplugged, opera, ballet and the big festival names.
+When that finds nothing, `shelfForNewFile` asks TMDB for the title keywords
+(`TMDBClient.keywordNames`) and tests them too. A failed keyword call counts
+as "not a performance". Each file that needed the test gets an info line in
+History: "Sent to <shelf>", with the reason. The Mac Settings shelf page has the same rules as a note. The
+apps show no other routing control.
+
+### Shelf symbols
+
+`CargoShelf.symbol` is an optional SF Symbol name. `displaySymbol` falls back
+to `rectangle.stack`. Movies is `film` and TV Shows is `tv`. The Mac Settings
+shelf list offers `symbolChoices`. `cargoctl shelves set <id> --symbol <name>`
+accepts any name that `NSImage(systemSymbolName:)` knows, and `--symbol ""`
+clears it. The iPhone shelf bar and the Apple TV tabs use `displaySymbol`.
+
+### iPhone Library scope
+
+The iPhone Library has a pinned row of capsules: All, Movies, TV Shows, then
+one per shelf (`CargoLibraryScope`, saved in `cargo.library.scope`). The
+checks (Incomplete, Unmatched, Leaving Soon, Health) are not tabs. They are a
+"Show Only" choice in the filter menu (`CargoLibraryCheck`). An orange capsule
+shows the active check and clears it.
+
+### Local videos on a video shelf
+
+A shelf with media `video` holds local files that are not YouTube downloads
+(no `videoID`), for example the Practice shelf. After each library scan,
+`scheduleLocalVideoArtPass` sends these files to `CargoLocalVideoArt`:
+
+- It probes the length and takes one frame with ffmpeg at 25% of the length,
+  at most 90 seconds in, 640 pixels wide. AVAssetImageGenerator is the
+  fallback. It does each file once, and again only when its size or date
+  changes.
+- It writes to `~/Library/Caches/app.cargo.Cargo/LocalVideoArt`: the JPEGs and
+  `index.json` (relative path, size, date, length, thumbnail name). Nothing
+  goes on the media drive.
+- The thumbnail name is an HMAC-SHA1 of path, size and date, with a 32-byte
+  key file (mode 0600) in the same folder. The name is the capability: the
+  route `GET /v1/library/thumbnails/<name>.jpg` needs no token
+  (`isLocalVideoArtRequest`). It serves only names of 40 hex characters that
+  are in the index. Every other route still needs the token. The remote API
+  port is never on Funnel.
+- The wire item gets a relative `thumbnailURL` and `durationSeconds`. Clients
+  resolve the relative URL with `CargoResidentAddress.resolve`, which each
+  client model sets on connect.
+
+`CargoVideoFolders.group` groups a video shelf by folder (the item's
+`channel`: the YouTube channel folder or the local folder). Each folder is one
+group, in Finder order (`localizedStandardCompare`). A shelf with one folder or none
+shows one group with no header. The Mac (local mode), iPhone and Apple TV
+Library use it. The Apple TV Home YouTube row shows only items with a
+`videoID`.
+
+Local videos have no watched state, no Continue Watching and no clean-up:
+`personalTitle` needs a `videoID`. Folders inside a movie shelf (for
+example Documentaries/Zappa) are not groups yet (cargo#210).
+
 ## My services
 
 The resident stores `myServices` (TMDB provider IDs and names, no prices) in
@@ -291,6 +364,13 @@ outside the map explains why and updates the map in the same PR.
   case-insensitive disk. Never edit the copy. Run `node
   ~/Dev/factory/tools/sync.mjs <this repo>` to update it. Cargo has not
   adopted the changelog standard yet. The sync also copies its tool.
+
+## Factory
+
+Cargo is the `cargo` target of the factory (`michellzappa/factory`). The
+procedure is `RUN.md` there, the rules are `standards/factory.md`, and the
+Cargo playbook is `targets/cargo.md`. `docs/MILESTONES.md` ranks the
+milestones. The first milestone with open issues is the active one.
 
 ## Writing
 

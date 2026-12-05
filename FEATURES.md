@@ -72,7 +72,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ |  |
-| Browse shelves | ✓ | ✓ | ◐ | ✓ | Apple TV cannot browse the folders inside a shelf. cargo#210 |
+| Browse shelves | ✓ | ✓ | ◐ | ✓ | A video shelf shows its folders as groups on every surface. The folders inside a movie or TV shelf are not groups yet. cargo#210 |
 | Local videos on a video shelf: folder groups, frame thumbnails and lengths | ✓ | ✓ | ✓ | – |  |
 | Create and edit shelves and genre routing | ✓ | – | – | ✓ |  |
 | Move a title to a shelf | ✓ | – | – | ✓ |  |
@@ -112,7 +112,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Play a title on a Cargo screen | ◐ | ✓ | – | ✓ | The Mac sends movies. Episodes still need the same menu. cargo#63 |
 | Handoff: move a playing title to another screen | ✓ | ✓ | – | ✓ |  |
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |
-| Tell the controller when a command is not picked up | ○ | ○ | – | ○ | cargo#64 |
+| Tell the controller when a command is not picked up | ✓ | ✓ | – | ✓ | The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts. |
 | iPhone as a screen that others control | – | ○ | – | – | cargo#65 |
 | Profiles on Apple TV | – | – | ○ | – | cargo#175 |
 | Soft gold focus glow behind the active title | – | – | ✓ | – | cargo#268 |
@@ -152,7 +152,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Keep Forever | ✓ | ✓ | ✓ | ✓ |  |
 | Leaving Soon notice and badges | ✓ | ✓ | ✓ | ✓ |  |
 | Clean-up rules and Run Now | ✓ | – | – | ◐ | cargoctl reads the rules and runs a clean-up. It cannot change them. cargo#215 |
-| Move a Library title to the Trash, with Undo | ✓ | ✓ | – | ✓ |  |
+| Move a Library title to the Trash, with Undo | ✓ | ✓ | ✓ | ✓ |  |
 | Pending Trash list | ✓ | ✓ | – | ✓ |  |
 
 ## My services

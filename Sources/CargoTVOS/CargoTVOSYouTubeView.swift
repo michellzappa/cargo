@@ -168,12 +168,12 @@ struct CargoTVOSVideoCard: View {
     }
 }
 
-/// The long-press menu of a downloaded video: Play or Resume, and Keep Forever. Apple TV has no Trash.
+/// The long-press menu of a downloaded video: Play or Resume, Keep Forever and Trash.
 /// `CargoTitleMenu.videoSections` decides the list.
 struct CargoTVOSVideoActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
-    var supported: Set<CargoTitleAction> = [.play, .keep]
+    var supported: Set<CargoTitleAction> = [.play, .keep, .trash]
 
     var body: some View {
         if let snapshot = model.snapshot {
@@ -189,6 +189,8 @@ struct CargoTVOSVideoActions: View {
                             Task { await model.setKeepForever(title, !state.isKept) }
                         }
                     }
+                case .trash:
+                    CargoTVOSTrashButton(item: item, entry: entry)
                 default:
                     EmptyView()
                 }

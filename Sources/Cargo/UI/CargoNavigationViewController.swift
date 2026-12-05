@@ -158,12 +158,13 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
             pages[selectedPage]?.reload()
         }
         connectionToasts.onChange = { [weak self] in self?.updateToasts() }
+        coordinator.playerCommandNotices.onChange = { [weak self] in self?.updateToasts() }
         updateToasts()
     }
 
     private func updateToasts() {
         connectionToasts.update(coordinator.remoteClientSession.toastInput)
-        toastStack.show([connectionToasts.toast, coordinator.undoQueue.toast])
+        toastStack.show([connectionToasts.toast, coordinator.undoQueue.toast, coordinator.playerCommandNotices.toast])
     }
 
     @objc private func coordinatorDidChange() {

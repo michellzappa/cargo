@@ -60,6 +60,15 @@ the same connection.
   open (25 s) and receives the command at once. A command that is not
   delivered in 60 s expires and the controller shows "Living Room did not
   respond".
+- **Receipts.** The resident keeps one receipt for each command:
+  `pending`, `delivered` (the screen took it from its long-poll) or
+  `expired`. `acknowledgedAt` is set when the screen confirms the command
+  with `after` on its next poll. A receipt stays 2 minutes after its command
+  expires. `GET /v1/players/commands` serves them, and `cargoctl players
+  commands` and `cargo_player_commands` print them. iPhone and Mac watch each
+  command they send (`CargoPlayerCommandNotices` in CargoRemoteKit), read the
+  receipts 2 s after the expiry, and show the toast through the shared toast
+  host. The resident logs each expired command.
 - **Commands:** `play(itemID, season?, episode?, startAt?)`, `pause`,
   `resume`, `seek(seconds)`, `skip(seconds)`, `setSubtitle(trackID|off)`,
   `setAudio(trackID)`, `nextEpisode`, `stop`, `sleepTimer(15|30|60 min |

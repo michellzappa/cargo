@@ -48,6 +48,8 @@ final class CargoClientModel {
     let connectionToasts = CargoConnectionToastController()
     /// Short message for a failed player command. It clears itself.
     var playerError: String?
+    /// Shows "<screen> did not respond" when a player command expires.
+    let commandNotices = CargoPlayerCommandNotices()
     /// A screen that waits for this iPhone to approve it. Set by a scan or a link.
     var screenApproval: CargoPendingScreenPairing?
     /// True while the in-app scanner shows.
@@ -963,8 +965,12 @@ final class CargoClientModel {
             return false
         }
         do {
-            _ = try await api.sendPlayerCommand(target: screenID, action: action, issuedByName: defaultClientName)
+            let command = try await api.sendPlayerCommand(target: screenID, action: action, issuedByName: defaultClientName)
             playerError = nil
+            if commandNotices.fetch == nil {
+                commandNotices.fetch = { [weak self] in try? await self?.api?.playerCommandReceipts() }
+            }
+            commandNotices.watch(command)
             fastPollUntil = Date().addingTimeInterval(20)
             if case .seek(let seconds) = action { seekOverrides[screenID] = (seconds, Date()) }
             try? await Task.sleep(for: .milliseconds(500))
