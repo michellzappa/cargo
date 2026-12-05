@@ -15,7 +15,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
     private var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.outputFormatting = [.sortedKeys]
         return encoder
     }
 
