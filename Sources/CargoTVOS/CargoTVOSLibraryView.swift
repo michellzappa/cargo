@@ -446,7 +446,7 @@ struct CargoTVOSSearchView: View {
     @ViewBuilder
     private var youtubeContent: some View {
         if isSearchingVideos {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+            CargoTVOSLoadingState(title: "Searching YouTube…")
         } else if let videoError {
             ContentUnavailableView("YouTube Search Failed", systemImage: "exclamationmark.triangle", description: Text(videoError))
         } else if videos.isEmpty {

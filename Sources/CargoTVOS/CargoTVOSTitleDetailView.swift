@@ -235,8 +235,8 @@ struct CargoTVOSTitleDetailView: View {
         if item.kind != .show {
             if let minutes = details?.runtimeMinutes, minutes > 0 { parts.append(CargoTVOSFormat.runtime(minutes: minutes)) }
         } else {
-            let seasons = max(item.metadata?.episodeCounts.count ?? 0, item.seasonCount)
-            parts.append(seasons == 1 ? "1 season" : "\(seasons) seasons")
+            let seasons = seasonNumbers.filter { $0 > 0 }.count
+            if seasons > 1 { parts.append("\(seasons) seasons") }
         }
         if let certification = details?.certification, !certification.isEmpty { parts.append(certification) }
         if let rating = details?.tmdbRating ?? item.metadata?.rating, rating > 0 {
@@ -382,7 +382,8 @@ struct CargoTVOSTitleDetailView: View {
         let total = loadedSeasons[season]?.episodes.count
             ?? details?.seasonSummaries?.first { $0.seasonNumber == season }?.episodeCount
             ?? item.metadata?.episodeCounts[season]
-        var parts = [seasonName(season)]
+        var parts: [String] = []
+        if seasonNumbers.count > 1 || season == 0 { parts.append(seasonName(season)) }
         if let total, total >= owned {
             parts.append(total == 1 ? "1 episode" : "\(total) episodes")
         }
@@ -410,7 +411,7 @@ struct CargoTVOSTitleDetailView: View {
                 .scrollIndicators(.hidden)
                 .focusSection()
             } else if loadingSeason == season {
-                ProgressView("Loading episodes…")
+                CargoTVOSLoadingState(title: "Loading episodes…")
             } else if failedSeasons.contains(season) {
                 Button("Retry Episode Details", systemImage: "arrow.clockwise") {
                     seasonRetry += 1

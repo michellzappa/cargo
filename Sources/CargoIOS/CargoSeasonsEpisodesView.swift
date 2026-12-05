@@ -76,14 +76,25 @@ struct CargoSeasonsEpisodesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Seasons & Episodes")
+            Text(seasonNumbers.count > 1 ? "Seasons & Episodes" : "Episodes")
                 .font(.headline)
 
             if let nextEpisode {
                 nextEpisodeBanner(nextEpisode)
             }
 
-            seasonPickerPills
+            if seasonNumbers.count > 1 {
+                seasonPickerPills
+            } else if let season = selectedSeasonNumber {
+                if season == 0 {
+                    Text("Specials").font(.subheadline)
+                }
+                if let ownership = episodeOwnership(for: season) {
+                    Text("\(ownership) in Library")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
 
             seasonContent
         }
@@ -239,13 +250,19 @@ struct CargoSeasonsEpisodesView: View {
     }
 
     private func pillTitle(for season: Int) -> String {
-        let base = seasonName(season)
-        let owned = Set(libraryEpisodes.filter { $0.season == season }.map(\.episode)).count
-        guard owned > 0 else { return base }
-        if let count = seasons.first(where: { $0.seasonNumber == season })?.episodeCount, count >= owned {
-            return "\(base) (\(owned)/\(count))"
+        if let ownership = episodeOwnership(for: season) {
+            return "\(seasonName(season)) (\(ownership))"
         }
-        return "\(base) (\(owned))"
+        return seasonName(season)
+    }
+
+    private func episodeOwnership(for season: Int) -> String? {
+        let owned = Set(libraryEpisodes.filter { $0.season == season }.map(\.episode)).count
+        guard owned > 0 else { return nil }
+        if let count = seasons.first(where: { $0.seasonNumber == season })?.episodeCount, count >= owned {
+            return "\(owned)/\(count)"
+        }
+        return "\(owned)"
     }
 
     private func performSeasonLoad(for targetSeason: Int, force: Bool) async {

@@ -1269,13 +1269,15 @@ private final class EpisodeCompletenessGrid: NSStackView {
         translatesAutoresizingMaskIntoConstraints = false
 
         for (season, count) in seasonCounts where count > 0 {
-            let label = Theme.label("Season \(season)", style: .detail)
             let owned = Set(ownedEpisodes[season] ?? [])
             let cells = (1...count).map { episode in
                 EpisodeCompletenessCell(season: season, episode: episode, isOwned: owned.contains(episode))
             }
             let row = CargoWrappingView(views: cells, horizontalSpacing: 4, verticalSpacing: 4)
-            addArrangedSubview(label)
+            if seasonCounts.count > 1 || season == 0 {
+                let name = season == 0 ? "Specials" : "Season \(season)"
+                addArrangedSubview(Theme.label(name, style: .detail))
+            }
             addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }

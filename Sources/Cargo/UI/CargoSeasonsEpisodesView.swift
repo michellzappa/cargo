@@ -92,7 +92,7 @@ final class CargoSeasonsEpisodesView: NSView {
         mainStack.setContentCompressionResistancePriority(.required, for: .vertical)
         addSubview(mainStack)
 
-        let heading = Theme.label("Seasons & Episodes", style: .sectionHeader)
+        let heading = Theme.label(seasons.count > 1 ? "Seasons & Episodes" : "Episodes", style: .sectionHeader)
         heading.setContentCompressionResistancePriority(.required, for: .vertical)
         mainStack.addArrangedSubview(heading)
 
@@ -102,8 +102,24 @@ final class CargoSeasonsEpisodesView: NSView {
             banner.widthAnchor.constraint(lessThanOrEqualTo: mainStack.widthAnchor).isActive = true
         }
 
-        configureSeasonPills()
-        mainStack.addArrangedSubview(pillsScrollView)
+        if seasons.count > 1 {
+            configureSeasonPills()
+            mainStack.addArrangedSubview(pillsScrollView)
+            NSLayoutConstraint.activate([
+                pillsScrollView.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
+                pillsScrollView.heightAnchor.constraint(equalToConstant: Self.pillStripHeight),
+                pillsStack.leadingAnchor.constraint(equalTo: pillsScrollView.contentView.leadingAnchor),
+                pillsStack.topAnchor.constraint(equalTo: pillsScrollView.contentView.topAnchor),
+                pillsStack.heightAnchor.constraint(equalTo: pillsScrollView.contentView.heightAnchor)
+            ])
+        } else if let season = seasons.first {
+            if season.seasonNumber == 0 {
+                mainStack.addArrangedSubview(Theme.label("Specials", style: .detail))
+            }
+            if let ownership = Self.episodeOwnership(for: season, ownedEpisodes: ownedEpisodesBySeason[season.seasonNumber]) {
+                mainStack.addArrangedSubview(Theme.label("\(ownership) in Library", style: .detail))
+            }
+        }
 
         contentContainer.translatesAutoresizingMaskIntoConstraints = false
         contentContainer.setContentHuggingPriority(.required, for: .vertical)
@@ -115,13 +131,6 @@ final class CargoSeasonsEpisodesView: NSView {
             mainStack.leadingAnchor.constraint(equalTo: leadingAnchor),
             mainStack.trailingAnchor.constraint(equalTo: trailingAnchor),
             mainStack.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            pillsScrollView.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
-            pillsScrollView.heightAnchor.constraint(equalToConstant: Self.pillStripHeight),
-
-            pillsStack.leadingAnchor.constraint(equalTo: pillsScrollView.contentView.leadingAnchor),
-            pillsStack.topAnchor.constraint(equalTo: pillsScrollView.contentView.topAnchor),
-            pillsStack.heightAnchor.constraint(equalTo: pillsScrollView.contentView.heightAnchor),
 
             contentContainer.widthAnchor.constraint(equalTo: mainStack.widthAnchor)
         ])
@@ -163,21 +172,29 @@ final class CargoSeasonsEpisodesView: NSView {
         for summary: CargoIMDbLiteSeasonSummary,
         ownedEpisodes: Set<Int>?
     ) -> String {
-        let base = "Season \(summary.seasonNumber)"
-        guard let ownedEpisodes, !ownedEpisodes.isEmpty else {
-            return base
+        let base = summary.seasonNumber == 0 ? "Specials" : "Season \(summary.seasonNumber)"
+        if let ownership = episodeOwnership(for: summary, ownedEpisodes: ownedEpisodes) {
+            return "\(base) (\(ownership))"
         }
+        return base
+    }
+
+    private static func episodeOwnership(
+        for summary: CargoIMDbLiteSeasonSummary,
+        ownedEpisodes: Set<Int>?
+    ) -> String? {
+        guard let ownedEpisodes, !ownedEpisodes.isEmpty else { return nil }
         let ownedCount: Int
         if summary.episodeCount > 0 {
             ownedCount = ownedEpisodes.filter { (1...summary.episodeCount).contains($0) }.count
         } else {
             ownedCount = ownedEpisodes.count
         }
-        guard ownedCount > 0 else { return base }
+        guard ownedCount > 0 else { return nil }
         if summary.episodeCount > 0 {
-            return "\(base) (\(ownedCount)/\(summary.episodeCount))"
+            return "\(ownedCount)/\(summary.episodeCount)"
         }
-        return "\(base) (\(ownedCount))"
+        return "\(ownedCount)"
     }
 
     private static func initialSeasonNumber(
