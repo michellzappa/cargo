@@ -108,6 +108,7 @@ struct CargoTVOSSettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .cargoBackToHome(atRoot: true)
             .task {
                 while !Task.isCancelled {
                     await model.refreshPresence()

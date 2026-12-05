@@ -547,7 +547,7 @@ struct CargoTVOSReleaseListView: View {
                         releaseButton(release)
                     }
                 } else if error == nil {
-                    CargoTVOSLoadingState(title: "Searching Chill…")
+                    CargoTVOSLoadingState(title: "Searching Chill…", holdsFocus: true)
                 } else {
                     Button("Try Again") { Task { await load() } }
                         .cargoSecondaryButtonStyle()

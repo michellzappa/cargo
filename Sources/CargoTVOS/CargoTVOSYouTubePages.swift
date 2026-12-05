@@ -30,7 +30,7 @@ struct CargoTVOSYouTubeVideoPage: View {
                     Button("Retry") { Task { await load() } }
                         .cargoSecondaryButtonStyle()
                 } else {
-                    CargoTVOSLoadingState(title: "Loading video…")
+                    CargoTVOSLoadingState(title: "Loading video…", holdsFocus: true)
                 }
             }
             .padding(.horizontal, 80)
@@ -172,7 +172,7 @@ struct CargoTVOSYouTubeChannelPage: View {
                     Button("Retry") { Task { await load() } }
                         .cargoSecondaryButtonStyle()
                 } else {
-                    CargoTVOSLoadingState(title: "Loading channel…")
+                    CargoTVOSLoadingState(title: "Loading channel…", holdsFocus: true)
                 }
             }
             .padding(.horizontal, 80)

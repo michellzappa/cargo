@@ -51,6 +51,8 @@ struct CargoTVOSHomeView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // Back at the root of another tab returns to Home before it leaves Cargo.
+        .environment(\.cargoBackToHome, tab == .home || tab == nil ? nil : { tab = .home })
         .modifier(CargoTVOSSidebarHeader())
         .onChange(of: model.pendingTitleID) { _, id in
             if id != nil { tab = .home }
