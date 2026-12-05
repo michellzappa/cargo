@@ -215,6 +215,9 @@ private struct CargoYouTubeChannelPageView: View {
     @State private var page: CargoYouTubeChannelPage?
     @State private var error: String?
     @State private var isLoadingMore = false
+    @State private var seedState: SeedState = .idle
+
+    private enum SeedState { case idle, adding, added }
 
     var body: some View {
         let _ = tick.value
@@ -257,7 +260,22 @@ private struct CargoYouTubeChannelPageView: View {
                 }
                 if coordinator.dashboardYouTubeReady {
                     followButton(page)
+                    Button(seedState == .added ? "Added to Discover" : "Add to Discover") { addToDiscover(page) }
+                        .disabled(seedState != .idle)
                 }
+            }
+        }
+    }
+
+    private func addToDiscover(_ page: CargoYouTubeChannelPage) {
+        seedState = .adding
+        run {
+            do {
+                _ = try await coordinator.loadYouTubeSeeds(CargoYouTubeSeedRequest(action: .add, text: page.channelID))
+                seedState = .added
+            } catch {
+                seedState = .idle
+                throw error
             }
         }
     }

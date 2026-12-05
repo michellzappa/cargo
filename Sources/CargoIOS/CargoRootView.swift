@@ -2033,6 +2033,13 @@ struct CargoSettingsView: View {
             } footer: {
                 Text("Applies to playback on this iPhone. Pick a language in the player to set one.")
             }
+            if model.isYouTubeReady {
+                Section {
+                    NavigationLink("YouTube Discover Seeds") { CargoYouTubeSeedsView() }
+                } footer: {
+                    Text("Topics, channels and playlists that Cargo adds to the Discover mix.")
+                }
+            }
             if let libraryDisk = model.snapshot?.libraryDisk {
                 Section("Library disk") {
                     CargoLibraryDiskView(disk: libraryDisk)

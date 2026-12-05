@@ -190,6 +190,16 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     override func listActions() -> [RowAction] {
+        if scope == .youtube, !lookup.query.isEmpty, coordinator.dashboardYouTubeReady {
+            let query = lookup.query
+            return [
+                RowAction(title: "Add This Search to Discover") { [weak self] in
+                    self?.run {
+                        _ = try await self?.coordinator.loadYouTubeSeeds(CargoYouTubeSeedRequest(action: .add, text: query))
+                    }
+                }
+            ]
+        }
         guard scope == .titles else { return [] }
         return [
             RowAction(title: "Refresh Titles") { [weak self] in

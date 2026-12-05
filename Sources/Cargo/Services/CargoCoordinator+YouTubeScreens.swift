@@ -41,6 +41,15 @@ extension CargoCoordinator {
         return try await youtubeChannelPage(channel: channel, pageToken: pageToken)
     }
 
+    /// The Discover seeds, from the resident (own or paired). A change goes to the same resident.
+    func loadYouTubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.youtubeSeeds(request)
+        }
+        return try await youtubeSeeds(request)
+    }
+
     /// The Library item of a downloaded video, if the video is on the SSD.
     func libraryVideo(videoID: String) -> LibraryItem? {
         dashboardState.libraryItems.first { $0.kind == .video && $0.videoID == videoID }

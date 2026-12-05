@@ -73,6 +73,22 @@ extension YouTubeClient {
         return try Self.decode(PlaylistResponse.self, from: body).items.compactMap { $0.contentDetails.videoId }
     }
 
+    /// A topic search for new videos. 100 units, so the caller runs it at most once a day per topic.
+    func searchVideoIDs(query: String, publishedAfter: Date) async throws -> [String] {
+        let body = try await call("search", [
+            "part": "id", "type": "video", "q": query, "maxResults": "15", "order": "relevance",
+            "publishedAfter": ISO8601DateFormatter().string(from: publishedAfter)
+        ])
+        struct Found: Decodable {
+            struct Item: Decodable {
+                struct ID: Decodable { let videoId: String? }
+                let id: ID
+            }
+            let items: [Item]
+        }
+        return try Self.decode(Found.self, from: body).items.compactMap(\.id.videoId)
+    }
+
     /// The channels that a channel features on its page. 1 unit.
     func featuredChannelIDs(channelID: String) async throws -> [String] {
         struct Sections: Decodable {
