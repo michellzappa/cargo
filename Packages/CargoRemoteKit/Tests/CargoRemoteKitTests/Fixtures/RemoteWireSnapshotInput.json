@@ -26,4 +26,5 @@
  "playbackProgress":[],"players":[],
  "qualityProfile":{"preferredResolution":"1080p","maxSizeBytes":4000000000,"preferredCodec":"x265","topSeedersPoolSize":3},
  "theaterSharingEnabled":true,"createdTheaterLink":{"title":"T","url":"https://t.test/tok"},
- "libraryAvailable":true,"pendingLibraryTrash":[],"titleStates":{}}
+ "libraryAvailable":true,"pendingLibraryTrash":[],"titleStates":{},
+ "youtube":{"connected":false,"status":"No API key · Missing deno"}}

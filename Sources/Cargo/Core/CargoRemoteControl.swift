@@ -436,6 +436,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             qualityProfile: CargoRemoteQualityProfile(state.settings.qualityProfile),
             theaterSharingEnabled: state.settings.theaterEnabled
         )
+        snapshot.youtube = coordinator.youtubeQuickStatus().connection
         snapshot.libraryDisk = coordinator.libraryDiskSummary
         snapshot.libraryCleanup = coordinator.libraryCleanupReport()
         snapshot.fileHealth = coordinator.fileHealthReport()
@@ -959,6 +960,26 @@ struct CargoLocalTheaterShareRequest: Codable, Equatable, Sendable {
         self.maxFullViews = maxFullViews
         self.maxUniqueViewers = maxUniqueViewers
         self.allowDownload = allowDownload
+    }
+}
+
+/// The YouTube key and tool check. Only `cargoctl` on this Mac reaches it, through the local CLI route.
+@MainActor
+protocol CargoLocalYouTubeSetup: AnyObject {
+    func youtubeSetup(_ request: CargoLocalYouTubeRequest) async throws -> CargoYouTubeStatus
+}
+
+extension CargoRemoteController: CargoLocalYouTubeSetup {
+    func youtubeSetup(_ request: CargoLocalYouTubeRequest) async throws -> CargoYouTubeStatus {
+        switch request.action {
+        case .status:
+            break
+        case .setKey:
+            try coordinator.saveYouTubeKey(request.key ?? "")
+        case .clearKey:
+            try coordinator.removeYouTubeKey()
+        }
+        return await coordinator.youtubeStatus()
     }
 }
 

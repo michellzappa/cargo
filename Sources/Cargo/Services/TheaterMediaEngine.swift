@@ -233,7 +233,8 @@ actor TheaterMediaEngine {
         executablePath(named: "ffprobe")
     }
 
-    private nonisolated static func executablePath(named name: String) -> String? {
+    /// Finds a tool in the Homebrew folders, `/usr/bin` and `PATH`. Shared by ffmpeg, yt-dlp and deno.
+    nonisolated static func executablePath(named name: String) -> String? {
         let candidates = [
             "/opt/homebrew/bin/\(name)",
             "/usr/local/bin/\(name)",

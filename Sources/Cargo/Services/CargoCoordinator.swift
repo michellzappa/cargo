@@ -137,6 +137,10 @@ final class CargoCoordinator {
     var chillStatus = "Not connected yet" {
         didSet { scheduleChangeNotification() }
     }
+    /// True when a YouTube Data API key is in the Keychain. The key itself is never held here.
+    var youtubeKeySet = false {
+        didSet { scheduleChangeNotification() }
+    }
     var chillSearchQuery = ""
     var chillSearchResults: [ChillSearchResult] = [] {
         didSet { scheduleChangeNotification() }
@@ -211,6 +215,7 @@ final class CargoCoordinator {
         } else {
             self.chillClient = UnconfiguredChillClient()
         }
+        self.youtubeKeySet = keychain.readYouTubeKey()?.isEmpty == false
         self.state = store.snapshot()
         self.knownScreens = CargoKnownScreens(screens: self.state.knownScreens)
         self.appleTVPlayback = AppleTVPlaybackService()

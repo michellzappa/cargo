@@ -785,6 +785,24 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     private lazy var disconnectChillButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectChill))
     private let watchlistURLField = SettingsForm.textField(placeholder: "https://www.imdb.com/user/…/watchlist/", width: 300)
     private let watchlistStatusLabel = SettingsForm.caption("")
+    private let youtubeStatusLabel = SettingsForm.caption("")
+    private let youtubeKeyField: NSSecureTextField = {
+        let field = NSSecureTextField()
+        field.controlSize = .small
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.placeholderString = "Paste a YouTube Data API v3 key"
+        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        return field
+    }()
+    private lazy var saveYouTubeKeyButton = SettingsForm.button("Save", target: self, action: #selector(saveYouTubeKey))
+    private lazy var removeYouTubeKeyButton = SettingsForm.button("Remove", target: self, action: #selector(removeYouTubeKey))
+    private let youtubeToolLabels: [String: NSTextField] = Dictionary(
+        uniqueKeysWithValues: CargoYouTubeStatus.toolNames.map { ($0, SettingsForm.caption("")) }
+    )
+    private let youtubeFixLabel = SettingsForm.label("", wraps: true)
+    /// The yt-dlp version from the last check. The check runs once per page load and on Check Again.
+    private var ytDlpVersion: String?
+    private var checkingYouTube = false
 
     override func build() {
         section("Put.io (optional)")
@@ -808,6 +826,17 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         row(nil, SettingsForm.button("Get a token…", target: self, action: #selector(openTokenPage)))
         note("Chill searches releases and hands the selected link to Put.io. The token is stored in Keychain; Cargo does not manage indexers or files on Chill.")
         tokenField.delegate = self
+
+        section("YouTube (optional)")
+        row("Status", youtubeStatusLabel)
+        row("API key", [youtubeKeyField, saveYouTubeKeyButton, removeYouTubeKeyButton])
+        for name in CargoYouTubeStatus.toolNames {
+            if let label = youtubeToolLabels[name] { row(name, label) }
+        }
+        row(nil, youtubeFixLabel)
+        row(nil, SettingsForm.button("Check Again", target: self, action: #selector(checkYouTubeTools)))
+        note("YouTube search needs your own YouTube Data API v3 key from Google Cloud. The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
+        checkYouTubeTools()
 
         section("IMDb Watchlist (optional)")
         watchlistURLField.delegate = self
@@ -845,6 +874,64 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         }
         if !isEditing(watchlistURLField) { watchlistURLField.stringValue = coordinator.state.settings.imdbWatchlistURL }
         watchlistStatusLabel.stringValue = coordinator.dashboardWatchlistStatus
+        refreshYouTube()
+    }
+
+    private func refreshYouTube() {
+        let status = coordinator.youtubeQuickStatus()
+        youtubeStatusLabel.stringValue = status.summary
+        youtubeStatusLabel.textColor = status.isReady ? .systemGreen : .secondaryLabelColor
+        removeYouTubeKeyButton.isHidden = !status.keySet
+        if !isEditing(youtubeKeyField) {
+            youtubeKeyField.stringValue = status.keySet ? "••••••••••••••••" : ""
+        }
+        for tool in status.tools {
+            guard let label = youtubeToolLabels[tool.name] else { continue }
+            if tool.found {
+                let version = tool.name == "yt-dlp" ? ytDlpVersion : nil
+                label.stringValue = version.map { "Found · \($0)" } ?? "Found"
+                label.textColor = .systemGreen
+            } else {
+                label.stringValue = "Not found"
+                label.textColor = .secondaryLabelColor
+            }
+        }
+        youtubeFixLabel.stringValue = status.fixes.joined(separator: "\n")
+        youtubeFixLabel.isHidden = status.fixes.isEmpty
+    }
+
+    @objc private func checkYouTubeTools() {
+        guard !checkingYouTube else { return }
+        checkingYouTube = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let status = await self.coordinator.youtubeStatus()
+            self.ytDlpVersion = status.tools.first { $0.name == "yt-dlp" }?.version
+            self.checkingYouTube = false
+            self.refreshYouTube()
+        }
+    }
+
+    @objc private func saveYouTubeKey() {
+        let value = youtubeKeyField.stringValue
+        guard !value.hasPrefix("••") else { return }
+        do {
+            try coordinator.saveYouTubeKey(value)
+            youtubeKeyField.stringValue = "••••••••••••••••"
+            statusLabel.stringValue = "YouTube key saved"
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    @objc private func removeYouTubeKey() {
+        do {
+            try coordinator.removeYouTubeKey()
+            youtubeKeyField.stringValue = ""
+            statusLabel.stringValue = "YouTube key removed"
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
     }
 
     @objc private func emptyTrash() {
