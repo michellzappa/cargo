@@ -54,13 +54,6 @@ struct CargoTVOSHomeView: View {
         // Back at the root of another tab returns to Home before it leaves Cargo.
         .environment(\.cargoBackToHome, tab == .home || tab == nil ? nil : { tab = .home })
         .modifier(CargoTVOSSidebarHeader())
-        // Saved data before the resident answers: dimmed and without colour. The
-        // animation covers only these two effects, not the new data.
-        .animation(.easeInOut(duration: 0.8)) { content in
-            content
-                .saturation(model.isWaitingForResident ? 0 : 1)
-                .brightness(model.isWaitingForResident ? -0.25 : 0)
-        }
         .onChange(of: model.pendingTitleID) { _, id in
             if id != nil { tab = .home }
         }

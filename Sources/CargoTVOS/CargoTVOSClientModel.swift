@@ -64,8 +64,8 @@ final class CargoTVOSClientModel {
     private var pendingLink: CargoDeepLink?
     private let topShelfCache = CargoTopShelfCacheStore()
     private let savedSnapshot = CargoTVOSSavedSnapshot()
-    /// True after the first connect of a launch from saved data failed. Home then
-    /// leaves its dimmed look and the connection toast explains the state.
+    /// True after the first connect of a launch from saved data failed. The sidebar
+    /// then says Not connected instead of Connecting.
     private(set) var restoreFailed = false
 
     private struct PlaybackConnection {
@@ -108,8 +108,8 @@ final class CargoTVOSClientModel {
     /// has not answered yet. Actions need the resident and stay off.
     var isShowingSavedData: Bool { api == nil && snapshot != nil }
 
-    /// True during the first connect of a launch from saved data. Home shows dimmed
-    /// and without colour until the resident answers or the connect fails.
+    /// True during the first connect of a launch from saved data. Home shows the
+    /// saved data in full colour, as Apple's own apps do; only the toast tells.
     var isWaitingForResident: Bool { isShowingSavedData && !restoreFailed }
 
     /// What the connection toast rule reads. The pairing and reconnect screens

@@ -205,9 +205,9 @@ mz runs the release cut. Agents never run it, never tag and never change
   (`/v1/local/devices`, CLI token): `cargo-mcp` lists paired devices but never
   revokes one.
 - Apple TV launch: a paired TV opens Home at once from the last snapshot
-  (`CargoTVOSSavedSnapshot`, app Caches, Theater links removed). Home shows
-  dimmed and without colour until the resident answers
-  (`isWaitingForResident`). The connection toast takes `isRestoring`: it says
+  (`CargoTVOSSavedSnapshot`, app Caches, Theater links removed). Home shows the
+  saved data in full colour: no dimming, because the usual connect takes under a
+  second and a dim reads as a flicker. The connection toast takes `isRestoring`: it says
   "Connecting" after 1.5 s and "Can't reach" stays until the resident answers.
   Actions guard on `isConnected`, never on `snapshot`. Without a saved file
   (first pairing, tvOS purged Caches) the launch falls back to the reconnect
