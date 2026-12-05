@@ -26,6 +26,13 @@ extension CargoCoordinator {
         await CargoYouTubeTools.fullStatus(keySet: youtubeKeySet)
     }
 
+    /// Searches YouTube through the `youtube` searcher in the registry.
+    func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hits = try await sources.searcher(id: "youtube").search(query: trimmed)
+        return CargoYouTubeSearchState(query: trimmed, hits: hits)
+    }
+
     enum YouTubeKeyError: LocalizedError {
         case empty
 

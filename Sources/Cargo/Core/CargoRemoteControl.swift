@@ -983,6 +983,18 @@ extension CargoRemoteController: CargoLocalYouTubeSetup {
     }
 }
 
+/// YouTube search for paired clients. The resident holds the key and the quota.
+@MainActor
+protocol CargoYouTubeSearching: AnyObject {
+    func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState
+}
+
+extension CargoRemoteController: CargoYouTubeSearching {
+    func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState {
+        try await coordinator.youtubeSearch(query: query)
+    }
+}
+
 @MainActor
 protocol CargoLocalTheaterSharing: AnyObject {
     func createLocalTheaterShare(_ request: CargoLocalTheaterShareRequest) async throws -> CargoRemoteSnapshot

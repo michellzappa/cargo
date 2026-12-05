@@ -64,19 +64,30 @@ public struct CargoSearchHit: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     public let artworkURL: String?
     public let ref: CargoAcquisitionRef
+    /// A video hit carries these three. Chill hits leave them nil.
+    public let channel: String?
+    public let durationSeconds: Int?
+    /// ISO 8601 date and time of the upload, as the source gives it.
+    public let publishedAt: String?
 
     /// Stable within one searcher: the same hit has the same ID.
     public var id: String { "\(sourceID):\(ref.kind.rawValue):\(Self.key(of: ref))" }
 
-    public init(sourceID: String, title: String, artworkURL: String? = nil, ref: CargoAcquisitionRef) {
+    public init(
+        sourceID: String, title: String, artworkURL: String? = nil, ref: CargoAcquisitionRef,
+        channel: String? = nil, durationSeconds: Int? = nil, publishedAt: String? = nil
+    ) {
         self.sourceID = sourceID
         self.title = title
         self.artworkURL = artworkURL
         self.ref = ref
+        self.channel = channel
+        self.durationSeconds = durationSeconds
+        self.publishedAt = publishedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sourceID, title, artworkURL, ref
+        case sourceID, title, artworkURL, ref, channel, durationSeconds, publishedAt
     }
 
     private static func key(of ref: CargoAcquisitionRef) -> String {

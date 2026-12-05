@@ -120,7 +120,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 7)
+        XCTAssertEqual(fixtures.count, 9)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
             case "youtube":
@@ -129,6 +129,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
                 } else {
                     try assertRoundTrip(CargoLocalYouTubeRequest.self, json, name)
                 }
+            case "search": try assertRoundTrip(CargoYouTubeSearchState.self, json, name)
             case "hit": try assertRoundTrip(CargoSearchHit.self, json, name)
             case "ref": try assertRoundTrip(CargoAcquisitionRef.self, json, name)
             case "job": try assertRoundTrip(CargoDownloadJob.self, json, name)
@@ -147,6 +148,14 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertEqual(try text(CargoSearchHit(
             sourceID: "youtube", title: "A video", ref: .youtubeVideo(id: "dQw4w9WgXcQ")
         )), fixtures["hit_youtube"])
+        let video = CargoSearchHit(
+            sourceID: "youtube", title: "A video",
+            artworkURL: "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
+            ref: .youtubeVideo(id: "dQw4w9WgXcQ"),
+            channel: "A channel", durationSeconds: 212, publishedAt: "2009-10-25T06:57:33Z"
+        )
+        XCTAssertEqual(try text(video), fixtures["hit_youtubeFull"])
+        XCTAssertEqual(try text(CargoYouTubeSearchState(query: "a video", hits: [video])), fixtures["search_youtube"])
         XCTAssertEqual(try text(CargoAcquisitionRef.chillEpisode(imdbID: "tt0795176", season: 1, episode: 2)), fixtures["ref_chillEpisode"])
         XCTAssertEqual(try text(CargoDownloadJob(
             id: "job-1", sourceID: "youtube", title: "A video", state: .running, progress: 0.5

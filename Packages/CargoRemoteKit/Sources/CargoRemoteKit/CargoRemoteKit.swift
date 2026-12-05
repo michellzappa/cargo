@@ -2287,6 +2287,11 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/discover/search", body: CargoAPISearchRequest(query: query))
     }
 
+    /// Searches YouTube through the resident. A YouTube link returns its one video.
+    public func searchYouTube(query: String) async throws -> CargoYouTubeSearchState {
+        try await post("v1/youtube/search", body: CargoAPISearchRequest(query: query))
+    }
+
     public func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         guard let normalizedKey = CargoIMDbLiteKey.normalized(key) else {
             throw ClientError.invalidRequest

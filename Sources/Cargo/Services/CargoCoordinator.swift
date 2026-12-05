@@ -141,6 +141,8 @@ final class CargoCoordinator {
     var youtubeKeySet = false {
         didSet { scheduleChangeNotification() }
     }
+    /// The YouTube search client. It holds the 24-hour cache and the quota block, so one instance serves every search.
+    let youtubeClient = YouTubeClient(keyProvider: { KeychainStore().readYouTubeKey() })
     var chillSearchQuery = ""
     var chillSearchResults: [ChillSearchResult] = [] {
         didSet { scheduleChangeNotification() }
