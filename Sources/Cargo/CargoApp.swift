@@ -321,6 +321,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startBackgroundCycle() {
         refreshTask?.cancel()
         coordinator.refreshInboxListing()
+        coordinator.youtubeDiscover.startLoop()
         refreshTask = Task { @MainActor [weak self] in
             guard let self else { return }
             while !Task.isCancelled {

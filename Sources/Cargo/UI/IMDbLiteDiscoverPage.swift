@@ -41,6 +41,12 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private var posterGridController: PosterGridViewController?
 
+    /// The YouTube rows for an empty search. They load when the scope opens. Refresh reads the feeds again.
+    private var discoverState: CargoYouTubeDiscoverState?
+    private var discoverError: String?
+    private var discoverLoading = false
+    private var showsDiscoverRows: Bool { scope == .youtube && lookup.query.isEmpty && selectedPerson == nil }
+
     private lazy var scopePicker: NSPopUpButton = {
         let picker = NSPopUpButton(frame: .zero, pullsDown: false)
         picker.addItems(withTitles: CargoDiscoverScope.available(youtubeReady: false).map(\.label))
@@ -149,6 +155,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         if let selectedPersonName, isLoading {
             return "Loading \(selectedPersonName)…"
         }
+        if showsDiscoverRows { return discoverState?.note ?? "Picked for you from YouTube" }
         if scope != .titles {
             return lookup.query.isEmpty ? scope.emptyPrompt : "\(scope.label) matching “\(lookup.query)”"
         }
@@ -157,6 +164,15 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     override var emptyState: EmptyState {
+        if showsDiscoverRows {
+            if let discoverError {
+                return EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load Discover", detail: discoverError)
+            }
+            if discoverLoading {
+                return EmptyState(symbol: scope.symbol, title: "Loading…", detail: "Building your YouTube mix.")
+            }
+            return EmptyState(symbol: scope.symbol, title: scope.emptyPrompt, detail: discoverState?.note)
+        }
         if let loadError = loadError ?? lookup.error {
             return EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load Discover", detail: loadError)
         }
@@ -190,6 +206,19 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     override func listActions() -> [RowAction] {
+        if scope == .youtube, !lookup.query.isEmpty, coordinator.dashboardYouTubeReady {
+            let query = lookup.query
+            return [
+                RowAction(title: "Add This Search to Discover") { [weak self] in
+                    self?.run {
+                        _ = try await self?.coordinator.loadYouTubeSeeds(CargoYouTubeSeedRequest(action: .add, text: query))
+                    }
+                }
+            ]
+        }
+        if showsDiscoverRows, coordinator.dashboardYouTubeReady {
+            return [RowAction(title: "Refresh Discover") { [weak self] in self?.loadDiscoverRows(refresh: true) }]
+        }
         guard scope == .titles else { return [] }
         return [
             RowAction(title: "Refresh Titles") { [weak self] in
@@ -270,6 +299,15 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return [ListSection(title: "\(person.name) · Filmography", rows: rows)]
         }
 
+        if showsDiscoverRows {
+            let state = visibleDiscoverState
+            return (state?.rows ?? []).map { row in
+                ListSection(title: row.title, rows: row.items.compactMap { item in
+                    item.row.map { youtubeRow(for: $0, channelID: item.channelID) }
+                })
+            }
+        }
+
         if scope != .titles {
             let entries: [CargoDiscoverMatch] = scope == .companies && lookup.query.isEmpty
                 ? [.company(CargoDiscoverLookupPage.featuredCompany)] : lookup.matches
@@ -319,7 +357,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     /// One YouTube result: thumbnail, channel, length and age, with Play now and Get.
     /// `CargoYouTubeResultRow` in CargoRemoteKit owns the text.
-    private func youtubeRow(for row: CargoYouTubeResultRow) -> ListRow {
+    private func youtubeRow(for row: CargoYouTubeResultRow, channelID: String? = nil) -> ListRow {
         let state = coordinator.youtubeGetState(videoID: row.videoID)
         let get = RowAction(title: CargoTitleMenu.get.title, isEnabled: state.canGet) { [weak self] in
             self?.run { try await self?.coordinator.getYouTube(videoID: row.videoID, title: row.title) }
@@ -341,8 +379,67 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
         return ListRow(
             id: "video-\(row.id)", title: row.title, details: details, badge: badge, progress: progress,
-            thumbnail: row.thumbnailURL, primaryAction: open, menuActions: [open, playNow, get].compactMap { $0 }
+            thumbnail: row.thumbnailURL, primaryAction: open,
+            menuActions: [open, playNow, get].compactMap { $0 } + (channelID == nil ? [] : feedbackActions(for: row, channelID: channelID))
         )
+    }
+
+    /// The Discover state without the videos and channels that wait in the undo queue.
+    private var visibleDiscoverState: CargoYouTubeDiscoverState? {
+        guard var state = discoverState else { return nil }
+        for action in coordinator.undoQueue.hidden {
+            switch action {
+            case .discoverVideo(let id): state = state.hiding(videoID: id)
+            case .discoverChannel(let id): state = state.hiding(channelID: id)
+            default: break
+            }
+        }
+        return state
+    }
+
+    /// Not Interested, Fewer from This Channel and More Like This. A hide shows an Undo toast and sends the
+    /// feedback after the undo delay. More Like This sends at once.
+    private func feedbackActions(for row: CargoYouTubeResultRow, channelID: String?) -> [RowAction] {
+        let videoID = row.videoID
+        func queue(_ action: CargoYouTubeFeedbackAction, hide: CargoUndoAction, message: String) -> RowAction {
+            RowAction(title: action.title) { [weak self] in
+                guard let self else { return }
+                let coordinator = self.coordinator
+                coordinator.undoQueue.enqueue(hide, message: message) { [weak self] in
+                    do {
+                        try await coordinator.sendYouTubeFeedback(videoID: videoID, action: action)
+                    } catch {
+                        self?.discoverError = error.localizedDescription
+                    }
+                    self?.reload()
+                }
+                self.reload()
+            }
+        }
+        var actions = [RowAction.separator(), queue(.notInterested, hide: .discoverVideo(videoID), message: "Hiding \(row.title)…")]
+        if let channelID {
+            actions.append(queue(.fewerFromChannel, hide: .discoverChannel(channelID), message: "Showing fewer from this channel…"))
+        }
+        actions.append(RowAction(title: CargoYouTubeFeedbackAction.moreLikeThis.title) { [weak self] in
+            self?.run { try await self?.coordinator.sendYouTubeFeedback(videoID: videoID, action: .moreLikeThis) }
+        })
+        return actions
+    }
+
+    private func loadDiscoverRows(refresh: Bool) {
+        guard coordinator.dashboardYouTubeReady, !discoverLoading else { return }
+        discoverLoading = true
+        discoverError = nil
+        reload()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.discoverLoading = false; self.reload() }
+            do {
+                self.discoverState = try await self.coordinator.loadYouTubeDiscover(refresh: refresh)
+            } catch {
+                self.discoverError = error.localizedDescription
+            }
+        }
     }
 
     private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
@@ -676,6 +773,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         searchField.stringValue = scope == .titles ? browser.searchText : ""
         lookup.clear()
         if scope == .titles { loadInitialTitlesIfAvailable() }
+        if scope == .youtube { loadDiscoverRows(refresh: false) }
         view.window?.makeFirstResponder(searchField)
         reload()
     }
@@ -812,6 +910,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             }
         } else {
             searchLookup(text: field.stringValue, debounce: true)
+            if scope == .youtube, discoverState == nil,
+               field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                loadDiscoverRows(refresh: false)
+            }
         }
     }
 }

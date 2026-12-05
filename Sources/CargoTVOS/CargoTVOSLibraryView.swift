@@ -24,6 +24,9 @@ struct CargoTVOSShelvesView: View {
                             }
                         }
                     }
+                    if let forYou = model.visibleDiscoverState?.row(id: CargoYouTubeDiscoverPlan.forYouRowID) {
+                        CargoTVOSDiscoverShelf(row: forYou)
+                    }
                     shelf("On Your Watchlist", items: model.watchlistLibraryItems)
                     shelf("Leaving Soon", items: model.leavingSoon)
                     shelf("Recently Added", items: model.recentlyAddedForHome().filter { $0.kind != .video }, showsSeriesYear: true)
@@ -41,6 +44,9 @@ struct CargoTVOSShelvesView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoTitleDestination()
+            .task(id: model.isYouTubeReady) {
+                if model.youtubeDiscoverState == nil { await model.loadYouTubeDiscover(refresh: false) }
+            }
         }
         // A Top Shelf item opens its title page here.
         .onChange(of: model.pendingTitleID, initial: true) { _, id in
@@ -358,6 +364,7 @@ struct CargoTVOSSearchView: View {
     @State private var isSearchingVideos = false
     @State private var videoError: String?
     @State private var videoQuery = ""
+    @State private var seedAdded = false
 
     private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -461,13 +468,22 @@ struct CargoTVOSSearchView: View {
             CargoTVOSLoadingState(title: "Searching YouTube…")
         } else if let videoError {
             ContentUnavailableView("YouTube Search Failed", systemImage: "exclamationmark.triangle", description: Text(videoError))
+        } else if videos.isEmpty, videoQuery.isEmpty {
+            CargoTVOSDiscoverRows()
         } else if videos.isEmpty {
             ContentUnavailableView(
                 videoQuery.isEmpty ? CargoDiscoverScope.youtube.emptyPrompt : "No results for \u{201C}\(videoQuery)\u{201D}",
                 systemImage: CargoDiscoverScope.youtube.symbol
             )
         } else {
-            CargoTVOSYouTubeResults(rows: videos)
+            VStack(alignment: .leading, spacing: 32) {
+                Button(seedAdded ? "Added to Discover" : "Add This Search to Discover", systemImage: "plus.circle") {
+                    Task { seedAdded = await model.addDiscoverSeed(videoQuery) }
+                }
+                .cargoSecondaryButtonStyle()
+                .disabled(seedAdded)
+                CargoTVOSYouTubeResults(rows: videos)
+            }
         }
     }
 
@@ -475,6 +491,7 @@ struct CargoTVOSSearchView: View {
         let search = text
         guard !search.isEmpty else { return }
         videoQuery = search
+        seedAdded = false
         videoError = nil
         isSearchingVideos = true
         defer { isSearchingVideos = false }

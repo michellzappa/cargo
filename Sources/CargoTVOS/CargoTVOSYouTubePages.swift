@@ -147,12 +147,20 @@ struct CargoTVOSYouTubeChannelPage: View {
     @State private var page: CargoYouTubeChannelPage?
     @State private var error: String?
     @State private var isLoadingMore = false
+    @State private var seedAdded = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 if let page {
                     header(page)
+                    if model.isYouTubeReady {
+                        Button(seedAdded ? "Added to Discover" : "Add to Discover", systemImage: "plus.circle") {
+                            Task { seedAdded = await model.addDiscoverSeed(page.channelID) }
+                        }
+                        .cargoSecondaryButtonStyle()
+                        .disabled(seedAdded)
+                    }
                     if page.uploads.isEmpty {
                         Text("No uploads.").font(.cargoMetadata).foregroundStyle(.secondary)
                     }
