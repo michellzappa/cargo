@@ -138,6 +138,7 @@ private struct CargoYouTubeVideoPageView: View {
                 Text(channel).foregroundStyle(.secondary)
             }
         }
+        if detail.isLive == true { CargoLiveBadge() }
         if !detail.metaLine.isEmpty {
             Text(detail.metaLine).font(.callout).foregroundStyle(.secondary)
         }
@@ -170,7 +171,9 @@ private struct CargoYouTubeVideoPageView: View {
                     choices: coordinator.playNowChoices(row)
                 )
             }
-            CargoYouTubeGetButton(coordinator: coordinator, videoID: videoID, title: detail.title, run: run)
+            if detail.isLive != true {
+                CargoYouTubeGetButton(coordinator: coordinator, videoID: videoID, title: detail.title, run: run)
+            }
             moreMenu(detail, item: item)
         }
         if case .inProgress = coordinator.youtubeGetState(videoID: videoID),
@@ -307,9 +310,12 @@ private struct CargoYouTubeRowView: View {
                 .frame(width: 160, height: 90)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 6) {
-                Button(row.title, action: open)
-                    .buttonStyle(.link)
-                    .multilineTextAlignment(.leading)
+                HStack(spacing: 6) {
+                    if row.isLive { CargoLiveBadge() }
+                    Button(row.title, action: open)
+                        .buttonStyle(.link)
+                        .multilineTextAlignment(.leading)
+                }
                 if !row.detailLine.isEmpty {
                     Text(row.detailLine).font(.caption).foregroundStyle(.secondary)
                 }
@@ -320,7 +326,9 @@ private struct CargoYouTubeRowView: View {
                             prominent: false, choices: coordinator.playNowChoices(row)
                         )
                     }
-                    CargoYouTubeGetButton(coordinator: coordinator, videoID: row.videoID, title: row.title, run: run)
+                    if !row.isLive {
+                        CargoYouTubeGetButton(coordinator: coordinator, videoID: row.videoID, title: row.title, run: run)
+                    }
                 }
             }
             Spacer(minLength: 0)

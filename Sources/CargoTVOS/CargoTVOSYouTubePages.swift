@@ -79,6 +79,7 @@ struct CargoTVOSYouTubeVideoPage: View {
                         Text(channel).font(.cargoMetadata).foregroundStyle(.secondary)
                     }
                 }
+                if detail.isLive == true { CargoLiveBadge() }
                 if !detail.metaLine.isEmpty {
                     Text(detail.metaLine)
                         .font(.cargoMetadata)
@@ -126,7 +127,7 @@ struct CargoTVOSYouTubeVideoPage: View {
                 }
                 .cargoPrimaryButtonStyle()
             }
-            CargoTVOSYouTubeGetButton(videoID: videoID)
+            if detail.isLive != true { CargoTVOSYouTubeGetButton(videoID: videoID) }
             if let item, let state, !CargoTitleMenu.videoSections(for: state, supported: [.keep]).isEmpty {
                 Menu {
                     CargoTVOSVideoActions(item: item, supported: [.keep])

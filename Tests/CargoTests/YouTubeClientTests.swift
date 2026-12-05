@@ -57,10 +57,14 @@ final class YouTubeClientTests: XCTestCase {
         }
     }
 
-    func testSearchDropsLiveAndUpcomingAndAddsDuration() async throws {
+    func testSearchKeepsLiveDropsUpcomingAndAddsDuration() async throws {
         let script = okScript()
         let hits = try await makeClient(script).search(query: "rock")
-        XCTAssertEqual(hits.count, 1)
+        XCTAssertEqual(hits.count, 2)
+        XCTAssertEqual(hits[1].ref, .youtubeVideo(id: "bbbbbbbbbbb"))
+        XCTAssertEqual(hits[1].isLive, true)
+        XCTAssertNil(hits[1].durationSeconds)
+        XCTAssertNil(hits[0].isLive)
         let hit = try XCTUnwrap(hits.first)
         XCTAssertEqual(hit.sourceID, "youtube")
         XCTAssertEqual(hit.title, "Rock & Roll")
@@ -83,7 +87,7 @@ final class YouTubeClientTests: XCTestCase {
         _ = try await client.search(query: "Rock  Roll")
         let before = script.requests.count
         let again = try await client.search(query: "  rock roll ")
-        XCTAssertEqual(again.count, 1)
+        XCTAssertEqual(again.count, 2)
         XCTAssertEqual(script.requests.count, before)
     }
 
