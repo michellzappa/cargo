@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Cargo's gate: the one entry point for the hooks, agents and CI
+# (factory standards/gates.md).
+#
+#   scripts/verify --staged        cheap checks on the staged files (pre-commit)
+#   scripts/verify --changed       cheap checks, then the build when the change
+#                                  reaches app code (pre-push, agents)
+#   scripts/verify                 everything (CI)
+#   scripts/verify --only checks   the cheap checks only (CI on Linux)
+#   scripts/verify --only build    the Xcode build and tests only (CI on mz-mini)
+#   scripts/verify --list          print the changed files and the plan
+#
+# Options: --base <ref> (default origin/main). PR_BODY and PR_TITLE feed the
+# changelog and parity gates; CI sets them. Locally the script reads the open
+# PR body with gh when PR_BODY is not set.
+#
+# The build never runs on mz's laptop. Outside CI it goes to mz-mini through
+# remote-build. CARGO_VERIFY_LOCAL=1 builds here (set by that remote command).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+mode=full only="" base="origin/main" list=0
+while (($#)); do
+  case "$1" in
+    --staged) mode=staged ;;
+    --changed) mode=changed ;;
+    --list) list=1 mode=changed ;;
+    --only) only="${2:?--only takes checks or build}"; shift ;;
+    --base) base="${2:?--base takes a ref}"; shift ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    *) echo "verify: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+case "$only" in ""|checks|build) ;; *) echo "verify: --only takes checks or build" >&2; exit 2 ;; esac
+
+failures=()
+fail() { failures+=("$1"); echo "verify: FAIL $1" >&2; }
+step() { echo "verify: $1"; }
+run() { # run <name> <fix> <command...>
+  local name="$1" fix="$2"; shift 2
+  step "$name"
+  if ! "$@"; then fail "$name. Fix: $fix"; fi
+}
+
+# --- what changed ---------------------------------------------------------------
+merge_base() { git merge-base HEAD "$base" 2>/dev/null || echo HEAD; }
+changed_files() {
+  if [[ "$mode" == staged ]]; then git diff --cached --name-only; return; fi
+  local mb; mb="$(merge_base)"
+  { git diff --name-only "$mb"; git ls-files --others --exclude-standard; } | sort -u
+}
+# Paths that never reach the Xcode build. Anything else does.
+build_reached() {
+  grep -vE '(\.md$|^changelog/|^docs/|^\.github/|^\.githooks/|^features\.json$|^release\.json$|^\.gitleaks\.toml$|^scripts/(verify|cut-release\.sh)$|^LICENSE$)' || true
+}
+
+# --- cheap checks -----------------------------------------------------------------
+check_plists() {
+  local ok=0 f
+  for f in Resources/Info.plist Resources/CargoIOS-Info.plist Resources/CargoIOSShare-Info.plist \
+           Resources/CargoTVOS-Info.plist Resources/CargoTVOSTopShelf-Info.plist; do
+    grep -q '<string>$(MARKETING_VERSION)</string>' "$f" && grep -q '<string>$(CURRENT_PROJECT_VERSION)</string>' "$f" \
+      || { echo "  $f: CFBundleShortVersionString and CFBundleVersion must be \$(MARKETING_VERSION) and \$(CURRENT_PROJECT_VERSION)" >&2; ok=1; }
+  done
+  if grep -nE '^\s*(MARKETING_VERSION|CURRENT_PROJECT_VERSION):' project.yml >&2; then
+    echo "  project.yml: never set MARKETING_VERSION or CURRENT_PROJECT_VERSION; Config/Version.xcconfig holds them" >&2; ok=1
+  fi
+  return "$ok"
+}
+
+check_version_guard() {
+  # Only the release cut changes VERSION (versioning.md section 4).
+  if git diff --cached --name-only | grep -qx VERSION && [[ "${CARGO_RELEASE:-}" != 1 ]]; then
+    echo "  VERSION changes only in the release commit (scripts/cut-release.sh)" >&2; return 1
+  fi
+}
+
+gitleaks_scan() {
+  if ! command -v gitleaks >/dev/null; then
+    echo "  gitleaks is not installed (brew install gitleaks)" >&2; return 1
+  fi
+  if [[ "$mode" == staged ]]; then
+    gitleaks git --pre-commit --staged --redact --no-banner .
+  else
+    local mb range; mb="$(merge_base)"
+    if [[ "$(git rev-parse "$mb")" == "$(git rev-parse HEAD)" ]]; then range="-1"; else range="$mb..HEAD"; fi
+    gitleaks git --redact --no-banner --log-opts="$range" .
+  fi
+}
+
+pr_body() {
+  if [[ -n "${PR_BODY+x}" ]]; then printf '%s' "$PR_BODY"; return; fi
+  command -v gh >/dev/null && gh pr view --json body -q .body 2>/dev/null || true
+}
+
+parity() {
+  local body; body="$(pr_body)"
+  if [[ -z "${PR_BODY+x}" && -z "$body" ]]; then
+    # No PR yet: the gate needs the PR body, so it only warns here. CI enforces it.
+    PR_BODY="" node Vendor/factory/features.mjs --pr "$base" \
+      || echo "verify: warning: add the feature rows or 'Parity: none' to the PR body, or CI fails" >&2
+    return 0
+  fi
+  PR_BODY="$body" node Vendor/factory/features.mjs --pr "$base"
+}
+
+changelog_require() {
+  PR_BODY="$(pr_body)" node Vendor/factory/changelog.mjs --require "$base"
+}
+
+cheap_checks() {
+  run "version file" "write MAJOR.MINOR.PATCH in VERSION" node Vendor/factory/version.mjs --check
+  run "five Info.plist files read the generated version" "use \$(MARKETING_VERSION) and \$(CURRENT_PROJECT_VERSION)" check_plists
+  run "changelog format" "see changelog/README.md" node Vendor/factory/changelog.mjs --check
+  run "feature map" "node Vendor/factory/features.mjs --write" node Vendor/factory/features.mjs --check
+  run "secrets (gitleaks)" "remove the secret and rotate it, or allowlist a test value in .gitleaks.toml" gitleaks_scan
+  if [[ "$mode" == staged ]]; then
+    run "VERSION guard" "leave VERSION to scripts/cut-release.sh" check_version_guard
+  elif [[ "$(git rev-parse HEAD)" != "$(git rev-parse "$(merge_base)")" ]]; then
+    run "changelog coverage" "add a file in changelog/updates/ or 'Changelog: none'" changelog_require
+    run "parity" "update features.json rows or add 'Parity: none' to the PR body" parity
+  fi
+}
+
+# --- the build ---------------------------------------------------------------------
+xcbuild() { xcodebuild "$@" -project Cargo.xcodeproj -derivedDataPath build/DerivedData CARGO_COMMIT="$commit" CODE_SIGNING_ALLOWED=NO -quiet; }
+
+build_here() {
+  local build
+  { read -r build; read -r commit; } < <(./scripts/build-number.sh)
+  step "build $build ($commit)"
+  # The build stops at the first failure: the mini's time is shared.
+  brun "xcodegen" "fix project.yml" xcodegen generate --quiet &&
+  brun "Mac Debug build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Debug &&
+  brun "Mac tests" "see the failing test" xcbuild test -scheme Cargo &&
+  brun "CargoRemoteKit tests" "see the failing test" swift test --package-path Packages/CargoRemoteKit &&
+  # Release is what ships; -O and strict concurrency can fail where Debug passes.
+  brun "Mac Release build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Release &&
+  brun "iOS build" "see the xcodebuild error" xcbuild build -scheme CargoIOS -sdk iphonesimulator &&
+  brun "tvOS build" "see the xcodebuild error" xcbuild build -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' ||
+  true
+}
+brun() { run "$@"; ((${#failures[@]} == 0)); }
+
+build() {
+  if [[ -n "${CI:-}" || "${CARGO_VERIFY_LOCAL:-}" == 1 ]]; then build_here; return; fi
+  if command -v remote-build >/dev/null; then
+    step "build on mz-mini (remote-build)"
+    remote-build 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build' || fail "build on mz-mini. Fix: read the remote-build output"
+  else
+    fail "build. Fix: remote-build is missing; run 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build' on mz-mini. Never build Swift on the laptop"
+  fi
+}
+
+# --- plan -------------------------------------------------------------------------
+files="$(changed_files)"
+reach="$(printf '%s\n' "$files" | build_reached | sed '/^$/d')"
+if ((list)); then
+  echo "Changed since $(merge_base) (base $base):"; printf '%s\n' "$files" | sed '/^$/d; s/^/  /'
+  if [[ -n "$reach" ]]; then echo "Plan: cheap checks, then the build"; else echo "Plan: cheap checks only"; fi
+  exit 0
+fi
+
+if [[ "$only" != build ]]; then cheap_checks; fi
+if [[ "$only" != checks && "$mode" != staged ]]; then
+  if ((${#failures[@]})); then
+    step "the build waits until the cheap checks pass"
+  elif [[ "$mode" == changed && -z "$reach" ]]; then
+    step "no change reaches the build"
+  else
+    build
+  fi
+fi
+
+if ((${#failures[@]})); then
+  echo >&2; echo "verify: ${#failures[@]} failure(s):" >&2
+  printf '  %s\n' "${failures[@]}" >&2
+  exit 1
+fi
+echo "verify: ok"

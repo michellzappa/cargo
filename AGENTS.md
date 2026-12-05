@@ -10,6 +10,21 @@ the design and the open risks.
 XcodeGen owns the project. Edit `project.yml`, then run `xcodegen generate`.
 `Cargo.xcodeproj` is not in git. Never hand-edit it.
 
+One version for all five targets (Mac app, iPhone app, Share extension,
+Apple TV app, Top Shelf), per the factory
+[versioning standard](https://github.com/michellzappa/factory/blob/main/standards/versioning.md):
+
+- `VERSION` holds the version. Only `scripts/cut-release.sh` changes it.
+- The build number is the commit count, from `Vendor/factory/version.mjs`.
+  It refuses a shallow clone.
+- `scripts/build-number.sh` prints the build number and the short SHA, and
+  writes the ignored `Config/Version.xcconfig` (`MARKETING_VERSION`,
+  `CURRENT_PROJECT_VERSION`). `Config/Cargo.xcconfig` includes it for every
+  target. Run `scripts/build-number.sh` before `xcodebuild`; a build without
+  the file stops. Every `Info.plist` reads `$(MARKETING_VERSION)` and
+  `$(CURRENT_PROJECT_VERSION)`. Never set the two keys in `project.yml` or
+  write a literal in an `Info.plist`.
+
 - `./scripts/build-app.sh` regenerates the project and the icon, builds
   Release, signs with the stable Apple Development identity and installs to
   `~/Applications/Cargo.app` (`--system` for `/Applications`). `--debug`
@@ -18,20 +33,37 @@ XcodeGen owns the project. Edit `project.yml`, then run `xcodegen generate`.
 - After making and verifying Cargo changes for mz, install the signed build on
   mz-mini with `./scripts/build-app.sh`. Relaunch Cargo and use `cargoctl status`
   to verify the running build.
-- Use `./scripts/install-ios.sh Air` for signed installs on mz's iPhone. It
-  reads the release version from `Resources/Info.plist` and advances the
-  installed build number when the git count does not advance.
-- The green gate is the CI build (`.github/workflows/build.yml`):
+- Use `./scripts/install-ios.sh Air` for signed installs on mz's iPhone
+  (`install-tvos.sh` for the Apple TV). It takes the version from `VERSION`
+  and advances the installed build number when the git count does not
+  advance.
 
-```bash
-xcodegen generate && xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Debug -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet
-```
+## Gate
 
-Run it on mz-mini with `remote-build '<command>'` from inside the clone. Do
-not build Swift on the laptop.
+`scripts/verify` is the one gate (factory
+[gates standard](https://github.com/michellzappa/factory/blob/main/standards/gates.md)).
+Hooks, agents and CI call it. Never copy its steps into a workflow.
 
-CI also runs `xcodebuild test` and a Release build. Release can fail where
-Debug passes (`-O`, strict concurrency), so run both.
+- `scripts/verify --staged` (pre-commit): version file, the five `Info.plist`
+  version keys, changelog format, feature map, gitleaks on the staged files,
+  and a refusal of a `VERSION` change outside the release cut.
+- `scripts/verify --changed` (pre-push, and an agent before it ships): the
+  same cheap checks, plus changelog coverage and parity against
+  `origin/main`, then the build when the change reaches app code.
+- `scripts/verify`: everything. `--only checks` and `--only build` run one
+  half. `--list` prints the plan.
+- The build part never runs on the laptop. Outside CI it runs
+  `remote-build 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build'` on
+  mz-mini: xcodegen, the Mac Debug build and tests, the CargoRemoteKit tests,
+  the Mac Release build (Release can fail where Debug passes: `-O`, strict
+  concurrency), and the iOS and tvOS builds.
+- Turn on the hooks once per clone: `git config core.hooksPath .githooks`.
+  They need `gitleaks` (`brew install gitleaks`). A missing tool fails.
+- CI: `checks.yml` runs `scripts/verify --only checks` on Linux for every PR
+  and push to `main`. `build.yml` runs `scripts/verify --only build` on
+  mz-mini, and skips a change to docs, the changelog or the feature map only.
+- `SECURITY.md` says how to report a problem. `.gitleaks.toml` allows the
+  invented values in `Tests/` and fixtures.
 
 Opening a page, list, or title must preserve the Mac window frame. Wrap or
 scroll content inside the pane. Change the window size only at the user's
@@ -86,18 +118,43 @@ CI, mz-mini and the laptop build the same code.
   (`../easysubs`). Clone it next to this repo. CI checks it out as a sibling.
 - SwiftNIO is pinned by version in `project.yml` (the remote API server).
 
+## Changelog
+
+Cargo follows the factory
+[changelog standard](https://github.com/michellzappa/factory/blob/main/standards/changelog.md).
+A visible change is one file in `changelog/updates/`, in the same PR.
+`changelog/README.md` shows the format.
+
+- Never edit `CHANGELOG.md` and never add an `Unreleased` section. The
+  release cut writes each version's section from the updates.
+- A change nobody sees has the line `Changelog: none` in the PR body or a
+  commit message.
+- CI runs `node Vendor/factory/changelog.mjs --check`, and on a PR
+  `--require origin/main`: a PR that touches `appPaths` in
+  `changelog/config.json` and adds no update fails.
+
 ## Release
 
-`.github/workflows/release.yml` runs on a `v*` tag. The tag must match
-`CFBundleShortVersionString` in `Resources/Info.plist`. The workflow archives a
-universal app, signs it with Developer ID, notarizes, staples and publishes a
-zip plus `SHA256SUMS` to GitHub Releases.
+mz runs the release cut. Agents never run it, never tag and never change
+`VERSION`.
 
-- Add a `CHANGELOG.md` entry `## X.Y.Z - YYYY-MM-DD` before you tag. The app
-  bundles the file for HouseKit's About pane.
-- The workflow needs six secrets: `APPLE_TEAM_ID`,
+- `scripts/cut-release.sh` (`--dry-run` first) takes the next odometer step
+  (`0.9.1` to `0.9.2`, `0.9.9` to `1.0.0`), writes `VERSION`, stamps the
+  waiting updates, writes the `CHANGELOG.md` section, pushes
+  `chore: release X.Y.Z`, waits until the checks in `release.json` are green,
+  and starts `.github/workflows/release.yml`.
+- `release.yml` calls the HouseKit Mac release workflow, pinned to a commit.
+  It archives a universal app, signs it with Developer ID, notarizes, staples
+  and publishes a zip, `SHA256SUMS` and the Sparkle appcast to GitHub
+  Releases. The notes are the `CHANGELOG.md` section. It refuses a tag that
+  differs from `VERSION`.
+- The workflow needs these Actions secrets: `APPLE_TEAM_ID`,
   `APPLE_DEVELOPER_CERTIFICATE_P12_BASE64`, `APPLE_DEVELOPER_CERTIFICATE_PASSWORD`,
-  `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_PRIVATE_KEY_BASE64`.
+  `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_PRIVATE_KEY_BASE64`
+  and `SPARKLE_PRIVATE_ED_KEY`. The cut checks them first and exits 3 when
+  one is missing.
+- The iPhone and Apple TV apps have no store upload yet. They carry the same
+  version and build number as the Mac app.
 
 ## Traps
 
@@ -105,8 +162,9 @@ zip plus `SHA256SUMS` to GitHub Releases.
   refuses `filePath` in `createTheaterShare`. `cargoctl theater share <path>` uses
   `/v1/local/theater-share` (CLI token, loopback only), and
   `TheaterPathPolicy` keeps the resolved path inside the library folder.
-- This repo has no Actions secrets. Every release run failed, so `v0.4.0`
-  and `v0.8.0` are tags with no GitHub release.
+- This repo has only the `SPARKLE_PRIVATE_ED_KEY` Actions secret. Every
+  release run failed, so `v0.4.0` and `v0.8.0` are tags with no GitHub
+  release, and `0.9.1` was never released.
 - `scripts/build-number.sh` prints the build number (commit count) and the
   short SHA. The SHA ends in `-dirty` when the tree has changes.
 - Debug builds load `Cargo.debug.dylib`. `build-app.sh` signs nested code
@@ -363,7 +421,7 @@ outside the map explains why and updates the map in the same PR.
 - Run `node Vendor/factory/features.mjs --write` after each edit. It writes
   `FEATURES.md`. Never edit `FEATURES.md` by hand.
 - `partial` and `planned` need a ref to an open issue, like `cargo#185`.
-- CI (`.github/workflows/checks.yml`, Linux) runs
+- CI (`.github/workflows/checks.yml`, Linux, through `scripts/verify`) runs
   `node Vendor/factory/features.mjs --check`.
   `node Vendor/factory/features.mjs --gaps` lists the open gaps.
 - Each surface lists its code in `paths`. Shared code (`Sources/CargoShared`,
@@ -372,8 +430,9 @@ outside the map explains why and updates the map in the same PR.
 - The factory copy sits in `Vendor/factory/`, next to `Vendor/itsytv-core`. The
   sync tool writes `vendor/factory`, which is the same folder on a
   case-insensitive disk. Never edit the copy. Run `node
-  ~/Dev/factory/tools/sync.mjs <this repo>` to update it. Cargo has not
-  adopted the changelog standard yet. The sync also copies its tool.
+  ~/Dev/factory/tools/sync.mjs <this repo>` to update it. The sync copies
+  `changelog.mjs`, `features.mjs` and `version.mjs`. In CI and scripts call
+  them as `Vendor/factory/...`: Linux is case-sensitive.
 
 ## Factory
 
@@ -401,6 +460,7 @@ A change ships on every surface in one pass.
   with the PR body in `PR_BODY`. It fails when the diff touches the `paths`
   of a surface, `features.json` is not in the diff, and the body has no
   `Parity: none` line. Editing the PR body runs the check again.
+  `scripts/verify` runs it.
 - A deliberate difference between surfaces is written down with its reason
   in `PLAN.md` "Deliberate differences". A difference that is not written
   down is a bug.

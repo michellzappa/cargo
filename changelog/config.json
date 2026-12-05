@@ -1,0 +1,17 @@
+{
+  "platforms": ["mac", "ios", "tv"],
+  "version": "stamped",
+  "area": "none",
+  "public": true,
+  "strictFrom": "2026-12-05",
+  "appPaths": {
+    "mac": ["Sources/Cargo/", "Sources/CargoShared/", "Packages/", "Vendor/itsytv-core/", "Resources/Info.plist", "Resources/Theme.xcassets/", "Resources/AppIcon.icns"],
+    "ios": ["Sources/CargoIOS/", "Sources/CargoIOSShare/", "Sources/CargoShared/", "Packages/", "Resources/CargoIOS", "Resources/Assets.xcassets/"],
+    "tv": ["Sources/CargoTVOS/", "Sources/CargoTVOSTopShelf/", "Sources/CargoShared/", "Packages/", "Resources/CargoTVOS", "Resources/TVAssets.xcassets/"]
+  },
+  "ignorePaths": [
+    "^Packages/[^/]+/Tests/",
+    "^Packages/[^/]+/Package\\.resolved$",
+    "\\.md$"
+  ]
+}

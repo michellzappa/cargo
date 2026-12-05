@@ -1,0 +1,4 @@
+#!/bin/sh
+# Turn on once per clone: git config core.hooksPath .githooks
+# The build part goes to mz-mini through remote-build.
+exec scripts/verify --changed

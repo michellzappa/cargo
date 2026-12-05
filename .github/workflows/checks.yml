@@ -1,28 +1,42 @@
 name: Checks
-# Cheap checks on Linux. No path filter: every pull request runs them.
+# The cheap half of the gate on Linux: scripts/verify --only checks (version,
+# Info.plist version keys, changelog format and coverage, feature map, parity,
+# gitleaks). No path filter: every pull request runs it.
 on:
   push:
     branches: [main]
   pull_request:
-    # "edited" runs the parity gate again after a change to the PR body.
+    # "edited" runs the gate again after a change to the PR body
+    # ("Changelog: none", "Parity: none").
     types: [opened, synchronize, reopened, edited]
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          # The build number and the changelog gates read the whole history.
           fetch-depth: 0
-      - name: Feature map
-        run: node Vendor/factory/features.mjs --check
-      - name: Parity (every-platform standard)
-        if: github.event_name == 'pull_request'
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball" -o "$RUNNER_TEMP/$tarball"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Gate (cheap checks)
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_REF: ${{ github.base_ref }}
-        run: node Vendor/factory/features.mjs --pr "origin/$BASE_REF"
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: scripts/verify --only checks --base "origin/$BASE_REF"

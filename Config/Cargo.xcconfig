@@ -1,0 +1,9 @@
+// The project config for every Cargo target (project.yml configFiles).
+//
+// Version.xcconfig holds MARKETING_VERSION (the VERSION file) and
+// CURRENT_PROJECT_VERSION (the commit count) for all five targets. It is
+// generated and ignored: scripts/build-number.sh writes it with
+// Vendor/factory/version.mjs. A build without it stops here. Never set the
+// two keys in project.yml: project settings win over this file.
+
+#include "Version.xcconfig"

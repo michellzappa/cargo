@@ -8,6 +8,12 @@ options:
 configs:
   Debug: debug
   Release: release
+# Config/Cargo.xcconfig includes the generated Config/Version.xcconfig:
+# MARKETING_VERSION and CURRENT_PROJECT_VERSION for all five targets
+# (scripts/build-number.sh). Never set the two keys in this file.
+configFiles:
+  Debug: Config/Cargo.xcconfig
+  Release: Config/Cargo.xcconfig
 packages:
   # The house settings shell, glyphs and changelog view
   # (michellzappa/housekit). Pinned to a release tag so CI, the mini and the
@@ -41,12 +47,7 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     GENERATE_INFOPLIST_FILE: NO
     SWIFT_STRICT_CONCURRENCY: complete
-    # Xcode fallback for iOS and tvOS. The device installers read the release version
-    # from Resources/Info.plist, which also supplies the macOS release tag.
-    MARKETING_VERSION: "0.9.1"
-    # Both are overridden on the command line by scripts/build-app.sh and the
-    # release workflow (see scripts/build-number.sh); Xcode-only builds get these.
-    CURRENT_PROJECT_VERSION: "0"
+    # scripts/build-number.sh gives the real commit on the command line.
     CARGO_COMMIT: xcode
   configs:
     Debug:

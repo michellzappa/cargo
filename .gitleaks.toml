@@ -1,0 +1,16 @@
+# The secrets scan (scripts/verify; factory standards/gates.md section 4).
+# The default rules, plus an allowlist for invented values in tests and
+# fixtures. Anything else stops a commit and fails CI. A real secret found
+# here is a rotation, not only a removed line.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Invented values in tests and fixtures, and public keys"
+paths = [
+  '''(^|/)(Tests|tests|fixtures|Fixtures)/''',
+]
+regexes = [
+  # Sparkle's EdDSA public key (project.yml SPARKLE_PUBLIC_ED_KEY). Public by design.
+  '''PwmTWzBNkpSieVWlOvF3wJs2IbKH5bXaXNv2GNCBxrM=''',
+]
