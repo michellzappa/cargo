@@ -333,7 +333,7 @@ final class CargoTitleStateTests: XCTestCase {
             for: state, supported: [.play, .watchlist, .watched, .notInterested, .keep, .findReleases, .watchTrailer, .startOver]
         )
         XCTAssertEqual(page.primary?.title, "Play")
-        XCTAssertEqual(page.more.map(\.kind), [.page, .watchStatus, .more])
+        XCTAssertEqual(page.more.map(\.kind), [.page, .watchStatus])
         XCTAssertEqual(page.more.first?.items.map(\.title), ["Find Releases", "Watch Trailer"])
         XCTAssertFalse(page.more.flatMap(\.items).map(\.action).contains(.play))
     }
@@ -386,7 +386,7 @@ final class CargoTitleStateTests: XCTestCase {
         var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
         state.libraryItemIDs = ["a"]
         let sections = CargoTitleMenu.sections(for: state, supported: [.play, .keep])
-        XCTAssertEqual(sections.map(\.kind), [.primary, .more])
+        XCTAssertEqual(sections.map(\.kind), [.primary])
     }
 
     // MARK: Wire
