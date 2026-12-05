@@ -106,7 +106,8 @@ extension CargoCoordinator {
         if next.id.isEmpty {
             next = CargoShelf(id: CargoShelf.makeID(from: shelf.name, existing: list.map(\.id)), name: shelf.name,
                               folderName: shelf.folderName, media: shelf.media, genreIDs: shelf.genreIDs,
-                              symbol: shelf.symbol)
+                              symbol: shelf.symbol, showInHome: shelf.showInHome, keepTitles: shelf.keepTitles,
+                              sort: shelf.sort)
         }
         if let index = list.firstIndex(where: { $0.id == next.id }) {
             list[index] = next

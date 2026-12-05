@@ -58,12 +58,19 @@ public struct CargoCleanupLibraryItem: Equatable, Sendable {
     public let personalTitle: CargoPersonalTitle?
     /// Season to episode numbers on the SSD. Empty for a movie.
     public let episodes: [Int: [Int]]
+    /// True when the item sits on a shelf that keeps its titles (`CargoShelf.keepTitles`). Clean-up never
+    /// moves such an item, and the report does not list it.
+    public let isOnKeptShelf: Bool
 
-    public init(id: String, title: String, personalTitle: CargoPersonalTitle?, episodes: [Int: [Int]] = [:]) {
+    public init(
+        id: String, title: String, personalTitle: CargoPersonalTitle?, episodes: [Int: [Int]] = [:],
+        isOnKeptShelf: Bool = false
+    ) {
         self.id = id
         self.title = title
         self.personalTitle = personalTitle
         self.episodes = episodes
+        self.isOnKeptShelf = isOnKeptShelf
     }
 }
 
@@ -205,6 +212,7 @@ public enum CargoLibraryCleanup {
     /// - A title leaves `waitDays` after the later of its done date and `cleanupActiveSince`. A missing
     ///   `cleanupActiveSince` counts as `now`.
     /// - `libraryAvailable` must be true. Nil (not known yet) counts as offline.
+    /// - An item on a shelf that keeps its titles is never done, so it never leaves and no list names it.
     public static func evaluate(
         items: [CargoCleanupLibraryItem], catalog: CargoPersonalCatalog, settings: CargoCleanupSettings,
         now: Date, libraryAvailable: Bool?
@@ -212,7 +220,7 @@ public enum CargoLibraryCleanup {
         let index = CatalogIndex(catalog)
         let activeSince = settings.cleanupActiveSince ?? now
         var titles: [CargoCleanupTitle] = []
-        for item in items {
+        for item in items where !item.isOnKeptShelf {
             guard let personal = item.personalTitle,
                   let doneAt = doneDate(of: item, personalTitle: personal, index: index) else { continue }
             titles.append(CargoCleanupTitle(
