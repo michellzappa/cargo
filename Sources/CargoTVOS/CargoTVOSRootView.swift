@@ -77,11 +77,7 @@ struct CargoTVOSSettingsView: View {
                 Section("Resident") {
                     LabeledContent("Name", value: model.residentName ?? "Cargo")
                     LabeledContent("Address", value: model.residentAddress)
-                    Button {
-                        Task { await model.refresh() }
-                    } label: {
-                        Label("Refresh Library", systemImage: "arrow.clockwise")
-                    }
+                    CargoTVOSRefreshButton(title: "Refresh Library")
                     Button(role: .destructive) {
                         confirmForget = true
                     } label: {

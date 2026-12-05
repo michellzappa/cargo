@@ -134,6 +134,8 @@ struct CargoTVOSLibraryGridView: View {
                     HStack(spacing: 40) {
                         Text(heading).font(.cargoHero)
                         Spacer()
+                        CargoTVOSRefreshButton()
+                            .cargoSecondaryButtonStyle()
                         Picker("Sort By", selection: $sort) {
                             ForEach(CargoTVOSLibrarySort.allCases) { Text($0.label).tag($0) }
                         }
@@ -201,7 +203,13 @@ struct CargoTVOSWatchlistView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
-                    Text("Watchlist").font(.cargoHero)
+                    HStack(spacing: 40) {
+                        Text("Watchlist").font(.cargoHero)
+                        Spacer()
+                        CargoTVOSRefreshButton()
+                            .cargoSecondaryButtonStyle()
+                    }
+                    .focusSection()
                     let inLibrary = model.watchlistLibraryItems
                     let others = model.watchlistOtherHits
                     if inLibrary.isEmpty, others.isEmpty {
@@ -545,6 +553,22 @@ struct CargoTVOSSearchView: View {
             remote = []
             remoteError = error.localizedDescription
         }
+    }
+}
+
+/// Reads the titles again from the resident. The lists keep their items and focus while it runs.
+/// The button stays enabled, so it keeps the focus. A failure shows in the toast stack.
+struct CargoTVOSRefreshButton: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    var title = "Refresh"
+
+    var body: some View {
+        Button {
+            Task { await model.refreshFromUser() }
+        } label: {
+            Label(model.isRefreshing ? "Refreshing…" : title, systemImage: "arrow.clockwise")
+        }
+        .accessibilityHint("Reads the titles again from \(model.residentName ?? "your Mac")")
     }
 }
 
