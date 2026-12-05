@@ -1,0 +1,7 @@
+{
+"hit_release": {"artworkURL":"poster-a.jpg","ref":{"type":"release","url":"magnet:?xt=urn:btih:abc"},"sourceID":"chill","title":"Free Solo 2018 1080p"},
+"hit_youtube": {"ref":{"id":"dQw4w9WgXcQ","type":"youtubeVideo"},"sourceID":"youtube","title":"A video"},
+"ref_chillEpisode": {"episode":2,"imdbID":"tt0795176","season":1,"type":"chillEpisode"},
+"job_running": {"id":"job-1","progress":0.5,"sourceID":"youtube","state":"running","title":"A video"},
+"job_failed": {"error":"yt-dlp failed","id":"job-2","sourceID":"youtube","state":"failed","title":"B video"}
+}

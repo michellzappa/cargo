@@ -103,6 +103,53 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertFalse(text.contains("/Users/"))
     }
 
+    /// Each line of the sources fixture: `"name": {json}`.
+    private func sourceFixtures() throws -> [(name: String, json: String)] {
+        try fixture("RemoteWireSources").split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("\"") else { return nil }
+            let text = line.hasSuffix(",") ? String(line.dropLast()) : String(line)
+            let split = try XCTUnwrap(text.range(of: "\": "))
+            return (String(text[text.index(after: text.startIndex)..<split.lowerBound]), String(text[split.upperBound...]))
+        }
+    }
+
+    private func assertRoundTrip<T: Codable & Equatable>(_ type: T.Type, _ json: String, _ name: String) throws {
+        let value = try decoder.decode(T.self, from: Data(json.utf8))
+        XCTAssertEqual(String(decoding: try encoder.encode(value), as: UTF8.self), json, name)
+    }
+
+    func testSourceWireTypesKeepTheirWireFormat() throws {
+        let fixtures = try sourceFixtures()
+        XCTAssertEqual(fixtures.count, 5)
+        for (name, json) in fixtures {
+            switch name.split(separator: "_").first {
+            case "hit": try assertRoundTrip(CargoSearchHit.self, json, name)
+            case "ref": try assertRoundTrip(CargoAcquisitionRef.self, json, name)
+            case "job": try assertRoundTrip(CargoDownloadJob.self, json, name)
+            default: XCTFail("unknown fixture \(name)")
+            }
+        }
+    }
+
+    func testSourceWireTypesBuiltInCodeEncodeToTheFixtures() throws {
+        let fixtures = Dictionary(uniqueKeysWithValues: try sourceFixtures().map { ($0.name, $0.json) })
+        func text<T: Encodable>(_ value: T) throws -> String { String(decoding: try encoder.encode(value), as: UTF8.self) }
+        XCTAssertEqual(try text(CargoSearchHit(
+            sourceID: "chill", title: "Free Solo 2018 1080p", artworkURL: "poster-a.jpg",
+            ref: .release(url: "magnet:?xt=urn:btih:abc")
+        )), fixtures["hit_release"])
+        XCTAssertEqual(try text(CargoSearchHit(
+            sourceID: "youtube", title: "A video", ref: .youtubeVideo(id: "dQw4w9WgXcQ")
+        )), fixtures["hit_youtube"])
+        XCTAssertEqual(try text(CargoAcquisitionRef.chillEpisode(imdbID: "tt0795176", season: 1, episode: 2)), fixtures["ref_chillEpisode"])
+        XCTAssertEqual(try text(CargoDownloadJob(
+            id: "job-1", sourceID: "youtube", title: "A video", state: .running, progress: 0.5
+        )), fixtures["job_running"])
+        XCTAssertEqual(try text(CargoDownloadJob(
+            id: "job-2", sourceID: "youtube", title: "B video", state: .failed, error: "yt-dlp failed"
+        )), fixtures["job_failed"])
+    }
+
     func testEventKeepsItsWireFormat() throws {
         let expected = try fixture("RemoteWireEvent")
         let event = try decoder.decode(CargoRemoteEvent.self, from: Data(expected.utf8))
