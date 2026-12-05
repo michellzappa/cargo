@@ -293,6 +293,9 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var lookupResults: some View {
+        if scope == .youtube, model.isYouTubeReady, lookup.query.isEmpty, query.isEmpty {
+            CargoYouTubeDiscoverRows(playback: $openingPlayback)
+        }
         if scope == .youtube, model.isYouTubeReady, !lookup.query.isEmpty {
             HStack {
                 Button("Add This Search to Discover") {
@@ -342,6 +345,8 @@ struct CargoIMDbLiteBrowseView: View {
                 .accessibilityHidden(true)
                 .id(page)
                 .onAppear { if model.isConnected { lookup.loadMore() } }
+        } else if lookup.matches.isEmpty, scope == .youtube, lookup.query.isEmpty, query.isEmpty {
+            EmptyView()
         } else if lookup.matches.isEmpty {
             if scope == .companies, lookup.query.isEmpty, query.isEmpty {
                 companyRow(CargoDiscoverLookupPage.featuredCompany)

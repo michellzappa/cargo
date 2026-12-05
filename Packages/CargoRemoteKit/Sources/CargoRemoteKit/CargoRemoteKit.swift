@@ -2401,6 +2401,18 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/youtube/channel", body: CargoYouTubeChannelRequest(channel: channel, pageToken: pageToken))
     }
 
+    /// The Discover rows. `refresh` asks the resident to read the feeds again.
+    public func youtubeDiscover(row: String? = nil, refresh: Bool = false) async throws -> CargoYouTubeDiscoverState {
+        try await post("v1/youtube/discover", body: CargoYouTubeDiscoverRequest(row: row, refresh: refresh))
+    }
+
+    /// Feedback on one video: Not Interested, Fewer from This Channel or More Like This.
+    /// The answer is the new mix.
+    @discardableResult
+    public func youtubeFeedback(videoID: String, action: CargoYouTubeFeedbackAction) async throws -> CargoYouTubeDiscoverState {
+        try await post("v1/youtube/feedback", body: CargoYouTubeFeedbackRequest(videoID: videoID, action: action))
+    }
+
     /// The Discover seeds: list, add, edit or remove.
     public func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
         try await post("v1/youtube/seeds", body: request)

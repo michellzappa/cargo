@@ -960,6 +960,58 @@ final class CargoTVOSClientModel {
         try await connectedAPI().youtubeChannel(channel, pageToken: pageToken)
     }
 
+    /// The Discover rows. Home reads the For You row and the YouTube scope of Search reads all of them.
+    var youtubeDiscoverState: CargoYouTubeDiscoverState?
+    var youtubeDiscoverError: String?
+    private(set) var isLoadingDiscover = false
+
+    /// The state without the videos and channels that wait in the undo queue.
+    var visibleDiscoverState: CargoYouTubeDiscoverState? {
+        guard var state = youtubeDiscoverState else { return nil }
+        for action in undoQueue.hidden {
+            switch action {
+            case .discoverVideo(let id): state = state.hiding(videoID: id)
+            case .discoverChannel(let id): state = state.hiding(channelID: id)
+            default: break
+            }
+        }
+        return state
+    }
+
+    func loadYouTubeDiscover(refresh: Bool) async {
+        guard isYouTubeReady, !isLoadingDiscover else { return }
+        isLoadingDiscover = true
+        defer { isLoadingDiscover = false }
+        do {
+            youtubeDiscoverState = try await connectedAPI().youtubeDiscover(refresh: refresh)
+            youtubeDiscoverError = nil
+        } catch {
+            youtubeDiscoverError = error.localizedDescription
+        }
+    }
+
+    /// Not Interested and Fewer from This Channel hide the item at once and send after the undo delay.
+    /// More Like This sends at once.
+    func discoverFeedback(videoID: String, channelID: String?, action: CargoYouTubeFeedbackAction) {
+        guard let api, isConnected else {
+            actionError = "Connect to Cargo and try again."
+            return
+        }
+        let hide: CargoUndoAction
+        switch action {
+        case .notInterested: hide = .discoverVideo(videoID)
+        case .fewerFromChannel: hide = channelID.map { .discoverChannel($0) } ?? .discoverVideo(videoID)
+        case .moreLikeThis:
+            Task {
+                do { try await api.youtubeFeedback(videoID: videoID, action: action) } catch { actionError = error.localizedDescription }
+            }
+            return
+        }
+        undoQueue.enqueue(hide) { [weak self] in
+            do { try await api.youtubeFeedback(videoID: videoID, action: action) } catch { self?.actionError = error.localizedDescription }
+        }
+    }
+
     /// Adds a seed to Discover: a topic, a channel ID or a playlist link. Returns false when the resident refused it.
     /// An error shows in the same alert as every other command.
     @discardableResult
