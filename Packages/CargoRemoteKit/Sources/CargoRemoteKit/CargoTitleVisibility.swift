@@ -29,15 +29,36 @@ public enum CargoTitleVisibility {
         return true
     }
 
-    /// Recently Added hides watched titles, except a series that still has an unwatched library episode.
-    public static func isVisibleInRecentlyAdded(
-        _ state: CargoTitleState, hasUnwatchedEpisodes: Bool = false, isFullyWatchedSeries: Bool = false
+    /// Recently Added hides watched titles and series with all known episodes watched.
+    /// A series stays visible when it has an unwatched library episode or metadata lists episodes it lacks.
+    static func isVisibleInRecentlyAdded(
+        _ state: CargoTitleState, for item: CargoRemoteLibraryItem,
+        isEpisodeWatched: (CargoEpisodeKey) -> Bool
     ) -> Bool {
-        if state.ref.mediaType == .tv {
-            if hasUnwatchedEpisodes { return true }
-            if isFullyWatchedSeries { return false }
+        guard item.kind == .show else { return !state.isWatched }
+
+        let episodes = item.episodes.filter { $0.key > 0 }.flatMap { season, numbers in
+            numbers.filter { $0 > 0 }.map { CargoEpisodeKey(season: season, episode: $0) }
         }
-        return !state.isWatched
+        let expectedBySeason = item.metadata?.episodeCounts.filter { $0.key > 0 && $0.value > 0 } ?? [:]
+        let libraryCoversKnownEpisodes = !expectedBySeason.contains { season, expected in
+            Set(item.episodes[season, default: []].filter { (1...expected).contains($0) }).count < expected
+        }
+        let watchedEpisodeCount = state.series?.episodesWatched ?? 0
+        let couldBeFullyWatched = !episodes.isEmpty && libraryCoversKnownEpisodes
+            && watchedEpisodeCount >= episodes.count
+        let shouldCheckEpisodes = state.isWatched || couldBeFullyWatched
+        let hasUnwatchedEpisodes = shouldCheckEpisodes && episodes.contains { !isEpisodeWatched($0) }
+
+        if hasUnwatchedEpisodes { return true }
+        return !state.isWatched && !couldBeFullyWatched
+    }
+
+    /// Reads the current audience's shared title and episode state from the resident snapshot.
+    public static func isVisibleInRecentlyAdded(_ item: CargoRemoteLibraryItem, snapshot: CargoRemoteSnapshot) -> Bool {
+        guard let ref = item.ref else { return true }
+        let state = snapshot.titleState(for: ref)
+        return isVisibleInRecentlyAdded(state, for: item) { snapshot.isWatched(item, episode: $0) }
     }
 
     /// Drops the hidden items of a list. Items with no valid ref stay.
