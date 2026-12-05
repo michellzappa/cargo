@@ -196,7 +196,7 @@ enum CargoListPageText {
                     scope = current.depth > 0 ? current : nil
                     if scope == nil { scoped.append(newline) }
                 }
-                if blockTags.contains(name) { append([newline][...]) }
+                if blockTags.contains(name) { append(ArraySlice([newline])) }
                 continue
             }
             if !isVoid, skippedTags.contains(name) || isInternalElement(attributes) {
@@ -211,7 +211,7 @@ enum CargoListPageText {
                     scope = current
                 }
             }
-            if blockTags.contains(name) { append([newline][...]) }
+            if blockTags.contains(name) { append(ArraySlice([newline])) }
         }
         return Text(all: String(decoding: all, as: UTF8.self), scoped: String(decoding: scoped, as: UTF8.self))
     }
