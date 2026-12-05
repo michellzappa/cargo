@@ -1131,6 +1131,9 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         let media: CargoShelfMedia
         let genreIDs: [Int]
         let symbol: String
+        var showInHome = true
+        var keepTitles = false
+        var sort: CargoShelfSort?
         var isBuiltIn: Bool { id.hasPrefix("builtin:") }
     }
 
@@ -1144,7 +1147,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         ]
         return builtIn + settings.shelves.map {
             ShelfRow(id: $0.id, name: $0.name, folder: $0.folderName, media: $0.media, genreIDs: $0.genreIDs,
-                     symbol: $0.displaySymbol)
+                     symbol: $0.displaySymbol, showInHome: $0.showsInHome, keepTitles: $0.keepsTitles, sort: $0.sort)
         }
     }
 
@@ -1173,7 +1176,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         listStack.alignment = .leading
         listStack.spacing = 6
         fullWidthRow(listStack)
-        note("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. When a title fits a shelf with the Music genre and another shelf, a performance (a concert, an opera, a ballet) goes to the Music shelf and a story goes to the other one. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed.")
+        note("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. When a title fits a shelf with the Music genre and another shelf, a performance (a concert, an opera, a ballet) goes to the Music shelf and a story goes to the other one. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed. Options: turn off Show in All and Home to keep a shelf such as Practice out of the iPhone All list and the Apple TV Home rows. Keep Titles stops watched clean-up on the shelf. The sort sets the order of the shelf in Library on every app.")
 
         section("TMDB")
         tmdbKeyField.delegate = self
@@ -1199,7 +1202,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
     private func buildShelfTable() {
         let columns: [(id: String, title: String, width: CGFloat)] = [
             ("symbol", "Icon", 52), ("name", "Name", 120), ("folder", "Folder", 130), ("takes", "Takes", 140),
-            ("genres", "Genres", 150)
+            ("genres", "Genres", 150), ("options", "Options", 130)
         ]
         for column in columns {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
@@ -1247,7 +1250,9 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         let rows = shelfRows
         let remote = coordinator.isRemoteClientMode
         let held = Set(coordinator.state.libraryItems.compactMap(\.shelfID))
-        let signature = rows.map { "\($0.id)|\($0.name)|\($0.folder)|\($0.media.rawValue)|\($0.genreIDs)|\($0.symbol)" }.joined(separator: ";")
+        let signature = rows.map {
+            "\($0.id)|\($0.name)|\($0.folder)|\($0.media.rawValue)|\($0.genreIDs)|\($0.symbol)|\($0.showInHome)|\($0.keepTitles)|\($0.sort?.rawValue ?? "")"
+        }.joined(separator: ";")
             + "|\(genreCatalog.count)|\(remote)"
         if signature != shelfSignature, shelfTable.editedRow < 0 || rows.count != shelfTable.numberOfRows {
             shelfSignature = signature
@@ -1453,6 +1458,9 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
             popup.target = self
             popup.action = #selector(takesChanged(_:))
             return popup
+        case "options":
+            if shelf.isBuiltIn { return staticCell(column, "Shown, cleaned up") }
+            return optionsPopup(for: shelf, editable: editable)
         default:
             if shelf.isBuiltIn { return staticCell(column, "Everything else") }
             if genreCatalog.isEmpty {
@@ -1502,6 +1510,59 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         field.textColor = .secondaryLabelColor
         field.lineBreakMode = .byTruncatingTail
         return field
+    }
+
+    /// One pull-down per shelf: Show in All and Home, Keep Titles, and the shelf's sort in Library.
+    private func optionsPopup(for shelf: ShelfRow, editable: Bool) -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: true)
+        popup.controlSize = .regular
+        popup.font = .systemFont(ofSize: NSFont.systemFontSize)
+        popup.isBordered = false
+        var summary: [String] = []
+        if !shelf.showInHome { summary.append("Not in Home") }
+        if shelf.keepTitles { summary.append("Kept") }
+        if let sort = shelf.sort { summary.append(sort.label) }
+        popup.addItem(withTitle: summary.isEmpty ? "Default" : summary.joined(separator: ", "))
+        func add(_ title: String, tag: Int, on: Bool) {
+            let item = NSMenuItem(title: title, action: #selector(shelfOptionPicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = tag
+            item.state = on ? .on : .off
+            item.representedObject = shelf.id
+            popup.menu?.addItem(item)
+        }
+        add("Show in All and Home", tag: Self.optionHomeTag, on: shelf.showInHome)
+        add("Keep Titles (No Watched Clean-up)", tag: Self.optionKeepTag, on: shelf.keepTitles)
+        popup.menu?.addItem(.separator())
+        popup.menu?.addItem(NSMenuItem.sectionHeader(title: "Sort in Library"))
+        add("Library Default", tag: Self.optionSortTag, on: shelf.sort == nil)
+        for (index, sort) in CargoShelfSort.allCases.enumerated() {
+            add(sort.label, tag: Self.optionSortTag + 1 + index, on: shelf.sort == sort)
+        }
+        popup.isEnabled = editable
+        popup.toolTip = "Show in All and Home, Keep Titles and the sort of \(shelf.name)"
+        popup.setAccessibilityLabel("Options for \(shelf.name)")
+        return popup
+    }
+
+    private static let optionHomeTag = 1
+    private static let optionKeepTag = 2
+    private static let optionSortTag = 10
+
+    @objc private func shelfOptionPicked(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        commitShelf(id: id) { shelf in
+            switch sender.tag {
+            case Self.optionHomeTag: shelf.showInHome = !shelf.showsInHome
+            case Self.optionKeepTag: shelf.keepTitles = !shelf.keepsTitles
+            case Self.optionSortTag: shelf.sort = nil
+            default:
+                let index = sender.tag - Self.optionSortTag - 1
+                guard CargoShelfSort.allCases.indices.contains(index) else { return false }
+                shelf.sort = CargoShelfSort.allCases[index]
+            }
+            return true
+        }
     }
 
     @objc private func takesChanged(_ sender: NSPopUpButton) {

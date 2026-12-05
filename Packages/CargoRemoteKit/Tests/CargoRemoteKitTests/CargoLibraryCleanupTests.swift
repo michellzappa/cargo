@@ -73,6 +73,26 @@ final class CargoLibraryCleanupTests: XCTestCase {
         XCTAssertTrue(report([unmatched], catalog).titles.isEmpty)
     }
 
+    func testTitleOnAKeptShelfIsNeverDone() {
+        var catalog = CargoPersonalCatalog()
+        watch(&catalog, heat, on: at(10))
+        let kept = CargoCleanupLibraryItem(id: "movie:Heat (1995)", title: "Heat", personalTitle: heat, isOnKeptShelf: true)
+        let result = report([kept], catalog, now: at(500))
+        XCTAssertTrue(result.titles.isEmpty)
+        XCTAssertTrue(result.due(at: at(500)).isEmpty)
+        XCTAssertTrue(result.leavingSoon(at: at(500)).isEmpty)
+        XCTAssertNil(result.pageLine(forLibraryItem: kept.id, now: at(500)))
+    }
+
+    func testKeptShelfFollowsTheShelfSetting() {
+        let practice = CargoShelf(id: "practice", name: "Practice", folderName: "Practice", media: .video, keepTitles: true)
+        let docs = CargoShelf.documentaries
+        XCTAssertTrue(CargoShelf.keepsTitles(shelfID: "practice", shelves: [practice, docs]))
+        XCTAssertFalse(CargoShelf.keepsTitles(shelfID: "documentaries", shelves: [practice, docs]))
+        XCTAssertFalse(CargoShelf.keepsTitles(shelfID: nil, shelves: [practice, docs]))
+        XCTAssertFalse(CargoShelf.keepsTitles(shelfID: "gone", shelves: [practice, docs]))
+    }
+
     func testDoneDateIsTheLatestWatch() {
         var catalog = CargoPersonalCatalog()
         watch(&catalog, heat, on: at(10))

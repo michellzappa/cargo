@@ -258,6 +258,18 @@ final class StatusBadgeView: NSView {
 final class SortPullDownButton: NSPopUpButton, NSMenuDelegate {
     private let current: () -> String
     private let onPick: (String) -> Void
+    /// Set when the choices change with the page, such as the sorts of a shelf. The menu is built again each time it opens.
+    private var dynamicOptions: (() -> [(raw: String, label: String)])?
+    private var builtOptions: [String] = []
+
+    convenience init(
+        options: @escaping () -> [(raw: String, label: String)], current: @escaping () -> String,
+        onPick: @escaping (String) -> Void
+    ) {
+        self.init(options: options(), current: current, onPick: onPick)
+        dynamicOptions = options
+        builtOptions = options().map { $0.raw + "|" + $0.label }
+    }
 
     init(options: [(raw: String, label: String)], current: @escaping () -> String, onPick: @escaping (String) -> Void) {
         self.current = current
@@ -292,7 +304,23 @@ final class SortPullDownButton: NSPopUpButton, NSMenuDelegate {
         updateChecks()
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) { updateChecks() }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if let dynamicOptions {
+            let options = dynamicOptions()
+            let signature = options.map { $0.raw + "|" + $0.label }
+            if signature != builtOptions {
+                builtOptions = signature
+                while menu.items.count > 2 { menu.removeItem(at: 2) }
+                for option in options {
+                    let item = NSMenuItem(title: option.label, action: #selector(pick(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = option.raw
+                    menu.addItem(item)
+                }
+            }
+        }
+        updateChecks()
+    }
 
     private func updateChecks() {
         let now = current()

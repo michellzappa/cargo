@@ -310,6 +310,15 @@ Shelf (`moveLocalLibraryItem`) never overwrites and refuses a title that a
 Theater link uses. The shelf commands are cases of `CargoRemoteCommand` in
 CargoRemoteKit.
 
+A shelf has three options, all optional on the wire so older state and
+clients decode: `showInHome` (nil means true), `keepTitles` (nil means false)
+and `sort` (`CargoShelfSort`, nil means the app's own sort; an unknown value
+decodes as nil). `CargoShelf.showsInHome(shelfID:shelves:)` decides the iPhone
+All scope, the Apple TV Home rows On Your Watchlist and Recently Added, and the
+Top Shelf. Continue Watching and Leaving Soon ignore it. `keepTitles` sets
+`CargoCleanupLibraryItem.isOnKeptShelf`, and `CargoLibraryCleanup` never lists
+such an item. Movies and TV Shows have no options.
+
 The Mac shows the built-ins as shelf rows: the Settings shelf list and the Library
 shelf pop-up list Movies and TV Shows first. They are not in `settings.shelves`.
 Their folders are `moviesDirectoryName` and `tvShowsDirectoryName`, and
