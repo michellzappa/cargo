@@ -1393,6 +1393,23 @@
         "cli": "ships"
       },
       "notes": "A result, a downloaded video or a channel upload opens the video page: thumbnail, channel link, date, length, views, description, Play or Play now, Get and a More menu. The channel link opens the channel page with 25 uploads a page. Uses videos.list, channels.list and playlistItems.list only (never search.list), cached 24 hours. Apple TV has no Open in YouTube and no Trash. A link shared to the iPhone Share extension still opens the Get sheet. cargoctl youtube video and youtube channel, MCP cargo_youtube_video and cargo_youtube_channel."
+    },
+    {
+      "id": "youtube-discover",
+      "name": "YouTube Discover rows: our own mix of followed, watched, trending and injected feeds",
+      "area": "YouTube",
+      "owner": "ADR 0003",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#314",
+        "cargo#315",
+        "cargo#316"
+      ]
     }
   ]
 }
