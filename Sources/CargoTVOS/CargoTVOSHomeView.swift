@@ -91,7 +91,7 @@ private struct CargoTVOSSidebarHeader: ViewModifier {
     }
 }
 
-/// The toast host of a connected TV: the connection toast and the Undo toast of a Trash.
+/// The toast host of a connected TV: the connection toast, the Undo toast of a Trash and short notices.
 /// Compact mode shows only the connection toast, small and without a button. The full
 /// screen player uses it.
 /// The toasts sit in their own focus section, so they never take the initial focus.
@@ -101,7 +101,11 @@ struct CargoTVOSToastHost: View {
 
     var body: some View {
         CargoToastStackView(
-            toasts: [model.connectionToasts.toast, compact ? nil : model.undoQueue.toast],
+            toasts: [
+                model.connectionToasts.toast,
+                compact ? nil : model.undoQueue.toast,
+                compact ? nil : model.noticeToast
+            ],
             style: .tv,
             showsActions: !compact
         ) { toast in

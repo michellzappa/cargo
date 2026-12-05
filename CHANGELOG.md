@@ -21,6 +21,10 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 - A show on a shelf that takes movies and TV no longer lists each episode as a
   movie too.
+- Apple TV: a paired Apple TV no longer opens a pairing request while it
+  restores its saved connection. Bonjour browsing and the pairing request
+  start only when the restore fails for good: no saved token, or the resident
+  refuses it. Closes #82.
 
 ### Changed
 
@@ -61,6 +65,10 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
   6 seconds. Then the resident moves it through the same Trash queue as Mac
   and iPhone. A title whose Trash waits offers Cancel Trash Request.
   Closes #266.
+- Apple TV: titles refresh when Cargo comes back to the front, and a Refresh
+  button sits in the Movies, TV Shows, shelf and Watchlist headers. The list
+  and the focus stay while it runs. A failed refresh shows a toast. Closes
+  #261.
 - YouTube search, Get and Play now on Mac, iPhone and Apple TV. Search has a
   Titles | YouTube scope that shows only when the resident has the key and
   the tools. Each result shows the thumbnail, title, channel, length and age,

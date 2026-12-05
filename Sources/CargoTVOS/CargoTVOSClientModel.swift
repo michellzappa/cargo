@@ -20,6 +20,8 @@ final class CargoTVOSClientModel {
     let connectionToasts = CargoConnectionToastController()
     /// The undo queue of a Trash. `CargoTVOSToastHost` shows its Undo toast.
     let undoQueue = CargoUndoQueue()
+    /// A short notice in the same toast stack, for example a refresh that failed. It clears itself.
+    private(set) var noticeToast: CargoToast?
     var connectionError: String?
     var playbackError: String?
     var playbackSession: CargoRemotePlaybackSession?
@@ -39,6 +41,8 @@ final class CargoTVOSClientModel {
     let codePairing = CargoTVOSCodePairing()
 
     @ObservationIgnored private var isAppActive = true
+    /// True when the last connect failed because the resident refused the token.
+    @ObservationIgnored private var tokenRejected = false
     @ObservationIgnored private var commandTask: Task<Void, Never>?
     @ObservationIgnored private var stateTask: Task<Void, Never>?
     @ObservationIgnored private var statePostChain: Task<Void, Never>?
@@ -48,6 +52,7 @@ final class CargoTVOSClientModel {
     @ObservationIgnored private var lastTickAt = Date()
     @ObservationIgnored private var commandError: (message: String, until: Date)?
     @ObservationIgnored private var lastCommandID: UUID?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
     private var api: CargoRemoteAPIClient?
     private(set) var presence: CargoRemotePresence?
@@ -347,13 +352,23 @@ final class CargoTVOSClientModel {
 
     // MARK: Connection
 
+    /// Connects with the saved token. Pairing (Bonjour browsing and a pairing request) starts only
+    /// when this restore fails for good: no usable saved credentials, or the resident refuses the
+    /// token. A resident that does not answer is not a failure: the reconnect screen tries again.
     func restoreConnection() async {
         guard api == nil, hasSavedResident else { return }
         migrateCredentialsToSharedGroup()
         let stored = sharedCredentials.read()
         let address = stored?.address ?? residentAddress
-        guard !address.isEmpty, let token = stored?.token ?? credentials.readToken(), !token.isEmpty else { return }
+        guard !address.isEmpty, let token = stored?.token ?? credentials.readToken(), !token.isEmpty else {
+            hasSavedResident = false
+            return
+        }
         await connect(address: address, token: token)
+        if !isConnected, tokenRejected {
+            connectionError = "\(residentName ?? "The resident") no longer accepts this Apple TV. Pair it again."
+            hasSavedResident = false
+        }
     }
 
     func connectFromPairingInput() async {
@@ -374,6 +389,7 @@ final class CargoTVOSClientModel {
         guard !isConnecting else { return }
         isConnecting = true
         connectionError = nil
+        tokenRejected = false
         defer { isConnecting = false }
 
         guard let baseURL = Self.baseURL(from: address) else {
@@ -418,7 +434,16 @@ final class CargoTVOSClientModel {
         } catch {
             if registeredPresence { _ = try? await remote.unregisterPresence(clientID: clientID) }
             connectionError = error.localizedDescription
+            tokenRejected = Self.isTokenRejected(error)
         }
+    }
+
+    /// The resident answered 401: it no longer knows the token, for example after a revoke.
+    private static func isTokenRejected(_ error: Error) -> Bool {
+        if case CargoRemoteAPIClient.ClientError.api(let apiError) = error {
+            return apiError.code == "unauthorized"
+        }
+        return false
     }
 
     func forgetResident() async {
@@ -448,8 +473,11 @@ final class CargoTVOSClientModel {
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
-    func refresh() async {
-        guard let api else { return }
+    /// Reads the snapshot again. The lists keep their items and focus: only the data changes.
+    /// Returns the error message when the refresh fails, nil when it succeeds.
+    @discardableResult
+    func refresh() async -> String? {
+        guard let api else { return "Cargo is not connected." }
         isRefreshing = true
         defer { isRefreshing = false }
         do {
@@ -461,12 +489,35 @@ final class CargoTVOSClientModel {
             lastRefreshAt = Date()
             connectionError = nil
             writeTopShelfCache()
+            return nil
         } catch {
             // One failed request is not an outage. Report down only after the
             // resident fails its health checks. Keep the old snapshot.
             let outage = await api.confirmOutage(after: error)
-            guard self.api === api, !Task.isCancelled else { return }
+            guard self.api === api, !Task.isCancelled else { return error.localizedDescription }
             connectionError = outage ? error.localizedDescription : nil
+            return error.localizedDescription
+        }
+    }
+
+    /// The Refresh button of a list. A second press while a refresh runs does nothing. A failure
+    /// shows in the toast stack. While the connection toast already reports the outage, no second toast shows.
+    func refreshFromUser() async {
+        guard !isRefreshing else { return }
+        guard let message = await refresh() else { return }
+        guard connectionError == nil else { return }
+        showNotice(.error(id: "refresh", message: "Cargo could not refresh. \(message)"))
+    }
+
+    /// Shows a notice in the toast stack and clears it after its time.
+    func showNotice(_ toast: CargoToast) {
+        noticeTask?.cancel()
+        noticeToast = toast
+        guard case .after(let seconds) = toast.dismissal else { return }
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, self.noticeToast?.id == toast.id else { return }
+            self.noticeToast = nil
         }
     }
 
@@ -631,9 +682,12 @@ final class CargoTVOSClientModel {
     // MARK: Screen role
 
     func setAppActive(_ active: Bool) {
+        let returning = active && !isAppActive
         isAppActive = active
         if active {
             startScreen()
+            // Back in front: read the titles again, so changes from another device show without Settings.
+            if returning, isConnected { Task { await refresh() } }
         } else {
             // Tell the resident at once: phones stop treating this screen as the target.
             reportPlayerState(force: true)
