@@ -1967,24 +1967,17 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
         if field === portField {
-            guard let port = Int(portField.stringValue.trimmingCharacters(in: .whitespaces)),
-                  (1024...65535).contains(port) else {
+            guard let port = try? CargoSettingKey.theaterPort(portField.stringValue) else {
                 statusLabel.stringValue = TheaterError.invalidPort.localizedDescription
                 refresh()
                 return
             }
             save { $0.theaterPort = port }
         } else if field === customURLField {
-            let trimmed = TheaterFunnelService.normalizedBaseURL(customURLField.stringValue)
-            if !trimmed.isEmpty {
-                guard let url = URL(string: trimmed),
-                      let scheme = url.scheme?.lowercased(),
-                      ["http", "https"].contains(scheme),
-                      url.host != nil else {
-                    statusLabel.stringValue = TheaterError.invalidBaseURL.localizedDescription
-                    refresh()
-                    return
-                }
+            guard let trimmed = try? CargoSettingKey.theaterPublicURL(customURLField.stringValue) else {
+                statusLabel.stringValue = TheaterError.invalidBaseURL.localizedDescription
+                refresh()
+                return
             }
             save { $0.theaterPublicBaseURL = trimmed }
             Task { @MainActor [weak self] in await self?.coordinator.refreshTheaterExposureStatus() }

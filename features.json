@@ -921,8 +921,9 @@
         "cli": "partial"
       },
       "refs": [
-        "cargo#216"
-      ]
+        "cargo#286"
+      ],
+      "notes": "cargoctl inbox lists, organizes and clears failed entries. Skip has no resident action yet (cargo#286)."
     },
     {
       "id": "organize-auto",
@@ -1027,12 +1028,9 @@
         "mac": "ships",
         "ios": "no",
         "tv": "no",
-        "cli": "partial"
+        "cli": "ships"
       },
-      "notes": "cargoctl reads the rules and runs a clean-up. It cannot change them.",
-      "refs": [
-        "cargo#215"
-      ]
+      "notes": "cargoctl settings set cleanup.enabled and cleanup.wait-days change the rules."
     },
     {
       "id": "trash-library",
@@ -1152,11 +1150,9 @@
         "mac": "ships",
         "ios": "no",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
-      "refs": [
-        "cargo#215"
-      ]
+      "notes": "cargoctl settings shows only set or not set for a secret. cargo-mcp cannot change a secret."
     },
     {
       "id": "settings-device",

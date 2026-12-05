@@ -1,0 +1,116 @@
+import CargoRemoteKit
+import Foundation
+import XCTest
+@testable import Cargo
+
+/// The cargoctl commands for transfer links, send-release, Inbox and settings (#215, #216).
+final class CLICommandTests: XCTestCase {
+    func testTransferLinksAreChecked() throws {
+        XCTAssertEqual(try CargoCLI.transferLink(" magnet:?xt=urn:btih:abc\n"), "magnet:?xt=urn:btih:abc")
+        XCTAssertEqual(try CargoCLI.transferLink("https://example.com/a.torrent"), "https://example.com/a.torrent")
+        XCTAssertThrowsError(try CargoCLI.transferLink("ftp://example.com/a"))
+        XCTAssertThrowsError(try CargoCLI.transferLink("not a link"))
+        XCTAssertThrowsError(try CargoCLI.transferLink("file:///etc/passwd"))
+        XCTAssertThrowsError(try CargoCLI.transferLink("https://"))
+    }
+
+    func testSendReleaseUsesTheWatchlistPathOnlyWithAnIMDbID() throws {
+        XCTAssertEqual(
+            try CargoCLI.parseSendRelease(["magnet:?xt=urn:btih:abc", "--title", "Show S02"]),
+            .sendChillRelease(url: "magnet:?xt=urn:btih:abc", title: "Show S02")
+        )
+        guard case .sendWatchlistRelease(let imdbID, let url, let title, _) = try CargoCLI.parseSendRelease(
+            ["https://example.com/a.torrent", "--watchlist", "tt0133093"]
+        ) else {
+            return XCTFail("Expected a Watchlist release.")
+        }
+        XCTAssertEqual(imdbID, "tt0133093")
+        XCTAssertEqual(url, "https://example.com/a.torrent")
+        XCTAssertEqual(title, url)
+        XCTAssertThrowsError(try CargoCLI.parseSendRelease([]))
+        XCTAssertThrowsError(try CargoCLI.parseSendRelease(["magnet:?xt=a", "magnet:?xt=b"]))
+        XCTAssertThrowsError(try CargoCLI.parseSendRelease(["magnet:?xt=a", "--watchlist", "nope"]))
+    }
+
+    func testSettingKeysReadAndChangeSettings() throws {
+        var settings = CargoSettings()
+        for (key, raw) in [
+            (CargoSettingKey.cleanupWaitDays, "14"), (.cleanupEnabled, "off"), (.notificationsEnabled, "no"),
+            (.theaterPort, "40000"), (.theaterDefaultViews, "0"), (.refreshMinutes, "5"), (.subtitleLanguage, "NL")
+        ] {
+            guard case .settings(let mutate) = try key.change(from: raw) else { return XCTFail("\(key) is a plain setting.") }
+            mutate(&settings)
+        }
+        XCTAssertEqual(CargoSettingKey.cleanupWaitDays.value(in: settings), .int(14))
+        XCTAssertEqual(CargoSettingKey.cleanupEnabled.value(in: settings), .bool(false))
+        XCTAssertEqual(CargoSettingKey.notificationsEnabled.value(in: settings), .bool(false))
+        XCTAssertEqual(CargoSettingKey.theaterPort.value(in: settings), .int(40000))
+        XCTAssertEqual(CargoSettingKey.theaterDefaultViews.value(in: settings), .int(0))
+        XCTAssertEqual(CargoSettingKey.refreshMinutes.value(in: settings), .int(5))
+        XCTAssertEqual(CargoSettingKey.subtitleLanguage.value(in: settings), .text("nl"))
+    }
+
+    func testSettingKeysRefuseBadValues() {
+        XCTAssertThrowsError(try CargoSettingKey.cleanupWaitDays.change(from: "0"))
+        XCTAssertThrowsError(try CargoSettingKey.cleanupWaitDays.change(from: "366"))
+        XCTAssertThrowsError(try CargoSettingKey.cleanupEnabled.change(from: "maybe"))
+        XCTAssertThrowsError(try CargoSettingKey.theaterPort.change(from: "80"))
+        XCTAssertThrowsError(try CargoSettingKey.theaterPublicURL.change(from: "ftp://example.com"))
+        XCTAssertThrowsError(try CargoSettingKey.refreshMinutes.change(from: "2"))
+        XCTAssertThrowsError(try CargoSettingKey.subtitleLanguage.change(from: "xx"))
+        XCTAssertThrowsError(try CargoSettingKey.theaterDefaultDays.change(from: "-1"))
+        XCTAssertThrowsError(try CargoSettingKey.inboxFolder.change(from: "../Inbox"))
+        XCTAssertThrowsError(try CargoSettingKey.libraryFolder.change(from: "relative/path"))
+        XCTAssertThrowsError(try CargoSettingKey.libraryFolder.change(from: "/no/such/folder/for/cargo"))
+        XCTAssertThrowsError(try CargoSettingKey.openSubtitlesUsername.change(from: "a\u{7}b"))
+    }
+
+    func testTheaterURLRuleClearsAndNormalizes() throws {
+        XCTAssertEqual(try CargoSettingKey.theaterPublicURL(""), "")
+        XCTAssertEqual(try CargoSettingKey.theaterPublicURL("https://watch.example.com"), "https://watch.example.com")
+    }
+
+    func testSecretsAreCheckedAndNeverPartOfTheSettingNames() throws {
+        XCTAssertEqual(try CargoSecretName.chillToken.validated("  abc123\n"), "abc123")
+        XCTAssertThrowsError(try CargoSecretName.chillToken.validated(""))
+        XCTAssertThrowsError(try CargoSecretName.tmdbKey.validated("two words"))
+        XCTAssertEqual(try CargoSecretName.openSubtitlesPassword.validated("pass word\n"), "pass word")
+        XCTAssertThrowsError(try CargoSecretName.openSubtitlesPassword.validated("a\u{0}b"))
+        let settingNames = Set(CargoSettingKey.allCases.map(\.rawValue))
+        XCTAssertTrue(settingNames.isDisjoint(with: CargoSecretName.allCases.map(\.rawValue)))
+    }
+
+    func testSettingsViewEncodesNoSecretValue() throws {
+        let view = CargoLocalSettingsView(
+            settings: ["cleanup.wait-days": .int(30), "cleanup.enabled": .bool(true), "imdb.watchlist-url": .text("")],
+            secrets: ["chill-token": "set"]
+        )
+        let json = String(decoding: try JSONEncoder().encode(view), as: UTF8.self)
+        XCTAssertTrue(json.contains("\"cleanup.wait-days\":30"))
+        XCTAssertTrue(json.contains("\"cleanup.enabled\":true"))
+        XCTAssertTrue(json.contains("\"chill-token\":\"set\""))
+    }
+
+    func testMCPToolsMapToCLICommandsAndNeverToSecrets() throws {
+        for name in ["cargo_transfer", "cargo_send_release", "cargo_inbox", "cargo_settings"] {
+            XCTAssertTrue(CargoMCP.toolNames.contains(name), name)
+        }
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_transfer", input: ["action": "clean"]),
+            ["transfer", "clean"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_send_release", input: ["link": "magnet:?xt=a", "watchlist_imdb_id": "tt1"]),
+            ["send-release", "magnet:?xt=a", "--watchlist", "tt1"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_inbox", input: ["action": "organize", "id": "x"]),
+            ["inbox", "organize", "x"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_settings", input: ["action": "set", "key": "cleanup.enabled", "value": false]),
+            ["settings", "set", "cleanup.enabled", "off"]
+        )
+        XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_settings", input: ["action": "secret"]))
+    }
+}

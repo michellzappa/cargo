@@ -436,6 +436,11 @@ final class CargoCoordinator {
         putIOStatus = "Token saved · testing…"
     }
 
+    /// A pasted Put.io OAuth token (`cargoctl settings secret set putio-token`).
+    func savePutIOToken(_ token: String) throws {
+        try storePutIOAccessToken(token)
+    }
+
     func beginPutIOAuthorization() throws -> URL {
         let oauthState = UUID().uuidString
         let url = try PutIOOAuth.authorizationURL(state: oauthState)
