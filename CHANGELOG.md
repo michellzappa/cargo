@@ -5,6 +5,26 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ## Unreleased
 
+### Added
+
+- `cargoctl transfer clean`, `send-release <link>` (with `--watchlist
+  <imdb-id>` to follow the Get), `inbox`, `inbox organize <id>` and
+  `inbox clear-failed`. `cargo-mcp` adds `cargo_send_release`, `cargo_inbox`
+  and the `clean` action of `cargo_transfer`. Closes #216 with the agent verbs
+  of #300. Inbox skip has no resident action yet (#286).
+- `cargoctl settings` reads and changes the resident settings: library folder,
+  Inbox folder, Put.io refresh, IMDb watchlist link, automation, subtitles,
+  clean-up rules, notifications and Theater defaults. `settings keys` lists
+  the names and values. For a token, key or password it shows only `set` or
+  `not set`. `settings secret set <name>` reads the value from a hidden prompt
+  or stdin and saves it in the Keychain. `cargo-mcp` adds `cargo_settings`,
+  which cannot read or change a secret. Closes #215.
+
+### Fixed
+
+- `cargoctl local settings` no longer prints the OpenSubtitles API key or the
+  library folder bookmark.
+
 ### Removed
 
 - Watching together. Cargo goes back to one viewer: one watched state, one

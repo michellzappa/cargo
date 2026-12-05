@@ -98,7 +98,14 @@ cargoctl player "Living Room" pause
 cargoctl screens
 cargoctl streams
 cargoctl wake "Living Room"
+cargoctl transfer clean
+cargoctl send-release "magnet:?xt=urn:btih:..." --watchlist tt0133093
+cargoctl inbox organize <id>
+cargoctl settings set cleanup.wait-days 14
+pbpaste | cargoctl settings secret set chill-token
 ```
+
+`cargoctl settings` shows every resident setting and, for each token, key and password, only `set` or `not set`. `cargoctl settings keys` lists the names and the values each takes. A secret comes from a hidden prompt or from stdin, never from an argument. `cargo-mcp` offers `cargo_settings`, which reads and changes settings but cannot read or change a secret.
 
 `cargoctl players` lists the player state of each connected screen. `cargoctl player <screen-name-or-id> <command>` sends one command: `play ITEM [S E] [AT]`, `pause`, `resume`, `seek S`, `skip S`, `subtitle ID`, `off`, `audio ID`, `next` or `stop`. A screen that does not take the command within 60 seconds drops it. `cargo-mcp` offers both as `cargo_players` and `cargo_player`.
 

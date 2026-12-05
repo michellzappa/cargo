@@ -56,6 +56,12 @@ unless `--confirm`), `library find|show`, `activity` (history since a time),
 preview step or needs a flag. `playback check` opens a real session through
 `CargoPlaybackSessionStore`, so it tests the same path a screen uses.
 
+Settings go through the local-only route `/v1/local/settings` (CLI token,
+loopback). `CargoSettingKey` in `CargoSettingsControl.swift` holds the names and
+the rules, and the Settings window uses the same Theater rules. A secret
+(`CargoSecretName`) never prints: the reply says `set` or `not set`.
+`cargo-mcp` cannot change a secret, because its stdin is the JSON-RPC stream.
+
 ## Shared package
 
 HouseKit (`michellzappa/housekit`) supplies the menu bar plate, the status menu

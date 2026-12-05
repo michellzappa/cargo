@@ -1003,15 +1003,16 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_transfer",
-            description: "Retry or cancel one Put.io transfer (IDs from cargo_list transfers), or add one from a magnet link or torrent URL. For a title, prefer cargo_get: it finds and ranks the release.",
+            description: "Retry or cancel one Put.io transfer (IDs from cargo_list transfers), or add one from a magnet link or torrent URL. clean clears the finished transfers. For a title, prefer cargo_get: it finds and ranks the release.",
             properties: [
-                "action": ["type": "string", "enum": ["retry", "cancel", "add"]],
+                "action": ["type": "string", "enum": ["retry", "cancel", "add", "clean"]],
                 "id": ["type": "integer", "description": "For retry and cancel."],
                 "url": ["type": "string", "description": "Magnet link or torrent URL, for add."]
             ],
             required: ["action"],
             arguments: { input in
                 let action = input["action"] as? String
+                if action == "clean" { return ["transfer", "clean"] }
                 if action == "add" {
                     guard let url = input["url"] as? String else { throw InvalidArguments(message: "add needs a url.") }
                     return ["transfer", "add", url]
@@ -1020,6 +1021,75 @@ enum CargoMCP {
                     throw InvalidArguments(message: "retry and cancel need an id.")
                 }
                 return ["transfer", action, String(id)]
+            }
+        ),
+        Tool(
+            name: "cargo_send_release",
+            description: "Send one release link to Put.io through the resident, such as a link from cargo_search_releases. For a title, prefer cargo_get: it finds and ranks the release. With watchlist_imdb_id, Cargo follows the Get of that Watchlist title until it lands in the Library.",
+            properties: [
+                "link": ["type": "string", "description": "Magnet link or http(s) URL of the release."],
+                "title": ["type": "string", "description": "Release name for History."],
+                "watchlist_imdb_id": ["type": "string", "description": "IMDb ID of a Watchlist title, such as tt0133093."]
+            ],
+            required: ["link"],
+            arguments: { input in
+                guard let link = input["link"] as? String else { throw InvalidArguments(message: "link is required.") }
+                var args = ["send-release", link]
+                if let title = input["title"] as? String { args += ["--title", title] }
+                if let imdbID = input["watchlist_imdb_id"] as? String { args += ["--watchlist", imdbID] }
+                return args
+            }
+        ),
+        Tool(
+            name: "cargo_inbox",
+            description: "The Inbox on the resident: downloaded files that wait for organization, that download or that failed. organize moves one waiting file into the library (its shelf, Movies or TV Shows). clear_failed removes the failed entries.",
+            properties: listOptions.merging([
+                "action": ["type": "string", "enum": ["list", "organize", "clear_failed"]],
+                "id": ["type": "string", "description": "Inbox entry UUID from list. Required for organize."]
+            ]) { $1 },
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "list"
+                switch action {
+                case "list":
+                    return ["inbox"] + options(input)
+                case "organize":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "organize requires id.") }
+                    return ["inbox", "organize", id]
+                case "clear_failed":
+                    return ["inbox", "clear-failed"]
+                default:
+                    throw InvalidArguments(message: "Unknown inbox action \(action).")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_settings",
+            description: "Resident settings: library folder, Inbox folder, Put.io refresh, IMDb watchlist link, automation, subtitles, clean-up rules, notifications and Theater defaults. read returns every setting and, for each token, key and password, only set or not set. keys lists the names and the values each takes. set changes one setting and refuses a bad value. This tool cannot read or change a secret: mz sets those with cargoctl settings secret in a terminal.",
+            properties: [
+                "action": ["type": "string", "enum": ["read", "keys", "set"]],
+                "key": ["type": "string", "description": "Setting name from keys, such as cleanup.wait-days. Required for set."],
+                "value": ["type": "string", "description": "New value. on or off for a switch. Required for set."]
+            ],
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "read"
+                switch action {
+                case "read": return ["settings"]
+                case "keys": return ["settings", "keys"]
+                case "set":
+                    guard let key = input["key"] as? String else { throw InvalidArguments(message: "set requires key.") }
+                    let value: String
+                    switch input["value"] {
+                    case let text as String: value = text
+                    case let flag as Bool: value = flag ? "on" : "off"
+                    case let number as Int: value = String(number)
+                    default: throw InvalidArguments(message: "set requires value.")
+                    }
+                    return ["settings", "set", key, value]
+                default:
+                    throw InvalidArguments(message: "Unknown settings action \(action).")
+                }
             }
         ),
         Tool(

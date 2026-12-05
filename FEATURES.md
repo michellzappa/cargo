@@ -132,7 +132,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | Transfers: list, add by link, retry | ✓ | ✓ | – | ✓ |  |
 | Put.io files and trash | ✓ | ✓ | – | ✓ |  |
-| Inbox: review and organize downloaded files | ✓ | ✓ | – | ◐ | cargo#216 |
+| Inbox: review and organize downloaded files | ✓ | ✓ | – | ◐ | cargoctl inbox lists, organizes and clears failed entries. Skip has no resident action yet (cargo#286). cargo#286 |
 | Organize identified files into Movies, TV Shows and shelves | ✓ | – | – | – | The resident does it by itself. Settings choose the steps. |
 | Verify the local copy before Put.io trash | ✓ | – | – | – |  |
 
@@ -151,7 +151,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | Keep Forever | ✓ | ✓ | ✓ | ✓ |  |
 | Leaving Soon notice and badges | ✓ | ✓ | ✓ | ✓ |  |
-| Clean-up rules and Run Now | ✓ | – | – | ◐ | cargoctl reads the rules and runs a clean-up. It cannot change them. cargo#215 |
+| Clean-up rules and Run Now | ✓ | – | – | ✓ | cargoctl settings set cleanup.enabled and cleanup.wait-days change the rules. |
 | Move a Library title to the Trash, with Undo | ✓ | ✓ | ✓ | ✓ |  |
 | Pending Trash list | ✓ | ✓ | – | ✓ |  |
 
@@ -176,7 +176,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Resident settings: library folder, keys, Put.io, Chill, automation, notifications | ✓ | – | – | ○ | cargo#215 |
+| Resident settings: library folder, keys, Put.io, Chill, automation, notifications | ✓ | – | – | ✓ | cargoctl settings shows only set or not set for a secret. cargo-mcp cannot change a secret. |
 | Settings for this device: start tab and screen name | – | ✓ | ✓ | – |  |
 | Pair a device with a link | ✓ | ✓ | – | ✓ |  |
 | Pair an Apple TV with a code | ✓ | ✓ | ✓ | ✓ |  |

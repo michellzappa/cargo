@@ -163,7 +163,23 @@ enum CargoCLI {
                                retry or cancel one Put.io transfer
       transfer add <magnet-or-url>
                                start a Put.io transfer from a magnet link or a torrent URL
-      local [key]              Cargo's state file, with local paths and settings
+      transfer clean           clear the finished transfers from Put.io
+      send-release <magnet or URL> [--title <text>] [--watchlist <imdb-id>]
+                               send one release link to Put.io, such as a link from search-releases.
+                               --watchlist follows the Get of that Watchlist title.
+      inbox                    the files that wait for organization, download or failed
+      inbox organize <id>      organize one waiting file into the library (its shelf, Movies or TV Shows)
+      inbox clear-failed       remove the failed entries
+      settings                 every resident setting, and for each secret only "set" or "not set"
+      settings keys            the setting and secret names, with the values each takes
+      settings set <name> <value>
+                               change one setting, such as cleanup.wait-days 14. Cargo refuses a bad value.
+      settings secret set <name>
+                               save a token, key or password in the Keychain. It reads the value from a hidden
+                               prompt or from stdin, never from an argument: pbpaste | cargoctl settings secret set chill-token
+      settings secret clear <name>
+                               remove a token, key or password
+      local [key]              Cargo's state file, with local paths and settings, without secrets
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
       putio transfers          Put.io's raw transfers, with error messages
       putio events             Put.io's raw activity feed
@@ -271,6 +287,15 @@ enum CargoCLI {
         }
         if command == "theater", arguments.count > 1 {
             return try await handleTheater(Array(arguments.dropFirst()))
+        }
+        if command == "settings" {
+            return try await handleSettings(Array(arguments.dropFirst()))
+        }
+        if command == "inbox" {
+            return try await handleInbox(Array(arguments.dropFirst()), options: options)
+        }
+        if command == "send-release" {
+            return try await sendCommand(try parseSendRelease(Array(arguments.dropFirst())))
         }
         if let key = snapshotLists[command] {
             let snapshot = try await residentSnapshot()
@@ -1088,6 +1113,151 @@ enum CargoCLI {
         return .setEpisodeLedgerState(imdbID: rest[0], season: season, episode: episode, state: state)
     }
 
+    // MARK: - Transfers, Get and Inbox
+
+    /// A Put.io transfer source: a magnet link or an http(s) URL. Pure, so tests can call it.
+    static func transferLink(_ raw: String) throws -> String {
+        let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard link.count <= 8192, !link.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) }) else {
+            throw Failure(message: "Give one magnet link or http(s) URL.")
+        }
+        if link.lowercased().hasPrefix("magnet:?") { return link }
+        guard let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              url.host?.isEmpty == false else {
+            throw Failure(message: "Give one magnet link or http(s) URL.")
+        }
+        return link
+    }
+
+    /// `send-release <link> [--title <text>] [--watchlist <imdb-id>]`. With --watchlist, Cargo
+    /// follows the Get on that Watchlist title until it lands in the Library.
+    static func parseSendRelease(_ arguments: [String]) throws -> CargoRemoteCommand {
+        let usage = "Use cargoctl send-release <magnet or URL> [--title <text>] [--watchlist <imdb-id>]."
+        var link: String?
+        var title: String?
+        var imdbID: String?
+        var values = arguments[...]
+        while let token = values.popFirst() {
+            switch token {
+            case "--title":
+                guard let value = values.popFirst()?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+                      value.count <= 500 else {
+                    throw Failure(message: "--title needs a value.")
+                }
+                title = value
+            case "--watchlist":
+                guard let value = values.popFirst(), let id = CargoIMDbLiteKey.normalized(value), id.hasPrefix("tt") else {
+                    throw Failure(message: "--watchlist needs an IMDb ID, such as tt0133093.")
+                }
+                imdbID = id
+            default:
+                guard link == nil else { throw Failure(message: usage) }
+                link = try transferLink(token)
+            }
+        }
+        guard let link else { throw Failure(message: usage) }
+        if let imdbID {
+            return .sendWatchlistRelease(imdbID: imdbID, url: link, title: title ?? link, requestID: UUID())
+        }
+        return .sendChillRelease(url: link, title: title)
+    }
+
+    /// `inbox` lists the files that wait for organization or that failed. `inbox organize <job-id>`
+    /// organizes one into the library. `inbox clear-failed` drops the failed entries.
+    private static func handleInbox(_ arguments: [String], options: ListOptions) async throws -> Any? {
+        let jobs = try await residentSnapshot()["syncJobs"] as? [[String: Any]] ?? []
+        switch (arguments.first, arguments.count) {
+        case (nil, _):
+            return filtered(jobs.filter { $0["status"] as? String != CargoRemoteLocalSyncStatus.completed.rawValue }, options: options)
+        case ("organize", 2):
+            guard let id = UUID(uuidString: arguments[1]) else {
+                throw Failure(message: "The Inbox ID is a UUID. Run cargoctl inbox.")
+            }
+            guard let job = jobs.first(where: { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) == id }) else {
+                throw Failure(message: "No Inbox entry has the ID \(arguments[1]). Run cargoctl inbox.")
+            }
+            guard job["status"] as? String == CargoRemoteLocalSyncStatus.needsReview.rawValue else {
+                throw Failure(message: "\(job["name"] as? String ?? "That file") does not wait for organization. Its status is \(job["statusLabel"] as? String ?? "unknown").")
+            }
+            _ = try await sendCommand(.organizeLocalJob(id: id))
+            return ["organized": job["name"] ?? NSNull(), "next": "Run cargoctl library to see it."] as [String: Any]
+        case ("clear-failed", 1):
+            return try await sendCommand(.clearFailedJobs)
+        default:
+            throw Failure(message: "Use cargoctl inbox, inbox organize <id> or inbox clear-failed.")
+        }
+    }
+
+    // MARK: - Settings
+
+    /// `settings`, `settings keys`, `settings set <name> <value>`, `settings secret set|clear <name>`.
+    /// A secret comes from a hidden prompt or from stdin, never from an argument, and never prints.
+    private static func handleSettings(_ arguments: [String]) async throws -> Any {
+        let usage = "Use cargoctl settings, settings keys, settings set <name> <value>, settings secret set <name> (value on stdin) or settings secret clear <name>."
+        let request: CargoLocalSettingsRequest
+        switch (arguments.first, arguments.count) {
+        case (nil, _):
+            request = CargoLocalSettingsRequest(action: .read)
+        case ("keys", 1):
+            return [
+                "settings": Dictionary(uniqueKeysWithValues: CargoSettingKey.allCases.map { ($0.rawValue, $0.help) }),
+                "secrets": Dictionary(uniqueKeysWithValues: CargoSecretName.allCases.map { ($0.rawValue, $0.help) })
+            ]
+        case ("set", 3):
+            if CargoSecretName(rawValue: arguments[1]) != nil {
+                throw Failure(message: "\(arguments[1]) is a secret. Use cargoctl settings secret set \(arguments[1]), with the value on stdin.")
+            }
+            guard let key = CargoSettingKey(rawValue: arguments[1]) else {
+                throw Failure(message: "Unknown setting \(arguments[1]). Run cargoctl settings keys.")
+            }
+            // Check here too, so a bad value fails before it reaches the resident.
+            do { _ = try key.change(from: arguments[2]) } catch { throw Failure(message: error.localizedDescription) }
+            request = CargoLocalSettingsRequest(action: .set, key: key.rawValue, value: arguments[2])
+        case ("secret", 3) where ["set", "clear"].contains(arguments[1]):
+            guard !CargoMCP.isInvocation else {
+                throw Failure(message: "cargo-mcp cannot change a secret. Run cargoctl settings secret in a terminal.")
+            }
+            guard let name = CargoSecretName(rawValue: arguments[2]) else {
+                throw Failure(message: "Unknown secret \(arguments[2]). Run cargoctl settings keys.")
+            }
+            if arguments[1] == "clear" {
+                request = CargoLocalSettingsRequest(action: .clearSecret, key: name.rawValue)
+            } else {
+                let value: String
+                do { value = try name.validated(try readSecret(prompt: "\(name.rawValue): ")) } catch let failure as Failure {
+                    throw failure
+                } catch {
+                    throw Failure(message: error.localizedDescription)
+                }
+                request = CargoLocalSettingsRequest(action: .setSecret, key: name.rawValue, value: value)
+            }
+        default:
+            throw Failure(message: usage)
+        }
+        return try await residentData(
+            path: CargoRemoteAPIRouter.localSettingsPath,
+            method: "POST",
+            body: JSONEncoder().encode(request),
+            localOnly: true
+        )
+    }
+
+    /// A hidden prompt on a terminal, else all of stdin. The value is never echoed.
+    private static func readSecret(prompt: String) throws -> String {
+        if isatty(STDIN_FILENO) != 0 {
+            var buffer = [CChar](repeating: 0, count: 4098)
+            defer { for index in buffer.indices { buffer[index] = 0 } }
+            guard readpassphrase(prompt, &buffer, buffer.count, RPP_ECHO_OFF | RPP_REQUIRE_TTY) != nil else {
+                throw Failure(message: "Cargo could not read the secret from the terminal.")
+            }
+            return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        }
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        guard data.count <= 8192 else { throw Failure(message: "The secret on stdin is too long.") }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+
     // MARK: - Watched
 
     /// The title behind a typed TMDB key, as the personal catalog stores it.
@@ -1164,7 +1334,7 @@ enum CargoCLI {
             ] as [String: Any]
         case "run":
             let due = report.due(at: now)
-            guard report.settings.enabled else { throw Failure(message: "Clean-up is off. Turn it on in Settings, Automation.") }
+            guard report.settings.enabled else { throw Failure(message: "Clean-up is off. Turn it on in Settings, Automation, or run cargoctl settings set cleanup.enabled on.") }
             guard !report.libraryOffline else { throw Failure(message: "The library volume is offline. Cargo moves nothing.") }
             if arguments.dropFirst().contains("--dry-run") {
                 return ["dryRun": true, "wouldMove": due.map(describe)] as [String: Any]
@@ -1725,6 +1895,14 @@ enum CargoCLI {
         if let subscriptions = state["subscriptions"] as? [[String: Any]] {
             state["subscriptions"] = subscriptions.map(sanitizedLocalSubscription)
         }
+        // The OpenSubtitles API key sits in the state file. It never prints.
+        if var settings = state["settings"] as? [String: Any] {
+            if let key = settings["openSubtitlesAPIKey"] as? String {
+                settings["openSubtitlesAPIKey"] = key.isEmpty ? "not set" : "set"
+            }
+            settings.removeValue(forKey: "libraryRootBookmark")
+            state["settings"] = settings
+        }
         guard let key else {
             return state.mapValues { value -> Any in
                 (value as? [Any]).map { "\($0.count) entries" } ?? value
@@ -2056,11 +2234,11 @@ enum CargoCLI {
 
     /// `transfer retry|cancel <id>` and `transfer add <url>`.
     private static func handleTransfer(_ arguments: [String]) async throws -> Any {
+        if arguments == ["clean"] {
+            return try await sendCommand(.cleanFinishedTransfers)
+        }
         if arguments.first == "add", arguments.count == 2 {
-            let url = arguments[1]
-            guard url.hasPrefix("magnet:") || url.hasPrefix("https://") || url.hasPrefix("http://") else {
-                throw Failure(message: "Use a magnet link or an http(s) torrent URL.")
-            }
+            let url = try transferLink(arguments[1])
             _ = try await sendCommand(.addTransfer(url: url))
             return ["added": url, "next": "Follow it with cargoctl transfers and cargoctl activity."]
         }

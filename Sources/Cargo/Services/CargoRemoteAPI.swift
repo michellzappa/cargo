@@ -183,6 +183,8 @@ final class CargoRemoteAPIRouter {
     static let localTheaterSharePath = "/v1/local/theater-share"
     /// The YouTube key and tool check. The key travels in the body, so this route is local-only too.
     static let localYouTubePath = "/v1/local/youtube"
+    /// Resident settings and secrets for `cargoctl settings`. A secret travels in the body, so this route is local-only.
+    static let localSettingsPath = "/v1/local/settings"
     private let encoder: JSONEncoder
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
@@ -261,6 +263,10 @@ final class CargoRemoteAPIRouter {
                 // A paired client's token never opens this route. It carries the API key.
                 guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
                 response = try await localYouTube(request, requestID: requestID)
+            } else if request.path == Self.localSettingsPath {
+                // A paired client's token never opens this route. It carries secrets in.
+                guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
+                response = try await localSettings(request, requestID: requestID)
             } else {
                 // Playback URLs use a short-lived capability in the query. `path`
                 // strips that query before request logging.
@@ -1309,6 +1315,20 @@ final class CargoRemoteAPIRouter {
             return success(try await setup.youtubeSetup(payload), requestID: requestID)
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not change the YouTube key.")
+        }
+    }
+
+    private func localSettings(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+        guard request.body.count <= 8 * 1024,
+              let payload = try? decoder.decode(CargoLocalSettingsRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON action: read, set, setSecret or clearSecret.")
+        }
+        guard let control = controller as? CargoLocalSettingsControl else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await control.localSettings(payload), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not change the setting.")
         }
     }
 
