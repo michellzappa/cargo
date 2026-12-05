@@ -1,12 +1,13 @@
 name: Release
 
 # The shared Mac release (michellzappa/housekit, docs/releasing.md): build,
-# Developer ID, notarize, GitHub Release, Sparkle appcast.
+# Developer ID, notarize, GitHub Release, Sparkle appcast. The release notes
+# are the CHANGELOG.md section of the version.
 #
-#   gh workflow run release.yml -R michellzappa/cargo -f publish=true
+# scripts/cut-release.sh starts it (mz runs the cut; agents never do).
+# Run by hand without publish to build and check only:
 #
-# tags main as v<version> and publishes. Pushing a v* tag does the same.
-# Without publish it builds and checks only.
+#   gh workflow run release.yml -R michellzappa/cargo
 
 on:
   push:
@@ -25,10 +26,15 @@ permissions:
 
 jobs:
   release:
-    uses: michellzappa/housekit/.github/workflows/release-mac.yml@main
+    # Pinned to a HouseKit commit, never @main (factory docs/shared-code.md
+    # section 4). The v0.2.0 tag predates the signing retries, so the pin is
+    # the commit after them. Move it to the tag that housekit#9 makes.
+    uses: michellzappa/housekit/.github/workflows/release-mac.yml@431ba54f4273efeaad0a1fd693ae9a1e0c37b591
     with:
       app-name: Cargo
       siblings: michellzappa/easysubs
+      # Also writes Config/Version.xcconfig: the version from VERSION, before
+      # the archive. The workflow refuses a tag that differs from VERSION.
       build-number-command: ./scripts/build-number.sh
       xcodebuild-args: CARGO_COMMIT=$(git rev-parse --short HEAD)
       publish: ${{ github.event_name == 'push' || inputs.publish }}

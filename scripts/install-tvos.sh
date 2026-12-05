@@ -9,8 +9,9 @@ fi
 
 device="$1"
 cd "$(dirname "$0")/.."
-version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+# build-number.sh also writes Config/Version.xcconfig: the version from VERSION.
 { read -r build; read -r commit; } < <(./scripts/build-number.sh)
+version="$(node Vendor/factory/version.mjs --json | sed -E 's/.*"version":"([^"]+)".*/\1/')"
 
 # A local rebuild can have the same git count as the installed app.
 apps="$(xcrun devicectl device info apps --device "$device" --bundle-id app.cargo.CargoTVOS --json-output -)"
@@ -22,7 +23,7 @@ derivedData=build/DerivedData-tvOS
 xcodebuild build -project Cargo.xcodeproj -scheme CargoTVOS -configuration Release \
   -destination 'generic/platform=tvOS' -derivedDataPath "$derivedData" \
   -clonedSourcePackagesDirPath build/DerivedData/SourcePackages \
-  MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" CARGO_COMMIT="$commit" -quiet
+  CURRENT_PROJECT_VERSION="$build" CARGO_COMMIT="$commit" -quiet
 
 app="$derivedData/Build/Products/Release-appletvos/Cargo.app"
 xcrun devicectl device install app --device "$device" "$app"

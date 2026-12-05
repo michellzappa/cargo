@@ -1,8 +1,31 @@
 name: Build
+# The heavy half of the gate: scripts/verify --only build (xcodegen, Mac Debug
+# build and tests, CargoRemoteKit tests, Mac Release build, iOS and tvOS
+# builds). checks.yml runs the cheap half on Linux.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "changelog/**"
+      - "features.json"
+      - ".githooks/**"
+      - ".gitleaks.toml"
+      - "release.json"
+      - "LICENSE"
+      - ".github/workflows/checks.yml"
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "changelog/**"
+      - "features.json"
+      - ".githooks/**"
+      - ".gitleaks.toml"
+      - "release.json"
+      - "LICENSE"
+      - ".github/workflows/checks.yml"
 # A pull request run gives way to the next push; a run on main finishes.
 concurrency:
   group: build-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -20,30 +43,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: app
+          # Vendor/factory/version.mjs counts commits and refuses a shallow clone.
+          fetch-depth: 0
       - uses: actions/checkout@v4
         with:
           repository: michellzappa/easysubs
           path: easysubs
       - run: command -v xcodegen >/dev/null || brew install xcodegen
-      - run: xcodegen generate
-      - name: Stamp build identity
-        run: |
-          { read -r build; read -r commit; } < <(./scripts/build-number.sh)
-          echo "APP_BUILD=$build" >> "$GITHUB_ENV"
-          echo "APP_COMMIT=$commit" >> "$GITHUB_ENV"
-          echo "APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)" >> "$GITHUB_ENV"
-      - name: Build
-        run: xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Debug -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Test
-        run: xcodebuild test -project Cargo.xcodeproj -scheme Cargo -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
-      # The Cargo scheme runs only CargoTests. The package tests (wire format,
-      # YouTube search, clean-up, shelves) run here so a break turns the check red.
-      - name: Test CargoRemoteKit
-        run: swift test --package-path Packages/CargoRemoteKit
-      # Release is what ships; -O and strict concurrency can fail where Debug passes.
-      - name: Build (Release)
-        run: xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Release -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Build iOS companion
-        run: xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedData MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Build tvOS companion
-        run: xcodebuild build -project Cargo.xcodeproj -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/DerivedData MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$APP_BUILD" CARGO_COMMIT="$APP_COMMIT" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Gate (build and tests)
+        run: scripts/verify --only build

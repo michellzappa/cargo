@@ -24,8 +24,9 @@ for argument in "$@"; do
 done
 
 cd "$here"
-xcodegen generate --quiet
+# build-number.sh also writes Config/Version.xcconfig (version and build).
 { read -r build; read -r commit; } < <(./scripts/build-number.sh)
+xcodegen generate --quiet
 xcodebuild -project Cargo.xcodeproj -scheme Cargo -configuration "$config" \
   -derivedDataPath build/DerivedData CURRENT_PROJECT_VERSION="$build" CARGO_COMMIT="$commit" \
   CODE_SIGNING_ALLOWED=NO -quiet build
