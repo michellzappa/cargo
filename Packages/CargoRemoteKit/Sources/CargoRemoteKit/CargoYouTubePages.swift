@@ -13,12 +13,15 @@ public struct CargoYouTubeVideoDetail: Codable, Equatable, Sendable {
     public let viewCount: Int?
     public let description: String
     public let thumbnailURL: String?
+    /// True for a live stream that is on air now. Nil (not sent) for other videos.
+    public let isLive: Bool?
 
     public init(
         videoID: String, title: String, channelID: String? = nil, channelTitle: String? = nil,
         publishedAt: String? = nil, durationSeconds: Int? = nil, viewCount: Int? = nil,
-        description: String = "", thumbnailURL: String? = nil
+        description: String = "", thumbnailURL: String? = nil, isLive: Bool? = nil
     ) {
+        self.isLive = isLive
         self.videoID = videoID
         self.title = title
         self.channelID = channelID
@@ -42,7 +45,8 @@ public struct CargoYouTubeVideoDetail: Codable, Equatable, Sendable {
     public var hit: CargoSearchHit {
         CargoSearchHit(
             sourceID: "youtube", title: title, artworkURL: thumbnailURL, ref: .youtubeVideo(id: videoID),
-            channel: channelTitle, durationSeconds: durationSeconds, publishedAt: publishedAt
+            channel: channelTitle, durationSeconds: durationSeconds, publishedAt: publishedAt,
+            isLive: isLive
         )
     }
 
@@ -52,7 +56,7 @@ public struct CargoYouTubeVideoDetail: Codable, Equatable, Sendable {
     /// `Mar 4, 2024`. Nil when YouTube gave no upload date.
     public var uploadDateText: String? { CargoYouTubeText.date(publishedAt) }
 
-    public var durationText: String? { durationSeconds.map { CargoYouTubeDuration.clock(seconds: $0) } }
+    public var durationText: String? { isLive == true ? nil : durationSeconds.map { CargoYouTubeDuration.clock(seconds: $0) } }
 
     public var viewCountText: String? { viewCount.map { CargoYouTubeText.count($0, noun: "view") } }
 

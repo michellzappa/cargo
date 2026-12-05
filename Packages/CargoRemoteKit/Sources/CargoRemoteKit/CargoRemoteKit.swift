@@ -1170,6 +1170,9 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
     public let subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
     /// Sponsor segments the player skips (SponsorBlock). Absent when there are none or the switch is off.
     public let skipSegments: [CargoSkipSegment]?
+    /// True for a live YouTube stream. Such a session has no length, no resume position and no watched
+    /// mark. Nil (not sent) for every other session.
+    public let isLive: Bool?
 
     public init(
         id: String,
@@ -1184,7 +1187,8 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         videoCodec: String?,
         audioCodec: String?,
         subtitleTracks: [CargoRemotePlaybackSubtitleTrack],
-        skipSegments: [CargoSkipSegment]? = nil
+        skipSegments: [CargoSkipSegment]? = nil,
+        isLive: Bool? = nil
     ) {
         self.skipSegments = skipSegments?.isEmpty == false ? skipSegments : nil
         self.id = id
@@ -1199,7 +1203,11 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         self.videoCodec = videoCodec
         self.audioCodec = audioCodec
         self.subtitleTracks = subtitleTracks
+        self.isLive = isLive
     }
+
+    /// True when the session is a live stream.
+    public var isLiveStream: Bool { isLive == true }
 }
 
 public enum CargoWatchlistProgress: String, Codable, Sendable {

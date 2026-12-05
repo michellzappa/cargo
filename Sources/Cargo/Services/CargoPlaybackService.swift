@@ -90,6 +90,9 @@ actor CargoPlaybackSessionStore {
     private var sessions: [String: CargoPlaybackSessionRecord] = [:]
     /// YouTube segments in the making, by session ID and segment name.
     private var youtubeSegmentTasks: [String: Task<URL?, Never>] = [:]
+    private let liveFetch: @Sendable (URL, [String: String]) async -> CargoYouTubeLiveResponse?
+    /// The upstream URL of each live segment name, by session ID.
+    private var liveSegments: [String: [String: URL]] = [:]
 
     init(
         mediaEngine: TheaterMediaEngine = .shared,
@@ -100,8 +103,10 @@ actor CargoPlaybackSessionStore {
         sponsorSegments: @escaping @Sendable (String, URL?) async -> [CargoSkipSegment] = { _, _ in [] },
         youtubeSegmentMaker: @escaping @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome = {
             await CargoYouTubeSegmenter.make(stream: $0, start: $1, length: $2, output: $3)
-        }
+        },
+        liveFetch: @escaping @Sendable (URL, [String: String]) async -> CargoYouTubeLiveResponse? = CargoYouTubeLive.liveFetch
     ) {
+        self.liveFetch = liveFetch
         self.youtubeToolCheck = youtubeToolCheck
         self.sponsorSegments = sponsorSegments
         self.mediaEngine = mediaEngine
@@ -117,6 +122,7 @@ actor CargoPlaybackSessionStore {
     func createYouTube(videoID: String) async throws -> CargoRemotePlaybackSession {
         try youtubeToolCheck()
         let stream = try await youtubeResolver(videoID)
+        if stream.isLive { return createLiveYouTube(stream: stream, videoID: videoID) }
         guard let plan = CargoHLSPlan(duration: stream.durationSeconds) else {
             throw CargoYouTubeResolveError.unavailable("YouTube gives no length for this video.")
         }
@@ -152,6 +158,100 @@ actor CargoPlaybackSessionStore {
             youtube: stream,
             skipSegments: skipSegments
         )
+    }
+
+    /// A live stream has no length and no plan. The session serves a master playlist and the resident
+    /// proxies the two media playlists and every segment (`livePlaylist`, `liveSegment`). It keeps no
+    /// position and no watched mark, because no playback writer exists for a YouTube play ID.
+    private func createLiveYouTube(stream: CargoYouTubeStream, videoID: String) -> CargoRemotePlaybackSession {
+        let probe = TheaterMediaProbe(
+            durationSeconds: nil,
+            fileSizeBytes: 0,
+            containerFormat: "mp4",
+            videoCodec: "h264",
+            audioCodec: "aac",
+            audioChannels: 2,
+            width: stream.width,
+            height: stream.height,
+            embeddedSubtitles: []
+        )
+        let target = CargoRemotePlaybackTarget(
+            libraryItemID: CargoYouTubePlayID.id(forVideo: videoID),
+            season: nil,
+            episode: nil,
+            title: stream.title,
+            fileURL: URL(fileURLWithPath: "/dev/null"),
+            scopeRoot: URL(fileURLWithPath: "/dev/null"),
+            didStartSecurityScope: false
+        )
+        return makeSession(
+            target: target,
+            engineToken: TheaterToken.generate(),
+            probe: probe,
+            mode: .hls,
+            tracks: [],
+            hlsTimestampPTS: nil,
+            hlsPlan: nil,
+            youtube: stream
+        )
+    }
+
+    /// The master playlist of a live session. Nil for any other session.
+    func liveMasterPlaylist(for id: String) -> String? {
+        guard let record = record(for: id), let stream = record.youtube, stream.isLive else { return nil }
+        return CargoYouTubeLive.masterPlaylist(stream: stream, sessionID: id)
+    }
+
+    /// One media playlist of a live session, with its segment lines pointed at the resident. When YouTube
+    /// answers HTTP 403, the URLs expired: the resident reads the video again once and tries once more.
+    func livePlaylist(for id: String, track: String) async -> String? {
+        guard var stream = record(for: id)?.youtube, stream.isLive else { return nil }
+        for attempt in 0..<2 {
+            guard let url = track == CargoYouTubeLive.video ? stream.videoURL : stream.audioURL,
+                  let response = await liveFetch(url, stream.headers) else { return nil }
+            if response.status == 403, attempt == 0 {
+                guard let fresh = await refreshLive(session: id, stale: stream) else { return nil }
+                stream = fresh
+                continue
+            }
+            guard (200..<300).contains(response.status),
+                  let text = String(data: response.data, encoding: .utf8), text.hasPrefix("#EXTM3U"),
+                  sessions[id] != nil else { return nil }
+            let result = CargoYouTubeLive.rewrite(text, base: url, track: track, sessionID: id)
+            liveSegments[id] = CargoYouTubeLive.trimmed((liveSegments[id] ?? [:]).merging(result.segments) { _, new in new })
+            return result.text
+        }
+        return nil
+    }
+
+    /// One segment of a live session. The resident fetches it from YouTube at the request, with the same
+    /// 403 rule as `livePlaylist`.
+    func liveSegment(for id: String, name: String) async -> (data: Data, contentType: String)? {
+        guard var stream = record(for: id)?.youtube, stream.isLive,
+              let track = CargoYouTubeLive.track(ofSegmentName: name) else { return nil }
+        for attempt in 0..<2 {
+            guard let url = liveSegments[id]?[name], let response = await liveFetch(url, stream.headers) else { return nil }
+            if response.status == 403, attempt == 0 {
+                guard let fresh = await refreshLive(session: id, stale: stream) else { return nil }
+                stream = fresh
+                // The new playlist holds the new URL of this segment.
+                _ = await livePlaylist(for: id, track: track)
+                continue
+            }
+            guard (200..<300).contains(response.status), !response.data.isEmpty else { return nil }
+            let fallback = name.hasSuffix(".mp4") ? "video/mp4" : "video/mp2t"
+            return (response.data, response.contentType ?? fallback)
+        }
+        return nil
+    }
+
+    /// Reads a live video again and keeps the new URLs on the session. Another request may have done it
+    /// already: then the session holds a newer stream and the resident uses that.
+    private func refreshLive(session id: String, stale: CargoYouTubeStream) async -> CargoYouTubeStream? {
+        if let current = sessions[id]?.youtube, current != stale { return current }
+        guard let fresh = try? await youtubeResolver(stale.videoID), fresh.isLive, sessions[id] != nil else { return nil }
+        sessions[id]?.youtube = fresh
+        return fresh
     }
 
     func create(from target: CargoRemotePlaybackTarget) async throws -> CargoRemotePlaybackSession {
@@ -409,7 +509,8 @@ actor CargoPlaybackSessionStore {
             videoCodec: probe.videoCodec,
             audioCodec: probe.audioCodec,
             subtitleTracks: remoteTracks,
-            skipSegments: skipSegments
+            skipSegments: skipSegments,
+            isLive: youtube?.isLive == true ? true : nil
         )
     }
 
@@ -436,6 +537,7 @@ actor CargoPlaybackSessionStore {
     }
 
     private func release(_ record: CargoPlaybackSessionRecord) async {
+        liveSegments.removeValue(forKey: record.id)
         for key in youtubeSegmentTasks.keys where key.hasPrefix(record.id + "/") {
             youtubeSegmentTasks.removeValue(forKey: key)?.cancel()
         }

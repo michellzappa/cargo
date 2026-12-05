@@ -112,7 +112,8 @@ final class YouTubeClient {
             durationSeconds: video.contentDetails?.duration.flatMap(CargoYouTubeDuration.seconds(fromISO8601:)),
             viewCount: video.statistics?.viewCount.flatMap { Int($0) },
             description: snippet.description ?? "",
-            thumbnailURL: snippet.thumbnails?.large
+            thumbnailURL: snippet.thumbnails?.large,
+            isLive: snippet.liveBroadcastContent == "live" ? true : nil
         )
     }
 
@@ -161,10 +162,11 @@ final class YouTubeClient {
         let details = try await videoDetails(ids: ids, part: "snippet,contentDetails")
         let hits = ids.compactMap { id -> CargoSearchHit? in
             guard let video = details[id], let snippet = video.snippet else { return nil }
-            // Skip live and upcoming broadcasts and videos that are private or gone.
-            if (snippet.liveBroadcastContent ?? "none") != "none" { return nil }
+            // Skip upcoming broadcasts and videos that are private or gone. A live stream stays, with a LIVE badge.
+            let broadcast = snippet.liveBroadcastContent ?? "none"
+            if broadcast == "upcoming" { return nil }
             let seconds = video.contentDetails?.duration.flatMap(CargoYouTubeDuration.seconds(fromISO8601:))
-            if seconds == 0 { return nil }
+            if seconds == 0 && broadcast != "live" { return nil }
             return Self.hit(
                 id: id, title: CargoListPage.decodeEntities(snippet.title), snippet: snippet, durationSeconds: seconds
             )
@@ -211,8 +213,8 @@ final class YouTubeClient {
             "part": "snippet", "type": "video", "maxResults": String(Self.maxResults), "q": query
         ])
         let items = try Self.decode(SearchResponse.self, from: body).items
-        // Live and upcoming broadcasts have no file to fetch.
-        let candidates = items.filter { $0.id.videoId != nil && ($0.snippet.liveBroadcastContent ?? "none") == "none" }
+        // Live streams stay (Play now only). Upcoming broadcasts have nothing to play yet, so they go.
+        let candidates = items.filter { $0.id.videoId != nil && ($0.snippet.liveBroadcastContent ?? "none") != "upcoming" }
         guard !candidates.isEmpty else { return [] }
         let ids = candidates.compactMap(\.id.videoId)
         let details = try await videoDetails(ids: ids, part: "contentDetails")
@@ -220,7 +222,7 @@ final class YouTubeClient {
             guard let id = item.id.videoId else { return nil }
             let seconds = details[id]?.contentDetails?.duration.flatMap(CargoYouTubeDuration.seconds(fromISO8601:))
             // A zero length marks a live stream or a premiere that has not started.
-            if seconds == 0 { return nil }
+            if seconds == 0 && item.snippet.liveBroadcastContent != "live" { return nil }
             return Self.hit(
                 id: id, title: CargoListPage.decodeEntities(item.snippet.title), snippet: item.snippet,
                 durationSeconds: seconds
@@ -248,8 +250,9 @@ final class YouTubeClient {
             artworkURL: snippet.thumbnails?.best,
             ref: .youtubeVideo(id: id),
             channel: snippet.channelTitle,
-            durationSeconds: durationSeconds,
-            publishedAt: snippet.publishedAt
+            durationSeconds: snippet.liveBroadcastContent == "live" ? nil : durationSeconds,
+            publishedAt: snippet.publishedAt,
+            isLive: snippet.liveBroadcastContent == "live" ? true : nil
         )
     }
 

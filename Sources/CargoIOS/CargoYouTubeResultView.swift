@@ -25,6 +25,7 @@ struct CargoYouTubeResultView: View {
                 .frame(width: 128, height: 72)
                 .clipped()
                 VStack(alignment: .leading, spacing: 4) {
+                    if row.isLive { CargoLiveBadge() }
                     Text(row.title)
                         .font(.headline)
                         .lineLimit(2)
@@ -41,7 +42,7 @@ struct CargoYouTubeResultView: View {
             }
             .buttonStyle(.plain)
             HStack(spacing: 10) {
-                CargoYouTubeGetButton(videoID: row.videoID)
+                if !row.isLive { CargoYouTubeGetButton(videoID: row.videoID) }
                 if model.isYouTubeReady {
                     CargoPlayButton(
                         itemID: row.playID, style: .action, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
@@ -61,7 +62,7 @@ struct CargoYouTubeResultView: View {
 
     @ViewBuilder
     private var menu: some View {
-        if getState.canGet {
+        if getState.canGet, !row.isLive {
             Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) {
                 Task { await model.getYouTube(videoID: row.videoID) }
             }

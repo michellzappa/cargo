@@ -112,7 +112,8 @@ enum CargoCLI {
       youtube play <link or id> [--screen <name or id>]
                                stream a YouTube video through the resident (Play now), with no download. With --screen
                                the screen plays it, like a Library item. Without it, cargoctl opens a session on the
-                               resident and prints it. Needs yt-dlp and ffmpeg. Saves no position.
+                               resident and prints it. Needs yt-dlp and ffmpeg. Saves no position. Plays a live
+                               stream too (the session has isLive and no length).
       youtube get <link or id> download one YouTube video into the YouTube shelf (yt-dlp, one job at a time). Prints
                                the job. Needs yt-dlp, deno and ffmpeg. Refuses live streams and videos that need a login.
       youtube jobs             the YouTube download jobs, newest first: state, progress and the error of a failed job

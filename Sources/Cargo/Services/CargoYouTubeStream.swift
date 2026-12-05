@@ -14,6 +14,11 @@ struct CargoYouTubeStream: Equatable, Sendable {
     let headers: [String: String]
     let width: Int?
     let height: Int?
+    /// True for a live stream. `videoURL` and `audioURL` are then HLS media playlists. The resident
+    /// proxies them: it serves a rewritten playlist and fetches each segment on request, with no ffmpeg.
+    var isLive = false
+    /// The video bit rate of a live stream, in bits per second, for the master playlist.
+    var bitsPerSecond: Int?
 }
 
 enum CargoYouTubeResolveError: LocalizedError, Equatable, Sendable {
@@ -29,7 +34,7 @@ enum CargoYouTubeResolveError: LocalizedError, Equatable, Sendable {
         case .toolMissing(let tool):
             "Play now needs \(tool) on the resident Mac. Install it with: brew install \(tool)"
         case .live:
-            "Cargo cannot stream a live or upcoming YouTube video."
+            "This YouTube broadcast has not started yet. Cargo plays a live stream only while it is on air."
         case .loginRequired:
             "This video needs a login or a membership. Cargo never uses browser cookies, so it cannot play it."
         case .unavailable(let detail):
@@ -52,12 +57,13 @@ enum CargoYouTubeFormats {
             throw CargoYouTubeResolveError.failed("The answer was not JSON.")
         }
         let status = root["live_status"] as? String
-        if root["is_live"] as? Bool == true || status == "is_live" || status == "is_upcoming" {
-            throw CargoYouTubeResolveError.live
-        }
+        if status == "is_upcoming" { throw CargoYouTubeResolveError.live }
         if let availability = root["availability"] as? String,
            ["needs_auth", "subscriber_only", "premium_only"].contains(availability) {
             throw CargoYouTubeResolveError.loginRequired
+        }
+        if root["is_live"] as? Bool == true || status == "is_live" {
+            return try selectLive(from: root, videoID: videoID)
         }
         guard let duration = number(root["duration"]), duration > 0 else {
             throw CargoYouTubeResolveError.unavailable("YouTube gives no length for this video.")
@@ -119,6 +125,67 @@ enum CargoYouTubeFormats {
             headers: headers,
             width: number(video["width"]).map(Int.init),
             height: height(video) > 0 ? height(video) : nil
+        )
+    }
+
+    /// Picks the HLS media playlists of a live stream. YouTube serves live video and audio as separate
+    /// playlists (`protocol` m3u8). The video is the best H.264 variant up to `maximumHeight`. The audio
+    /// is the AAC playlist with the highest format ID, which is the highest bit rate.
+    static func selectLive(from root: [String: Any], videoID: String) throws -> CargoYouTubeStream {
+        let formats = (root["formats"] as? [[String: Any]] ?? []).filter { format in
+            guard let url = format["url"] as? String, URL(string: url) != nil else { return false }
+            return (format["protocol"] as? String ?? "").hasPrefix("m3u8")
+        }
+        func codec(_ format: [String: Any], _ key: String) -> String {
+            (format[key] as? String)?.lowercased() ?? "none"
+        }
+        func height(_ format: [String: Any]) -> Int { number(format["height"]).map(Int.init) ?? 0 }
+        func rate(_ format: [String: Any]) -> Double { number(format["tbr"]) ?? 0 }
+        var video: [String: Any]?
+        for format in formats where codec(format, "vcodec").hasPrefix("avc1") && height(format) > 0
+            && height(format) <= maximumHeight && codec(format, "acodec") == "none" {
+            if let current = video, (height(current), rate(current)) >= (height(format), rate(format)) { continue }
+            video = format
+        }
+        var audio: [String: Any]?
+        for format in formats where codec(format, "vcodec") == "none" && height(format) == 0 {
+            let id = Int(format["format_id"] as? String ?? "") ?? 0
+            if let current = audio, (Int(current["format_id"] as? String ?? "") ?? 0) >= id { continue }
+            audio = format
+        }
+        // A muxed variant (video and audio in one playlist) needs no audio playlist.
+        var muxed: [String: Any]?
+        if video == nil || audio == nil {
+            for format in formats where codec(format, "vcodec").hasPrefix("avc1") && codec(format, "acodec") != "none"
+                && height(format) > 0 && height(format) <= maximumHeight {
+                if let current = muxed, height(current) >= height(format) { continue }
+                muxed = format
+            }
+        }
+        let chosen: [String: Any]
+        let audioFormat: [String: Any]?
+        if let video, let audio {
+            chosen = video
+            audioFormat = audio
+        } else if let muxed {
+            chosen = muxed
+            audioFormat = nil
+        } else {
+            throw CargoYouTubeResolveError.noFormat
+        }
+        let headers = (chosen["http_headers"] as? [String: Any] ?? root["http_headers"] as? [String: Any] ?? [:])
+            .compactMapValues { $0 as? String }
+        return CargoYouTubeStream(
+            videoID: videoID,
+            title: (root["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? videoID,
+            durationSeconds: 0,
+            videoURL: URL(string: chosen["url"] as! String)!,
+            audioURL: audioFormat.flatMap { ($0["url"] as? String).flatMap(URL.init(string:)) },
+            headers: headers,
+            width: number(chosen["width"]).map(Int.init),
+            height: height(chosen) > 0 ? height(chosen) : nil,
+            isLive: true,
+            bitsPerSecond: rate(chosen) > 0 ? Int(rate(chosen) * 1000) : nil
         )
     }
 

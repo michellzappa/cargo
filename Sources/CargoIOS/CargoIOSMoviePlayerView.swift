@@ -366,15 +366,21 @@ struct CargoIOSMoviePlayerView: View {
 
             VStack(spacing: 4) {
                 HStack(spacing: 24) {
-                    Button("Back 15 Seconds", systemImage: "gobackward.15") { skip(-15) }
+                    if !session.isLiveStream {
+                        Button("Back 15 Seconds", systemImage: "gobackward.15") { skip(-15) }
+                    }
                     Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill") {
                         togglePlayback()
                     }
-                    Button("Forward 15 Seconds", systemImage: "goforward.15") { skip(15) }
+                    if !session.isLiveStream {
+                        Button("Forward 15 Seconds", systemImage: "goforward.15") { skip(15) }
+                    }
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.circle)
+
+                if session.isLiveStream { CargoLiveBadge() }
 
                 if let duration {
                     Slider(value: $playhead, in: 0...duration, onEditingChanged: finishScrubbing)

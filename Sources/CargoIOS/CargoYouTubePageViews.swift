@@ -67,6 +67,7 @@ struct CargoYouTubeVideoPage: View {
                 Text(channel).font(.subheadline).foregroundStyle(.secondary)
             }
         }
+        if detail.isLive == true { CargoLiveBadge() }
         if !detail.metaLine.isEmpty {
             Text(detail.metaLine).font(.footnote).foregroundStyle(.secondary)
         }
@@ -105,7 +106,7 @@ struct CargoYouTubeVideoPage: View {
                     menuItem: CargoTitleMenu.playNow, onLocal: { openingPlayback = $0 }
                 )
             }
-            CargoYouTubeGetButton(videoID: videoID)
+            if detail.isLive != true { CargoYouTubeGetButton(videoID: videoID) }
             moreMenu(detail, item: item, state: state)
         }
     }
