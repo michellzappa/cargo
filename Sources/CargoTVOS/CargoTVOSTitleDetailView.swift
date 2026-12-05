@@ -458,7 +458,7 @@ struct CargoTVOSTitleDetailView: View {
                     }
                     .overlay { if pending { ProgressView() } }
                     .opacity(available ? 1 : 0.45)
-                    .hoverEffect(.highlight)
+                    .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(episode.title == "Episode \(episode.episodeNumber)" ? episode.title : "\(episode.episodeNumber). \(episode.title)")
                         .font(.cargoCardTitle)

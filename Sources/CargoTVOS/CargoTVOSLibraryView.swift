@@ -525,7 +525,7 @@ struct CargoTVOSPosterButton: View {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
                     .overlay(alignment: .topTrailing) { CargoTVOSTitleMarks(item: item) }
-                    .hoverEffect(.highlight)
+                    .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .font(.cargoCardTitle)
@@ -675,7 +675,7 @@ private struct CargoTVOSContinueCard: View {
                             ProgressView()
                         }
                     }
-                    .hoverEffect(.highlight)
+                    .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .font(.cargoCardTitle)

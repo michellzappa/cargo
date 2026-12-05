@@ -178,6 +178,35 @@ struct CargoTVOSArtwork: View {
     }
 }
 
+private struct CargoTVOSFocusRing<Outline: InsettableShape>: ViewModifier {
+    let outline: Outline
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isFocused {
+                    outline
+                        .strokeBorder(CargoTVOSTheme.accent, lineWidth: contrast == .increased ? 6 : 4)
+                        .shadow(color: CargoTVOSTheme.accent.opacity(0.35), radius: 16)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+extension View {
+    func cargoFocusRing<Outline: InsettableShape>(_ outline: Outline) -> some View {
+        modifier(CargoTVOSFocusRing(outline: outline))
+    }
+
+    func cargoFocusedArtwork() -> some View {
+        cargoFocusRing(CargoTVOSTheme.artworkShape).hoverEffect(.highlight)
+    }
+}
+
 extension CargoRemoteLibraryItem {
     var posterImageURL: URL? { CargoTVOSTheme.imageURL(metadata?.posterURL, width: "w500") }
     var fallbackSymbol: String { kind == .video ? "play.rectangle" : kind == .movie ? "film" : "tv" }

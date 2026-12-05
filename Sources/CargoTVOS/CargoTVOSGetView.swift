@@ -380,6 +380,7 @@ struct CargoTVOSGetTitleView: View {
                                 CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
                                     .frame(width: 130, height: 130)
                                     .clipShape(Circle())
+                                    .cargoFocusRing(Circle())
                                     .hoverEffect(.highlight)
                                 Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
                                 if let role = member.role, !role.isEmpty {
