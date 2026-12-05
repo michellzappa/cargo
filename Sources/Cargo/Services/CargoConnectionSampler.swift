@@ -39,10 +39,17 @@ final class CargoConnectionSampler {
             }
         }
         let metrics = CargoConnectionMetrics(
-            sampledAt: Date(), cpuPercent: cpuPercent, uploadBitsPerSecond: uploadBitsPerSecond
+            sampledAt: Date(), cpuPercent: cpuPercent, uploadBitsPerSecond: uploadBitsPerSecond,
+            loadAverage: Self.loadAverage(), cores: ProcessInfo.processInfo.activeProcessorCount
         )
         latest = metrics
         return metrics
+    }
+
+    /// The one-minute load average, from `getloadavg`.
+    static func loadAverage() -> Double? {
+        var loads = [Double](repeating: 0, count: 1)
+        return getloadavg(&loads, 1) == 1 ? loads[0] : nil
     }
 
     private static func cpuCounters() -> host_cpu_load_info? {

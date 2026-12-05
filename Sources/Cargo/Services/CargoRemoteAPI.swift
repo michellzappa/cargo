@@ -205,6 +205,8 @@ final class CargoRemoteAPIRouter {
     private let connectionSampler: CargoConnectionSampler
     private let streamMetrics: CargoStreamMetrics
     private let cpuSampler: CargoProcessCPUSampler
+    private let buildThrottle: CargoBuildThrottle?
+    private let healthLogger = Logger(subsystem: "app.cargo.Cargo", category: "playback-health")
 
     init(
         controller: CargoRemoteControlling,
@@ -219,8 +221,10 @@ final class CargoRemoteAPIRouter {
         waker: CargoScreenWaking? = nil,
         connectionSampler: CargoConnectionSampler = CargoConnectionSampler(),
         streamMetrics: CargoStreamMetrics = CargoStreamMetrics(),
-        cpuSampler: CargoProcessCPUSampler = CargoProcessCPUSampler()
+        cpuSampler: CargoProcessCPUSampler = CargoProcessCPUSampler(),
+        buildThrottle: CargoBuildThrottle? = nil
     ) {
+        self.buildThrottle = buildThrottle
         self.streamMetrics = streamMetrics
         self.cpuSampler = cpuSampler
         self.knownScreens = knownScreens
@@ -424,6 +428,9 @@ final class CargoRemoteAPIRouter {
             case "GET": return success(Array(recentPlaybackErrors.reversed()), requestID: requestID)
             default: throw CargoRemoteAPIError.methodNotAllowed
             }
+        case "/v1/playback/health":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try recordPlaybackHealth(request, requestID: requestID)
         case "/v1/playback/check":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await checkPlayback(request, requestID: requestID)
@@ -694,6 +701,39 @@ final class CargoRemoteAPIRouter {
         ))
         if recentPlaybackErrors.count > Self.recentPlaybackErrorLimit {
             recentPlaybackErrors.removeFirst(recentPlaybackErrors.count - Self.recentPlaybackErrorLimit)
+        }
+        return success(report, requestID: requestID)
+    }
+
+    /// Stores a player's buffer, rate and stalls on its stream, and logs a
+    /// stall with what the resident saw at that moment: Mac load, Cargo's send
+    /// rate and the time since its last byte. `cargoctl logs` shows it.
+    private func recordPlaybackHealth(_ request: CargoAPIRequest, requestID: String) throws -> CargoAPIResponse {
+        let report: CargoPlaybackHealthReport = try decodePresenceBody(request, message: "Expected a JSON playback health report.")
+        guard report.playbackSessionID.count <= 128, report.platform.count <= 64 else {
+            throw CargoRemoteAPIError.badRequest("The playback health report is too long.")
+        }
+        let stream = streamMetrics.recordPlayer(report)
+        let metrics = connectionSampler.sample()
+        let context = CargoStallContext(
+            loadAverage: metrics.loadAverage,
+            cores: metrics.cores,
+            secondsSinceLastByte: stream?.secondsSinceLastByte,
+            sendBitsPerSecond: stream?.rateBitsPerSecond,
+            sourceBitsPerSecond: stream?.info.sourceBitsPerSecond,
+            buildsThrottled: buildThrottle?.throttledCount ?? 0
+        )
+        let title = stream.map { "\($0.info.client) \($0.info.title)" } ?? "unknown stream"
+        let player = CargoStallContext.playerText(report)
+        switch report.event {
+        case .stallStart:
+            healthLogger.error("stall started: \(title, privacy: .public) | player \(player, privacy: .public) | resident \(context.text, privacy: .public) | likely \(context.likelyCause, privacy: .public)")
+        case .stallEnd:
+            healthLogger.info("stall ended after \(report.stallSeconds ?? -1, privacy: .public) s: \(title, privacy: .public) | player \(player, privacy: .public) | resident \(context.text, privacy: .public)")
+        case .sample:
+            if let buffered = report.bufferedSeconds, buffered < CargoStallContext.lowBufferSeconds {
+                healthLogger.info("buffer low: \(title, privacy: .public) | player \(player, privacy: .public) | resident \(context.text, privacy: .public)")
+            }
         }
         return success(report, requestID: requestID)
     }

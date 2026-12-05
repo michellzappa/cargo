@@ -2513,6 +2513,11 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         let _: CargoPlaybackErrorReport = try await post("v1/playback/errors", body: report)
     }
 
+    /// Sends the player's buffer, measured rate and stalls to the resident.
+    public func reportPlaybackHealth(_ report: CargoPlaybackHealthReport) async throws {
+        let _: CargoPlaybackHealthReport = try await post("v1/playback/health", body: report, timeout: 5)
+    }
+
     public func updatePlaybackProgress(
         _ update: CargoRemotePlaybackProgressUpdate
     ) async throws -> CargoRemotePlaybackProgressUpdateResult {

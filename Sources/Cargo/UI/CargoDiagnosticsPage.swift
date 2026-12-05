@@ -9,6 +9,7 @@ final class CargoDiagnosticsPage: SettingsForm {
     private let sampler: CargoConnectionSampler
     private let cpuSampler: CargoProcessCPUSampler
     private let streamMetrics: CargoStreamMetrics
+    private let buildThrottle: CargoBuildThrottle
     private let playerRegistry: CargoRemotePlayerRegistry
     private let listenerStatus: () -> String
     private let listener = SettingsForm.label("")
@@ -20,6 +21,7 @@ final class CargoDiagnosticsPage: SettingsForm {
     private let ytDlp = SettingsForm.label("")
     private let players = SettingsForm.label("", wraps: true)
     private let streams = SettingsForm.label("", wraps: true)
+    private let builds = SettingsForm.label("")
     private let chart = NSHostingView(rootView: CargoDiagnosticsChart(samples: []))
     private var samples: [CargoConnectionMetrics] = []
     private var samplingTask: Task<Void, Never>?
@@ -28,12 +30,14 @@ final class CargoDiagnosticsPage: SettingsForm {
         sampler: CargoConnectionSampler,
         cpuSampler: CargoProcessCPUSampler,
         streamMetrics: CargoStreamMetrics,
+        buildThrottle: CargoBuildThrottle,
         playerRegistry: CargoRemotePlayerRegistry,
         listenerStatus: @escaping () -> String
     ) {
         self.sampler = sampler
         self.cpuSampler = cpuSampler
         self.streamMetrics = streamMetrics
+        self.buildThrottle = buildThrottle
         self.playerRegistry = playerRegistry
         self.listenerStatus = listenerStatus
         super.init()
@@ -46,7 +50,7 @@ final class CargoDiagnosticsPage: SettingsForm {
         row("Mac CPU", cpu)
         row("Mac upload", upload)
         row("Last minute", chart)
-        note("Cargo counts everything Cargo does, such as sync and metadata, not only streaming. ffmpeg is its child processes (ffmpeg and ffprobe), and its time is part of the Cargo number. Mac upload includes Cargo and other Ethernet and Wi-Fi traffic.")
+        note("Cargo counts everything Cargo does, such as sync and metadata, not only streaming. ffmpeg is its child processes (ffmpeg and ffprobe), and its time is part of the Cargo number. Load counts the processes that run or wait for a core. CPU tops out at 100%, so it can look fine while a load far above the core count means the Mac is swamped. Mac upload includes Cargo and other Ethernet and Wi-Fi traffic.")
 
         section("Playback")
         row("Streams", streams)
@@ -54,11 +58,23 @@ final class CargoDiagnosticsPage: SettingsForm {
         row("Media transfers", transfers)
         row("Last media delivery", delivery)
         row("Problems", problems)
-        note("A seek or a player closing can interrupt a transfer. Counts are for this Cargo run.")
+        note("A seek or a player closing can interrupt a transfer. Counts are for this Cargo run. The player part of a stream line comes from the screen: the rate it gets, how many seconds it has loaded ahead, and how often it stalled. Cargo logs each stall with the Mac load and its own send rate at that moment.")
+        row("Builds", builds)
+        let throttleSwitch = NSButton(
+            checkboxWithTitle: "Slow down builds while a stream plays", target: self, action: #selector(toggleBuildThrottle(_:))
+        )
+        throttleSwitch.state = buildThrottle.isEnabled ? .on : .off
+        row("", throttleSwitch)
+        note("While a screen plays, CI jobs, xcodebuild, swift-build and Gradle run at low priority. They go back to normal 30 seconds after the last stream ends. Builds still finish, just slower.")
 
         section("YouTube")
         row("yt-dlp", ytDlp)
         note("YouTube breaks old yt-dlp versions often. When a download fails with an extractor error, run brew upgrade yt-dlp.")
+    }
+
+    @objc private func toggleBuildThrottle(_ sender: NSButton) {
+        buildThrottle.isEnabled = sender.state == .on
+        update()
     }
 
     /// Reads `yt-dlp --version` off the main actor. It runs when the page opens, not every second.
@@ -108,6 +124,9 @@ final class CargoDiagnosticsPage: SettingsForm {
         let share = cpuSampler.sample()
         cpu.stringValue = metrics.cpuPercent.map { total in
             var text = Self.percent(total)
+            if let load = metrics.loadAverage, let cores = metrics.cores {
+                text += " · load \(String(format: "%.1f", load)) on \(cores) cores"
+            }
             if let share {
                 text += " · Cargo \(Self.percent(share.cargoPercent)) (ffmpeg \(Self.percent(share.childPercent)))"
             }
@@ -131,6 +150,10 @@ final class CargoDiagnosticsPage: SettingsForm {
 
         let active = streamMetrics.streams()
         self.streams.stringValue = active.isEmpty ? "No active streams" : active.map(\.summary).joined(separator: "\n")
+
+        builds.stringValue = !buildThrottle.isEnabled ? "Off"
+            : buildThrottle.isActive ? "\(buildThrottle.throttledCount) processes at low priority"
+            : "Normal priority"
 
         let screens = playerRegistry.players().filter { $0.status != .idle && $0.status != .ended }
         players.stringValue = screens.isEmpty ? "No active screens" : screens.map { screen in

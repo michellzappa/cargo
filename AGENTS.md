@@ -206,6 +206,24 @@ resident logs it with the file and stream mode of the session. A changed
 `errorMessage` in a player state is logged too, and so is the reason of every
 refused request. Read them with `cargoctl logs`.
 
+Players also post a `CargoPlaybackHealthReport` to `/v1/playback/health`
+(`CargoPlaybackHealthMonitor` in CargoShared): every 10 s while playing,
+and at each stall start and end (`AVPlayerItem.playbackStalledNotification`).
+It carries the buffer ahead, the access log observed rate and the stall count.
+The resident stores it on the stream (a report keeps a stream alive past the
+15 s idle limit) and logs stalls under category `playback-health` with
+`CargoStallContext`: load average, send rate, seconds since the last byte and
+a likely cause. The monitor sets `preferredForwardBufferDuration` to 300 s.
+
+`CargoBuildThrottle` puts build processes in `PRIO_DARWIN_BG` while a stream
+plays: `Runner.Worker` under `~/actions-runners`, `xcodebuild`, `swift-build`,
+JDK java under `~/opt`, and their descendants, own user only. Children inherit
+the band. It restores normal priority 30 s after the last stream, at quit and
+at launch. The switch is the `throttleBuildsDuringPlayback` default.
+While a stream plays, Cargo also holds a `ProcessInfo` activity
+(user initiated, latency critical, no idle sleep), so App Nap does not slow
+the windowless resident.
+
 H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.

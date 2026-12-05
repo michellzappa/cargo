@@ -191,6 +191,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Streams, devices, CPU and connection quality | ✓ | ✓ | – | ✓ |  |
+| Player stall reports, buffer and rate, and builds slowed while a stream plays | ✓ | ✓ | ✓ | ✓ |  |
 | Cargo's unified log | – | – | – | ✓ |  |
 
 ## Top Shelf
