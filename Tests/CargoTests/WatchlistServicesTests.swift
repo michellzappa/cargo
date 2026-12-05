@@ -36,6 +36,7 @@ final class WatchlistServicesTests: XCTestCase {
         XCTAssertEqual(report(mine: []).statuses["tmdb:movie:1"], .notOnMine)
     }
 
+    @MainActor
     func testAvailabilityCarriesLinkAndMine() {
         let netflix = offer(8, "Netflix"), max = offer(1899, "Max")
         let found = CargoRemoteController.availability(
