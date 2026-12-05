@@ -589,7 +589,7 @@ struct CargoLibraryView: View {
                             } label: {
                                 CargoPosterCard(
                                     title: item.title, subtitle: detail(for: item), posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item), marks: []
+                                    badge: statusBadge(for: item, excluding: .noSubtitles), marks: []
                                 )
                                 .frame(width: 128)
                             }
@@ -694,7 +694,7 @@ struct CargoLibraryView: View {
                                     title: item.title,
                                     subtitle: detail(for: item),
                                     posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item),
+                                    badge: statusBadge(for: item, excluding: .noSubtitles),
                                     marks: model.titleMarks(for: item.personalTitle)
                                 )
                             }
@@ -802,11 +802,10 @@ struct CargoLibraryView: View {
         return result
     }
 
-    private func statusBadge(for item: CargoRemoteLibraryItem) -> String? {
+    private func statusBadge(for item: CargoRemoteLibraryItem, excluding kind: CargoHealthKind? = nil) -> String? {
         if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.label }
         if let leaving = model.snapshot?.libraryCleanup?.badge(forLibraryItem: item.id) { return leaving }
-        if let health = model.snapshot?.fileHealth?.badge(forLibraryItem: item.id) { return health }
-        return nil
+        return model.snapshot?.fileHealth?.badge(forLibraryItem: item.id, excluding: kind)
     }
 
     private func badge(for item: CargoRemoteLibraryItem) -> String? {
