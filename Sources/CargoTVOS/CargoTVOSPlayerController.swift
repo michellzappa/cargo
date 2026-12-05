@@ -68,11 +68,51 @@ final class CargoTVOSPlayerController {
     func selectSubtitle(trackID: String?) {
         guard let item = player?.currentItem, let group = subtitleGroup else { return }
         guard let trackID else {
-            if group.allowsEmptySelection { item.select(nil, in: group) }
+            if group.allowsEmptySelection {
+                item.select(nil, in: group)
+                rememberSubtitleSelection(nil)
+            }
             return
         }
         guard let index = Self.index(of: trackID, prefix: Self.subtitlePrefix), index < group.options.count else { return }
         item.select(group.options[index], in: group)
+        rememberSubtitleSelection(group.options[index])
+    }
+
+    func configureSubtitles(_ group: AVMediaSelectionGroup, for item: AVPlayerItem) {
+        subtitleGroup = group
+        let preference = CargoPlaybackSubtitlePreference(
+            storageValue: UserDefaults.standard.string(forKey: CargoPlaybackSubtitlePreference.storageKey)
+        )
+        if preference == .off, group.allowsEmptySelection {
+            item.select(nil, in: group)
+        } else if preference != .off {
+            let preferredLanguage: String? = if case let .language(code) = preference { code } else { nil }
+            let languages = [preferredLanguage].compactMap { $0 }
+                + Locale.preferredLanguages.compactMap { CargoPlaybackSubtitlePreference.languageCode(from: $0) }
+            let fullTracks = group.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+            let tracks = fullTracks.isEmpty ? group.options : fullTracks
+            let track = languages.lazy.compactMap { language in
+                tracks.first { CargoPlaybackSubtitlePreference.languageCode(from: $0.extendedLanguageTag) == language }
+            }.first ?? group.defaultOption.flatMap { tracks.contains($0) ? $0 : nil } ?? tracks.first
+            if let track { item.select(track, in: group) }
+        }
+    }
+
+    func userSelectedMediaOption(_ selected: AVMediaSelectionOption?, in group: AVMediaSelectionGroup) {
+        guard group == subtitleGroup else { return }
+        rememberSubtitleSelection(selected)
+    }
+
+    private func rememberSubtitleSelection(_ selected: AVMediaSelectionOption?) {
+        let preference: CargoPlaybackSubtitlePreference
+        if let selected {
+            preference = CargoPlaybackSubtitlePreference.languageCode(from: selected.extendedLanguageTag)
+                .map(CargoPlaybackSubtitlePreference.language) ?? .system
+        } else {
+            preference = .off
+        }
+        UserDefaults.standard.set(preference.storageValue, forKey: CargoPlaybackSubtitlePreference.storageKey)
     }
 
     func selectAudio(trackID: String) {

@@ -56,12 +56,6 @@ struct CargoTVOSPlayerView: View {
         get { controller.failure }
         nonmutating set { controller.failure = newValue }
     }
-    @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = "system"
-
-    private var subtitlePreference: CargoPlaybackSubtitlePreference {
-        CargoPlaybackSubtitlePreference(storageValue: subtitlePreferenceValue)
-    }
-
     private var episodeSubtitle: String? {
         guard let season = session.season, let episode = session.episode else { return nil }
         return "Season \(season), Episode \(episode)"
@@ -75,6 +69,7 @@ struct CargoTVOSPlayerView: View {
                 if isReady, failure == nil {
                     CargoTVOSSystemPlayer(
                         player: player,
+                        playback: controller,
                         nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
                         showsCancel: autoplayStarted,
                         sleepTimer: controller.sleepTimer,
@@ -327,9 +322,7 @@ struct CargoTVOSPlayerView: View {
         let item = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.allowsExternalPlayback = false
-        if subtitlePreference != .system {
-            await loadSubtitles(from: asset, for: item)
-        }
+        await loadSubtitles(from: asset, for: item)
         guard !Task.isCancelled else { return }
         controller.player = newPlayer
     }
@@ -343,10 +336,7 @@ struct CargoTVOSPlayerView: View {
     private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
         let group = try? await asset.loadMediaSelectionGroup(for: .legible)
         guard !Task.isCancelled else { return }
-        controller.subtitleGroup = group
-        if subtitlePreference != .system, let group {
-            applySubtitlePreference(subtitlePreference, to: item, in: group)
-        }
+        if let group { controller.configureSubtitles(group, for: item) }
     }
 
     private func seekAndPlay() async {
@@ -392,31 +382,6 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
-    private func applySubtitlePreference(
-        _ preference: CargoPlaybackSubtitlePreference,
-        to item: AVPlayerItem,
-        in group: AVMediaSelectionGroup
-    ) {
-        let resolved = preference.resolved(for: group.options.map(\.extendedLanguageTag))
-        switch resolved {
-        case .system:
-            item.selectMediaOptionAutomatically(in: group)
-        case .off:
-            if group.allowsEmptySelection {
-                item.select(nil, in: group)
-            } else {
-                item.selectMediaOptionAutomatically(in: group)
-            }
-        case let .language(languageCode):
-            guard let option = group.options.first(where: {
-                CargoPlaybackSubtitlePreference.languageCode(from: $0.extendedLanguageTag) == languageCode
-            }) else {
-                item.selectMediaOptionAutomatically(in: group)
-                return
-            }
-            item.select(option, in: group)
-        }
-    }
 }
 
 /// `AVPlayerViewController` with no Cargo controls drawn over it. Next
@@ -424,6 +389,7 @@ struct CargoTVOSPlayerView: View {
 /// transport bar menu. Episodes is a tab in the info panel.
 private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
+    let playback: CargoTVOSPlayerController
     let nextEpisodeTitle: String?
     let showsCancel: Bool
     let sleepTimer: CargoSleepTimer?
@@ -434,9 +400,29 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let onPlayEpisode: (CargoEpisodeKey) -> Void
     let onSetSleepTimer: (CargoSleepTimerSetting) -> Void
 
+    @MainActor
+    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
+        var playback: CargoTVOSPlayerController
+
+        init(playback: CargoTVOSPlayerController) {
+            self.playback = playback
+        }
+
+        func playerViewController(
+            _ playerViewController: AVPlayerViewController,
+            didSelect option: AVMediaSelectionOption?,
+            in group: AVMediaSelectionGroup
+        ) {
+            playback.userSelectedMediaOption(option, in: group)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(playback: playback) }
+
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = player
+        controller.delegate = context.coordinator
         // Match the display to the frame rate and dynamic range of the file.
         controller.appliesPreferredDisplayCriteriaAutomatically = true
         controller.transportBarIncludesTitleView = true
@@ -451,6 +437,7 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        context.coordinator.playback = playback
         if controller.player !== player { controller.player = player }
         controller.transportBarCustomMenuItems = [sleepTimerMenu()]
         var actions: [UIAction] = []
