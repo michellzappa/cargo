@@ -384,15 +384,11 @@
       "area": "Import from Link",
       "surfaces": {
         "mac": "ships",
-        "ios": "partial",
+        "ios": "ships",
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "iPhone also has a Share extension.",
-      "refs": [
-        "cargo#203",
-        "cargo#204"
-      ]
+      "notes": "iPhone also has a Share extension. From Safari it sends the page as you see it, so a signed-in list imports. The review shows read progress and ticks only sure matches."
     },
     {
       "id": "followed-lists",

@@ -4,6 +4,13 @@ import ObjectiveC
 import UIKit
 import UniformTypeIdentifiers
 
+/// What Safari or another app shared: the link, and from Safari the page as the
+/// person sees it (`CargoShareCapture.js`).
+struct CargoSharedPage: Sendable {
+    let link: String
+    let pageHTML: String?
+}
+
 /// The Share extension for Import from Link. It reads the shared link, finds the
 /// resident address and token in the shared Keychain group, and shows the same
 /// review sheet as the app. A YouTube link opens the video page in the Cargo app
@@ -13,13 +20,13 @@ final class ShareViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         Task { @MainActor in
-            let link = await Self.sharedLink(from: extensionContext?.inputItems)
-            if let link, let videoID = CargoYouTubeLink.videoID(from: link),
+            let page = await Self.sharedPage(from: extensionContext?.inputItems)
+            if let link = page?.link, let videoID = CargoYouTubeLink.videoID(from: link),
                let deepLink = CargoYouTubeDeepLink.url(forVideo: videoID), await openInApp(deepLink) {
                 extensionContext?.completeRequest(returningItems: nil)
                 return
             }
-            show(link: link)
+            show(page: page)
         }
     }
 
@@ -47,7 +54,8 @@ final class ShareViewController: UIViewController {
         return false
     }
 
-    private func show(link: String?) {
+    private func show(page: CargoSharedPage?) {
+        let link = page?.link
         let close: () -> Void = { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
@@ -59,7 +67,7 @@ final class ShareViewController: UIViewController {
                 root = AnyView(CargoShareMessageView(title: "Get from YouTube", message: "Open Cargo and pair it first.", onClose: close))
             }
         } else if let link, let service = Self.service() {
-            root = AnyView(CargoListImportView(service: service, initialLink: link, onClose: close))
+            root = AnyView(CargoListImportView(service: service, initialLink: link, initialPageHTML: page?.pageHTML, onClose: close))
         } else {
             let message = link == nil ? "Share a link to a page that lists movies or TV shows." : "Open Cargo and pair it first."
             root = AnyView(CargoShareMessageView(title: "Import from Link", message: message, onClose: close))
@@ -87,27 +95,45 @@ final class ShareViewController: UIViewController {
     private static func service() -> CargoListImportService? {
         guard let api = api() else { return nil }
         return CargoListImportService(
-            extract: { try await api.listImportExtract(url: $0) },
-            confirm: { try await api.listImportConfirm($0) }
+            extract: { try await api.listImportExtract($0) },
+            confirm: { try await api.listImportConfirm($0) },
+            progress: { try await api.listImportProgress(id: $0) },
+            cancel: { try await api.listImportCancel(id: $0) }
         )
     }
 
-    /// The first web link in the shared items: a URL item, or a URL inside plain text.
-    private static func sharedLink(from items: [Any]?) async -> String? {
+    /// The shared page. From Safari it holds the capture of `CargoShareCapture.js`.
+    /// Else the first web link in the shared items: a URL item, or a URL inside plain text.
+    private static func sharedPage(from items: [Any]?) async -> CargoSharedPage? {
         let providers = (items as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) {
+            if let item = try? await provider.loadItem(forTypeIdentifier: UTType.propertyList.identifier) as? NSDictionary,
+               let results = item[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary,
+               let page = capturedPage(results) {
+                return page
+            }
+        }
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
             if let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL,
                ["http", "https"].contains(url.scheme?.lowercased()) {
-                return url.absoluteString
+                return CargoSharedPage(link: url.absoluteString, pageHTML: nil)
             }
         }
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
             if let text = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String,
                let link = link(inText: text) {
-                return link
+                return CargoSharedPage(link: link, pageHTML: nil)
             }
         }
         return nil
+    }
+
+    /// The link and page from the Safari capture. An empty capture keeps only the link.
+    static func capturedPage(_ results: NSDictionary) -> CargoSharedPage? {
+        guard let link = results["url"] as? String, let url = URL(string: link),
+              ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+        let html = (results["html"] as? String).map(CargoListImportExtractRequest.trimmedPage)
+        return CargoSharedPage(link: url.absoluteString, pageHTML: html?.isEmpty == false ? html : nil)
     }
 
     static func link(inText text: String) -> String? {

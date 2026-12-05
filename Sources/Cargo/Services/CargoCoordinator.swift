@@ -98,6 +98,7 @@ final class CargoCoordinator {
     /// Shows "<screen> did not respond" when a player command from this Mac expires.
     let playerCommandNotices = CargoPlayerCommandNotices()
     let listImportReviews = CargoListImportReviewCache()
+    let listImportProgressStore = CargoListImportProgressStore()
     var subscriptionScheduleAttempts: [Int: Date] = [:]
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
     var libraryTrashTask: Task<Void, Never>?

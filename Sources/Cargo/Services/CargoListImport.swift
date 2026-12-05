@@ -250,24 +250,47 @@ enum CargoListPage {
 
     // Text
 
+    /// The lines a reader sees, without scripts, ads, overlays and page errors.
+    /// See `CargoListPageText`.
     static func readableText(_ html: String) -> String {
-        var text = html
-        for tag in ["script", "style", "noscript", "svg", "template", "nav", "header", "footer", "aside", "form", "iframe"] {
-            text = text.replacingOccurrences(
-                of: "<\(tag)\\b[^>]*>.*?</\(tag)>", with: " ",
-                options: [.regularExpression, .caseInsensitive], range: nil
-            )
+        CargoListPageText.lines(html).joined(separator: "\n")
+    }
+
+    /// Drops extracted titles that are page internals, and blurbs that are.
+    static func pageContentOnly(_ titles: [CargoExtractedTitle]) -> [CargoExtractedTitle] {
+        titles.compactMap { item in
+            let name = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !CargoListPageText.isPageInternal(name), name.count <= 150,
+                  name.split(whereSeparator: { $0.isWhitespace }).count <= 15 else { return nil }
+            var item = item
+            item.title = name
+            if let blurb = item.blurb, CargoListPageText.isPageInternal(blurb) { item.blurb = nil }
+            return item
         }
-        text = text.replacingOccurrences(of: "<!--.*?-->", with: " ", options: .regularExpression)
-        text = text.replacingOccurrences(
-            of: "</?(p|li|ul|ol|div|br|tr|h[1-6]|article|section|blockquote|figure|figcaption|dd|dt)\\b[^>]*>", with: "\n",
-            options: [.regularExpression, .caseInsensitive]
-        )
-        text = decodeEntities(stripTags(text))
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: true).map {
-            $0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// Why a review may not show the list, or nil when the capture looks usable.
+    /// A notice turns off the default selection in the review.
+    static func captureNotice(
+        fromDevice: Bool, asksToSignIn: Bool, titleCount: Int, matchCount: Int, unmatchedCount: Int
+    ) -> String? {
+        if titleCount < 3, asksToSignIn {
+            return fromDevice
+                ? "The page asks you to sign in or subscribe. Sign in to the site in Safari, open the list, and share it again."
+                : "The site showed Cargo a sign-in or subscription page, not the list. Open the list in Safari while you are signed in and share it to Cargo."
         }
-        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+        if titleCount == 0 {
+            return fromDevice
+                ? "Cargo found no movies or TV shows on this page."
+                : "Cargo found no list on this page. The site may need you to sign in, or it builds the list in the browser. Open the list in Safari and share it to Cargo."
+        }
+        if matchCount == 0 {
+            return "Cargo found no title on this page that matches a movie or TV show."
+        }
+        if unmatchedCount > 2 * matchCount, unmatchedCount >= 5 {
+            return "Most lines on this page do not match a title, so Cargo ticked nothing. Check each match before you add it."
+        }
+        return nil
     }
 
     /// Splits at line breaks so each piece stays under `limit` characters.
@@ -384,36 +407,66 @@ enum CargoListExtraction {
         let titles: [CargoExtractedTitle]
         let method: CargoListImportReview.Method
         let truncated: Bool
+        /// True when the model failed on some parts of the page and read the rest.
+        var incomplete = false
+        /// True when the page text asks the reader to sign in or subscribe.
+        var asksToSignIn = false
     }
 
     /// JSON-LD first. The model reads the page text only when the page has too little structure.
+    /// `progress` gets each milestone. It throws to stop the read.
     static func run(
         html: String, pageTitle: String?,
-        makeExtractor: () throws -> any CargoListTitleExtracting = CargoListModel.makeExtractor
+        makeExtractor: () throws -> any CargoListTitleExtracting = CargoListModel.makeExtractor,
+        progress: @Sendable (CargoListImportProgress) async throws -> Void = { _ in }
     ) async throws -> Output {
-        let structured = CargoListPage.jsonLDTitles(html)
+        let lines = CargoListPageText.lines(html)
+        let asksToSignIn = CargoListPageText.asksToSignIn(CargoListPageText.lines(html, keepInternal: true))
+        let structured = CargoListPage.pageContentOnly(CargoListPage.jsonLDTitles(html))
         let merged = CargoListPage.merge([structured])
-        if merged.titles.count >= 3 { return Output(titles: merged.titles, method: .structured, truncated: merged.truncated) }
+        if merged.titles.count >= 3 {
+            return Output(titles: merged.titles, method: .structured, truncated: merged.truncated, asksToSignIn: asksToSignIn)
+        }
 
         let extractor: any CargoListTitleExtracting
         do { extractor = try makeExtractor() } catch {
-            if !merged.titles.isEmpty { return Output(titles: merged.titles, method: .structured, truncated: false) }
+            if !merged.titles.isEmpty {
+                return Output(titles: merged.titles, method: .structured, truncated: false, asksToSignIn: asksToSignIn)
+            }
             throw error
         }
-        var text = CargoListPage.readableText(html)
-        guard !text.isEmpty else { throw CargoListImportError.noText }
+        var text = lines.joined(separator: "\n")
+        guard !text.isEmpty else {
+            // No readable text: the review explains it with a notice.
+            let method: CargoListImportReview.Method = merged.titles.isEmpty ? .model : .structured
+            return Output(titles: merged.titles, method: method, truncated: false, asksToSignIn: asksToSignIn)
+        }
         var truncated = false
         if text.count > CargoListPage.maxTextCharacters {
             text = String(text.prefix(CargoListPage.maxTextCharacters))
             truncated = true
         }
         var lists: [[CargoExtractedTitle]] = [merged.titles]
-        for chunk in CargoListPage.chunks(of: text, limit: CargoListModel.chunkCharacters) {
+        let chunks = CargoListPage.chunks(of: text, limit: CargoListModel.chunkCharacters)
+        var failures = 0
+        var firstFailure: Error?
+        for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
-            lists.append(try await extractor.titles(in: chunk, pageTitle: pageTitle))
+            try await progress(CargoListImportProgress(stage: .reading, completed: index, total: chunks.count))
+            do {
+                lists.append(CargoListPage.pageContentOnly(try await extractor.titles(in: chunk, pageTitle: pageTitle)))
+            } catch let error as CargoListImportError {
+                // One part the model cannot read does not lose the rest of the page.
+                failures += 1
+                firstFailure = firstFailure ?? error
+            }
         }
+        if failures == chunks.count, let firstFailure { throw firstFailure }
         let result = CargoListPage.merge(lists)
-        return Output(titles: result.titles, method: .model, truncated: truncated || result.truncated)
+        return Output(
+            titles: result.titles, method: .model, truncated: truncated || result.truncated,
+            incomplete: failures > 0, asksToSignIn: asksToSignIn
+        )
     }
 }
 
@@ -511,6 +564,65 @@ struct CargoAppleListExtractor: CargoListTitleExtracting {
     }
 }
 #endif
+
+// MARK: - Progress
+
+/// The milestones of the reads in progress, so a client can show them while it
+/// waits, and the cancel requests for them. A key holds the client ID, so one
+/// client cannot read or stop the read of another.
+@MainActor
+final class CargoListImportProgressStore {
+    private struct Entry {
+        var progress: CargoListImportProgress
+        var cancelled: Bool
+        var updatedAt: Date
+    }
+
+    private var entries: [String: Entry] = [:]
+    private let lifetime: TimeInterval = 15 * 60
+
+    static func key(id: String, clientID: UUID?) -> String {
+        "\(clientID?.uuidString ?? "local")|\(id)"
+    }
+
+    func begin(_ key: String, now: Date = Date()) {
+        prune(now: now)
+        // A cancel can arrive before the read starts. Keep it.
+        let cancelled = entries[key]?.cancelled ?? false
+        entries[key] = Entry(progress: CargoListImportProgress(stage: .loading), cancelled: cancelled, updatedAt: now)
+    }
+
+    /// Records a milestone. Throws `CancellationError` when the client asked to stop.
+    func update(_ key: String, _ progress: CargoListImportProgress, now: Date = Date()) throws {
+        guard var entry = entries[key] else { return }
+        if entry.cancelled { throw CancellationError() }
+        entry.progress = progress
+        entry.updatedAt = now
+        entries[key] = entry
+    }
+
+    func progress(_ key: String) -> CargoListImportProgress? {
+        guard let entry = entries[key], !entry.cancelled else { return nil }
+        return entry.progress
+    }
+
+    func cancel(_ key: String, now: Date = Date()) {
+        prune(now: now)
+        if entries[key] != nil {
+            entries[key]?.cancelled = true
+        } else if entries.count < 64 {
+            entries[key] = Entry(progress: CargoListImportProgress(stage: .loading), cancelled: true, updatedAt: now)
+        }
+    }
+
+    func end(_ key: String) {
+        entries[key] = nil
+    }
+
+    private func prune(now: Date) {
+        entries = entries.filter { now.timeIntervalSince($0.value.updatedAt) <= lifetime }
+    }
+}
 
 // MARK: - Review cache
 

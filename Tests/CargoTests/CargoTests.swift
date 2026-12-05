@@ -2216,9 +2216,13 @@ private final class StubIMDbLiteController: CargoRemoteControlling {
         throw CargoRemoteAPIError.notFound
     }
 
-    func listImportExtract(url: String, clientID: UUID?) async throws -> CargoListImportReview {
+    func listImportExtract(_ request: CargoListImportExtractRequest, clientID: UUID?) async throws -> CargoListImportReview {
         throw CargoRemoteAPIError.notFound
     }
+
+    func listImportProgress(id: String, clientID: UUID?) -> CargoListImportProgress? { nil }
+
+    func listImportCancel(id: String, clientID: UUID?) {}
 
     func listImportConfirm(_ request: CargoListImportConfirmRequest, clientID: UUID?) throws -> CargoListImportResult {
         throw CargoRemoteAPIError.notFound

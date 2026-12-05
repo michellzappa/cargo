@@ -7,8 +7,10 @@ enum CargoListImportSheet {
     static func present(from parent: NSWindow?, coordinator: CargoCoordinator) {
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 620), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         let service = CargoListImportService(
-            extract: { try await coordinator.listImportExtract(url: $0) },
-            confirm: { try await coordinator.listImportConfirm($0) }
+            extract: { try await coordinator.listImportExtract($0) },
+            confirm: { try await coordinator.listImportConfirm($0) },
+            progress: { try await coordinator.listImportProgress(id: $0) },
+            cancel: { try await coordinator.listImportCancel(id: $0) }
         )
         let close: () -> Void = { [weak sheet, weak parent] in
             guard let sheet else { return }
