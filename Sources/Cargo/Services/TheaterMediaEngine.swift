@@ -919,7 +919,8 @@ actor TheaterMediaEngine {
         ]
 
         if probe.canCopyVideoIntoHLS {
-            args += ["-c:v", "copy"]
+            // See CargoVODPlanner.ffmpegArguments: force the Annex B conversion.
+            args += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
         } else if useHardwareEncoder {
             args += [
                 "-c:v", "h264_videotoolbox",

@@ -481,6 +481,9 @@ final class CargoTVOSClientModel {
             let position = startAt ?? playbackPosition(itemID: itemID, season: season, episode: episode)
             playbackStartPosition = (position ?? 0) > 0 ? position : nil
             let controller = CargoTVOSPlayerController(session: session, itemID: itemID)
+            controller.onFailure = { report in
+                Task { try? await api.reportPlaybackError(report) }
+            }
             if let issuedBy, !issuedBy.isEmpty { controller.showBanner("Playing from \(issuedBy)") }
             // A timed sleep timer outlives one episode. "End of episode" does not.
             if let carried = playerController?.sleepTimer, !carried.atEndOfItem { controller.sleepTimer = carried }

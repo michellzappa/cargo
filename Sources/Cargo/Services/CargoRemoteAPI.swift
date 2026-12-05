@@ -269,6 +269,12 @@ final class CargoRemoteAPIRouter {
             }
         } catch let error as CargoRemoteAPIError {
             response = failure(error, requestID: requestID)
+            if error != .unauthorized {
+                let details = error.response
+                logger.notice(
+                    "request \(requestID, privacy: .public) refused: \(details.code, privacy: .public): \(details.message, privacy: .public)"
+                )
+            }
         } catch {
             logger.error("request \(requestID, privacy: .public) failed with an unexpected error")
             response = failure(.internalFailure, requestID: requestID)
@@ -400,6 +406,9 @@ final class CargoRemoteAPIRouter {
         case "/v1/playback/progress":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await updatePlaybackProgress(request, requestID: requestID)
+        case "/v1/playback/errors":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await logPlaybackError(request, requestID: requestID, clientID: clientID)
         case let path where path.hasPrefix(CargoLocalVideoArt.apiPrefix):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             let name = String(path.dropFirst(CargoLocalVideoArt.apiPrefix.count))
@@ -625,6 +634,37 @@ final class CargoRemoteAPIRouter {
                 sourceBitsPerSecond: bitrate
             )
         )
+    }
+
+    /// Writes a screen's player failure to the resident log, with the file
+    /// and the stream mode of its playback session. `cargoctl logs` shows it.
+    private func logPlaybackError(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {
+        let report: CargoPlaybackErrorReport = try decodePresenceBody(request, message: "Expected a JSON playback error report.")
+        guard report.playbackSessionID.count <= 128, report.message.count <= 500, report.title.count <= 500,
+              report.underlying.count <= 8, report.errorLog.count <= 16,
+              (report.underlying + report.errorLog).allSatisfy({ $0.count <= 1000 }) else {
+            throw CargoRemoteAPIError.badRequest("The playback error report is too long.")
+        }
+        let screen = clientID.flatMap { presenceRegistry.peer(id: $0)?.name } ?? request.remoteAddress ?? "unknown screen"
+        let record = await playbackSessions.record(for: report.playbackSessionID)
+        let source = record.map { record in
+            let probe = record.probe
+            let stream = record.mode == .direct ? "direct"
+                : record.hlsPlan?.isKeyframeLayout == true ? "vod-hls" : "hls"
+            return "\(record.fileURL.lastPathComponent) [\(stream), \(probe.containerFormat) \(probe.videoCodec ?? "?")/\(probe.audioCodec ?? "?") \(probe.audioChannels ?? 0)ch]"
+        } ?? "session not found"
+        let episode = report.season.map { "S\($0)E\(report.episode ?? 0)" } ?? ""
+        let code = report.errorDomain.map { "\($0) \(report.errorCode ?? 0)" } ?? "no error code"
+        logger.error(
+            "playback error on \(screen, privacy: .public) (\(report.platform, privacy: .public)): \(report.title, privacy: .public) \(episode, privacy: .public) at \(report.positionSeconds ?? -1, privacy: .public) s: \(code, privacy: .public): \(report.message, privacy: .public) | source \(source, privacy: .public)"
+        )
+        for line in report.underlying {
+            logger.error("playback error underlying: \(line, privacy: .public)")
+        }
+        for line in report.errorLog {
+            logger.error("playback error log: \(line, privacy: .public)")
+        }
+        return success(report, requestID: requestID)
     }
 
     private func revokePlaybackSession(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
@@ -902,6 +942,12 @@ final class CargoRemoteAPIRouter {
               (state.title?.count ?? 0) <= 500, (state.errorMessage?.count ?? 0) <= 500,
               (state.libraryItemID?.count ?? 0) <= 256 else {
             throw CargoRemoteAPIError.badRequest("The player state has an invalid position, duration, text, or track list.")
+        }
+        let previous = playerRegistry.players().first { $0.screenID == peer.id }?.errorMessage
+        if let message = state.errorMessage, message != previous {
+            logger.error(
+                "player error on \(peer.name, privacy: .public): \(state.title ?? state.libraryItemID ?? "no title", privacy: .public): \(message, privacy: .public)"
+            )
         }
         return success(playerRegistry.update(state, peer: peer), requestID: requestID)
     }

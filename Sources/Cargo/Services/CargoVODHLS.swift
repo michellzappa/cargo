@@ -160,7 +160,13 @@ enum CargoVODPlanner {
             "-i", source,
             "-t", String(format: "%.6f", length),
             "-map", "0:v:0", "-map", "0:a:0?",
-            "-c:v", "copy"
+            "-c:v", "copy",
+            // Force the Annex B conversion. The TS muxer adds it only when the
+            // first packet does not look like Annex B, and an MP4 sample that
+            // opens with a 1-byte NAL (length 00 00 00 01) looks like it. Then
+            // the segment has raw length prefixes and no SPS/PPS, and AVPlayer
+            // fails with CoreMediaErrorDomain -12971.
+            "-bsf:v", "h264_mp4toannexb"
         ]
         if let packets = segment.packetCount {
             args += ["-frames:v", String(packets)]

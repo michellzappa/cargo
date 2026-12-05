@@ -435,6 +435,18 @@ final class CargoClientModel {
         return session
     }
 
+    /// Sends a player failure to the resident log.
+    func reportPlaybackError(_ report: CargoPlaybackErrorReport) {
+        guard let connection = playbackConnections[report.playbackSessionID] ?? api.map({
+            PlaybackConnection(api: $0, target: CargoPlaybackRequest(itemID: report.libraryItemID ?? ""))
+        }) else { return }
+        Task { try? await connection.api.reportPlaybackError(report) }
+    }
+
+    func libraryItemID(forPlayback session: CargoRemotePlaybackSession) -> String? {
+        playbackConnections[session.id]?.target.itemID
+    }
+
     func closePlayback(_ session: CargoRemotePlaybackSession) async {
         guard let connection = playbackConnections.removeValue(forKey: session.id) else { return }
         try? await connection.api.revokePlaybackSession(id: session.id)
