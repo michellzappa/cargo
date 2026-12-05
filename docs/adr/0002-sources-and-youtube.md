@@ -1,0 +1,160 @@
+# 0002. Sources: searchers, downloaders and YouTube
+
+Status: accepted 2026-12-05. Issues: #242 (sources), #243 (tools and key),
+#244 (search), #245 (download), #246 (every screen), #247 (play
+now), #248 (channel follow, later).
+
+## Problem
+
+Cargo knows two outside services and wires them by hand. Chill finds
+releases. Put.io downloads them. mz wants a third service, YouTube, that
+finds, downloads and plays videos. A third hand-wired service makes a fourth
+harder. Cargo needs one seam where a service plugs in as a searcher, a
+downloader or both.
+
+## Decision
+
+### Sources
+
+- A **source** is an outside service that Cargo uses. It has a stable ID
+  (`chill`, `putio`, `youtube`) and a display name.
+- A **searcher** takes a query and returns **hits**. A hit carries the
+  searcher ID, a display title, optional artwork and an **acquisition
+  reference**.
+- An **acquisition reference** says what a downloader must fetch. It is an
+  enum in CargoRemoteKit with one case per kind: `release(url:)` for a
+  magnet or torrent link, `chillEpisode(imdbID:season:episode:)`,
+  `youtubeVideo(id:)`.
+- A **downloader** declares which reference kinds it accepts and starts a
+  job for one reference. `putio` accepts `release` and `chillEpisode`.
+  `youtube` accepts `youtubeVideo`.
+- One searcher does not always feed one downloader. The resident picks the
+  downloader that accepts the reference. When no downloader accepts it, the
+  command fails with a clear message.
+- The resident registers the sources in one registry file,
+  `Sources/Cargo/Services/CargoSources.swift`. No other file lists them.
+- The protocols and the wire types (`CargoSearchHit`,
+  `CargoAcquisitionRef`, `CargoDownloadJob`) live in CargoRemoteKit, so the
+  apps and `cargoctl` read the same shapes.
+- Every new command and snapshot field gets a JSON fixture in
+  `CargoRemoteWireFormatTests`.
+- The first step (#242) wraps `ChillAPIClient` as the `chill` searcher and
+  the Chill-to-Put.io hand-off as the `putio` downloader. Behaviour does not
+  change. The Put.io transfer list, the local sync jobs and their wire types
+  stay as they are. A later issue can move them onto `CargoDownloadJob`.
+
+### YouTube searcher
+
+- It uses the YouTube Data API v3: `search.list` (type `video`, 25 results)
+  and `videos.list` for duration and definition. The API key is mz's own
+  Google Cloud key.
+- The key lives in the Keychain, like the Put.io token. It never goes into
+  `state.json`, logs or the snapshot. Settings and
+  `cargoctl youtube key set` (key from stdin) write it.
+- The search excludes live and upcoming broadcasts.
+- Quota: `search.list` costs 100 units and the free daily quota is 10,000
+  units, so about 100 searches a day. The resident caches each query result
+  for 24 hours. When the API answers `quotaExceeded`, the searcher says
+  "YouTube search quota used up for today" and does not retry until midnight
+  Pacific time (the quota reset).
+- A YouTube link (watch, `youtu.be`, shorts) needs no search. The resident
+  reads the video ID from the link.
+
+### YouTube downloader
+
+- The resident runs **yt-dlp** as a child process, one job at a time. yt-dlp
+  needs **ffmpeg** (to join video and audio) and **deno** (to solve YouTube's
+  signature challenge). Cargo finds all three the way it finds ffmpeg today
+  (`/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`).
+- Cargo does not bundle or download yt-dlp. mz installs the tools with
+  Homebrew. YouTube breaks old yt-dlp versions often. When a job fails with
+  an extractor error, the notification and the diagnostics page say
+  `brew upgrade yt-dlp`. Diagnostics show the yt-dlp version.
+- Format: H.264 video at 1080p or less, plus AAC audio, joined into MP4.
+  AVPlayer plays this directly on every screen, with no transcode. Above
+  1080p YouTube serves only VP9 or AV1, which the Apple TV player does not
+  play from a file. Videos without an H.264 stream fall back to the best MP4
+  that yt-dlp offers.
+- yt-dlp writes into the library's hidden staging folder. The resident moves
+  the finished file into the shelf only after yt-dlp exits with success.
+- Refused with a clear message: live streams, members-only videos and
+  age-restricted videos that need a login. Cargo never passes browser
+  cookies to yt-dlp.
+- Jobs appear in the snapshot as `downloadJobs: [CargoDownloadJob]`
+  (source, title, state, progress, error). The Transfers page on the Mac and
+  the transfer lists on iPhone and Apple TV show them beside Put.io
+  transfers, with the source name.
+- YouTube's terms of service do not allow downloads outside its own apps.
+  This is a personal tool. The real risk is a rate limit or an IP block on
+  the resident Mac. One job at a time keeps the load low.
+
+### The YouTube shelf
+
+- A new default shelf: id `youtube`, name "YouTube", folder `YouTube`.
+  `CargoShelf.defaults` gets it. A one-time settings migration adds it to
+  an existing `settings.shelves` that does not have it. TMDB genre routing does not apply to it. Only the
+  YouTube downloader writes to it.
+- Layout: `YouTube/<Channel>/<Title> [<videoID>].mp4`. The resident cleans
+  names the same way the organizer does.
+- Beside each video the downloader writes `<same name>.jpg` (the thumbnail)
+  and `<same name>.cargo-video.json`: video ID, title, channel name, channel
+  ID, upload date, duration, description (first 2,000 characters).
+- `LibraryItem.Kind` gets a third case, `video`. `LibraryIndex` reads the
+  sidecar for the YouTube shelf. A video never gets a TMDB or IMDb match.
+  Title matching, Discover and watchlist code skip `video` items.
+- Watched clean-up applies to the YouTube shelf, with the same 30-day wait.
+  Keep Forever works the same way.
+
+### Play now (stream without a download)
+
+- A hit has two actions: **Get** (download) and **Play now**.
+- YouTube media URLs work only from the IP address that asked for them and
+  expire after about 6 hours. So a screen never fetches YouTube directly.
+  The resident fetches and relays the stream:
+  1. The resident runs `yt-dlp -J` for the video and picks the H.264 video
+     and AAC audio URLs (same format rule as above).
+  2. It opens a playback session with a new target kind,
+     `CargoRemotePlaybackTarget.youtube(videoID:)`.
+  3. The existing HLS path (`CargoPlaybackService`, `CargoHLSPlan`) serves
+     it. ffmpeg reads the two URLs as inputs. Because the duration is known,
+     the resident publishes a finished (VOD) playlist and makes each segment
+     on demand, as it does for transcoded library files. The player can seek.
+  4. When a segment request gets HTTP 403 (the URL expired), the resident
+     resolves the URLs again once and retries.
+- Play now uses the same play action as a library item on that screen: the
+  screen plays it, or the remote sends it to another screen.
+- A streamed video saves no position and no viewing event. Get it to keep
+  it. The player shows a Get button while it streams.
+- Play now needs ffmpeg on the resident, like HLS playback today. Without
+  it, the action is hidden.
+
+### Screens
+
+The surfaces follow `standards/every-platform.md`. `cargoctl` first.
+
+| Surface | YouTube search | Get | Play now | Notes |
+|---|---|---|---|---|
+| cargoctl, cargo-mcp | `youtube search` | `youtube get <link or id>` | `youtube play <id> --screen <name>` | `youtube jobs`, `youtube key set` |
+| Mac | Search page scope | ✓ | ✓ | Settings: key, tool check |
+| iPhone | Search scope | ✓ | ✓ | Share extension takes YouTube links |
+| Apple TV | Search scope | ✓ | ✓ | YouTube shelf row on Home |
+
+- Search gets a scope control: Titles (today's search) and YouTube. The
+  YouTube scope shows only when the resident has a key.
+- A YouTube result row: thumbnail, title, channel, duration, age.
+- The iPhone share extension: a shared YouTube link opens a Get sheet
+  instead of Import from Link.
+
+## Not now
+
+- **Channel follow** (#248): follow a channel and download its new
+  uploads, like episode subscriptions.
+- Moving Put.io transfers and sync jobs onto `CargoDownloadJob`.
+- Playlists, captions as subtitle files, SponsorBlock, 4K.
+- Search through yt-dlp without an API key.
+
+## Hand steps for mz
+
+- Create a YouTube Data API v3 key in Google Cloud and paste it into Cargo
+  Settings on the resident.
+- On the resident Mac: `brew install yt-dlp deno ffmpeg`.
