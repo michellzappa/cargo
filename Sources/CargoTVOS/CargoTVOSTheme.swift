@@ -180,7 +180,7 @@ struct CargoTVOSArtwork: View {
 
 extension CargoRemoteLibraryItem {
     var posterImageURL: URL? { CargoTVOSTheme.imageURL(metadata?.posterURL, width: "w500") }
-    var fallbackSymbol: String { kind == .movie ? "film" : "tv" }
+    var fallbackSymbol: String { kind == .video ? "play.rectangle" : kind == .movie ? "film" : "tv" }
 }
 
 /// Watched or On Watchlist, in the top right corner of a poster. The marks

@@ -203,7 +203,7 @@ extension CargoState {
         }
         let library = libraryItems.map { item in
             CargoRemoteKit.CargoRemoteLibraryItem(
-                id: item.id, kind: item.kind == .movie ? .movie : .show, title: item.title, year: item.year,
+                id: item.id, kind: item.kind.twin(), title: item.title, year: item.year,
                 relativePath: "", sizeBytes: 0, addedAt: item.addedAt, seasonCount: 0, episodeCount: 0, episodes: [:],
                 metadata: metadata[item.id].map(kitMetadata)
             )
@@ -229,6 +229,8 @@ extension IMDbWatchlistItem {
 
 extension LibraryItem {
     func personalTitle(metadata: TMDBMetadata?) -> CargoPersonalTitle? {
+        // A video has no TMDB match. The video ID is its identity.
+        if kind == .video { return videoID.map { .video(id: $0, title: title) } }
         guard let metadata, let mediaType = CargoIMDbLiteMediaType(rawValue: metadata.mediaType.rawValue) else { return nil }
         return CargoPersonalTitle(
             mediaType: mediaType, tmdbID: metadata.tmdbID, imdbID: metadata.imdbID, title: title, year: year,

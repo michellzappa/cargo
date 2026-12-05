@@ -227,10 +227,14 @@ extension CargoRemoteSnapshot {
                 sizeBytes: $0.sizeBytes,
                 addedAt: $0.addedAt,
                 episodes: $0.episodes,
-                shelfID: $0.shelfID
+                shelfID: $0.shelfID,
+                videoID: $0.videoID,
+                channel: $0.channel,
+                durationSeconds: $0.durationSeconds
             )
         }
         state.settings.shelves = shelves
+        state.youtubeJobs = downloadJobs ?? []
         state.imdbWatchlistItems = watchlist.map {
             IMDbWatchlistItem(id: $0.id, title: $0.title, year: $0.year, titleType: $0.titleType, addedAt: $0.addedAt)
         }
@@ -437,6 +441,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             theaterSharingEnabled: state.settings.theaterEnabled
         )
         snapshot.youtube = coordinator.youtubeQuickStatus().connection
+        snapshot.downloadJobs = state.youtubeJobs
         snapshot.libraryDisk = coordinator.libraryDiskSummary
         snapshot.libraryCleanup = coordinator.libraryCleanupReport()
         snapshot.fileHealth = coordinator.fileHealthReport()
@@ -837,6 +842,8 @@ final class CargoRemoteController: CargoRemoteControlling {
         case .moveToShelf(let libraryItemID, let shelfID):
             try coordinator.moveLocalLibraryItem(itemID: libraryItemID, shelfID: shelfID)
             await coordinator.scanLibrary()
+        case .youtubeGet(let videoID):
+            try coordinator.getYouTubeVideo(id: videoID)
         case .refreshWatchlist:
             _ = await coordinator.refreshIMDbWatchlist(force: true)
         case .refreshPersonalWatchlist(let url):
@@ -1037,7 +1044,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
 
         let selectedEpisodeURL: URL?
         switch item.kind {
-        case .movie:
+        case .movie, .video:
             guard season == nil, episode == nil else { throw CargoPlaybackError.libraryItemNotFound }
             selectedEpisodeURL = nil
         case .show:
@@ -1081,7 +1088,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
     ) throws -> CargoRemotePlaybackProgressUpdateResult {
         guard update.playbackSessionID == session.id,
               let item = coordinator.state.libraryItems.first(where: { $0.id == session.libraryItemID }),
-              (item.kind == .movie && session.season == nil && session.episode == nil
+              (item.kind != .show && session.season == nil && session.episode == nil
                 || item.kind == .show && session.season != nil && session.episode != nil) else {
             return CargoRemotePlaybackProgressUpdateResult(accepted: false, progress: nil)
         }
@@ -1103,12 +1110,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             (nextState.playbackProgress[session.progressID]?.positionSeconds ?? 0) >= total * endMark
         } ?? false
         let isPastEnd = update.completed || duration.map { position >= $0 * endMark } == true
-        if isPastEnd, !wasPastEnd, let meta = nextState.metadata[item.id],
-           let mediaType = CargoIMDbLiteMediaType(rawValue: meta.mediaType.rawValue) {
-            let title = CargoPersonalTitle(
-                mediaType: mediaType, tmdbID: meta.tmdbID, imdbID: meta.imdbID, title: item.title, year: item.year,
-                posterURL: meta.posterURL?.absoluteString
-            )
+        if isPastEnd, !wasPastEnd, let title = item.personalTitle(metadata: nextState.metadata[item.id]) {
             let episode = session.season.flatMap { season in
                 session.episode.map { CargoPersonalEpisode(season: season, episode: $0) }
             }

@@ -9,7 +9,8 @@ extension CargoState {
         case "movie", "tvMovie", "video": .movie
         default: nil
         }
-        let candidates = libraryItems.filter { kind == nil || $0.kind == kind }
+        // A downloaded video never matches a Watchlist title.
+        let candidates = libraryItems.filter { $0.kind != .video && (kind == nil || $0.kind == kind) }
         if let match = candidates.first(where: { metadata[$0.id]?.imdbID == item.id }) { return match }
         if let titleMetadata, let match = candidates.first(where: {
             guard let entry = metadata[$0.id] else { return false }

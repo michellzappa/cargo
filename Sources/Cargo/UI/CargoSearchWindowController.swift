@@ -375,8 +375,8 @@ private enum CargoSearchIndex {
         }.map { item in
             CargoSearchResult(
                 title: item.displayTitle,
-                detail: "Library · \(item.kind == .movie ? "Movie" : "TV Show")",
-                symbolName: item.kind == .movie ? "film" : "tv",
+                detail: "Library · \(item.kind == .video ? "Video" : item.kind == .movie ? "Movie" : "TV Show")",
+                symbolName: item.kind == .video ? "play.rectangle" : item.kind == .movie ? "film" : "tv",
                 destination: .library(id: item.id)
             )
         }

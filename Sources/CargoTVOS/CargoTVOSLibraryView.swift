@@ -515,7 +515,7 @@ struct CargoTVOSPosterButton: View {
     var showsSeriesYear = false
 
     private var displayYear: Int? {
-        if item.kind == .movie { return item.year }
+        if item.kind != .show { return item.year }
         return showsSeriesYear ? item.metadata?.year : nil
     }
 
@@ -555,7 +555,7 @@ struct CargoTVOSPosterButton: View {
     private var accessibilityText: String {
         var parts = [item.title]
         if let year = displayYear { parts.append(String(year)) }
-        parts.append(item.kind == .movie ? "Movie" : "Series")
+        parts.append(item.kind == .video ? "Video" : item.kind == .movie ? "Movie" : "Series")
         parts += (model.snapshot?.titleMarks(for: item.personalTitle) ?? []).map(\.label)
         return parts.joined(separator: ", ")
     }

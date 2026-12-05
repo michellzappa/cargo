@@ -96,7 +96,7 @@ extension CargoCoordinator {
             state.diskHistory, usedBytes: max(0, volume.totalBytes - volume.freeBytes), at: now
         )
         let titles = state.libraryItems.map {
-            CargoLibraryDiskSummary.Title(shelfID: $0.shelfID, kind: $0.kind == .movie ? .movie : .show, bytes: $0.sizeBytes)
+            CargoLibraryDiskSummary.Title(shelfID: $0.shelfID, kind: $0.kind.twin(), bytes: $0.sizeBytes)
         }
         let summary = CargoLibraryDiskSummary.make(
             now: now, totalBytes: volume.totalBytes, freeBytes: volume.freeBytes, titles: titles,
@@ -154,7 +154,8 @@ extension CargoCoordinator {
             }
         }
 
-        for item in state.libraryItems where budget > 0 && needsLookup(item.id) {
+        // A downloaded video never gets a TMDB match.
+        for item in state.libraryItems where budget > 0 && item.kind != .video && needsLookup(item.id) {
             let kind: TMDBMetadata.MediaType = item.kind == .movie ? .movie : .tv
             changed = await store(item.id) { try await client.search(title: item.title, year: item.year, type: kind) } || changed
         }

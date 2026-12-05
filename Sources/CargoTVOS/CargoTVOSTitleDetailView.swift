@@ -232,7 +232,7 @@ struct CargoTVOSTitleDetailView: View {
     private var metadataLine: String {
         var parts: [String] = []
         if let year = item.year { parts.append(String(year)) }
-        if item.kind == .movie {
+        if item.kind != .show {
             if let minutes = details?.runtimeMinutes, minutes > 0 { parts.append(CargoTVOSFormat.runtime(minutes: minutes)) }
         } else {
             let seasons = max(item.metadata?.episodeCounts.count ?? 0, item.seasonCount)
@@ -249,7 +249,7 @@ struct CargoTVOSTitleDetailView: View {
     private var actions: some View {
         let next = model.nextUp(for: item)
         let key = CargoTVOSClientModel.playbackKey(itemID: item.id, episode: next.episode)
-        let canPlay = item.kind == .movie || next.episode != nil
+        let canPlay = item.kind != .show || next.episode != nil
         var watchlist: (saved: Bool, toggle: () -> Void)?
         if let action = model.watchlistAction(for: item) {
             let toggle: () -> Void = { Task { await model.setOnWatchlist(item, saved: !action.saved) } }

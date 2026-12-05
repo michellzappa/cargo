@@ -3,18 +3,21 @@ import Foundation
 /// Which media a shelf takes.
 public enum CargoShelfMedia: String, Codable, CaseIterable, Equatable, Sendable {
     case movies, tv, both
+    /// Downloaded online videos (the YouTube shelf). It takes no movie and no TV show.
+    case video
 
     public var displayName: String {
         switch self {
         case .movies: "Movies"
         case .tv: "TV Shows"
         case .both: "Movies and TV Shows"
+        case .video: "Videos"
         }
     }
 
     public func accepts(_ kind: CargoRemoteLibraryKind) -> Bool {
         switch (self, kind) {
-        case (.both, _), (.movies, .movie), (.tv, .show): true
+        case (.both, .movie), (.both, .show), (.movies, .movie), (.tv, .show), (.video, .video): true
         default: false
         }
     }
@@ -86,7 +89,28 @@ public struct CargoShelf: Codable, Equatable, Identifiable, Sendable {
         media: .both, genreIDs: [documentaryGenreID], symbol: "globe.europe.africa"
     )
 
-    public static let defaults = [documentaries]
+    /// The folder of downloaded YouTube videos. Only the YouTube downloader writes to it.
+    /// It has no genre IDs, so TMDB routing never picks it.
+    public static let youtubeID = "youtube"
+
+    public static let youtube = CargoShelf(
+        id: youtubeID, name: "YouTube", folderName: "YouTube", media: .video, genreIDs: [], symbol: "play.rectangle"
+    )
+
+    public static let defaults = [documentaries, youtube]
+
+    /// The one-time migration. A state file from before the YouTube shelf gets it appended, unless the person
+    /// has a shelf with that ID or that folder. `alreadyDone` is true after the first run, so a person who
+    /// deletes the shelf does not get it back. Returns the new list and whether the migration has run.
+    public static func addingYouTubeShelf(
+        to shelves: [CargoShelf], reservedFolders: [String], alreadyDone: Bool
+    ) -> (shelves: [CargoShelf], done: Bool) {
+        guard !alreadyDone else { return (shelves, true) }
+        let taken = Set((reservedFolders + shelves.map(\.folderName)).map { $0.lowercased() })
+        let present = shelves.contains { $0.id == youtubeID }
+        guard !present, !taken.contains(youtube.folderName.lowercased()) else { return (shelves, true) }
+        return (shelves + [youtube], true)
+    }
 
     /// The first shelf, in list order, that takes this kind of media and
     /// carries one of the title's TMDB genres. Nil means the built-in folder.

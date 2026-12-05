@@ -101,7 +101,7 @@ extension CargoRemoteSnapshot {
 
     public func nextUp(for item: CargoRemoteLibraryItem) -> CargoNextUp {
         let progress = activeProgress(itemID: item.id)
-        if item.kind == .movie {
+        if item.kind != .show {
             let saved = progress.first { $0.season == nil }
             return .init(episode: nil, progress: saved, date: saved?.updatedAt)
         }

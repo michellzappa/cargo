@@ -37,7 +37,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testEveryCommandKeepsItsWireFormat() throws {
         let fixtures = try commandFixtures()
-        XCTAssertEqual(fixtures.count, 45)
+        XCTAssertEqual(fixtures.count, 46)
         for (name, json) in fixtures {
             let command = try decoder.decode(CargoRemoteCommand.self, from: Data(json.utf8))
             let encoded = String(decoding: try encoder.encode(command), as: UTF8.self)
@@ -50,14 +50,15 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: Data(fixture.json.utf8)) as? [String: Any]
             return object?["type"] as? String
         })
-        XCTAssertEqual(types.count, 37)
-        XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "editPersonalCatalog"]))
+        XCTAssertEqual(types.count, 38)
+        XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "editPersonalCatalog", "youtubeGet"]))
     }
 
     func testCommandsBuiltInCodeEncodeToTheFixtures() throws {
         let id = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
         let cases: [(String, CargoRemoteCommand)] = [
             ("refresh", .refresh),
+            ("youtubeGet", .youtubeGet(videoID: "dQw4w9WgXcQ")),
             ("moveToShelf", .moveToShelf(libraryItemID: "movie:a", shelfID: "docs")),
             ("moveToShelf_nil", .moveToShelf(libraryItemID: "movie:a", shelfID: nil)),
             ("removeShelf", .removeShelf(id: "docs")),
@@ -93,6 +94,38 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertEqual(item.episodeCount, 0)
         XCTAssertEqual(item.episodes, [:])
         XCTAssertNil(item.shelfID)
+    }
+
+    func testVideoLibraryItemAndDownloadJobsRoundTrip() throws {
+        let item = CargoRemoteLibraryItem(
+            id: "video:dQw4w9WgXcQ", kind: .video, title: "A video", year: nil,
+            relativePath: "YouTube/A channel/A video [dQw4w9WgXcQ].mp4", sizeBytes: 10,
+            addedAt: Date(timeIntervalSince1970: 0), seasonCount: 0, episodeCount: 0, episodes: [:],
+            shelfID: "youtube", videoID: "dQw4w9WgXcQ", channel: "A channel", durationSeconds: 212,
+            thumbnailURL: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        )
+        let text = String(decoding: try encoder.encode(item), as: UTF8.self)
+        XCTAssertTrue(text.contains("\"kind\":\"video\""))
+        XCTAssertEqual(try decoder.decode(CargoRemoteLibraryItem.self, from: Data(text.utf8)), item)
+        // A movie has none of the four video fields on the wire.
+        let movie = CargoRemoteLibraryItem(
+            id: "movie:a", kind: .movie, title: "A", year: 2001, relativePath: "Movies/A.mkv", sizeBytes: 1,
+            addedAt: Date(timeIntervalSince1970: 0), seasonCount: 0, episodeCount: 0, episodes: [:]
+        )
+        let movieText = String(decoding: try encoder.encode(movie), as: UTF8.self)
+        for key in ["videoID", "channel", "durationSeconds", "thumbnailURL"] {
+            XCTAssertFalse(movieText.contains(key), key)
+        }
+    }
+
+    func testSnapshotDownloadJobsAreOptionalOnDecode() throws {
+        var snapshot = try decoder.decode(CargoRemoteSnapshot.self, from: Data(try fixture("RemoteWireSnapshotInput").utf8))
+        XCTAssertNil(snapshot.downloadJobs)
+        let job = CargoDownloadJob(id: "youtube-dQw4w9WgXcQ", sourceID: "youtube", title: "A video", state: .running, progress: 0.4)
+        snapshot.downloadJobs = [job]
+        let text = String(decoding: try encoder.encode(snapshot), as: UTF8.self)
+        XCTAssertTrue(text.contains("\"downloadJobs\":[{"))
+        XCTAssertEqual(try decoder.decode(CargoRemoteSnapshot.self, from: Data(text.utf8)).downloadJobs, [job])
     }
 
     func testSnapshotCarriesTransferProblemAndNoLocalPath() throws {

@@ -143,6 +143,11 @@ final class CargoCoordinator {
     }
     /// The YouTube search client. It holds the 24-hour cache and the quota block, so one instance serves every search.
     let youtubeClient = YouTubeClient(keyProvider: { KeychainStore().readYouTubeKey() })
+    /// The video IDs that wait for the YouTube downloader. It runs one job at a time.
+    var youtubeQueue: [String] = []
+    var youtubeWorker: Task<Void, Never>?
+    /// Posts a notification (title, body) when a YouTube job needs the person, such as an old yt-dlp.
+    var onYouTubeNotice: (@MainActor (String, String) -> Void)?
     var chillSearchQuery = ""
     var chillSearchResults: [ChillSearchResult] = [] {
         didSet { scheduleChangeNotification() }
@@ -245,6 +250,7 @@ final class CargoCoordinator {
         }
         migrateLegacyLibraryRootErrors()
         requeueInterruptedJobs()
+        failInterruptedYouTubeJobs()
     }
 
     private func migrateLegacyLibraryRootErrors() {

@@ -48,11 +48,11 @@ struct CargoSources {
         self.downloaders = downloaders
     }
 
-    /// The sources of this Mac: Chill and YouTube search, Put.io downloads.
+    /// The sources of this Mac: Chill and YouTube search, Put.io and YouTube downloads.
     init(coordinator: CargoCoordinator) {
         self.init(
             searchers: [ChillSearcher(coordinator: coordinator), YouTubeSearcher(client: coordinator.youtubeClient)],
-            downloaders: [PutIODownloader(coordinator: coordinator)]
+            downloaders: [PutIODownloader(coordinator: coordinator), YouTubeDownloader(coordinator: coordinator)]
         )
     }
 

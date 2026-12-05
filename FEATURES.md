@@ -210,6 +210,6 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | YouTube key and tool check | ✓ | – | – | ✓ | Settings live on the resident. |
 | Search YouTube | ○ | ○ | ○ | ✓ | cargo#246 |
-| Get a YouTube video to the SSD | ○ | ○ | ○ | ○ | iPhone also takes YouTube links from the Share extension. cargo#245, cargo#246 |
-| YouTube shelf, one folder per channel | ○ | ○ | ○ | ○ | cargo#245, cargo#246 |
+| Get a YouTube video to the SSD | ○ | ○ | ○ | ✓ | iPhone also takes YouTube links from the Share extension. cargo#246 |
+| YouTube shelf, one folder per channel | ○ | ○ | ○ | ✓ | cargo#246 |
 | Play a YouTube video now, streamed through the resident | ○ | ○ | ○ | ✓ | Every paired screen can already play the play ID. The Play now buttons come with cargo#246. cargo#246, cargo#247 |

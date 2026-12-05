@@ -248,7 +248,7 @@ enum LibraryOrganizer {
         return fileExtension.isEmpty ? "" : ".\(fileExtension.lowercased())"
     }
 
-    private static func safeFilename(_ value: String) -> String {
+    static func safeFilename(_ value: String) -> String {
         let lastPathComponent = URL(fileURLWithPath: value).lastPathComponent
         let cleaned = lastPathComponent
             .replacingOccurrences(of: "/", with: "-")

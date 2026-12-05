@@ -164,7 +164,7 @@ extension CargoCoordinator: TheaterShareStore {
         }
         let meta = state.metadata[item.id]
         switch item.kind {
-        case .movie:
+        case .movie, .video:
             let url = root.appendingPathComponent(item.relativePath)
             return try createTheaterShare(
                 fileURL: url,

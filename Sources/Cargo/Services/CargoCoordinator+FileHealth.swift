@@ -35,7 +35,8 @@ extension CargoCoordinator {
     func fileHealthReport(now: Date = Date()) -> CargoFileHealthReport {
         var owners: [String: LibraryItem] = [:]
         var expected = 0
-        for item in state.libraryItems {
+        // Downloaded videos have no subtitles, TMDB runtime or episode: the checks skip them.
+        for item in state.libraryItems where item.kind != .video {
             expected += item.kind == .movie ? 1 : item.episodeCount
             owners[item.relativePath] = item
         }
@@ -85,7 +86,7 @@ extension CargoCoordinator {
 
     private func runFileHealthPass() async {
         guard let root = libraryRootURL() else { return }
-        let items = state.libraryItems
+        let items = state.libraryItems.filter { $0.kind != .video }
         let listing = await Task.detached(priority: .utility) { () -> [String: [HealthFile]]? in
             let accessing = root.startAccessingSecurityScopedResource()
             defer { if accessing { root.stopAccessingSecurityScopedResource() } }
