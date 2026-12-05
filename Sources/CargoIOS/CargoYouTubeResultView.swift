@@ -44,9 +44,8 @@ struct CargoYouTubeResultView: View {
                 CargoYouTubeGetButton(videoID: row.videoID)
                 if model.isYouTubeReady {
                     CargoPlayButton(
-                        itemID: row.playID, style: .row, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
+                        itemID: row.playID, style: .action, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
                     )
-                    .controlSize(.regular)
                 }
                 Spacer(minLength: 0)
             }
@@ -109,7 +108,7 @@ struct CargoYouTubeGetButton: View {
                     .monospacedDigit()
             }
             .font(.subheadline.weight(.semibold))
-            .frame(minWidth: 96, minHeight: 30)
+            .frame(minWidth: 96, minHeight: 34)
         }
         .buttonStyle(.glass)
         .controlSize(.regular)

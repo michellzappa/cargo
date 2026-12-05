@@ -99,6 +99,12 @@ public struct CargoShelf: Codable, Equatable, Identifiable, Sendable {
 
     public static let defaults = [documentaries, youtube]
 
+    /// The shelf a YouTube download goes to: the YouTube shelf, else the first video shelf.
+    /// A person can have other video shelves (Practice), so "the first video shelf" alone is wrong.
+    public static func youtubeDownloadShelf(in shelves: [CargoShelf]) -> CargoShelf? {
+        shelves.first { $0.id == youtubeID } ?? shelves.first { $0.media == .video }
+    }
+
     /// The one-time migration. A state file from before the YouTube shelf gets it appended, unless the person
     /// has a shelf with that ID or that folder. `alreadyDone` is true after the first run, so a person who
     /// deletes the shelf does not get it back. Returns the new list and whether the migration has run.

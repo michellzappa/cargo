@@ -34,7 +34,7 @@ extension CargoCoordinator {
         guard CargoYouTubeLink.isValidID(videoID) else { throw YouTubeDownloadError.invalidID }
         let missing = CargoYouTubeTools.quickStatus(keySet: true).missingTools
         guard missing.isEmpty else { throw YouTubeDownloadError.toolsMissing("brew install " + missing.joined(separator: " ")) }
-        guard state.settings.shelves.contains(where: { $0.media == .video }) else { throw YouTubeDownloadError.noShelf }
+        guard CargoShelf.youtubeDownloadShelf(in: state.settings.shelves) != nil else { throw YouTubeDownloadError.noShelf }
         guard libraryRootURL() != nil else { throw SettingsError.libraryRootMissing }
         if let held = state.libraryItems.first(where: { $0.videoID == videoID }) {
             throw YouTubeDownloadError.alreadyInLibrary(held.title)
@@ -140,7 +140,7 @@ extension CargoCoordinator {
             ))
             return
         }
-        guard let root = libraryRootURL(), let shelf = state.settings.shelves.first(where: { $0.media == .video }) else {
+        guard let root = libraryRootURL(), let shelf = CargoShelf.youtubeDownloadShelf(in: state.settings.shelves) else {
             failYouTubeJob(jobID, YouTubeFailure(
                 message: "Cargo has no library folder or no YouTube shelf.", needsUpgrade: false
             ))

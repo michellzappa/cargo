@@ -7,7 +7,8 @@ import SwiftUI
 /// this device. With a screen it asks where. A saved position adds the choice
 /// between Resume and Start from Beginning.
 struct CargoPlayButton: View {
-    enum Style { case card, row, menu }
+    /// `action` sits beside other action buttons (YouTube Get) and has their size.
+    enum Style { case card, row, action, menu }
 
     @Environment(CargoClientModel.self) private var model
     let itemID: String
@@ -30,6 +31,11 @@ struct CargoPlayButton: View {
                 control
                     .buttonStyle(.glass)
                     .controlSize(.small)
+                    .disabled(busy)
+            case .action:
+                control
+                    .buttonStyle(.glass)
+                    .controlSize(.regular)
                     .disabled(busy)
             case .menu:
                 control.disabled(busy)
@@ -80,6 +86,10 @@ struct CargoPlayButton: View {
             Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+        } else if style == .action {
+            Label(title, systemImage: symbol)
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 34)
         } else {
             Label(title, systemImage: symbol)
         }
