@@ -200,6 +200,25 @@ Rules:
 - `REMOTE_PLAYER_PLAN.md` "Surfaces" gives the player details. This table
   gives the boundaries.
 
+### Deliberate differences
+
+Each row is a difference between surfaces that Cargo keeps on purpose. A
+difference that is not in this list, in a `no` cell of `features.json`, or in
+an open issue is a bug. `features.json` holds the status per surface. This
+list holds the reason.
+
+| Difference | Surfaces | Reason |
+|---|---|---|
+| Resident settings (Put.io, shelves, clean-up rules, services and prices, Theater, YouTube key, pairing tokens) change only on the Mac and through `cargoctl`. | Mac, cli; not iPhone, Apple TV | The settings change what the resident does on its own. The Mac runs the resident. |
+| The Apple TV title menu has no Follow, and the Apple TV has no Watchlist list, only the Watchlist menu action. | Apple TV | The Apple TV job is to watch. Curation is the iPhone job, and the Apple TV client model has no subscription command. |
+| Discover on the Apple TV has no genre, year or rating filters, no company or people pages, and only the IMDb Top 250 chart. | Apple TV | Forms and long chart lists are slow with a remote. Curation is the iPhone job. |
+| Recent searches show only on the Apple TV. | Apple TV | Typing with a remote is slow. On a keyboard the person types again. |
+| Import from Link is not on the Apple TV. | Apple TV | The Apple TV has no browser to share a link from. |
+| Theater links, the Inbox, History, Health, disk and logs are not on the Apple TV. | Apple TV | They manage the library. The Apple TV job is to watch. |
+| Clients never transcode, organize or verify files. | iPhone, Apple TV | The resident does the work. Clients only play. |
+| The Top Shelf exists only on the Apple TV. | Apple TV | It is a tvOS system feature. |
+| `cargo-mcp` tools and `cargoctl logs` exist only in the command line. | cli | They serve scripts and AI clients. Each MCP tool runs one `cargoctl` command. |
+
 ## Settings information architecture
 
 Settings is deliberately a workflow, not a flat list of unrelated preferences:
