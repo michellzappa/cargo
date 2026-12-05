@@ -285,6 +285,13 @@ outside the map explains why and updates the map in the same PR.
   ~/Dev/factory/tools/sync.mjs <this repo>` to update it. Cargo has not
   adopted the changelog standard yet. The sync also copies its tool.
 
+## Factory
+
+Cargo is the `cargo` target of the factory (`michellzappa/factory`). The
+procedure is `RUN.md` there, the rules are `standards/factory.md`, and the
+Cargo playbook is `targets/cargo.md`. `docs/MILESTONES.md` ranks the
+milestones. The first milestone with open issues is the active one.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active
