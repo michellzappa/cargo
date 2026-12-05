@@ -119,4 +119,70 @@ final class CargoShelfPerformanceRoutingTests: XCTestCase {
         XCTAssertEqual(CargoShelf.youtubeDownloadShelf(in: [documentaries, practice])?.id, "practice")
         XCTAssertNil(CargoShelf.youtubeDownloadShelf(in: [CargoShelf.documentaries]))
     }
+
+    // MARK: Per-shelf settings (#238, #118)
+
+    func testOldShelfJSONDecodesWithDefaults() throws {
+        let json = #"{"folderName":"Docs","genreIDs":[99],"id":"docs","media":"both","name":"Docs"}"#
+        let shelf = try JSONDecoder().decode(CargoShelf.self, from: Data(json.utf8))
+        XCTAssertNil(shelf.showInHome)
+        XCTAssertNil(shelf.keepTitles)
+        XCTAssertNil(shelf.sort)
+        XCTAssertTrue(shelf.showsInHome)
+        XCTAssertFalse(shelf.keepsTitles)
+        // Nil fields stay off the wire, so an older client reads the same JSON.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        XCTAssertEqual(String(decoding: try encoder.encode(shelf), as: UTF8.self), json)
+    }
+
+    func testShelfFromBeforeSymbolsDecodes() throws {
+        let json = #"{"folderName":"Docs","id":"docs","name":"Docs"}"#
+        let shelf = try JSONDecoder().decode(CargoShelf.self, from: Data(json.utf8))
+        XCTAssertEqual(shelf.media, .both)
+        XCTAssertEqual(shelf.genreIDs, [])
+        XCTAssertNil(shelf.symbol)
+    }
+
+    func testShelfSettingsRoundTrip() throws {
+        let shelf = CargoShelf(
+            id: "practice", name: "Practice", folderName: "Practice", media: .video, showInHome: false,
+            keepTitles: true, sort: .title
+        )
+        let again = try JSONDecoder().decode(CargoShelf.self, from: try JSONEncoder().encode(shelf))
+        XCTAssertEqual(again, shelf)
+        XCTAssertFalse(again.showsInHome)
+        XCTAssertTrue(again.keepsTitles)
+    }
+
+    func testUnknownSortDecodesAsNil() throws {
+        let json = #"{"folderName":"Docs","id":"docs","media":"both","name":"Docs","sort":"rating","genreIDs":[]}"#
+        XCTAssertNil(try JSONDecoder().decode(CargoShelf.self, from: Data(json.utf8)).sort)
+    }
+
+    func testShowsInHome() {
+        let practice = CargoShelf(id: "practice", name: "Practice", folderName: "Practice", showInHome: false)
+        let shelves = [practice, documentaries]
+        XCTAssertFalse(CargoShelf.showsInHome(shelfID: "practice", shelves: shelves))
+        XCTAssertTrue(CargoShelf.showsInHome(shelfID: "documentaries", shelves: shelves))
+        XCTAssertTrue(CargoShelf.showsInHome(shelfID: nil, shelves: shelves))
+        XCTAssertTrue(CargoShelf.showsInHome(shelfID: "gone", shelves: shelves))
+    }
+
+    func testShelfSortOrders() {
+        struct Item { let title: String; let added: Double; let year: Int? }
+        let items = [
+            Item(title: "b", added: 2, year: 2001), Item(title: "A", added: 3, year: nil),
+            Item(title: "c", added: 1, year: 2020)
+        ]
+        func titles(_ sort: CargoShelfSort) -> [String] {
+            sort.ordered(items, added: { Date(timeIntervalSince1970: $0.added) }, title: \.title, year: \.year).map(\.title)
+        }
+        XCTAssertEqual(titles(.added), ["A", "b", "c"])
+        XCTAssertEqual(titles(.oldest), ["c", "b", "A"])
+        XCTAssertEqual(titles(.title), ["A", "b", "c"])
+        XCTAssertEqual(titles(.year), ["c", "b", "A"])
+        XCTAssertEqual(CargoShelf.sort(shelfID: "x", shelves: [CargoShelf(id: "x", name: "X", folderName: "X", sort: .year)]), .year)
+        XCTAssertNil(CargoShelf.sort(shelfID: nil, shelves: []))
+    }
 }

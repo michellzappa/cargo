@@ -78,7 +78,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Local videos on a video shelf: folder groups, frame thumbnails and lengths | ✓ | ✓ | ✓ | – |  |
 | Create and edit shelves and genre routing | ✓ | – | – | ✓ |  |
 | Move a title to a shelf | ✓ | – | – | ✓ |  |
-| Per-shelf sort order | ○ | ○ | ○ | – | cargo#118 |
+| Per-shelf sort order | ✓ | ✓ | ✓ | ✓ | A resident setting per custom shelf. The Mac sets it in Settings, Library and in the Library sort menu, the iPhone in the Library sort menu. Apple TV uses it. Movies and TV Shows keep each app's own sort. |
+| Per-shelf options: Show in All and Home, Keep Titles | ✓ | ✓ | ✓ | ✓ | The Mac and cargoctl set them. Show in All and Home off hides the shelf in the iPhone All scope and in the Apple TV Home rows On Your Watchlist and Recently Added and the Top Shelf. The Mac Library has no All list or Home rows. Keep Titles exempts the shelf from watched clean-up on the resident. |
 | Per-shelf metadata source | ○ | – | – | ○ | cargo#117 |
 | Smart shelves: tags and rule-based collections | ○ | ○ | ○ | ○ | cargo#116 |
 | File health checks and fixes | ✓ | ✓ | ✓ | ✓ | Apple TV shows one line for an unreadable file. |
