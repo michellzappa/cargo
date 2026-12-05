@@ -13,6 +13,10 @@ public struct CargoYouTubeResultRow: Identifiable, Equatable, Sendable {
     public let ageText: String?
     public let thumbnailURL: URL?
     public let ref: CargoAcquisitionRef
+    /// True for a live stream that is on air now. The row shows a LIVE badge, Play now only, and no length.
+    public let isLive: Bool
+    /// The text of the LIVE badge. One word for every screen.
+    public static let liveBadgeText = "LIVE"
 
     /// Nil for a hit that is not a YouTube video.
     public init?(hit: CargoSearchHit, now: Date = Date()) {
@@ -22,8 +26,9 @@ public struct CargoYouTubeResultRow: Identifiable, Equatable, Sendable {
         title = hit.title
         let trimmedChannel = hit.channel?.trimmingCharacters(in: .whitespacesAndNewlines)
         channel = (trimmedChannel?.isEmpty ?? true) ? nil : trimmedChannel
-        durationText = hit.durationSeconds.map { CargoYouTubeDuration.clock(seconds: $0) }
-        ageText = hit.publishedAt.flatMap { Self.ageText(publishedAt: $0, now: now) }
+        isLive = hit.isLive == true
+        durationText = isLive ? nil : hit.durationSeconds.map { CargoYouTubeDuration.clock(seconds: $0) }
+        ageText = isLive ? nil : hit.publishedAt.flatMap { Self.ageText(publishedAt: $0, now: now) }
         thumbnailURL = hit.artworkURL.flatMap { URL(string: $0) }
         ref = hit.ref
     }

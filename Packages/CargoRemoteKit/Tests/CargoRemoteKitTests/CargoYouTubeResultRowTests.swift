@@ -24,6 +24,19 @@ final class CargoYouTubeResultRowTests: XCTestCase {
         XCTAssertEqual(row.thumbnailURL?.host, "i.ytimg.com")
     }
 
+    func testLiveRowHasNoLengthOrAge() throws {
+        let live = CargoSearchHit(
+            sourceID: "youtube", title: "On air", ref: .youtubeVideo(id: "dQw4w9WgXcQ"), channel: "Some Channel",
+            durationSeconds: 0, publishedAt: "2026-12-02T12:00:00Z", isLive: true
+        )
+        let row = try XCTUnwrap(CargoYouTubeResultRow(hit: live, now: now))
+        XCTAssertTrue(row.isLive)
+        XCTAssertEqual(row.detailLine, "Some Channel")
+        XCTAssertFalse(try XCTUnwrap(CargoYouTubeResultRow(hit: hit(), now: now)).isLive)
+        let json = String(decoding: try JSONEncoder().encode(hit()), as: UTF8.self)
+        XCTAssertFalse(json.contains("isLive"))
+    }
+
     func testRowLeavesOutMissingParts() throws {
         let row = try XCTUnwrap(CargoYouTubeResultRow(hit: hit(channel: " ", duration: nil, published: nil), now: now))
         XCTAssertNil(row.channel)

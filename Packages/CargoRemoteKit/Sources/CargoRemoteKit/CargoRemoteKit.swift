@@ -1164,6 +1164,9 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
     public let videoCodec: String?
     public let audioCodec: String?
     public let subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
+    /// True for a live YouTube stream. Such a session has no length, no resume position and no watched
+    /// mark. Nil (not sent) for every other session.
+    public let isLive: Bool?
 
     public init(
         id: String,
@@ -1177,7 +1180,8 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         containerFormat: String,
         videoCodec: String?,
         audioCodec: String?,
-        subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
+        subtitleTracks: [CargoRemotePlaybackSubtitleTrack],
+        isLive: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -1191,7 +1195,11 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         self.videoCodec = videoCodec
         self.audioCodec = audioCodec
         self.subtitleTracks = subtitleTracks
+        self.isLive = isLive
     }
+
+    /// True when the session is a live stream.
+    public var isLiveStream: Bool { isLive == true }
 }
 
 public enum CargoWatchlistProgress: String, Codable, Sendable {

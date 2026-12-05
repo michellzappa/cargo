@@ -639,7 +639,7 @@ final class CargoRemoteAPIRouter {
         let probe = record.probe
         let bitrate = probe.durationSeconds.flatMap { $0 > 0 ? Double(probe.fileSizeBytes) * 8 / $0 : nil }
         let mode: CargoStreamMode = record.mode == .direct ? .direct
-            : (probe.canCopyVideoIntoHLS && record.youtube == nil ? .remux : .transcode)
+            : (record.youtube?.isLive == true || (probe.canCopyVideoIntoHLS && record.youtube == nil) ? .remux : .transcode)
         streamMetrics.register(
             session: session.id,
             info: CargoStreamInfo(
@@ -773,6 +773,10 @@ final class CargoRemoteAPIRouter {
         }
         let resource = String(request.path.dropFirst("/v1/playback/stream/".count))
 
+        if record.youtube?.isLive == true {
+            return try await liveStream(resource: resource, record: record, requestID: requestID)
+        }
+
         if resource == "master.m3u8" {
             guard record.mode == .hls else { throw CargoRemoteAPIError.notFound }
             return dataResponse(
@@ -828,6 +832,29 @@ final class CargoRemoteAPIRouter {
             throw CargoRemoteAPIError.notFound
         }
         return try fileResponse(request, requestID: requestID, fileURL: fileURL, contentType: "video/mp2t")
+    }
+
+    /// The media requests of a live YouTube session: the master playlist, the two media playlists and
+    /// each segment. The resident fetches every one of them from YouTube at the request.
+    private func liveStream(
+        resource: String, record: CargoPlaybackSessionRecord, requestID: String
+    ) async throws -> CargoAPIResponse {
+        let playlistType = "application/vnd.apple.mpegurl"
+        if resource == "master.m3u8" {
+            guard let text = await playbackSessions.liveMasterPlaylist(for: record.id) else { throw CargoRemoteAPIError.notFound }
+            return dataResponse(statusCode: 200, requestID: requestID, data: Data(text.utf8), contentType: playlistType)
+        }
+        if let track = CargoYouTubeLive.track(ofPlaylistName: resource) {
+            guard let text = await playbackSessions.livePlaylist(for: record.id, track: track) else {
+                throw CargoRemoteAPIError.playbackUnavailable("The resident could not load the live playlist from YouTube.")
+            }
+            return dataResponse(statusCode: 200, requestID: requestID, data: Data(text.utf8), contentType: playlistType)
+        }
+        guard CargoYouTubeLive.track(ofSegmentName: resource) != nil else { throw CargoRemoteAPIError.notFound }
+        guard let segment = await playbackSessions.liveSegment(for: record.id, name: resource) else {
+            throw CargoRemoteAPIError.notFound
+        }
+        return dataResponse(statusCode: 200, requestID: requestID, data: segment.data, contentType: segment.contentType)
     }
 
     private func masterPlaylist(for record: CargoPlaybackSessionRecord) -> String {

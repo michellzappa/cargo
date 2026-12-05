@@ -51,7 +51,7 @@ downloader or both.
 - The key lives in the Keychain, like the Put.io token. It never goes into
   `state.json`, logs or the snapshot. Settings and
   `cargoctl youtube key set` (key from stdin) write it.
-- The search excludes live and upcoming broadcasts.
+- The search excludes upcoming broadcasts. It keeps live streams (see "Addendum: live streams").
 - Quota: `search.list` costs 100 units and the free daily quota is 10,000
   units, so about 100 searches a day. The resident caches each query result
   for 24 hours. When the API answers `quotaExceeded`, the searcher says
@@ -185,10 +185,27 @@ The surfaces follow `standards/every-platform.md`. `cargoctl` first.
 - A shared YouTube link opens `cargo://youtube/video/<id>` in the iPhone app (`CargoYouTubeDeepLink`),
   which shows the video page in a sheet. The Get sheet stays as the fallback when the app cannot open.
 
+## Addendum: live streams (#303)
+
+- A live stream that is on air now shows in search results and on channel pages, with a LIVE badge
+  (`CargoSearchHit.isLive`, `CargoYouTubeResultRow.isLive`, `CargoYouTubeVideoDetail.isLive`). It has Play now
+  only. It has no Get, no length and no age. Upcoming broadcasts stay hidden.
+- yt-dlp resolves a live video to YouTube's HLS media playlists: one H.264 video playlist (up to 1080p) and
+  one AAC audio playlist. Their URLs are tied to the resident's IP address, so the resident proxies them.
+  Under the existing play session it serves its own master playlist, rewritten media playlists, and each
+  segment, which it fetches from YouTube at the request. It runs no ffmpeg and no transcode. A segment keeps
+  a stable name from its media sequence number (`live-v-<n>.seg`). After HTTP 403 the resident reads the
+  video again once and tries once more, as for a finished video.
+- The session has no length, no resume position and no watched mark (`CargoRemotePlaybackSession.isLive`).
+  The iPhone player shows a LIVE badge and no seek bar or skip buttons. The Apple TV player is the system
+  player, which shows its own live state.
+- No DVR: the player gets only the window that YouTube keeps in the playlist.
+- `cargoctl youtube play` works for a live stream. `cargoctl youtube get` still refuses it.
+
 ## Not now
 
 - Moving Put.io transfers and sync jobs onto `CargoDownloadJob`.
-- Playlists, captions as subtitle files, SponsorBlock, 4K.
+- Playlists, captions as subtitle files, SponsorBlock, 4K, DVR (rewind) in a live stream.
 - Search through yt-dlp without an API key.
 
 ## Hand steps for mz

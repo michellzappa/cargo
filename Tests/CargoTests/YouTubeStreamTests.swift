@@ -76,8 +76,87 @@ final class YouTubeStreamTests: XCTestCase {
         }
     }
 
-    func testRefusesLiveUpcomingAndLoginOnlyVideos() {
-        for status in ["is_live", "is_upcoming"] {
+    func testSelectsLiveVideoAndAudioPlaylists() throws {
+        let formats = """
+        {"format_id":"233","url":"https://m/a48","ext":"mp4","vcodec":"none","protocol":"m3u8_native"},
+        {"format_id":"234","url":"https://m/a128","ext":"mp4","vcodec":"none","protocol":"m3u8_native"},
+        {"format_id":"230","url":"https://m/v360","ext":"mp4","vcodec":"avc1.4D401E","acodec":"none","width":640,"height":360,"tbr":962.0,"protocol":"m3u8_native"},
+        {"format_id":"311","url":"https://m/v720","ext":"mp4","vcodec":"avc1.4D4020","acodec":"none","width":1280,"height":720,"tbr":2922.0,"protocol":"m3u8_native"}
+        """
+        let stream = try CargoYouTubeFormats.select(
+            from: Self.sample(liveStatus: "is_live", duration: nil, formats: formats), videoID: "dQw4w9WgXcQ"
+        )
+        XCTAssertTrue(stream.isLive)
+        XCTAssertEqual(stream.videoURL.absoluteString, "https://m/v720")
+        XCTAssertEqual(stream.audioURL?.absoluteString, "https://m/a128")
+        XCTAssertEqual(stream.height, 720)
+        XCTAssertEqual(stream.bitsPerSecond, 2_922_000)
+    }
+
+    func testLivePlaylistRewriteKeepsStableNames() throws {
+        let playlist = """
+        #EXTM3U
+        #EXT-X-VERSION:6
+        #EXT-X-TARGETDURATION:2
+        #EXT-X-MEDIA-SEQUENCE:100
+        #EXT-X-MAP:URI="init.mp4"
+        #EXTINF:2.0,
+        https://m.example/seg/100
+        #EXTINF:2.0,
+        seg/101
+        """
+        let base = URL(string: "https://m.example/pl/video.m3u8")!
+        let result = CargoYouTubeLive.rewrite(playlist, base: base, track: "v", sessionID: "S1")
+        XCTAssertTrue(result.text.contains("URI=\"/v1/playback/stream/live-v-init.mp4?session=S1\""))
+        XCTAssertTrue(result.text.contains("/v1/playback/stream/live-v-100.seg?session=S1"))
+        XCTAssertTrue(result.text.contains("/v1/playback/stream/live-v-101.seg?session=S1"))
+        XCTAssertEqual(result.segments["live-v-100.seg"]?.absoluteString, "https://m.example/seg/100")
+        XCTAssertEqual(result.segments["live-v-101.seg"]?.absoluteString, "https://m.example/pl/seg/101")
+        XCTAssertEqual(result.segments["live-v-init.mp4"]?.absoluteString, "https://m.example/pl/init.mp4")
+        XCTAssertEqual(CargoYouTubeLive.track(ofSegmentName: "live-a-7.seg"), "a")
+        XCTAssertNil(CargoYouTubeLive.track(ofSegmentName: "../x"))
+    }
+
+    func testLiveSessionServesProxiedPlaylistAndRefreshesOn403() async throws {
+        let stale = CargoYouTubeStream(
+            videoID: "dQw4w9WgXcQ", title: "Live", durationSeconds: 0, videoURL: URL(string: "https://m/old/v")!,
+            audioURL: URL(string: "https://m/old/a")!, headers: [:], width: 1280, height: 720, isLive: true
+        )
+        let fresh = CargoYouTubeStream(
+            videoID: "dQw4w9WgXcQ", title: "Live", durationSeconds: 0, videoURL: URL(string: "https://m/new/v")!,
+            audioURL: URL(string: "https://m/new/a")!, headers: [:], width: 1280, height: 720, isLive: true
+        )
+        let resolves = LiveCounter()
+        let store = CargoPlaybackSessionStore(
+            youtubeResolver: { _ in resolves.next() == 0 ? stale : fresh },
+            youtubeToolCheck: {},
+            liveFetch: { url, _ in
+                if url.absoluteString.contains("/old/") { return CargoYouTubeLiveResponse(data: Data(), status: 403, contentType: nil) }
+                if url.path.hasSuffix("/v") {
+                    let text = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:5\n#EXTINF:2.0,\nhttps://m/new/s5\n"
+                    return CargoYouTubeLiveResponse(data: Data(text.utf8), status: 200, contentType: nil)
+                }
+                return CargoYouTubeLiveResponse(data: Data([1, 2, 3]), status: 200, contentType: "video/mp4")
+            }
+        )
+        let session = try await store.createYouTube(videoID: "dQw4w9WgXcQ")
+        XCTAssertEqual(session.isLive, true)
+        XCTAssertNil(session.durationSeconds)
+        let master = try XCTUnwrap(await store.liveMasterPlaylist(for: session.id))
+        XCTAssertTrue(master.contains("live-v.m3u8"))
+        XCTAssertTrue(master.contains("live-a.m3u8"))
+        let playlist = try XCTUnwrap(await store.livePlaylist(for: session.id, track: "v"))
+        XCTAssertTrue(playlist.contains("live-v-5.seg"))
+        XCTAssertEqual(resolves.value, 2)
+        let segment = await store.liveSegment(for: session.id, name: "live-v-5.seg")
+        XCTAssertEqual(segment?.data, Data([1, 2, 3]))
+        XCTAssertEqual(segment?.contentType, "video/mp4")
+        let missing = await store.liveSegment(for: session.id, name: "live-v-99.seg")
+        XCTAssertNil(missing)
+    }
+
+    func testRefusesUpcomingAndLoginOnlyVideos() {
+        for status in ["is_upcoming"] {
             XCTAssertThrowsError(try CargoYouTubeFormats.select(from: Self.sample(liveStatus: status), videoID: "dQw4w9WgXcQ")) {
                 XCTAssertEqual($0 as? CargoYouTubeResolveError, .live, status)
             }
@@ -132,6 +211,13 @@ final class YouTubeStreamTests: XCTestCase {
         XCTAssertTrue(CargoYouTubeSegmenter.isForbidden("[http @ 0x1] HTTP error 403 Forbidden"))
         XCTAssertTrue(CargoYouTubeSegmenter.isForbidden("Server returned 403 Forbidden (access denied)"))
         XCTAssertFalse(CargoYouTubeSegmenter.isForbidden("Connection reset by peer"))
+    }
+
+    private final class LiveCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+        func next() -> Int { lock.lock(); defer { lock.unlock() }; count += 1; return count - 1 }
     }
 
     private actor Counter {
