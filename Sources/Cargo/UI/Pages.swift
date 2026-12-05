@@ -1564,10 +1564,12 @@ final class LibraryPageViewController: PageViewController {
     }
 
     /// The pop-up lists the shelves: Movies, TV Shows, each custom shelf, then Unmatched when it has titles.
-    private func shelfMenuEntries() -> [(key: String, title: String)] {
-        var entries: [(String, String)] = [("movies", Tab.movies.label), ("shows", Tab.shows.label)]
-        entries += libraryShelves.map { ("shelf:" + $0.id, $0.name) }
-        if hasUnmatched { entries.append(("unmatched", Tab.unmatched.label)) }
+    private func shelfMenuEntries() -> [(key: String, title: String, symbol: String)] {
+        var entries: [(String, String, String)] = [
+            ("movies", Tab.movies.label, CargoShelf.moviesSymbol), ("shows", Tab.shows.label, CargoShelf.tvSymbol)
+        ]
+        entries += libraryShelves.map { ("shelf:" + $0.id, $0.name, $0.displaySymbol) }
+        if hasUnmatched { entries.append(("unmatched", Tab.unmatched.label, "questionmark.square.dashed")) }
         return entries
     }
 
@@ -1582,7 +1584,7 @@ final class LibraryPageViewController: PageViewController {
         if let id = selectedShelfID, !libraryShelves.contains(where: { $0.id == id }) { selectedShelfID = nil }
         if selectedShelfID == nil, tab == .unmatched, !hasUnmatched { tab = .movies }
         let entries = shelfMenuEntries()
-        let signature = entries.map { $0.key + "|" + $0.title }
+        let signature = entries.map { $0.key + "|" + $0.title + "|" + $0.symbol }
         if signature != tabControlSignature {
             tabControlSignature = signature
             control.removeAllItems()
@@ -1590,6 +1592,7 @@ final class LibraryPageViewController: PageViewController {
                 if entry.key == "unmatched" { control.menu?.addItem(.separator()) }
                 control.addItem(withTitle: entry.title)
                 control.lastItem?.representedObject = entry.key
+                control.lastItem?.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
             }
         }
         if let index = control.menu?.items.firstIndex(where: { ($0.representedObject as? String) == selectedKey }) {

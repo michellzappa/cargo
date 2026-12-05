@@ -40,7 +40,7 @@ struct CargoTVOSHomeView: View {
                     CargoTVOSLibraryGridView(scope: .shows)
                 }
                 ForEach(model.shelves) { shelf in
-                    Tab(shelf.name, systemImage: "rectangle.stack.fill", value: CargoTVOSTab.shelf(shelf.id)) {
+                    Tab(shelf.name, systemImage: shelf.displaySymbol, value: CargoTVOSTab.shelf(shelf.id)) {
                         CargoTVOSLibraryGridView(scope: .shelf(shelf.id))
                     }
                 }

@@ -63,3 +63,18 @@ final class CargoShelfTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(CargoShelf.self, from: data), documentaries)
     }
 }
+
+final class CargoShelfSymbolTests: XCTestCase {
+    func testOldStateWithoutSymbolDecodesToGenericSymbol() throws {
+        let json = #"{"id":"music","name":"Music","folderName":"Music","media":"both","genreIDs":[10402]}"#
+        let shelf = try JSONDecoder().decode(CargoShelf.self, from: Data(json.utf8))
+        XCTAssertNil(shelf.symbol)
+        XCTAssertEqual(shelf.displaySymbol, CargoShelf.genericSymbol)
+    }
+
+    func testChosenSymbolRoundTrips() throws {
+        let shelf = CargoShelf(id: "music", name: "Music", folderName: "Music", symbol: "music.note")
+        let decoded = try JSONDecoder().decode(CargoShelf.self, from: JSONEncoder().encode(shelf))
+        XCTAssertEqual(decoded.displaySymbol, "music.note")
+    }
+}

@@ -1,3 +1,4 @@
+import AppKit
 import CargoRemoteKit
 import Foundation
 
@@ -41,10 +42,10 @@ enum CargoCLI {
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
       shelves                  the library shelves beside Movies and TV Shows, with title counts
-      shelves add <name> [--folder <name>] [--media movies|tv|both] [--genre <tmdb-id,...>]
+      shelves add <name> [--folder <name>] [--media movies|tv|both] [--genre <tmdb-id,...>] [--symbol <sf-symbol>]
                                add a shelf. The folder defaults to the name. Genre 99 is Documentary.
-      shelves set <id> [--name <text>] [--folder <name>] [--media movies|tv|both] [--genre <tmdb-id,...>]
-                               change a shelf. --genre "" clears the routing rule.
+      shelves set <id> [--name <text>] [--folder <name>] [--media movies|tv|both] [--genre <tmdb-id,...>] [--symbol <sf-symbol>]
+                               change a shelf. --genre "" clears the routing rule. --symbol "" uses the generic symbol.
       shelves remove <id>      remove an empty shelf. Its folder and files stay on the SSD.
       shelves move <library-id> <shelf-id|default> [--yes]
                                preview moving one library title to a shelf. --yes moves it.
@@ -1187,7 +1188,7 @@ enum CargoCLI {
             return shelves.map { shelf -> [String: Any] in
                 [
                     "id": shelf.id, "name": shelf.name, "folderName": shelf.folderName,
-                    "media": shelf.media.rawValue, "genreIDs": shelf.genreIDs,
+                    "media": shelf.media.rawValue, "genreIDs": shelf.genreIDs, "symbol": shelf.displaySymbol,
                     "titles": library.filter { $0["shelfID"] as? String == shelf.id }.count
                 ]
             }
@@ -1199,7 +1200,7 @@ enum CargoCLI {
             let flags = try shelfFlags(Array(rest.dropFirst()))
             let shelf = CargoShelf(
                 id: "", name: flags.name ?? name, folderName: flags.folder ?? name,
-                media: flags.media ?? .both, genreIDs: flags.genres ?? []
+                media: flags.media ?? .both, genreIDs: flags.genres ?? [], symbol: flags.symbol
             )
             return try await sendCommand(.saveShelf(shelf))
         case "set":
@@ -1211,6 +1212,7 @@ enum CargoCLI {
             if let folder = flags.folder { shelf.folderName = folder }
             if let media = flags.media { shelf.media = media }
             if let genres = flags.genres { shelf.genreIDs = genres }
+            if let symbol = flags.symbol { shelf.symbol = symbol.isEmpty ? nil : symbol }
             return try await sendCommand(.saveShelf(shelf))
         case "remove":
             guard rest.count == 1 else { throw Failure(message: "Use shelves remove <id>.") }
@@ -1254,14 +1256,20 @@ enum CargoCLI {
         return try JSONDecoder().decode([CargoShelf].self, from: JSONSerialization.data(withJSONObject: value))
     }
 
-    private static func shelfFlags(_ arguments: [String]) throws -> (name: String?, folder: String?, media: CargoShelfMedia?, genres: [Int]?) {
-        var result: (name: String?, folder: String?, media: CargoShelfMedia?, genres: [Int]?) = (nil, nil, nil, nil)
+    private static func shelfFlags(_ arguments: [String]) throws -> (name: String?, folder: String?, media: CargoShelfMedia?, genres: [Int]?, symbol: String?) {
+        var result: (name: String?, folder: String?, media: CargoShelfMedia?, genres: [Int]?, symbol: String?) = (nil, nil, nil, nil, nil)
         var values = arguments[...]
         while let flag = values.popFirst() {
             guard let value = values.popFirst() else { throw Failure(message: "\(flag) needs a value.") }
             switch flag {
             case "--name": result.name = value
             case "--folder": result.folder = value
+            case "--symbol":
+                let symbol = value.trimmingCharacters(in: .whitespaces)
+                guard symbol.isEmpty || NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil else {
+                    throw Failure(message: "--symbol needs an SF Symbol name, such as music.note.")
+                }
+                result.symbol = symbol
             case "--media":
                 guard let media = CargoShelfMedia(rawValue: value) else { throw Failure(message: "--media needs movies, tv or both.") }
                 result.media = media

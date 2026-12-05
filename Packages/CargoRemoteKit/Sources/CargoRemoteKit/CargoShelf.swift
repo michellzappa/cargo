@@ -30,20 +30,60 @@ public struct CargoShelf: Codable, Equatable, Identifiable, Sendable {
     public var media: CargoShelfMedia
     /// TMDB genre IDs. A new file whose TMDB match carries any of them goes to this shelf.
     public var genreIDs: [Int]
+    /// The SF Symbol for the shelf in Library on every app. Nil means the
+    /// generic shelf symbol. Older state files and clients have no value.
+    public var symbol: String?
 
-    public init(id: String, name: String, folderName: String, media: CargoShelfMedia = .both, genreIDs: [Int] = []) {
+    public init(
+        id: String, name: String, folderName: String, media: CargoShelfMedia = .both,
+        genreIDs: [Int] = [], symbol: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.folderName = folderName
         self.media = media
         self.genreIDs = genreIDs
+        self.symbol = symbol
     }
+
+    /// The symbol to draw: the chosen one, else the generic shelf symbol.
+    public var displaySymbol: String {
+        guard let symbol, !symbol.trimmingCharacters(in: .whitespaces).isEmpty else { return Self.genericSymbol }
+        return symbol
+    }
+
+    public static let genericSymbol = "rectangle.stack"
+    /// The symbols of the built-in Movies and TV Shows folders.
+    public static let moviesSymbol = "film"
+    public static let tvSymbol = "tv"
+
+    /// The symbols the Mac Settings pop-up offers. `cargoctl shelves set --symbol` takes any SF Symbol name.
+    public static let symbolChoices: [(symbol: String, label: String)] = [
+        ("rectangle.stack", "Shelf"),
+        ("globe.europe.africa", "Globe"),
+        ("music.note", "Music"),
+        ("music.mic", "Concert"),
+        ("theatermasks", "Stage"),
+        ("figure.yoga", "Yoga"),
+        ("figure.mind.and.body", "Practice"),
+        ("square.stack.3d.up", "Deep Dive"),
+        ("books.vertical", "Books"),
+        ("graduationcap", "Lecture"),
+        ("paintpalette", "Art"),
+        ("sparkles", "Sparkles"),
+        ("moon.stars", "Night"),
+        ("leaf", "Nature"),
+        ("figure.and.child.holdinghands", "Kids"),
+        ("gamecontroller", "Games"),
+        ("star", "Star"),
+        ("heart", "Favourite")
+    ]
 
     public static let documentaryGenreID = 99
 
     public static let documentaries = CargoShelf(
         id: "documentaries", name: "Documentaries", folderName: "Documentaries",
-        media: .both, genreIDs: [documentaryGenreID]
+        media: .both, genreIDs: [documentaryGenreID], symbol: "globe.europe.africa"
     )
 
     public static let defaults = [documentaries]

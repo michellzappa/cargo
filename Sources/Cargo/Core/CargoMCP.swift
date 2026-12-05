@@ -480,6 +480,7 @@ enum CargoMCP {
                 "folder": ["type": "string", "description": "One folder name under the library root. Defaults to the name for add."],
                 "media": ["type": "string", "enum": ["movies", "tv", "both"], "description": "Which media the shelf takes."],
                 "genres": ["type": "array", "items": ["type": "integer", "minimum": 1], "description": "TMDB genre IDs that route new files to the shelf. 99 is Documentary. An empty list clears the rule on set."],
+                "symbol": ["type": "string", "description": "SF Symbol name for the shelf in Library on every app, such as music.note. An empty string uses the generic symbol."],
                 "library_id": ["type": "string", "description": "Library item ID (movie:... or show:...) for move."],
                 "shelf": ["type": "string", "description": "Target shelf ID for move, or default for the built-in Movies or TV Shows folder."],
                 "confirm": ["type": "boolean", "description": "Set true to carry out a move. Without it, move only previews."]
@@ -495,6 +496,7 @@ enum CargoMCP {
                     if let folder = input["folder"] as? String { result += ["--folder", folder] }
                     if let media = input["media"] as? String { result += ["--media", media] }
                     if let genres = input["genres"] as? [Int] { result += ["--genre", genres.map(String.init).joined(separator: ",")] }
+                    if let symbol = input["symbol"] as? String { result += ["--symbol", symbol] }
                     return result
                 }
                 switch action {

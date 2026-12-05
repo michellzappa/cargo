@@ -1004,17 +1004,21 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         let folder: String
         let media: CargoShelfMedia
         let genreIDs: [Int]
+        let symbol: String
         var isBuiltIn: Bool { id.hasPrefix("builtin:") }
     }
 
     private var shelfRows: [ShelfRow] {
         let settings = coordinator.state.settings
         let builtIn = [
-            ShelfRow(id: ShelfRow.moviesID, name: "Movies", folder: settings.moviesDirectoryName, media: .movies, genreIDs: []),
-            ShelfRow(id: ShelfRow.showsID, name: "TV Shows", folder: settings.tvShowsDirectoryName, media: .tv, genreIDs: [])
+            ShelfRow(id: ShelfRow.moviesID, name: "Movies", folder: settings.moviesDirectoryName, media: .movies,
+                     genreIDs: [], symbol: CargoShelf.moviesSymbol),
+            ShelfRow(id: ShelfRow.showsID, name: "TV Shows", folder: settings.tvShowsDirectoryName, media: .tv,
+                     genreIDs: [], symbol: CargoShelf.tvSymbol)
         ]
         return builtIn + settings.shelves.map {
-            ShelfRow(id: $0.id, name: $0.name, folder: $0.folderName, media: $0.media, genreIDs: $0.genreIDs)
+            ShelfRow(id: $0.id, name: $0.name, folder: $0.folderName, media: $0.media, genreIDs: $0.genreIDs,
+                     symbol: $0.displaySymbol)
         }
     }
 
@@ -1068,7 +1072,8 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
 
     private func buildShelfTable() {
         let columns: [(id: String, title: String, width: CGFloat)] = [
-            ("name", "Name", 140), ("folder", "Folder", 140), ("takes", "Takes", 150), ("genres", "Genres", 160)
+            ("symbol", "Icon", 52), ("name", "Name", 120), ("folder", "Folder", 130), ("takes", "Takes", 140),
+            ("genres", "Genres", 150)
         ]
         for column in columns {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
@@ -1116,7 +1121,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         let rows = shelfRows
         let remote = coordinator.isRemoteClientMode
         let held = Set(coordinator.state.libraryItems.compactMap(\.shelfID))
-        let signature = rows.map { "\($0.id)|\($0.name)|\($0.folder)|\($0.media.rawValue)|\($0.genreIDs)" }.joined(separator: ";")
+        let signature = rows.map { "\($0.id)|\($0.name)|\($0.folder)|\($0.media.rawValue)|\($0.genreIDs)|\($0.symbol)" }.joined(separator: ";")
             + "|\(genreCatalog.count)|\(remote)"
         if signature != shelfSignature, shelfTable.editedRow < 0 || rows.count != shelfTable.numberOfRows {
             shelfSignature = signature
@@ -1272,6 +1277,33 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         let shelf = rows[row]
         let editable = !coordinator.isRemoteClientMode
         switch column.rawValue {
+        case "symbol":
+            if shelf.isBuiltIn {
+                let image = NSImageView(image: NSImage(systemSymbolName: shelf.symbol, accessibilityDescription: shelf.name) ?? NSImage())
+                image.contentTintColor = .secondaryLabelColor
+                image.imageAlignment = .alignLeft
+                return image
+            }
+            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+            popup.controlSize = .regular
+            popup.isBordered = false
+            popup.imagePosition = .imageOnly
+            var choices = CargoShelf.symbolChoices
+            if !choices.contains(where: { $0.symbol == shelf.symbol }) { choices.insert((shelf.symbol, shelf.symbol), at: 0) }
+            for choice in choices {
+                let item = NSMenuItem(title: choice.label, action: nil, keyEquivalent: "")
+                item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: choice.label)
+                item.representedObject = choice.symbol
+                popup.menu?.addItem(item)
+            }
+            if let index = choices.firstIndex(where: { $0.symbol == shelf.symbol }) { popup.selectItem(at: index) }
+            popup.isEnabled = editable
+            popup.identifier = NSUserInterfaceItemIdentifier(shelf.id)
+            popup.toolTip = "Icon"
+            popup.setAccessibilityLabel("Icon for \(shelf.name)")
+            popup.target = self
+            popup.action = #selector(symbolChanged(_:))
+            return popup
         case "name", "folder":
             let isName = column.rawValue == "name"
             let field = textCell(column)
@@ -1350,6 +1382,11 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         guard let id = sender.identifier?.rawValue,
               let raw = sender.selectedItem?.representedObject as? String, let media = CargoShelfMedia(rawValue: raw) else { return }
         commitShelf(id: id) { $0.media = media; return true }
+    }
+
+    @objc private func symbolChanged(_ sender: NSPopUpButton) {
+        guard let id = sender.identifier?.rawValue, let symbol = sender.selectedItem?.representedObject as? String else { return }
+        commitShelf(id: id) { $0.symbol = symbol; return true }
     }
 
     @objc private func genreToggled(_ sender: NSMenuItem) {

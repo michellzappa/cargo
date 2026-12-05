@@ -22,6 +22,19 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 - A show on a shelf that takes movies and TV no longer lists each episode as a
   movie too.
 
+### Changed
+
+- Shelves come first in Library. On iPhone and iPad a bar under the Library
+  title shows All, Movies, TV Shows and every shelf, always. The Show Custom
+  Shelves switch is gone. Library opens on the last shelf you picked.
+  Incomplete, Unmatched, Leaving Soon and Health move to Show Only in the
+  filter menu. They now narrow the chosen shelf, and a capsule at the end of
+  the bar clears them.
+- Each shelf has its own SF Symbol. Pick it in Settings, Library, in the new
+  Icon column, or with `cargoctl shelves set <id> --symbol <name>` and the
+  `symbol` field of the `cargo_shelves` tool. The symbol shows in the iPhone
+  and iPad shelf bar, the Apple TV sidebar and the Mac shelf pop-up.
+
 ### Added
 
 - File health checks. Cargo probes each library video file once in the
