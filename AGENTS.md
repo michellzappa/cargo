@@ -234,6 +234,21 @@ fixtures, so a wire change shows up as a failed test.
 - On tvOS an app may write in the App Group container only under
   `Library/Caches`. A write to the container root fails.
 
+## YouTube Discover
+
+ADR 0003 (`docs/adr/0003-youtube-discovery.md`) is the spec. Every number sits in
+`CargoYouTubeDiscoverPlan` (CargoRemoteKit). Do not copy one into an app.
+
+- The ranker is a pure function in CargoRemoteKit (`CargoDiscoverRanker`). The resident job
+  (`YouTubeDiscoverService`) reads the feeds, keeps the signals and saves everything in
+  `Application Support/Cargo/youtube-discover.json` (no key, no path). Rows come from the saved
+  candidates and the live signals, so feedback shows at once and costs no quota.
+- The job runs every 3 hours and on demand. Every API call of the job counts against the daily
+  budget (1,500 units) through the task-local `YouTubeClient.discoverSpend`. A search or a page that a
+  person opens does not count. Never add a Discover call outside that task.
+- Routes: `/v1/youtube/discover` and `/v1/youtube/feedback`. CLI: `youtube discover`,
+  `youtube feedback`. A feedback name is `CargoYouTubeFeedbackAction`, one list for every screen.
+
 ## Shelves
 
 A shelf is a folder under the library root with a stable ID, a media type and

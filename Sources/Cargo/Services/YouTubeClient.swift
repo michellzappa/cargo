@@ -10,6 +10,8 @@ final class YouTubeClient {
         case noKey
         case emptyQuery
         case quotaExceeded
+        /// The Discover budget for today is spent. Search and the pages are not affected.
+        case budgetUsed
         case videoNotFound
         case channelNotFound
         case badChannel
@@ -21,6 +23,7 @@ final class YouTubeClient {
             case .noKey: "Set the YouTube Data API key first: cargoctl youtube key set."
             case .emptyQuery: "The query cannot be empty."
             case .quotaExceeded: CargoYouTubeQuota.message
+            case .budgetUsed: "The Discover budget for today is used up."
             case .videoNotFound: "YouTube has no video with that ID."
             case .channelNotFound: "YouTube has no channel with that ID or handle."
             case .badChannel: "Use a channel ID (UC and 22 characters) or a @handle."
@@ -29,6 +32,10 @@ final class YouTubeClient {
             }
         }
     }
+
+    /// The Discover job sets this for its task. Every API call of that task counts against the daily budget
+    /// and stops when the budget is spent. A search or a page that a person opens is not counted.
+    @TaskLocal static var discoverSpend: YouTubeDiscoverSpend?
 
     /// Sends one request and returns the body and the HTTP status.
     typealias Fetch = @Sendable (URL) async throws -> (Data, Int)
@@ -74,6 +81,12 @@ final class YouTubeClient {
         let (data, response) = try await URLSession.shared.data(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
+
+    /// True when a key is saved. The key itself stays inside the client.
+    var hasKey: Bool { keyProvider()?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
+
+    /// A plain read of a public URL with the same fetcher, for the channel RSS feeds. It carries no key.
+    func feedFetch(_ url: URL) async throws -> (Data, Int) { try await fetch(url) }
 
     /// The cache key of a query: lowercase, one space between words.
     nonisolated static func normalized(_ query: String) -> String {
@@ -254,13 +267,18 @@ final class YouTubeClient {
     }
 
     /// One API call. It checks the quota block and the key, and maps the HTTP errors.
-    private func call(_ endpoint: String, _ parameters: [String: String]) async throws -> Data {
+    func call(_ endpoint: String, _ parameters: [String: String]) async throws -> Data {
         if let until = quotaBlockedUntil {
             if now() < until { throw ClientError.quotaExceeded }
             quotaBlockedUntil = nil
         }
         guard let key = keyProvider()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
             throw ClientError.noKey
+        }
+        if let spend = Self.discoverSpend {
+            guard spend.reserve(endpoint == "search" ? CargoYouTubeDiscoverPlan.topicSeedUnits : 1) else {
+                throw ClientError.budgetUsed
+            }
         }
         var components = URLComponents()
         components.scheme = "https"
@@ -289,7 +307,7 @@ final class YouTubeClient {
         return data
     }
 
-    private static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do { return try JSONDecoder().decode(type, from: data) } catch {
             throw ClientError.rejected("unexpected answer")
         }
@@ -306,7 +324,7 @@ final class YouTubeClient {
         let error: Failure
     }
 
-    private struct Snippet: Decodable {
+    struct Snippet: Decodable {
         struct Thumbnail: Decodable { let url: String? }
         struct Thumbnails: Decodable {
             let medium: Thumbnail?
@@ -326,7 +344,7 @@ final class YouTubeClient {
         let thumbnails: Thumbnails?
     }
 
-    private struct SearchResponse: Decodable {
+    struct SearchResponse: Decodable {
         struct Item: Decodable {
             struct ID: Decodable { let videoId: String? }
             let id: ID
@@ -335,7 +353,7 @@ final class YouTubeClient {
         let items: [Item]
     }
 
-    private struct VideoItem: Decodable {
+    struct VideoItem: Decodable {
         struct Content: Decodable { let duration: String? }
         let id: String
         let snippet: Snippet?
@@ -343,7 +361,7 @@ final class YouTubeClient {
         let statistics: Statistics?
     }
 
-    private struct Statistics: Decodable { let viewCount: String? }
+    struct Statistics: Decodable { let viewCount: String? }
 
     struct ChannelInfo: Sendable {
         let id: String
@@ -383,7 +401,7 @@ final class YouTubeClient {
         let items: [Item]?
     }
 
-    private struct PlaylistResponse: Decodable {
+    struct PlaylistResponse: Decodable {
         struct Item: Decodable {
             struct Details: Decodable { let videoId: String? }
             let contentDetails: Details
@@ -392,7 +410,7 @@ final class YouTubeClient {
         let nextPageToken: String?
     }
 
-    private struct VideoResponse: Decodable {
+    struct VideoResponse: Decodable {
         let items: [VideoItem]
     }
 }

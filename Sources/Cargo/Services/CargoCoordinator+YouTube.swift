@@ -35,7 +35,9 @@ extension CargoCoordinator {
 
     /// The details of one video, from the cache or `videos.list` (1 unit).
     func youtubeVideoDetail(videoID: String) async throws -> CargoYouTubeVideoDetail {
-        try await youtubeClient.videoDetail(videoID: videoID)
+        let detail = try await youtubeClient.videoDetail(videoID: videoID)
+        youtubeDiscover.noteOpened(videoID: videoID, channelID: detail.channelID, channelTitle: detail.channelTitle)
+        return detail
     }
 
     /// One channel and one page of its uploads. No `search.list`.
