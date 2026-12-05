@@ -1,0 +1,341 @@
+import Foundation
+
+/// One YouTube video that the resident streams (Play now). The URLs work only
+/// from this Mac's IP address and expire after about 6 hours. The resident
+/// keeps them and never sends them to a screen.
+struct CargoYouTubeStream: Equatable, Sendable {
+    let videoID: String
+    let title: String
+    let durationSeconds: Double
+    let videoURL: URL
+    /// Nil when the video URL is a progressive file with the audio inside.
+    let audioURL: URL?
+    /// The headers that yt-dlp reports for the format. ffmpeg sends them.
+    let headers: [String: String]
+    let width: Int?
+    let height: Int?
+}
+
+enum CargoYouTubeResolveError: LocalizedError, Equatable, Sendable {
+    case toolMissing(String)
+    case live
+    case loginRequired
+    case unavailable(String)
+    case noFormat
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .toolMissing(let tool):
+            "Play now needs \(tool) on the resident Mac. Install it with: brew install \(tool)"
+        case .live:
+            "Cargo cannot stream a live or upcoming YouTube video."
+        case .loginRequired:
+            "This video needs a login or a membership. Cargo never uses browser cookies, so it cannot play it."
+        case .unavailable(let detail):
+            detail
+        case .noFormat:
+            "YouTube offers no H.264 stream of this video that Cargo can play."
+        case .failed(let detail):
+            "yt-dlp could not read this video: \(detail) Try: brew upgrade yt-dlp"
+        }
+    }
+}
+
+/// Picks the streams of a video from the `yt-dlp -J` JSON. This code is pure.
+enum CargoYouTubeFormats {
+    /// The highest video height Play now takes. Above it YouTube serves only VP9 and AV1.
+    static let maximumHeight = 1080
+
+    static func select(from data: Data, videoID: String) throws -> CargoYouTubeStream {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CargoYouTubeResolveError.failed("The answer was not JSON.")
+        }
+        let status = root["live_status"] as? String
+        if root["is_live"] as? Bool == true || status == "is_live" || status == "is_upcoming" {
+            throw CargoYouTubeResolveError.live
+        }
+        if let availability = root["availability"] as? String,
+           ["needs_auth", "subscriber_only", "premium_only"].contains(availability) {
+            throw CargoYouTubeResolveError.loginRequired
+        }
+        guard let duration = number(root["duration"]), duration > 0 else {
+            throw CargoYouTubeResolveError.unavailable("YouTube gives no length for this video.")
+        }
+        let formats = (root["formats"] as? [[String: Any]] ?? []).filter { format in
+            guard let url = format["url"] as? String, URL(string: url) != nil else { return false }
+            let proto = format["protocol"] as? String ?? "https"
+            return proto == "https" || proto == "http"
+        }
+
+        func codec(_ format: [String: Any], _ key: String) -> String {
+            (format[key] as? String)?.lowercased() ?? "none"
+        }
+        func height(_ format: [String: Any]) -> Int { number(format["height"]).map(Int.init) ?? 0 }
+        func rate(_ format: [String: Any]) -> Double { number(format["tbr"]) ?? number(format["abr"]) ?? 0 }
+        func isBetter(_ a: [String: Any], than b: [String: Any]) -> Bool {
+            (height(a), rate(a)) > (height(b), rate(b))
+        }
+        func best(_ candidates: [[String: Any]]) -> [String: Any]? {
+            var winner: [String: Any]?
+            for candidate in candidates where winner.map({ isBetter(candidate, than: $0) }) ?? true {
+                winner = candidate
+            }
+            return winner
+        }
+
+        let videoOnly = best(formats.filter {
+            codec($0, "vcodec").hasPrefix("avc1") && codec($0, "acodec") == "none"
+                && height($0) > 0 && height($0) <= maximumHeight
+        })
+        let audioOnly = best(formats.filter {
+            codec($0, "vcodec") == "none"
+                && ($0["ext"] as? String == "m4a" || codec($0, "acodec").hasPrefix("mp4a"))
+        })
+        let progressive = best(formats.filter {
+            codec($0, "vcodec") != "none" && codec($0, "acodec") != "none"
+                && $0["ext"] as? String == "mp4" && height($0) <= maximumHeight
+        })
+
+        let video: [String: Any]
+        let audio: [String: Any]?
+        if let videoOnly, let audioOnly {
+            video = videoOnly
+            audio = audioOnly
+        } else if let progressive {
+            video = progressive
+            audio = nil
+        } else {
+            throw CargoYouTubeResolveError.noFormat
+        }
+        let headers = (video["http_headers"] as? [String: Any] ?? root["http_headers"] as? [String: Any] ?? [:])
+            .compactMapValues { $0 as? String }
+        return CargoYouTubeStream(
+            videoID: videoID,
+            title: (root["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? videoID,
+            durationSeconds: duration,
+            videoURL: URL(string: video["url"] as! String)!,
+            audioURL: audio.flatMap { ($0["url"] as? String).flatMap(URL.init(string:)) },
+            headers: headers,
+            width: number(video["width"]).map(Int.init),
+            height: height(video) > 0 ? height(video) : nil
+        )
+    }
+
+    /// A clear message for a failed `yt-dlp -J` run, from its error text.
+    static func failure(fromStandardError text: String) -> CargoYouTubeResolveError {
+        let lower = text.lowercased()
+        if lower.contains("members-only") || lower.contains("join this channel")
+            || lower.contains("sign in to confirm your age") || lower.contains("confirm your age")
+            || lower.contains("private video") || lower.contains("sign in") {
+            return .loginRequired
+        }
+        if lower.contains("video unavailable") || lower.contains("not available") {
+            return .unavailable("YouTube says this video is not available.")
+        }
+        if lower.contains("live event will begin") || lower.contains("premieres in") {
+            return .live
+        }
+        let line = text.split(whereSeparator: \.isNewline).last.map(String.init) ?? "No error text."
+        return .failed(String(line.prefix(200)))
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        if let value = value as? Double { return value }
+        if let value = value as? Int { return Double(value) }
+        return nil
+    }
+}
+
+/// Runs yt-dlp and ffmpeg for Play now.
+enum CargoYouTubeRunner {
+    struct Run: Sendable {
+        let status: Int32
+        let output: Data
+        let errorText: String
+    }
+
+    /// The tools Play now needs. Throws for the first one that is missing.
+    nonisolated static func requireTools() throws {
+        for tool in ["ffmpeg", "yt-dlp"] where CargoYouTubeTools.path(of: tool) == nil {
+            throw CargoYouTubeResolveError.toolMissing(tool)
+        }
+    }
+
+    /// Reads a video with `yt-dlp -J --no-playlist` off the main actor and picks the streams.
+    nonisolated static func resolve(videoID: String) async throws -> CargoYouTubeStream {
+        guard let ytDlp = CargoYouTubeTools.path(of: "yt-dlp") else { throw CargoYouTubeResolveError.toolMissing("yt-dlp") }
+        // `--ignore-config` keeps a user config (and its cookie options) out. Cargo never passes cookies.
+        let result = await run(
+            executable: ytDlp,
+            arguments: [
+                "-J", "--no-playlist", "--no-warnings", "--ignore-config", "--",
+                "https://www.youtube.com/watch?v=\(videoID)"
+            ],
+            environment: toolEnvironment(),
+            timeout: 90
+        )
+        guard result.status == 0 else { throw CargoYouTubeFormats.failure(fromStandardError: result.errorText) }
+        return try CargoYouTubeFormats.select(from: result.output, videoID: videoID)
+    }
+
+    /// PATH with the folder of deno first, so yt-dlp finds it.
+    nonisolated static func toolEnvironment() -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        var folders: [String] = []
+        if let deno = CargoYouTubeTools.path(of: "deno") {
+            folders.append(URL(fileURLWithPath: deno).deletingLastPathComponent().path)
+        }
+        folders += ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        if let path = environment["PATH"], !path.isEmpty { folders.append(path) }
+        environment["PATH"] = folders.joined(separator: ":")
+        return environment
+    }
+
+    /// Runs a tool, and stops it after `timeout` seconds. Output goes to temporary files,
+    /// so a full pipe never blocks the tool.
+    nonisolated static func run(
+        executable: String,
+        arguments: [String],
+        environment: [String: String]? = nil,
+        timeout: TimeInterval
+    ) async -> Run {
+        await Task.detached(priority: .userInitiated) { () -> Run in
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cargo-youtube-\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let outURL = folder.appendingPathComponent("out")
+            let errURL = folder.appendingPathComponent("err")
+            FileManager.default.createFile(atPath: outURL.path, contents: nil)
+            FileManager.default.createFile(atPath: errURL.path, contents: nil)
+            guard let outHandle = try? FileHandle(forWritingTo: outURL),
+                  let errHandle = try? FileHandle(forWritingTo: errURL) else {
+                return Run(status: -1, output: Data(), errorText: "Cargo could not make a temporary file.")
+            }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = arguments
+            if let environment { process.environment = environment }
+            process.standardOutput = outHandle
+            process.standardError = errHandle
+            process.standardInput = FileHandle.nullDevice
+            do { try process.run() } catch {
+                return Run(status: -1, output: Data(), errorText: error.localizedDescription)
+            }
+            let deadline = Date().addingTimeInterval(timeout)
+            var stopped = false
+            while process.isRunning {
+                if Date() >= deadline || Task.isCancelled {
+                    process.terminate()
+                    stopped = true
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            process.waitUntilExit()
+            try? outHandle.close()
+            try? errHandle.close()
+            let output = (try? Data(contentsOf: outURL)) ?? Data()
+            var text = String(decoding: (try? Data(contentsOf: errURL)) ?? Data(), as: UTF8.self)
+            if stopped { text += "\nThe tool took too long and Cargo stopped it." }
+            return Run(status: stopped ? -1 : process.terminationStatus, output: output, errorText: text)
+        }.value
+    }
+}
+
+/// Makes one HLS segment of a YouTube stream with ffmpeg.
+enum CargoYouTubeSegmenter {
+    enum Outcome: Equatable, Sendable {
+        case made
+        /// An input answered HTTP 403: the URLs expired.
+        case forbidden
+        case failed
+    }
+
+    /// The headers as one `-headers` value. `Accept-Encoding` stays out, because ffmpeg does not unpack it.
+    nonisolated static func headerText(_ headers: [String: String]) -> String {
+        headers
+            .filter { $0.key.caseInsensitiveCompare("Accept-Encoding") != .orderedSame }
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key): \($0.value)\r\n" }
+            .joined()
+    }
+
+    /// True when ffmpeg's error text says an input answered HTTP 403.
+    nonisolated static func isForbidden(_ errorText: String) -> Bool {
+        let lower = errorText.lowercased()
+        return lower.contains("403 forbidden") || lower.contains("http error 403") || lower.contains("returned 403")
+    }
+
+    /// The ffmpeg arguments for the segment that starts at `start` and lasts `length` seconds.
+    /// ffmpeg seeks each HTTP input with `-ss`, cuts at `length`, and forces a key frame at
+    /// the segment start, so every segment decodes alone. `-output_ts_offset` puts the
+    /// segment at its place on the playlist timeline.
+    nonisolated static func arguments(
+        stream: CargoYouTubeStream,
+        start: Double,
+        length: Double,
+        output: URL,
+        hardwareEncoder: Bool
+    ) -> [String] {
+        let headers = headerText(stream.headers)
+        let seek = String(format: "%.3f", start)
+        var args = ["-hide_banner", "-loglevel", "error", "-y"]
+        func input(_ url: URL) {
+            if !headers.isEmpty { args += ["-headers", headers] }
+            args += ["-ss", seek, "-i", url.absoluteString]
+        }
+        input(stream.videoURL)
+        if let audio = stream.audioURL {
+            input(audio)
+            args += ["-map", "0:v:0", "-map", "1:a:0"]
+        } else {
+            args += ["-map", "0:v:0", "-map", "0:a:0?"]
+        }
+        args += ["-t", String(format: "%.3f", length)]
+        if hardwareEncoder {
+            args += ["-c:v", "h264_videotoolbox", "-b:v", "6000k", "-pix_fmt", "yuv420p", "-g", "1000"]
+        } else {
+            args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-g", "1000", "-sc_threshold", "0"]
+        }
+        args += [
+            "-force_key_frames", "0",
+            "-c:a", "aac", "-ac", "2", "-b:a", "192k",
+            "-sn",
+            "-output_ts_offset", seek,
+            "-f", "mpegts",
+            output.path
+        ]
+        return args
+    }
+
+    /// Makes the segment file. It tries the hardware encoder first, then x264.
+    nonisolated static func make(
+        stream: CargoYouTubeStream,
+        start: Double,
+        length: Double,
+        output: URL
+    ) async -> Outcome {
+        guard let ffmpeg = TheaterMediaEngine.ffmpegPath() else { return .failed }
+        try? FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let partial = output.deletingLastPathComponent().appendingPathComponent(output.lastPathComponent + ".part")
+        for hardware in [true, false] {
+            try? FileManager.default.removeItem(at: partial)
+            let result = await CargoYouTubeRunner.run(
+                executable: ffmpeg,
+                arguments: arguments(stream: stream, start: start, length: length, output: partial, hardwareEncoder: hardware),
+                timeout: 60
+            )
+            if result.status == 0, FileManager.default.fileExists(atPath: partial.path) {
+                try? FileManager.default.removeItem(at: output)
+                do { try FileManager.default.moveItem(at: partial, to: output) } catch { return .failed }
+                return .made
+            }
+            try? FileManager.default.removeItem(at: partial)
+            if isForbidden(result.errorText) { return .forbidden }
+            if Task.isCancelled { return .failed }
+        }
+        return .failed
+    }
+}

@@ -604,6 +604,21 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_youtube_play",
+            description: "Play a YouTube video now, with no download. The resident reads the video with yt-dlp and streams it through ffmpeg as HLS. Give a screen name or ID (from cargo_players) and that screen plays it, like a Library item. Without a screen the resident opens a session and returns it. A live, members-only or login-only video is refused. Needs yt-dlp and ffmpeg on the resident. The stream saves no position and no viewing event.",
+            properties: [
+                "video": ["type": "string", "description": "A YouTube link or an 11-character video ID."],
+                "screen": ["type": "string", "description": "Screen name or ID from cargo_players. Optional."]
+            ],
+            required: ["video"],
+            arguments: { input in
+                guard let video = input["video"] as? String, !video.isEmpty else { throw InvalidArguments(message: "video is required.") }
+                var command = ["youtube", "play", video]
+                if let screen = input["screen"] as? String, !screen.isEmpty { command += ["--screen", screen] }
+                return command
+            }
+        ),
+        Tool(
             name: "cargo_youtube_status",
             description: "The YouTube setup on the resident: whether the Data API key is set (never the key), and whether yt-dlp, deno and ffmpeg are found, with the yt-dlp version. Says what is missing and the command that fixes it.",
             properties: [:],

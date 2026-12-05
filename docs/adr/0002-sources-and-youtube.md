@@ -113,8 +113,11 @@ downloader or both.
   The resident fetches and relays the stream:
   1. The resident runs `yt-dlp -J` for the video and picks the H.264 video
      and AAC audio URLs (same format rule as above).
-  2. It opens a playback session with a new target kind,
-     `CargoRemotePlaybackTarget.youtube(videoID:)`.
+  2. It opens a playback session for a YouTube target. On the wire the target
+     is a play ID, `youtube:<videoID>` (`CargoYouTubePlayID`), sent where a
+     Library item ID goes: in the `play` player command and in the session
+     request. A screen needs no new command. The resident keeps the media URLs
+     and never sends them to a screen.
   3. The existing HLS path (`CargoPlaybackService`, `CargoHLSPlan`) serves
      it. ffmpeg reads the two URLs as inputs. Because the duration is known,
      the resident publishes a finished (VOD) playlist and makes each segment

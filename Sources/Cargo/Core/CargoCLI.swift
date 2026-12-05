@@ -103,6 +103,10 @@ enum CargoCLI {
                                found (with the yt-dlp version). Says what is missing and how to fix it.
       youtube search <query>   search YouTube (or read one YouTube link): title, channel, duration, upload date, video ID.
                                A repeat query within 24 hours costs no quota.
+      youtube play <link or id> [--screen <name or id>]
+                               stream a YouTube video through the resident (Play now), with no download. With --screen
+                               the screen plays it, like a Library item. Without it, cargoctl opens a session on the
+                               resident and prints it. Needs yt-dlp and ffmpeg. Saves no position.
       youtube key set          read the YouTube Data API key from stdin and save it in the Keychain: pbpaste | cargoctl youtube key set
       youtube key clear        remove the YouTube Data API key
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
@@ -1146,6 +1150,9 @@ enum CargoCLI {
     /// so it stays out of the shell history and the process list. The output never holds the key.
     private static func handleYouTube(_ arguments: [String]) async throws -> Any {
         let usage = "Use cargoctl youtube status, youtube search <query>, youtube key set (key on stdin) or youtube key clear."
+        if arguments.first == "play" {
+            return try await youtubePlay(Array(arguments.dropFirst()))
+        }
         if arguments.first == "search" {
             let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { throw Failure(message: "Use cargoctl youtube search <query>.") }
@@ -1186,6 +1193,42 @@ enum CargoCLI {
         result["summary"] = status.summary
         result["fixes"] = status.fixes
         return result
+    }
+
+    /// `youtube play <link or id> [--screen <name>]`. The play ID goes where a Library item ID goes,
+    /// so a screen starts the stream the same way it starts a movie.
+    private static func youtubePlay(_ arguments: [String]) async throws -> Any {
+        let usage = "Use cargoctl youtube play <link or video ID> [--screen <name or ID>]."
+        var words: [String] = []
+        var screen: String?
+        var index = 0
+        while index < arguments.count {
+            if arguments[index] == "--screen" {
+                guard index + 1 < arguments.count else { throw Failure(message: usage) }
+                screen = arguments[index + 1]
+                index += 2
+            } else {
+                words.append(arguments[index])
+                index += 1
+            }
+        }
+        guard words.count == 1 else { throw Failure(message: usage) }
+        let text = words[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let videoID = CargoYouTubeLink.isValidID(text) ? text : CargoYouTubeLink.videoID(from: text) else {
+            throw Failure(message: "That is not a YouTube video link or ID. \(usage)")
+        }
+        let playID = CargoYouTubePlayID.id(forVideo: videoID)
+        if let screen {
+            let target = try await resolveScreen(screen)
+            let body = try JSONEncoder().encode(CargoRemotePlayerCommandRequest(
+                target: target,
+                action: .play(libraryItemID: playID, season: nil, episode: nil, startAt: nil),
+                issuedByName: "cargoctl"
+            ))
+            return try await residentData(path: "/v1/players/commands", method: "POST", body: body)
+        }
+        let body = try JSONEncoder().encode(CargoRemotePlaybackSessionRequest(libraryItemID: playID))
+        return try await residentData(path: "/v1/playback/sessions", method: "POST", body: body)
     }
 
     private static func handleHealth(_ arguments: [String]) async throws -> Any {

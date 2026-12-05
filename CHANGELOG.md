@@ -37,6 +37,15 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- YouTube Play now on the resident. `cargoctl youtube play <link or id>
+  [--screen <name>]` and the `cargo_youtube_play` MCP tool stream a YouTube
+  video with no download. The resident reads the video with yt-dlp, and ffmpeg
+  makes each HLS segment on demand, so the player can seek. When YouTube
+  answers HTTP 403 the resident resolves the video again once. A stream saves
+  no position and no viewing event. Live, members-only and login-only videos
+  are refused. Paired screens start it with the play ID `youtube:<video ID>`
+  in the `play` player command. The Play now buttons follow with #246. Part of #247.
+
 - YouTube search on the resident. `cargoctl youtube search <query>` and the
   `cargo_youtube_search` MCP tool return up to 25 videos with title, channel,
   duration and upload date, without live streams. A YouTube link returns its

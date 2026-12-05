@@ -1370,15 +1370,18 @@
       "id": "youtube-play-now",
       "name": "Play a YouTube video now, streamed through the resident",
       "area": "YouTube",
+      "owner": "CargoYouTubeStream, CargoPlaybackSessionStore, youtube: play ID",
       "surfaces": {
         "mac": "planned",
         "ios": "planned",
         "tv": "planned",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
+        "cargo#246",
         "cargo#247"
-      ]
+      ],
+      "notes": "Every paired screen can already play the play ID. The Play now buttons come with cargo#246."
     }
   ]
 }

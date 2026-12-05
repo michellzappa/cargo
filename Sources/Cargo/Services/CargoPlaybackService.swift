@@ -70,6 +70,10 @@ struct CargoPlaybackSessionRecord: Sendable {
     /// Set when Cargo transcodes with fixed-length segments. The playlist
     /// is then a finished timeline, so the player can scrub and seek.
     let hlsPlan: CargoHLSPlan?
+    /// Set for a YouTube stream (Play now). The resident keeps the media URLs
+    /// here and replaces them when YouTube answers HTTP 403. Such a session
+    /// saves no position and no viewing event.
+    var youtube: CargoYouTubeStream?
 }
 
 actor CargoPlaybackSessionStore {
@@ -78,16 +82,70 @@ actor CargoPlaybackSessionStore {
     private let mediaEngine: TheaterMediaEngine
     private let vodHLS: CargoVODHLS
     private let now: () -> Date
+    private let youtubeResolver: @Sendable (String) async throws -> CargoYouTubeStream
+    private let youtubeToolCheck: @Sendable () throws -> Void
+    private let youtubeSegmentMaker: @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome
     private var sessions: [String: CargoPlaybackSessionRecord] = [:]
+    /// YouTube segments in the making, by session ID and segment name.
+    private var youtubeSegmentTasks: [String: Task<URL?, Never>] = [:]
 
     init(
         mediaEngine: TheaterMediaEngine = .shared,
         vodHLS: CargoVODHLS = .shared,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        youtubeResolver: @escaping @Sendable (String) async throws -> CargoYouTubeStream = { try await CargoYouTubeRunner.resolve(videoID: $0) },
+        youtubeToolCheck: @escaping @Sendable () throws -> Void = { try CargoYouTubeRunner.requireTools() },
+        youtubeSegmentMaker: @escaping @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome = {
+            await CargoYouTubeSegmenter.make(stream: $0, start: $1, length: $2, output: $3)
+        }
     ) {
+        self.youtubeToolCheck = youtubeToolCheck
         self.mediaEngine = mediaEngine
         self.vodHLS = vodHLS
         self.now = now
+        self.youtubeResolver = youtubeResolver
+        self.youtubeSegmentMaker = youtubeSegmentMaker
+    }
+
+    /// Starts a YouTube stream (Play now). The resident reads the video with
+    /// yt-dlp, then serves it as a finished HLS playlist of fixed segments that
+    /// ffmpeg makes on demand. The title and length come from yt-dlp.
+    func createYouTube(videoID: String) async throws -> CargoRemotePlaybackSession {
+        try youtubeToolCheck()
+        let stream = try await youtubeResolver(videoID)
+        guard let plan = CargoHLSPlan(duration: stream.durationSeconds) else {
+            throw CargoYouTubeResolveError.unavailable("YouTube gives no length for this video.")
+        }
+        let probe = TheaterMediaProbe(
+            durationSeconds: stream.durationSeconds,
+            fileSizeBytes: 0,
+            containerFormat: "mp4",
+            videoCodec: "h264",
+            audioCodec: "aac",
+            audioChannels: 2,
+            width: stream.width,
+            height: stream.height,
+            embeddedSubtitles: []
+        )
+        let target = CargoRemotePlaybackTarget(
+            libraryItemID: CargoYouTubePlayID.id(forVideo: videoID),
+            season: nil,
+            episode: nil,
+            title: stream.title,
+            fileURL: URL(fileURLWithPath: "/dev/null"),
+            scopeRoot: URL(fileURLWithPath: "/dev/null"),
+            didStartSecurityScope: false
+        )
+        return makeSession(
+            target: target,
+            engineToken: TheaterToken.generate(),
+            probe: probe,
+            mode: .hls,
+            tracks: [],
+            hlsTimestampPTS: nil,
+            hlsPlan: plan,
+            youtube: stream
+        )
     }
 
     func create(from target: CargoRemotePlaybackTarget) async throws -> CargoRemotePlaybackSession {
@@ -186,6 +244,7 @@ actor CargoPlaybackSessionStore {
         guard let record = record(for: id), record.mode == .hls else { return nil }
         if let plan = record.hlsPlan, let index = CargoHLSPlan.segmentIndex(fromName: name) {
             guard index < plan.count else { return nil }
+            if record.youtube != nil { return await youtubeSegmentURL(session: record.id, index: index) }
             if plan.isKeyframeLayout {
                 return await vodHLS.segmentURL(token: record.engineToken, index: index)
             }
@@ -235,6 +294,51 @@ actor CargoPlaybackSessionStore {
         return Self.addTimestampMap(to: source, pts: timestamp)
     }
 
+    /// The segment file of a YouTube session. ffmpeg makes it on demand. A
+    /// request for a segment that is in the making waits for that run. When an
+    /// input answers HTTP 403, the URLs expired: the resident reads the video
+    /// again once, keeps the new URLs on the session and tries the segment once more.
+    private func youtubeSegmentURL(session id: String, index: Int) async -> URL? {
+        guard let record = record(for: id), let plan = record.hlsPlan else { return nil }
+        let directory = mediaEngine.cacheRoot
+            .appendingPathComponent(record.engineToken, isDirectory: true)
+            .appendingPathComponent("youtube", isDirectory: true)
+        let name = CargoHLSPlan.segmentName(index)
+        let file = directory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        let key = "\(id)/\(name)"
+        if let running = youtubeSegmentTasks[key] { return await running.value }
+        let start = plan.startTime(of: index)
+        let length = plan.length(of: index)
+        let task = Task<URL?, Never> { [weak self] in
+            guard let self else { return nil }
+            return await self.makeYouTubeSegment(session: id, file: file, start: start, length: length)
+        }
+        youtubeSegmentTasks[key] = task
+        let result = await task.value
+        youtubeSegmentTasks[key] = nil
+        return result
+    }
+
+    private func makeYouTubeSegment(session id: String, file: URL, start: Double, length: Double) async -> URL? {
+        guard var stream = sessions[id]?.youtube else { return nil }
+        var outcome = await youtubeSegmentMaker(stream, start, length, file)
+        if outcome == .forbidden {
+            // Another segment may have refreshed the URLs while this one ran.
+            if let current = sessions[id]?.youtube, current != stream {
+                stream = current
+            } else if let fresh = try? await youtubeResolver(stream.videoID) {
+                guard sessions[id] != nil else { return nil }
+                sessions[id]?.youtube = fresh
+                stream = fresh
+            } else {
+                return nil
+            }
+            outcome = await youtubeSegmentMaker(stream, start, length, file)
+        }
+        return outcome == .made ? file : nil
+    }
+
     private func makeSession(
         target: CargoRemotePlaybackTarget,
         engineToken: String,
@@ -242,7 +346,8 @@ actor CargoPlaybackSessionStore {
         mode: CargoRemotePlaybackMode,
         tracks: [TheaterSubtitleTrack],
         hlsTimestampPTS: Int64?,
-        hlsPlan: CargoHLSPlan? = nil
+        hlsPlan: CargoHLSPlan? = nil,
+        youtube: CargoYouTubeStream? = nil
     ) -> CargoRemotePlaybackSession {
         let id = TheaterToken.generate()
         let expiresAt = now().addingTimeInterval(Self.sessionLifetime)
@@ -262,7 +367,8 @@ actor CargoPlaybackSessionStore {
             mode: mode,
             subtitleTracks: tracks,
             hlsTimestampPTS: hlsTimestampPTS,
-            hlsPlan: hlsPlan ?? (mode == .hls && !probe.canCopyVideoIntoHLS ? CargoHLSPlan(duration: probe.durationSeconds) : nil)
+            hlsPlan: hlsPlan ?? (mode == .hls && !probe.canCopyVideoIntoHLS ? CargoHLSPlan(duration: probe.durationSeconds) : nil),
+            youtube: youtube
         )
         let resource = mode == .hls ? "master.m3u8" : "media.\(target.fileURL.pathExtension.lowercased())"
         let playbackURL = "/v1/playback/stream/\(resource)?session=\(id)"
@@ -314,6 +420,9 @@ actor CargoPlaybackSessionStore {
     }
 
     private func release(_ record: CargoPlaybackSessionRecord) async {
+        for key in youtubeSegmentTasks.keys where key.hasPrefix(record.id + "/") {
+            youtubeSegmentTasks.removeValue(forKey: key)?.cancel()
+        }
         await vodHLS.release(token: record.engineToken)
         await mediaEngine.cleanupSession(token: record.engineToken)
         if record.didStartSecurityScope {

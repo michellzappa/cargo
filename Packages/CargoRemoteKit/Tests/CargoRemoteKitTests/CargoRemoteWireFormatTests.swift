@@ -120,7 +120,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 9)
+        XCTAssertEqual(fixtures.count, 11)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
             case "youtube":
@@ -129,6 +129,8 @@ final class CargoRemoteWireFormatTests: XCTestCase {
                 } else {
                     try assertRoundTrip(CargoLocalYouTubeRequest.self, json, name)
                 }
+            case "playaction": try assertRoundTrip(CargoRemotePlayerAction.self, json, name)
+            case "playsession": try assertRoundTrip(CargoRemotePlaybackSessionRequest.self, json, name)
             case "search": try assertRoundTrip(CargoYouTubeSearchState.self, json, name)
             case "hit": try assertRoundTrip(CargoSearchHit.self, json, name)
             case "ref": try assertRoundTrip(CargoAcquisitionRef.self, json, name)
@@ -169,6 +171,19 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             CargoYouTubeTool(name: "ffmpeg", found: true)
         ])), fixtures["youtube_status"])
         XCTAssertEqual(try text(CargoLocalYouTubeRequest(action: .setKey, key: "k")), fixtures["youtube_request"])
+        let playID = CargoYouTubePlayID.id(forVideo: "dQw4w9WgXcQ")
+        XCTAssertEqual(
+            try text(CargoRemotePlayerAction.play(libraryItemID: playID, season: nil, episode: nil, startAt: 30)),
+            fixtures["playaction_youtube"]
+        )
+        XCTAssertEqual(try text(CargoRemotePlaybackSessionRequest(libraryItemID: playID)), fixtures["playsession_youtube"])
+    }
+
+    func testPlayIDCarriesAValidVideoIDOnly() {
+        XCTAssertEqual(CargoYouTubePlayID.videoID(from: "youtube:dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+        XCTAssertNil(CargoYouTubePlayID.videoID(from: "youtube:short"))
+        XCTAssertNil(CargoYouTubePlayID.videoID(from: "tt0795176"))
+        XCTAssertTrue(CargoYouTubePlayID.isYouTube("youtube:short"))
     }
 
     func testYouTubeStatusSaysWhatIsMissingAndHowToFixIt() {
