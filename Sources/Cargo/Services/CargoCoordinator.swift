@@ -33,7 +33,7 @@ final class CargoCoordinator {
         capacity: 4, lifetime: 86_400, fallbackLifetime: 604_800
     )
     /// Streaming offers per title and region. One TMDB call per title, kept 24 hours.
-    let titleOffersCache = CargoIMDbLiteCache<String, [CargoTitleOffer]>(
+    let titleOffersCache = CargoIMDbLiteCache<String, TMDBWatchOffers>(
         capacity: 2_000, lifetime: 86_400, fallbackLifetime: 604_800
     )
     /// Chill charts mapped to TMDB hits, one list per chart.
