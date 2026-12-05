@@ -127,6 +127,7 @@ public struct CargoTitleStateIndex: Sendable {
     private let syncJobs: [CargoRemoteSyncJob]
     private let transfers: [CargoRemoteTransfer]
     private let pendingTrash: [CargoLibraryTrashRequest]
+    private let stageLookup: CargoTitleStageLookup
 
     public init(
         personalCatalog: CargoPersonalCatalog, saved: [CargoIMDbLiteBookmark] = [],
@@ -142,6 +143,9 @@ public struct CargoTitleStateIndex: Sendable {
         subscriptionItems = subscriptions
         self.syncJobs = syncJobs
         self.transfers = transfers
+        stageLookup = CargoTitleStageLookup(
+            library: library, syncJobs: syncJobs, transfers: transfers, watchlist: importedWatchlist
+        )
         self.personalCatalog = personalCatalog
         entries = personalCatalog.entries.compactMap { entry in entry.ref.map { ($0, entry) } }
         events = personalCatalog.viewingHistory.compactMap { event in
@@ -257,9 +261,8 @@ extension CargoTitleStateIndex {
 
     private func stage(of known: CargoKnownTitle?, ref: CargoTitleRef) -> CargoTitleStage {
         guard let known else { return .none }
-        return CargoRemoteSnapshot.stage(
-            title: known.name, year: known.year, imdbID: known.ref.imdbID ?? ref.imdbID, mediaType: ref.mediaType,
-            library: libraryItems, syncJobs: syncJobs, transfers: transfers, watchlist: importedItems
+        return stageLookup.stage(
+            title: known.name, year: known.year, imdbID: known.ref.imdbID ?? ref.imdbID, mediaType: ref.mediaType
         )
     }
 }

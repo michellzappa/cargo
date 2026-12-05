@@ -53,16 +53,51 @@ extension CargoRemoteSnapshot {
         library: [CargoRemoteLibraryItem], syncJobs: [CargoRemoteSyncJob], transfers: [CargoRemoteTransfer],
         watchlist: [CargoRemoteWatchlistItem]
     ) -> CargoTitleStage {
-        if let libraryItemID, library.contains(where: { $0.id == libraryItemID }) {
+        CargoTitleStageLookup(library: library, syncJobs: syncJobs, transfers: transfers, watchlist: watchlist)
+            .stage(title: title, year: year, imdbID: imdbID, mediaType: mediaType, libraryItemID: libraryItemID)
+    }
+}
+
+/// The stage rule with every name split into words once. The resident asks it
+/// for thousands of titles per snapshot, so each lookup only compares words.
+struct CargoTitleStageLookup: Sendable {
+    private let library: [(item: CargoRemoteLibraryItem, words: [String])]
+    private let libraryIDs: Set<String>
+    private let jobs: [(job: CargoRemoteSyncJob, words: [String])]
+    private let transfers: [(transfer: CargoRemoteTransfer, words: [String])]
+    private let watchlist: [String: CargoWatchlistProgress]
+
+    init(
+        library: [CargoRemoteLibraryItem], syncJobs: [CargoRemoteSyncJob], transfers: [CargoRemoteTransfer],
+        watchlist: [CargoRemoteWatchlistItem]
+    ) {
+        self.library = library.map { ($0, CargoTitleStageMatcher.words($0.title)) }
+        libraryIDs = Set(library.map(\.id))
+        jobs = syncJobs.sorted { $0.updatedAt > $1.updatedAt }
+            .map { ($0, CargoTitleStageMatcher.releaseWords(releaseName: $0.name, displayName: $0.displayName)) }
+        self.transfers = transfers.sorted { $0.updatedAt > $1.updatedAt }
+            .map { ($0, CargoTitleStageMatcher.releaseWords(releaseName: $0.name, displayName: $0.displayName)) }
+        var progress: [String: CargoWatchlistProgress] = [:]
+        for item in watchlist where progress[item.id] == nil { progress[item.id] = item.progress }
+        self.watchlist = progress
+    }
+
+    func stage(
+        title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil
+    ) -> CargoTitleStage {
+        if let libraryItemID, libraryIDs.contains(libraryItemID) {
             return .ready(libraryItemID: libraryItemID)
         }
-        if let item = library.first(where: { Self.libraryItem($0, isTitle: title, year: year, mediaType: mediaType) }) {
-            return .ready(libraryItemID: item.id)
+        let wanted = CargoTitleStageMatcher.words(title)
+        if let match = library.first(where: { entry in
+            entry.words == wanted && Self.libraryItem(entry.item, year: year, mediaType: mediaType)
+        }) {
+            return .ready(libraryItemID: match.item.id)
         }
-        func matches(_ name: String, _ display: String?) -> Bool {
-            CargoTitleStageMatcher.matches(releaseName: name, displayName: display, title: title, year: year)
+        func matches(_ have: [String]) -> Bool {
+            CargoTitleStageMatcher.matches(have: have, wanted: wanted, year: year)
         }
-        let jobs = syncJobs.filter { matches($0.name, $0.displayName) }.sorted { $0.updatedAt > $1.updatedAt }
+        let jobs = jobs.filter { matches($0.words) }.map(\.job)
         if let job = jobs.first(where: { $0.status != .completed }) {
             switch job.status {
             case .queued: return .copying(progress: nil)
@@ -72,8 +107,7 @@ extension CargoRemoteSnapshot {
             case .completed: break
             }
         }
-        let transfers = transfers.filter { matches($0.name, $0.displayName) }.sorted { $0.updatedAt > $1.updatedAt }
-        if let transfer = transfers.first {
+        if let transfer = transfers.first(where: { matches($0.words) })?.transfer {
             switch transfer.status {
             case .waiting, .unknown: return .sentToPutIO
             case .downloading: return .downloading(progress: transfer.progress)
@@ -82,7 +116,7 @@ extension CargoRemoteSnapshot {
             case .cancelled: break
             }
         }
-        if let imdbID, let progress = watchlist.first(where: { $0.id == imdbID })?.progress {
+        if let imdbID, let progress = watchlist[imdbID] {
             switch progress {
             case .submissionUncertain: return .unconfirmed
             case .transferring: return .sentToPutIO
@@ -96,10 +130,7 @@ extension CargoRemoteSnapshot {
         return .none
     }
 
-    private static func libraryItem(
-        _ item: CargoRemoteLibraryItem, isTitle title: String, year: Int?, mediaType: CargoIMDbLiteMediaType
-    ) -> Bool {
-        guard CargoTitleStageMatcher.words(item.title) == CargoTitleStageMatcher.words(title) else { return false }
+    private static func libraryItem(_ item: CargoRemoteLibraryItem, year: Int?, mediaType: CargoIMDbLiteMediaType) -> Bool {
         if let year, let itemYear = item.year, year != itemYear { return false }
         switch mediaType {
         case .movie: return item.kind == .movie
@@ -111,18 +142,27 @@ extension CargoRemoteSnapshot {
 
 /// Whole-word title matching for release names. The release may add a year or a season marker, nothing else.
 enum CargoTitleStageMatcher {
+    private static let posix = Locale(identifier: "en_US_POSIX")
+
     static func words(_ value: String) -> [String] {
-        value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posix)
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map(String.init)
     }
 
-    static func matches(releaseName: String, displayName: String?, title: String, year: Int?) -> Bool {
+    /// The words of a release's title part: the display name, or the cleaned release name, before " · ".
+    static func releaseWords(releaseName: String, displayName: String?) -> [String] {
         let cleaned = displayName ?? CargoRemoteMediaTitle.clean(releaseName)
-        let head = cleaned.components(separatedBy: " · ")[0]
-        let wanted = words(title)
-        let have = words(head)
-        guard !wanted.isEmpty, have.count >= wanted.count, Array(have.prefix(wanted.count)) == wanted else { return false }
+        return words(cleaned.components(separatedBy: " · ")[0])
+    }
+
+    static func matches(releaseName: String, displayName: String?, title: String, year: Int?) -> Bool {
+        matches(have: releaseWords(releaseName: releaseName, displayName: displayName), wanted: words(title), year: year)
+    }
+
+    static func matches(have: [String], wanted: [String], year: Int?) -> Bool {
+        guard !wanted.isEmpty, have.count >= wanted.count, have[0] == wanted[0],
+              Array(have.prefix(wanted.count)) == wanted else { return false }
         for word in have.dropFirst(wanted.count) {
             if word.range(of: #"^(19|20)\d{2}$"#, options: .regularExpression) != nil {
                 if let year, String(year) != word { return false }
