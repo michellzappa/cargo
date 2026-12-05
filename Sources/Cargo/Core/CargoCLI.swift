@@ -101,6 +101,8 @@ enum CargoCLI {
       list-import confirm <url> <typed-tmdb-key>...   add reviewed titles to the watchlist
       youtube status           the YouTube setup: whether the API key is set, and whether yt-dlp, deno and ffmpeg are
                                found (with the yt-dlp version). Says what is missing and how to fix it.
+      youtube search <query>   search YouTube (or read one YouTube link): title, channel, duration, upload date, video ID.
+                               A repeat query within 24 hours costs no quota.
       youtube key set          read the YouTube Data API key from stdin and save it in the Keychain: pbpaste | cargoctl youtube key set
       youtube key clear        remove the YouTube Data API key
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
@@ -1143,7 +1145,13 @@ enum CargoCLI {
     /// `youtube status | key set | key clear`. The key comes from stdin, never from an argument,
     /// so it stays out of the shell history and the process list. The output never holds the key.
     private static func handleYouTube(_ arguments: [String]) async throws -> Any {
-        let usage = "Use cargoctl youtube status, youtube key set (key on stdin) or youtube key clear."
+        let usage = "Use cargoctl youtube status, youtube search <query>, youtube key set (key on stdin) or youtube key clear."
+        if arguments.first == "search" {
+            let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { throw Failure(message: "Use cargoctl youtube search <query>.") }
+            let body = try JSONEncoder().encode(CargoAPISearchRequest(query: query))
+            return try await residentData(path: "/v1/youtube/search", method: "POST", body: body)
+        }
         let request: CargoLocalYouTubeRequest
         switch (arguments.first, arguments.dropFirst().first) {
         case ("status", nil):

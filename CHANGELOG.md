@@ -37,6 +37,13 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Added
 
+- YouTube search on the resident. `cargoctl youtube search <query>` and the
+  `cargo_youtube_search` MCP tool return up to 25 videos with title, channel,
+  duration and upload date, without live streams. A YouTube link returns its
+  one video. The resident caches each query for 24 hours, and says "YouTube
+  search quota used up for today" until midnight Pacific when the quota runs
+  out. Paired clients use `POST /v1/youtube/search`. Closes #244.
+
 - File health checks. Cargo probes each library video file once in the
   background (again when its size or date changes) and flags five problems:
   an unreadable file, a movie cut short (under 70 percent of the TMDB

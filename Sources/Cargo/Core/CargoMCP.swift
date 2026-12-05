@@ -594,6 +594,16 @@ enum CargoMCP {
             arguments: { _ in ["streams"] }
         ),
         Tool(
+            name: "cargo_youtube_search",
+            description: "Search YouTube through the running resident, or read one YouTube link. Returns up to 25 videos with title, channel, duration, upload date and video ID. Needs the Data API key. A repeat query within 24 hours is cached and costs no quota; when the daily quota is used up it says so until midnight Pacific.",
+            properties: ["query": ["type": "string", "description": "Search words or a YouTube link."]],
+            required: ["query"],
+            arguments: { input in
+                guard let query = input["query"] as? String else { throw InvalidArguments(message: "query is required.") }
+                return ["youtube", "search", query]
+            }
+        ),
+        Tool(
             name: "cargo_youtube_status",
             description: "The YouTube setup on the resident: whether the Data API key is set (never the key), and whether yt-dlp, deno and ffmpeg are found, with the yt-dlp version. Says what is missing and the command that fixes it.",
             properties: [:],

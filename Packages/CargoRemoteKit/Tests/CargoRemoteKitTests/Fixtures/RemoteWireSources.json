@@ -1,6 +1,8 @@
 {
 "hit_release": {"artworkURL":"poster-a.jpg","ref":{"type":"release","url":"magnet:?xt=urn:btih:abc"},"sourceID":"chill","title":"Free Solo 2018 1080p"},
 "hit_youtube": {"ref":{"id":"dQw4w9WgXcQ","type":"youtubeVideo"},"sourceID":"youtube","title":"A video"},
+"hit_youtubeFull": {"artworkURL":"https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg","channel":"A channel","durationSeconds":212,"publishedAt":"2009-10-25T06:57:33Z","ref":{"id":"dQw4w9WgXcQ","type":"youtubeVideo"},"sourceID":"youtube","title":"A video"},
+"search_youtube": {"hits":[{"artworkURL":"https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg","channel":"A channel","durationSeconds":212,"publishedAt":"2009-10-25T06:57:33Z","ref":{"id":"dQw4w9WgXcQ","type":"youtubeVideo"},"sourceID":"youtube","title":"A video"}],"query":"a video"},
 "ref_chillEpisode": {"episode":2,"imdbID":"tt0795176","season":1,"type":"chillEpisode"},
 "job_running": {"id":"job-1","progress":0.5,"sourceID":"youtube","state":"running","title":"A video"},
 "job_failed": {"error":"yt-dlp failed","id":"job-2","sourceID":"youtube","state":"failed","title":"B video"},

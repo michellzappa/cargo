@@ -405,6 +405,9 @@ final class CargoRemoteAPIRouter {
         case "/v1/discover/search":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await search(request, requestID: requestID)
+        case "/v1/youtube/search":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await youtubeSearch(request, requestID: requestID)
         case "/v1/imdb-lite/title":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             guard request.body.count <= 1024 else { throw CargoRemoteAPIError.requestTooLarge }
@@ -1099,6 +1102,21 @@ final class CargoRemoteAPIRouter {
             return success(try await sharing.createLocalTheaterShare(payload), requestID: requestID)
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo rejected the share.")
+        }
+    }
+
+    private func youtubeSearch(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 4 * 1024,
+              let payload = try? decoder.decode(CargoAPISearchRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with a query string.")
+        }
+        let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { throw CargoRemoteAPIError.badRequest("The query cannot be empty.") }
+        guard let searcher = controller as? CargoYouTubeSearching else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await searcher.youtubeSearch(query: query), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not search YouTube.")
         }
     }
 

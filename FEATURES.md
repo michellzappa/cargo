@@ -209,7 +209,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | YouTube key and tool check | ✓ | – | – | ✓ | Settings live on the resident. |
-| Search YouTube | ○ | ○ | ○ | ○ | cargo#244, cargo#246 |
+| Search YouTube | ○ | ○ | ○ | ✓ | cargo#246 |
 | Get a YouTube video to the SSD | ○ | ○ | ○ | ○ | iPhone also takes YouTube links from the Share extension. cargo#245, cargo#246 |
 | YouTube shelf, one folder per channel | ○ | ○ | ○ | ○ | cargo#245, cargo#246 |
 | Play a YouTube video now, streamed through the resident | ○ | ○ | ○ | ○ | cargo#247 |
