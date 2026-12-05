@@ -450,3 +450,132 @@ actor CargoPlaybackSessionStore {
         return Data(lines.joined(separator: "\n").utf8)
     }
 }
+
+// MARK: - Playback check
+
+/// One player failure the resident received, for `cargoctl playback errors`.
+struct CargoPlaybackErrorEntry: Codable, Sendable {
+    let receivedAt: Date
+    let screen: String
+    /// The file and stream mode, or "session not found".
+    let source: String
+    let libraryItemID: String?
+    let report: CargoPlaybackErrorReport
+}
+
+/// The result of `/v1/playback/check`: how Cargo would stream one library
+/// item and whether its first media piece decodes.
+struct CargoPlaybackCheck: Codable, Sendable {
+    let libraryItemID: String
+    let season: Int?
+    let episode: Int?
+    let title: String?
+    let file: String?
+    let container: String?
+    let videoCodec: String?
+    let audioCodec: String?
+    let audioChannels: Int?
+    let width: Int?
+    let height: Int?
+    /// direct, vod-hls (copied H.264 with a keyframe plan), hls or transcode.
+    let mode: String?
+    /// The piece the check decoded: the file start or the first segment.
+    let sample: String?
+    let playable: Bool
+    /// ffmpeg's decode errors, or why Cargo could not open the item.
+    let problems: [String]
+    var recentErrors: [CargoPlaybackErrorEntry] = []
+
+    static func failed(_ request: CargoRemotePlaybackSessionRequest, reason: String) -> CargoPlaybackCheck {
+        CargoPlaybackCheck(
+            libraryItemID: request.libraryItemID, season: request.season, episode: request.episode, title: nil,
+            file: nil, container: nil, videoCodec: nil, audioCodec: nil, audioChannels: nil, width: nil, height: nil,
+            mode: nil, sample: nil, playable: false, problems: [reason]
+        )
+    }
+
+    func with(recentErrors: [CargoPlaybackErrorEntry]) -> CargoPlaybackCheck {
+        var copy = self
+        copy.recentErrors = recentErrors
+        return copy
+    }
+}
+
+extension CargoPlaybackSessionStore {
+    /// Decodes the first media piece of an open session with ffmpeg.
+    func check(sessionID: String) async -> CargoPlaybackCheck {
+        guard let record = record(for: sessionID) else {
+            return CargoPlaybackCheck.failed(
+                CargoRemotePlaybackSessionRequest(libraryItemID: ""), reason: "The playback session closed before the check."
+            )
+        }
+        let probe = record.probe
+        let mode: String
+        var sampleURL: URL?
+        var sampleName = "file start (20 s)"
+        var limitSeconds: Double? = 20
+        if record.mode == .direct {
+            mode = "direct"
+            sampleURL = record.fileURL
+        } else {
+            mode = !probe.canCopyVideoIntoHLS ? "transcode" : (record.hlsPlan?.isKeyframeLayout == true ? "vod-hls" : "hls")
+            let name: String?
+            if record.hlsPlan != nil {
+                name = CargoHLSPlan.segmentName(0)
+            } else {
+                name = await hlsPlaylist(for: sessionID)?
+                    .split(separator: "\n")
+                    .first { $0.hasPrefix("/v1/playback/stream/") }
+                    .flatMap { $0.split(separator: "?").first }
+                    .map { String($0.split(separator: "/").last ?? "") }
+            }
+            if let name {
+                sampleName = "segment \(name)"
+                limitSeconds = nil
+                sampleURL = await hlsFileURL(for: sessionID, name: name)
+            }
+        }
+        var problems: [String] = []
+        if let sampleURL {
+            problems = await Self.decodeProblems(url: sampleURL, limitSeconds: limitSeconds)
+        } else {
+            problems = ["Cargo could not make the first media piece."]
+        }
+        return CargoPlaybackCheck(
+            libraryItemID: record.libraryItemID, season: record.season, episode: record.episode, title: record.title,
+            file: record.fileURL.lastPathComponent, container: probe.containerFormat, videoCodec: probe.videoCodec,
+            audioCodec: probe.audioCodec, audioChannels: probe.audioChannels, width: probe.width, height: probe.height,
+            mode: mode, sample: sampleName, playable: problems.isEmpty, problems: problems
+        )
+    }
+
+    /// Runs `ffmpeg -v error -i <url> -f null -` and returns its error lines.
+    private static func decodeProblems(url: URL, limitSeconds: Double?) async -> [String] {
+        guard let ffmpeg = TheaterMediaEngine.ffmpegPath() else { return ["FFmpeg is not installed on the resident."] }
+        var arguments = ["-hide_banner", "-nostdin", "-v", "error", "-i", url.path]
+        if let limitSeconds { arguments += ["-t", String(limitSeconds)] }
+        arguments += ["-f", "null", "-"]
+        return await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: ffmpeg)
+            process.arguments = arguments
+            let pipe = Pipe()
+            process.standardError = pipe
+            process.standardOutput = FileHandle.nullDevice
+            do {
+                try process.run()
+            } catch {
+                return ["Cargo could not run ffmpeg: \(error.localizedDescription)"]
+            }
+            // Read before the wait, so a full pipe never blocks ffmpeg.
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            var lines = String(decoding: data, as: UTF8.self)
+                .split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+            if process.terminationStatus != 0 && lines.isEmpty {
+                lines = ["ffmpeg exited with status \(process.terminationStatus)."]
+            }
+            return Array(lines.prefix(20))
+        }.value
+    }
+}

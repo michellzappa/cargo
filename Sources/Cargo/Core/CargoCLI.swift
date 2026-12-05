@@ -132,6 +132,28 @@ enum CargoCLI {
       screens                  the Apple TV screens Cargo knows: online state and the Apple TV that wakes each
       wake <screen-name-or-id> wake the screen's Apple TV over Companion and open Cargo on it
       search-releases <query>  search Chill through the resident
+      get <title-key> [--season <n> [--episode <n>]] [--pick <n>] [--confirm] [--force]
+                               find releases for a title (IMDb ID or typed TMDB key), best first. Without --confirm
+                               it only previews. --confirm sends the best release (or --pick n) to Put.io. A movie
+                               already in the Library needs --force.
+      library find <text>      library titles whose name contains the text, with IDs, paths and sizes
+      library show <library-id>
+                               one library title with its title state and file health
+      activity [--since <iso-date|12h|3d>] [--warnings]
+                               the activity feed (downloads, organizes, failures), newest first. 24 hours by default.
+      playback check <library-id> [--season <n> --episode <n>]
+                               open a real playback session, decode its first media piece, report codecs, mode and errors
+      playback errors          the last player failures the screens reported
+      watched set <typed-tmdb-key> [S E] [--unwatched]
+                               mark a title or one episode watched or unwatched
+      trash <library-id>       prepare moving a library title to the Trash. It returns a plan and moves nothing.
+      trash confirm <plan-id>  move the title of a prepared plan to the Trash (through the trash queue)
+      trash cancel <request-id>
+                               cancel a pending trash request
+      transfer retry | cancel <transfer-id>
+                               retry or cancel one Put.io transfer
+      transfer add <magnet-or-url>
+                               start a Put.io transfer from a magnet link or a torrent URL
       local [key]              Cargo's state file, with local paths and settings
       putio files [parent-id]  Put.io's unfiltered listing, with raw file types
       putio transfers          Put.io's raw transfers, with error messages
@@ -226,6 +248,9 @@ enum CargoCLI {
         if command == "watched" {
             return try await handleWatched(Array(arguments.dropFirst()))
         }
+        if command == "library", arguments.count > 1 {
+            return try await handleLibrary(Array(arguments.dropFirst()), options: options)
+        }
         if command == "cleanup" {
             return try await handleCleanup(Array(arguments.dropFirst()))
         }
@@ -296,6 +321,16 @@ enum CargoCLI {
             guard !query.isEmpty else { throw Failure(message: "Use cargoctl search-releases <query>.") }
             let body = try JSONEncoder().encode(CargoAPISearchRequest(query: query))
             return try await residentData(path: "/v1/discover/search", method: "POST", body: body)
+        case "get":
+            return try await handleGet(Array(arguments.dropFirst()))
+        case "activity":
+            return try await activity(Array(arguments.dropFirst()), options: options)
+        case "playback":
+            return try await handlePlayback(Array(arguments.dropFirst()), options: options)
+        case "trash":
+            return try await handleTrash(Array(arguments.dropFirst()))
+        case "transfer":
+            return try await handleTransfer(Array(arguments.dropFirst()))
         case "local":
             return try localState(key: arguments.dropFirst().first, options: options)
         case "putio":
@@ -1761,5 +1796,237 @@ enum CargoCLI {
 
     private static func printError(_ message: String) {
         FileHandle.standardError.write(Data("cargoctl: \(message)\n".utf8))
+    }
+
+    // MARK: - Agent verbs: get, library, activity, playback, trash, transfer
+
+    private static func encodedBody<T: Encodable>(_ value: T) throws -> Data {
+        try JSONEncoder().encode(value)
+    }
+
+    private static func decoded<T: Decodable>(_ type: T.Type, from value: Any) throws -> T {
+        try snapshotDecoder.decode(type, from: JSONSerialization.data(withJSONObject: value))
+    }
+
+    /// `get <key> [--season n [--episode n]] [--pick n] [--confirm] [--force]`.
+    private static func handleGet(_ arguments: [String]) async throws -> Any {
+        var rest = arguments[...]
+        guard let rawKey = rest.popFirst(), let key = CargoIMDbLiteKey.normalized(rawKey) else {
+            throw Failure(message: "Use cargoctl get <IMDb ID or typed TMDB key> [--season n [--episode n]] [--pick n] [--confirm].")
+        }
+        var season: Int?
+        var episode: Int?
+        var pick = 1
+        var confirm = false
+        var force = false
+        while let flag = rest.popFirst() {
+            switch flag {
+            case "--season":
+                guard let value = rest.popFirst().flatMap(Int.init), value >= 0 else { throw Failure(message: "--season needs a number.") }
+                season = value
+            case "--episode":
+                guard let value = rest.popFirst().flatMap(Int.init), value > 0 else { throw Failure(message: "--episode needs a number.") }
+                episode = value
+            case "--pick":
+                guard let value = rest.popFirst().flatMap(Int.init), value > 0 else { throw Failure(message: "--pick needs a number from the preview.") }
+                pick = value
+            case "--confirm": confirm = true
+            case "--force": force = true
+            default: throw Failure(message: "Unknown get option \(flag).")
+            }
+        }
+        if episode != nil && season == nil { throw Failure(message: "--episode needs --season.") }
+
+        let details = try await residentData(
+            path: "/v1/imdb-lite/title", method: "POST", body: try encodedBody(CargoIMDbLiteTitleRequest(key: key))
+        )
+        let title = try decoded(CargoIMDbLiteTitle.self, from: details)
+        let isSeries = title.mediaType == CargoIMDbLiteMediaType.tv.rawValue
+        if isSeries && season == nil {
+            throw Failure(message: "\(title.title) is a series. Add --season <n>, and --episode <n> for one episode.")
+        }
+        let typedKey = "tmdb:\(title.mediaType):\(title.tmdbID)"
+        let states = try await residentSnapshot()["titleStates"] as? [String: Any] ?? [:]
+        let state = states[typedKey] ?? title.imdbID.flatMap { states[$0] }
+        let libraryIDs = (state as? [String: Any])?["libraryItemIDs"] as? [String] ?? []
+
+        let query = CargoReleaseRanking.query(title: title.title, year: isSeries ? nil : title.year, season: season, episode: episode)
+        let search = try await residentData(
+            path: "/v1/discover/search", method: "POST", body: try encodedBody(CargoAPISearchRequest(query: query)), timeout: 180
+        )
+        let searchState = try decoded(CargoRemoteSearchState.self, from: search)
+        let ranked = CargoReleaseRanking.ranked(searchState.results, imdbID: title.imdbID)
+        let releases = ranked.prefix(8).enumerated().map { index, release -> [String: Any] in
+            ["pick": index + 1, "name": release.title, "summary": CargoReleaseRanking.summary(release), "seeders": release.seeders]
+        }
+        var result: [String: Any] = [
+            "title": title.title, "year": title.year as Any, "key": typedKey, "imdbID": title.imdbID as Any,
+            "query": query, "searchStatus": searchState.status, "releases": releases,
+            "libraryItemIDs": libraryIDs
+        ]
+        if let season { result["season"] = season }
+        if let episode { result["episode"] = episode }
+        guard confirm else {
+            result["next"] = ranked.isEmpty
+                ? "No release found. Try another season or search with cargoctl search-releases."
+                : "Run again with --confirm to send pick 1, or --pick <n> --confirm for another release."
+            return result
+        }
+        guard pick <= ranked.count else { throw Failure(message: "No release with pick \(pick). The search found \(ranked.count).") }
+        if !isSeries && !libraryIDs.isEmpty && !force {
+            throw Failure(message: "\(title.title) is already in the Library (\(libraryIDs.joined(separator: ", "))). Add --force to get it again.")
+        }
+        let release = ranked[pick - 1]
+        let watchlist = try await residentSnapshot()["watchlist"] as? [[String: Any]] ?? []
+        if let imdbID = title.imdbID, watchlist.contains(where: { $0["id"] as? String == imdbID }) {
+            _ = try await sendCommand(.sendWatchlistRelease(imdbID: imdbID, url: release.link, title: release.title, requestID: UUID()))
+        } else {
+            _ = try await sendCommand(.sendChillRelease(url: release.link, title: release.title))
+        }
+        result["sent"] = ["name": release.title, "summary": CargoReleaseRanking.summary(release)]
+        result["next"] = "Follow it with cargoctl transfers and cargoctl activity."
+        result.removeValue(forKey: "releases")
+        return result
+    }
+
+    /// `library find <text>` and `library show <id>`.
+    private static func handleLibrary(_ arguments: [String], options: ListOptions) async throws -> Any {
+        let snapshot = try await residentSnapshot()
+        let library = snapshot["library"] as? [[String: Any]] ?? []
+        func summary(_ item: [String: Any]) -> [String: Any] {
+            var entry: [String: Any] = [:]
+            for key in ["id", "title", "year", "kind", "relativePath", "sizeBytes", "episodeCount", "seasonCount", "shelfID"] {
+                if let value = item[key] { entry[key] = value }
+            }
+            if let metadata = item["metadata"] as? [String: Any] {
+                if let tmdbID = metadata["tmdbID"], let type = metadata["mediaType"] { entry["key"] = "tmdb:\(type):\(tmdbID)" }
+                if let imdbID = metadata["imdbID"] { entry["imdbID"] = imdbID }
+            }
+            return entry
+        }
+        switch arguments[0] {
+        case "find":
+            let text = CargoTitleMatch.normalize(arguments.dropFirst().joined(separator: " "))
+            guard !text.isEmpty else { throw Failure(message: "Use cargoctl library find <text>.") }
+            let matches = library.filter { CargoTitleMatch.normalize($0["title"] as? String ?? "").contains(text) }
+            return filtered(matches.map(summary), options: options) ?? []
+        case "show":
+            guard arguments.count == 2, let item = library.first(where: { $0["id"] as? String == arguments[1] }) else {
+                throw Failure(message: "No library title has that ID. Run cargoctl library find <text>.")
+            }
+            var result = item
+            if let entry = summary(item)["key"] as? String,
+               let state = (snapshot["titleStates"] as? [String: Any])?[entry] {
+                result["titleState"] = state
+            }
+            if let health = snapshot["fileHealth"] as? [String: Any],
+               let findings = health["findings"] as? [[String: Any]] {
+                result["fileHealth"] = findings.filter { $0["libraryItemID"] as? String == arguments[1] }
+            }
+            return result
+        default:
+            throw Failure(message: "Use cargoctl library find <text> or library show <library-id>.")
+        }
+    }
+
+    /// The history feed since a time, newest first.
+    private static func activity(_ arguments: [String], options: ListOptions) async throws -> Any {
+        var since = Date().addingTimeInterval(-24 * 3600)
+        var warningsOnly = false
+        var rest = arguments[...]
+        while let flag = rest.popFirst() {
+            switch flag {
+            case "--since":
+                guard let raw = rest.popFirst(), let date = parseSince(raw) else {
+                    throw Failure(message: "--since takes an ISO date, or an age like 12h or 3d.")
+                }
+                since = date
+            case "--warnings": warningsOnly = true
+            default: throw Failure(message: "Unknown activity option \(flag).")
+            }
+        }
+        let history = try await residentSnapshot()["history"] as? [[String: Any]] ?? []
+        let formatter = ISO8601DateFormatter()
+        let entries = history.filter { entry in
+            guard let raw = entry["date"] as? String, let date = formatter.date(from: raw), date >= since else { return false }
+            return !warningsOnly || entry["kind"] as? String != "success"
+        }
+        return filtered(entries, options: options) ?? []
+    }
+
+    static func parseSince(_ raw: String, now: Date = Date()) -> Date? {
+        if let date = ISO8601DateFormatter().date(from: raw) { return date }
+        let units: [Character: Double] = ["m": 60, "h": 3600, "d": 86_400]
+        guard let unit = raw.last.flatMap({ units[$0] }), let value = Double(raw.dropLast()), value >= 0 else { return nil }
+        return now.addingTimeInterval(-value * unit)
+    }
+
+    /// `playback check <id> [--season n --episode n]` and `playback errors`.
+    private static func handlePlayback(_ arguments: [String], options: ListOptions) async throws -> Any {
+        switch arguments.first {
+        case "errors":
+            return filtered(try await residentData(path: "/v1/playback/errors"), options: options)
+        case "check":
+            var rest = arguments.dropFirst()
+            guard let itemID = rest.popFirst() else { throw Failure(message: "Use cargoctl playback check <library-id>.") }
+            var season: Int?
+            var episode: Int?
+            while let flag = rest.popFirst() {
+                guard let value = rest.popFirst().flatMap(Int.init) else { throw Failure(message: "\(flag) needs a number.") }
+                switch flag {
+                case "--season": season = value
+                case "--episode": episode = value
+                default: throw Failure(message: "Unknown playback option \(flag).")
+                }
+            }
+            let body = try encodedBody(CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode))
+            return try await residentData(path: "/v1/playback/check", method: "POST", body: body, timeout: 300)
+        default:
+            throw Failure(message: "Use cargoctl playback check <library-id> or playback errors.")
+        }
+    }
+
+    /// `trash <id>`, `trash confirm <plan-id>` and `trash cancel <request-id>`.
+    private static func handleTrash(_ arguments: [String]) async throws -> Any {
+        switch (arguments.first, arguments.count) {
+        case ("confirm", 2):
+            guard let planID = UUID(uuidString: arguments[1]) else { throw Failure(message: "The plan ID is not valid.") }
+            _ = try await sendCommand(.confirmLibraryTrash(planID: planID))
+            return ["confirmed": planID.uuidString, "next": "Cargo moves the title after its undo wait. See cargoctl pending-trash."]
+        case ("cancel", 2):
+            guard let id = UUID(uuidString: arguments[1]) else { throw Failure(message: "The request ID is not valid.") }
+            _ = try await sendCommand(.cancelLibraryTrash(id: id))
+            return ["cancelled": id.uuidString]
+        case (let itemID?, 1):
+            let data = try encodedBody(CargoRemoteCommand.prepareLibraryTrash(id: itemID))
+            let snapshot = try await residentData(path: "/v1/commands", method: "POST", body: data) as? [String: Any]
+            guard let plan = snapshot?["libraryTrashPlan"] else {
+                throw Failure(message: "Cargo returned no trash plan for \(itemID).")
+            }
+            return ["plan": plan, "next": "Run cargoctl trash confirm <plan id> to move it. Nothing moved yet."]
+        default:
+            throw Failure(message: "Use cargoctl trash <library-id>, trash confirm <plan-id> or trash cancel <request-id>.")
+        }
+    }
+
+    /// `transfer retry|cancel <id>` and `transfer add <url>`.
+    private static func handleTransfer(_ arguments: [String]) async throws -> Any {
+        if arguments.first == "add", arguments.count == 2 {
+            let url = arguments[1]
+            guard url.hasPrefix("magnet:") || url.hasPrefix("https://") || url.hasPrefix("http://") else {
+                throw Failure(message: "Use a magnet link or an http(s) torrent URL.")
+            }
+            _ = try await sendCommand(.addTransfer(url: url))
+            return ["added": url, "next": "Follow it with cargoctl transfers and cargoctl activity."]
+        }
+        guard arguments.count == 2, let id = Int(arguments[1]) else {
+            throw Failure(message: "Use cargoctl transfer retry <id> or transfer cancel <id>. IDs come from cargoctl transfers.")
+        }
+        switch arguments[0] {
+        case "retry": _ = try await sendCommand(.retryTransfer(id: id))
+        case "cancel": _ = try await sendCommand(.cancelTransfer(id: id))
+        default: throw Failure(message: "Use retry or cancel.")
+        }
+        return ["transfer": id, "action": arguments[0]]
     }
 }

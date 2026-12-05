@@ -315,7 +315,7 @@ enum CargoMCP {
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([
-                "list": ["type": "string", "enum": ["transfers", "files", "media", "jobs", "history", "library", "watchlist", "subscriptions", "ledger", "theater"]]
+                "list": ["type": "string", "enum": ["transfers", "files", "media", "jobs", "history", "library", "watchlist", "subscriptions", "ledger", "theater", "pending-trash"]]
             ]) { $1 },
             required: ["list"],
             arguments: { input in
@@ -840,6 +840,152 @@ enum CargoMCP {
                     throw InvalidArguments(message: "command must be an object with a type.")
                 }
                 return ["command", String(decoding: data, as: UTF8.self)]
+            }
+        ),
+        Tool(
+            name: "cargo_get",
+            description: "Get a movie, a season or one episode into the Library. Finds releases for the title, best first (1080p or 2160p of a sane size, then seeders). Without confirm it only previews the ranked releases and the title's Library state. With confirm it sends the best release (or pick n) to Put.io; Cargo then downloads and organizes it. A movie already in the Library needs force. Follow progress with cargo_activity and cargo_list transfers.",
+            properties: [
+                "key": ["type": "string", "description": "IMDb ID (tt...) or typed TMDB key (tmdb:movie:603, tmdb:tv:1396)."],
+                "season": ["type": "integer", "minimum": 0, "description": "Required for a series."],
+                "episode": ["type": "integer", "minimum": 1, "description": "One episode of the season. Omit for the whole season."],
+                "pick": ["type": "integer", "minimum": 1, "description": "The release number from the preview. Defaults to 1."],
+                "confirm": ["type": "boolean", "description": "Send the release to Put.io. Default false: preview only."],
+                "force": ["type": "boolean", "description": "Get a movie again although it is in the Library."]
+            ],
+            required: ["key"],
+            arguments: { input in
+                guard let key = input["key"] as? String else { throw InvalidArguments(message: "key is required.") }
+                var args = ["get", key]
+                if let season = input["season"] as? Int { args += ["--season", String(season)] }
+                if let episode = input["episode"] as? Int { args += ["--episode", String(episode)] }
+                if let pick = input["pick"] as? Int { args += ["--pick", String(pick)] }
+                if input["confirm"] as? Bool == true { args.append("--confirm") }
+                if input["force"] as? Bool == true { args.append("--force") }
+                return args
+            }
+        ),
+        Tool(
+            name: "cargo_library",
+            description: "Find library titles by name (find, with ID, kind, path, size and TMDB key), or open one library title (show, with its episodes, title state and file health). The library ID is what cargo_player play and cargo_playback take.",
+            properties: listOptions.merging([
+                "action": ["type": "string", "enum": ["find", "show"]],
+                "text": ["type": "string", "description": "Part of the title, for find."],
+                "id": ["type": "string", "description": "Library ID (movie:... or show:...), for show."]
+            ]) { $1 },
+            required: ["action"],
+            arguments: { input in
+                switch input["action"] as? String {
+                case "find":
+                    guard let text = input["text"] as? String, !text.isEmpty else { throw InvalidArguments(message: "find needs text.") }
+                    return ["library", "find", text] + options(input)
+                case "show":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "show needs an id.") }
+                    return ["library", "show", id]
+                default:
+                    throw InvalidArguments(message: "action is find or show.")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_activity",
+            description: "What happened, newest first: downloads, organized files, subtitles, stuck or failed transfers, clean-up moves. Use it to tell whether a Get finished. 24 hours by default.",
+            properties: listOptions.merging([
+                "since": ["type": "string", "description": "An ISO date, or an age like 30m, 12h or 3d."],
+                "warnings_only": ["type": "boolean", "description": "Only entries that are not a success."]
+            ]) { $1 },
+            required: [],
+            arguments: { input in
+                var args = ["activity"]
+                if let since = input["since"] as? String { args += ["--since", since] }
+                if input["warnings_only"] as? Bool == true { args.append("--warnings") }
+                return args + options(input)
+            }
+        ),
+        Tool(
+            name: "cargo_playback",
+            description: "Diagnose playback. check opens a real playback session for a library title, makes its first media piece the way a screen gets it, decodes it with ffmpeg and returns the codecs, the stream mode (direct, vod-hls, hls, transcode), the decode problems and the recent player errors for that title. errors lists the last player failures the screens reported, with error domain and code.",
+            properties: listOptions.merging([
+                "action": ["type": "string", "enum": ["check", "errors"]],
+                "id": ["type": "string", "description": "Library ID, for check."],
+                "season": ["type": "integer", "minimum": 0],
+                "episode": ["type": "integer", "minimum": 1]
+            ]) { $1 },
+            required: ["action"],
+            arguments: { input in
+                switch input["action"] as? String {
+                case "errors":
+                    return ["playback", "errors"] + options(input)
+                case "check":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "check needs an id.") }
+                    var args = ["playback", "check", id]
+                    if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
+                        args += ["--season", String(season), "--episode", String(episode)]
+                    }
+                    return args
+                default:
+                    throw InvalidArguments(message: "action is check or errors.")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_watched",
+            description: "Mark a title, or one episode, watched or unwatched. Watched removes the title from the Watchlist and starts its clean-up wait.",
+            properties: [
+                "key": ["type": "string", "description": "Typed TMDB key, such as tmdb:movie:603 or tmdb:tv:1396."],
+                "season": ["type": "integer", "minimum": 0],
+                "episode": ["type": "integer", "minimum": 1],
+                "watched": ["type": "boolean", "description": "Default true. false marks it unwatched."]
+            ],
+            required: ["key"],
+            arguments: { input in
+                guard let key = input["key"] as? String else { throw InvalidArguments(message: "key is required.") }
+                var args = ["watched", "set", key]
+                if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
+                    args += [String(season), String(episode)]
+                }
+                if input["watched"] as? Bool == false { args.append("--unwatched") }
+                return args
+            }
+        ),
+        Tool(
+            name: "cargo_trash",
+            description: "Move a library title to the Trash in two steps. prepare returns a plan (title, series or movie, Theater links that protect it) and moves nothing. confirm moves the planned title through the trash queue, with Cargo's undo wait. cancel stops a pending request (IDs from cargo_list pending-trash or cargo_cleanup).",
+            properties: [
+                "action": ["type": "string", "enum": ["prepare", "confirm", "cancel"]],
+                "id": ["type": "string", "description": "prepare: library ID. confirm: plan ID. cancel: request ID."]
+            ],
+            required: ["action", "id"],
+            arguments: { input in
+                guard let action = input["action"] as? String, let id = input["id"] as? String else {
+                    throw InvalidArguments(message: "action and id are required.")
+                }
+                switch action {
+                case "prepare": return ["trash", id]
+                case "confirm", "cancel": return ["trash", action, id]
+                default: throw InvalidArguments(message: "action is prepare, confirm or cancel.")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_transfer",
+            description: "Retry or cancel one Put.io transfer (IDs from cargo_list transfers), or add one from a magnet link or torrent URL. For a title, prefer cargo_get: it finds and ranks the release.",
+            properties: [
+                "action": ["type": "string", "enum": ["retry", "cancel", "add"]],
+                "id": ["type": "integer", "description": "For retry and cancel."],
+                "url": ["type": "string", "description": "Magnet link or torrent URL, for add."]
+            ],
+            required: ["action"],
+            arguments: { input in
+                let action = input["action"] as? String
+                if action == "add" {
+                    guard let url = input["url"] as? String else { throw InvalidArguments(message: "add needs a url.") }
+                    return ["transfer", "add", url]
+                }
+                guard let action, let id = input["id"] as? Int else {
+                    throw InvalidArguments(message: "retry and cancel need an id.")
+                }
+                return ["transfer", action, String(id)]
             }
         ),
         Tool(

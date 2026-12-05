@@ -49,6 +49,13 @@ MCP clients use `cargo-mcp` (`Cargo --mcp`), a stdio MCP server. Each tool runs
 a `cargoctl` command through `CargoCLI.output(of:)`. Add a new capability to
 the CLI first, then expose it as a tool in `CargoMCP.swift`.
 
+The agent verbs: `get` (find, rank and send a release for a title, preview
+unless `--confirm`), `library find|show`, `activity` (history since a time),
+`playback check|errors`, `watched set`, `trash` (prepare, then confirm) and
+`transfer retry|cancel|add`. A write that removes or sends something has a
+preview step or needs a flag. `playback check` opens a real session through
+`CargoPlaybackSessionStore`, so it tests the same path a screen uses.
+
 ## Shared package
 
 HouseKit (`michellzappa/housekit`) supplies the menu bar plate, the status menu

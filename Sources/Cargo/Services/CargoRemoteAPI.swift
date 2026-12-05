@@ -196,6 +196,9 @@ final class CargoRemoteAPIRouter {
     /// A screen that a wake already targeted is not woken again for this long.
     static let wakeCooldownSeconds: TimeInterval = 20
     private var playbackWriters: [String: PlaybackWriter] = [:]
+    /// The last player failures, newest last. `cargoctl playback errors` reads them.
+    private var recentPlaybackErrors: [CargoPlaybackErrorEntry] = []
+    static let recentPlaybackErrorLimit = 50
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
     private let connectionSampler: CargoConnectionSampler
     private let streamMetrics: CargoStreamMetrics
@@ -407,8 +410,14 @@ final class CargoRemoteAPIRouter {
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await updatePlaybackProgress(request, requestID: requestID)
         case "/v1/playback/errors":
+            switch request.method {
+            case "POST": return try await logPlaybackError(request, requestID: requestID, clientID: clientID)
+            case "GET": return success(Array(recentPlaybackErrors.reversed()), requestID: requestID)
+            default: throw CargoRemoteAPIError.methodNotAllowed
+            }
+        case "/v1/playback/check":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return try await logPlaybackError(request, requestID: requestID, clientID: clientID)
+            return try await checkPlayback(request, requestID: requestID)
         case let path where path.hasPrefix(CargoLocalVideoArt.apiPrefix):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             let name = String(path.dropFirst(CargoLocalVideoArt.apiPrefix.count))
@@ -670,7 +679,41 @@ final class CargoRemoteAPIRouter {
         for line in report.errorLog {
             logger.error("playback error log: \(line, privacy: .public)")
         }
+        recentPlaybackErrors.append(CargoPlaybackErrorEntry(
+            receivedAt: Date(), screen: screen, source: source, libraryItemID: record?.libraryItemID ?? report.libraryItemID,
+            report: report
+        ))
+        if recentPlaybackErrors.count > Self.recentPlaybackErrorLimit {
+            recentPlaybackErrors.removeFirst(recentPlaybackErrors.count - Self.recentPlaybackErrorLimit)
+        }
         return success(report, requestID: requestID)
+    }
+
+    /// Opens a real playback session for one library item, makes its first
+    /// media piece the way a screen would get it, decodes that piece with
+    /// ffmpeg, and closes the session. It answers "would this play?" without a screen.
+    private func checkPlayback(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 4096,
+              let payload = try? decoder.decode(CargoRemotePlaybackSessionRequest.self, from: request.body),
+              (payload.season == nil) == (payload.episode == nil) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON Library item ID and optional season and episode.")
+        }
+        guard let provider = controller as? CargoRemotePlaybackProviding else {
+            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot start playback.")
+        }
+        let session: CargoRemotePlaybackSession
+        do {
+            let target = try provider.playbackTarget(
+                itemID: payload.libraryItemID, season: payload.season, episode: payload.episode
+            )
+            session = try await playbackSessions.create(from: target)
+        } catch let error as CargoPlaybackError {
+            return success(CargoPlaybackCheck.failed(payload, reason: error.localizedDescription), requestID: requestID)
+        }
+        let check = await playbackSessions.check(sessionID: session.id)
+        await playbackSessions.revoke(id: session.id)
+        let errors = recentPlaybackErrors.filter { $0.libraryItemID == payload.libraryItemID }.suffix(5)
+        return success(check.with(recentErrors: Array(errors.reversed())), requestID: requestID)
     }
 
     private func revokePlaybackSession(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
