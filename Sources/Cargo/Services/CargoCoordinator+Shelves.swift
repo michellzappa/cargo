@@ -86,6 +86,8 @@ extension CargoCoordinator {
             copy.name = shelf.name.trimmingCharacters(in: .whitespacesAndNewlines)
             copy.folderName = shelf.folderName.trimmingCharacters(in: .whitespacesAndNewlines)
             copy.genreIDs = Array(Set(shelf.genreIDs.filter { $0 > 0 })).sorted()
+            let symbol = shelf.symbol?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            copy.symbol = symbol.isEmpty ? nil : symbol
             return copy
         }
         try Self.validateShelves(cleaned, settings: state.settings)
@@ -101,7 +103,8 @@ extension CargoCoordinator {
         var next = shelf
         if next.id.isEmpty {
             next = CargoShelf(id: CargoShelf.makeID(from: shelf.name, existing: list.map(\.id)), name: shelf.name,
-                              folderName: shelf.folderName, media: shelf.media, genreIDs: shelf.genreIDs)
+                              folderName: shelf.folderName, media: shelf.media, genreIDs: shelf.genreIDs,
+                              symbol: shelf.symbol)
         }
         if let index = list.firstIndex(where: { $0.id == next.id }) {
             list[index] = next

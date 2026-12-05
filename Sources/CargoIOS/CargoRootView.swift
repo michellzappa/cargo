@@ -495,26 +495,66 @@ private struct CargoAddTransferSheet: View {
     }
 }
 
-private enum CargoLibraryFilter: Hashable, Identifiable {
-    case all, movies, shows, incomplete, unmatched, leavingSoon, health
+/// The part of the Library the shelf bar shows: everything, a built-in folder or a shelf.
+/// The raw value is stored, so Library opens on the last shelf.
+private enum CargoLibraryScope: Hashable, Identifiable, RawRepresentable {
+    case all, movies, shows
     /// A shelf, such as Documentaries, by its ID.
     case shelf(String)
 
-    var id: String {
-        if case .shelf(let id) = self { return "shelf:\(id)" }
-        return title(shelves: [])
+    init?(rawValue: String) {
+        switch rawValue {
+        case "all": self = .all
+        case "movies": self = .movies
+        case "shows": self = .shows
+        default:
+            guard rawValue.hasPrefix("shelf:") else { return nil }
+            self = .shelf(String(rawValue.dropFirst("shelf:".count)))
+        }
     }
+
+    var rawValue: String {
+        switch self {
+        case .all: "all"
+        case .movies: "movies"
+        case .shows: "shows"
+        case .shelf(let id): "shelf:\(id)"
+        }
+    }
+
+    var id: String { rawValue }
 
     func title(shelves: [CargoShelf]) -> String {
         switch self {
         case .all: "All"
         case .movies: "Movies"
         case .shows: "TV Shows"
+        case .shelf(let id): shelves.first { $0.id == id }?.name ?? "Shelf"
+        }
+    }
+
+    func symbol(shelves: [CargoShelf]) -> String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .movies: CargoShelf.moviesSymbol
+        case .shows: CargoShelf.tvSymbol
+        case .shelf(let id): shelves.first { $0.id == id }?.displaySymbol ?? CargoShelf.genericSymbol
+        }
+    }
+}
+
+/// A narrower look inside the chosen scope, picked in the filter menu. Off by default.
+private enum CargoLibraryCheck: String, CaseIterable, Identifiable {
+    case incomplete, unmatched, leavingSoon, health
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
         case .incomplete: "Incomplete"
         case .unmatched: "Unmatched"
         case .leavingSoon: "Leaving Soon"
         case .health: "Health"
-        case .shelf(let id): shelves.first { $0.id == id }?.name ?? "Shelf"
         }
     }
 }
@@ -522,9 +562,9 @@ private enum CargoLibraryFilter: Hashable, Identifiable {
 struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
-    @AppStorage("cargo.library.showCustomShelves") private var showCustomShelves = false
     @AppStorage("cargo.library.hideWatched") private var hideWatched = false
-    @State private var filter: CargoLibraryFilter = .all
+    @AppStorage("cargo.library.scope") private var scope: CargoLibraryScope = .all
+    @State private var check: CargoLibraryCheck?
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
     @State private var openingPlayback: CargoPlaybackRequest?
@@ -533,10 +573,9 @@ struct CargoLibraryView: View {
 
     private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
     private var shelves: [CargoShelf] { model.snapshot?.shelves ?? [] }
-    private var filterChoices: [CargoLibraryFilter] {
-        [.all, .movies, .shows]
-            + (showCustomShelves ? shelves.map { .shelf($0.id) } : [])
-            + [.incomplete, .unmatched, .leavingSoon, .health]
+    /// The shelf bar: All, the built-in folders, then every shelf in the resident's order.
+    private var scopeChoices: [CargoLibraryScope] {
+        [.all, .movies, .shows] + shelves.map { .shelf($0.id) }
     }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
@@ -544,21 +583,25 @@ struct CargoLibraryView: View {
         let leaving = snapshot.libraryCleanup?.leavingSoon(at: Date()) ?? []
         let items = snapshot.library.filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
-            if hideWatched, filter != .leavingSoon,
+            if hideWatched, check != .leavingSoon,
                !CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot) { return false }
-            return switch filter {
+            let inScope = switch scope {
             case .all: true
             case .movies: item.kind == .movie && item.shelfID == nil
             case .shows: item.kind == .show && item.shelfID == nil
+            case .shelf(let id): item.shelfID == id
+            }
+            guard inScope else { return false }
+            return switch check {
+            case nil: true
             case .incomplete: isIncomplete(item)
             case .unmatched: item.metadata == nil
             case .leavingSoon: leaving.contains { $0.id == item.id }
-            case .health: model.snapshot?.fileHealth?.findings(forLibraryItem: item.id).isEmpty == false
-            case .shelf(let id): item.shelfID == id
+            case .health: snapshot.fileHealth?.findings(forLibraryItem: item.id).isEmpty == false
             }
         }
         // The title that leaves first comes first.
-        if filter == .leavingSoon { return items.sorted { lhs, rhs in
+        if check == .leavingSoon { return items.sorted { lhs, rhs in
             (leaving.firstIndex { $0.id == lhs.id } ?? 0) < (leaving.firstIndex { $0.id == rhs.id } ?? 0)
         } }
         return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
@@ -573,11 +616,11 @@ struct CargoLibraryView: View {
         }
     }
 
-    /// The Leaving Soon section sits above the list on the All filter, so a title that leaves is never hidden.
+    /// The Leaving Soon section sits above the list on All, so a title that leaves is never hidden.
     @ViewBuilder
     private var leavingSection: some View {
         let items = leavingItems
-        if filter == .all, !items.isEmpty {
+        if scope == .all, check == nil, !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Leaving Soon")
                     .font(.headline)
@@ -605,6 +648,7 @@ struct CargoLibraryView: View {
     var body: some View {
         NavigationStack {
             libraryContent
+            .safeAreaInset(edge: .top, spacing: 0) { shelfBar }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
@@ -612,17 +656,18 @@ struct CargoLibraryView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Toggle("Hide Watched", isOn: $hideWatched)
-                        Toggle("Show Custom Shelves", isOn: $showCustomShelves)
-                        Picker("Filter", selection: $filter) {
-                            ForEach(filterChoices) { option in
-                                Text(option.title(shelves: shelves)).tag(option)
+                        Picker("Show Only", selection: $check) {
+                            Text("Everything").tag(CargoLibraryCheck?.none)
+                            ForEach(CargoLibraryCheck.allCases) { option in
+                                Text(option.title).tag(Optional(option))
                             }
                         }
                     } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
+                        Image(systemName: check == nil && !hideWatched
+                              ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityLabel("Filter")
-                    .accessibilityValue(filter.title(shelves: shelves))
+                    .accessibilityValue(check?.title ?? (hideWatched ? "Hide Watched" : "None"))
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !pendingTrash.isEmpty {
@@ -660,9 +705,6 @@ struct CargoLibraryView: View {
                 if isVisible { revealRequestedItem() }
             }
             .onChange(of: shelves.map(\.id)) { _, _ in
-                validateSelectedFilter()
-            }
-            .onChange(of: showCustomShelves) { _, _ in
                 validateSelectedFilter()
             }
             .sheet(item: $selectedDetail) { detail in
@@ -787,7 +829,8 @@ struct CargoLibraryView: View {
         ContentUnavailableView(
             "No library titles",
             systemImage: "film.stack",
-            description: Text(filter == .all && !hideWatched ? "The resident library is empty." : "No titles match this filter.")
+            description: Text(scope == .all && check == nil && !hideWatched
+                              ? "The resident library is empty." : "No titles match this filter.")
         )
         .frame(maxWidth: .infinity, minHeight: 220)
     }
@@ -815,10 +858,55 @@ struct CargoLibraryView: View {
         return nil
     }
 
+    /// A removed shelf falls back to All. Before the first snapshot the shelf list is unknown, so the stored scope stays.
     private func validateSelectedFilter() {
-        guard case .shelf(let selectedID) = filter,
-              !showCustomShelves || !shelves.contains(where: { $0.id == selectedID }) else { return }
-        filter = .all
+        guard model.snapshot != nil, case .shelf(let selectedID) = scope,
+              !shelves.contains(where: { $0.id == selectedID }) else { return }
+        scope = .all
+    }
+
+    /// The shelves are the first level of Library: one capsule per shelf, always shown, pinned under the title.
+    /// A Show Only choice from the filter menu shows as a capsule at the end, with a tap to clear it.
+    private var shelfBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(scopeChoices) { choice in
+                    let selected = choice == scope
+                    Button {
+                        scope = choice
+                    } label: {
+                        Label(choice.title(shelves: shelves), systemImage: choice.symbol(shelves: shelves))
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .background(selected ? Color.accentColor : Color(.secondarySystemFill), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                if let check {
+                    Button {
+                        self.check = nil
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(check.title)
+                            Image(systemName: "xmark").font(.caption2.weight(.bold))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(.orange)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear \(check.title)")
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .background(.bar)
     }
 
     private func isIncomplete(_ item: CargoRemoteLibraryItem) -> Bool {
