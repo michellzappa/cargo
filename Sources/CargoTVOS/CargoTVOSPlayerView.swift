@@ -401,7 +401,7 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let onSetSleepTimer: (CargoSleepTimerSetting) -> Void
 
     @MainActor
-    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
+    final class Coordinator: NSObject, @MainActor AVPlayerViewControllerDelegate {
         var playback: CargoTVOSPlayerController
 
         init(playback: CargoTVOSPlayerController) {
