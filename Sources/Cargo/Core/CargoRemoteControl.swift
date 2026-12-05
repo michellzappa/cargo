@@ -375,6 +375,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             CargoIMDbLiteBookmark(title: title, savedAt: bookmark.savedAt)
         }
         let libraryIDs = Set(state.libraryItems.map(\.id))
+        let posters = LibraryOrganizer.PosterIndex(library: state.libraryItems, metadata: state.metadata)
         var snapshot = CargoRemoteSnapshot(
             generatedAt: Date(),
             lastUpdated: state.lastUpdated,
@@ -386,7 +387,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             remoteFolderName: coordinator.remoteFolderName,
             canGoBackRemoteFolder: coordinator.canGoBackRemoteFolder,
             transfers: state.transfers.map { transfer in
-                let presentation = mediaPresentation(for: transfer.name, state: state)
+                let presentation = mediaPresentation(for: transfer.name, posters: posters)
                 return CargoRemoteTransfer(
                     transfer,
                     displayName: presentation.displayName,
@@ -394,13 +395,13 @@ final class CargoRemoteController: CargoRemoteControlling {
                 )
             },
             files: state.remoteFiles.map { file in
-                CargoRemoteFile(file, posterURL: mediaPresentation(for: file.name, state: state).posterURL)
+                CargoRemoteFile(file, posterURL: mediaPresentation(for: file.name, posters: posters).posterURL)
             },
             mediaFiles: state.remoteMediaFiles.map { file in
-                CargoRemoteFile(file, posterURL: mediaPresentation(for: file.name, state: state).posterURL)
+                CargoRemoteFile(file, posterURL: mediaPresentation(for: file.name, posters: posters).posterURL)
             },
             syncJobs: state.localJobs.map { job in
-                let presentation = mediaPresentation(for: job.name, state: state)
+                let presentation = mediaPresentation(for: job.name, posters: posters)
                 return CargoRemoteSyncJob(
                     job,
                     displayName: presentation.displayName,
@@ -451,11 +452,11 @@ final class CargoRemoteController: CargoRemoteControlling {
         return snapshot
     }
 
-    private func mediaPresentation(for name: String, state: CargoState) -> (displayName: String, posterURL: String?) {
-        (
-            LibraryOrganizer.displayTitle(for: name),
-            LibraryOrganizer.posterURL(for: name, library: state.libraryItems, metadata: state.metadata)?.absoluteString
-        )
+    private func mediaPresentation(
+        for name: String, posters: LibraryOrganizer.PosterIndex
+    ) -> (displayName: String, posterURL: String?) {
+        let title = LibraryOrganizer.displayTitle(for: name)
+        return (title, posters.posterURL(forTitle: title)?.absoluteString)
     }
 
     /// Per-client search: runs against Chill and returns the results without
