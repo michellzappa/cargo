@@ -19,9 +19,16 @@ struct CargoTVOSYouTubeResults: View {
 private struct CargoTVOSYouTubeRow: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let row: CargoYouTubeResultRow
+    /// True from the press on Get until the resident answers. The button shows a spinner at once.
+    @State private var isStarting = false
 
     private var getState: CargoYouTubeGetState {
         model.snapshot?.youtubeGetState(videoID: row.videoID) ?? .available
+    }
+
+    private var isInLibrary: Bool {
+        if case .inLibrary = getState { return true }
+        return false
     }
 
     var body: some View {
@@ -43,6 +50,10 @@ private struct CargoTVOSYouTubeRow: View {
                     Text(job.statusLine)
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
+                    if let progress = getState.progress {
+                        ProgressView(value: progress)
+                            .frame(maxWidth: 520)
+                    }
                 }
                 HStack(spacing: 24) {
                     if model.isYouTubeReady {
@@ -51,22 +62,37 @@ private struct CargoTVOSYouTubeRow: View {
                         }
                         .cargoPrimaryButtonStyle()
                     }
-                    Button(getState.label, systemImage: getState.canGet ? "arrow.down.circle" : "checkmark.circle") {
-                        Task { await model.getYouTube(videoID: row.videoID) }
+                    Button {
+                        guard !isStarting else { return }
+                        isStarting = true
+                        Task {
+                            await model.getYouTube(videoID: row.videoID)
+                            isStarting = false
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            if isStarting || getState.progress != nil || !getState.canGet && !isInLibrary {
+                                ProgressView()
+                            } else {
+                                Image(systemName: getState.canGet ? "arrow.down.circle" : "checkmark.circle")
+                            }
+                            Text(isStarting && getState.canGet ? "Starting" : getState.label)
+                                .monospacedDigit()
+                        }
                     }
                     .cargoSecondaryButtonStyle()
-                    .disabled(!getState.canGet)
+                    .disabled(!getState.canGet || isStarting)
                 }
                 .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .focusSection()
-        // A running job moves the state. Read the snapshot every 5 seconds until it ends.
+        // A running job moves the state. Read the snapshot every 2 seconds until it ends.
         .task(id: getState) {
             guard case .inProgress = getState else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }
                 await model.refresh()
                 if case .inProgress = getState { continue }

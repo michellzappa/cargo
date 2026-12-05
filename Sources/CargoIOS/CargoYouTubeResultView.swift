@@ -8,6 +8,8 @@ struct CargoYouTubeResultView: View {
     let row: CargoYouTubeResultRow
     var busy = false
     let onLocal: (CargoPlaybackRequest) -> Void
+    /// True from the tap on Get until the resident answers. The button shows a spinner at once.
+    @State private var isStarting = false
 
     private var getState: CargoYouTubeGetState {
         model.snapshot?.youtubeGetState(videoID: row.videoID) ?? .available
@@ -35,14 +37,20 @@ struct CargoYouTubeResultView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 getButton
                 if model.isYouTubeReady {
                     CargoPlayButton(
                         itemID: row.playID, style: .row, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
                     )
+                    .controlSize(.regular)
                 }
                 Spacer(minLength: 0)
+            }
+            if let progress = getState.progress {
+                ProgressView(value: progress)
+                    .tint(.accentColor)
+                    .accessibilityLabel("Download progress")
             }
         }
         .padding(.vertical, 8)
@@ -52,21 +60,43 @@ struct CargoYouTubeResultView: View {
     @ViewBuilder
     private var getButton: some View {
         let state = getState
+        let working = isStarting || { if case .inProgress = state { return true } else { return false } }()
         Button {
-            Task { await model.getYouTube(videoID: row.videoID) }
+            startGet()
         } label: {
-            Label(state.label, systemImage: state.canGet ? "arrow.down.circle" : "checkmark.circle")
+            HStack(spacing: 6) {
+                if working {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: state.canGet ? "arrow.down.circle" : "checkmark.circle")
+                }
+                Text(isStarting && state.canGet ? "Starting" : state.label)
+                    .monospacedDigit()
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minWidth: 96, minHeight: 30)
         }
         .buttonStyle(.glass)
-        .controlSize(.small)
-        .disabled(!state.canGet || !model.isConnected)
+        .controlSize(.regular)
+        .disabled(!state.canGet || isStarting || !model.isConnected)
+        .animation(.default, value: working)
+    }
+
+    private func startGet() {
+        guard !isStarting else { return }
+        isStarting = true
+        Task {
+            await model.getYouTube(videoID: row.videoID)
+            isStarting = false
+        }
     }
 
     @ViewBuilder
     private var menu: some View {
         if getState.canGet {
             Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) {
-                Task { await model.getYouTube(videoID: row.videoID) }
+                startGet()
             }
             .disabled(!model.isConnected)
         }

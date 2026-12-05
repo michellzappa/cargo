@@ -33,10 +33,26 @@ public enum CargoYouTubeGetState: Equatable, Sendable {
     public var label: String {
         switch self {
         case .available: "Get"
-        case .inProgress(let job): job.state == .queued ? "Queued" : "Getting"
+        case .inProgress(let job):
+            if job.state == .queued {
+                "Queued"
+            } else if let percent {
+                "Getting \(percent)%"
+            } else {
+                "Getting"
+            }
         case .inLibrary: "In Library"
         }
     }
+
+    /// The share of a running download, 0 to 1. Nil while the job waits or the downloader gives no share.
+    public var progress: Double? {
+        guard case .inProgress(let job) = self, job.state == .running, let value = job.progress else { return nil }
+        return min(max(value, 0), 1)
+    }
+
+    /// The whole percent of `progress`, for a label.
+    public var percent: Int? { progress.map { Int(($0 * 100).rounded()) } }
 }
 
 extension CargoRemoteSnapshot {
