@@ -113,6 +113,12 @@ enum CargoCLI {
                                stream a YouTube video through the resident (Play now), with no download. With --screen
                                the screen plays it, like a Library item. Without it, cargoctl opens a session on the
                                resident and prints it. Needs yt-dlp and ffmpeg. Saves no position.
+      youtube discover [--row <id>] [--refresh]
+                               the YouTube Discover mix: rows (for-you, following, because-<channel ID>, trending,
+                               picked) with video ID, title, channel and source. --refresh rebuilds the feeds first.
+                               Daily budget 1,500 quota units, shown in the answer. Needs the Data API key.
+      youtube feedback <video id> <not-interested|fewer-channel|more>
+                               tell Discover what you think of a video. Not interested hides it for good.
       youtube get <link or id> download one YouTube video into the YouTube shelf (yt-dlp, one job at a time). Prints
                                the job. Needs yt-dlp, deno and ffmpeg. Refuses live streams and videos that need a login.
       youtube jobs             the YouTube download jobs, newest first: state, progress and the error of a failed job
@@ -1152,7 +1158,7 @@ enum CargoCLI {
     /// `youtube status | key set | key clear`. The key comes from stdin, never from an argument,
     /// so it stays out of the shell history and the process list. The output never holds the key.
     private static func handleYouTube(_ arguments: [String]) async throws -> Any {
-        let usage = "Use cargoctl youtube status, youtube search <query>, youtube video <link or id>, youtube channel <id or @handle> [--page <token>], youtube get <link or id>, youtube jobs, youtube key set (key on stdin) or youtube key clear."
+        let usage = "Use cargoctl youtube status, youtube search <query>, youtube video <link or id>, youtube channel <id or @handle> [--page <token>], youtube discover [--row <id>] [--refresh], youtube feedback <video ID> <not-interested|fewer-channel|more>, youtube get <link or id>, youtube jobs, youtube key set (key on stdin) or youtube key clear."
         if arguments.first == "play" {
             return try await youtubePlay(Array(arguments.dropFirst()))
         }
@@ -1193,6 +1199,39 @@ enum CargoCLI {
             guard words.count == 1, let ref = CargoYouTubeChannelRef(words[0]) else { throw Failure(message: usage) }
             let body = try JSONEncoder().encode(CargoYouTubeChannelRequest(channel: ref.text, pageToken: token))
             return try await residentData(path: "/v1/youtube/channel", method: "POST", body: body)
+        }
+        if arguments.first == "discover" {
+            let usage = "Use cargoctl youtube discover [--row <id>] [--refresh]."
+            var row: String?
+            var refresh = false
+            var index = 1
+            while index < arguments.count {
+                switch arguments[index] {
+                case "--refresh":
+                    refresh = true
+                    index += 1
+                case "--row":
+                    guard index + 1 < arguments.count else { throw Failure(message: usage) }
+                    row = arguments[index + 1]
+                    index += 2
+                default:
+                    throw Failure(message: usage)
+                }
+            }
+            let body = try JSONEncoder().encode(CargoYouTubeDiscoverRequest(row: row, refresh: refresh))
+            return try await residentData(path: "/v1/youtube/discover", method: "POST", body: body)
+        }
+        if arguments.first == "feedback" {
+            let usage = "Use cargoctl youtube feedback <video ID> <not-interested|fewer-channel|more>."
+            guard arguments.count == 3, let action = CargoYouTubeFeedbackAction(cliName: arguments[2]) else {
+                throw Failure(message: usage)
+            }
+            let text = arguments[1]
+            guard let videoID = CargoYouTubeLink.isValidID(text) ? text : CargoYouTubeLink.videoID(from: text) else {
+                throw Failure(message: usage)
+            }
+            let body = try JSONEncoder().encode(CargoYouTubeFeedbackRequest(videoID: videoID, action: action))
+            return try await residentData(path: "/v1/youtube/feedback", method: "POST", body: body)
         }
         if arguments.first == "jobs" {
             return try await residentSnapshot()["downloadJobs"] as? [[String: Any]] ?? []

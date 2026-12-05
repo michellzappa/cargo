@@ -1403,10 +1403,10 @@
         "mac": "planned",
         "ios": "planned",
         "tv": "planned",
-        "cli": "planned"
+        "cli": "ships"
       },
+      "notes": "The resident builds the mix (cargo#314). cargoctl and MCP read it and send feedback. Seeds and the screens follow.",
       "refs": [
-        "cargo#314",
         "cargo#315",
         "cargo#316"
       ]
