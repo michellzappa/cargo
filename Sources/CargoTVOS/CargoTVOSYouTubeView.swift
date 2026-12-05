@@ -93,7 +93,7 @@ struct CargoTVOSVideoCard: View {
                             ProgressView()
                         }
                     }
-                    .hoverEffect(.highlight)
+                    .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .font(.cargoCardTitle)

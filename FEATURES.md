@@ -105,7 +105,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ |  |
-| Remote: pick the subtitle and audio track of a screen | ○ | ✓ | – | ✓ | cargo#217 |
+| Remote: pick the subtitle and audio track of a screen | ✓ | ✓ | – | ✓ | cargo#217 |
 | Play a title on a Cargo screen | ◐ | ✓ | – | ✓ | The Mac sends movies. Episodes still need the same menu. cargo#63 |
 | Handoff: move a playing title to another screen | ✓ | ✓ | – | ✓ |  |
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |

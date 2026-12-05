@@ -705,7 +705,7 @@
       "name": "Remote: pick the subtitle and audio track of a screen",
       "area": "Remote control and screens",
       "surfaces": {
-        "mac": "planned",
+        "mac": "ships",
         "ios": "ships",
         "tv": "no",
         "cli": "ships"

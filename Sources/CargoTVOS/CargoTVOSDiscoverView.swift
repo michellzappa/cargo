@@ -224,6 +224,7 @@ struct CargoTVOSTile: View {
             .cargoColumnWidth(.poster)
             .frame(minHeight: matchesPoster ? nil : 146)
             .aspectRatio(matchesPoster ? CargoTVOSTheme.posterAspect : nil, contentMode: .fit)
+            .cargoFocusRing(CargoTVOSTheme.artworkShape)
         }
         .buttonStyle(.card)
         .accessibilityLabel(title)
@@ -360,7 +361,7 @@ struct CargoTVOSHitPoster: View {
                 CargoTVOSMarkIcons(marks: model.snapshot?.titleMarks(for: hit.personalTitle) ?? [])
             }
             .overlay(alignment: .bottomLeading) { badge }
-            .hoverEffect(.highlight)
+            .cargoFocusedArtwork()
             VStack(alignment: .leading, spacing: 4) {
                 Text(hit.title)
                     .font(.cargoCardTitle)
