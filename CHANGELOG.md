@@ -24,6 +24,13 @@ a tag. The app bundles this file for HouseKit (`Changelog.load`).
 
 ### Changed
 
+- Performances go to Music, stories to Documentaries. TMDB tags a concert
+  film and a music documentary both Music and Documentary. When a new title
+  fits a shelf with the Music genre and another shelf, Cargo looks for a
+  performance word (concert, live at or from, opera, ballet, unplugged, a
+  festival name) in the file name, the title and the TMDB keywords. A
+  performance goes to the Music shelf and anything else to the other shelf,
+  whatever the shelf order. Activity shows where each such title went.
 - Shelves come first in Library. On iPhone and iPad a bar under the Library
   title shows All, Movies, TV Shows and every shelf, always. The Show Custom
   Shelves switch is gone. Library opens on the last shelf you picked.

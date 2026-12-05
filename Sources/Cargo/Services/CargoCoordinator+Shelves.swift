@@ -160,8 +160,26 @@ extension CargoCoordinator {
         }
         guard let key = keychain.readTMDBKey(), !key.isEmpty else { return nil }
         do {
-            let match = try await TMDBClient(apiKey: key).search(title: title, year: year, type: kind == .movie ? .movie : .tv)
-            return CargoShelf.route(kind: kind == .movie ? .movie : .show, genreIDs: match.genreIDs ?? [], shelves: shelves)
+            let client = TMDBClient(apiKey: key)
+            let match = try await client.search(title: title, year: year, type: kind == .movie ? .movie : .tv)
+            let remoteKind: CargoRemoteLibraryKind = kind == .movie ? .movie : .show
+            let genres = match.genreIDs ?? []
+            let found = CargoShelf.matches(kind: remoteKind, genreIDs: genres, shelves: shelves)
+            // Several shelves fit (a concert film and a music documentary both carry Music and Documentary):
+            // a performance goes to Music, a story to the other shelf. The file name decides first, then TMDB keywords.
+            var isPerformance = false
+            if CargoShelf.needsPerformanceTest(found) {
+                isPerformance = CargoShelf.isPerformance([fileName, match.title])
+                if !isPerformance, let keywords = try? await client.keywordNames(tmdbID: match.tmdbID, type: match.mediaType) {
+                    isPerformance = CargoShelf.isPerformance(keywords)
+                }
+            }
+            let shelf = CargoShelf.route(kind: remoteKind, genreIDs: genres, shelves: shelves, isPerformance: isPerformance)
+            if let shelf, CargoShelf.needsPerformanceTest(found) {
+                recordHistory(kind: .info, title: "Sent to \(shelf.name)",
+                              detail: "\(match.title): \(isPerformance ? "a performance" : "not a performance"), so \(shelf.name).")
+            }
+            return shelf
         } catch TMDBClient.ClientError.notFound {
             return nil
         } catch {
