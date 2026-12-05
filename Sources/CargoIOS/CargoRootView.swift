@@ -594,6 +594,8 @@ struct CargoLibraryView: View {
     @AppStorage("cargo.library.hideWatched") private var hideWatched = false
     @AppStorage("cargo.library.scope") private var scope: CargoLibraryScope = .all
     @State private var check: CargoLibraryCheck?
+    /// The folder open inside a shelf (#210), "" for the shelf root. It resets when the scope changes.
+    @State private var folderPath = ""
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
     @State private var openingPlayback: CargoPlaybackRequest?
@@ -607,7 +609,26 @@ struct CargoLibraryView: View {
         [.all, .movies, .shows] + shelves.map { .shelf($0.id) }
     }
 
+    /// True while the Library shows one level of a shelf's folders. A Show Only choice lists the whole shelf.
+    private var browsesFolders: Bool {
+        guard let shelf = selectedShelf, check == nil else { return false }
+        return CargoShelfFolders.browses(shelf)
+    }
+
+    /// The titles at the open folder level. Outside a shelf: every title in the scope.
     private var visibleItems: [CargoRemoteLibraryItem] {
+        let items = scopedItems
+        guard browsesFolders else { return items }
+        return CargoShelfFolders.listing(items, at: folderPath) { $0.shelfFolders }.items
+    }
+
+    /// The subfolders of the open folder level. Empty outside a shelf.
+    private var visibleFolders: [CargoShelfFolders.Folder] {
+        guard browsesFolders else { return [] }
+        return CargoShelfFolders.listing(scopedItems, at: folderPath) { $0.shelfFolders }.folders
+    }
+
+    private var scopedItems: [CargoRemoteLibraryItem] {
         guard let snapshot = model.snapshot else { return [] }
         let leaving = snapshot.libraryCleanup?.leavingSoon(at: Date()) ?? []
         let items = snapshot.library.filter { item in
@@ -667,6 +688,53 @@ struct CargoLibraryView: View {
         .disabled(!model.isConnected)
         .accessibilityLabel("Sort \(shelf.name) by")
         .accessibilityValue(shelf.sort?.label ?? "Library Default")
+    }
+
+    /// The folder level of a shelf: a row back to the parent folder, then one row per subfolder.
+    /// Opening a folder only filters the list. It never moves a file.
+    @ViewBuilder
+    private var folderRows: some View {
+        if browsesFolders, let shelf = selectedShelf {
+            if !folderPath.isEmpty {
+                let parent = CargoShelfFolders.parent(of: folderPath)
+                let backName: String = parent.isEmpty ? shelf.name : String(parent.split(separator: "/").last ?? "")
+                Button {
+                    folderPath = parent
+                } label: {
+                    Label(backName, systemImage: "chevron.backward")
+                        .font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Back to \(backName)")
+                if let trail = CargoShelfFolders.trail(folderPath) {
+                    Text(trail).font(.headline)
+                }
+            }
+            ForEach(visibleFolders) { folder in
+                Button {
+                    folderPath = folder.path
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 28)
+                        Text(folder.name)
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                        Spacer()
+                        Text(folder.titleCount == 1 ? "1 title" : "\(folder.titleCount) titles")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(folder.name), folder, \(folder.titleCount) titles")
+            }
+        }
     }
 
     /// The titles that leave in the next 7 days, the soonest first.
@@ -773,6 +841,7 @@ struct CargoLibraryView: View {
             .onChange(of: shelves.map(\.id)) { _, _ in
                 validateSelectedFilter()
             }
+            .onChange(of: scope) { _, _ in folderPath = "" }
             .sheet(item: $selectedDetail) { detail in
                 CargoTitleDetailView(detail: detail) { action in
                     if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
@@ -790,8 +859,10 @@ struct CargoLibraryView: View {
         if viewMode == .posters {
             ScrollView {
                 leavingSection
+                VStack(alignment: .leading, spacing: 12) { folderRows }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if visibleItems.isEmpty {
-                    libraryEmptyState
+                    if visibleFolders.isEmpty { libraryEmptyState }
                 } else {
                     // A video has a 16:9 thumbnail, not a poster. Videos list below the poster grid.
                     CargoPosterGrid {
@@ -829,8 +900,9 @@ struct CargoLibraryView: View {
             List {
                 leavingSection
                     .listRowSeparator(.hidden)
+                folderRows
                 if visibleItems.isEmpty {
-                    libraryEmptyState
+                    if visibleFolders.isEmpty { libraryEmptyState }
                 } else {
                     ForEach(visibleItems.filter { $0.kind != .video }) { item in
                         Button {
