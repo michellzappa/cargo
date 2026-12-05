@@ -29,9 +29,9 @@ public enum CargoTitleVisibility {
         return true
     }
 
-    /// Recently Added hides watched titles and series with all known episodes watched.
+    /// Hide Watched hides watched titles and series with all known episodes watched.
     /// A series stays visible when it has an unwatched library episode or metadata lists episodes it lacks.
-    static func isVisibleInRecentlyAdded(
+    static func showsWhenHidingWatched(
         _ state: CargoTitleState, for item: CargoRemoteLibraryItem,
         isEpisodeWatched: (CargoEpisodeKey) -> Bool
     ) -> Bool {
@@ -55,10 +55,10 @@ public enum CargoTitleVisibility {
     }
 
     /// Reads the current audience's shared title and episode state from the resident snapshot.
-    public static func isVisibleInRecentlyAdded(_ item: CargoRemoteLibraryItem, snapshot: CargoRemoteSnapshot) -> Bool {
+    public static func showsWhenHidingWatched(_ item: CargoRemoteLibraryItem, snapshot: CargoRemoteSnapshot) -> Bool {
         guard let ref = item.ref else { return true }
         let state = snapshot.titleState(for: ref)
-        return isVisibleInRecentlyAdded(state, for: item) { snapshot.isWatched(item, episode: $0) }
+        return showsWhenHidingWatched(state, for: item) { snapshot.isWatched(item, episode: $0) }
     }
 
     /// Drops the hidden items of a list. Items with no valid ref stay.

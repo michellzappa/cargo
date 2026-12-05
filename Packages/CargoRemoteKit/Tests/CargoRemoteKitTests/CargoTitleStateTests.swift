@@ -217,29 +217,29 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .discover, showWatched: true), "Show Watched keeps Not Interested hidden")
     }
 
-    func testRecentlyAddedHidesWatchedAndKeepsSeriesWithUnwatchedEpisodes() throws {
+    func testHideWatchedKeepsSeriesWithUnwatchedEpisodes() throws {
         var watchedMovie = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
         watchedMovie.isWatched = true
-        XCTAssertFalse(CargoTitleVisibility.isVisibleInRecentlyAdded(
+        XCTAssertFalse(CargoTitleVisibility.showsWhenHidingWatched(
             watchedMovie, for: libraryItem("movie", tmdb: 949, imdb: nil)
         ) { _ in true })
 
         var watchedSeries = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
         watchedSeries.isWatched = true
         let completeLibrary = seriesLibraryItem(episodes: [1: [1, 2]], metadataCounts: [1: 2])
-        XCTAssertFalse(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries, for: completeLibrary) { _ in true })
-        XCTAssertTrue(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries, for: completeLibrary) { $0.episode == 1 })
+        XCTAssertFalse(CargoTitleVisibility.showsWhenHidingWatched(watchedSeries, for: completeLibrary) { _ in true })
+        XCTAssertTrue(CargoTitleVisibility.showsWhenHidingWatched(watchedSeries, for: completeLibrary) { $0.episode == 1 })
 
         watchedSeries.isWatched = false
         watchedSeries.series = .init(episodesWatched: 2)
-        XCTAssertFalse(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries, for: completeLibrary) { _ in true })
+        XCTAssertFalse(CargoTitleVisibility.showsWhenHidingWatched(watchedSeries, for: completeLibrary) { _ in true })
 
         let missingEpisode = seriesLibraryItem(episodes: [1: [1, 2]], metadataCounts: [1: 3])
-        XCTAssertTrue(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries, for: missingEpisode) { _ in true })
+        XCTAssertTrue(CargoTitleVisibility.showsWhenHidingWatched(watchedSeries, for: missingEpisode) { _ in true })
 
         watchedSeries.series = .init(episodesWatched: 1)
         var episodeChecks = 0
-        XCTAssertTrue(CargoTitleVisibility.isVisibleInRecentlyAdded(watchedSeries, for: completeLibrary) { _ in
+        XCTAssertTrue(CargoTitleVisibility.showsWhenHidingWatched(watchedSeries, for: completeLibrary) { _ in
             episodeChecks += 1
             return false
         })

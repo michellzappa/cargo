@@ -123,7 +123,7 @@ final class CargoTVOSClientModel {
         let items = recentlyAdded
         guard let snapshot else { return Array(items.prefix(limit)) }
         return Array(items.lazy.filter {
-            CargoTitleVisibility.isVisibleInRecentlyAdded($0, snapshot: snapshot)
+            CargoTitleVisibility.showsWhenHidingWatched($0, snapshot: snapshot)
         }.prefix(limit))
     }
 

@@ -523,6 +523,7 @@ struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
     @AppStorage("cargo.library.showCustomShelves") private var showCustomShelves = false
+    @AppStorage("cargo.library.hideWatched") private var hideWatched = false
     @State private var filter: CargoLibraryFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
@@ -539,9 +540,12 @@ struct CargoLibraryView: View {
     }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
-        let leaving = model.snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []
-        let items = (model.snapshot?.library ?? []).filter { item in
+        guard let snapshot = model.snapshot else { return [] }
+        let leaving = snapshot.libraryCleanup?.leavingSoon(at: Date()) ?? []
+        let items = snapshot.library.filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
+            if hideWatched, filter != .leavingSoon,
+               !CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot) { return false }
             return switch filter {
             case .all: true
             case .movies: item.kind == .movie && item.shelfID == nil
@@ -607,6 +611,7 @@ struct CargoLibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
+                        Toggle("Hide Watched", isOn: $hideWatched)
                         Toggle("Show Custom Shelves", isOn: $showCustomShelves)
                         Picker("Filter", selection: $filter) {
                             ForEach(filterChoices) { option in
