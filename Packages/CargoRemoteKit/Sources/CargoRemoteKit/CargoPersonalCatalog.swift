@@ -7,22 +7,37 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
     public let title: String
     public let year: Int?
     public let posterURL: String?
+    /// Set for a downloaded YouTube video. It has no TMDB or IMDb ID, so the video ID is its identity.
+    public let youtubeID: String?
 
     public init(mediaType: CargoIMDbLiteMediaType, tmdbID: Int?, imdbID: String?, title: String, year: Int?,
-                posterURL: String? = nil) {
+                posterURL: String? = nil, youtubeID: String? = nil) {
         self.mediaType = mediaType
         self.tmdbID = tmdbID
         self.imdbID = imdbID
         self.title = title
         self.year = year
         self.posterURL = posterURL
+        self.youtubeID = youtubeID
+    }
+
+    /// The identity of a downloaded YouTube video. A video counts as a movie in the watched log.
+    public static func video(id: String, title: String) -> Self {
+        .init(mediaType: .movie, tmdbID: nil, imdbID: nil, title: title, year: nil, youtubeID: id)
     }
 
     public func withPoster(_ url: String?) -> Self {
-        .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbID, title: title, year: year, posterURL: posterURL ?? url)
+        .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbID, title: title, year: year, posterURL: posterURL ?? url,
+              youtubeID: youtubeID)
+    }
+
+    private var youtubeKey: String? {
+        guard let youtubeID, CargoYouTubeLink.isValidID(youtubeID) else { return nil }
+        return "youtube:\(youtubeID)"
     }
 
     public var key: String? {
+        if let youtubeKey { return youtubeKey }
         if let tmdbID, tmdbID > 0, mediaType != .all {
             return "tmdb:\(mediaType.rawValue):\(tmdbID)"
         }
@@ -33,6 +48,7 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
     /// stored under one key is found from a surface that knows only the other.
     public var keys: [String] {
         var result: [String] = []
+        if let youtubeKey { result.append(youtubeKey) }
         if let tmdbID, tmdbID > 0, mediaType != .all { result.append("tmdb:\(mediaType.rawValue):\(tmdbID)") }
         if let imdbKey { result.append(imdbKey) }
         return result
@@ -47,6 +63,8 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
 
     public func matches(_ other: Self) -> Bool {
         guard mediaType == other.mediaType else { return false }
+        if let youtubeKey { return youtubeKey == other.youtubeKey }
+        if other.youtubeKey != nil { return false }
         if let tmdbID, tmdbID > 0, tmdbID == other.tmdbID { return true }
         return imdbKey.map { $0 == other.imdbKey } ?? false
     }
@@ -58,7 +76,8 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
 
     public func merging(_ other: Self) -> Self {
         .init(mediaType: mediaType, tmdbID: tmdbID ?? other.tmdbID, imdbID: imdbKey ?? other.imdbKey,
-              title: title, year: year ?? other.year, posterURL: posterURL ?? other.posterURL)
+              title: title, year: year ?? other.year, posterURL: posterURL ?? other.posterURL,
+              youtubeID: youtubeID ?? other.youtubeID)
     }
 
     public func validated() -> Self? {
@@ -71,7 +90,8 @@ public struct CargoPersonalTitle: Codable, Equatable, Sendable {
                   url.port == nil, url.user == nil, url.password == nil else { return nil }
             return value
         }
-        return .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbKey, title: name, year: year, posterURL: poster)
+        return .init(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbKey, title: name, year: year, posterURL: poster,
+                     youtubeID: youtubeKey == nil ? nil : youtubeID)
     }
 }
 
@@ -309,6 +329,7 @@ extension CargoIMDbLiteSearchHit {
 
 extension CargoRemoteLibraryItem {
     public var personalTitle: CargoPersonalTitle? {
+        if kind == .video { return videoID.map { .video(id: $0, title: title) } }
         guard let metadata, let mediaType = CargoIMDbLiteMediaType(rawValue: metadata.mediaType), mediaType != .all else {
             return nil
         }
@@ -317,6 +338,7 @@ extension CargoRemoteLibraryItem {
     }
 
     public func contains(_ title: CargoPersonalTitle, episode: CargoPersonalEpisode? = nil) -> Bool {
+        if kind == .video { return episode == nil && videoID != nil && personalTitle?.matches(title) == true }
         guard let metadata, let mediaType = CargoIMDbLiteMediaType(rawValue: metadata.mediaType),
               title.matches(.init(mediaType: mediaType, tmdbID: metadata.tmdbID, imdbID: metadata.imdbID,
                                   title: self.title, year: year)) else { return false }

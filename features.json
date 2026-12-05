@@ -1339,14 +1339,14 @@
       "id": "youtube-get",
       "name": "Get a YouTube video to the SSD",
       "area": "YouTube",
+      "owner": "YouTubeDownloader, CargoCoordinator+YouTubeDownload, youtubeGet command",
       "surfaces": {
         "mac": "planned",
         "ios": "planned",
         "tv": "planned",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
-        "cargo#245",
         "cargo#246"
       ],
       "notes": "iPhone also takes YouTube links from the Share extension."
@@ -1355,14 +1355,14 @@
       "id": "youtube-shelf",
       "name": "YouTube shelf, one folder per channel",
       "area": "YouTube",
+      "owner": "CargoShelf.youtube, LibraryIndex video items, CargoVideoSidecar",
       "surfaces": {
         "mac": "planned",
         "ios": "planned",
         "tv": "planned",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
-        "cargo#245",
         "cargo#246"
       ]
     },

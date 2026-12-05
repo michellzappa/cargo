@@ -53,6 +53,9 @@ struct KnownMediaIndex: Sendable {
             if moviesByKey[key] == nil {
                 moviesByKey[key] = item.relativePath
             }
+        case .video:
+            // A video is not a movie or an episode, so it never holds a title.
+            break
         case .show:
             let showKey = CargoTitleMatch.normalize(item.title)
             guard !showKey.isEmpty else { return }

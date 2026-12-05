@@ -37,9 +37,11 @@ enum CargoShelfPlanner {
     static func movePlan(item: LibraryItem, shelfID: String?, settings: CargoSettings) throws -> CargoShelfMovePlan {
         let folder: String
         let shelfName: String?
+        // A video has a sidecar and a thumbnail beside it. Cargo does not move the three files.
+        guard item.kind != .video else { throw CargoShelfError.invalid("Cargo keeps downloaded videos on their shelf.") }
         if let shelfID {
             guard let shelf = settings.shelves.first(where: { $0.id == shelfID }) else { throw CargoShelfError.unknownShelf }
-            let kind: CargoRemoteLibraryKind = item.kind == .movie ? .movie : .show
+            let kind: CargoRemoteLibraryKind = item.kind.twin()
             guard shelf.media.accepts(kind) else { throw CargoShelfError.notAccepted(shelf.name) }
             folder = shelf.folderName
             shelfName = shelf.name
@@ -131,7 +133,8 @@ extension CargoCoordinator {
     /// Else the TMDB match decides. No TMDB key, no match or a network failure
     /// means the built-in folder.
     func shelfForNewFile(named fileName: String) async -> CargoShelf? {
-        let shelves = state.settings.shelves
+        // The YouTube shelf takes only the YouTube downloader's files, never a Put.io file.
+        let shelves = state.settings.shelves.filter { $0.media != .video }
         guard !shelves.isEmpty else { return nil }
         let preview = LibraryOrganizer.preview(for: fileName, settings: state.settings)
         let kind: LibraryItem.Kind

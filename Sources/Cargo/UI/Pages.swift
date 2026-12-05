@@ -587,7 +587,7 @@ final class TransfersPageViewController: PageViewController {
     private func libraryItem(for transfer: RemoteTransfer, displayName: String, state: CargoState) -> LibraryItem? {
         let reference = CargoTitleReference(releaseName: transfer.name, displayName: displayName)
         let matches = state.libraryItems.filter { item in
-            reference.matches(title: item.title, year: item.year, mediaType: item.kind == .movie ? .movie : .tv)
+            item.kind != .video && reference.matches(title: item.title, year: item.year, mediaType: item.kind == .movie ? .movie : .tv)
         }
         return matches.count == 1 ? matches.first : nil
     }
@@ -1560,7 +1560,7 @@ final class LibraryPageViewController: PageViewController {
     private var hasUnmatched: Bool {
         guard !coordinator.isRemoteClientMode else { return false }
         let state = coordinator.dashboardState
-        return state.libraryItems.contains { state.metadata[$0.id] == nil }
+        return state.libraryItems.contains { $0.kind != .video && state.metadata[$0.id] == nil }
     }
 
     /// The pop-up lists the shelves: Movies, TV Shows, each custom shelf, then Unmatched when it has titles.
@@ -1902,11 +1902,14 @@ final class LibraryPageViewController: PageViewController {
             var details: [String] = []
             var badge: StatusBadge?
             var primary: RowAction?
-            if meta == nil, coordinator.hasTMDBKey {
+            if meta == nil, coordinator.hasTMDBKey, item.kind != .video {
                 let missed = state.metadataMisses[item.id] != nil
                 badge = .neutral(missed ? "No TMDB match" : "Not looked up yet")
             }
             switch item.kind {
+            case .video:
+                let length = item.durationSeconds.map { " · " + CargoYouTubeDuration.clock(seconds: $0) } ?? ""
+                details.append("\(item.channel ?? "YouTube")\(length) · \(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))")
             case .movie:
                 let subs = SubtitleService.hasSubtitle(url) ? " · subtitles" : ""
                 details.append("\(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))\(subs)")
@@ -1931,7 +1934,7 @@ final class LibraryPageViewController: PageViewController {
             let openDetail = RowAction(title: "Open") { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
-            var theater = [RowAction(title: item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
+            var theater = [RowAction(title: item.kind != .show ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
                 self?.shareLibraryItemInTheater(item, singleEpisode: false)
             }]
             if item.kind == .show {
@@ -1992,7 +1995,7 @@ final class LibraryPageViewController: PageViewController {
             switch tab {
             case .movies: return item.kind == .movie && item.shelfID == nil
             case .shows: return item.kind == .show && item.shelfID == nil
-            case .unmatched: return state.metadata[item.id] == nil
+            case .unmatched: return item.kind != .video && state.metadata[item.id] == nil
             }
         }
         if selectedShelfID != nil {
@@ -2035,7 +2038,7 @@ final class LibraryPageViewController: PageViewController {
             let openDetail = RowAction(title: "Open") { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
-            let shareInTheater = RowAction(title: item.kind == .movie ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
+            let shareInTheater = RowAction(title: item.kind != .show ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
                 self?.shareLibraryItemInTheater(item, singleEpisode: false)
             }
             let personal = item.personalTitle(metadata: meta)
@@ -2148,7 +2151,7 @@ final class LibraryPageViewController: PageViewController {
         }
 
         switch item.kind {
-        case .movie:
+        case .movie, .video:
             guard let prompt = TheaterSharePrompt.present(defaultTitle: item.displayTitle, defaults: defaults) else { return }
             do {
                 var share = try coordinator.createTheaterShare(forLibraryItem: item, options: prompt.options)

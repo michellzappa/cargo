@@ -323,6 +323,9 @@ struct CargoSettings: Codable, Equatable, Sendable {
     var tvShowsDirectoryName: String
     /// Special-interest library folders beside Movies and TV Shows.
     var shelves: [CargoShelf]
+    /// True once the one-time migration that adds the YouTube shelf has run. A person who deletes the
+    /// shelf keeps it deleted.
+    var youtubeShelfMigrated: Bool = true
     var automaticSyncEnabled: Bool
     var automaticOrganizationEnabled: Bool
     var notificationsEnabled: Bool
@@ -455,6 +458,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         case moviesDirectoryName
         case tvShowsDirectoryName
         case shelves
+        case youtubeShelfMigrated
         case automaticSyncEnabled
         case automaticOrganizationEnabled
         case notificationsEnabled
@@ -493,7 +497,16 @@ struct CargoSettings: Codable, Equatable, Sendable {
         stagingDirectoryName = try container.decodeIfPresent(String.self, forKey: .stagingDirectoryName) ?? "_Inbox"
         moviesDirectoryName = try container.decodeIfPresent(String.self, forKey: .moviesDirectoryName) ?? "Movies"
         tvShowsDirectoryName = try container.decodeIfPresent(String.self, forKey: .tvShowsDirectoryName) ?? "TV Shows"
-        shelves = try container.decodeIfPresent([CargoShelf].self, forKey: .shelves) ?? CargoShelf.defaults
+        if let stored = try container.decodeIfPresent([CargoShelf].self, forKey: .shelves) {
+            shelves = CargoShelf.addingYouTubeShelf(
+                to: stored,
+                reservedFolders: [stagingDirectoryName, moviesDirectoryName, tvShowsDirectoryName],
+                alreadyDone: try container.decodeIfPresent(Bool.self, forKey: .youtubeShelfMigrated) ?? false
+            ).shelves
+        } else {
+            shelves = CargoShelf.defaults
+        }
+        youtubeShelfMigrated = true
         automaticSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticSyncEnabled) ?? true
         automaticOrganizationEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticOrganizationEnabled) ?? true
         notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true
@@ -549,6 +562,9 @@ struct CargoState: Codable, Sendable {
     var remoteMediaFiles: [RemoteFile]
     var remoteFolders: [RemoteFile]
     var localJobs: [LocalSyncJob]
+    /// The YouTube download jobs, newest first. Finished and failed jobs stay as history. A job that was
+    /// running when Cargo quit becomes failed at the next start.
+    var youtubeJobs: [CargoDownloadJob] = []
     var history: [CargoHistoryEntry]
     var seenRemoteMediaFileIDs: [Int]
     var remoteMediaBaselineEstablished: Bool
@@ -680,6 +696,7 @@ struct CargoState: Codable, Sendable {
         remoteMediaFiles = try container.decodeIfPresent([RemoteFile].self, forKey: .remoteMediaFiles) ?? []
         remoteFolders = try container.decodeIfPresent([RemoteFile].self, forKey: .remoteFolders) ?? []
         localJobs = try container.decode([LocalSyncJob].self, forKey: .localJobs)
+        youtubeJobs = try container.decodeIfPresent([CargoDownloadJob].self, forKey: .youtubeJobs) ?? []
         history = try container.decodeIfPresent([CargoHistoryEntry].self, forKey: .history) ?? []
         seenRemoteMediaFileIDs = try container.decodeIfPresent([Int].self, forKey: .seenRemoteMediaFileIDs) ?? []
         let currentBaseline = try container.decodeIfPresent(Bool.self, forKey: .remoteMediaBaselineEstablished)
@@ -742,6 +759,7 @@ struct CargoState: Codable, Sendable {
         case remoteMediaFiles
         case remoteFolders
         case localJobs
+        case youtubeJobs
         case history
         case seenRemoteMediaFileIDs
         case remoteMediaBaselineEstablished

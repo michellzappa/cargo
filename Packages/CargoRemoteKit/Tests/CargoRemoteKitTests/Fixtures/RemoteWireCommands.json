@@ -43,5 +43,6 @@
 "updateTheaterShare": {"allowDownload":true,"expiresAfterDays":1,"idOrToken":"tok","maxFullViews":2,"maxUniqueViewers":3,"type":"updateTheaterShare"},
 "revokeTheaterShare": {"idOrToken":"tok","type":"revokeTheaterShare"},
 "deleteTheaterShare": {"idOrToken":"tok","type":"deleteTheaterShare"},
-"refreshTheaterExposure": {"type":"refreshTheaterExposure"}
+"refreshTheaterExposure": {"type":"refreshTheaterExposure"},
+"youtubeGet": {"type":"youtubeGet","videoID":"dQw4w9WgXcQ"}
 }

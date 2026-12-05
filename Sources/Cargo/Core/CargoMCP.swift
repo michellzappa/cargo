@@ -619,6 +619,23 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_youtube_get",
+            description: "Download one YouTube video into the YouTube shelf of the running resident, with yt-dlp, one job at a time. Takes a YouTube link or the 11-character video ID. It returns the queued job. Read progress with cargo_youtube_jobs. It refuses live streams, members-only videos and videos that need a login. A failure from an old yt-dlp says to run brew upgrade yt-dlp.",
+            properties: ["video": ["type": "string", "description": "A YouTube link or a video ID."]],
+            required: ["video"],
+            arguments: { input in
+                guard let video = input["video"] as? String else { throw InvalidArguments(message: "video is required.") }
+                return ["youtube", "get", video]
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_jobs",
+            description: "The YouTube download jobs of the running resident, newest first: video title, state (queued, running, done, failed), progress from 0 to 1, and the error of a failed job.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["youtube", "jobs"] }
+        ),
+        Tool(
             name: "cargo_youtube_status",
             description: "The YouTube setup on the resident: whether the Data API key is set (never the key), and whether yt-dlp, deno and ffmpeg are found, with the yt-dlp version. Says what is missing and the command that fixes it.",
             properties: [:],

@@ -201,6 +201,11 @@ extension CargoCoordinator {
 
     private func finishLibraryTrash(_ entry: CargoQueuedLibraryTrash) throws {
         state.libraryTrashQueue.removeAll { $0.display.id == entry.display.id }
+        // A downloaded video has a sidecar and a thumbnail beside it. They go to the Trash with it.
+        if let item = state.libraryItems.first(where: { $0.id == entry.display.libraryItemID }), item.kind == .video,
+           let root = libraryRootURL() {
+            Self.trashVideoCompanions(of: root.appendingPathComponent(entry.relativePath))
+        }
         // The title leaves the Watchlist and stays out until the person saves it again. Watched stays.
         if let item = state.libraryItems.first(where: { $0.id == entry.display.libraryItemID }),
            let title = item.personalTitle(metadata: state.metadata[item.id]) {
@@ -246,6 +251,15 @@ extension CargoCoordinator {
         }
         let values = try JSONEncoder().encode(rows.sorted { $0[0] < $1[0] })
         return Data(SHA256.hash(data: values))
+    }
+
+    /// Moves the sidecar file and the thumbnail of a video file to the Trash. A missing file is fine.
+    nonisolated static func trashVideoCompanions(of video: URL) {
+        let stem = video.deletingPathExtension()
+        let companions = [CargoVideoSidecar.url(forVideoAt: video), stem.appendingPathExtension("jpg")]
+        for url in companions where FileManager.default.fileExists(atPath: url.path) {
+            try? systemTrash(url)
+        }
     }
 
     nonisolated private static func systemTrash(_ url: URL) throws {

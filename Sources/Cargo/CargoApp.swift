@@ -75,6 +75,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.onLeavingSoonNotice = { [notificationService] title, body in
             notificationService.post(title: title, body: body)
         }
+        coordinator.onYouTubeNotice = { [notificationService] title, body in
+            notificationService.post(title: title, body: body)
+        }
         if LaunchAtLogin.isEnabled != coordinator.state.settings.launchAtLoginEnabled {
             try? LaunchAtLogin.setEnabled(coordinator.state.settings.launchAtLoginEnabled)
         }

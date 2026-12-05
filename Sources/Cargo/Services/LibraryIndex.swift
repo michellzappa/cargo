@@ -6,7 +6,7 @@ import Foundation
 /// Shelf folders use the same layout.
 /// The disk is the source of truth; nothing here depends on sync history.
 struct LibraryItem: Codable, Identifiable, Sendable, Equatable {
-    enum Kind: String, Codable, Sendable { case movie, show }
+    enum Kind: String, Codable, Sendable { case movie, show, video }
 
     /// Stable across rescans: `movie:Title (Year)` / `show:Title (Year)`.
     let id: String
@@ -21,6 +21,10 @@ struct LibraryItem: Codable, Identifiable, Sendable, Equatable {
     var episodes: [Int: [Int]]
     /// The shelf this title sits on. Nil means the built-in Movies or TV Shows folder.
     var shelfID: String? = nil
+    /// A `video` item (a downloaded YouTube video) carries these three, read from its sidecar file.
+    var videoID: String? = nil
+    var channel: String? = nil
+    var durationSeconds: Int? = nil
 
     var displayTitle: String { year.map { "\(title) (\($0))" } ?? title }
     var episodeCount: Int { episodes.values.reduce(0) { $0 + $1.count } }
@@ -108,9 +112,41 @@ enum LibraryIndex {
             return taken
         }
 
+        // Videos: `<Channel>/<Title> [<videoID>].mp4` with a sidecar file. No TMDB or IMDb match ever applies.
+        func scanVideos(folder: String, shelfID: String?) {
+            let videosURL = root.appendingPathComponent(folder, isDirectory: true)
+            guard let enumerator = fileManager.enumerator(at: videosURL, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return }
+            for case let url as URL in enumerator {
+                guard videoExtensions.contains(url.pathExtension.lowercased()) else { continue }
+                let values = try? url.resourceValues(forKeys: Set(keys))
+                let stem = url.deletingPathExtension().lastPathComponent
+                let sidecar = CargoVideoSidecar.read(at: CargoVideoSidecar.url(forVideoAt: url))
+                let videoID = sidecar?.videoID ?? CargoVideoNaming.videoID(inStem: stem)
+                let path = relative(url)
+                items.append(LibraryItem(
+                    id: "video:\(videoID ?? path)",
+                    kind: .video,
+                    title: sidecar?.title ?? CargoVideoNaming.title(inStem: stem),
+                    year: nil,
+                    relativePath: path,
+                    sizeBytes: Int64(values?.fileSize ?? 0),
+                    addedAt: values?.creationDate ?? values?.contentModificationDate ?? .distantPast,
+                    episodes: [:],
+                    shelfID: shelfID,
+                    videoID: videoID,
+                    channel: sidecar?.channel ?? url.deletingLastPathComponent().lastPathComponent,
+                    durationSeconds: sidecar?.durationSeconds
+                ))
+            }
+        }
+
         scanMovies(folder: settings.moviesDirectoryName, shelfID: nil)
         scanShows(folder: settings.tvShowsDirectoryName, shelfID: nil)
         for shelf in settings.shelves {
+            if shelf.media == .video {
+                scanVideos(folder: shelf.folderName, shelfID: shelf.id)
+                continue
+            }
             let showFolders = shelf.media != .movies ? scanShows(folder: shelf.folderName, shelfID: shelf.id) : []
             if shelf.media != .tv { scanMovies(folder: shelf.folderName, shelfID: shelf.id, showFolders: showFolders) }
         }

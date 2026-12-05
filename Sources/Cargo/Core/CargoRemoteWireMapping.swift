@@ -104,7 +104,11 @@ extension CargoRemoteLibraryItem {
             episodeCount: item.episodeCount,
             episodes: item.episodes,
             metadata: metadata.map(CargoRemoteTitleMetadata.init),
-            shelfID: item.shelfID
+            shelfID: item.shelfID,
+            videoID: item.videoID,
+            channel: item.channel,
+            durationSeconds: item.durationSeconds,
+            thumbnailURL: item.videoID.map(CargoVideoNaming.thumbnailURL(videoID:))
         )
     }
 }

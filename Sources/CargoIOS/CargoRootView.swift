@@ -836,7 +836,7 @@ struct CargoLibraryView: View {
     }
 
     private func detail(for item: CargoRemoteLibraryItem) -> String {
-        var result = item.kind == .movie ? "Movie" : "TV Show"
+        var result = item.kind == .video ? "Video" : item.kind == .movie ? "Movie" : "TV Show"
         if let year = item.year { result += " · \(year)" }
         if item.kind == .show {
             let episodeLabel = item.episodeCount == 1 ? "episode" : "episodes"

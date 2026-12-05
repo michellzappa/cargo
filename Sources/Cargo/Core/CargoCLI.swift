@@ -107,6 +107,9 @@ enum CargoCLI {
                                stream a YouTube video through the resident (Play now), with no download. With --screen
                                the screen plays it, like a Library item. Without it, cargoctl opens a session on the
                                resident and prints it. Needs yt-dlp and ffmpeg. Saves no position.
+      youtube get <link or id> download one YouTube video into the YouTube shelf (yt-dlp, one job at a time). Prints
+                               the job. Needs yt-dlp, deno and ffmpeg. Refuses live streams and videos that need a login.
+      youtube jobs             the YouTube download jobs, newest first: state, progress and the error of a failed job
       youtube key set          read the YouTube Data API key from stdin and save it in the Keychain: pbpaste | cargoctl youtube key set
       youtube key clear        remove the YouTube Data API key
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
@@ -1149,9 +1152,23 @@ enum CargoCLI {
     /// `youtube status | key set | key clear`. The key comes from stdin, never from an argument,
     /// so it stays out of the shell history and the process list. The output never holds the key.
     private static func handleYouTube(_ arguments: [String]) async throws -> Any {
-        let usage = "Use cargoctl youtube status, youtube search <query>, youtube key set (key on stdin) or youtube key clear."
+        let usage = "Use cargoctl youtube status, youtube search <query>, youtube get <link or id>, youtube jobs, youtube key set (key on stdin) or youtube key clear."
         if arguments.first == "play" {
             return try await youtubePlay(Array(arguments.dropFirst()))
+        }
+        if arguments.first == "get" {
+            let text = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let videoID = CargoYouTubeLink.isValidID(text) ? text : CargoYouTubeLink.videoID(from: text) else {
+                throw Failure(message: "Use cargoctl youtube get <YouTube link or 11-character video ID>.")
+            }
+            _ = try await sendCommand(.youtubeGet(videoID: videoID))
+            let jobs = try await residentSnapshot()["downloadJobs"] as? [[String: Any]] ?? []
+            let jobID = CargoCoordinator.youtubeJobID(videoID)
+            let queued: [String: Any] = ["id": jobID, "state": "queued"]
+            return jobs.first(where: { $0["id"] as? String == jobID }) ?? queued
+        }
+        if arguments.first == "jobs" {
+            return try await residentSnapshot()["downloadJobs"] as? [[String: Any]] ?? []
         }
         if arguments.first == "search" {
             let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
