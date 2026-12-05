@@ -109,6 +109,7 @@ struct CargoTVOSLibraryGridView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let scope: CargoTVOSLibraryScope
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .title
+    @State private var path = NavigationPath()
 
     private var items: [CargoRemoteLibraryItem] {
         let source = sort == .title ? model.libraryItems : model.recentlyAdded
@@ -128,7 +129,7 @@ struct CargoTVOSLibraryGridView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
                     HStack(spacing: 40) {
@@ -158,6 +159,7 @@ struct CargoTVOSLibraryGridView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoFocusMemory(firstID: items.first?.id)
+            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }
@@ -198,9 +200,10 @@ extension CargoTVOSClientModel {
 /// Watchlist: saved titles. Titles in the Library first, then the others, then Not Interested.
 struct CargoTVOSWatchlistView: View {
     @Environment(CargoTVOSClientModel.self) private var model
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
                     HStack(spacing: 40) {
@@ -239,6 +242,7 @@ struct CargoTVOSWatchlistView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoFocusMemory(firstID: (model.watchlistLibraryItems.first?.id ?? model.watchlistOtherHits.first?.id))
+            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }
@@ -619,6 +623,7 @@ private struct CargoTVOSTitleRouteView: View {
             CargoTVOSTitleDetailView(item: item)
         } else {
             ContentUnavailableView("Title Not in Library", systemImage: "film")
+                .cargoHoldsFocus()
                 .cargoScreenBackground()
         }
     }

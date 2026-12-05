@@ -211,9 +211,11 @@ extension View {
 struct CargoTVOSLoadingState: View {
     let title: String
     var minHeight: CGFloat = 300
+    /// True on a pushed page that has nothing else to focus while it loads. See `cargoHoldsFocus()`.
+    var holdsFocus = false
 
     var body: some View {
-        VStack(spacing: 16) {
+        let state = VStack(spacing: 16) {
             ProgressView().accessibilityHidden(true)
             Text(title)
                 .font(.cargoMetadata)
@@ -221,6 +223,50 @@ struct CargoTVOSLoadingState: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, minHeight: minHeight)
+        if holdsFocus {
+            state.cargoHoldsFocus()
+        } else {
+            state
+        }
+    }
+}
+
+// MARK: Back (the Menu button of the remote)
+
+extension View {
+    /// Lets a state with no button take the focus, for example a pushed page while it loads.
+    /// The remote sends Back to the focused item. With no focused item on the page, Back can
+    /// leave Cargo in place of closing the page.
+    func cargoHoldsFocus() -> some View {
+        focusable()
+    }
+
+    /// Back at the root of a sidebar tab other than Home goes to Home. Back at the root of Home
+    /// is left to the system, so it still leaves Cargo. `atRoot` is false while the tab has a
+    /// pushed page: the navigation stack closes that page.
+    func cargoBackToHome(atRoot: Bool) -> some View {
+        modifier(CargoTVOSBackToHome(atRoot: atRoot))
+    }
+}
+
+private struct CargoTVOSBackToHomeKey: EnvironmentKey {
+    nonisolated(unsafe) static var defaultValue: (() -> Void)?
+}
+
+extension EnvironmentValues {
+    /// Set by the sidebar while a tab other than Home is selected. Nil on Home.
+    var cargoBackToHome: (() -> Void)? {
+        get { self[CargoTVOSBackToHomeKey.self] }
+        set { self[CargoTVOSBackToHomeKey.self] = newValue }
+    }
+}
+
+private struct CargoTVOSBackToHome: ViewModifier {
+    @Environment(\.cargoBackToHome) private var backToHome
+    let atRoot: Bool
+
+    func body(content: Content) -> some View {
+        content.onExitCommand(perform: atRoot ? backToHome : nil)
     }
 }
 

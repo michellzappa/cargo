@@ -35,6 +35,7 @@ struct CargoTVOSDiscoverView: View {
     @AppStorage("discoverShowWatched") private var showWatched = false
     @State private var genres: [CargoIMDbLiteGenre] = []
     @State private var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
+    @State private var path = NavigationPath()
 
     private var rows: [(title: String, source: CargoDiscoverQuerySource)] {
         let candidates: [(String, CargoDiscoverQuerySource)] = [
@@ -48,7 +49,7 @@ struct CargoTVOSDiscoverView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 64) {
                     HStack(spacing: 40) {
@@ -102,6 +103,7 @@ struct CargoTVOSDiscoverView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
+            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
             .task {
                 if genres.isEmpty, let list = try? await model.discoverGenres() { genres = list }
@@ -260,10 +262,11 @@ struct CargoTVOSBrowseView: View {
                     }
                 } else if hits.isEmpty, !isLoading, nextPage == nil {
                     ContentUnavailableView("No Titles Found", systemImage: "film")
+                        .cargoHoldsFocus()
                 } else {
                     CargoTVOSHitGrid(hits: hits, onLastAppear: { Task { await loadNext() } })
                     if isLoading {
-                        CargoTVOSLoadingState(title: "Loading titles…", minHeight: hits.isEmpty ? 300 : 96)
+                        CargoTVOSLoadingState(title: "Loading titles…", minHeight: hits.isEmpty ? 300 : 96, holdsFocus: hits.isEmpty)
                     }
                     if error != nil, !hits.isEmpty {
                         Button("Could not load more. Try Again") { Task { await loadNext() } }
