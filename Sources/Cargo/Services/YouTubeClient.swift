@@ -11,6 +11,8 @@ final class YouTubeClient {
         case emptyQuery
         case quotaExceeded
         case videoNotFound
+        case channelNotFound
+        case badChannel
         case rejected(String)
         case network(String)
 
@@ -20,6 +22,8 @@ final class YouTubeClient {
             case .emptyQuery: "The query cannot be empty."
             case .quotaExceeded: CargoYouTubeQuota.message
             case .videoNotFound: "YouTube has no video with that ID."
+            case .channelNotFound: "YouTube has no channel with that ID or handle."
+            case .badChannel: "Use a channel ID (UC and 22 characters) or a @handle."
             case .rejected(let message): "YouTube refused the request: \(message)"
             case .network(let message): "Cargo could not reach YouTube: \(message)"
             }
@@ -38,6 +42,16 @@ final class YouTubeClient {
     private let now: @Sendable () -> Date
     private let cache = CargoIMDbLiteCache<String, [CargoSearchHit]>(
         capacity: 100, lifetime: YouTubeClient.cacheLifetime, fallbackLifetime: 0
+    )
+    /// Video pages and channel pages. Each costs 1 or 2 units and stays 24 hours, like a search.
+    private let videoCache = CargoIMDbLiteCache<String, CargoYouTubeVideoDetail>(
+        capacity: 200, lifetime: YouTubeClient.cacheLifetime, fallbackLifetime: 0
+    )
+    private let channelCache = CargoIMDbLiteCache<String, ChannelInfo>(
+        capacity: 100, lifetime: YouTubeClient.cacheLifetime, fallbackLifetime: 0
+    )
+    private let uploadsCache = CargoIMDbLiteCache<String, UploadsPage>(
+        capacity: 200, lifetime: YouTubeClient.cacheLifetime, fallbackLifetime: 0
     )
     /// No API call before this time, after a `quotaExceeded` answer.
     private(set) var quotaBlockedUntil: Date?
@@ -76,6 +90,86 @@ final class YouTubeClient {
         }
         let normalized = Self.normalized(trimmed)
         return try await cache.value(for: "q:\(normalized)") { [self] in try await searchVideos(query: normalized) }.0
+    }
+
+    // MARK: - Video and channel pages (videos.list, channels.list, playlistItems.list: 1 unit each)
+
+    /// The details of one video. `videos.list` only, never `search.list`.
+    func videoDetail(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        guard CargoYouTubeLink.isValidID(videoID) else { throw ClientError.videoNotFound }
+        return try await videoCache.value(for: videoID) { [self] in try await loadVideoDetail(videoID: videoID) }.0
+    }
+
+    private func loadVideoDetail(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        let details = try await videoDetails(ids: [videoID], part: "snippet,contentDetails,statistics")
+        guard let video = details[videoID], let snippet = video.snippet else { throw ClientError.videoNotFound }
+        return CargoYouTubeVideoDetail(
+            videoID: videoID,
+            title: CargoListPage.decodeEntities(snippet.title),
+            channelID: snippet.channelId,
+            channelTitle: snippet.channelTitle,
+            publishedAt: snippet.publishedAt,
+            durationSeconds: video.contentDetails?.duration.flatMap(CargoYouTubeDuration.seconds(fromISO8601:)),
+            viewCount: video.statistics?.viewCount.flatMap { Int($0) },
+            description: snippet.description ?? "",
+            thumbnailURL: snippet.thumbnails?.large
+        )
+    }
+
+    /// One channel and one page of its uploads (25, newest first). The channel answer and each page stay 24 hours.
+    func channelPage(channel: String, pageToken: String?) async throws -> CargoYouTubeChannelPage {
+        guard let ref = CargoYouTubeChannelRef(channel) else { throw ClientError.badChannel }
+        let info = try await channelCache.value(for: ref.text) { [self] in try await loadChannelInfo(ref: ref) }.0
+        var uploads = UploadsPage(hits: [], nextPageToken: nil)
+        if let playlist = info.uploadsPlaylistID {
+            uploads = try await uploadsCache.value(for: "\(playlist)|\(pageToken ?? "")") { [self] in
+                try await loadUploads(playlist: playlist, pageToken: pageToken)
+            }.0
+        }
+        return CargoYouTubeChannelPage(
+            channelID: info.id, title: info.title, handle: info.handle, avatarURL: info.avatarURL,
+            subscriberCount: info.subscriberCount, uploads: uploads.hits, nextPageToken: uploads.nextPageToken
+        )
+    }
+
+    private func loadChannelInfo(ref: CargoYouTubeChannelRef) async throws -> ChannelInfo {
+        let parameters: [String: String]
+        switch ref {
+        case .id(let id): parameters = ["part": "snippet,statistics,contentDetails", "id": id]
+        case .handle(let handle): parameters = ["part": "snippet,statistics,contentDetails", "forHandle": handle]
+        }
+        let body = try await call("channels", parameters)
+        guard let item = try Self.decode(ChannelResponse.self, from: body).items?.first else {
+            throw ClientError.channelNotFound
+        }
+        return ChannelInfo(
+            id: item.id, title: CargoListPage.decodeEntities(item.snippet.title), handle: item.snippet.customUrl,
+            avatarURL: item.snippet.thumbnails?.best,
+            subscriberCount: item.statistics?.hiddenSubscriberCount == true
+                ? nil : item.statistics?.subscriberCount.flatMap { Int($0) },
+            uploadsPlaylistID: item.contentDetails?.relatedPlaylists?.uploads
+        )
+    }
+
+    private func loadUploads(playlist: String, pageToken: String?) async throws -> UploadsPage {
+        var parameters = ["part": "contentDetails", "playlistId": playlist, "maxResults": String(Self.maxResults)]
+        if let pageToken, !pageToken.isEmpty { parameters["pageToken"] = pageToken }
+        let body = try await call("playlistItems", parameters)
+        let page = try Self.decode(PlaylistResponse.self, from: body)
+        let ids = page.items.compactMap { $0.contentDetails.videoId }
+        guard !ids.isEmpty else { return UploadsPage(hits: [], nextPageToken: page.nextPageToken) }
+        let details = try await videoDetails(ids: ids, part: "snippet,contentDetails")
+        let hits = ids.compactMap { id -> CargoSearchHit? in
+            guard let video = details[id], let snippet = video.snippet else { return nil }
+            // Skip live and upcoming broadcasts and videos that are private or gone.
+            if (snippet.liveBroadcastContent ?? "none") != "none" { return nil }
+            let seconds = video.contentDetails?.duration.flatMap(CargoYouTubeDuration.seconds(fromISO8601:))
+            if seconds == 0 { return nil }
+            return Self.hit(
+                id: id, title: CargoListPage.decodeEntities(snippet.title), snippet: snippet, durationSeconds: seconds
+            )
+        }
+        return UploadsPage(hits: hits, nextPageToken: page.nextPageToken)
     }
 
     // MARK: - API calls
@@ -186,9 +280,14 @@ final class YouTubeClient {
             let medium: Thumbnail?
             let high: Thumbnail?
             let `default`: Thumbnail?
+            let standard: Thumbnail?
             var best: String? { (medium ?? high ?? `default`)?.url }
+            /// The large picture of the video page.
+            var large: String? { (standard ?? high ?? medium ?? `default`)?.url }
         }
         let title: String
+        let channelId: String?
+        let description: String?
         let channelTitle: String?
         let publishedAt: String?
         let liveBroadcastContent: String?
@@ -209,6 +308,56 @@ final class YouTubeClient {
         let id: String
         let snippet: Snippet?
         let contentDetails: Content?
+        let statistics: Statistics?
+    }
+
+    private struct Statistics: Decodable { let viewCount: String? }
+
+    struct ChannelInfo: Sendable {
+        let id: String
+        let title: String
+        let handle: String?
+        let avatarURL: String?
+        let subscriberCount: Int?
+        let uploadsPlaylistID: String?
+    }
+
+    struct UploadsPage: Sendable {
+        let hits: [CargoSearchHit]
+        let nextPageToken: String?
+    }
+
+    private struct ChannelResponse: Decodable {
+        struct Snippet: Decodable {
+            let title: String
+            let customUrl: String?
+            let thumbnails: Snippet_Thumbnails?
+        }
+        typealias Snippet_Thumbnails = YouTubeClient.Snippet.Thumbnails
+        struct Stats: Decodable {
+            let subscriberCount: String?
+            let hiddenSubscriberCount: Bool?
+        }
+        struct Content: Decodable {
+            struct Related: Decodable { let uploads: String? }
+            let relatedPlaylists: Related?
+        }
+        struct Item: Decodable {
+            let id: String
+            let snippet: Snippet
+            let statistics: Stats?
+            let contentDetails: Content?
+        }
+        let items: [Item]?
+    }
+
+    private struct PlaylistResponse: Decodable {
+        struct Item: Decodable {
+            struct Details: Decodable { let videoId: String? }
+            let contentDetails: Details
+        }
+        let items: [Item]
+        let nextPageToken: String?
     }
 
     private struct VideoResponse: Decodable {

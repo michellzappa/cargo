@@ -996,6 +996,23 @@ protocol CargoYouTubeSearching: AnyObject {
     func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState
 }
 
+/// The YouTube video page and channel page for paired clients.
+@MainActor
+protocol CargoYouTubePaging: AnyObject {
+    func youtubeVideo(videoID: String) async throws -> CargoYouTubeVideoDetail
+    func youtubeChannel(channel: String, pageToken: String?) async throws -> CargoYouTubeChannelPage
+}
+
+extension CargoRemoteController: CargoYouTubePaging {
+    func youtubeVideo(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        try await coordinator.youtubeVideoDetail(videoID: videoID)
+    }
+
+    func youtubeChannel(channel: String, pageToken: String?) async throws -> CargoYouTubeChannelPage {
+        try await coordinator.youtubeChannelPage(channel: channel, pageToken: pageToken)
+    }
+}
+
 extension CargoRemoteController: CargoYouTubeSearching {
     func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState {
         try await coordinator.youtubeSearch(query: query)

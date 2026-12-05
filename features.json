@@ -1396,6 +1396,19 @@
         "cli": "ships"
       },
       "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Keep Forever and Trash."
+    },
+    {
+      "id": "youtube-pages",
+      "name": "YouTube video page and channel page",
+      "area": "YouTube",
+      "owner": "CargoYouTubeVideoDetail, CargoYouTubeChannelPage, YouTubeClient, /v1/youtube/video, /v1/youtube/channel",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "A result, a downloaded video or a channel upload opens the video page: thumbnail, channel link, date, length, views, description, Play or Play now, Get and a More menu. The channel link opens the channel page with 25 uploads a page. Uses videos.list, channels.list and playlistItems.list only (never search.list), cached 24 hours. Apple TV has no Open in YouTube and no Trash. A link shared to the iPhone Share extension still opens the Get sheet. cargoctl youtube video and youtube channel, MCP cargo_youtube_video and cargo_youtube_channel."
     }
   ]
 }

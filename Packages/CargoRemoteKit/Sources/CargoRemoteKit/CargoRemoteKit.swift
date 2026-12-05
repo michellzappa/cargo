@@ -2372,6 +2372,18 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/youtube/search", body: CargoAPISearchRequest(query: query))
     }
 
+    /// The details of one YouTube video. The resident caches the answer for 24 hours.
+    public func youtubeVideo(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        guard CargoYouTubeLink.isValidID(videoID) else { throw ClientError.invalidRequest }
+        return try await post("v1/youtube/video", body: CargoYouTubeVideoRequest(videoID: videoID))
+    }
+
+    /// One channel and one page of its uploads. Pass the token of the last page to read the next one.
+    public func youtubeChannel(_ channel: String, pageToken: String? = nil) async throws -> CargoYouTubeChannelPage {
+        guard CargoYouTubeChannelRef(channel) != nil else { throw ClientError.invalidRequest }
+        return try await post("v1/youtube/channel", body: CargoYouTubeChannelRequest(channel: channel, pageToken: pageToken))
+    }
+
     public func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         guard let normalizedKey = CargoIMDbLiteKey.normalized(key) else {
             throw ClientError.invalidRequest

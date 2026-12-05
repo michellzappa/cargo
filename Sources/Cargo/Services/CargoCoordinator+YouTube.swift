@@ -33,6 +33,16 @@ extension CargoCoordinator {
         return CargoYouTubeSearchState(query: trimmed, hits: hits)
     }
 
+    /// The details of one video, from the cache or `videos.list` (1 unit).
+    func youtubeVideoDetail(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        try await youtubeClient.videoDetail(videoID: videoID)
+    }
+
+    /// One channel and one page of its uploads. No `search.list`.
+    func youtubeChannelPage(channel: String, pageToken: String?) async throws -> CargoYouTubeChannelPage {
+        try await youtubeClient.channelPage(channel: channel, pageToken: pageToken)
+    }
+
     enum YouTubeKeyError: LocalizedError {
         case empty
 

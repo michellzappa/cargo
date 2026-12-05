@@ -103,6 +103,12 @@ enum CargoCLI {
                                found (with the yt-dlp version). Says what is missing and how to fix it.
       youtube search <query>   search YouTube (or read one YouTube link): title, channel, duration, upload date, video ID.
                                A repeat query within 24 hours costs no quota.
+      youtube video <link or id>
+                               the video page: title, channel and channel ID, upload date, length, views, description.
+                               One videos.list call (1 unit), cached 24 hours.
+      youtube channel <id or @handle> [--page <token>]
+                               the channel page: name, handle, subscribers and 25 uploads, newest first. Pass the
+                               nextPageToken of the answer to --page for the next 25. No search.list, cached 24 hours.
       youtube play <link or id> [--screen <name or id>]
                                stream a YouTube video through the resident (Play now), with no download. With --screen
                                the screen plays it, like a Library item. Without it, cargoctl opens a session on the
@@ -1152,7 +1158,7 @@ enum CargoCLI {
     /// `youtube status | key set | key clear`. The key comes from stdin, never from an argument,
     /// so it stays out of the shell history and the process list. The output never holds the key.
     private static func handleYouTube(_ arguments: [String]) async throws -> Any {
-        let usage = "Use cargoctl youtube status, youtube search <query>, youtube get <link or id>, youtube jobs, youtube key set (key on stdin) or youtube key clear."
+        let usage = "Use cargoctl youtube status, youtube search <query>, youtube video <link or id>, youtube channel <id or @handle> [--page <token>], youtube get <link or id>, youtube jobs, youtube key set (key on stdin) or youtube key clear."
         if arguments.first == "play" {
             return try await youtubePlay(Array(arguments.dropFirst()))
         }
@@ -1166,6 +1172,33 @@ enum CargoCLI {
             let jobID = CargoCoordinator.youtubeJobID(videoID)
             let queued: [String: Any] = ["id": jobID, "state": "queued"]
             return jobs.first(where: { $0["id"] as? String == jobID }) ?? queued
+        }
+        if arguments.first == "video" {
+            let text = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let videoID = CargoYouTubeLink.isValidID(text) ? text : CargoYouTubeLink.videoID(from: text) else {
+                throw Failure(message: "Use cargoctl youtube video <YouTube link or 11-character video ID>.")
+            }
+            let body = try JSONEncoder().encode(CargoYouTubeVideoRequest(videoID: videoID))
+            return try await residentData(path: "/v1/youtube/video", method: "POST", body: body)
+        }
+        if arguments.first == "channel" {
+            let usage = "Use cargoctl youtube channel <channel ID or @handle> [--page <token>]."
+            var words: [String] = []
+            var token: String?
+            var index = 1
+            while index < arguments.count {
+                if arguments[index] == "--page" {
+                    guard index + 1 < arguments.count else { throw Failure(message: usage) }
+                    token = arguments[index + 1]
+                    index += 2
+                } else {
+                    words.append(arguments[index])
+                    index += 1
+                }
+            }
+            guard words.count == 1, let ref = CargoYouTubeChannelRef(words[0]) else { throw Failure(message: usage) }
+            let body = try JSONEncoder().encode(CargoYouTubeChannelRequest(channel: ref.text, pageToken: token))
+            return try await residentData(path: "/v1/youtube/channel", method: "POST", body: body)
         }
         if arguments.first == "jobs" {
             return try await residentSnapshot()["downloadJobs"] as? [[String: Any]] ?? []

@@ -195,7 +195,7 @@ class PageViewController: NSViewController {
     let coordinator: CargoCoordinator
     let list = ListTableViewController()
     private var header: CargoWrappingView?
-    private var titleCard: DiscoverDetailViewController?
+    private var titleCard: NSViewController?
     private let titleCardHost = CargoTitleCardHostView()
     var showsTitleCard: Bool { titleCard != nil }
 
@@ -286,7 +286,7 @@ class PageViewController: NSViewController {
         presentTitleCard(detail)
     }
 
-    func presentTitleCard(_ detail: DiscoverDetailViewController) {
+    func presentTitleCard(_ detail: NSViewController) {
         closeTitleCard()
         titleCard = detail
         addChild(detail)
@@ -311,6 +311,19 @@ class PageViewController: NSViewController {
     func titleCardVisibilityChanged() {
         header?.isHidden = showsTitleCard
         list.view.isHidden = showsTitleCard
+    }
+
+    /// Opens the YouTube video page or channel page in the title card slot.
+    func openYouTubePage(_ route: CargoYouTubePageRoute) {
+        let page = CargoYouTubePageController(
+            coordinator: coordinator, start: route, backTitle: self.page.title,
+            onBack: { [weak self] in self?.closeTitleCard() },
+            trash: { [weak self] item in
+                self?.trashAction(for: item) ?? RowAction(title: "Move to Trash") {}
+            },
+            run: { [weak self] operation in self?.run(operation) }
+        )
+        presentTitleCard(page)
     }
 
     func closeTitleCard() {
@@ -414,6 +427,21 @@ class PageViewController: NSViewController {
         RowAction(title: "Reveal in Finder", isEnabled: path.map { FileManager.default.fileExists(atPath: $0) } ?? false) {
             guard let path else { return }
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        }
+    }
+
+    /// Move to Trash through the undo queue, or Cancel Trash Request while a request waits.
+    func trashAction(for item: LibraryItem) -> RowAction {
+        if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
+            return RowAction(title: "Cancel Trash Request") { [weak self] in
+                self?.run { [weak self] in try await self?.coordinator.cancelLibraryTrash(id: pending.id) }
+            }
+        }
+        return RowAction(title: "Move to Trash", isDestructive: true, isSeparatorBefore: true) { [weak self] in
+            self?.runWithUndo(.libraryTrash(item.id)) {
+                let plan = try await $0.prepareLibraryTrash(itemID: item.id)
+                try await $0.confirmLibraryTrash(planID: plan.id)
+            }
         }
     }
 
@@ -1773,20 +1801,6 @@ final class LibraryPageViewController: PageViewController {
         return actions
     }
 
-    private func trashAction(for item: LibraryItem) -> RowAction {
-        if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
-            return RowAction(title: "Cancel Trash Request") { [weak self] in
-                self?.run { [weak self] in try await self?.coordinator.cancelLibraryTrash(id: pending.id) }
-            }
-        }
-        return RowAction(title: "Move to Trash", isDestructive: true, isSeparatorBefore: true) { [weak self] in
-            self?.runWithUndo(.libraryTrash(item.id)) {
-                let plan = try await $0.prepareLibraryTrash(itemID: item.id)
-                try await $0.confirmLibraryTrash(planID: plan.id)
-            }
-        }
-    }
-
     override func accessoryView() -> NSView? {
         let popup = sortPullDown(
             options: Sort.allCases.map { ($0.rawValue, $0.label) },
@@ -2014,7 +2028,7 @@ final class LibraryPageViewController: PageViewController {
                 badge: badge,
                 thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal),
-                primaryAction: item.kind == .video ? playAction(for: item) : openDetail,
+                primaryAction: item.kind == .video ? openVideoPage(for: item) : openDetail,
                 menuActions: menu
             )
         }
@@ -2068,9 +2082,15 @@ final class LibraryPageViewController: PageViewController {
         return sections.isEmpty ? [ListSection(rows: [])] : sections
     }
 
-    /// Double-click on a video plays it on the first choice: This Mac when the file is here, else a screen.
-    private func playAction(for item: LibraryItem) -> RowAction {
-        RowAction(title: "Play") { [weak self] in self?.coordinator.playChoices(item).first?.handler() }
+    /// Double-click on a video opens its video page. Play stays in the row menu.
+    private func openVideoPage(for item: LibraryItem) -> RowAction {
+        RowAction(title: "Open") { [weak self] in
+            if let videoID = item.videoID {
+                self?.openYouTubePage(.video(videoID))
+            } else {
+                self?.coordinator.playChoices(item).first?.handler()
+            }
+        }
     }
 
     private func remoteSections(state: CargoState) -> [ListSection] {
@@ -2114,7 +2134,7 @@ final class LibraryPageViewController: PageViewController {
                     ?? (item.kind == .show ? .neutral("Resident library") : nil),
                 thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal),
-                primaryAction: item.kind == .video ? playAction(for: item) : openDetail,
+                primaryAction: item.kind == .video ? openVideoPage(for: item) : openDetail,
                 menuActions: (item.kind == .video
                     ? coordinator.videoMenu(for: item, supplied: [.play: coordinator.playRowActions(item), .trash: [trashAction(for: item)]])
                     : coordinator.titleMenu(

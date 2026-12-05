@@ -8,15 +8,15 @@ struct CargoYouTubeResultView: View {
     let row: CargoYouTubeResultRow
     var busy = false
     let onLocal: (CargoPlaybackRequest) -> Void
-    /// True from the tap on Get until the resident answers. The button shows a spinner at once.
-    @State private var isStarting = false
-
     private var getState: CargoYouTubeGetState {
         model.snapshot?.youtubeGetState(videoID: row.videoID) ?? .available
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            NavigationLink {
+                CargoYouTubeVideoPage(videoID: row.videoID)
+            } label: {
             HStack(alignment: .top, spacing: 12) {
                 CargoPosterImage(
                     urlString: row.thumbnailURL?.absoluteString, cornerRadius: 8, aspect: 16.0 / 9.0,
@@ -37,8 +37,11 @@ struct CargoYouTubeResultView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             HStack(spacing: 10) {
-                getButton
+                CargoYouTubeGetButton(videoID: row.videoID)
                 if model.isYouTubeReady {
                     CargoPlayButton(
                         itemID: row.playID, style: .row, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
@@ -58,11 +61,42 @@ struct CargoYouTubeResultView: View {
     }
 
     @ViewBuilder
-    private var getButton: some View {
+    private var menu: some View {
+        if getState.canGet {
+            Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) {
+                Task { await model.getYouTube(videoID: row.videoID) }
+            }
+            .disabled(!model.isConnected)
+        }
+        if model.isYouTubeReady {
+            CargoPlayButton(
+                itemID: row.playID, style: .menu, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
+            )
+        }
+    }
+}
+
+/// Get for one video: a spinner at the tap, then the live percent. The progress bar sits under it.
+struct CargoYouTubeGetButton: View {
+    @Environment(CargoClientModel.self) private var model
+    let videoID: String
+    /// True from the tap on Get until the resident answers. The button shows a spinner at once.
+    @State private var isStarting = false
+
+    private var getState: CargoYouTubeGetState {
+        model.snapshot?.youtubeGetState(videoID: videoID) ?? .available
+    }
+
+    var body: some View {
         let state = getState
         let working = isStarting || { if case .inProgress = state { return true } else { return false } }()
         Button {
-            startGet()
+            guard !isStarting else { return }
+            isStarting = true
+            Task {
+                await model.getYouTube(videoID: videoID)
+                isStarting = false
+            }
         } label: {
             HStack(spacing: 6) {
                 if working {
@@ -81,30 +115,6 @@ struct CargoYouTubeResultView: View {
         .controlSize(.regular)
         .disabled(!state.canGet || isStarting || !model.isConnected)
         .animation(.default, value: working)
-    }
-
-    private func startGet() {
-        guard !isStarting else { return }
-        isStarting = true
-        Task {
-            await model.getYouTube(videoID: row.videoID)
-            isStarting = false
-        }
-    }
-
-    @ViewBuilder
-    private var menu: some View {
-        if getState.canGet {
-            Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) {
-                startGet()
-            }
-            .disabled(!model.isConnected)
-        }
-        if model.isYouTubeReady {
-            CargoPlayButton(
-                itemID: row.playID, style: .menu, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
-            )
-        }
     }
 }
 

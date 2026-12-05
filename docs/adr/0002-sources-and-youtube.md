@@ -148,6 +148,24 @@ The surfaces follow `standards/every-platform.md`. `cargoctl` first.
 - The iPhone share extension: a shared YouTube link opens a Get sheet
   instead of Import from Link.
 
+### Video page and channel page (#277)
+
+- A result, a downloaded video and a channel upload open a video page. It shows the thumbnail, the
+  title, the channel (a link), the upload date, the length, the view count and the description (four
+  lines, then Show more). The primary action is Play now for a video not on the SSD and Play or Resume
+  for a downloaded one. Get sits beside it. One More menu holds Keep Forever, Trash and Open in YouTube.
+- The channel link opens a channel page: avatar, name, handle, subscriber count and 25 uploads a page,
+  newest first, with Load more. An upload is the same result row as a search result.
+- Quota: `videos.list` (1 unit) for a video. `channels.list` (1 unit) and `playlistItems.list` (1 unit
+  a page) plus one `videos.list` for the lengths for a channel. These pages never call `search.list`.
+  The resident caches each answer for 24 hours.
+- The wire types are `CargoYouTubeVideoDetail` and `CargoYouTubeChannelPage` in CargoRemoteKit. The
+  routes are `/v1/youtube/video` and `/v1/youtube/channel`. A channel is a channel ID or a `@handle`
+  (`CargoYouTubeChannelRef` validates both before the API call).
+- `cargoctl youtube video <link or id>` and `cargoctl youtube channel <id or @handle> [--page <token>]`.
+  MCP tools: `cargo_youtube_video`, `cargo_youtube_channel`.
+- Apple TV has no browser, so it has no Open in YouTube. It has no Trash either, as for every video.
+
 ## Not now
 
 - **Channel follow** (#248): follow a channel and download its new
