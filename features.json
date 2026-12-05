@@ -755,15 +755,12 @@
       "name": "Play a title on a Cargo screen",
       "area": "Remote control and screens",
       "surfaces": {
-        "mac": "partial",
+        "mac": "ships",
         "ios": "ships",
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "The Mac sends movies. Episodes still need the same menu.",
-      "refs": [
-        "cargo#63"
-      ]
+      "notes": "The Mac sends movies from the title card and episodes from the episode rows of the title page (#74)."
     },
     {
       "id": "handoff",

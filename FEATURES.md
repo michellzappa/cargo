@@ -109,7 +109,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ |  |
 | Play on an Apple TV by default while Cargo is open there, with a remote bar | – | ✓ | ✓ | – |  |
 | Remote: pick the subtitle and audio track of a screen | ✓ | ✓ | – | ✓ | cargo#217 |
-| Play a title on a Cargo screen | ◐ | ✓ | – | ✓ | The Mac sends movies. Episodes still need the same menu. cargo#63 |
+| Play a title on a Cargo screen | ✓ | ✓ | – | ✓ | The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). |
 | Handoff: move a playing title to another screen | ✓ | ✓ | – | ✓ |  |
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |
 | Tell the controller when a command is not picked up | ✓ | ✓ | – | ✓ | The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts. |
