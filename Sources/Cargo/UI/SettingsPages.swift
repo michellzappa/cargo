@@ -786,6 +786,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     private let watchlistURLField = SettingsForm.textField(placeholder: "https://www.imdb.com/user/…/watchlist/", width: 300)
     private let watchlistStatusLabel = SettingsForm.caption("")
     private let youtubeStatusLabel = SettingsForm.caption("")
+    private var skipSponsorsCheckbox: NSButton?
     private let youtubeKeyField: NSSecureTextField = {
         let field = NSSecureTextField()
         field.controlSize = .small
@@ -841,6 +842,11 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         row("Followed channels", youtubeFollowsLabel)
         row(nil, [youtubeUnfollowPopup, youtubeUnfollowButton])
         note("Follow a channel from its page. Cargo downloads its 5 newest uploads and checks every 3 hours. Watched clean-up removes them; Keep Forever exempts a video.")
+        let skipSponsors = checkbox("Skip sponsor segments (SponsorBlock)", isOn: coordinator.state.settings.youtubeSkipSponsors) { [weak self] value in
+            self?.save { $0.youtubeSkipSponsors = value }
+        }
+        skipSponsorsCheckbox = skipSponsors
+        note("The players skip sponsor, self-promotion and interaction reminder segments and show a Back button. Downloads keep the whole video. Cargo asks sponsor.ajay.app with the first 4 characters of a hash of the video ID, so the service never sees which video you watch. YouTube downloads also fetch captions in your subtitle language.")
         note("YouTube search needs your own YouTube Data API v3 key from Google Cloud. The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
         checkYouTubeTools()
 
@@ -881,6 +887,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         if !isEditing(watchlistURLField) { watchlistURLField.stringValue = coordinator.state.settings.imdbWatchlistURL }
         watchlistStatusLabel.stringValue = coordinator.dashboardWatchlistStatus
         refreshYouTube()
+        skipSponsorsCheckbox?.state = coordinator.state.settings.youtubeSkipSponsors ? .on : .off
     }
 
     private func refreshYouTube() {

@@ -1168,6 +1168,8 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
     public let videoCodec: String?
     public let audioCodec: String?
     public let subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
+    /// Sponsor segments the player skips (SponsorBlock). Absent when there are none or the switch is off.
+    public let skipSegments: [CargoSkipSegment]?
 
     public init(
         id: String,
@@ -1181,8 +1183,10 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         containerFormat: String,
         videoCodec: String?,
         audioCodec: String?,
-        subtitleTracks: [CargoRemotePlaybackSubtitleTrack]
+        subtitleTracks: [CargoRemotePlaybackSubtitleTrack],
+        skipSegments: [CargoSkipSegment]? = nil
     ) {
+        self.skipSegments = skipSegments?.isEmpty == false ? skipSegments : nil
         self.id = id
         self.title = title
         self.season = season

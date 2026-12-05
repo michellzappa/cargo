@@ -256,7 +256,17 @@ extension CargoCoordinator {
     /// Moves the sidecar file and the thumbnail of a video file to the Trash. A missing file is fine.
     nonisolated static func trashVideoCompanions(of video: URL) {
         let stem = video.deletingPathExtension()
-        let companions = [CargoVideoSidecar.url(forVideoAt: video), stem.appendingPathExtension("jpg")]
+        var companions = [
+            CargoVideoSidecar.url(forVideoAt: video), CargoSponsorSidecar.url(forVideoAt: video),
+            stem.appendingPathExtension("jpg")
+        ]
+        // Captions that the downloader wrote: `<name>.<language>.srt`.
+        let folder = video.deletingLastPathComponent()
+        let prefix = stem.lastPathComponent + "."
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasPrefix(prefix) && name.hasSuffix(".srt") {
+            companions.append(folder.appendingPathComponent(name))
+        }
         for url in companions where FileManager.default.fileExists(atPath: url.path) {
             try? systemTrash(url)
         }
