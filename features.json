@@ -409,7 +409,7 @@
         "tv": "partial",
         "cli": "ships"
       },
-      "notes": "Apple TV cannot browse the folders inside a shelf.",
+      "notes": "A video shelf shows its folders as groups on every surface. The folders inside a movie or TV shelf are not groups yet.",
       "refs": [
         "cargo#210"
       ]

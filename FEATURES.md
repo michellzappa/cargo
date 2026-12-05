@@ -72,7 +72,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ |  |
-| Browse shelves | ✓ | ✓ | ◐ | ✓ | Apple TV cannot browse the folders inside a shelf. cargo#210 |
+| Browse shelves | ✓ | ✓ | ◐ | ✓ | A video shelf shows its folders as groups on every surface. The folders inside a movie or TV shelf are not groups yet. cargo#210 |
 | Local videos on a video shelf: folder groups, frame thumbnails and lengths | ✓ | ✓ | ✓ | – |  |
 | Create and edit shelves and genre routing | ✓ | – | – | ✓ |  |
 | Move a title to a shelf | ✓ | – | – | ✓ |  |
