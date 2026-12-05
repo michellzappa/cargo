@@ -1,0 +1,165 @@
+import XCTest
+@testable import CargoRemoteKit
+
+final class CargoTitleRatingsTests: XCTestCase {
+    func testOrderAndValues() {
+        let ratings = CargoTitleRatings.ratings(imdb: 6.7, rottenTomatoes: 92, metacritic: 71, tmdb: 6.64, tmdbVotes: 322)
+        XCTAssertEqual(ratings.map(\.source), [.imdb, .rottenTomatoes, .metacritic, .tmdb])
+        XCTAssertEqual(ratings.map(\.value), ["6.7", "92%", "71", "6.6"])
+        XCTAssertEqual(ratings[2].normalized, 0.71, accuracy: 0.0001)
+        XCTAssertEqual(ratings[3].votesText, "322 votes")
+    }
+
+    func testMissingAndOutOfRangeScoresHaveNoChip() {
+        XCTAssertTrue(CargoTitleRatings.ratings(imdb: 0, rottenTomatoes: nil, metacritic: 101, tmdb: nil, tmdbVotes: 9).isEmpty)
+        XCTAssertEqual(CargoTitleRatings.ratings(imdb: nil, rottenTomatoes: 0, metacritic: nil, tmdb: 11, tmdbVotes: nil).map(\.source), [.rottenTomatoes])
+    }
+
+    func testTenPointBands() {
+        func band(_ score: Double) -> CargoRatingBand? {
+            CargoTitleRatings.ratings(imdb: score, rottenTomatoes: nil, metacritic: nil, tmdb: nil, tmdbVotes: nil).first?.band
+        }
+        XCTAssertEqual(band(7.0), .good)
+        XCTAssertEqual(band(6.96), .good)
+        XCTAssertEqual(band(6.9), .mixed)
+        XCTAssertEqual(band(5.5), .mixed)
+        XCTAssertEqual(band(5.4), .poor)
+    }
+
+    func testMetacriticBands() {
+        func band(_ score: Int) -> CargoRatingBand? {
+            CargoTitleRatings.ratings(imdb: nil, rottenTomatoes: nil, metacritic: score, tmdb: nil, tmdbVotes: nil).first?.band
+        }
+        XCTAssertEqual(band(61), .good)
+        XCTAssertEqual(band(60), .mixed)
+        XCTAssertEqual(band(40), .mixed)
+        XCTAssertEqual(band(39), .poor)
+    }
+
+    func testTomatometerIsFreshOrRotten() {
+        func rating(_ score: Int) -> CargoRating? {
+            CargoTitleRatings.ratings(imdb: nil, rottenTomatoes: score, metacritic: nil, tmdb: nil, tmdbVotes: nil).first
+        }
+        XCTAssertEqual(rating(60)?.band, .good)
+        XCTAssertEqual(rating(60)?.bandLabel, "Fresh")
+        XCTAssertEqual(rating(59)?.band, .poor)
+        XCTAssertEqual(rating(59)?.bandLabel, "Rotten")
+    }
+
+    func testFewVotesIsLowConfidence() {
+        let few = CargoTitleRatings.ratings(imdb: nil, rottenTomatoes: nil, metacritic: nil, tmdb: 8, tmdbVotes: 12)
+        XCTAssertEqual(few.first?.isLowConfidence, true)
+        let many = CargoTitleRatings.ratings(imdb: nil, rottenTomatoes: nil, metacritic: nil, tmdb: 8, tmdbVotes: 50)
+        XCTAssertEqual(many.first?.isLowConfidence, false)
+        let unknown = CargoTitleRatings.ratings(imdb: 8, rottenTomatoes: nil, metacritic: nil, tmdb: nil, tmdbVotes: nil)
+        XCTAssertEqual(unknown.first?.isLowConfidence, false)
+    }
+
+    func testBestSkipsLowConfidence() {
+        let ratings = CargoTitleRatings.ratings(imdb: nil, rottenTomatoes: nil, metacritic: 70, tmdb: 9, tmdbVotes: 3)
+        XCTAssertEqual(CargoTitleRatings.best(ratings)?.source, .metacritic)
+        let onlyFew = CargoTitleRatings.ratings(imdb: nil, rottenTomatoes: nil, metacritic: nil, tmdb: 9, tmdbVotes: 3)
+        XCTAssertEqual(CargoTitleRatings.best(onlyFew)?.source, .tmdb)
+    }
+
+    func testCounts() {
+        XCTAssertEqual(CargoTitleRatings.compactCount(850), "850")
+        XCTAssertEqual(CargoTitleRatings.compactCount(14_200), "14.2K")
+        XCTAssertEqual(CargoTitleRatings.compactCount(41_000), "41K")
+        XCTAssertEqual(CargoTitleRatings.compactCount(999_960), "1M")
+        XCTAssertEqual(CargoTitleRatings.compactCount(1_300_000), "1.3M")
+        XCTAssertEqual(CargoTitleRatings.spokenCount(41_000), "41 thousand")
+        XCTAssertEqual(CargoTitleRatings.spokenCount(1_300_000), "1.3 million")
+    }
+
+    func testAccessibilityLabels() {
+        let ratings = CargoTitleRatings.ratings(
+            imdb: 6.7, imdbVotes: 41_000, rottenTomatoes: 92, metacritic: 71, tmdb: 6.6, tmdbVotes: 1
+        )
+        XCTAssertEqual(ratings.map(\.accessibilityLabel), [
+            "IMDb 6.7 out of 10, 41 thousand votes",
+            "Rotten Tomatoes 92 percent",
+            "Metacritic 71 out of 100",
+            "TMDB 6.6 out of 10, 1 vote"
+        ])
+        XCTAssertEqual(ratings[1].helpText, "Rotten Tomatoes 92% · Fresh")
+        XCTAssertEqual(ratings[0].helpText, "IMDb 6.7 out of 10 · Mixed · 41K votes")
+    }
+}
+
+final class CargoProviderChipsTests: XCTestCase {
+    private func offer(_ id: Int, _ name: String, _ kind: CargoOfferKind = .stream) -> CargoTitleOffer {
+        CargoTitleOffer(providerID: id, name: name, logoURL: "https://image.tmdb.org/t/p/w92/\(id).jpg", kind: kind)
+    }
+
+    private let link = "https://www.themoviedb.org/movie/603-the-matrix/watch?locale=NL"
+
+    func testMineFirstThenOverflow() {
+        let availability = CargoTitleAvailability(
+            key: "tmdb:movie:603", region: "NL",
+            offers: [offer(1899, "Max"), offer(337, "Disney Plus"), offer(8, "Netflix"), offer(300, "Pluto TV", .free), offer(9, "Prime Video")],
+            mineProviderIDs: [8], link: link
+        )
+        let chips = availability.chips()
+        XCTAssertEqual(chips.shown.map(\.name), ["Netflix", "Max", "Disney Plus"])
+        XCTAssertEqual(chips.shown.map(\.isMine), [true, false, false])
+        XCTAssertEqual(chips.overflowText, "+2")
+        XCTAssertEqual(chips.overflowLabel, "2 more: Pluto TV, Prime Video")
+        XCTAssertNil(chips.emptyText)
+        XCTAssertEqual(chips.shown.first?.link?.absoluteString, link)
+        XCTAssertEqual(chips.shown.first?.logoURL?.absoluteString, "https://image.tmdb.org/t/p/w92/8.jpg")
+    }
+
+    func testDuplicateProvidersShowOnce() {
+        let availability = CargoTitleAvailability(
+            key: "k", region: "NL", offers: [offer(8, "Netflix"), offer(8, "Netflix", .ads)], mineProviderIDs: []
+        )
+        XCTAssertEqual(availability.chips().shown.count, 1)
+        XCTAssertNil(availability.chips().overflowText)
+    }
+
+    func testEmptyText() {
+        let chips = CargoTitleAvailability(key: "k", region: "NL", offers: [], mineProviderIDs: []).chips()
+        XCTAssertEqual(chips.emptyText, "Not streaming in NL")
+        XCTAssertTrue(chips.shown.isEmpty)
+    }
+
+    func testOnlyTMDBLinksPass() {
+        func url(_ link: String?) -> URL? {
+            CargoTitleAvailability(key: "k", region: "NL", offers: [], mineProviderIDs: [], link: link).linkURL
+        }
+        XCTAssertNotNil(url(link))
+        XCTAssertNil(url("http://www.themoviedb.org/movie/603/watch"))
+        XCTAssertNil(url("https://evil.example/themoviedb.org"))
+        XCTAssertNil(url("https://themoviedb.org.evil.example/"))
+        XCTAssertNil(url(nil))
+    }
+
+    func testLabels() {
+        let availability = CargoTitleAvailability(
+            key: "k", region: "NL", offers: [offer(8, "Netflix"), offer(300, "Pluto TV", .ads)], mineProviderIDs: [8], link: link
+        )
+        let chips = availability.chips().shown
+        XCTAssertEqual(chips[0].accessibilityLabel(opensLink: true), "Netflix, one of your services, opens in browser")
+        XCTAssertEqual(chips[0].accessibilityLabel(opensLink: false), "Netflix, one of your services")
+        XCTAssertEqual(chips[1].accessibilityLabel(opensLink: true), "Pluto TV, free with ads, opens in browser")
+        XCTAssertEqual(chips[0].helpText, "Netflix · Stream · One of your services")
+        XCTAssertEqual(chips[1].helpText, "Pluto TV · Free with ads")
+    }
+
+    func testOwnedLibraryTitleSkipsAvailability() throws {
+        let ref = try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: 603, imdbID: nil))
+        XCTAssertTrue(CargoTitleAvailability.showsOnTitlePage(state: nil))
+        XCTAssertTrue(CargoTitleAvailability.showsOnTitlePage(state: CargoTitleState(ref: ref)))
+        XCTAssertFalse(CargoTitleAvailability.showsOnTitlePage(state: CargoTitleState(ref: ref, libraryItemIDs: ["a"])))
+        XCTAssertTrue(CargoTitleAvailability.showsOnTitlePage(
+            state: CargoTitleState(ref: ref, libraryItemIDs: ["a"], isTrashPending: true)
+        ))
+    }
+
+    func testOldPayloadWithoutLinkDecodes() throws {
+        let json = #"{"key":"k","region":"NL","offers":[],"mineProviderIDs":[]}"#
+        let decoded = try JSONDecoder().decode(CargoTitleAvailability.self, from: Data(json.utf8))
+        XCTAssertNil(decoded.link)
+    }
+}

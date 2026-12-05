@@ -36,17 +36,15 @@ final class WatchlistServicesTests: XCTestCase {
         XCTAssertEqual(report(mine: []).statuses["tmdb:movie:1"], .notOnMine)
     }
 
-    func testSummaryText() {
-        let netflix = offer(8, "Netflix"), max = offer(1899, "Max"), pluto = offer(300, "Pluto TV", .free)
-        XCTAssertEqual(
-            CargoTitleAvailability(key: "k", region: "NL", offers: [max, netflix], mineProviderIDs: [8]).summary,
-            "On Netflix (yours), Max"
+    func testAvailabilityCarriesLinkAndMine() {
+        let netflix = offer(8, "Netflix"), max = offer(1899, "Max")
+        let found = CargoRemoteController.availability(
+            key: "k", offers: [max, netflix], mine: [CargoMyService(providerID: 8, name: "Netflix")],
+            link: "https://www.themoviedb.org/movie/603/watch?locale=NL"
         )
-        XCTAssertEqual(CargoTitleAvailability(key: "k", region: "NL", offers: [], mineProviderIDs: []).summary, "Not streaming in NL")
-        XCTAssertEqual(
-            CargoTitleAvailability(key: "k", region: "NL", offers: [pluto], mineProviderIDs: []).summary,
-            "On Pluto TV (free)"
-        )
+        XCTAssertEqual(found.mineProviderIDs, [8])
+        XCTAssertEqual(found.chips().shown.map(\.name), ["Netflix", "Max"])
+        XCTAssertNotNil(found.linkURL)
     }
 
     func testSanitizedServices() {

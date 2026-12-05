@@ -43,8 +43,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | One title menu: Play, Get, Watch Status and More | ✓ | ✓ | ✓ | – | Apple TV lists fewer actions. cargoctl has its own commands. |
 | Title marks: Library, Watchlist, watched, Not Interested | ✓ | ✓ | ✓ | ✓ |  |
 | Watch Trailer | ✓ | ✓ | – | – |  |
-| Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic | ◐ | ◐ | ◐ | ✓ | The design for one chip per source is open. cargo#187 |
-| Where to watch: streaming availability in your region | ◐ | ◐ | ◐ | ✓ | Service icons with links replace the text lines. cargo#188 |
+| Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic | ✓ | ✓ | ✓ | ✓ | One chip per source (IMDb, Rotten Tomatoes, Metacritic, TMDB) with a band mark, from CargoTitleRatings. No combined score. |
+| Where to watch: streaming availability in your region | ✓ | ✓ | ✓ | ✓ | Provider logo chips with a check badge for your services. Mac and iPhone open the TMDB watch page; Apple TV is info only. An owned Library title skips it. |
 | Ended or returning state on a series page | ○ | ○ | ○ | – | cargo#139 |
 | Trivia and connections | ○ | ○ | – | – | cargo#25 |
 

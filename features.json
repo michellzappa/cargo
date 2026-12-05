@@ -240,30 +240,26 @@
       "name": "Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic",
       "area": "Title page",
       "surfaces": {
-        "mac": "partial",
-        "ios": "partial",
-        "tv": "partial",
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "ships"
       },
-      "notes": "The design for one chip per source is open.",
-      "refs": [
-        "cargo#187"
-      ]
+      "notes": "One chip per source (IMDb, Rotten Tomatoes, Metacritic, TMDB) with a band mark, from CargoTitleRatings. No combined score.",
+      "refs": []
     },
     {
       "id": "title-where-to-watch",
       "name": "Where to watch: streaming availability in your region",
       "area": "Title page",
       "surfaces": {
-        "mac": "partial",
-        "ios": "partial",
-        "tv": "partial",
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Service icons with links replace the text lines.",
-      "refs": [
-        "cargo#188"
-      ]
+      "notes": "Provider logo chips with a check badge for your services. Mac and iPhone open the TMDB watch page; Apple TV is info only. An owned Library title skips it.",
+      "refs": []
     },
     {
       "id": "title-series-state",

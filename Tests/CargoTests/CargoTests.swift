@@ -289,13 +289,9 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(presentation.displayOriginalTitle, "기생충")
         XCTAssertEqual(presentation.factPills, ["R", "2019", "2h 16m", "Released", "KO · KR"])
         XCTAssertEqual(presentation.awards, "Won 4 Oscars. 309 wins & 266 nominations total")
-        XCTAssertEqual(presentation.ratings, [
-            CargoTitleRatingBadge(id: "tmdb", source: "TMDB", value: "8.5", detail: "14.2K votes"),
-            CargoTitleRatingBadge(id: "imdb", source: "IMDb", value: "8.5", detail: nil),
-            CargoTitleRatingBadge(id: "rotten-tomatoes", source: "Rotten Tomatoes", value: "99%", detail: nil),
-            CargoTitleRatingBadge(id: "metacritic", source: "Metacritic", value: "96/100", detail: nil)
-        ])
-        XCTAssertEqual(presentation.ratings.first?.accessibilityLabel, "TMDB 8.5, 14.2K votes")
+        XCTAssertEqual(presentation.ratings.map(\.source), [.imdb, .rottenTomatoes, .metacritic, .tmdb])
+        XCTAssertEqual(presentation.ratings.map(\.value), ["8.5", "99%", "96", "8.5"])
+        XCTAssertEqual(presentation.ratings.last?.accessibilityLabel, "TMDB 8.5 out of 10, 14.2 thousand votes")
         XCTAssertEqual(presentation.creditSections, [
             CargoTitleCreditSection(id: "cast", title: "Cast", members: cast),
             CargoTitleCreditSection(id: "director-or-creator", title: "Director / Creator", members: directors),

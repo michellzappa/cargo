@@ -91,31 +91,122 @@ public struct CargoTitleAvailability: Codable, Equatable, Sendable {
     public let offers: [CargoTitleOffer]
     /// IDs of the offers' providers that mz pays for.
     public let mineProviderIDs: [Int]
+    /// TMDB's watch page for the title in the region. TMDB gives one link per title, not per service.
+    public let link: String?
 
-    public init(key: String, region: String, offers: [CargoTitleOffer], mineProviderIDs: [Int]) {
+    public init(key: String, region: String, offers: [CargoTitleOffer], mineProviderIDs: [Int], link: String? = nil) {
         self.key = key
         self.region = region
         self.offers = offers
         self.mineProviderIDs = mineProviderIDs
+        self.link = link
     }
 
     public var isOnMyServices: Bool { !mineProviderIDs.isEmpty }
 
-    /// The one-line text for title pages: "On Netflix (yours)", "On Max, Disney+", "Not streaming in NL".
-    public var summary: String {
-        guard !offers.isEmpty else { return "Not streaming in \(region)" }
+    /// The watch page as a URL. Only an https link on themoviedb.org passes.
+    public var linkURL: URL? {
+        guard let link, let url = URL(string: link), url.scheme == "https",
+              let host = url.host?.lowercased(), host == "themoviedb.org" || host.hasSuffix(".themoviedb.org")
+        else { return nil }
+        return url
+    }
+
+    /// The provider chips for a title page: mz's services first, at most `maxShown`, then "+N".
+    public func chips(maxShown: Int = 3) -> CargoProviderChips {
         let mine = Set(mineProviderIDs)
         var seen = Set<Int>()
         let unique = offers.filter { seen.insert($0.providerID).inserted }
         let ordered = unique.filter { mine.contains($0.providerID) } + unique.filter { !mine.contains($0.providerID) }
-        let shown = ordered.prefix(4).map { offer -> String in
-            var text = offer.name
-            if mine.contains(offer.providerID) { text += " (yours)" }
-            else if offer.kind != .stream { text += offer.kind == .free ? " (free)" : " (ads)" }
-            return text
+        let url = linkURL
+        let all = ordered.map { offer in
+            CargoProviderChip(
+                providerID: offer.providerID, name: offer.name,
+                logoURL: offer.logoURL.flatMap(URL.init(string:)), kind: offer.kind,
+                isMine: mine.contains(offer.providerID), link: url
+            )
         }
-        let extra = ordered.count - shown.count
-        return "On " + shown.joined(separator: ", ") + (extra > 0 ? " +\(extra)" : "")
+        let count = max(0, maxShown)
+        return CargoProviderChips(
+            shown: Array(all.prefix(count)), hidden: Array(all.dropFirst(count)),
+            emptyText: all.isEmpty ? "Not streaming in \(region)" : nil
+        )
+    }
+
+    /// A title page shows availability only while Cargo cannot play the title itself. An owned
+    /// Library title skips it. A title that waits in the trash queue shows it again.
+    public static func showsOnTitlePage(state: CargoTitleState?) -> Bool {
+        guard let state else { return true }
+        return state.libraryItemIDs.isEmpty || state.isTrashPending
+    }
+}
+
+/// One streaming service on a title page.
+public struct CargoProviderChip: Equatable, Identifiable, Sendable {
+    public let providerID: Int
+    public let name: String
+    public let logoURL: URL?
+    public let kind: CargoOfferKind
+    /// The service is one of mz's services. The chip shows a check badge.
+    public let isMine: Bool
+    /// TMDB's watch page for the title. Nil when TMDB gave no valid link.
+    public let link: URL?
+
+    public var id: Int { providerID }
+
+    public init(providerID: Int, name: String, logoURL: URL?, kind: CargoOfferKind, isMine: Bool, link: URL?) {
+        self.providerID = providerID
+        self.name = name
+        self.logoURL = logoURL
+        self.kind = kind
+        self.isMine = isMine
+        self.link = link
+    }
+
+    /// "Stream", "Free" or "Free with ads".
+    public var kindLabel: String {
+        switch kind {
+        case .stream: "Stream"
+        case .free: "Free"
+        case .ads: "Free with ads"
+        }
+    }
+
+    /// The tooltip and long-press text: "Netflix · Stream · One of your services".
+    public var helpText: String {
+        [name, kindLabel, isMine ? "One of your services" : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// What VoiceOver reads: "Netflix, one of your services, opens in browser".
+    /// `opensLink` is false where the chip is info only (Apple TV).
+    public func accessibilityLabel(opensLink: Bool) -> String {
+        var parts = [name]
+        if isMine { parts.append("one of your services") }
+        if kind != .stream { parts.append(kindLabel.lowercased()) }
+        if opensLink, link != nil { parts.append("opens in browser") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The provider chips of one title: what shows, what hides behind "+N", or the empty text.
+public struct CargoProviderChips: Equatable, Sendable {
+    public let shown: [CargoProviderChip]
+    public let hidden: [CargoProviderChip]
+    /// "Not streaming in NL" when no service offers the title.
+    public let emptyText: String?
+
+    public init(shown: [CargoProviderChip], hidden: [CargoProviderChip], emptyText: String?) {
+        self.shown = shown
+        self.hidden = hidden
+        self.emptyText = emptyText
+    }
+
+    /// "+2", or nil.
+    public var overflowText: String? { hidden.isEmpty ? nil : "+\(hidden.count)" }
+
+    /// "2 more: Max, Disney Plus", for the tooltip and VoiceOver.
+    public var overflowLabel: String? {
+        hidden.isEmpty ? nil : "\(hidden.count) more: " + hidden.map(\.name).joined(separator: ", ")
     }
 }
 
