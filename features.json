@@ -1306,6 +1306,66 @@
       "refs": [
         "cargo#107"
       ]
+    },
+    {
+      "id": "youtube-search",
+      "name": "Search YouTube",
+      "area": "YouTube",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#244",
+        "cargo#246"
+      ]
+    },
+    {
+      "id": "youtube-get",
+      "name": "Get a YouTube video to the SSD",
+      "area": "YouTube",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#245",
+        "cargo#246"
+      ],
+      "notes": "iPhone also takes YouTube links from the Share extension."
+    },
+    {
+      "id": "youtube-shelf",
+      "name": "YouTube shelf, one folder per channel",
+      "area": "YouTube",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#245",
+        "cargo#246"
+      ]
+    },
+    {
+      "id": "youtube-play-now",
+      "name": "Play a YouTube video now, streamed through the resident",
+      "area": "YouTube",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#247"
+      ]
     }
   ]
 }
