@@ -574,19 +574,29 @@ struct CargoTVOSReleaseListView: View {
         }
     }
 
+    private func sendState(_ release: CargoRemoteSearchResult) -> CargoTVOSReleaseRow.SendState {
+        if sentID == release.id { return .sent }
+        if sendingID == release.id { return .sending }
+        if release.link.isEmpty || servicesProblem != nil { return .unavailable }
+        if sendingID != nil { return .waiting }
+        return .ready
+    }
+
     private func releaseButton(_ release: CargoRemoteSearchResult) -> some View {
-        Button {
+        let state = sendState(release)
+        return Button {
+            guard state == .ready else { return }
             Task { await send(release) }
         } label: {
-            CargoTVOSReleaseRow(
-                release: release,
-                state: sentID == release.id ? .sent : sendingID == release.id ? .sending : .ready
-            )
+            CargoTVOSReleaseRow(release: release, state: state)
         }
         .buttonStyle(.card)
         .focused($focusedID, equals: release.id)
-        .disabled(sendingID != nil || release.link.isEmpty || servicesProblem != nil)
-        .accessibilityHint("Sends this release to Put.io")
+        // Only a release that can never be sent is disabled. A row that waits or sends stays
+        // enabled, so the focus stays on it while Cargo sends.
+        .disabled(state == .unavailable)
+        .accessibilityValue(state.accessibilityValue)
+        .accessibilityHint(state == .ready ? "Sends this release to Put.io" : "")
     }
 
     private func load() async {
@@ -631,8 +641,9 @@ private enum CargoTVOSReleaseColumns {
     static let peers: CGFloat = 90
     static let size: CGFloat = 130
     static let age: CGFloat = 80
-    static let action: CGFloat = 150
-    static let chips: CGFloat = 480
+    /// Room for the widest action capsule, "Unavailable".
+    static let action: CGFloat = 240
+    static let chips: CGFloat = 400
     static let spacing: CGFloat = 20
 }
 
@@ -655,7 +666,21 @@ private struct CargoTVOSReleaseColumnHeader: View {
 }
 
 private struct CargoTVOSReleaseRow: View {
-    enum SendState { case ready, sending, sent }
+    /// `waiting`: another release is on its way, so this one cannot be sent now.
+    /// `unavailable`: the release has no link, or Chill or Put.io is not connected.
+    enum SendState {
+        case ready, waiting, sending, sent, unavailable
+
+        var accessibilityValue: String {
+            switch self {
+            case .ready: ""
+            case .waiting: "Wait for the other release"
+            case .sending: "Sending"
+            case .sent: "Sent"
+            case .unavailable: "Not available"
+            }
+        }
+    }
 
     let release: CargoRemoteSearchResult
     let state: SendState
@@ -670,7 +695,7 @@ private struct CargoTVOSReleaseRow: View {
     }
 
     /// At accessibility text sizes the columns do not fit. The row stacks:
-    /// the title, then the chips, then one line of numbers and the action.
+    /// the title, the chips, one line of numbers, then the action.
     private var stackedRow: some View {
         VStack(alignment: .leading, spacing: 14) {
             titleBlock
@@ -679,15 +704,13 @@ private struct CargoTVOSReleaseRow: View {
                     CargoTVOSReleaseChip(chip: chip)
                 }
             }
-            HStack(spacing: 24) {
-                Text(numbersLine)
-                    .font(.cargoMetadata)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                action
-            }
+            Text(numbersLine)
+                .font(.cargoMetadata)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            // Its own line, so the large Get capsule never squeezes the numbers.
+            action
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
@@ -752,21 +775,59 @@ private struct CargoTVOSReleaseRow: View {
             .frame(width: width, alignment: .trailing)
     }
 
+    /// The action capsule. Only Get uses the Cargo accent. Every other state is neutral and keeps
+    /// its label at full contrast, also while the row is disabled.
     @ViewBuilder
     private var action: some View {
         switch state {
         case .ready:
-            Label("Get", systemImage: "arrow.down.circle.fill")
-                .font(.cargoCardTitle)
-                .foregroundStyle(CargoTVOSTheme.accent)
+            CargoTVOSReleaseAction(title: "Get", symbol: "arrow.down.circle.fill", style: .accent)
+        case .waiting:
+            CargoTVOSReleaseAction(title: "Get", symbol: "arrow.down.circle", style: .neutral)
         case .sending:
-            ProgressView()
+            CargoTVOSReleaseAction(title: "Sending", symbol: nil, style: .neutral)
         case .sent:
-            Label("Sent", systemImage: "checkmark.circle.fill")
-                .font(.cargoCardTitle)
-                .foregroundStyle(.green)
+            CargoTVOSReleaseAction(title: "Sent", symbol: "checkmark.circle.fill", style: .neutral, symbolColor: .green)
+        case .unavailable:
+            CargoTVOSReleaseAction(title: "Unavailable", symbol: "nosign", style: .neutral)
         }
     }
+}
+
+/// The action capsule at the end of a release row. It is a label: the whole row is the button.
+/// The capsule is at least 66 points high, the height of a tvOS button.
+private struct CargoTVOSReleaseAction: View {
+    enum Style { case accent, neutral }
+
+    let title: String
+    let symbol: String?
+    let style: Style
+    var symbolColor: Color?
+    @ScaledMetric(relativeTo: .body) private var minHeight: CGFloat = 66
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .foregroundStyle(symbolColor ?? foreground)
+            } else {
+                ProgressView()
+                    .tint(foreground)
+            }
+            Text(title)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .font(.cargoCardTitle)
+        .foregroundStyle(foreground)
+        .padding(.horizontal, 28)
+        .frame(minHeight: minHeight)
+        .background(background, in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var foreground: Color { style == .accent ? CargoTVOSTheme.background : .primary }
+    private var background: Color { style == .accent ? CargoTVOSTheme.accent : .white.opacity(0.16) }
 }
 
 private struct CargoTVOSReleaseChip: View {
@@ -777,13 +838,22 @@ private struct CargoTVOSReleaseChip: View {
             .font(chip.kind == .plain ? .caption.weight(.medium) : .caption.weight(.bold))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .foregroundStyle(chip.kind == .plain ? Color.secondary : CargoTVOSTheme.background)
+            .foregroundStyle(foreground)
             .background(background, in: Capsule())
+    }
+
+    /// The resolution pill is neutral: the Cargo accent belongs to Get alone.
+    private var foreground: Color {
+        switch chip.kind {
+        case .resolution: .primary
+        case .highlight: CargoTVOSTheme.background
+        case .plain: .secondary
+        }
     }
 
     private var background: Color {
         switch chip.kind {
-        case .resolution: CargoTVOSTheme.accent
+        case .resolution: .white.opacity(0.24)
         case .highlight: .orange
         case .plain: .white.opacity(0.12)
         }
