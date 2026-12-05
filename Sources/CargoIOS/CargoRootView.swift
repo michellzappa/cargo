@@ -522,6 +522,7 @@ private enum CargoLibraryFilter: Hashable, Identifiable {
 struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
+    @AppStorage("cargo.library.showCustomShelves") private var showCustomShelves = false
     @State private var filter: CargoLibraryFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
@@ -532,7 +533,9 @@ struct CargoLibraryView: View {
     private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
     private var shelves: [CargoShelf] { model.snapshot?.shelves ?? [] }
     private var filterChoices: [CargoLibraryFilter] {
-        [.all, .movies, .shows] + shelves.map { .shelf($0.id) } + [.incomplete, .unmatched, .leavingSoon, .health]
+        [.all, .movies, .shows]
+            + (showCustomShelves ? shelves.map { .shelf($0.id) } : [])
+            + [.incomplete, .unmatched, .leavingSoon, .health]
     }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
@@ -581,8 +584,8 @@ struct CargoLibraryView: View {
                                 selectedDetail = detail(for: item)
                             } label: {
                                 CargoPosterCard(
-                                    title: item.title, subtitle: nil, posterURL: item.metadata?.posterURL,
-                                    badge: badge(for: item), marks: []
+                                    title: item.title, subtitle: detail(for: item), posterURL: item.metadata?.posterURL,
+                                    badge: statusBadge(for: item), marks: []
                                 )
                                 .frame(width: 128)
                             }
@@ -604,6 +607,7 @@ struct CargoLibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
+                        Toggle("Show Custom Shelves", isOn: $showCustomShelves)
                         Picker("Filter", selection: $filter) {
                             ForEach(filterChoices) { option in
                                 Text(option.title(shelves: shelves)).tag(option)
@@ -643,11 +647,18 @@ struct CargoLibraryView: View {
             }
             .onAppear {
                 isVisible = true
+                validateSelectedFilter()
                 revealRequestedItem()
             }
             .onDisappear { isVisible = false }
             .onChange(of: model.requestedLibraryItem?.id) { _, _ in
                 if isVisible { revealRequestedItem() }
+            }
+            .onChange(of: shelves.map(\.id)) { _, _ in
+                validateSelectedFilter()
+            }
+            .onChange(of: showCustomShelves) { _, _ in
+                validateSelectedFilter()
             }
             .sheet(item: $selectedDetail) { detail in
                 CargoTitleDetailView(detail: detail) { action in
@@ -678,7 +689,7 @@ struct CargoLibraryView: View {
                                     title: item.title,
                                     subtitle: detail(for: item),
                                     posterURL: item.metadata?.posterURL,
-                                    badge: badge(for: item),
+                                    badge: statusBadge(for: item),
                                     marks: model.titleMarks(for: item.personalTitle)
                                 )
                             }
@@ -779,17 +790,31 @@ struct CargoLibraryView: View {
     private func detail(for item: CargoRemoteLibraryItem) -> String {
         var result = item.kind == .movie ? "Movie" : "TV Show"
         if let year = item.year { result += " · \(year)" }
-        if item.kind == .show { result += " · \(item.episodeCount) episodes" }
+        if item.kind == .show {
+            let episodeLabel = item.episodeCount == 1 ? "episode" : "episodes"
+            result += " · \(item.episodeCount) \(episodeLabel)"
+        }
         return result
     }
 
-    private func badge(for item: CargoRemoteLibraryItem) -> String? {
+    private func statusBadge(for item: CargoRemoteLibraryItem) -> String? {
         if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.label }
         if let leaving = model.snapshot?.libraryCleanup?.badge(forLibraryItem: item.id) { return leaving }
         if let health = model.snapshot?.fileHealth?.badge(forLibraryItem: item.id) { return health }
+        return nil
+    }
+
+    private func badge(for item: CargoRemoteLibraryItem) -> String? {
+        if let status = statusBadge(for: item) { return status }
         if isIncomplete(item) { return "Incomplete" }
         if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false { return "Complete" }
         return nil
+    }
+
+    private func validateSelectedFilter() {
+        guard case .shelf(let selectedID) = filter,
+              !showCustomShelves || !shelves.contains(where: { $0.id == selectedID }) else { return }
+        filter = .all
     }
 
     private func isIncomplete(_ item: CargoRemoteLibraryItem) -> Bool {
