@@ -726,6 +726,8 @@ final class CargoClientModel {
 
     private var pollInterval: Duration {
         if remoteSheetOpen { return .seconds(1) }
+        // A running source job (a YouTube Get) moves its progress often. Read it every 2 seconds.
+        if snapshot?.downloadJobs?.contains(where: \.isInProgress) == true { return .seconds(2) }
         if !activePlayers.isEmpty || Date() < fastPollUntil { return .seconds(3) }
         return .seconds(5)
     }

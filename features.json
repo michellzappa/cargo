@@ -1357,7 +1357,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "iPhone also takes YouTube links from the Share extension (a Get sheet). Jobs show in the Mac and iPhone Transfers lists. Apple TV has no Transfers list, so the result row shows the job."
+      "notes": "iPhone also takes YouTube links from the Share extension (a Get sheet). Jobs show in the Mac and iPhone Transfers lists. Apple TV has no Transfers list, so the result row shows the job. On iPhone and Apple TV, Get shows a spinner at the tap and then the percent and a progress bar."
     },
     {
       "id": "youtube-shelf",
