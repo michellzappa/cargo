@@ -839,6 +839,21 @@ final class CargoTVOSClientModel {
         CargoYouTubeResultRow.rows(from: try await connectedAPI().searchYouTube(query: text).hits)
     }
 
+    /// The details of one video. `videos.list` only, cached on the resident for 24 hours.
+    func youtubeVideo(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        try await connectedAPI().youtubeVideo(videoID: videoID)
+    }
+
+    /// A channel and one page of its uploads. No `search.list`.
+    func youtubeChannel(_ channel: String, pageToken: String? = nil) async throws -> CargoYouTubeChannelPage {
+        try await connectedAPI().youtubeChannel(channel, pageToken: pageToken)
+    }
+
+    /// The Library item of a downloaded video.
+    func libraryVideo(videoID: String) -> CargoRemoteLibraryItem? {
+        snapshot?.library.first { $0.kind == .video && $0.videoID == videoID }
+    }
+
     /// Starts a YouTube download. An error shows in the same alert as every other command.
     func getYouTube(videoID: String) async {
         guard let api, isConnected else { return }

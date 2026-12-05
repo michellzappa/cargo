@@ -811,13 +811,23 @@ struct CargoLibraryView: View {
         }
     }
 
-    /// A downloaded video: thumbnail, channel and duration, with Play beside it. It has no title page.
+    /// A downloaded video: thumbnail, channel and duration, with Play beside it. A YouTube video opens its video page.
     private func videoRow(_ item: CargoRemoteLibraryItem) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            CargoMediaLine(
+            let line = CargoMediaLine(
                 title: item.title, subtitle: item.videoDetailLine, posterURL: item.videoThumbnailURL?.absoluteString,
                 badge: statusBadge(for: item), isVideo: true
             )
+            if let videoID = item.videoID {
+                NavigationLink {
+                    CargoYouTubeVideoPage(videoID: videoID)
+                } label: {
+                    line
+                }
+                .buttonStyle(.plain)
+            } else {
+                line
+            }
             CargoPlayButton(
                 itemID: item.id, style: .row, busy: openingPlayback != nil,
                 menuItem: model.snapshot.flatMap { CargoTitleMenu.videoSections(for: $0.videoMenuState(for: item), supported: [.play]).first?.items.first }

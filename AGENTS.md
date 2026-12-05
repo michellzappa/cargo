@@ -174,6 +174,10 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   only render it. Get state is `snapshot.youtubeGetState(videoID:)`. The YouTube scope, Get
   and Play now show only while `snapshot.isYouTubeReady` (the key and every tool). A YouTube
   search runs on submit, never while the person types, because each search costs API quota.
+  A result, a downloaded video and a channel upload open the video page
+  (`CargoYouTubeVideoDetail`), and its channel link opens the channel page
+  (`CargoYouTubeChannelPage`). These pages use `videos.list`, `channels.list` and
+  `playlistItems.list` only, never `search.list`, and the resident caches them 24 hours.
 - A title page shows the primary item and one More menu from `CargoTitleMenu.pageActions`
   on every platform. The More menu lists the page extras (Start Over, Find Releases, Watch
   Trailer) first. Never add a flat button for a title action to a page.

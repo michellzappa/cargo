@@ -325,6 +325,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             self?.run { try await self?.coordinator.getYouTube(videoID: row.videoID, title: row.title) }
         }
         let playNow = coordinator.playNowRowAction(row)
+        let open = RowAction(title: "Open") { [weak self] in self?.openYouTubePage(.video(row.videoID)) }
         var details = [row.detailLine].filter { !$0.isEmpty }
         var badge: StatusBadge?
         var progress: Double?
@@ -340,7 +341,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
         return ListRow(
             id: "video-\(row.id)", title: row.title, details: details, badge: badge, progress: progress,
-            thumbnail: row.thumbnailURL, primaryAction: playNow ?? get, menuActions: [playNow, get].compactMap { $0 }
+            thumbnail: row.thumbnailURL, primaryAction: open, menuActions: [open, playNow, get].compactMap { $0 }
         )
     }
 

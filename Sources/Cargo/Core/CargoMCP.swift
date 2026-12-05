@@ -604,6 +604,31 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_youtube_video",
+            description: "The details of one YouTube video through the running resident: title, channel and channel ID, upload date, length, view count and description. Costs 1 quota unit (videos.list), cached 24 hours.",
+            properties: ["video": ["type": "string", "description": "A YouTube link or an 11-character video ID."]],
+            required: ["video"],
+            arguments: { input in
+                guard let video = input["video"] as? String, !video.isEmpty else { throw InvalidArguments(message: "video is required.") }
+                return ["youtube", "video", video]
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_channel",
+            description: "One YouTube channel through the running resident: name, handle, subscriber count and its latest uploads (25 per page, newest first) with title, duration, upload date and video ID. Costs 1 to 3 quota units (channels.list, playlistItems.list, videos.list), never search.list, cached 24 hours. Read the next page with the nextPageToken of the answer.",
+            properties: [
+                "channel": ["type": "string", "description": "A channel ID (UC and 22 characters) or a @handle."],
+                "pageToken": ["type": "string", "description": "The nextPageToken of the previous answer. Optional."]
+            ],
+            required: ["channel"],
+            arguments: { input in
+                guard let channel = input["channel"] as? String, !channel.isEmpty else { throw InvalidArguments(message: "channel is required.") }
+                var command = ["youtube", "channel", channel]
+                if let token = input["pageToken"] as? String, !token.isEmpty { command += ["--page", token] }
+                return command
+            }
+        ),
+        Tool(
             name: "cargo_youtube_play",
             description: "Play a YouTube video now, with no download. The resident reads the video with yt-dlp and streams it through ffmpeg as HLS. Give a screen name or ID (from cargo_players) and that screen plays it, like a Library item. Without a screen the resident opens a session and returns it. A live, members-only or login-only video is refused. Needs yt-dlp and ffmpeg on the resident. The stream saves no position and no viewing event.",
             properties: [

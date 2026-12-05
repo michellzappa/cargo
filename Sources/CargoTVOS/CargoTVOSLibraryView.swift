@@ -573,6 +573,12 @@ extension View {
         .navigationDestination(for: CargoTVOSBrowseRoute.self) { route in
             CargoTVOSBrowseView(route: route)
         }
+        .navigationDestination(for: CargoTVOSYouTubeVideoRoute.self) { route in
+            CargoTVOSYouTubeVideoPage(videoID: route.videoID)
+        }
+        .navigationDestination(for: CargoTVOSYouTubeChannelRoute.self) { route in
+            CargoTVOSYouTubeChannelPage(channel: route.channel)
+        }
     }
 }
 

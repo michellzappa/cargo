@@ -619,6 +619,23 @@ final class CargoClientModel {
         return CargoYouTubeResultRow.rows(from: result.hits)
     }
 
+    /// The details of one video. `videos.list` only, cached on the resident for 24 hours.
+    func youtubeVideo(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.youtubeVideo(videoID: videoID)
+    }
+
+    /// A channel and one page of its uploads. No `search.list`.
+    func youtubeChannel(_ channel: String, pageToken: String? = nil) async throws -> CargoYouTubeChannelPage {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.youtubeChannel(channel, pageToken: pageToken)
+    }
+
+    /// The Library item of a downloaded video.
+    func libraryVideo(videoID: String) -> CargoRemoteLibraryItem? {
+        snapshot?.library.first { $0.kind == .video && $0.videoID == videoID }
+    }
+
     /// Starts a YouTube download. The resident reports an error through the same alert as every command.
     func getYouTube(videoID: String) async {
         await execute(.youtubeGet(videoID: videoID))

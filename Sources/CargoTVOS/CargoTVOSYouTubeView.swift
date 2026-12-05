@@ -19,23 +19,19 @@ struct CargoTVOSYouTubeResults: View {
 private struct CargoTVOSYouTubeRow: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let row: CargoYouTubeResultRow
-    /// True from the press on Get until the resident answers. The button shows a spinner at once.
-    @State private var isStarting = false
-
     private var getState: CargoYouTubeGetState {
         model.snapshot?.youtubeGetState(videoID: row.videoID) ?? .available
     }
 
-    private var isInLibrary: Bool {
-        if case .inLibrary = getState { return true }
-        return false
-    }
-
     var body: some View {
         HStack(alignment: .top, spacing: 40) {
-            CargoTVOSArtwork(url: row.thumbnailURL, symbol: "play.rectangle")
-                .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                .frame(width: 520)
+            NavigationLink(value: CargoTVOSYouTubeVideoRoute(videoID: row.videoID)) {
+                CargoTVOSArtwork(url: row.thumbnailURL, symbol: "play.rectangle")
+                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                    .frame(width: 520)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Open \(row.title)")
             VStack(alignment: .leading, spacing: 14) {
                 Text(row.title)
                     .font(.cargoCardTitle)
@@ -62,33 +58,54 @@ private struct CargoTVOSYouTubeRow: View {
                         }
                         .cargoPrimaryButtonStyle()
                     }
-                    Button {
-                        guard !isStarting else { return }
-                        isStarting = true
-                        Task {
-                            await model.getYouTube(videoID: row.videoID)
-                            isStarting = false
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            if isStarting || getState.progress != nil || !getState.canGet && !isInLibrary {
-                                ProgressView()
-                            } else {
-                                Image(systemName: getState.canGet ? "arrow.down.circle" : "checkmark.circle")
-                            }
-                            Text(isStarting && getState.canGet ? "Starting" : getState.label)
-                                .monospacedDigit()
-                        }
-                    }
-                    .cargoSecondaryButtonStyle()
-                    .disabled(!getState.canGet || isStarting)
+                    CargoTVOSYouTubeGetButton(videoID: row.videoID)
                 }
                 .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .focusSection()
-        // A running job moves the state. Read the snapshot every 2 seconds until it ends.
+    }
+}
+
+/// Get for one video: a spinner at the press, then the live percent. A running job moves the state, so the
+/// button reads the snapshot every 2 seconds until the job ends.
+struct CargoTVOSYouTubeGetButton: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let videoID: String
+    /// True from the press on Get until the resident answers. The button shows a spinner at once.
+    @State private var isStarting = false
+
+    private var getState: CargoYouTubeGetState {
+        model.snapshot?.youtubeGetState(videoID: videoID) ?? .available
+    }
+
+    private var isInLibrary: Bool {
+        if case .inLibrary = getState { return true }
+        return false
+    }
+
+    var body: some View {
+        Button {
+            guard !isStarting else { return }
+            isStarting = true
+            Task {
+                await model.getYouTube(videoID: videoID)
+                isStarting = false
+            }
+        } label: {
+            HStack(spacing: 12) {
+                if isStarting || getState.progress != nil || !getState.canGet && !isInLibrary {
+                    ProgressView()
+                } else {
+                    Image(systemName: getState.canGet ? "arrow.down.circle" : "checkmark.circle")
+                }
+                Text(isStarting && getState.canGet ? "Starting" : getState.label)
+                    .monospacedDigit()
+            }
+        }
+        .cargoSecondaryButtonStyle()
+        .disabled(!getState.canGet || isStarting)
         .task(id: getState) {
             guard case .inProgress = getState else { return }
             while !Task.isCancelled {
@@ -108,32 +125,13 @@ struct CargoTVOSVideoCard: View {
     let item: CargoRemoteLibraryItem
 
     var body: some View {
-        Button {
-            Task { await model.play(item) }
-        } label: {
-            VStack(alignment: .leading, spacing: 16) {
-                CargoTVOSArtwork(url: item.videoThumbnailURL, symbol: "play.rectangle")
-                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                    .overlay {
-                        if model.pendingPlaybackKey == CargoTVOSClientModel.playbackKey(itemID: item.id, episode: nil) {
-                            ProgressView()
-                        }
-                    }
-                    .cargoFocusedArtwork()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title)
-                        .font(.cargoCardTitle)
-                        .cargoTitleLines()
-                    if let line = item.videoDetailLine {
-                        Text(line)
-                            .font(.cargoMetadata)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        // A YouTube video opens its video page. A local video (the Practice shelf) has no page and plays.
+        Group {
+            if let videoID = item.videoID {
+                NavigationLink(value: CargoTVOSYouTubeVideoRoute(videoID: videoID)) { label }
+            } else {
+                Button { Task { await model.play(item) } } label: { label }
             }
-            .cargoColumnWidth(.card)
         }
         .buttonStyle(.borderless)
         .cargoFocusItem(item.id)
@@ -142,6 +140,32 @@ struct CargoTVOSVideoCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel([item.title, item.videoDetailLine].compactMap { $0 }.joined(separator: ", "))
     }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CargoTVOSArtwork(url: item.videoThumbnailURL, symbol: "play.rectangle")
+                .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                .overlay {
+                    if model.pendingPlaybackKey == CargoTVOSClientModel.playbackKey(itemID: item.id, episode: nil) {
+                        ProgressView()
+                    }
+                }
+                .cargoFocusedArtwork()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(.cargoCardTitle)
+                    .cargoTitleLines()
+                if let line = item.videoDetailLine {
+                    Text(line)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .cargoColumnWidth(.card)
+    }
 }
 
 /// The long-press menu of a downloaded video: Play or Resume, and Keep Forever. Apple TV has no Trash.
@@ -149,11 +173,12 @@ struct CargoTVOSVideoCard: View {
 struct CargoTVOSVideoActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
+    var supported: Set<CargoTitleAction> = [.play, .keep]
 
     var body: some View {
         if let snapshot = model.snapshot {
             let state = snapshot.videoMenuState(for: item)
-            let sections = CargoTitleMenu.videoSections(for: state, supported: [.play, .keep])
+            let sections = CargoTitleMenu.videoSections(for: state, supported: supported)
             CargoTVOSMenuSections(sections: sections) { entry in
                 switch entry.action {
                 case .play:

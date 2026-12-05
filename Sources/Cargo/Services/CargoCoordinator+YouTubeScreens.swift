@@ -23,6 +23,29 @@ extension CargoCoordinator {
         return CargoYouTubeResultRow.rows(from: hits)
     }
 
+    /// The details of a video, from the resident (own or paired). `videos.list` only.
+    func loadYouTubeVideo(videoID: String) async throws -> CargoYouTubeVideoDetail {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.youtubeVideo(videoID: videoID)
+        }
+        return try await youtubeVideoDetail(videoID: videoID)
+    }
+
+    /// A channel and one page of its uploads, from the resident (own or paired). No `search.list`.
+    func loadYouTubeChannel(channel: String, pageToken: String?) async throws -> CargoYouTubeChannelPage {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.youtubeChannel(channel, pageToken: pageToken)
+        }
+        return try await youtubeChannelPage(channel: channel, pageToken: pageToken)
+    }
+
+    /// The Library item of a downloaded video, if the video is on the SSD.
+    func libraryVideo(videoID: String) -> LibraryItem? {
+        dashboardState.libraryItems.first { $0.kind == .video && $0.videoID == videoID }
+    }
+
     /// Starts a YouTube download on the resident.
     func getYouTube(videoID: String, title: String? = nil) async throws {
         if try await executeRemoteIfNeeded(.youtubeGet(videoID: videoID)) { return }

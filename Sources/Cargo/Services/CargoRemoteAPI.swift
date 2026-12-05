@@ -427,6 +427,12 @@ final class CargoRemoteAPIRouter {
         case "/v1/youtube/search":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await youtubeSearch(request, requestID: requestID)
+        case "/v1/youtube/video":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await youtubeVideo(request, requestID: requestID)
+        case "/v1/youtube/channel":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await youtubeChannel(request, requestID: requestID)
         case "/v1/imdb-lite/title":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             guard request.body.count <= 1024 else { throw CargoRemoteAPIError.requestTooLarge }
@@ -1211,6 +1217,35 @@ final class CargoRemoteAPIRouter {
             return success(try await searcher.youtubeSearch(query: query), requestID: requestID)
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not search YouTube.")
+        }
+    }
+
+    private func youtubeVideo(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoYouTubeVideoRequest.self, from: request.body),
+              CargoYouTubeLink.isValidID(payload.videoID) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with an 11-character videoID.")
+        }
+        guard let pages = controller as? CargoYouTubePaging else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await pages.youtubeVideo(videoID: payload.videoID), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not read the YouTube video.")
+        }
+    }
+
+    private func youtubeChannel(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 2 * 1024,
+              let payload = try? decoder.decode(CargoYouTubeChannelRequest.self, from: request.body),
+              let ref = CargoYouTubeChannelRef(payload.channel),
+              (payload.pageToken ?? "").count <= 200 else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with a channel ID or @handle.")
+        }
+        guard let pages = controller as? CargoYouTubePaging else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await pages.youtubeChannel(channel: ref.text, pageToken: payload.pageToken), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not read the YouTube channel.")
         }
     }
 

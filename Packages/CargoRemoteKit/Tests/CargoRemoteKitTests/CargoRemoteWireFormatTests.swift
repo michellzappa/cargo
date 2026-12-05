@@ -153,7 +153,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 11)
+        XCTAssertEqual(fixtures.count, 15)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
             case "youtube":
@@ -161,6 +161,13 @@ final class CargoRemoteWireFormatTests: XCTestCase {
                     try assertRoundTrip(CargoYouTubeStatus.self, json, name)
                 } else {
                     try assertRoundTrip(CargoLocalYouTubeRequest.self, json, name)
+                }
+            case "ytpage":
+                switch name {
+                case "ytpage_video": try assertRoundTrip(CargoYouTubeVideoDetail.self, json, name)
+                case "ytpage_channel": try assertRoundTrip(CargoYouTubeChannelPage.self, json, name)
+                case "ytpage_videorequest": try assertRoundTrip(CargoYouTubeVideoRequest.self, json, name)
+                default: try assertRoundTrip(CargoYouTubeChannelRequest.self, json, name)
                 }
             case "playaction": try assertRoundTrip(CargoRemotePlayerAction.self, json, name)
             case "playsession": try assertRoundTrip(CargoRemotePlaybackSessionRequest.self, json, name)
@@ -210,6 +217,21 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             fixtures["playaction_youtube"]
         )
         XCTAssertEqual(try text(CargoRemotePlaybackSessionRequest(libraryItemID: playID)), fixtures["playsession_youtube"])
+        XCTAssertEqual(try text(CargoYouTubeVideoDetail(
+            videoID: "dQw4w9WgXcQ", title: "A video", channelID: "UCuAXFkgsw1L7xaCfnd5JJOw", channelTitle: "A channel",
+            publishedAt: "2009-10-25T06:57:33Z", durationSeconds: 212, viewCount: 1_234_567,
+            description: "Line one\nLine two", thumbnailURL: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        )), fixtures["ytpage_video"])
+        XCTAssertEqual(try text(CargoYouTubeChannelPage(
+            channelID: "UCuAXFkgsw1L7xaCfnd5JJOw", title: "A channel", handle: "@achannel",
+            avatarURL: "https://yt3.ggpht.com/avatar", subscriberCount: 4200, uploads: [video],
+            nextPageToken: "EAAaBlBUOkNBVQ"
+        )), fixtures["ytpage_channel"])
+        XCTAssertEqual(try text(CargoYouTubeVideoRequest(videoID: "dQw4w9WgXcQ")), fixtures["ytpage_videorequest"])
+        XCTAssertEqual(
+            try text(CargoYouTubeChannelRequest(channel: "@achannel", pageToken: "EAAaBlBUOkNBVQ")),
+            fixtures["ytpage_channelrequest"]
+        )
     }
 
     func testPlayIDCarriesAValidVideoIDOnly() {
