@@ -232,6 +232,22 @@ final class CargoFileHealthTests: XCTestCase {
         XCTAssertNil(cut.unreadableLine(forLibraryItem: "movie:Heat (1995)"))
     }
 
+    func testBadgeCanOmitMissingSubtitlesWithoutHidingOtherProblems() {
+        let subtitles = CargoHealthFinding(
+            libraryItemID: "show", title: "Show", path: "episode-1.mkv", episode: "S01E01",
+            kind: .noSubtitles, message: "No subtitles.", action: .fetchSubtitles
+        )
+        let broken = CargoHealthFinding(
+            libraryItemID: "show", title: "Show", path: "episode-2.mkv", episode: "S01E02",
+            kind: .unreadable, message: "Cargo cannot read this file.", action: .getAnotherRelease
+        )
+        var report = CargoFileHealthReport(generatedAt: now, filesChecked: 2, filesWaiting: 0, findings: [subtitles, broken])
+        XCTAssertEqual(report.badge(forLibraryItem: "show"), "2 file issues")
+        XCTAssertEqual(report.badge(forLibraryItem: "show", excluding: .noSubtitles), CargoHealthKind.unreadable.label)
+        report.findings = [subtitles]
+        XCTAssertNil(report.badge(forLibraryItem: "show", excluding: .noSubtitles))
+    }
+
     func testEmptyReportSaysSo() {
         let report = CargoFileHealth.report(files: [movie(probe())], references: [:], expectations: .init(), waiting: 0, now: now)
         XCTAssertEqual(report.summaryLine, "No file problems found in 1 files.")

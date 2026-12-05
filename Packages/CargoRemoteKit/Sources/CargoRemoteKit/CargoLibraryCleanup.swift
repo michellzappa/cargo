@@ -151,10 +151,9 @@ public struct CargoCleanupReport: Codable, Equatable, Sendable {
         return title.leavesAt <= now ? "Leaving soon" : "Leaves \(Self.dateText(title.leavesAt))"
     }
 
-    /// True when the title page offers Keep: the title is done, clean-up is on and the title is not kept.
-    public func canKeep(forLibraryItem id: String) -> Bool {
-        guard settings.enabled, let title = title(forLibraryItem: id) else { return false }
-        return !title.isKept
+    /// True when the title is scheduled to leave in the Leaving Soon window.
+    public func canKeep(forLibraryItem id: String, now: Date = Date()) -> Bool {
+        leavingSoon(at: now).contains { $0.id == id }
     }
 
     /// The notification for titles that entered the "leaving soon" window and that no earlier notice named.

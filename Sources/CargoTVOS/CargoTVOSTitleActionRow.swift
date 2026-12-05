@@ -80,7 +80,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
 
     private var sections: [CargoTitleMenuSection] {
         guard let state, personal != nil else { return [] }
-        return CargoTitleMenu.pageActions(for: state, supported: supported).more
+        return CargoTitleMenu.pageActions(for: state, supported: supported, cleanup: model.snapshot?.libraryCleanup).more
     }
 
     private var hasMenuItems: Bool { !sections.isEmpty }

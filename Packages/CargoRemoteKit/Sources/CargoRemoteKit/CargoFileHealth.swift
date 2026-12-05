@@ -352,8 +352,8 @@ public struct CargoFileHealthReport: Codable, Equatable, Sendable {
     }
 
     /// The badge of a library row. Nil when the title has no finding.
-    public func badge(forLibraryItem id: String) -> String? {
-        let own = findings(forLibraryItem: id)
+    public func badge(forLibraryItem id: String, excluding kind: CargoHealthKind? = nil) -> String? {
+        let own = findings(forLibraryItem: id).filter { $0.kind != kind }
         guard let first = own.first else { return nil }
         return own.count == 1 ? first.kind.label : "\(own.count) file issues"
     }

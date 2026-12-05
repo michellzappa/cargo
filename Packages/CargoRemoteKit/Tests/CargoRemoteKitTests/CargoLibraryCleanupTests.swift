@@ -181,12 +181,19 @@ final class CargoLibraryCleanupTests: XCTestCase {
         XCTAssertNil(result.leavingSoonNotice(at: at(31), alreadyNoticed: []))
     }
 
-    func testCanKeepOnlyForDoneTitleThatIsNotKept() {
+    func testCanKeepOnlyWhenScheduledToLeaveSoon() {
         var catalog = CargoPersonalCatalog()
         let open = report([movieItem()], catalog)
-        XCTAssertFalse(open.canKeep(forLibraryItem: movieItem().id))
+        XCTAssertFalse(open.canKeep(forLibraryItem: movieItem().id, now: at(24)))
         watch(&catalog, heat, on: at(0))
-        XCTAssertTrue(report([movieItem()], catalog).canKeep(forLibraryItem: movieItem().id))
+        let scheduled = report([movieItem()], catalog)
+        XCTAssertFalse(scheduled.canKeep(forLibraryItem: movieItem().id, now: at(22)))
+        XCTAssertTrue(scheduled.canKeep(forLibraryItem: movieItem().id, now: at(23)))
+        XCTAssertTrue(scheduled.canKeep(forLibraryItem: movieItem().id, now: at(31)))
+        let disabled = report([movieItem()], catalog, settings: .init(enabled: false))
+        XCTAssertFalse(disabled.canKeep(forLibraryItem: movieItem().id, now: at(31)))
+        catalog.setKeepForever(heat, true)
+        XCTAssertFalse(report([movieItem()], catalog).canKeep(forLibraryItem: movieItem().id, now: at(31)))
     }
 
     func testOfflineLibraryNeverGivesDueTitles() {
@@ -247,8 +254,15 @@ final class CargoLibraryCleanupTests: XCTestCase {
         catalog.setKeepForever(heat, true)
         let index = CargoTitleStateIndex(personalCatalog: catalog)
         XCTAssertTrue(index.state(for: try XCTUnwrap(heat.ref)).isKept)
-        var state = CargoTitleState(ref: try XCTUnwrap(heat.ref), libraryItemIDs: ["a"])
-        XCTAssertEqual(CargoTitleMenu.items(for: state).map(\.title).suffix(2), ["Keep Forever", "Trash"])
+        let now = Date()
+        let id = movieItem().id
+        let cleanup = CargoCleanupReport(
+            settings: settings, evaluatedAt: now, libraryOffline: false,
+            titles: [.init(id: id, title: "Heat", doneAt: now.addingTimeInterval(-30 * day), leavesAt: now, isKept: false)]
+        )
+        var state = CargoTitleState(ref: try XCTUnwrap(heat.ref), libraryItemIDs: [id])
+        XCTAssertFalse(CargoTitleMenu.items(for: state).map(\.action).contains(.keep))
+        XCTAssertEqual(CargoTitleMenu.items(for: state, cleanup: cleanup).map(\.title).suffix(2), ["Keep Forever", "Trash"])
         state.isKept = true
         XCTAssertTrue(CargoTitleMenu.items(for: state).map(\.title).contains("Allow Clean-up"))
         state.libraryItemIDs = []

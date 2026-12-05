@@ -43,7 +43,7 @@ public struct CargoTitleMenuSection: Equatable, Identifiable, Sendable {
         case watchStatus
         /// Page extras: Start Over, Find Releases, Watch Trailer. Only `pageActions` returns this section.
         case page
-        /// Share in Theater, Follow, Copy, Keep Forever, Trash.
+        /// Share in Theater, Follow, Keep Forever, Trash.
         case more
     }
 
@@ -84,9 +84,10 @@ public enum CargoTitleMenu {
     /// - Find Releases: when `supported` has it and the title is in the Library.
     /// - Watch Trailer: when `supported` has it. The page adds it only when a trailer exists.
     public static func pageActions(
-        for state: CargoTitleState, supported: Set<CargoTitleAction>
+        for state: CargoTitleState, supported: Set<CargoTitleAction>,
+        cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> (primary: CargoTitleMenuItem?, more: [CargoTitleMenuSection]) {
-        var sections = sections(for: state, supported: supported)
+        var sections = sections(for: state, supported: supported, cleanup: cleanup())
         var primary: CargoTitleMenuItem?
         if let first = sections.first, first.kind == .primary {
             primary = first.items.first
@@ -115,10 +116,11 @@ public enum CargoTitleMenu {
     /// - Watchlist and Not Interested: hidden for a watched title. Watched: always.
     /// - Log Another Watch: a watched movie.
     /// - Share in Theater and Trash: only for a title in the Library.
-    /// - Follow: series only.
+    /// - Follow: series only. Keep Forever: titles in Leaving Soon.
     /// - `supported` removes actions a platform cannot run, such as Trash on Apple TV.
     public static func sections(
-        for state: CargoTitleState, supported: Set<CargoTitleAction> = Set(CargoTitleAction.allCases)
+        for state: CargoTitleState, supported: Set<CargoTitleAction> = Set(CargoTitleAction.allCases),
+        cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> [CargoTitleMenuSection] {
         func item(_ action: CargoTitleAction, _ title: String, _ symbol: String, destructive: Bool = false) -> CargoTitleMenuItem? {
             guard supported.contains(action) else { return nil }
@@ -155,7 +157,12 @@ public enum CargoTitleMenu {
             more.append(item(.follow, followed ? "Unfollow" : "Follow", followed ? "bell.slash" : "bell"))
         }
         if state.isInLibrary {
-            more.append(item(.keep, state.isKept ? "Allow Clean-up" : "Keep Forever", state.isKept ? "pin.slash" : "pin"))
+            if supported.contains(.keep),
+               state.isKept || cleanup().map({ report in
+                   state.libraryItemIDs.contains { report.canKeep(forLibraryItem: $0) }
+               }) == true {
+                more.append(item(.keep, state.isKept ? "Allow Clean-up" : "Keep Forever", state.isKept ? "pin.slash" : "pin"))
+            }
             more.append(item(.trash, "Trash", "trash", destructive: true))
         }
 
@@ -170,8 +177,9 @@ public enum CargoTitleMenu {
 
     /// The same items as `sections(for:supported:)`, in one flat list.
     public static func items(
-        for state: CargoTitleState, supported: Set<CargoTitleAction> = Set(CargoTitleAction.allCases)
+        for state: CargoTitleState, supported: Set<CargoTitleAction> = Set(CargoTitleAction.allCases),
+        cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> [CargoTitleMenuItem] {
-        sections(for: state, supported: supported).flatMap(\.items)
+        sections(for: state, supported: supported, cleanup: cleanup()).flatMap(\.items)
     }
 }

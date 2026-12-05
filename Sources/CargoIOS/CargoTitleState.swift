@@ -52,7 +52,7 @@ extension CargoClientModel {
 }
 
 /// The one title menu. Names, order and eligibility come from `CargoTitleMenu`. The call site supplies
-/// the actions only it can run and any custom controls. This view runs Watchlist, Watched, Not Interested, Copy and Keep Forever.
+/// the actions only it can run and any custom controls. This view runs Watchlist, Watched, Not Interested and Keep Forever.
 struct CargoTitleMenuView: View {
     @Environment(CargoClientModel.self) private var model
     let title: CargoPersonalTitle?
@@ -70,9 +70,10 @@ struct CargoTitleMenuView: View {
 
     private func sections(for state: CargoTitleState, title: CargoPersonalTitle) -> [CargoTitleMenuSection] {
         let supported = supported(for: title)
+        let cleanup = model.snapshot?.libraryCleanup
         return isPage
-            ? CargoTitleMenu.pageActions(for: state, supported: supported).more
-            : CargoTitleMenu.sections(for: state, supported: supported)
+            ? CargoTitleMenu.pageActions(for: state, supported: supported, cleanup: cleanup).more
+            : CargoTitleMenu.sections(for: state, supported: supported, cleanup: cleanup)
     }
 
     var body: some View {

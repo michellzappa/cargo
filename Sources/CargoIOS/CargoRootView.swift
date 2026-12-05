@@ -523,6 +523,7 @@ struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
     @AppStorage("cargo.library.showCustomShelves") private var showCustomShelves = false
+    @AppStorage("cargo.library.hideWatched") private var hideWatched = false
     @State private var filter: CargoLibraryFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedDetail: CargoTitleDetail?
@@ -539,9 +540,12 @@ struct CargoLibraryView: View {
     }
 
     private var visibleItems: [CargoRemoteLibraryItem] {
-        let leaving = model.snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []
-        let items = (model.snapshot?.library ?? []).filter { item in
+        guard let snapshot = model.snapshot else { return [] }
+        let leaving = snapshot.libraryCleanup?.leavingSoon(at: Date()) ?? []
+        let items = snapshot.library.filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
+            if hideWatched, filter != .leavingSoon,
+               !CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot) { return false }
             return switch filter {
             case .all: true
             case .movies: item.kind == .movie && item.shelfID == nil
@@ -585,7 +589,7 @@ struct CargoLibraryView: View {
                             } label: {
                                 CargoPosterCard(
                                     title: item.title, subtitle: detail(for: item), posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item), marks: []
+                                    badge: statusBadge(for: item, excluding: .noSubtitles), marks: []
                                 )
                                 .frame(width: 128)
                             }
@@ -607,6 +611,7 @@ struct CargoLibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
+                        Toggle("Hide Watched", isOn: $hideWatched)
                         Toggle("Show Custom Shelves", isOn: $showCustomShelves)
                         Picker("Filter", selection: $filter) {
                             ForEach(filterChoices) { option in
@@ -689,7 +694,7 @@ struct CargoLibraryView: View {
                                     title: item.title,
                                     subtitle: detail(for: item),
                                     posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item),
+                                    badge: statusBadge(for: item, excluding: .noSubtitles),
                                     marks: model.titleMarks(for: item.personalTitle)
                                 )
                             }
@@ -728,7 +733,7 @@ struct CargoLibraryView: View {
         }
     }
 
-    /// Keep Forever for a title that is done and not kept.
+    /// Keep Forever for a title in Leaving Soon.
     @ViewBuilder
     private func keepSwipe(_ item: CargoRemoteLibraryItem) -> some View {
         if model.snapshot?.libraryCleanup?.canKeep(forLibraryItem: item.id) == true, let title = item.personalTitle {
@@ -782,7 +787,7 @@ struct CargoLibraryView: View {
         ContentUnavailableView(
             "No library titles",
             systemImage: "film.stack",
-            description: Text(filter == .all ? "The resident library is empty." : "No titles match this filter.")
+            description: Text(filter == .all && !hideWatched ? "The resident library is empty." : "No titles match this filter.")
         )
         .frame(maxWidth: .infinity, minHeight: 220)
     }
@@ -797,11 +802,10 @@ struct CargoLibraryView: View {
         return result
     }
 
-    private func statusBadge(for item: CargoRemoteLibraryItem) -> String? {
+    private func statusBadge(for item: CargoRemoteLibraryItem, excluding kind: CargoHealthKind? = nil) -> String? {
         if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.label }
         if let leaving = model.snapshot?.libraryCleanup?.badge(forLibraryItem: item.id) { return leaving }
-        if let health = model.snapshot?.fileHealth?.badge(forLibraryItem: item.id) { return health }
-        return nil
+        return model.snapshot?.fileHealth?.badge(forLibraryItem: item.id, excluding: kind)
     }
 
     private func badge(for item: CargoRemoteLibraryItem) -> String? {
