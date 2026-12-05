@@ -119,6 +119,12 @@ enum CargoCLI {
                                Daily budget 1,500 quota units, shown in the answer. Needs the Data API key.
       youtube feedback <video id> <not-interested|fewer-channel|more>
                                tell Discover what you think of a video. Not interested hides it for good.
+      youtube seeds            the Discover seeds (topics, channels, playlists) with weight, end date and the quota they
+                               cost per day.
+      youtube seed add <topic|@channel|playlist URL> [--boost] [--until <YYYY-MM-DD>]
+                               add a seed. The same seed again edits its weight and end date. A topic costs 100 units a
+                               day, a channel or playlist 8.
+      youtube seed remove <id> remove a seed
       youtube get <link or id> download one YouTube video into the YouTube shelf (yt-dlp, one job at a time). Prints
                                the job. Needs yt-dlp, deno and ffmpeg. Refuses live streams and videos that need a login.
       youtube jobs             the YouTube download jobs, newest first: state, progress and the error of a failed job
@@ -1211,7 +1217,7 @@ enum CargoCLI {
     /// `youtube status | key set | key clear`. The key comes from stdin, never from an argument,
     /// so it stays out of the shell history and the process list. The output never holds the key.
     private static func handleYouTube(_ arguments: [String]) async throws -> Any {
-        let usage = "Use cargoctl youtube status, youtube search <query>, youtube video <link or id>, youtube channel <id or @handle> [--page <token>], youtube discover [--row <id>] [--refresh], youtube feedback <video ID> <not-interested|fewer-channel|more>, youtube get <link or id>, youtube jobs, youtube follow <id or @handle>, youtube unfollow <id or @handle>, youtube following, youtube key set (key on stdin) or youtube key clear."
+        let usage = "Use cargoctl youtube status, youtube search <query>, youtube video <link or id>, youtube channel <id or @handle> [--page <token>], youtube discover [--row <id>] [--refresh], youtube seeds, youtube seed add <topic|@channel|playlist URL> [--boost] [--until <YYYY-MM-DD>], youtube seed remove <id>, youtube feedback <video ID> <not-interested|fewer-channel|more>, youtube get <link or id>, youtube jobs, youtube follow <id or @handle>, youtube unfollow <id or @handle>, youtube following, youtube key set (key on stdin) or youtube key clear."
         if arguments.first == "play" {
             return try await youtubePlay(Array(arguments.dropFirst()))
         }
@@ -1295,6 +1301,43 @@ enum CargoCLI {
             }
             let body = try JSONEncoder().encode(CargoYouTubeDiscoverRequest(row: row, refresh: refresh))
             return try await residentData(path: "/v1/youtube/discover", method: "POST", body: body)
+        }
+        if arguments.first == "seeds" || arguments.first == "seed" {
+            let usage = "Use cargoctl youtube seeds, youtube seed add <topic|@channel|playlist URL> [--boost] [--until <YYYY-MM-DD>] or youtube seed remove <id>."
+            var request = CargoYouTubeSeedRequest(action: .list)
+            if arguments.first == "seed" {
+                guard arguments.count >= 3 else { throw Failure(message: usage) }
+                switch arguments[1] {
+                case "remove":
+                    guard arguments.count == 3 else { throw Failure(message: usage) }
+                    request = CargoYouTubeSeedRequest(action: .remove, id: arguments[2])
+                case "add":
+                    var words: [String] = []
+                    var weight = CargoYouTubeSeedWeight.normal
+                    var until: String?
+                    var index = 2
+                    while index < arguments.count {
+                        if arguments[index] == "--boost" {
+                            weight = .boost
+                            index += 1
+                        } else if arguments[index] == "--until" {
+                            guard index + 1 < arguments.count else { throw Failure(message: usage) }
+                            until = arguments[index + 1]
+                            index += 2
+                        } else {
+                            words.append(arguments[index])
+                            index += 1
+                        }
+                    }
+                    guard !words.isEmpty else { throw Failure(message: usage) }
+                    request = CargoYouTubeSeedRequest(action: .add, text: words.joined(separator: " "), weight: weight, until: until)
+                default:
+                    throw Failure(message: usage)
+                }
+            } else if arguments.count != 1 {
+                throw Failure(message: usage)
+            }
+            return try await residentData(path: "/v1/youtube/seeds", method: "POST", body: try JSONEncoder().encode(request))
         }
         if arguments.first == "feedback" {
             let usage = "Use cargoctl youtube feedback <video ID> <not-interested|fewer-channel|more>."

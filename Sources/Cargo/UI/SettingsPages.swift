@@ -803,6 +803,9 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     private let youtubeFollowsLabel = SettingsForm.label("", wraps: true)
     private let youtubeUnfollowPopup = SettingsForm.popup()
     private lazy var youtubeUnfollowButton = SettingsForm.button("Unfollow", target: self, action: #selector(unfollowYouTubeChannel))
+    private lazy var seedsView = YouTubeSeedsView(coordinator: coordinator) { [weak self] in
+        self?.statusLabel.stringValue = $0
+    }
     /// The yt-dlp version from the last check. The check runs once per page load and on Check Again.
     private var ytDlpVersion: String?
     private var checkingYouTube = false
@@ -843,6 +846,11 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         note("Follow a channel from its page. Cargo downloads its 5 newest uploads and checks every 3 hours. Watched clean-up removes them; Keep Forever exempts a video.")
         note("YouTube search needs your own YouTube Data API v3 key from Google Cloud. The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
         checkYouTubeTools()
+
+        section("YouTube Discover")
+        row("Seeds", seedsView)
+        note("A seed is a topic, a channel or a playlist that Cargo adds to the Discover mix. Boost doubles its weight. A topic costs 100 quota units a day. A channel or a playlist costs 8.")
+        seedsView.reload()
 
         section("IMDb Watchlist (optional)")
         watchlistURLField.delegate = self

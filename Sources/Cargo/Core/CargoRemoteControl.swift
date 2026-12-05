@@ -1025,6 +1025,7 @@ extension CargoRemoteController: CargoYouTubePaging {
 protocol CargoYouTubeDiscovering: AnyObject {
     func youtubeDiscover(_ request: CargoYouTubeDiscoverRequest) async -> CargoYouTubeDiscoverState
     func youtubeFeedback(_ request: CargoYouTubeFeedbackRequest) async throws -> CargoYouTubeDiscoverState
+    func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList
 }
 
 extension CargoRemoteController: CargoYouTubeDiscovering {
@@ -1035,6 +1036,12 @@ extension CargoRemoteController: CargoYouTubeDiscovering {
     func youtubeFeedback(_ request: CargoYouTubeFeedbackRequest) async throws -> CargoYouTubeDiscoverState {
         try await coordinator.youtubeDiscoverFeedback(videoID: request.videoID, action: request.action)
         return await coordinator.youtubeDiscoverState(row: nil, refresh: false)
+    }
+}
+
+extension CargoRemoteController {
+    func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
+        try await coordinator.youtubeSeeds(request)
     }
 }
 

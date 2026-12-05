@@ -358,6 +358,7 @@ struct CargoTVOSSearchView: View {
     @State private var isSearchingVideos = false
     @State private var videoError: String?
     @State private var videoQuery = ""
+    @State private var seedAdded = false
 
     private var text: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -467,7 +468,14 @@ struct CargoTVOSSearchView: View {
                 systemImage: CargoDiscoverScope.youtube.symbol
             )
         } else {
-            CargoTVOSYouTubeResults(rows: videos)
+            VStack(alignment: .leading, spacing: 32) {
+                Button(seedAdded ? "Added to Discover" : "Add This Search to Discover", systemImage: "plus.circle") {
+                    Task { seedAdded = await model.addDiscoverSeed(videoQuery) }
+                }
+                .cargoSecondaryButtonStyle()
+                .disabled(seedAdded)
+                CargoTVOSYouTubeResults(rows: videos)
+            }
         }
     }
 
@@ -475,6 +483,7 @@ struct CargoTVOSSearchView: View {
         let search = text
         guard !search.isEmpty else { return }
         videoQuery = search
+        seedAdded = false
         videoError = nil
         isSearchingVideos = true
         defer { isSearchingVideos = false }

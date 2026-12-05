@@ -155,7 +155,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 20)
+        XCTAssertEqual(fixtures.count, 22)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
             case "youtube":
@@ -176,6 +176,12 @@ final class CargoRemoteWireFormatTests: XCTestCase {
                 case "ytdiscover_state": try assertRoundTrip(CargoYouTubeDiscoverState.self, json, name)
                 case "ytdiscover_request": try assertRoundTrip(CargoYouTubeDiscoverRequest.self, json, name)
                 default: try assertRoundTrip(CargoYouTubeFeedbackRequest.self, json, name)
+                }
+            case "ytseed":
+                if name == "ytseed_list" {
+                    try assertRoundTrip(CargoYouTubeSeedList.self, json, name)
+                } else {
+                    try assertRoundTrip(CargoYouTubeSeedRequest.self, json, name)
                 }
             case "playaction": try assertRoundTrip(CargoRemotePlayerAction.self, json, name)
             case "playsession": try assertRoundTrip(CargoRemotePlaybackSessionRequest.self, json, name)
@@ -218,6 +224,19 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertEqual(try text(CargoYouTubeDiscoverRequest(row: "trending", refresh: true)), fixtures["ytdiscover_request"])
         XCTAssertEqual(
             try text(CargoYouTubeFeedbackRequest(videoID: "dQw4w9WgXcQ", action: .fewerFromChannel)), fixtures["ytdiscover_feedback"]
+        )
+        let created = Date(timeIntervalSince1970: 1_796_504_400)
+        let seedList = CargoYouTubeSeedList(seeds: [
+            CargoYouTubeSeed(
+                id: "seed-1", kind: .channel, value: "UCuAXFkgsw1L7xaCfnd5JJOw", title: "A channel", weight: .boost,
+                until: CargoYouTubeSeedText.day(from: "2026-12-31"), createdAt: created
+            ),
+            CargoYouTubeSeed(id: "seed-2", kind: .topic, value: "synth repair", createdAt: created)
+        ], now: created)
+        XCTAssertEqual(try text(seedList), fixtures["ytseed_list"])
+        XCTAssertEqual(
+            try text(CargoYouTubeSeedRequest(action: .add, text: "@achannel", weight: .boost, until: "2026-12-31")),
+            fixtures["ytseed_request"]
         )
         XCTAssertEqual(try text(CargoAcquisitionRef.chillEpisode(imdbID: "tt0795176", season: 1, episode: 2)), fixtures["ref_chillEpisode"])
         XCTAssertEqual(try text(CargoDownloadJob(

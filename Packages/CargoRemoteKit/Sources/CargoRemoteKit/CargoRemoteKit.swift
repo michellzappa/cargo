@@ -2401,6 +2401,11 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/youtube/channel", body: CargoYouTubeChannelRequest(channel: channel, pageToken: pageToken))
     }
 
+    /// The Discover seeds: list, add, edit or remove.
+    public func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
+        try await post("v1/youtube/seeds", body: request)
+    }
+
     public func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         guard let normalizedKey = CargoIMDbLiteKey.normalized(key) else {
             throw ClientError.invalidRequest

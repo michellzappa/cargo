@@ -24,6 +24,7 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectionFeedback = 0
     @State private var releaseSearchQuery: String?
+    @State private var seedNote: String?
 
     var body: some View {
         ScrollView {
@@ -292,6 +293,25 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var lookupResults: some View {
+        if scope == .youtube, model.isYouTubeReady, !lookup.query.isEmpty {
+            HStack {
+                Button("Add This Search to Discover") {
+                    let text = lookup.query
+                    Task {
+                        do {
+                            _ = try await model.youtubeSeeds(CargoYouTubeSeedRequest(action: .add, text: text))
+                            seedNote = "Added to Discover"
+                        } catch {
+                            seedNote = error.localizedDescription
+                        }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!model.isConnected)
+                if let seedNote { Text(seedNote).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
         ForEach(lookup.matches) { match in
             switch match {
             case .person(let person):

@@ -442,6 +442,9 @@ final class CargoRemoteAPIRouter {
         case "/v1/youtube/discover":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await youtubeDiscover(request, requestID: requestID)
+        case "/v1/youtube/seeds":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await youtubeSeeds(request, requestID: requestID)
         case "/v1/youtube/feedback":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await youtubeFeedback(request, requestID: requestID)
@@ -1280,6 +1283,20 @@ final class CargoRemoteAPIRouter {
         }
         guard let discover = controller as? CargoYouTubeDiscovering else { throw CargoRemoteAPIError.notFound }
         return success(await discover.youtubeDiscover(payload), requestID: requestID)
+    }
+
+    private func youtubeSeeds(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 2 * 1024,
+              let payload = try? decoder.decode(CargoYouTubeSeedRequest.self, from: request.body),
+              (payload.text ?? "").count <= 300, (payload.id ?? "").count <= 80 else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON seed request: list, add, edit or remove.")
+        }
+        guard let discover = controller as? CargoYouTubeDiscovering else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await discover.youtubeSeeds(payload), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not change the seeds.")
+        }
     }
 
     private func youtubeFeedback(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

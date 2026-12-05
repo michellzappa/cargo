@@ -9,10 +9,14 @@ struct YouTubeDiscoverData: Codable, Equatable {
     var refreshedAt: Date?
     var budget = CargoYouTubeDiscoverBudget()
     var note: String?
+    var seeds: [CargoYouTubeSeed] = []
+    /// When each topic seed last ran `search.list` (100 units), and the video IDs it found, by seed ID.
+    var topicRuns: [String: Date] = [:]
+    var topicResults: [String: [String]] = [:]
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case log, candidates, refreshedAt, budget, note }
+    private enum CodingKeys: String, CodingKey { case log, candidates, refreshedAt, budget, note, seeds, topicRuns, topicResults }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -21,6 +25,9 @@ struct YouTubeDiscoverData: Codable, Equatable {
         refreshedAt = try c.decodeIfPresent(Date.self, forKey: .refreshedAt)
         budget = try c.decodeIfPresent(CargoYouTubeDiscoverBudget.self, forKey: .budget) ?? CargoYouTubeDiscoverBudget()
         note = try c.decodeIfPresent(String.self, forKey: .note)
+        seeds = try c.decodeIfPresent([CargoYouTubeSeed].self, forKey: .seeds) ?? []
+        topicRuns = try c.decodeIfPresent([String: Date].self, forKey: .topicRuns) ?? [:]
+        topicResults = try c.decodeIfPresent([String: [String]].self, forKey: .topicResults) ?? [:]
     }
 }
 
@@ -380,8 +387,107 @@ final class YouTubeDiscoverService {
         var note: String?
     }
 
-    /// Seeds come with #316. Until then the source is empty.
+    /// The active seeds. A topic runs `search.list` (100 units) at most once a day and keeps its video IDs.
+    /// A channel reads its uploads, a playlist its items, at 1 unit each.
     private func collectSeeds(now: Date, running: Bool) async -> SeedResult {
-        SeedResult(raws: [], completed: [.seed], note: nil)
+        var result = SeedResult()
+        guard running else { return result }
+        let plan = CargoYouTubeDiscoverPlan.self
+        for seed in store.data.seeds where seed.isActive(now: now) {
+            var ids: [String] = []
+            do {
+                switch seed.kind {
+                case .topic:
+                    if let last = store.data.topicRuns[seed.id], now.timeIntervalSince(last) < plan.topicSeedGap {
+                        ids = store.data.topicResults[seed.id] ?? []
+                    } else {
+                        ids = try await client.searchVideoIDs(query: seed.value, publishedAfter: now.addingTimeInterval(-plan.maxAgeDays * 86_400))
+                        store.update { $0.topicRuns[seed.id] = now; $0.topicResults[seed.id] = ids }
+                    }
+                case .channel:
+                    ids = try await client.uploadVideoIDs(channelID: seed.value, count: 8)
+                case .playlist:
+                    ids = try await client.playlistVideoIDs(playlist: seed.value, count: 15)
+                }
+            } catch {
+                if let note = isStop(error) { result.note = note; return result }
+                continue
+            }
+            result.raws += ids.map { Raw(videoID: $0, source: .seed, boosted: seed.isBoosted, seedID: seed.id) }
+        }
+        result.completed = [.seed]
+        return result
+    }
+
+    // MARK: - Seeds
+
+    nonisolated static let seedLimit = 50
+
+    func seedList() -> CargoYouTubeSeedList {
+        CargoYouTubeSeedList(seeds: store.data.seeds, now: inputs.now())
+    }
+
+    /// Adds a seed. The same topic, channel or playlist again edits the seed that exists.
+    func addSeed(text: String, weight: CargoYouTubeSeedWeight, until: Date?) async throws -> CargoYouTubeSeedList {
+        guard let parsed = CargoYouTubeSeedText.parse(text) else { throw SeedError.unreadable }
+        let kind: CargoYouTubeSeedKind
+        var value: String
+        var title: String
+        switch parsed {
+        case .topic(let topic):
+            kind = .topic
+            value = topic
+            title = topic
+        case .playlist(let playlist):
+            kind = .playlist
+            value = playlist
+            title = "Playlist"
+        case .channel(let ref):
+            kind = .channel
+            let page = try await client.channelPage(channel: ref.text, pageToken: nil)
+            value = page.channelID
+            title = page.title
+        }
+        if let index = store.data.seeds.firstIndex(where: { $0.matches(kind: kind, value: value) }) {
+            store.update { $0.seeds[index].weight = weight; $0.seeds[index].until = until }
+        } else {
+            guard store.data.seeds.count < Self.seedLimit else { throw SeedError.tooMany }
+            let seed = CargoYouTubeSeed(kind: kind, value: value, title: title, weight: weight, until: until, createdAt: inputs.now())
+            store.update { $0.seeds.append(seed) }
+        }
+        return seedList()
+    }
+
+    func editSeed(id: String, weight: CargoYouTubeSeedWeight?, until: Date?, clearUntil: Bool) throws -> CargoYouTubeSeedList {
+        guard let index = store.data.seeds.firstIndex(where: { $0.id == id }) else { throw SeedError.notFound }
+        store.update { data in
+            if let weight { data.seeds[index].weight = weight }
+            if clearUntil { data.seeds[index].until = nil } else if let until { data.seeds[index].until = until }
+        }
+        return seedList()
+    }
+
+    func removeSeed(id: String) throws -> CargoYouTubeSeedList {
+        guard store.data.seeds.contains(where: { $0.id == id }) else { throw SeedError.notFound }
+        store.update { data in
+            data.seeds.removeAll { $0.id == id }
+            data.topicRuns[id] = nil
+            data.topicResults[id] = nil
+            data.candidates.removeAll { $0.seedID == id }
+        }
+        return seedList()
+    }
+
+    enum SeedError: LocalizedError {
+        case unreadable, tooMany, notFound, badDay
+
+        var errorDescription: String? {
+            switch self {
+            case .unreadable: "Give a topic, a @handle, a channel ID or link, or a playlist link."
+            case .tooMany: "Discover keeps \(YouTubeDiscoverService.seedLimit) seeds at most. Remove one first."
+            case .notFound: "Discover has no seed with that ID."
+            case .badDay: "Give the end date as YYYY-MM-DD."
+            }
+        }
     }
 }
