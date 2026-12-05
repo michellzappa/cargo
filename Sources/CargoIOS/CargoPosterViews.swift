@@ -581,7 +581,17 @@ struct CargoTitleDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let backdropURL = enrichment?.backdropURL, !backdropURL.isEmpty {
-                        CargoBackdropImage(urlString: backdropURL)
+                        if trailerRequest != nil {
+                            trailerArtworkButton { CargoBackdropImage(urlString: backdropURL) }
+                        } else {
+                            CargoBackdropImage(urlString: backdropURL)
+                        }
+                    } else if trailerRequest != nil {
+                        trailerArtworkButton {
+                            CargoPosterImage(urlString: enrichment?.posterURL ?? detail.posterURL)
+                                .frame(width: 126)
+                                .frame(maxWidth: .infinity)
+                        }
                     } else if isLoadingDetails {
                         RoundedRectangle(cornerRadius: 14)
                             .fill(.quaternary)
@@ -910,7 +920,7 @@ struct CargoTitleDetailView: View {
         let theaterItem = model.snapshot?.theaterSharingEnabled == true ? resolvedLibraryItem : nil
         let hasLibraryTitle = resolvedLibraryItem != nil || state?.isInLibrary == true
         let showGet = canFindReleases && !hasLibraryTitle
-        let showMore = state != nil || theaterItem != nil || trailerRequest != nil || (hasLibraryTitle && canFindReleases)
+        let showMore = state != nil || theaterItem != nil || (hasLibraryTitle && canFindReleases)
 
         if playableMovie != nil || showGet || showMore {
             HStack(spacing: 8) {
@@ -962,7 +972,6 @@ struct CargoTitleDetailView: View {
     private func pageHandlers(canFindReleases: Bool) -> [CargoTitleAction: () -> Void] {
         var handlers: [CargoTitleAction: () -> Void] = [:]
         if canFindReleases { handlers[.findReleases] = findReleases }
-        if trailerRequest != nil { handlers[.watchTrailer] = { showingTrailer = true } }
         return handlers
     }
 
@@ -1010,6 +1019,26 @@ struct CargoTitleDetailView: View {
     private var trailerRequest: URLRequest? {
         guard let url = enrichment?.trailerURL else { return nil }
         return CargoTrailerEmbed.playbackRequest(for: url, bundleID: Bundle.main.bundleIdentifier)
+    }
+
+    private func trailerArtworkButton<Artwork: View>(@ViewBuilder artwork: () -> Artwork) -> some View {
+        Button {
+            showingTrailer = true
+        } label: {
+            artwork()
+                .overlay {
+                    Label("Watch Trailer", systemImage: "play.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Play trailer")
     }
 
     private func capsuleChip(_ text: String) -> some View {
