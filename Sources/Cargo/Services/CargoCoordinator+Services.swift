@@ -25,7 +25,7 @@ extension CargoCoordinator {
             remote: { try await $0.setServices(services) },
             local: { try await $0.setServices(CargoServicesSetRequest(services: services)) }
         )
-        advisorReport = nil
+        watchlistServiceReport = nil
         return config
     }
 
@@ -35,9 +35,11 @@ extension CargoCoordinator {
 
     /// Builds a fresh report and keeps it for the Watchlist filter.
     @discardableResult
-    func refreshAdvisor() async throws -> CargoAdvisorReport {
-        let report = try await servicesCall(remote: { try await $0.advisorReport() }, local: { try await $0.advisorReport() })
-        advisorReport = report
+    func refreshWatchlistServices() async throws -> CargoWatchlistServiceReport {
+        let report = try await servicesCall(
+            remote: { try await $0.watchlistServiceReport() }, local: { try await $0.watchlistServiceReport() }
+        )
+        watchlistServiceReport = report
         return report
     }
 }

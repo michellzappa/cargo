@@ -3,14 +3,14 @@ import XCTest
 import CargoRemoteKit
 @testable import Cargo
 
-final class ServiceAdvisorTests: XCTestCase {
+final class WatchlistServicesTests: XCTestCase {
     private func offer(_ id: Int, _ name: String, _ kind: CargoOfferKind = .stream) -> CargoTitleOffer {
         CargoTitleOffer(providerID: id, name: name, kind: kind)
     }
 
-    private func report(mine: [CargoMyService]) -> CargoAdvisorReport {
+    private func report(mine: [CargoMyService]) -> CargoWatchlistServiceReport {
         let netflix = offer(8, "Netflix"), disney = offer(337, "Disney Plus"), max = offer(1899, "Max")
-        return CargoServiceAdvisor.report(
+        return CargoWatchlistServices.report(
             region: "NL",
             titles: [
                 .init(key: "tmdb:movie:1", offers: [netflix]),
@@ -24,23 +24,6 @@ final class ServiceAdvisorTests: XCTestCase {
         )
     }
 
-    func testCountsAndCostPerTitle() {
-        let result = report(mine: [CargoMyService(providerID: 8, name: "Netflix", monthlyPrice: 12), CargoMyService(providerID: 337, name: "Disney+", monthlyPrice: 9)])
-        XCTAssertEqual(result.watchlistCount, 6)
-        let netflix = result.rows.first { $0.providerID == 8 }
-        XCTAssertEqual(netflix?.titleCount, 2)
-        XCTAssertEqual(netflix?.costPerTitle, 6)
-        XCTAssertEqual(result.rows.first { $0.providerID == 337 }?.titleCount, 1)
-    }
-
-    func testPauseAndAddCandidates() {
-        let result = report(mine: [CargoMyService(providerID: 8, name: "Netflix", monthlyPrice: 12), CargoMyService(providerID: 337, name: "Disney+", monthlyPrice: 9)])
-        XCTAssertEqual(result.pauseCandidate?.name, "Disney+")
-        XCTAssertEqual(result.addCandidate?.name, "Max")
-        XCTAssertEqual(result.addCandidate?.titleCount, 3)
-        XCTAssertTrue(result.suggestions.contains { $0.contains("first to pause") })
-    }
-
     func testStatuses() {
         let result = report(mine: [CargoMyService(providerID: 8, name: "Netflix")])
         XCTAssertEqual(result.statuses["tmdb:movie:1"], .onMine)
@@ -48,10 +31,9 @@ final class ServiceAdvisorTests: XCTestCase {
         XCTAssertEqual(result.statuses["tmdb:movie:5"], .notStreaming)
     }
 
-    func testNoServicesGivesNoPauseCandidate() {
-        let result = report(mine: [])
-        XCTAssertNil(result.pauseCandidate)
-        XCTAssertEqual(result.addCandidate?.name, "Max")
+    func testCountsCheckedAndUnchecked() {
+        XCTAssertEqual(report(mine: []).watchlistCount, 6)
+        XCTAssertEqual(report(mine: []).statuses["tmdb:movie:1"], .notOnMine)
     }
 
     func testSummaryText() {
@@ -69,24 +51,23 @@ final class ServiceAdvisorTests: XCTestCase {
 
     func testSanitizedServices() {
         let cleaned = CargoMyService.sanitized([
-            CargoMyService(providerID: 8, name: " Netflix ", monthlyPrice: 12.5),
+            CargoMyService(providerID: 8, name: " Netflix "),
             CargoMyService(providerID: 8, name: "Dupe"),
             CargoMyService(providerID: 0, name: "Bad ID"),
-            CargoMyService(providerID: 9, name: "Bad price", monthlyPrice: -3)
+            CargoMyService(providerID: 9, name: "Prime Video")
         ])
         XCTAssertEqual(cleaned.map(\.providerID), [8, 9])
         XCTAssertEqual(cleaned[0].name, "Netflix")
-        XCTAssertNil(cleaned[1].monthlyPrice)
     }
 
     func testCLIAndMCPNames() throws {
         XCTAssertTrue(CargoMCP.toolNames.contains("cargo_services"))
         XCTAssertTrue(CargoMCP.toolNames.contains("cargo_availability"))
-        XCTAssertTrue(CargoMCP.toolNames.contains("cargo_advisor"))
+        XCTAssertFalse(CargoMCP.toolNames.contains("cargo_advisor"))
         XCTAssertEqual(
-            try CargoMCP.cliArguments(forTool: "cargo_services", input: ["action": "set", "provider_id": 8, "price": 12.5]),
-            ["services", "set", "8", "--price", "12.5"]
+            try CargoMCP.cliArguments(forTool: "cargo_services", input: ["action": "set", "provider_id": 8]),
+            ["services", "set", "8"]
         )
-        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_advisor", input: [:]), ["advisor"])
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_watchlist_services", input: [:]), ["watchlist-services"])
     }
 }

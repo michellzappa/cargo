@@ -165,7 +165,7 @@ struct CargoTVOSLibraryGridView: View {
 
 extension CargoTVOSClientModel {
     /// The titles Cargo saved, newest first. The Watchlist hides watched titles and the titles the shared
-    /// visibility rule hides. The imported IMDb list is read only and stays out, like on the Mac advisor.
+    /// visibility rule hides. The imported IMDb list is read only and stays out, like on the Mac Watchlist.
     var watchlistHits: [CargoIMDbLiteSearchHit] {
         (snapshot?.imdbLiteBookmarks ?? [])
             .sorted { $0.savedAt > $1.savedAt }

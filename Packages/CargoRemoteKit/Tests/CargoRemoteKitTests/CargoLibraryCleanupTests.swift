@@ -269,22 +269,6 @@ final class CargoLibraryCleanupTests: XCTestCase {
         XCTAssertFalse(CargoTitleMenu.items(for: state).map(\.action).contains(.keep))
     }
 
-    // MARK: Advisor text
-
-    func testAdvisorSentenceHandlesOneTitle() {
-        let max = CargoTitleOffer(providerID: 1899, name: "Max", kind: .stream)
-        let result = CargoServiceAdvisor.report(
-            region: "NL", titles: [.init(key: "tmdb:tv:3", offers: [max])], unchecked: 0,
-            mine: [CargoMyService(providerID: 8, name: "Netflix")]
-        )
-        XCTAssertTrue(result.suggestions.contains("1 title from your Watchlist is not on your services."))
-        let two = CargoServiceAdvisor.report(
-            region: "NL", titles: [.init(key: "tmdb:tv:3", offers: [max]), .init(key: "tmdb:tv:4", offers: [max])],
-            unchecked: 0, mine: [CargoMyService(providerID: 8, name: "Netflix")]
-        )
-        XCTAssertTrue(two.suggestions.contains("2 titles from your Watchlist are not on your services."))
-    }
-
     // MARK: Grace period
 
     func testOldDoneDateWaitsFromActiveSince() {

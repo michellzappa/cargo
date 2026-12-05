@@ -1,38 +1,31 @@
 import Foundation
 
-// My streaming services, per-title availability, and the subscription advisor.
+// My streaming services, per-title availability, and the Watchlist service status.
 // The resident owns the data. Clients read it through the API and render the
 // strings from here, so Mac, iPhone, Apple TV, `cargoctl` and MCP agree.
 
-/// One streaming service mz pays for. `providerID` is the stable TMDB provider ID.
+/// One streaming service mz has. `providerID` is the stable TMDB provider ID.
 public struct CargoMyService: Codable, Hashable, Identifiable, Sendable {
     public let providerID: Int
     public var name: String
-    /// Monthly price in euros. Nil when mz did not enter one.
-    public var monthlyPrice: Double?
 
     public var id: Int { providerID }
 
-    public init(providerID: Int, name: String, monthlyPrice: Double? = nil) {
+    public init(providerID: Int, name: String) {
         self.providerID = providerID
         self.name = name
-        self.monthlyPrice = monthlyPrice
     }
 
-    /// Largest monthly price the resident accepts.
-    public static let maxPrice = 1_000.0
     public static let maxCount = 40
 
-    /// Drops invalid and duplicate entries and bad prices. Order stays.
+    /// Drops invalid and duplicate entries. Order stays.
     public static func sanitized(_ services: [CargoMyService]) -> [CargoMyService] {
         var seen = Set<Int>()
         var result: [CargoMyService] = []
         for service in services where service.providerID > 0 && seen.insert(service.providerID).inserted {
             let name = service.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, name.count <= 80 else { continue }
-            var price = service.monthlyPrice
-            if let value = price, !(value.isFinite && value >= 0 && value <= maxPrice) { price = nil }
-            result.append(CargoMyService(providerID: service.providerID, name: name, monthlyPrice: price))
+            result.append(CargoMyService(providerID: service.providerID, name: name))
             if result.count == maxCount { break }
         }
         return result
@@ -53,7 +46,7 @@ public struct CargoServicesConfig: Codable, Equatable, Sendable {
     }
 }
 
-/// Replaces the list of services mz pays for.
+/// Replaces the list of services mz has.
 public struct CargoServicesSetRequest: Codable, Equatable, Sendable {
     public let services: [CargoMyService]
 
@@ -131,60 +124,27 @@ public enum CargoWatchlistServiceStatus: String, Codable, Sendable {
     case onMine, notOnMine, notStreaming
 }
 
-/// One row of the advisor: a service and how many watchlist titles it streams.
-public struct CargoAdvisorServiceRow: Codable, Equatable, Identifiable, Sendable {
-    public let providerID: Int
-    public let name: String
-    public let isMine: Bool
-    public let titleCount: Int
-    public let monthlyPrice: Double?
-    /// Monthly price divided by the title count. Nil without a price or without titles.
-    public let costPerTitle: Double?
-    public var id: Int { providerID }
-
-    public init(providerID: Int, name: String, isMine: Bool, titleCount: Int, monthlyPrice: Double?, costPerTitle: Double?) {
-        self.providerID = providerID
-        self.name = name
-        self.isMine = isMine
-        self.titleCount = titleCount
-        self.monthlyPrice = monthlyPrice
-        self.costPerTitle = costPerTitle
-    }
-}
-
-public struct CargoAdvisorReport: Codable, Equatable, Sendable {
+/// Where each Watchlist title stands against mz's services. It fills the
+/// "On My Services" badges and the Watchlist service filter.
+public struct CargoWatchlistServiceReport: Codable, Equatable, Sendable {
     public let region: String
-    /// Watchlist titles the advisor looked at.
+    /// Watchlist titles the report looked at.
     public let watchlistCount: Int
-    /// Titles TMDB could not check right now. They count in no row.
+    /// Titles TMDB could not check right now. They have no status.
     public let unchecked: Int
-    /// Mz's services first, then the top services he does not have.
-    public let rows: [CargoAdvisorServiceRow]
     /// Keyed by the title ID (`tmdb:movie:603`).
     public let statuses: [String: CargoWatchlistServiceStatus]
-    public let pauseCandidate: CargoAdvisorServiceRow?
-    public let addCandidate: CargoAdvisorServiceRow?
-    /// Plain sentences, ready to show.
-    public let suggestions: [String]
 
-    public init(
-        region: String, watchlistCount: Int, unchecked: Int, rows: [CargoAdvisorServiceRow],
-        statuses: [String: CargoWatchlistServiceStatus], pauseCandidate: CargoAdvisorServiceRow?,
-        addCandidate: CargoAdvisorServiceRow?, suggestions: [String]
-    ) {
+    public init(region: String, watchlistCount: Int, unchecked: Int, statuses: [String: CargoWatchlistServiceStatus]) {
         self.region = region
         self.watchlistCount = watchlistCount
         self.unchecked = unchecked
-        self.rows = rows
         self.statuses = statuses
-        self.pauseCandidate = pauseCandidate
-        self.addCandidate = addCandidate
-        self.suggestions = suggestions
     }
 }
 
-/// The advisor math. Pure: no network, no state.
-public enum CargoServiceAdvisor {
+/// The Watchlist status math. Pure: no network, no state.
+public enum CargoWatchlistServices {
     public struct Title: Sendable {
         public let key: String
         public let offers: [CargoTitleOffer]
@@ -194,79 +154,18 @@ public enum CargoServiceAdvisor {
         }
     }
 
-    /// How many services he does not have the advisor lists.
-    public static let otherLimit = 5
-
     public static func report(
         region: String, titles: [Title], unchecked: Int, mine: [CargoMyService]
-    ) -> CargoAdvisorReport {
+    ) -> CargoWatchlistServiceReport {
         let mineIDs = Set(mine.map(\.providerID))
-        var counts: [Int: Int] = [:]
-        var names: [Int: String] = [:]
         var statuses: [String: CargoWatchlistServiceStatus] = [:]
         for title in titles {
             let ids = Set(title.offers.map(\.providerID))
-            for offer in title.offers where names[offer.providerID] == nil { names[offer.providerID] = offer.name }
-            for id in ids { counts[id, default: 0] += 1 }
             statuses[title.key] = ids.isEmpty ? .notStreaming : (ids.isDisjoint(with: mineIDs) ? .notOnMine : .onMine)
         }
-
-        func row(_ id: Int, name: String, price: Double?, isMine: Bool) -> CargoAdvisorServiceRow {
-            let count = counts[id] ?? 0
-            let perTitle = (price != nil && count > 0) ? price.map { $0 / Double(count) } : nil
-            return CargoAdvisorServiceRow(
-                providerID: id, name: name, isMine: isMine, titleCount: count, monthlyPrice: price, costPerTitle: perTitle
-            )
-        }
-        let mineRows = mine.map { row($0.providerID, name: $0.name, price: $0.monthlyPrice, isMine: true) }
-            .sorted { ($0.titleCount, $1.name) > ($1.titleCount, $0.name) }
-        let otherRows = counts.filter { !mineIDs.contains($0.key) }
-            .map { row($0.key, name: names[$0.key] ?? "Service \($0.key)", price: nil, isMine: false) }
-            .sorted { $0.titleCount != $1.titleCount ? $0.titleCount > $1.titleCount : $0.name < $1.name }
-            .prefix(otherLimit)
-
-        // Pause candidate: fewest titles; the higher price wins a tie.
-        let pause = mineRows.min {
-            if $0.titleCount != $1.titleCount { return $0.titleCount < $1.titleCount }
-            return ($0.monthlyPrice ?? 0) > ($1.monthlyPrice ?? 0)
-        }
-        let add = otherRows.first
-
-        var suggestions: [String] = []
-        if titles.isEmpty {
-            suggestions.append("Your Watchlist has no titles to check yet.")
-        } else {
-            if let pause {
-                var text = "\(pause.name) streams \(titleWord(pause.titleCount)) from your Watchlist. It is the first to pause."
-                if let price = pause.monthlyPrice { text += " You pay \(euro(price)) a month." }
-                suggestions.append(text)
-            } else {
-                suggestions.append("Add your services in Settings to get a pause suggestion.")
-            }
-            if let add {
-                suggestions.append("\(add.name) streams \(titleWord(add.titleCount)) from your Watchlist. It is the best service to add.")
-            }
-            let off = statuses.values.filter { $0 == .notOnMine }.count
-            if !mine.isEmpty {
-                suggestions.append("\(titleWord(off)) from your Watchlist \(off == 1 ? "is" : "are") not on your services.")
-            }
-        }
-        if unchecked > 0 {
-            suggestions.append("\(titleWord(unchecked)) could not be checked. Try again later.")
-        }
-        return CargoAdvisorReport(
-            region: region, watchlistCount: titles.count + unchecked, unchecked: unchecked,
-            rows: mineRows + otherRows, statuses: statuses, pauseCandidate: pause, addCandidate: add,
-            suggestions: suggestions
+        return CargoWatchlistServiceReport(
+            region: region, watchlistCount: titles.count + unchecked, unchecked: unchecked, statuses: statuses
         )
-    }
-
-    public static func euro(_ value: Double) -> String {
-        String(format: "€%.2f", value)
-    }
-
-    private static func titleWord(_ count: Int) -> String {
-        count == 1 ? "1 title" : "\(count) titles"
     }
 }
 
@@ -283,8 +182,8 @@ extension CargoRemoteAPIClient {
         try await post("v1/availability", body: CargoAvailabilityRequest(key: key))
     }
 
-    public func advisorReport() async throws -> CargoAdvisorReport {
-        try await post("v1/services/advisor", body: [String: String]())
+    public func watchlistServiceReport() async throws -> CargoWatchlistServiceReport {
+        try await post("v1/services/watchlist", body: [String: String]())
     }
 }
 

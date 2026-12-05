@@ -477,9 +477,9 @@ final class CargoRemoteAPIRouter {
         case "/v1/availability":
             let payload = try imdbLiteRequest(CargoAvailabilityRequest.self, from: request)
             return success(try await servicesProvider().availability(key: payload.key), requestID: requestID)
-        case "/v1/services/advisor":
+        case "/v1/services/watchlist":
             _ = try imdbLiteRequest([String: String].self, from: request)
-            return success(try await servicesProvider().advisorReport(), requestID: requestID)
+            return success(try await servicesProvider().watchlistServiceReport(), requestID: requestID)
         case "/v1/imdb-lite/companies":
             let payload = try imdbLiteRequest(CargoAPISearchRequest.self, from: request)
             let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)

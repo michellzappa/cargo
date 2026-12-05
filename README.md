@@ -18,7 +18,7 @@ One Mac holds the library. Cargo calls it the **resident**. It downloads, organi
 - **Library.** Movies, TV Shows and your own shelves, such as Documentaries. A shelf can take new files by genre. Play on this device or on an Apple TV, with subtitles and resume from where you stopped on any screen.
 - **Clean-up.** When you finish a title, Cargo can move it to the Trash after a wait you set. Titles leave only after a Leaving Soon notice, and **Keep Forever** holds a title on the SSD.
 - **Subscriptions.** Follow a series or a feed. See upcoming episodes and track each release in the episode ledger.
-- **My services.** Tell Cargo which streaming services you pay for. Title pages show where a title streams, and the advisor shows which services your Watchlist uses most.
+- **My services.** Tell Cargo which streaming services you have. Title pages show where a title streams, and the Watchlist marks the titles on your services.
 - **Theater.** Share an expiring link to one title from your library. It plays in a browser.
 - **Diagnostics.** See each stream, the device that plays it, its bitrate, and how much CPU Cargo uses.
 

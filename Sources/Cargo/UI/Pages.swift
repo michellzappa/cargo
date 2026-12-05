@@ -1168,8 +1168,8 @@ final class WatchlistPageViewController: PageViewController {
             grid.view.bottomAnchor.constraint(equalTo: list.view.bottomAnchor)
         ])
         reload()
-        // The advisor fills the service filter and badges. It reads the cache, so this costs few TMDB calls.
-        Task { [coordinator] in _ = try? await coordinator.refreshAdvisor() }
+        // The service report fills the service filter and badges. It reads the cache, so this costs few TMDB calls.
+        Task { [coordinator] in _ = try? await coordinator.refreshWatchlistServices() }
     }
 
     override func reload() {
@@ -1216,9 +1216,9 @@ final class WatchlistPageViewController: PageViewController {
         reload()
     }
 
-    /// Where a saved title stands against mz's services. Nil until the advisor has run.
+    /// Where a saved title stands against mz's services. Nil until the service report has run.
     private func serviceStatus(of bookmark: CargoIMDbLiteBookmark) -> CargoWatchlistServiceStatus? {
-        coordinator.advisorReport?.statuses[bookmark.id]
+        coordinator.watchlistServiceReport?.statuses[bookmark.id]
     }
 
     private func sorted(_ items: [IMDbWatchlistItem], state: CargoState) -> [IMDbWatchlistItem] {
