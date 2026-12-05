@@ -3,25 +3,50 @@ import Foundation
 
 extension CargoRemoteController {
     /// Fetches the page, pulls out the titles, matches them to TMDB and returns a
-    /// review. It changes nothing in Cargo's state.
-    func listImportExtract(url rawURL: String, clientID: UUID?) async throws -> CargoListImportReview {
+    /// review. It changes nothing in Cargo's state. A page the iPhone captured in
+    /// Safari (`pageHTML`) replaces the fetch. With a `progressID`, each milestone
+    /// goes to the progress store, and a cancel there stops the read.
+    func listImportExtract(_ request: CargoListImportExtractRequest, clientID: UUID?) async throws -> CargoListImportReview {
+        let rawURL = request.url
         let provider = try imdbLiteProvider()
+        let store = coordinator.listImportProgressStore
+        let progressKey = request.progressID.map { CargoListImportProgressStore.key(id: $0, clientID: clientID) }
+        if let progressKey { store.begin(progressKey) }
+        defer { if let progressKey { store.end(progressKey) } }
+        let report: @Sendable (CargoListImportProgress) async throws -> Void = { progress in
+            guard let progressKey else { return }
+            try await store.update(progressKey, progress)
+        }
+
+        let captured = request.pageHTML.map(CargoListImportExtractRequest.trimmedPage).flatMap { $0.isEmpty ? nil : $0 }
         let page: (url: URL, html: String)
         let output: CargoListExtraction.Output
         let pageTitle: String?
         do {
             let url = try CargoListFetcher.validated(rawURL)
-            page = try await CargoListFetcher.fetch(url)
+            if let captured {
+                page = (url, captured)
+            } else {
+                try await report(CargoListImportProgress(stage: .loading))
+                page = try await CargoListFetcher.fetch(url)
+            }
             pageTitle = CargoListPage.pageTitle(page.html)
-            output = try await CargoListExtraction.run(html: page.html, pageTitle: pageTitle)
+            output = try await CargoListExtraction.run(html: page.html, pageTitle: pageTitle, progress: report)
         } catch let error as CargoListImportError {
             throw CargoRemoteAPIError.commandFailed(error.localizedDescription)
+        } catch is CancellationError {
+            throw CargoRemoteAPIError.commandFailed("The read was stopped.")
         }
 
         var matched: [Int: (hit: CargoIMDbLiteSearchHit, confidence: Double)] = [:]
         let titles = output.titles
         for batchStart in stride(from: 0, to: titles.count, by: 6) {
             try Task.checkCancellation()
+            do {
+                try await report(CargoListImportProgress(stage: .matching, completed: batchStart, total: titles.count))
+            } catch {
+                throw CargoRemoteAPIError.commandFailed("The read was stopped.")
+            }
             let batch = Array(titles.enumerated())[batchStart..<min(batchStart + 6, titles.count)]
             await withTaskGroup(of: (Int, (hit: CargoIMDbLiteSearchHit, confidence: Double)?).self) { group in
                 for (index, item) in batch {
@@ -61,12 +86,27 @@ extension CargoRemoteController {
         let unmatched = titles.indices.filter { matched[$0] == nil }.map {
             CargoListImportUnmatched(title: titles[$0].title, year: titles[$0].year, blurb: titles[$0].blurb)
         }
+        let notice = CargoListPage.captureNotice(
+            fromDevice: captured != nil, asksToSignIn: output.asksToSignIn, titleCount: titles.count,
+            matchCount: matches.count, unmatchedCount: unmatched.count
+        )
         let review = CargoListImportReview(
             sourceURL: page.url.absoluteString, sourceName: CargoListPage.siteName(page.html, url: page.url),
-            pageTitle: pageTitle, method: output.method, matches: matches, unmatched: unmatched, truncated: output.truncated
+            pageTitle: pageTitle, method: output.method, matches: matches, unmatched: unmatched, truncated: output.truncated,
+            notice: notice, incomplete: output.incomplete ? true : nil
         )
         coordinator.listImportReviews.store(review, requestedURL: rawURL.trimmingCharacters(in: .whitespacesAndNewlines))
         return review
+    }
+
+    /// The last milestone of a read in progress, or nil when no read has this ID.
+    func listImportProgress(id: String, clientID: UUID?) -> CargoListImportProgress? {
+        coordinator.listImportProgressStore.progress(CargoListImportProgressStore.key(id: id, clientID: clientID))
+    }
+
+    /// Asks a read in progress to stop at its next milestone.
+    func listImportCancel(id: String, clientID: UUID?) {
+        coordinator.listImportProgressStore.cancel(CargoListImportProgressStore.key(id: id, clientID: clientID))
     }
 
     /// Adds the chosen titles from a stored review to Cargo's own watchlist, with provenance.

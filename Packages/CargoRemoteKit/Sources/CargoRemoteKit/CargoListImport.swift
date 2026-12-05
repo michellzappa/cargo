@@ -56,9 +56,85 @@ extension CargoRemoteSnapshot {
 }
 
 public struct CargoListImportExtractRequest: Codable, Equatable, Sendable {
-    public let url: String
+    /// The largest page capture a client sends, in UTF-8 bytes. The resident HTTP
+    /// server takes 256 KB per request, and JSON escapes add to the size.
+    public static let maxPageHTMLBytes = 150_000
 
-    public init(url: String) { self.url = url }
+    /// The capture cut to `maxPageHTMLBytes`.
+    public static func trimmedPage(_ html: String) -> String {
+        guard html.utf8.count > maxPageHTMLBytes else { return html }
+        return String(decoding: html.utf8.prefix(maxPageHTMLBytes), as: UTF8.self)
+    }
+
+    public let url: String
+    /// The page as the person saw it, captured by the iPhone Share extension in
+    /// Safari. When it is present, the resident reads it and does not load the URL.
+    public let pageHTML: String?
+    /// A client-made ID. The client asks `/v1/list-import/progress` with it while
+    /// the resident reads, and `/v1/list-import/cancel` stops the read.
+    public let progressID: String?
+
+    public init(url: String, pageHTML: String? = nil, progressID: String? = nil) {
+        self.url = url
+        self.pageHTML = pageHTML
+        self.progressID = progressID
+    }
+}
+
+/// How far the resident is with one read. The client polls it while it waits.
+public struct CargoListImportProgress: Codable, Equatable, Sendable {
+    public enum Stage: String, Codable, Sendable {
+        /// The resident loads the page from the web.
+        case loading
+        /// The resident finds the titles in the page, part by part.
+        case reading
+        /// The resident matches the titles to TMDB.
+        case matching
+    }
+
+    public let stage: Stage
+    public let completed: Int
+    public let total: Int
+
+    public init(stage: Stage, completed: Int = 0, total: Int = 0) {
+        self.stage = stage
+        self.completed = max(0, min(completed, total))
+        self.total = max(0, total)
+    }
+
+    /// 0 to 1, or nil when the stage has no count.
+    public var fraction: Double? {
+        total > 0 ? Double(completed) / Double(total) : nil
+    }
+
+    public var text: String {
+        switch stage {
+        case .loading:
+            return "Loading the page."
+        case .reading:
+            return total > 1 ? "Finding titles: part \(min(completed + 1, total)) of \(total)." : "Finding titles."
+        case .matching:
+            return total > 0 ? "Matching titles: \(completed) of \(total)." : "Matching titles."
+        }
+    }
+}
+
+public struct CargoListImportProgressRequest: Codable, Equatable, Sendable {
+    public let id: String
+
+    public init(id: String) { self.id = id }
+
+    /// A progress ID is short and plain, such as a UUID string.
+    public var isValid: Bool {
+        !id.isEmpty && id.count <= 64 && id.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+    }
+}
+
+public struct CargoListImportProgressResponse: Codable, Equatable, Sendable {
+    /// Nil when the resident has no read with this ID: not started yet, or ended.
+    public let progress: CargoListImportProgress?
+
+    public init(progress: CargoListImportProgress?) { self.progress = progress }
 }
 
 /// One title the page named, matched to TMDB.
@@ -89,11 +165,19 @@ public struct CargoListImportMatch: Codable, Equatable, Identifiable, Sendable {
         self.isWatched = isWatched
     }
 
-    public static let defaultSelectionConfidence = 0.6
+    /// The lowest confidence the review ticks. A title read from structured page
+    /// data counts as sure with an exact name. A title the model read from page
+    /// text needs the name and the year to agree.
+    public static func defaultSelectionConfidence(for method: CargoListImportReview.Method) -> Double {
+        switch method {
+        case .structured: 0.85
+        case .model: 0.9
+        }
+    }
 
     /// The review ticks a match when it is sure and the title is new to Cargo.
-    public var isSelectedByDefault: Bool {
-        confidence >= Self.defaultSelectionConfidence && !inLibrary && !onWatchlist && !isWatched
+    public func isSelectedByDefault(method: CargoListImportReview.Method) -> Bool {
+        confidence >= Self.defaultSelectionConfidence(for: method) && !inLibrary && !onWatchlist && !isWatched
     }
 
     /// Titles the user cannot add: watched wins over the watchlist.
@@ -132,10 +216,16 @@ public struct CargoListImportReview: Codable, Equatable, Sendable {
     public let unmatched: [CargoListImportUnmatched]
     /// True when the page was longer than Cargo reads or listed more titles than it keeps.
     public let truncated: Bool
+    /// Why the review may not show the list, such as a sign-in page or a page
+    /// with no list. When it is set, the review ticks nothing.
+    public let notice: String?
+    /// True when part of the page could not be read. The read is complete, but the list may miss titles.
+    public let incomplete: Bool?
 
     public init(
         sourceURL: String, sourceName: String, pageTitle: String?, method: Method,
-        matches: [CargoListImportMatch], unmatched: [CargoListImportUnmatched], truncated: Bool
+        matches: [CargoListImportMatch], unmatched: [CargoListImportUnmatched], truncated: Bool,
+        notice: String? = nil, incomplete: Bool? = nil
     ) {
         self.sourceURL = sourceURL
         self.sourceName = sourceName
@@ -144,6 +234,24 @@ public struct CargoListImportReview: Codable, Equatable, Sendable {
         self.matches = matches
         self.unmatched = unmatched
         self.truncated = truncated
+        self.notice = notice
+        self.incomplete = incomplete
+    }
+
+    /// The keys the review ticks when it opens. Nothing when the capture has no usable list.
+    public var defaultSelection: Set<String> {
+        guard notice == nil else { return [] }
+        return Set(matches.filter { $0.isSelectedByDefault(method: method) }.map(\.id))
+    }
+
+    /// True when the read finished but the list may miss titles.
+    public var isPartial: Bool { truncated || incomplete == true }
+
+    /// One line for a partial list, or nil when Cargo read the whole page.
+    public var partialText: String? {
+        if incomplete == true { return "Partial list: Cargo could not read part of the page." }
+        if truncated { return "Partial list: the page is longer than Cargo reads." }
+        return nil
     }
 }
 
@@ -172,12 +280,33 @@ public struct CargoListImportResult: Codable, Equatable, Sendable {
 
 extension CargoRemoteAPIClient {
     public func listImportExtract(url: String) async throws -> CargoListImportReview {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await listImportExtract(CargoListImportExtractRequest(url: url))
+    }
+
+    public func listImportExtract(_ request: CargoListImportExtractRequest) async throws -> CargoListImportReview {
+        let trimmed = request.url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count <= 2048, let parsed = URL(string: trimmed),
               ["http", "https"].contains(parsed.scheme?.lowercased()), parsed.host != nil else {
             throw ClientError.invalidRequest
         }
-        return try await post("v1/list-import/extract", body: CargoListImportExtractRequest(url: trimmed), timeout: 300)
+        let page = request.pageHTML.map(CargoListImportExtractRequest.trimmedPage)
+        let body = CargoListImportExtractRequest(url: trimmed, pageHTML: page, progressID: request.progressID)
+        return try await post("v1/list-import/extract", body: body, timeout: 300)
+    }
+
+    /// How far the resident is with a read. Nil when it has no read with this ID.
+    public func listImportProgress(id: String) async throws -> CargoListImportProgress? {
+        let response: CargoListImportProgressResponse = try await post(
+            "v1/list-import/progress", body: CargoListImportProgressRequest(id: id), timeout: 10
+        )
+        return response.progress
+    }
+
+    /// Stops a read. The extract call then fails as cancelled.
+    public func listImportCancel(id: String) async throws {
+        let _: CargoListImportProgressResponse = try await post(
+            "v1/list-import/cancel", body: CargoListImportProgressRequest(id: id), timeout: 10
+        )
     }
 
     public func listImportConfirm(_ request: CargoListImportConfirmRequest) async throws -> CargoListImportResult {

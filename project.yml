@@ -141,6 +141,9 @@ targets:
       - path: Sources/CargoShared
         includes:
           - CargoListImportView.swift
+      # Safari runs this file in the shared page and hands the capture to the extension.
+      - path: Resources/CargoIOSShare/CargoShareCapture.js
+        buildPhase: resources
     dependencies:
       - package: CargoRemoteKit
         product: CargoRemoteKit
