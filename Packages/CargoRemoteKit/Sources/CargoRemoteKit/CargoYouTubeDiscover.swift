@@ -562,7 +562,7 @@ public enum CargoDiscoverRanker {
         return order.compactMap { best[$0] }
     }
 
-    static func ageDays(_ date: Date, now: Date) -> Double { now.timeIntervalSince(date) / 86_400 }
+    public static func ageDays(_ date: Date, now: Date) -> Double { now.timeIntervalSince(date) / 86_400 }
 }
 
 // MARK: - Signal log
