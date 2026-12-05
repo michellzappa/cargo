@@ -1134,7 +1134,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         listStack.alignment = .leading
         listStack.spacing = 6
         fullWidthRow(listStack)
-        note("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed.")
+        note("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. When a title fits a shelf with the Music genre and another shelf, a performance (a concert, an opera, a ballet) goes to the Music shelf and a story goes to the other one. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed.")
 
         section("TMDB")
         tmdbKeyField.delegate = self
