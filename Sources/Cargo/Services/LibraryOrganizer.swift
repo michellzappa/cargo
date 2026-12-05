@@ -150,14 +150,35 @@ enum LibraryOrganizer {
         library: [LibraryItem],
         metadata: [String: TMDBMetadata]
     ) -> URL? {
-        let wanted = displayTitle(for: fileName)
+        PosterIndex(library: library, metadata: metadata).posterURL(for: fileName)
+    }
 
-        if let item = library.first(where: { CargoTitleMatch.matches($0.displayTitle, wanted) }),
-           let poster = metadata[item.id]?.posterURL {
-            return poster
+    /// The poster rule with every title normalized once. The snapshot asks it
+    /// for each transfer, file and copy job, so a lookup only compares strings.
+    struct PosterIndex {
+        private let library: [(title: String, poster: URL?)]
+        private let metadata: [(title: String, poster: URL?)]
+
+        init(library: [LibraryItem], metadata: [String: TMDBMetadata]) {
+            self.library = library.map { (CargoTitleMatch.normalize($0.displayTitle), metadata[$0.id]?.posterURL) }
+            self.metadata = metadata.values.map { (CargoTitleMatch.normalize($0.title), $0.posterURL) }
         }
 
-        return metadata.values.first(where: { CargoTitleMatch.matches($0.title, wanted) })?.posterURL
+        func posterURL(for fileName: String) -> URL? {
+            posterURL(forTitle: LibraryOrganizer.displayTitle(for: fileName))
+        }
+
+        func posterURL(forTitle wanted: String) -> URL? {
+            let needle = CargoTitleMatch.normalize(wanted)
+            func matches(_ title: String) -> Bool {
+                (!needle.isEmpty && " \(title) ".contains(" \(needle) "))
+                    || (!title.isEmpty && " \(needle) ".contains(" \(title) "))
+            }
+            if let item = library.first(where: { matches($0.title) }), let poster = item.poster {
+                return poster
+            }
+            return metadata.first(where: { matches($0.title) })?.poster
+        }
     }
 
     private static func episodeMarker(in fileName: String) -> (season: Int, marker: String, prefix: String)? {
