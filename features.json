@@ -177,7 +177,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "cargoctl reads the same data with imdb-lite."
+      "notes": "A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite."
     },
     {
       "id": "title-menu",
@@ -808,16 +808,16 @@
     },
     {
       "id": "tv-focus",
-      "name": "Gold focus glow on the active title",
+      "name": "Soft gold focus glow behind the active title",
       "area": "Remote control and screens",
       "surfaces": {
         "mac": "no",
         "ios": "no",
-        "tv": "partial",
+        "tv": "ships",
         "cli": "no"
       },
       "refs": [
-        "cargo#192"
+        "cargo#268"
       ]
     },
     {
@@ -844,7 +844,8 @@
         "ios": "ships",
         "tv": "ships",
         "cli": "ships"
-      }
+      },
+      "notes": "Apple TV centers search progress in the results area."
     },
     {
       "id": "get-season",

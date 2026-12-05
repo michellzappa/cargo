@@ -39,7 +39,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Title page with credits, seasons and episodes | ✓ | ✓ | ✓ | ✓ | cargoctl reads the same data with imdb-lite. |
+| Title page with credits, seasons and episodes | ✓ | ✓ | ✓ | ✓ | A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite. |
 | One title menu: Play, Get, Watch Status and More | ✓ | ✓ | ✓ | – | Apple TV lists fewer actions. cargoctl has its own commands. |
 | Title marks: Library, Watchlist, watched, Not Interested | ✓ | ✓ | ✓ | ✓ |  |
 | Watch Trailer | ✓ | ✓ | – | – |  |
@@ -113,14 +113,14 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Tell the controller when a command is not picked up | ○ | ○ | – | ○ | cargo#64 |
 | iPhone as a screen that others control | – | ○ | – | – | cargo#65 |
 | Profiles on Apple TV | – | – | ○ | – | cargo#175 |
-| Gold focus glow on the active title | – | – | ◐ | – | cargo#192 |
+| Soft gold focus glow behind the active title | – | – | ✓ | – | cargo#268 |
 | Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ◐ | – | cargo#209, cargo#201 |
 
 ## Get and releases
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Get: find releases in Chill and send one to Put.io | ✓ | ✓ | ✓ | ✓ |  |
+| Get: find releases in Chill and send one to Put.io | ✓ | ✓ | ✓ | ✓ | Apple TV centers search progress in the results area. |
 | Get a season or an episode | ✓ | ✓ | ✓ | ◐ | cargo#216 |
 | Follow a Get until it lands in the Library | ✓ | ✓ | ✓ | ✓ |  |
 

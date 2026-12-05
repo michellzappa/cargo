@@ -977,7 +977,7 @@ struct CargoLibraryView: View {
         let metadata = item.metadata
         let metadataLine = [
             item.relativePath,
-            item.kind == .show ? "\(item.seasonCount) seasons" : nil,
+            item.kind == .show && item.seasonCount > 1 ? "\(item.seasonCount) seasons" : nil,
             ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
         ]
         .compactMap { $0 }

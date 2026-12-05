@@ -151,8 +151,7 @@ private struct CargoTVOSDiscoverRow: View {
                 } else if isLoading {
                     VStack(alignment: .leading, spacing: 28) {
                         Text(title).font(.cargoSection)
-                        ProgressView()
-                            .frame(height: CargoTVOSTheme.posterHeight)
+                        CargoTVOSLoadingState(title: "Loading titles…", minHeight: CargoTVOSTheme.posterHeight)
                     }
                 }
                 // An empty row shows nothing.
@@ -224,7 +223,7 @@ struct CargoTVOSTile: View {
             .cargoColumnWidth(.poster)
             .frame(minHeight: matchesPoster ? nil : 146)
             .aspectRatio(matchesPoster ? CargoTVOSTheme.posterAspect : nil, contentMode: .fit)
-            .cargoFocusRing(CargoTVOSTheme.artworkShape)
+            .cargoFocusGlow(CargoTVOSTheme.artworkShape)
         }
         .buttonStyle(.card)
         .accessibilityLabel(title)
@@ -263,7 +262,9 @@ struct CargoTVOSBrowseView: View {
                     ContentUnavailableView("No Titles Found", systemImage: "film")
                 } else {
                     CargoTVOSHitGrid(hits: hits, onLastAppear: { Task { await loadNext() } })
-                    if isLoading { ProgressView().frame(maxWidth: .infinity) }
+                    if isLoading {
+                        CargoTVOSLoadingState(title: "Loading titles…", minHeight: hits.isEmpty ? 300 : 96)
+                    }
                     if error != nil, !hits.isEmpty {
                         Button("Could not load more. Try Again") { Task { await loadNext() } }
                             .cargoSecondaryButtonStyle()

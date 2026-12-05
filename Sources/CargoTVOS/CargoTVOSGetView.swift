@@ -173,8 +173,8 @@ struct CargoTVOSGetTitleView: View {
         if let year = hit.year { parts.append(String(year)) }
         if hit.mediaType == .movie {
             if let minutes = detail?.runtimeMinutes, minutes > 0 { parts.append(CargoTitleFacts.runtime(minutes: minutes)) }
-        } else if let seasons = detail?.seasons, seasons > 0 {
-            parts.append(seasons == 1 ? "1 season" : "\(seasons) seasons")
+        } else if let seasons = detail?.seasons, seasons > 1 {
+            parts.append("\(seasons) seasons")
         }
         if let certification = detail?.certification, !certification.isEmpty { parts.append(certification) }
         if let genres = detail?.genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: ", ")) }
@@ -380,7 +380,7 @@ struct CargoTVOSGetTitleView: View {
                                 CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
                                     .frame(width: 130, height: 130)
                                     .clipShape(Circle())
-                                    .cargoFocusRing(Circle())
+                                    .cargoFocusGlow(Circle())
                                     .hoverEffect(.highlight)
                                 Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
                                 if let role = member.role, !role.isEmpty {
@@ -536,7 +536,7 @@ struct CargoTVOSReleaseListView: View {
                             Button("Search Again") { Task { await load() } }
                                 .cargoSecondaryButtonStyle()
                         }
-                    } else {
+                    } else if !releases.isEmpty {
                         // The stacked rows at accessibility sizes have no columns.
                         if !typeSize.isAccessibilitySize {
                             CargoTVOSReleaseColumnHeader()
@@ -547,7 +547,7 @@ struct CargoTVOSReleaseListView: View {
                         releaseButton(release)
                     }
                 } else if error == nil {
-                    ProgressView("Searching Chill…").frame(maxWidth: .infinity, minHeight: 300)
+                    CargoTVOSLoadingState(title: "Searching Chill…")
                 } else {
                     Button("Try Again") { Task { await load() } }
                         .cargoSecondaryButtonStyle()
