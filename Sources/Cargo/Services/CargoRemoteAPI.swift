@@ -114,6 +114,9 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case titleNotFound
     case personNotFound
     case playbackUnavailable(String)
+    /// The resident does not know the session: it expired, or the resident
+    /// restarted. A retry never works, so the player starts a new session.
+    case playbackSessionGone
     case methodNotAllowed
     case requestTooLarge
     case internalFailure
@@ -154,6 +157,11 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "person_not_found", "No person matches that TMDB ID.")
         case .playbackUnavailable(let message):
             (503, "playback_unavailable", message)
+        case .playbackSessionGone:
+            (
+                CargoPlaybackRecovery.sessionGoneStatus, CargoPlaybackRecovery.sessionGoneCode,
+                "This playback session has ended. The player starts a new one."
+            )
         case .methodNotAllowed:
             (405, "method_not_allowed", "The HTTP method is not supported for this route.")
         case .requestTooLarge:
@@ -830,7 +838,7 @@ final class CargoRemoteAPIRouter {
     private func playbackStream(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
         guard let sessionID = request.queryValue(named: "session"),
               let record = await playbackSessions.record(for: sessionID) else {
-            throw CargoRemoteAPIError.playbackUnavailable("This playback session has expired. Start the movie again from Library.")
+            throw CargoRemoteAPIError.playbackSessionGone
         }
         let resource = String(request.path.dropFirst("/v1/playback/stream/".count))
 

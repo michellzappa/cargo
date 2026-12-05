@@ -58,7 +58,7 @@ struct CargoTVOSHomeView: View {
             if id != nil { tab = .home }
         }
         .overlay(alignment: .bottom) {
-            CargoTVOSToastHost(compact: false)
+            CargoTVOSToastHost()
                 .padding(.bottom, 8)
         }
         .task { await model.refresh() }
@@ -94,22 +94,20 @@ private struct CargoTVOSSidebarHeader: ViewModifier {
 }
 
 /// The toast host of a connected TV: the connection toast, the Undo toast of a Trash and short notices.
-/// Compact mode shows only the connection toast, small and without a button. The full
-/// screen player uses it.
+/// The full screen player has no host: a control outage does not cover the video (#202).
 /// The toasts sit in their own focus section, so they never take the initial focus.
 struct CargoTVOSToastHost: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    let compact: Bool
 
     var body: some View {
         CargoToastStackView(
             toasts: [
                 model.connectionToasts.toast,
-                compact ? nil : model.undoQueue.toast,
-                compact ? nil : model.noticeToast
+                model.undoQueue.toast,
+                model.noticeToast
             ],
             style: .tv,
-            showsActions: !compact
+            showsActions: true
         ) { toast in
             switch toast.kind {
             case .connection: Task { await model.refresh() }
@@ -118,7 +116,6 @@ struct CargoTVOSToastHost: View {
             }
         }
         .focusSection()
-        .scaleEffect(compact ? 0.8 : 1, anchor: .bottom)
         .onChange(of: model.toastInput, initial: true) { _, input in
             model.connectionToasts.update(input)
         }

@@ -95,7 +95,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Correct subtitle sync automatically | ○ | – | – | ○ | cargo#158 |
 | Skip Intro and Skip Credits | – | ○ | ○ | – | cargo#208 |
 | Sleep timer | ✓ | ✓ | ✓ | ✓ |  |
-| Playback recovers after the resident restarts | – | ◐ | ◐ | – | cargo#195, cargo#196 |
+| Playback recovers after the resident restarts | – | ✓ | ✓ | – | cargo#195 |
 | Playback check: decode a title's first media piece and read player errors | – | – | – | ✓ | cargoctl playback check and errors, cargo_playback in MCP. The screens report every player failure to the resident. |
 | First play is seekable without a wait for key frames | – | ○ | ○ | – | cargo#97 |
 | Remux and transcode with FFmpeg | ✓ | – | – | ✓ | The resident does the work. Clients only play. |

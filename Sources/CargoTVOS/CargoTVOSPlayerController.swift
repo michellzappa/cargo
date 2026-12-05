@@ -16,6 +16,11 @@ final class CargoTVOSPlayerController {
     var isReady = false
     var completed = false
     var failure: String?
+    /// True while the player checks a lost stream or opens a new session
+    /// after the resident restarted. The player shows "Reconnecting".
+    var isReconnecting = false
+    /// New sessions this player opened after the resident lost one.
+    var recoveries = 0
     var bannerText: String?
     /// The sleep timer of this screen. A new controller starts with none,
     /// unless the model carries a timed one over from the last episode.
@@ -194,7 +199,7 @@ final class CargoTVOSPlayerController {
     var status: CargoRemotePlayerStatus {
         if failure != nil { return .failed }
         if completed { return .ended }
-        if !isReady { return .loading }
+        if !isReady || isReconnecting { return .loading }
         return player?.timeControlStatus == .paused ? .paused : .playing
     }
 

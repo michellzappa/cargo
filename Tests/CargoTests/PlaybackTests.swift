@@ -332,8 +332,10 @@ final class PlaybackTests: XCTestCase {
         XCTAssertTrue((200..<300).contains(revoked.statusCode))
         let (_, newerRevoked) = try await request(sessions + "/revoke", method: "POST", json: ["id": newerSession.id], authorized: true)
         XCTAssertTrue((200..<300).contains(newerRevoked.statusCode))
-        let (_, expired) = try await request(session.playbackURL)
-        XCTAssertFalse((200..<300).contains(expired.statusCode))
+        let (expiredBody, expired) = try await request(session.playbackURL)
+        // A revoked or unknown session is gone for good: 410, never a retryable 503.
+        XCTAssertEqual(expired.statusCode, 410)
+        XCTAssertTrue(String(decoding: expiredBody, as: UTF8.self).contains("playback_session_gone"))
 
         let stream = metrics.snapshot()
         XCTAssertEqual(stream.activeTransfers, 0)
