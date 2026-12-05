@@ -206,6 +206,18 @@ resident logs it with the file and stream mode of the session. A changed
 `errorMessage` in a player state is logged too, and so is the reason of every
 refused request. Read them with `cargoctl logs`.
 
+Playback sessions live in memory only. The resident answers a stream request
+for an unknown or expired session with 410 `playback_session_gone`, never 503,
+because a retry cannot work. `CargoPlaybackRecovery` (CargoRemoteKit) holds the
+client rule. The Apple TV and iPhone players check the stream URL when the item
+fails, the error log shows 410, or playback stalls for 8 s. A 410 gets a new
+session for the same item at the same position, with a "Reconnecting" state and
+no tap, at most 3 times per player. A resident that does not answer gets 90 s,
+then the failure panel names it. The player covers swap the player view inside
+one full screen cover, so a new session never closes the player. Apple TV
+shows no connection toast over the video: a control outage does not stop a
+stream, and any resident answer clears a stale warning.
+
 H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.

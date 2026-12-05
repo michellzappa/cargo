@@ -658,13 +658,12 @@
       "area": "Playback",
       "surfaces": {
         "mac": "no",
-        "ios": "partial",
-        "tv": "partial",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "no"
       },
       "refs": [
-        "cargo#195",
-        "cargo#196"
+        "cargo#195"
       ]
     },
     {
