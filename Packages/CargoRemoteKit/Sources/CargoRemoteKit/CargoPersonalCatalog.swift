@@ -181,6 +181,25 @@ public struct CargoViewingEvent: Codable, Equatable, Identifiable, Sendable {
         self.watchedAt = watchedAt
         self.source = source
     }
+
+    /// The earliest watch date Cargo accepts.
+    public static let earliestDate = Date(timeIntervalSince1970: -2_208_988_800) // 1900-01-01
+
+    /// A watch date is valid from 1900 to now. One day of margin lets a client clock run ahead of the resident.
+    public static func isValidDate(_ date: Date, now: Date = Date()) -> Bool {
+        date >= earliestDate && date <= now.addingTimeInterval(86_400)
+    }
+
+    /// The same watch on another date. Title, episode, source and ID stay.
+    public func withDate(_ date: Date) -> Self {
+        .init(id: id, title: title, episode: episode, watchedAt: date, source: source)
+    }
+
+    /// True when a Library item holds the watched title or episode. The history matches by IMDb or TMDB ID,
+    /// never by file name, so a file added again under another name reconnects.
+    public func isAvailable(in library: [CargoRemoteLibraryItem], libraryAvailable: Bool?) -> Bool {
+        libraryAvailable != false && library.contains { $0.contains(title, episode: episode) }
+    }
 }
 
 public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
@@ -353,6 +372,16 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
         return true
     }
 
+    /// Corrects the date of one viewing event. Every other event, the watched state and the Library stay.
+    /// Returns false when no event has the ID or the date is the same.
+    @discardableResult
+    public mutating func setViewingEventDate(id: UUID, watchedAt: Date) -> Bool {
+        guard let index = viewingHistory.firstIndex(where: { $0.id == id }),
+              viewingHistory[index].watchedAt != watchedAt else { return false }
+        viewingHistory[index] = viewingHistory[index].withDate(watchedAt)
+        return true
+    }
+
     /// Watched movies and series, newest first.
     public var watchedTitles: [CargoPersonalMediaEntry] {
         entries.filter { $0.episode == nil && $0.isWatched == true }.sorted { $0.updatedAt > $1.updatedAt }
@@ -363,6 +392,9 @@ public enum CargoPersonalCatalogChange: Codable, Equatable, Sendable {
     case setWatched(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, watched: Bool, requestID: UUID)
     case recordRewatch(title: CargoPersonalTitle, episode: CargoPersonalEpisode?, requestID: UUID)
     case removeViewingEvent(id: UUID)
+    /// Corrects the date of one viewing event, for example to the day the person really watched it.
+    /// The other events of the title stay. Applying it twice changes nothing.
+    case setViewingEventDate(id: UUID, watchedAt: Date)
     /// Hides a movie or series from Discover. It never starts or cancels a download. Applying it twice changes nothing.
     case setNotInterested(title: CargoPersonalTitle, notInterested: Bool, requestID: UUID)
     /// Keeps a title forever, or lets clean-up see it again. Applying it twice changes nothing.

@@ -65,6 +65,12 @@ final class AgentToolsTests: XCTestCase {
             try CargoMCP.cliArguments(forTool: "cargo_watched", input: ["key": "tmdb:tv:1", "season": 1, "episode": 3, "watched": false]),
             ["watched", "set", "tmdb:tv:1", "1", "3", "--unwatched"]
         )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_viewing_entry", input: ["action": "date", "id": "E", "date": "2026-11-30"]),
+            ["watched", "date", "E", "2026-11-30"]
+        )
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_viewing_entry", input: ["action": "remove", "id": "E"]), ["watched", "remove", "E"])
+        XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_viewing_entry", input: ["action": "date", "id": "E"]))
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_trash", input: ["action": "prepare", "id": "movie:X"]), ["trash", "movie:X"])
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_trash", input: ["action": "confirm", "id": "P"]), ["trash", "confirm", "P"])
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_transfer", input: ["action": "retry", "id": 7]), ["transfer", "retry", "7"])

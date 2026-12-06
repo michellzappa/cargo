@@ -113,6 +113,16 @@ extension CargoCoordinator {
                 }
             }
 
+        case .setViewingEventDate(let id, let watchedAt):
+            // A correction changes one event only. Watched state, other watches and the Library stay.
+            guard CargoViewingEvent.isValidDate(watchedAt, now: now) else {
+                throw CargoRemoteAPIError.badRequest("Choose a watch date between 1900 and now.")
+            }
+            guard catalog.viewingHistory.contains(where: { $0.id == id }) else {
+                throw CargoRemoteAPIError.badRequest("Cargo has no viewing entry with that ID.")
+            }
+            catalog.setViewingEventDate(id: id, watchedAt: watchedAt)
+
         case .setKeepForever(let target, let keep):
             guard let title = target.validated() else {
                 throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")

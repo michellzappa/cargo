@@ -525,6 +525,40 @@ final class CargoTests: XCTestCase {
     }
 
     @MainActor
+    func testCorrectingAViewingDateKeepsTheOtherWatches() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stateURL = directory.appendingPathComponent("state.json")
+        let coordinator = CargoCoordinator(store: CargoStore(stateURL: stateURL), client: StubPutIOClient())
+        let movie = CargoPersonalTitle(mediaType: .movie, tmdbID: 42, imdbID: "tt1234", title: "Fixture", year: 2024)
+        let first = UUID()
+        let second = UUID()
+        let date = Date(timeIntervalSince1970: 1_000_000)
+        try coordinator.applyPersonalCatalogChange(.setWatched(title: movie, episode: nil, watched: true, requestID: first), now: date)
+        try coordinator.applyPersonalCatalogChange(
+            .recordRewatch(title: movie, episode: nil, requestID: second), now: date.addingTimeInterval(60)
+        )
+        let corrected = Date(timeIntervalSince1970: 500_000)
+        try coordinator.applyPersonalCatalogChange(
+            .setViewingEventDate(id: first, watchedAt: corrected), now: date.addingTimeInterval(120)
+        )
+
+        let restarted = CargoStore(stateURL: stateURL).snapshot()
+        XCTAssertEqual(restarted.personalCatalog.viewingHistory.count, 2)
+        XCTAssertEqual(restarted.personalCatalog.viewingHistory.first { $0.id == first }?.watchedAt, corrected)
+        XCTAssertEqual(
+            restarted.personalCatalog.viewingHistory.first { $0.id == second }?.watchedAt, date.addingTimeInterval(60)
+        )
+        XCTAssertTrue(restarted.personalCatalog.isWatched(movie))
+        XCTAssertThrowsError(try coordinator.applyPersonalCatalogChange(
+            .setViewingEventDate(id: second, watchedAt: date.addingTimeInterval(86_400 * 10)), now: date
+        ))
+        XCTAssertThrowsError(try coordinator.applyPersonalCatalogChange(
+            .setViewingEventDate(id: UUID(), watchedAt: corrected), now: date
+        ))
+    }
+
+    @MainActor
     func testWatchedAndWatchlistExcludeEachOther() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

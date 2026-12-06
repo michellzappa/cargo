@@ -37,7 +37,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testEveryCommandKeepsItsWireFormat() throws {
         let fixtures = try commandFixtures()
-        XCTAssertEqual(fixtures.count, 49)
+        XCTAssertEqual(fixtures.count, 50)
         for (name, json) in fixtures {
             let command = try decoder.decode(CargoRemoteCommand.self, from: Data(json.utf8))
             let encoded = String(decoding: try encoder.encode(command), as: UTF8.self)
@@ -61,6 +61,9 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             ("editPersonalCatalog_dismiss", .editPersonalCatalog(.setDismissed(
                 title: CargoPersonalTitle(mediaType: .movie, tmdbID: nil, imdbID: "tt1", title: "W", year: 1999),
                 dismissed: true
+            ))),
+            ("editPersonalCatalog_date", .editPersonalCatalog(.setViewingEventDate(
+                id: id, watchedAt: ISO8601DateFormatter().date(from: "2026-11-30T20:00:00Z")!
             ))),
             ("youtubeGet", .youtubeGet(videoID: "dQw4w9WgXcQ")),
             ("youtubeFollow", .youtubeFollow(channel: "@veritasium")),
