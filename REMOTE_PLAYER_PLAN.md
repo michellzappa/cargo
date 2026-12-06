@@ -218,7 +218,9 @@ or the resident Mac instead. Status: built (#53).
 4. On a paired iPhone, the Camera app opens the link in Cargo, or the user
    scans in Cargo (Settings, Scan Screen Code). Cargo checks that the
    resident ID matches its own resident, shows "Add <name> as a screen?" and
-   calls `POST /v1/pairing/approve` with its bearer token. On the Mac,
+   calls `POST /v1/pairing/approve` with its bearer token. That token must be
+   the iPhone's own device token: the resident answers 403
+   `pairing_needs_device_token` to the shared token (#358). On the Mac,
    Settings, Remote Access lists the open requests with Approve and Deny, and
    takes the 6-digit code. `cargoctl pairing` and `cargo_pairing` do the same.
 5. The TV polls `POST /v1/pairing/poll` every 2 s with its secret. After

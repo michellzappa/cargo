@@ -1237,7 +1237,11 @@
         "ios": "ships",
         "tv": "ships",
         "cli": "ships"
-      }
+      },
+      "refs": [
+        "cargo#358"
+      ],
+      "notes": "Only a device token or the CLI token approves or denies a screen. An iPhone that still uses the shared token gets 403 pairing_needs_device_token and must pair again with a pairing link."
     },
     {
       "id": "pairing-tokens",

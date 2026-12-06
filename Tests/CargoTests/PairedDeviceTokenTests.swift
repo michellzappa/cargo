@@ -220,6 +220,50 @@ final class PairedDeviceTokenTests: XCTestCase {
         }
     }
 
+    // MARK: Who decides a pairing (#358)
+
+    func testOnlyADeviceOrTheCLIMayDecideAPairing() {
+        XCTAssertTrue(CargoRemoteAPIRouter.mayDecidePairing(.device(UUID())))
+        XCTAssertTrue(CargoRemoteAPIRouter.mayDecidePairing(.localCLI))
+        XCTAssertFalse(CargoRemoteAPIRouter.mayDecidePairing(.sharedToken))
+        XCTAssertFalse(CargoRemoteAPIRouter.mayDecidePairing(nil))
+    }
+
+    func testSharedTokenCannotApproveItsOwnPairing() async throws {
+        let devices = makeDevices()
+        let phone = devices.issue(name: "Phone", platform: "iOS", method: .pairingLink)
+        var codes = ["616161", "626262"]
+        let pairings = CargoScreenPairingStore(randomCode: { codes.isEmpty ? CargoScreenPairingStore.makeCode() : codes.removeFirst() })
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PairedDeviceTokenTests-\(UUID().uuidString)", isDirectory: true)
+        let coordinator = CargoCoordinator(store: CargoStore(stateURL: directory.appendingPathComponent("state.json")))
+        let router = CargoRemoteAPIRouter(
+            controller: CargoRemoteController(coordinator: coordinator),
+            token: sharedToken,
+            localCLIToken: cliToken,
+            pairedDevices: devices,
+            presenceRegistry: CargoRemotePresenceRegistry(residentName: "Test Mac"),
+            screenPairings: pairings
+        )
+        _ = await call(router, "POST", "/v1/pairing/requests", token: nil, body: #"{"screenName":"Den"}"#)
+        _ = await call(router, "POST", "/v1/pairing/requests", token: nil, body: #"{"screenName":"Attic"}"#)
+
+        for path in ["/v1/pairing/approve", "/v1/pairing/deny"] {
+            let refused = await call(router, "POST", path, token: sharedToken, body: #"{"code":"616161"}"#)
+            XCTAssertEqual(refused.statusCode, 403, path)
+            let text = String(decoding: refused.body, as: UTF8.self)
+            XCTAssertTrue(text.contains("pairing_needs_device_token"), path)
+        }
+        XCTAssertEqual(pairings.pending().count, 2)
+        XCTAssertEqual(devices.state.devices.count, 1)
+
+        let byDevice = await call(router, "POST", "/v1/pairing/approve", token: phone.token, body: #"{"code":"616161"}"#)
+        XCTAssertEqual(byDevice.statusCode, 200)
+        let byCLI = await call(router, "POST", "/v1/pairing/deny", token: cliToken, body: #"{"code":"626262"}"#, address: "127.0.0.1")
+        XCTAssertEqual(byCLI.statusCode, 200)
+        XCTAssertTrue(pairings.pending().isEmpty)
+    }
+
     func testScreenPairingIssuesATokenThatWorks() async throws {
         let devices = makeDevices()
         let pairings = CargoScreenPairingStore(randomCode: { "515151" })

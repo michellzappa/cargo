@@ -184,7 +184,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Resident settings: library folder, keys, Put.io, Chill, automation, notifications | ✓ | – | – | ✓ | cargoctl settings shows only set or not set for a secret. cargo-mcp cannot change a secret. |
 | Settings for this device: start tab and screen name | – | ✓ | ✓ | – |  |
 | Pair a device with a link | ✓ | ✓ | – | ✓ |  |
-| Pair an Apple TV with a code | ✓ | ✓ | ✓ | ✓ |  |
+| Pair an Apple TV with a code | ✓ | ✓ | ✓ | ✓ | Only a device token or the CLI token approves or denies a screen. An iPhone that still uses the shared token gets 403 pairing_needs_device_token and must pair again with a pairing link. cargo#358 |
 | One token for each paired device | ✓ | – | – | ✓ | The resident keeps only a hash of each device token. iPhone and Apple TV get their own token at pairing and need no change. cargo-mcp lists paired devices but cannot revoke one. cargo#73, cargo#7 |
 | A second Mac as a client of one resident | ◐ | – | – | – | cargo#40 |
 | Notifications for meaningful changes | ✓ | – | – | – |  |
