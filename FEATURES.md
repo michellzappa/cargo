@@ -181,7 +181,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Settings for this device: start tab and screen name | – | ✓ | ✓ | – |  |
 | Pair a device with a link | ✓ | ✓ | – | ✓ |  |
 | Pair an Apple TV with a code | ✓ | ✓ | ✓ | ✓ |  |
-| One token for each paired device | ○ | – | – | ○ | cargo#73, cargo#7 |
+| One token for each paired device | ✓ | – | – | ✓ | The resident keeps only a hash of each device token. iPhone and Apple TV get their own token at pairing and need no change. cargo-mcp lists paired devices but cannot revoke one. cargo#73, cargo#7 |
 | A second Mac as a client of one resident | ◐ | – | – | – | cargo#40 |
 | Notifications for meaningful changes | ✓ | – | – | – |  |
 | Full keyboard navigation | ◐ | – | – | – | cargo#185 |

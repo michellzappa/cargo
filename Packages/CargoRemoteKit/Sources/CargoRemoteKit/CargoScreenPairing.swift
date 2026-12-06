@@ -77,7 +77,8 @@ public enum CargoScreenPairingState: String, Codable, Equatable, Sendable {
     case expired
 }
 
-/// The poll result. `token` is set once, on the first poll after approval.
+/// The poll result. `token` is the screen's own device token, set once, on the
+/// first poll after approval. The resident keeps only its hash.
 public struct CargoScreenPairingStatus: Codable, Equatable, Sendable {
     public let state: CargoScreenPairingState
     public let token: String?

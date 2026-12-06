@@ -109,6 +109,7 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case pairingFull
     case pairingNotFound
     case pairingCodeMismatch
+    case pairedDeviceNotFound
     case commandFailed(String)
     case metadataUnavailable
     case titleNotFound
@@ -147,6 +148,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "pairing_not_found", "No open pairing request matches. It may have expired.")
         case .pairingCodeMismatch:
             (409, "pairing_code_mismatch", "The code does not match that pairing request.")
+        case .pairedDeviceNotFound:
+            (404, "paired_device_not_found", "No paired device has that ID. Run cargoctl devices paired.")
         case .commandFailed(let message):
             (409, "command_failed", message)
         case .metadataUnavailable:
@@ -172,6 +175,14 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     }
 }
 
+/// Who signed a request. A paired device uses its own token. Old clients use
+/// the shared resident token. `cargoctl` on this Mac uses the CLI token.
+enum CargoAPICaller: Equatable, Sendable {
+    case device(UUID)
+    case sharedToken
+    case localCLI
+}
+
 /// Routes API requests to the remote-control boundary. This type has no
 /// knowledge of NIO or sockets, which keeps the API contract directly
 /// testable without starting Cargo or opening a port.
@@ -185,7 +196,10 @@ final class CargoRemoteAPIRouter {
     }
 
     private let controller: CargoRemoteControlling
+    /// The shared resident token. Old clients still use it until mz rotates it.
     private let token: String
+    /// One token for each paired device. The store keeps only hashes.
+    private let pairedDevices: CargoPairedDevices
     /// A second secret that only `cargoctl` on this Mac holds. Paired clients never get it.
     private let localCLIToken: String?
     static let localTheaterSharePath = "/v1/local/theater-share"
@@ -193,6 +207,10 @@ final class CargoRemoteAPIRouter {
     static let localYouTubePath = "/v1/local/youtube"
     /// Resident settings and secrets for `cargoctl settings`. A secret travels in the body, so this route is local-only.
     static let localSettingsPath = "/v1/local/settings"
+    /// The paired devices and Revoke for `cargoctl devices`. Only the CLI token opens them,
+    /// so a paired device cannot list or cut another device.
+    static let localDevicesPath = "/v1/local/devices"
+    static let localDevicesRevokePath = "/v1/local/devices/revoke"
     private let encoder: JSONEncoder
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
@@ -220,6 +238,7 @@ final class CargoRemoteAPIRouter {
         controller: CargoRemoteControlling,
         token: String,
         localCLIToken: String? = nil,
+        pairedDevices: CargoPairedDevices = CargoPairedDevices(),
         eventFeed: CargoRemoteEventFeed = CargoRemoteEventFeed(),
         presenceRegistry: CargoRemotePresenceRegistry = CargoRemotePresenceRegistry(),
         playerRegistry: CargoRemotePlayerRegistry? = nil,
@@ -241,6 +260,7 @@ final class CargoRemoteAPIRouter {
         self.connectionSampler = connectionSampler
         self.controller = controller
         self.token = token
+        self.pairedDevices = pairedDevices
         self.localCLIToken = localCLIToken
         self.eventFeed = eventFeed
         self.presenceRegistry = presenceRegistry
@@ -279,13 +299,19 @@ final class CargoRemoteAPIRouter {
                 // A paired client's token never opens this route. It carries secrets in.
                 guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
                 response = try await localSettings(request, requestID: requestID)
+            } else if request.path == Self.localDevicesPath || request.path == Self.localDevicesRevokePath {
+                // A paired client's token never opens this route.
+                guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
+                response = try localDevices(request, requestID: requestID)
             } else {
                 // Playback URLs use a short-lived capability in the query. `path`
                 // strips that query before request logging.
-                guard isAuthorized(request) || isPublicDiscovery(request) || isPublicPairing(request) || isPlaybackStreamRequest(request)
+                let caller = self.caller(of: request)
+                guard caller != nil || isPublicDiscovery(request) || isPublicPairing(request) || isPlaybackStreamRequest(request)
                         || isLocalVideoArtRequest(request) else {
                     throw CargoRemoteAPIError.unauthorized
                 }
+                if let caller { noteUse(by: caller, request: request) }
                 response = try await route(request, requestID: requestID)
             }
         } catch let error as CargoRemoteAPIError {
@@ -1288,11 +1314,52 @@ final class CargoRemoteAPIRouter {
         }
     }
 
-    private func isAuthorized(_ request: CargoAPIRequest) -> Bool {
-        guard let authorization = request.headers["authorization"] else { return false }
+    private func bearerToken(_ request: CargoAPIRequest) -> String? {
+        guard let authorization = request.headers["authorization"] else { return nil }
         let parts = authorization.split(separator: " ", maxSplits: 1).map(String.init)
-        guard parts.count == 2, parts[0].lowercased() == "bearer" else { return false }
-        return constantTimeEquals(parts[1], token)
+        guard parts.count == 2, parts[0].lowercased() == "bearer", !parts[1].isEmpty, parts[1].utf8.count <= 512 else { return nil }
+        return parts[1]
+    }
+
+    /// Who signed the request, or nil. The CLI token wins, then a device
+    /// token, then the shared token. Every comparison runs in constant time.
+    func caller(of request: CargoAPIRequest) -> CargoAPICaller? {
+        guard let presented = bearerToken(request) else { return nil }
+        if isLocalCLIAuthorized(request) { return .localCLI }
+        if let device = pairedDevices.device(forToken: presented) { return .device(device.id) }
+        if !token.isEmpty, constantTimeEquals(presented, token) { return .sharedToken }
+        return nil
+    }
+
+    /// Records last seen for a device, and which clients still use the shared token.
+    private func noteUse(by caller: CargoAPICaller, request: CargoAPIRequest) {
+        let clientID = try? self.clientID(from: request)
+        let peer = clientID.flatMap { presenceRegistry.peer(id: $0) }
+        switch caller {
+        case .device(let id):
+            pairedDevices.noteDeviceUse(id: id, clientID: clientID, name: peer?.name, platform: peer?.platform)
+        case .sharedToken:
+            pairedDevices.noteSharedTokenUse(
+                clientID: clientID, address: request.remoteAddress, name: peer?.name, platform: peer?.platform
+            )
+        case .localCLI:
+            break
+        }
+    }
+
+    private func localDevices(_ request: CargoAPIRequest, requestID: String) throws -> CargoAPIResponse {
+        if request.path == Self.localDevicesPath {
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(pairedDevices.report(), requestID: requestID)
+        }
+        guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoRevokeDeviceRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON device ID.")
+        }
+        guard let revoked = pairedDevices.revoke(id: payload.id) else { throw CargoRemoteAPIError.pairedDeviceNotFound }
+        logger.notice("paired device revoked \(revoked.id.uuidString.lowercased(), privacy: .public)")
+        return success(CargoPairedDevices.summary(revoked), requestID: requestID)
     }
 
     /// The local CLI route needs the CLI token and a loopback peer.
@@ -1455,10 +1522,21 @@ final class CargoRemoteAPIRouter {
                 secret: payload.secret,
                 address: request.remoteAddress
             )
-            // The shared resident token goes only to the screen that holds the
-            // secret, once, in this response body.
+            // A new device token goes only to the screen that holds the secret,
+            // once, in this response body. The resident keeps only its hash.
+            var deviceToken: String?
+            if state == .approved {
+                let screen = screenPairings.screen(for: payload.requestID)
+                let issued = pairedDevices.issue(
+                    name: screen?.name ?? "Apple TV",
+                    platform: screen?.platform,
+                    method: .screenCode
+                )
+                deviceToken = issued.token
+                logger.info("paired device added \(issued.device.id.uuidString.lowercased(), privacy: .public)")
+            }
             return success(
-                CargoScreenPairingStatus(state: state, token: state == .approved ? token : nil),
+                CargoScreenPairingStatus(state: state, token: deviceToken),
                 requestID: requestID
             )
         } catch CargoScreenPairingStore.StoreError.rateLimited {

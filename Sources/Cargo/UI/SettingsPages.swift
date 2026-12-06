@@ -119,9 +119,18 @@ final class DevicesPage: CargoPage {
     private let clientStatusLabel = SettingsForm.caption("")
     private let clientsLabel = SettingsForm.caption("")
     private let tailscalePopup = SettingsForm.popup()
-    private lazy var copyTokenButton = SettingsForm.button("Copy token", target: self, action: #selector(copyToken))
+    private lazy var copyTokenButton = SettingsForm.button("Copy new token", target: self, action: #selector(copyToken))
     private lazy var copyPairingLinkButton = SettingsForm.button("Copy pairing link", target: self, action: #selector(copyPairingLink))
     private lazy var rotateTokenButton = SettingsForm.button("Rotate…", target: self, action: #selector(rotateToken))
+    private let sharedTokenUsersLabel = SettingsForm.caption("")
+    private let pairedDevicesStack: NSStackView = {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        return stack
+    }()
+    private var pairedDevicesSignature = ""
     private lazy var connectClientButton = SettingsForm.button("Connect", target: self, action: #selector(connectClient))
     private lazy var disconnectClientButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectClient))
     private lazy var findTailscaleButton = SettingsForm.button("Find servers", target: self, action: #selector(findTailscaleServers))
@@ -170,12 +179,18 @@ final class DevicesPage: CargoPage {
         scopePopup.action = #selector(scopeChanged)
         row("Network", scopePopup)
         row("Endpoint", endpointLabel)
-        row("Token", [tokenLabel, copyTokenButton, rotateTokenButton])
-        note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall and rotate the token if another device has seen it.")
+        row("Shared token", [tokenLabel, rotateTokenButton])
+        row("Still in use by", sharedTokenUsersLabel)
+        note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall. Devices paired before this version still use the shared token. Pair them again, then rotate the shared token to retire it.")
 
         section("Pair a device")
         row("Pairing link", copyPairingLinkButton)
-        note("Open the link on another Mac or iPhone, or paste it into Cargo's connection screen. The link includes the resident token. Share it only with trusted devices.")
+        row("Token only", copyTokenButton)
+        note("Each link or token belongs to one new device. Open the link on another Mac or iPhone, or paste it into Cargo's connection screen. Share it only with a trusted device.")
+
+        section("Paired devices")
+        row(nil, pairedDevicesStack)
+        note("Each device has its own token. Revoke cuts that device at once and leaves the others connected. Pair it again to bring it back.")
 
         section("Pending Screens")
         row("Waiting", pendingScreensStack)
@@ -226,6 +241,12 @@ final class DevicesPage: CargoPage {
         )
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(pairedDevicesDidChange),
+            name: CargoPairedDevices.didChange,
+            object: coordinator.pairedDevices
+        )
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(remotePresenceDidChange(_:)),
             name: CargoRemotePresenceRegistry.didChange,
             object: coordinator.remotePresenceRegistry
@@ -243,6 +264,7 @@ final class DevicesPage: CargoPage {
             ? "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)"
             : "http://<this Mac's local address>:\(CargoHTTPServer.Configuration.defaultPort)"
         rebuildPendingScreens()
+        rebuildPairedDevices()
         tokenLabel.stringValue = coordinator.remoteAPITokenExists ? "Saved in Keychain" : "Not created yet"
         if !isEditing(serverURLField) {
             serverURLField.stringValue = settings.remoteServerURL
@@ -300,6 +322,62 @@ final class DevicesPage: CargoPage {
 
     @objc private func pendingScreensDidChange() {
         rebuildPendingScreens()
+    }
+
+    @objc private func pairedDevicesDidChange() {
+        rebuildPairedDevices()
+    }
+
+    /// One row per paired device with its last seen time and Revoke, and the
+    /// clients that still use the shared token.
+    private func rebuildPairedDevices() {
+        let now = Date()
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        func seen(_ date: Date?) -> String {
+            guard let date else { return "never seen" }
+            return now.timeIntervalSince(date) < 60 ? "seen just now" : "seen \(formatter.localizedString(for: date, relativeTo: now))"
+        }
+        let report = coordinator.pairedDevices.report()
+        sharedTokenUsersLabel.stringValue = report.sharedTokenUsers.isEmpty
+            ? "No client since this version"
+            : report.sharedTokenUsers.map { "\($0.name) (\(seen($0.lastSeenAt)))" }.joined(separator: ", ")
+
+        let lines = report.devices.map { device in
+            [device.name, device.platform, seen(device.lastSeenAt)].compactMap { $0 }.joined(separator: " · ")
+        }
+        let signature = zip(report.devices, lines).map { "\($0.id)|\($1)" }.joined(separator: "\n")
+        guard signature != pairedDevicesSignature || pairedDevicesStack.arrangedSubviews.isEmpty else { return }
+        pairedDevicesSignature = signature
+        for view in pairedDevicesStack.arrangedSubviews {
+            pairedDevicesStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        if report.devices.isEmpty {
+            pairedDevicesStack.addArrangedSubview(SettingsForm.caption("No device has its own token yet"))
+            return
+        }
+        for (device, line) in zip(report.devices, lines) {
+            let revoke = SettingsForm.button("Revoke…", target: self, action: #selector(revokePairedDevice(_:)))
+            revoke.identifier = NSUserInterfaceItemIdentifier(device.id.uuidString)
+            pairedDevicesStack.addArrangedSubview(NSStackView(views: [SettingsForm.label(line), revoke]))
+        }
+    }
+
+    @objc private func revokePairedDevice(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, let id = UUID(uuidString: raw),
+              let device = coordinator.pairedDevices.state.devices.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Revoke \(device.name)?"
+        alert.informativeText = "This device loses access at once. Other devices stay connected. Pair it again to bring it back."
+        alert.addButton(withTitle: "Revoke")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        if coordinator.pairedDevices.revoke(id: id) != nil {
+            statusLabel.stringValue = "\(device.name) can no longer connect"
+        }
+        rebuildPairedDevices()
     }
 
     private func rebuildPendingScreens() {
@@ -366,16 +444,13 @@ final class DevicesPage: CargoPage {
         save { $0.remoteNetworkScope = scope }
     }
 
+    /// A new token for one device. Cargo keeps only its hash.
     @objc private func copyToken() {
-        do {
-            let token = try coordinator.ensureRemoteAPIToken()
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(token, forType: .string)
-            statusLabel.stringValue = "Token copied to the clipboard"
-            refresh()
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
+        let token = coordinator.issueDeviceToken(name: "Copied token", method: .copiedToken)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(token, forType: .string)
+        statusLabel.stringValue = "A new device token is on the clipboard · it shows under Paired devices"
+        refresh()
     }
 
     /// Everything a client needs, in one string. Switches the resident to
@@ -388,7 +463,6 @@ final class DevicesPage: CargoPage {
             guard let self else { return }
             defer { copyPairingLinkButton.isEnabled = true }
             do {
-                let token = try coordinator.ensureRemoteAPIToken()
                 var notes: [String] = []
                 if coordinator.state.settings.remoteNetworkScope == .localhost {
                     try coordinator.updateSettings { $0.remoteNetworkScope = .localNetwork }
@@ -403,7 +477,7 @@ final class DevicesPage: CargoPage {
                 }
                 let link = CargoPairingLink(
                     serverURL: "http://\(host):\(CargoHTTPServer.Configuration.defaultPort)",
-                    token: token
+                    token: coordinator.issueDeviceToken(name: "Pairing link", method: .pairingLink)
                 )
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(link.urlString, forType: .string)
@@ -424,18 +498,16 @@ final class DevicesPage: CargoPage {
 
     @objc private func rotateToken() {
         let alert = NSAlert()
-        alert.messageText = "Rotate remote-access token?"
-        alert.informativeText = "Any remote client using the current token will stop working. Cargo will generate a new token and copy it to the clipboard."
-        alert.addButton(withTitle: "Rotate and Copy")
+        alert.messageText = "Rotate the shared token?"
+        alert.informativeText = "Every client that still uses the shared token stops working and must pair again. Devices with their own token keep working."
+        alert.addButton(withTitle: "Rotate")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         do {
-            let token = try coordinator.rotateRemoteAPIToken()
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(token, forType: .string)
-            statusLabel.stringValue = "New token copied to the clipboard"
+            try coordinator.rotateRemoteAPIToken()
+            statusLabel.stringValue = "The shared token changed · old clients must pair again"
             refresh()
         } catch {
             statusLabel.stringValue = error.localizedDescription
@@ -554,9 +626,13 @@ final class DevicesPage: CargoPage {
     override func viewDidAppear() {
         super.viewDidAppear()
         refreshDevicesList()
+        rebuildPairedDevices()
         devicesTimer?.invalidate()
         devicesTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshDevicesList() }
+            MainActor.assumeIsolated {
+                self?.refreshDevicesList()
+                self?.rebuildPairedDevices()
+            }
         }
     }
 

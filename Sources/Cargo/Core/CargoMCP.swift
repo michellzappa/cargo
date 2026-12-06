@@ -793,6 +793,13 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_paired_devices",
+            description: "Every paired device with its own token (name, platform, paired and last seen) and the clients that still use the shared resident token. It never shows a token. This tool cannot revoke a device: mz does that in Settings > Devices or with cargoctl devices revoke in a terminal.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["devices", "paired"] }
+        ),
+        Tool(
             name: "cargo_screens",
             description: "The Apple TV screens Cargo knows (even when offline): online and suspended state, and the Apple TV that wakes each.",
             properties: listOptions,

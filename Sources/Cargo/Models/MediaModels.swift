@@ -623,6 +623,8 @@ struct CargoState: Codable, Sendable {
     var playbackProgress: [String: CargoRemotePlaybackProgress]
     /// tvOS screens that registered with the resident, and the Apple TV that wakes each.
     var knownScreens: [CargoKnownScreen] = []
+    /// Paired devices with the SHA-256 of each device token, never the token.
+    var pairedDevices = CargoPairedDevicesState()
     var settings: CargoSettings
     var lastUpdated: Date
 
@@ -736,6 +738,7 @@ struct CargoState: Codable, Sendable {
             try container.decodeIfPresent([String: CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? [:]
         )
         knownScreens = try container.decodeIfPresent([CargoKnownScreen].self, forKey: .knownScreens) ?? []
+        pairedDevices = try container.decodeIfPresent(CargoPairedDevicesState.self, forKey: .pairedDevices) ?? .init()
         settings = try container.decodeIfPresent(CargoSettings.self, forKey: .settings) ?? .default
         lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
     }
@@ -796,6 +799,7 @@ struct CargoState: Codable, Sendable {
         case theaterShares
         case playbackProgress
         case knownScreens
+        case pairedDevices
         case settings
         case lastUpdated
     }
