@@ -67,12 +67,15 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     case genre(id: Int, name: String)
     case company(CargoIMDbLiteCompany)
     case person(id: Int, name: String)
+    /// TV only. A TV network by its TMDB network ID. `CargoTVNetworks` lists the networks Cargo offers.
+    case network(id: Int, name: String)
 
     /// Which kinds offer this source in the Discover interface. The API still accepts older queries.
     public func isOffered(for kind: CargoDiscoverKind) -> Bool {
         switch self {
         case .new: kind == .tv
         case .chart: kind == .movie
+        case .network: kind == .tv
         default: true
         }
     }
@@ -96,6 +99,8 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
         case "company": self = .company(try c.decode(CargoIMDbLiteCompany.self, forKey: .company))
         case "person":
             self = .person(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
+        case "network":
+            self = .network(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown Discover source \(type).")
         }
@@ -123,6 +128,10 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
             try c.encode(company, forKey: .company)
         case .person(let id, let name):
             try c.encode("person", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(name, forKey: .name)
+        case .network(let id, let name):
+            try c.encode("network", forKey: .type)
             try c.encode(id, forKey: .id)
             try c.encode(name, forKey: .name)
         }
@@ -236,6 +245,7 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
         case .chart: guard kind == .movie else { return nil }
         case .streamer(let id, _), .genre(let id, _), .person(let id, _): guard id > 0 else { return nil }
         case .company(let company): guard company.id > 0 else { return nil }
+        case .network(let id, _): guard kind == .tv, id > 0 else { return nil }
         }
         var copy = self
         copy.searchText = text

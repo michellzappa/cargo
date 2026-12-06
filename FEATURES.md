@@ -21,7 +21,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Discover charts: IMDb MovieMeter and Top 250, Rotten Tomatoes, Trakt, YTS | ✓ | ✓ | – | ✓ | Apple TV has the IMDb Top 250 row only. |
 | Filter Discover by genre, year and rating | ✓ | ✓ | – | ✓ | Apple TV has the Show Watched toggle only. |
 | Discover hides watched and Not Interested titles, with Show Watched | ✓ | ✓ | ✓ | ✓ |  |
-| Browse by streaming service | ✓ | ✓ | ◐ | ✓ | Apple TV lists a few services in a Discover row. cargo#214, cargo#211 |
+| Browse by streaming service | ✓ | ✓ | ✓ | ✓ | Apple TV lists My services first in the Streaming sidebar section, then every service of the region. |
+| Browse TV networks by country | – | – | ✓ | ✓ | United Kingdom, Brazil and United States networks. The resident's region comes first. |
 | Browse by production company | ✓ | ✓ | – | ✓ |  |
 | Browse people and their filmographies | ✓ | ✓ | – | ✓ |  |
 | Discover list view that compares titles | ○ | – | – | – | cargo#46 |

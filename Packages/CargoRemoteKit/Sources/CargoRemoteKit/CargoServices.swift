@@ -46,6 +46,20 @@ public struct CargoServicesConfig: Codable, Equatable, Sendable {
     }
 }
 
+extension CargoServicesConfig {
+    /// Splits the Discover streaming services of one kind: My services first, in the order mz
+    /// set, then the other services in the order the list has. A service of mine that the list
+    /// does not have for this kind is left out.
+    public static func split(
+        _ streamers: [CargoDiscoverStreamer], mine: [CargoMyService]
+    ) -> (mine: [CargoDiscoverStreamer], others: [CargoDiscoverStreamer]) {
+        let byID = Dictionary(streamers.map { ($0.providerID, $0) }, uniquingKeysWith: { first, _ in first })
+        let mineStreamers = mine.compactMap { byID[$0.providerID] }
+        let mineIDs = Set(mineStreamers.map(\.providerID))
+        return (mineStreamers, streamers.filter { !mineIDs.contains($0.providerID) })
+    }
+}
+
 /// Replaces the list of services mz has.
 public struct CargoServicesSetRequest: Codable, Equatable, Sendable {
     public let services: [CargoMyService]

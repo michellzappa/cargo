@@ -75,6 +75,8 @@ enum CargoDiscoverPlan: Equatable, Sendable {
             params["with_companies"] = String(company.id)
         case .person(let id, _):
             params["with_people"] = String(id)
+        case .network(let id, _):
+            params["with_networks"] = String(id)
         case .trending, .genre, .chart:
             break
         }

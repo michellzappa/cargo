@@ -72,13 +72,14 @@ enum CargoCLI {
       not-interested add|remove <typed-tmdb-key>
                                hide a title from Discover, or bring it back. Never starts a download.
       pending-trash            library items waiting to move to Trash
-      discover [--kind movie|tv] [--source trending|new|top|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>]
+      discover [--kind movie|tv] [--source trending|new|top|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>]
                [--genre <id>] [--from <year>] [--to <year>] [--min-rating <x>] [--hide-library] [--hide-watchlist]
                [--show-watched] [--search <text>] [--page <n>]
                                one Discover list. It hides watched and Not Interested titles. --show-watched brings
                                watched ones back. A --search list shows everything. Charts (movies only): moviemeter, top250, rt, trakt, yts
       discover streamers [--kind movie|tv]
                                streaming services for the resident's region, with their IDs
+      discover networks        the TV networks Discover offers, by country, with the IDs that network:<id> takes
       services                 the streaming services mz has, and the choices for the resident's region
       services set <provider-id>
                                add a service. Use IDs from cargoctl services.
@@ -463,7 +464,7 @@ enum CargoCLI {
             }
         }
         guard let valid = query.validated() else {
-            throw Failure(message: "Use a valid page, year range and rating. Charts need --kind movie.")
+            throw Failure(message: "Use a valid page, year range and rating. Charts need --kind movie. Networks need --kind tv.")
         }
         return valid
     }
@@ -521,13 +522,24 @@ enum CargoCLI {
         case "genre": return .genre(id: try id(), name: "")
         case "company": return .company(CargoIMDbLiteCompany(id: try id(), name: "", logoURL: nil, originCountry: nil))
         case "person": return .person(id: try id(), name: "")
+        case "network": return .network(id: try id(), name: "")
         default:
-            throw Failure(message: "--source needs trending, new, top, chart:<name>, streamer:<id>, genre:<id>, company:<id>, or person:<id>.")
+            throw Failure(message: "--source needs trending, new, top, chart:<name>, streamer:<id>, genre:<id>, company:<id>, person:<id>, or network:<id> (TV only).")
         }
     }
 
     private static func discover(_ arguments: [String]) async throws -> Any {
         let encoder = JSONEncoder()
+        if arguments.first == "networks" {
+            guard arguments.count == 1 else { throw Failure(message: "Use cargoctl discover networks.") }
+            return CargoTVNetworks.countries.map { country in
+                [
+                    "country": country.code,
+                    "name": country.name,
+                    "networks": country.networks.map { ["id": $0.id, "name": $0.name] as [String: Any] }
+                ] as [String: Any]
+            }
+        }
         if arguments.first == "streamers" {
             var kind = CargoDiscoverKind.movie
             var rest = arguments.dropFirst()

@@ -25,7 +25,8 @@ final class DiscoverQueryTests: XCTestCase {
             .trending, .new, .topRated, .chart(.imdbTop250), .streamer(providerID: 8, name: "Netflix"),
             .genre(id: 35, name: "Comedy"),
             .company(CargoIMDbLiteCompany(id: 41077, name: "A24", logoURL: nil, originCountry: "US")),
-            .person(id: 287, name: "Brad Pitt")
+            .person(id: 287, name: "Brad Pitt"),
+            .network(id: 4, name: "BBC One")
         ]
         for source in sources {
             let query = CargoDiscoverQuery(
@@ -107,6 +108,14 @@ final class DiscoverQueryTests: XCTestCase {
         XCTAssertEqual(tmdb?.params["with_watch_providers"], "8")
         XCTAssertEqual(tmdb?.params["watch_region"], "NL")
         XCTAssertEqual(tmdb?.params["with_watch_monetization_types"], "flatrate")
+    }
+
+    func testNetworkUsesTheNetworkParameter() {
+        let tmdb = request(CargoDiscoverQuery(kind: .tv, source: .network(id: 60, name: "TV Globo")))
+        XCTAssertEqual(tmdb?.path, "discover/tv")
+        XCTAssertEqual(tmdb?.params["with_networks"], "60")
+        XCTAssertNil(tmdb?.params["with_watch_providers"])
+        XCTAssertEqual(tmdb?.params["sort_by"], "popularity.desc")
     }
 
     func testGenreCompanyAndPersonSources() {
@@ -233,6 +242,7 @@ final class DiscoverQueryTests: XCTestCase {
         XCTAssertEqual(query.searchText, "dark")
         XCTAssertEqual(query.page, 2)
         XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--source", "chart:top250"]).source, .chart(.imdbTop250))
+        XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--kind", "tv", "--source", "network:4"]).source, .network(id: 4, name: ""))
         XCTAssertEqual(try CargoCLI.discoverQuery(from: []), CargoDiscoverQuery())
         XCTAssertThrowsError(try CargoCLI.discoverQuery(from: ["--kind", "tv", "--source", "chart:yts"]))
         XCTAssertThrowsError(try CargoCLI.discoverQuery(from: ["--source", "streamer:x"]))

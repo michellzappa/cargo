@@ -36,6 +36,10 @@ final class CargoTVOSClientModel {
     private(set) var lastRefreshAt: Date?
     /// The title or episode whose playback start is in flight. A second click waits.
     private(set) var pendingPlaybackKey: String?
+    /// My services from the resident, in the order mz set. The sidebar lists them first.
+    private(set) var myServices: [CargoMyService] = []
+    /// The resident's TMDB watch region, for example `GB`. Nil until the services load.
+    private(set) var servicesRegion: String?
     /// Title details from the resident (backdrop, runtime, genres), by title key.
     private(set) var titleDetails: [String: CargoIMDbLiteTitle] = [:]
     let codePairing = CargoTVOSCodePairing()
@@ -1010,6 +1014,13 @@ final class CargoTVOSClientModel {
 
     func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
         try await connectedAPI().discoverStreamers(kind: kind)
+    }
+
+    /// Loads My services and the region. A failure keeps the last list, so the sidebar does not jump.
+    func loadServices() async {
+        guard let config = try? await connectedAPI().servicesConfig() else { return }
+        myServices = config.services
+        servicesRegion = config.region
     }
 
     func availability(key: String) async throws -> CargoTitleAvailability {
