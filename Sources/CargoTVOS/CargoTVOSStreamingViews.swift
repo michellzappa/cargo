@@ -83,7 +83,9 @@ struct CargoTVOSServicesView: View {
             .cargoScreenBackground()
             .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
-            .task(id: kind) {
+            // Loads again when the TV connects: opened on the saved snapshot, the first load failed (#364).
+            .task(id: "\(kind)-\(model.isConnected)") {
+                guard model.isConnected else { return }
                 if streamers[kind] == nil { await load() }
             }
         }
