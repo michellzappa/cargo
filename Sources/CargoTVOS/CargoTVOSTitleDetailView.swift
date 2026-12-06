@@ -435,11 +435,17 @@ struct CargoTVOSTitleDetailView: View {
         }
         let watched = model.isWatched(item, episode: key)
         let pending = model.pendingPlaybackKey == CargoTVOSClientModel.playbackKey(itemID: item.id, episode: key)
+        // The season line counts what the Library holds, so an episode names only what a press does.
+        // The Watched icon on the still replaces a "Watched" line.
         let detail: String = {
             if !available { return "Not in Library" }
-            if let progress, let left = CargoTVOSFormat.remaining(progress) { return left }
-            if let minutes = episode.runtimeMinutes, minutes > 0 { return CargoTVOSFormat.runtime(minutes: minutes) }
-            return watched ? "Watched" : ""
+            var parts = [progress == nil ? "Play" : "Resume"]
+            if let progress, let left = CargoTVOSFormat.remaining(progress) {
+                parts.append(left)
+            } else if let minutes = episode.runtimeMinutes, minutes > 0 {
+                parts.append(CargoTVOSFormat.runtime(minutes: minutes))
+            }
+            return parts.joined(separator: " · ")
         }()
         let play = {
             if available {
@@ -460,7 +466,13 @@ struct CargoTVOSTitleDetailView: View {
                             CargoTVOSMarkIcons(marks: [.watched])
                         }
                     }
-                    .overlay { if pending { ProgressView() } }
+                    .overlay {
+                        if pending {
+                            ProgressView()
+                        } else {
+                            CargoTVOSEpisodeGlyph(available: available)
+                        }
+                    }
                     .opacity(available ? 1 : 0.45)
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
@@ -487,6 +499,17 @@ struct CargoTVOSTitleDetailView: View {
                     }
                 }
             }
+            if !available, releaseHit != nil {
+                Button(
+                    "Get \(CargoTVOSFormat.episode(season: episode.seasonNumber, episode: episode.episodeNumber))",
+                    systemImage: "arrow.down.circle"
+                ) {
+                    releaseRequest = getRequest(season: episode.seasonNumber, episode: episode.episodeNumber)
+                }
+                Button("Get Season \(episode.seasonNumber)", systemImage: "arrow.down.circle") {
+                    releaseRequest = getRequest(season: episode.seasonNumber)
+                }
+            }
             if item.personalTitle != nil {
                 Button(watched ? "Mark Unwatched" : "Mark Watched",
                        systemImage: watched ? "arrow.uturn.backward.circle" : "checkmark.circle") {
@@ -498,7 +521,7 @@ struct CargoTVOSTitleDetailView: View {
         .accessibilityLabel(
             "Episode \(episode.episodeNumber), \(episode.title)"
                 + (detail.isEmpty ? "" : ", \(detail)")
-                + (watched && detail != "Watched" ? ", Watched" : "")
+                + (watched ? ", Watched" : "")
         )
     }
 
@@ -517,5 +540,21 @@ struct CargoTVOSTitleDetailView: View {
             guard !Task.isCancelled else { return }
             failedSeasons.insert(season)
         }
+    }
+}
+
+/// The glyph in the middle of an episode still: Play for an episode in the Library, a download
+/// arrow for a missing one. The missing state also dims the still and says "Not in Library".
+private struct CargoTVOSEpisodeGlyph: View {
+    let available: Bool
+    @ScaledMetric(relativeTo: .title3) private var side: CGFloat = 64
+
+    var body: some View {
+        Image(systemName: available ? "play.fill" : "arrow.down")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: side, height: side)
+            .background(.black.opacity(available ? 0.55 : 0.72), in: Circle())
+            .accessibilityHidden(true)
     }
 }
