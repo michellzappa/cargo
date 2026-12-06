@@ -127,7 +127,7 @@ struct CargoYouTubeGetButton: View {
 }
 
 /// The long-press menu of a downloaded video. `CargoTitleMenu.videoSections` decides the list:
-/// Play or Resume, Keep Forever and Trash. A video has no Open page and no Watchlist.
+/// Play or Resume, Mark Watched, Keep Forever and Trash. A video has no Open page and no Watchlist.
 struct CargoVideoMenuView: View {
     @Environment(CargoClientModel.self) private var model
     let item: CargoRemoteLibraryItem
@@ -138,7 +138,7 @@ struct CargoVideoMenuView: View {
     var body: some View {
         if let snapshot = model.snapshot {
             let state = snapshot.videoMenuState(for: item)
-            let sections = CargoTitleMenu.videoSections(for: state, supported: [.play, .keep, .trash])
+            let sections = CargoTitleMenu.videoSections(for: state, supported: [.play, .watched, .keep, .trash])
             ForEach(sections) { section in
                 ForEach(section.items) { entry in
                     row(entry, state: state)
@@ -152,6 +152,13 @@ struct CargoVideoMenuView: View {
         switch entry.action {
         case .play:
             CargoPlayButton(itemID: item.id, style: .menu, busy: busy, menuItem: entry, onLocal: onLocal)
+        case .watched:
+            if let title = item.personalTitle {
+                Button(entry.title, systemImage: entry.symbolName) {
+                    Task { await model.setWatched(title, !state.isWatched) }
+                }
+                .disabled(!model.isConnected)
+            }
         case .keep:
             if let title = item.personalTitle {
                 Button(entry.title, systemImage: entry.symbolName) {

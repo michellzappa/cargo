@@ -944,8 +944,12 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
     public let durationSeconds: Int?
     /// The YouTube thumbnail link. The resident serves no local artwork route, so this is the public link.
     public let thumbnailURL: String?
+    /// ISO date of the upload (`2009-10-25`) and the YouTube channel ID, from the sidecar of a downloaded
+    /// video. Nil for a local video, an older download and an older resident.
+    public let uploadDate: String?
+    public let channelID: String?
 
-    public init(id: String, kind: CargoRemoteLibraryKind, title: String, year: Int?, relativePath: String, sizeBytes: Int64, addedAt: Date, seasonCount: Int, episodeCount: Int, episodes: [Int: [Int]], metadata: CargoRemoteTitleMetadata? = nil, shelfID: String? = nil, videoID: String? = nil, channel: String? = nil, durationSeconds: Int? = nil, thumbnailURL: String? = nil) {
+    public init(id: String, kind: CargoRemoteLibraryKind, title: String, year: Int?, relativePath: String, sizeBytes: Int64, addedAt: Date, seasonCount: Int, episodeCount: Int, episodes: [Int: [Int]], metadata: CargoRemoteTitleMetadata? = nil, shelfID: String? = nil, videoID: String? = nil, channel: String? = nil, durationSeconds: Int? = nil, thumbnailURL: String? = nil, uploadDate: String? = nil, channelID: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -962,11 +966,13 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
         self.channel = channel
         self.durationSeconds = durationSeconds
         self.thumbnailURL = thumbnailURL
+        self.uploadDate = uploadDate
+        self.channelID = channelID
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, title, year, relativePath, sizeBytes, addedAt, seasonCount, episodeCount, episodes, metadata, shelfID
-        case videoID, channel, durationSeconds, thumbnailURL
+        case videoID, channel, durationSeconds, thumbnailURL, uploadDate, channelID
     }
 
     /// Older residents omit the season and episode counts, the episode map and the shelf. They decode as empty.
@@ -988,6 +994,8 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
         channel = try values.decodeIfPresent(String.self, forKey: .channel)
         durationSeconds = try values.decodeIfPresent(Int.self, forKey: .durationSeconds)
         thumbnailURL = try values.decodeIfPresent(String.self, forKey: .thumbnailURL)
+        uploadDate = try values.decodeIfPresent(String.self, forKey: .uploadDate)
+        channelID = try values.decodeIfPresent(String.self, forKey: .channelID)
     }
 }
 

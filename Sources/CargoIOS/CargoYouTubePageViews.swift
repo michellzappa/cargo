@@ -111,15 +111,22 @@ struct CargoYouTubeVideoPage: View {
         }
     }
 
-    /// One More menu: Keep Forever and Trash from the shared video menu, then Open in YouTube.
+    /// One More menu: Mark Watched, Keep Forever and Trash from the shared video menu, then Open in YouTube.
     private func moreMenu(
         _ detail: CargoYouTubeVideoDetail, item: CargoRemoteLibraryItem?, state: CargoVideoMenuState?
     ) -> some View {
         Menu {
             if let item, let state {
-                let entries = CargoTitleMenu.videoSections(for: state, supported: [.keep, .trash]).flatMap(\.items)
+                let entries = CargoTitleMenu.videoSections(for: state, supported: [.watched, .keep, .trash]).flatMap(\.items)
                 ForEach(entries) { entry in
                     switch entry.action {
+                    case .watched:
+                        if let title = item.personalTitle {
+                            Button(entry.title, systemImage: entry.symbolName) {
+                                Task { await model.setWatched(title, !state.isWatched) }
+                            }
+                            .disabled(!model.isConnected)
+                        }
                     case .keep:
                         if let title = item.personalTitle {
                             Button(entry.title, systemImage: entry.symbolName) {

@@ -231,7 +231,9 @@ extension CargoRemoteSnapshot {
                 shelfID: $0.shelfID,
                 videoID: $0.videoID,
                 channel: $0.channel,
-                durationSeconds: $0.durationSeconds
+                durationSeconds: $0.durationSeconds,
+                uploadDate: $0.uploadDate,
+                channelID: $0.channelID
             )
         }
         state.settings.shelves = shelves

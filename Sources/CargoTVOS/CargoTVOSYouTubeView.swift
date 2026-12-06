@@ -124,6 +124,8 @@ struct CargoTVOSYouTubeGetButton: View {
 struct CargoTVOSVideoCard: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
+    /// The watched state and play position from `CargoVideoShelfLayout`. Nil draws a plain card.
+    var video: CargoVideoShelfVideo?
 
     var body: some View {
         // A YouTube video opens its video page. A local video (the Practice shelf) has no page and plays.
@@ -139,13 +141,30 @@ struct CargoTVOSVideoCard: View {
         .onPlayPauseCommand { Task { await model.play(item) } }
         .contextMenu { CargoTVOSVideoActions(item: item) }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([item.title, item.videoDetailLine].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(
+            [item.title, item.videoDetailLine, video?.isWatched == true ? "Watched" : nil].compactMap { $0 }.joined(separator: ", ")
+        )
     }
 
     private var label: some View {
         VStack(alignment: .leading, spacing: 16) {
             CargoTVOSArtwork(url: item.videoThumbnailURL, symbol: "play.rectangle")
                 .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                // A watched video is dimmed and carries a check.
+                .opacity(video?.isWatched == true ? 0.45 : 1)
+                .overlay(alignment: .topTrailing) {
+                    if video?.isWatched == true {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title3)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, CargoTVOSTheme.accent)
+                            .padding(14)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    CargoTVOSProgressBar(fraction: video?.isStarted == true ? video?.progress : nil)
+                }
                 .overlay {
                     if model.pendingPlaybackKey == CargoTVOSClientModel.playbackKey(itemID: item.id, episode: nil) {
                         ProgressView()
@@ -169,12 +188,12 @@ struct CargoTVOSVideoCard: View {
     }
 }
 
-/// The long-press menu of a downloaded video: Play or Resume, Keep Forever and Trash.
+/// The long-press menu of a downloaded video: Play or Resume, Mark Watched, Keep Forever and Trash.
 /// `CargoTitleMenu.videoSections` decides the list.
 struct CargoTVOSVideoActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
-    var supported: Set<CargoTitleAction> = [.play, .keep, .trash]
+    var supported: Set<CargoTitleAction> = [.play, .watched, .keep, .trash]
 
     var body: some View {
         if let snapshot = model.snapshot {
@@ -184,6 +203,10 @@ struct CargoTVOSVideoActions: View {
                 switch entry.action {
                 case .play:
                     Button(entry.title, systemImage: entry.symbolName) { Task { await model.play(item) } }
+                case .watched:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setWatched(item, watched: !state.isWatched) }
+                    }
                 case .keep:
                     if let title = item.personalTitle {
                         Button(entry.title, systemImage: entry.symbolName) {

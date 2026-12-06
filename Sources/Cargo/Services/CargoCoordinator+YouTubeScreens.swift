@@ -127,20 +127,46 @@ extension CargoCoordinator {
             libraryItemID: item.id,
             canResume: state.playbackProgress.values.contains { $0.libraryItemID == item.id && $0.isResumable },
             isKept: title.map { state.personalCatalog.isKept($0) } ?? false,
-            canKeep: dashboardLibraryCleanup?.canKeep(forLibraryItem: item.id) ?? false
+            canKeep: dashboardLibraryCleanup?.canKeep(forLibraryItem: item.id) ?? false,
+            isWatched: title.map { state.personalCatalog.isWatched($0) } ?? false,
+            canMarkWatched: title != nil
         )
     }
 
+    /// Describes Library videos for `CargoVideoShelfLayout`. It reads the play positions and the watched log
+    /// once, so call it once per list.
+    func videoShelfDescriber() -> (LibraryItem) -> CargoVideoShelfVideo {
+        let state = dashboardState
+        let describe = CargoVideoShelfLayout.describer(
+            playbackProgress: Array(state.playbackProgress.values), personalCatalog: state.personalCatalog
+        )
+        return { describe(CargoRemoteLibraryItem($0)) }
+    }
+
     /// The menu of a downloaded video as row actions. `CargoTitleMenu.videoSections` decides the list:
-    /// Play or Resume, Keep Forever and Trash. The page supplies Play and Trash. Keep Forever runs here.
+    /// Play or Resume, Mark Watched, Keep Forever and Trash. The page supplies Play and Trash. Mark Watched and
+    /// Keep Forever run here.
     func videoMenu(for item: LibraryItem, supplied: [CargoTitleAction: [RowAction]]) -> [RowAction] {
         let state = videoMenuState(for: item)
         var actions: [RowAction] = []
-        for section in CargoTitleMenu.videoSections(for: state, supported: [.play, .keep, .trash]) {
+        for section in CargoTitleMenu.videoSections(for: state, supported: [.play, .watched, .keep, .trash]) {
             var rows: [RowAction] = []
             for entry in section.items {
                 if let given = supplied[entry.action] {
                     rows += given
+                } else if entry.action == .watched, let videoID = item.videoID {
+                    let title = CargoPersonalTitle.video(id: videoID, title: item.title)
+                    rows.append(RowAction(title: entry.title) { [weak self] in
+                        Task { @MainActor [weak self] in
+                            do {
+                                try await self?.editPersonalCatalog(.setWatched(
+                                    title: title, episode: nil, watched: !state.isWatched, requestID: UUID()
+                                ))
+                            } catch {
+                                NSAlert(error: error).runModal()
+                            }
+                        }
+                    })
                 } else if entry.action == .keep, let videoID = item.videoID {
                     let title = CargoPersonalTitle.video(id: videoID, title: item.title)
                     rows.append(RowAction(title: entry.title) { [weak self] in

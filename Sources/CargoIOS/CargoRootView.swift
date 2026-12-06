@@ -593,6 +593,7 @@ struct CargoLibraryView: View {
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
     @AppStorage("cargo.library.hideWatched") private var hideWatched = false
     @AppStorage("cargo.library.scope") private var scope: CargoLibraryScope = .all
+    @AppStorage("cargo.library.videoSort") private var videoSort = CargoVideoShelfSort.newest.rawValue
     @State private var check: CargoLibraryCheck?
     /// The folder open inside a shelf (#210), "" for the shelf root. It resets when the scope changes.
     @State private var folderPath = ""
@@ -882,17 +883,8 @@ struct CargoLibraryView: View {
                             .contextMenu { libraryMenu(item) }
                         }
                     }
-                    // One group per folder: a channel, or a folder such as THOY 30min on the Practice shelf.
-                    let folders = CargoVideoFolders.group(visibleItems.filter { $0.kind == .video }, folder: \.channel)
-                    ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            if let name = folder.name {
-                                Text(name).font(.headline)
-                            }
-                            ForEach(folder.items) { videoRow($0) }
-                        }
-                        .padding(.top, 12)
-                    }
+                    // Videos follow the one video shelf layout (cargo#346): a grid for a few, rows for many.
+                    videoShelfPosters(visibleItems.filter { $0.kind == .video })
                 }
             }
             .padding()
@@ -920,46 +912,91 @@ struct CargoLibraryView: View {
                         .contextMenu { libraryMenu(item) }
                         .swipeActions(edge: .trailing) { keepSwipe(item) }
                     }
-                    // Videos after the titles, one section per folder.
-                    let folders = CargoVideoFolders.group(visibleItems.filter { $0.kind == .video }, folder: \.channel)
-                    ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
-                        Section {
-                            ForEach(folder.items) { item in
-                                videoRow(item)
-                                    .swipeActions(edge: .trailing) { keepSwipe(item) }
-                            }
-                        } header: {
-                            if let name = folder.name { Text(name) }
-                        }
-                    }
+                    // Videos after the titles, in the sections of the video shelf layout.
+                    videoShelfList(visibleItems.filter { $0.kind == .video })
                 }
             }
         }
     }
 
-    /// A downloaded video: thumbnail, channel and duration, with Play beside it. A YouTube video opens its video page.
-    private func videoRow(_ item: CargoRemoteLibraryItem) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            let line = CargoMediaLine(
-                title: item.title, subtitle: item.videoDetailLine, posterURL: item.videoThumbnailURL?.absoluteString,
-                badge: statusBadge(for: item), isVideo: true
-            )
-            if let videoID = item.videoID {
-                NavigationLink {
-                    CargoYouTubeVideoPage(videoID: videoID)
-                } label: {
-                    line
-                }
-                .buttonStyle(.plain)
-            } else {
-                line
-            }
-            CargoPlayButton(
-                itemID: item.id, style: .row, busy: openingPlayback != nil,
-                menuItem: model.snapshot.flatMap { CargoTitleMenu.videoSections(for: $0.videoMenuState(for: item), supported: [.play]).first?.items.first }
-            ) { openingPlayback = $0 }
+    private func videoShelfSections(
+        _ videos: [CargoRemoteLibraryItem]
+    ) -> (sections: [CargoVideoShelfSection<CargoRemoteLibraryItem>], describe: ((CargoRemoteLibraryItem) -> CargoVideoShelfVideo)?) {
+        let describe = model.snapshot?.videoShelfDescriber()
+        let sections = CargoVideoShelfLayout.sections(videos, sort: CargoVideoShelfSort(stored: videoSort)) {
+            describe?($0) ?? CargoVideoShelfVideo(id: $0.id, title: $0.title, channel: $0.channel, addedAt: $0.addedAt)
         }
-        .contextMenu { libraryMenu(item) }
+        return (sections, describe)
+    }
+
+    /// The header of a video section. A channel row has See All, which opens the Library channel page.
+    @ViewBuilder
+    private func videoSectionHeader(_ section: CargoVideoShelfSection<CargoRemoteLibraryItem>) -> some View {
+        HStack {
+            if let title = section.title { Text(title) }
+            Spacer()
+            if let channel = section.channel {
+                NavigationLink {
+                    CargoVideoChannelView(shelfID: section.items.first?.shelfID, channel: channel)
+                } label: {
+                    Text("See All").font(.subheadline)
+                }
+                .accessibilityLabel("See all \(CargoVideoShelfLayout.countText(section.totalCount)) of \(channel)")
+            }
+        }
+    }
+
+    /// Poster view: rows scroll sideways, the grids wrap. The sort bar sits above the grid.
+    @ViewBuilder
+    private func videoShelfPosters(_ videos: [CargoRemoteLibraryItem]) -> some View {
+        let layout = videoShelfSections(videos)
+        ForEach(layout.sections) { section in
+            VStack(alignment: .leading, spacing: 10) {
+                if section.title != nil {
+                    videoSectionHeader(section).font(.headline)
+                }
+                if section.isRow {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(section.items) { item in
+                                CargoVideoThumbCard(item: item, video: layout.describe?(item), openingPlayback: $openingPlayback)
+                                    .frame(width: 200)
+                            }
+                        }
+                    }
+                } else {
+                    CargoVideoSortBar(value: $videoSort)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12, alignment: .top)], spacing: 16) {
+                        ForEach(section.items) { item in
+                            CargoVideoThumbCard(item: item, video: layout.describe?(item), openingPlayback: $openingPlayback)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 16)
+        }
+    }
+
+    /// List view: one section per layout section. A row section shows its first videos and See All.
+    @ViewBuilder
+    private func videoShelfList(_ videos: [CargoRemoteLibraryItem]) -> some View {
+        let layout = videoShelfSections(videos)
+        ForEach(layout.sections) { section in
+            Section {
+                if section.showsSortBar {
+                    CargoVideoSortBar(value: $videoSort).listRowSeparator(.hidden)
+                }
+                let shown = section.isRow ? Array(section.items.prefix(CargoVideoShelfLayout.compactRowLimit)) : section.items
+                ForEach(shown) { item in
+                    CargoVideoLibraryRow(
+                        item: item, video: layout.describe?(item), badge: statusBadge(for: item), openingPlayback: $openingPlayback
+                    )
+                    .swipeActions(edge: .trailing) { keepSwipe(item) }
+                }
+            } header: {
+                if section.title != nil { videoSectionHeader(section) }
+            }
+        }
     }
 
     /// Keep Forever for a title in Leaving Soon.
