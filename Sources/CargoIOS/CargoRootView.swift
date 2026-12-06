@@ -20,6 +20,7 @@ struct CargoRootView: View {
         .task { await model.restoreConnection() }
         .onChange(of: scenePhase) { _, phase in
             model.setActive(phase == .active)
+            if phase != .inactive { model.setInBackground(phase == .background) }
         }
         .onChange(of: model.toastInput, initial: true) { _, input in
             model.connectionToasts.update(input)

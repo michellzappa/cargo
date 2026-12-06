@@ -215,4 +215,25 @@ final class PlayerChannelTests: XCTestCase {
         let (noClient, _) = try await call("GET", "/v1/players/commands/next")
         XCTAssertEqual(noClient, 400)
     }
+
+    func testWithdrawDropsTheStateAndTheQueueOfOneScreen() throws {
+        let (presence, players) = makeRegistries()
+        let now = Date()
+        let phoneID = UUID()
+        _ = presence.register(CargoRemotePresenceRegistration(id: screenID, name: "Living Room", platform: "tvOS"), now: now)
+        _ = presence.register(CargoRemotePresenceRegistration(id: phoneID, name: "Cargo iPhone", platform: "iOS"), now: now)
+        let playing = CargoRemotePlayerState(screenID: UUID(), screenName: "x", platform: "x", status: .playing, updatedAt: now)
+        players.update(playing, peer: presence.peer(id: screenID, now: now)!, now: now)
+        players.update(playing, peer: presence.peer(id: phoneID, now: now)!, now: now)
+        try players.enqueue(CargoRemotePlayerCommand(targetScreenID: phoneID, issuedByName: "test", issuedAt: now, action: .pause), now: now)
+        var changes = 0
+        players.onChange = { changes += 1 }
+
+        XCTAssertTrue(players.remove(screenID: phoneID))
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(players.players(now: now).map(\.screenID), [screenID])
+        XCTAssertTrue(players.pending(for: phoneID, now: now).isEmpty)
+        XCTAssertFalse(players.remove(screenID: phoneID))
+        XCTAssertEqual(changes, 1)
+    }
 }

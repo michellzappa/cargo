@@ -118,7 +118,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Handoff: move a playing title to another screen | ✓ | ✓ | – | ✓ |  |
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |
 | Tell the controller when a command is not picked up | ✓ | ✓ | – | ✓ | The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts. |
-| iPhone as a screen that others control | – | ○ | – | – | cargo#65 |
+| iPhone as a screen that others control | ✓ | ✓ | – | ✓ | cargo#65 |
 | Profiles on Apple TV | – | – | ○ | – | cargo#175 |
 | Soft gold focus glow behind the active title | – | – | ✓ | – | cargo#268 |
 | Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ◐ | – | cargo#209, cargo#201 |

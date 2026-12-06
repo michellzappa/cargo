@@ -110,9 +110,9 @@ final class CargoTVOSPlayerController {
             }
             return
         }
-        guard let index = Self.index(of: trackID, prefix: Self.subtitlePrefix), index < group.options.count else { return }
-        item.select(group.options[index], in: group)
-        rememberSubtitleSelection(group.options[index])
+        guard let option = CargoScreenTracks.subtitleOption(trackID, in: group) else { return }
+        item.select(option, in: group)
+        rememberSubtitleSelection(option)
     }
 
     func configureSubtitles(_ group: AVMediaSelectionGroup, for item: AVPlayerItem) {
@@ -153,37 +153,20 @@ final class CargoTVOSPlayerController {
 
     func selectAudio(trackID: String) {
         guard let item = player?.currentItem, let group = audioGroup else { return }
-        guard let index = Self.index(of: trackID, prefix: Self.audioPrefix), index < group.options.count else { return }
-        item.select(group.options[index], in: group)
+        guard let option = CargoScreenTracks.audioOption(trackID, in: group) else { return }
+        item.select(option, in: group)
     }
 
-    var subtitleTracks: [CargoRemotePlaybackSubtitleTrack] {
-        subtitleOptions.enumerated().map { index, option in
-            CargoRemotePlaybackSubtitleTrack(
-                id: "\(Self.subtitlePrefix)\(index)",
-                label: option.displayName,
-                language: Self.language(of: option),
-                source: .embedded
-            )
-        }
-    }
+    var subtitleTracks: [CargoRemotePlaybackSubtitleTrack] { CargoScreenTracks.subtitleTracks(in: subtitleGroup) }
 
-    var audioTracks: [CargoRemotePlayerAudioTrack] {
-        audioOptions.enumerated().map { index, option in
-            CargoRemotePlayerAudioTrack(
-                id: "\(Self.audioPrefix)\(index)",
-                label: option.displayName,
-                language: Self.language(of: option)
-            )
-        }
-    }
+    var audioTracks: [CargoRemotePlayerAudioTrack] { CargoScreenTracks.audioTracks(in: audioGroup) }
 
     var selectedSubtitleID: String? {
-        selectedID(in: subtitleGroup, options: subtitleOptions, prefix: Self.subtitlePrefix)
+        CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: player?.currentItem)
     }
 
     var selectedAudioID: String? {
-        selectedID(in: audioGroup, options: audioOptions, prefix: Self.audioPrefix)
+        CargoScreenTracks.selectedAudioID(in: audioGroup, item: player?.currentItem)
     }
 
     // MARK: State
@@ -217,24 +200,24 @@ final class CargoTVOSPlayerController {
         }
     }
 
-    // MARK: Helpers
+}
 
-    private static let subtitlePrefix = "sub-"
-    private static let audioPrefix = "aud-"
-
-    private static func index(of trackID: String, prefix: String) -> Int? {
-        guard trackID.hasPrefix(prefix) else { return nil }
-        return Int(trackID.dropFirst(prefix.count))
-    }
-
-    private static func language(of option: AVMediaSelectionOption) -> String {
-        option.extendedLanguageTag ?? option.locale?.identifier ?? ""
-    }
-
-    private func selectedID(in group: AVMediaSelectionGroup?, options: [AVMediaSelectionOption], prefix: String) -> String? {
-        guard let group, let selection = player?.currentItem?.currentMediaSelection,
-              let selected = selection.selectedMediaOption(in: group),
-              let index = options.firstIndex(of: selected) else { return nil }
-        return "\(prefix)\(index)"
+extension CargoTVOSPlayerController: CargoScreenPlayer {
+    var screenReport: CargoScreenPlayerReport {
+        CargoScreenPlayerReport(
+            status: status,
+            libraryItemID: itemID,
+            title: session.title,
+            season: session.season,
+            episode: session.episode,
+            positionSeconds: positionSeconds,
+            durationSeconds: durationSeconds,
+            subtitleTrackID: selectedSubtitleID,
+            audioTrackID: selectedAudioID,
+            subtitleTracks: subtitleTracks,
+            audioTracks: audioTracks,
+            failure: failure,
+            sleepTimer: sleepTimer
+        )
     }
 }

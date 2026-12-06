@@ -44,6 +44,37 @@ only a folder of movies and an Apple TV must get a working remote player.
 An iPhone is a controller and also a screen ("This iPhone"). A Mac client
 is a controller only.
 
+### iPhone as a screen (#65, built 2026-12-06)
+
+While the iPhone player is open and the app is not in the background, the
+iPhone is a screen. It posts its player state and long-polls for commands
+through `CargoScreenChannel` in CargoRemoteKit, the same code the Apple TV
+runs. The channel holds the one copy of the command rules (`run`), the
+state reports (change, jump, 5 s heartbeat) and the long-poll loop. Each
+device supplies only its player (`CargoScreenPlayer`) and its host
+(`CargoScreenHost`). Track IDs (`sub-<n>`, `aud-<n>`) come from
+`CargoScreenTracks` in CargoShared on both.
+
+- The iPhone accepts every command: play (opens the title in the open
+  player), pause, resume, seek, skip, subtitles, audio, Next Episode, stop
+  (closes the player) and the sleep timer. A play or Next Episode command
+  swaps the session inside the open player, as a recovery (#195) does.
+- The iPhone stops being a screen when the player closes (after a 1.5 s
+  grace, so a swapped session keeps the role) or the scene goes to the
+  background. It calls `POST /v1/players/state/withdraw`. The resident
+  drops the state and the queue of that screen. An older resident without
+  the route gets an idle state with `inFront: false`.
+- **Decision: an iPhone shows in "Play on" and "Send to" lists on other
+  devices only while its player is open and in front**
+  (`CargoScreenList.isPlayTarget`). An Apple TV shows while it is connected.
+  Lists put Apple TVs first. An iPhone never becomes the automatic play
+  target (`CargoPlayTargetRule` reads Apple TVs only), and it never shows in
+  its own mini player or Send to list.
+- Receipts (#64) work unchanged: a command to an iPhone that closed its
+  player expires and the sender shows "<screen> did not respond".
+- The screen name is the presence name ("Cargo iPhone"). A setting to
+  rename it, and "Use as a screen" in Settings, are not built.
+
 ## Command path
 
 Controllers and screens already pair with the resident, register presence
@@ -187,7 +218,8 @@ that device owns. The resident owns everything shared.
 ### iPhone (More → Settings)
 
 - Resident: name, address, status, Forget.
-- This device: name, "Use as a screen" (on by default).
+- This device: name, "Use as a screen" (on by default). Not built: the
+  iPhone is always a screen while its player is open (#65).
 - Default screen: Automatic (last used) or a fixed screen.
 - Subtitles: overrides of the resident defaults for this device.
 - Haptics.
