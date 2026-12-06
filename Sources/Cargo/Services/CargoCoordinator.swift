@@ -93,6 +93,8 @@ final class CargoCoordinator {
 
     let store: CargoStore
     let keychain = KeychainStore()
+    /// The read-only token of the calendar feed. It is apart from the resident API token.
+    lazy var calendarFeedTokens = CargoCalendarFeedTokens(keychain: keychain)
     let remoteClientSession = CargoRemoteClientSession()
     let undoQueue = CargoUndoQueue()
     /// Shows "<screen> did not respond" when a player command from this Mac expires.
@@ -176,6 +178,8 @@ final class CargoCoordinator {
     var onDiskWarning: (@MainActor (String, String) -> Void)?
     /// The app sets this to post the Leaving Soon notice. It gets a title and a body.
     var onLeavingSoonNotice: (@MainActor (String, String) -> Void)?
+    /// The app sets this to post the digital release notice of a Watchlist movie. It gets a title and a body.
+    var onDigitalReleaseNotice: (@MainActor (String, String) -> Void)?
     private var changeNotificationScheduled = false
     var tmdbStatus: String? {
         didSet { scheduleChangeNotification() }
@@ -903,6 +907,7 @@ final class CargoCoordinator {
         await scanLibrary()
         await enrichMetadata()
         await checkYouTubeFollows()
+        await checkWatchlistReleasesIfNeeded()
 
         let previousRemoteMediaFileIDs = Set(state.seenRemoteMediaFileIDs)
         let isFirstObservation = !state.remoteMediaBaselineEstablished

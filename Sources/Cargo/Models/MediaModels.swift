@@ -592,6 +592,10 @@ struct CargoState: Codable, Sendable {
     var fileHealth: [String: CargoFileHealthEntry] = [:]
     /// What TMDB says about each library title, by library item ID: original language and runtimes.
     var healthReferences: [String: CargoFileHealthReference] = [:]
+    /// The digital release of each Watchlist movie, by typed TMDB key (#108). The daily check fills it.
+    var watchlistReleases: [String: CargoMovieRelease] = [:]
+    /// When the daily Watchlist release check last ran.
+    var lastWatchlistReleaseCheckAt: Date?
     var libraryTrashQueue: [CargoQueuedLibraryTrash]
     /// Watchlists owned by connected clients, keyed by stable client UUID.
     /// These lists are display-only and never enter the resident automation.
@@ -719,6 +723,8 @@ struct CargoState: Codable, Sendable {
         leavingNoticeIDs = try container.decodeIfPresent([String].self, forKey: .leavingNoticeIDs) ?? []
         fileHealth = try container.decodeIfPresent([String: CargoFileHealthEntry].self, forKey: .fileHealth) ?? [:]
         healthReferences = try container.decodeIfPresent([String: CargoFileHealthReference].self, forKey: .healthReferences) ?? [:]
+        watchlistReleases = try container.decodeIfPresent([String: CargoMovieRelease].self, forKey: .watchlistReleases) ?? [:]
+        lastWatchlistReleaseCheckAt = try container.decodeIfPresent(Date.self, forKey: .lastWatchlistReleaseCheckAt)
         libraryTrashQueue = try container.decodeIfPresent([CargoQueuedLibraryTrash].self, forKey: .libraryTrashQueue) ?? []
         clientWatchlists = try container.decodeIfPresent([String: CargoClientWatchlist].self, forKey: .clientWatchlists) ?? [:]
         watchlistAcquisitions = try container.decodeIfPresent([UUID: CargoWatchlistAcquisition].self, forKey: .watchlistAcquisitions) ?? [:]
@@ -782,6 +788,8 @@ struct CargoState: Codable, Sendable {
         case leavingNoticeIDs
         case fileHealth
         case healthReferences
+        case watchlistReleases
+        case lastWatchlistReleaseCheckAt
         case libraryTrashQueue
         case clientWatchlists
         case watchlistAcquisitions

@@ -211,6 +211,8 @@ final class CargoRemoteAPIRouter {
     /// so a paired device cannot list or cut another device.
     static let localDevicesPath = "/v1/local/devices"
     static let localDevicesRevokePath = "/v1/local/devices/revoke"
+    /// The calendar feed URL and its token for `cargoctl calendar`. The token travels in the answer, so this route is local-only.
+    static let localCalendarPath = "/v1/local/calendar"
     private let encoder: JSONEncoder
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
@@ -303,6 +305,22 @@ final class CargoRemoteAPIRouter {
                 // A paired client's token never opens this route.
                 guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
                 response = try localDevices(request, requestID: requestID)
+            } else if request.path == Self.localCalendarPath {
+                // A paired client's token never opens this route. Its answer can hold the feed token.
+                guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
+                response = try await localCalendar(request, requestID: requestID)
+            } else if request.path == CargoCalendarFeed.path {
+                // Apple Calendar cannot send a header. Only the feed token in the query opens this route, and the
+                // feed token opens no other route. `path` strips the query before request logging.
+                guard let feed = controller as? CargoCalendarFeedControl,
+                      isCalendarFeedAuthorized(request, token: feed.calendarFeedToken) else {
+                    throw CargoRemoteAPIError.unauthorized
+                }
+                guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+                response = CargoAPIResponse(
+                    statusCode: 200, requestID: requestID, body: Data(feed.calendarFeedBody(now: Date()).utf8),
+                    contentType: "text/calendar; charset=utf-8", headers: ["Cache-Control": "no-store"]
+                )
             } else {
                 // Playback URLs use a short-lived capability in the query. `path`
                 // strips that query before request logging.
@@ -1445,6 +1463,26 @@ final class CargoRemoteAPIRouter {
             return success(try await setup.youtubeSetup(payload), requestID: requestID)
         } catch let error as LocalizedError {
             throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not change the YouTube key.")
+        }
+    }
+
+    /// The calendar feed token must match. A missing token, or a feed that is off, refuses the request.
+    private func isCalendarFeedAuthorized(_ request: CargoAPIRequest, token: String?) -> Bool {
+        guard let token, !token.isEmpty, let given = request.queryValue(named: "token"), !given.isEmpty else { return false }
+        return constantTimeEquals(given, token)
+    }
+
+    private func localCalendar(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoLocalCalendarRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON action: status, url, rotate, revoke or check.")
+        }
+        guard let control = controller as? CargoCalendarFeedControl else { throw CargoRemoteAPIError.notFound }
+        do {
+            return success(try await control.localCalendar(payload), requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not change the calendar feed.")
         }
     }
 

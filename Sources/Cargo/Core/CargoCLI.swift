@@ -148,6 +148,14 @@ enum CargoCLI {
                                find releases for a title (IMDb ID or typed TMDB key), best first. Without --confirm
                                it only previews. --confirm sends the best release (or --pick n) to Put.io. A movie
                                already in the Library needs --force.
+      calendar [status]        the calendar feed: on or off, its events (episodes of followed series, digital releases
+                               of Watchlist movies) and the Watchlist release dates. It prints no URL.
+      calendar url             the feed URL for Apple Calendar (File, New Calendar Subscription). It holds a read-only
+                               feed token and turns the feed on when it is off. Share it only with your own devices.
+      calendar rotate          a new feed token and URL. The old URL stops working.
+      calendar revoke          turn the feed off. Every feed URL stops working.
+      calendar check           read the digital release dates of the Watchlist movies from TMDB now. Cargo also does
+                               this once a day, and posts a notice on the day a Watchlist movie is out digitally.
       library find <text>      library titles whose name contains the text, with IDs, paths and sizes
       library show <library-id>
                                one library title with its title state and file health
@@ -296,6 +304,11 @@ enum CargoCLI {
         }
         if command == "inbox" {
             return try await handleInbox(Array(arguments.dropFirst()), options: options)
+        }
+        if command == "calendar" {
+            let action = try parseCalendarAction(Array(arguments.dropFirst()))
+            let body = try JSONEncoder().encode(CargoLocalCalendarRequest(action: action))
+            return try await residentData(path: CargoRemoteAPIRouter.localCalendarPath, method: "POST", body: body, localOnly: true)
         }
         if command == "send-release" {
             return try await sendCommand(try parseSendRelease(Array(arguments.dropFirst())))
@@ -1004,6 +1017,14 @@ enum CargoCLI {
     }
 
     /// Seconds, mm:ss or h:mm:ss.
+    static func parseCalendarAction(_ arguments: [String]) throws -> CargoLocalCalendarRequest.Action {
+        guard arguments.count <= 1 else { throw Failure(message: "Use cargoctl calendar [status|url|rotate|revoke|check].") }
+        guard let action = CargoLocalCalendarRequest.Action(rawValue: arguments.first ?? "status") else {
+            throw Failure(message: "Unknown calendar action \(arguments[0]). Use status, url, rotate, revoke or check.")
+        }
+        return action
+    }
+
     static func parsePlayerTime(_ value: String) -> Double? {
         let parts = value.split(separator: ":", omittingEmptySubsequences: false)
         guard (1...3).contains(parts.count) else { return nil }

@@ -1012,10 +1012,10 @@
       "name": "Calendar feed for episodes and digital releases",
       "area": "Subscriptions",
       "surfaces": {
-        "mac": "planned",
+        "mac": "ships",
         "ios": "no",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
         "cargo#108"

@@ -588,6 +588,17 @@ enum CargoMCP {
             arguments: { _ in ["streams"] }
         ),
         Tool(
+            name: "cargo_calendar",
+            description: "The calendar feed of episodes of followed series and digital releases of Watchlist movies. status lists the feed events and the Watchlist release dates. check reads the release dates from TMDB now (Cargo also checks once a day and posts a notice on the release day). The feed URL holds a token: get it with cargoctl calendar url in a terminal, never through this tool.",
+            properties: ["action": ["type": "string", "enum": ["status", "check"]]],
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "status"
+                guard ["status", "check"].contains(action) else { throw InvalidArguments(message: "action is status or check.") }
+                return ["calendar", action]
+            }
+        ),
+        Tool(
             name: "cargo_youtube_search",
             description: "Search YouTube through the running resident, or read one YouTube link. Returns up to 25 videos with title, channel, duration, upload date and video ID. Needs the Data API key. A repeat query within 24 hours is cached and costs no quota; when the daily quota is used up it says so until midnight Pacific.",
             properties: ["query": ["type": "string", "description": "Search words or a YouTube link."]],

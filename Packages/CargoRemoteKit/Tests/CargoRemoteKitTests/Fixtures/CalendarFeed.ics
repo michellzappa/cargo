@@ -1,0 +1,43 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Cargo//Calendar Feed//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Cargo
+X-WR-CALDESC:Episodes of followed series and digital releases of Watchlist 
+ movies
+REFRESH-INTERVAL;VALUE=DURATION:PT6H
+X-PUBLISHED-TTL:PT6H
+BEGIN:VEVENT
+UID:movie-digital-693134@cargo.app
+DTSTAMP:20261206T080000Z
+DTSTART;VALUE=DATE:20261210
+DTEND;VALUE=DATE:20261211
+SUMMARY:Dune: Part Two (2024) · digital release
+DESCRIPTION:A movie on your Watchlist is out to rent or buy.
+URL:https://www.themoviedb.org/movie/693134
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:episode-95396-s02e03@cargo.app
+DTSTAMP:20261206T080000Z
+DTSTART;VALUE=DATE:20261212
+DTEND;VALUE=DATE:20261213
+SUMMARY:Severance S02E03 · Who Is Alive?
+DESCRIPTION:A new episode of Severance. You follow the series in Cargo.
+URL:https://www.themoviedb.org/tv/95396/season/2/episode/3
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+UID:episode-1-s01e01@cargo.app
+DTSTAMP:20261206T080000Z
+DTSTART;VALUE=DATE:20261231
+DTEND;VALUE=DATE:20270101
+SUMMARY:The Long Title Show\, Revisited\; Again S01E01 · A very long episo
+ de name that keeps going well past the seventy-five octet line limit
+DESCRIPTION:A new episode of The Long Title Show\, Revisited\; Again. You f
+ ollow the series in Cargo.
+URL:https://www.themoviedb.org/tv/1/season/1/episode/1
+TRANSP:TRANSPARENT
+END:VEVENT
+END:VCALENDAR

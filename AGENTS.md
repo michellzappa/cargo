@@ -163,6 +163,12 @@ mz runs the release cut. Agents never run it, never tag and never change
 
 ## Traps
 
+- The calendar feed (`GET /v1/calendar.ics?token=…`) has its own read-only
+  token in the Keychain (`calendar-feed-token`), because Apple Calendar cannot
+  send a bearer header. Only that token opens the feed, and it opens no other
+  route. No device token opens the feed. `cargoctl calendar
+  url|rotate|revoke` use `/v1/local/calendar` (CLI token, loopback only), and
+  `cargo-mcp` never returns the feed URL. Never log the request URI of the feed.
 - A paired client must never create a Theater link from a file path. `/v1/commands`
   refuses `filePath` in `createTheaterShare`. `cargoctl theater share <path>` uses
   `/v1/local/theater-share` (CLI token, loopback only), and
