@@ -176,7 +176,7 @@ extension CargoCoordinator {
             } ?? true)
     }
 
-    private func subscriptionMetadata(
+    func subscriptionMetadata(
         tmdbID: Int, imdbID: String, in state: CargoState, requiresPoster: Bool = false
     ) -> TMDBMetadata? {
         func matches(_ metadata: TMDBMetadata) -> Bool {

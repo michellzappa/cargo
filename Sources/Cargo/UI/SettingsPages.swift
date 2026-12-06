@@ -131,6 +131,9 @@ final class DevicesPage: CargoPage {
         return stack
     }()
     private var pairedDevicesSignature = ""
+    private lazy var copyCalendarLinkButton = SettingsForm.button("Copy calendar link", target: self, action: #selector(copyCalendarLink))
+    private lazy var newCalendarLinkButton = SettingsForm.button("New link…", target: self, action: #selector(newCalendarLink))
+    private lazy var turnOffCalendarButton = SettingsForm.button("Turn off", target: self, action: #selector(turnOffCalendar))
     private lazy var connectClientButton = SettingsForm.button("Connect", target: self, action: #selector(connectClient))
     private lazy var disconnectClientButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectClient))
     private lazy var findTailscaleButton = SettingsForm.button("Find servers", target: self, action: #selector(findTailscaleServers))
@@ -191,6 +194,10 @@ final class DevicesPage: CargoPage {
         section("Paired devices")
         row(nil, pairedDevicesStack)
         note("Each device has its own token. Revoke cuts that device at once and leaves the others connected. Pair it again to bring it back.")
+
+        section("Calendar feed")
+        row("Feed", [copyCalendarLinkButton, newCalendarLinkButton, turnOffCalendarButton])
+        note("Subscribe in Apple Calendar (File, New Calendar Subscription) to see episodes of followed series and digital releases of Watchlist movies. The link holds its own read-only token, apart from the device tokens. Anyone with the link can read the titles. New link stops the old one, Turn off stops the feed.")
 
         section("Pending Screens")
         row("Waiting", pendingScreensStack)
@@ -494,6 +501,52 @@ final class DevicesPage: CargoPage {
         serverURLField.stringValue = link.serverURL
         remoteTokenField.stringValue = link.token
         connectClient()
+    }
+
+    /// Copies the calendar feed link. Turns the feed on when it is off.
+    @objc private func copyCalendarLink() {
+        do {
+            copyCalendarFeed(token: try coordinator.calendarFeedTokens.ensure(), message: "Calendar link copied")
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    @objc private func newCalendarLink() {
+        let alert = NSAlert()
+        alert.messageText = "Make a new calendar link?"
+        alert.informativeText = "Calendars that use the current link stop updating. Subscribe again with the new link."
+        alert.addButton(withTitle: "New Link and Copy")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            copyCalendarFeed(token: try coordinator.calendarFeedTokens.rotate(), message: "New calendar link copied")
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    @objc private func turnOffCalendar() {
+        do {
+            try coordinator.calendarFeedTokens.revoke()
+            statusLabel.stringValue = "Calendar feed off"
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+    }
+
+    private func copyCalendarFeed(token: String, message: String) {
+        copyCalendarLinkButton.isEnabled = false
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { copyCalendarLinkButton.isEnabled = true }
+            let info = await coordinator.calendarFeedInfo(token: token)
+            guard let url = info.url else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url, forType: .string)
+            statusLabel.stringValue = ([message] + info.notes.dropLast()).joined(separator: " · ")
+        }
     }
 
     @objc private func rotateToken() {

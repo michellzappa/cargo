@@ -14,6 +14,7 @@ final class KeychainStore {
     private let localCLIAccount = "local-cli-token"
     private let remoteClientTokenAccount = "remote-client-token"
     private let remoteClientIDAccount = "remote-client-id"
+    private let calendarFeedAccount = "calendar-feed-token"
 
     enum KeychainError: LocalizedError {
         case readFailure(OSStatus)
@@ -82,6 +83,27 @@ final class KeychainStore {
             .replacingOccurrences(of: "=", with: "")
         try save(token, account: localCLIAccount)
         return token
+    }
+
+    /// The read-only token of the calendar feed. It opens `GET /v1/calendar.ics` and nothing else.
+    func readCalendarFeedToken() -> String? { read(account: calendarFeedAccount) }
+
+    func rotateCalendarFeedToken() throws -> String {
+        let token = Self.randomToken()
+        try save(token, account: calendarFeedAccount)
+        return token
+    }
+
+    func deleteCalendarFeedToken() throws { try delete(account: calendarFeedAccount) }
+
+    /// 32 random bytes, base64url without padding, so the token is safe in a URL.
+    static func randomToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 
     func readRemoteClientToken() -> String? { read(account: remoteClientTokenAccount) }

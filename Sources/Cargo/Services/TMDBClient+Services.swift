@@ -26,6 +26,11 @@ extension TMDBClient {
         }
     }
 
+    /// The release dates of one movie in every region, digital releases among them. One TMDB call.
+    func movieReleaseDates(tmdbID: Int) async throws -> CargoTMDBReleaseDates {
+        try await get("movie/\(tmdbID)/release_dates", [:])
+    }
+
     /// Flat-rate, free and ad-supported offers for one title in `region`, with TMDB's watch page. One TMDB call.
     func watchOffers(mediaType: String, tmdbID: Int, region: String) async throws -> TMDBWatchOffers {
         let envelope: WatchOffersEnvelope = try await get("\(mediaType)/\(tmdbID)/watch/providers", [:])

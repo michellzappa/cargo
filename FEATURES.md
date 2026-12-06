@@ -144,7 +144,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Follow series and feeds | ✓ | ✓ | – | ✓ |  |
 | Upcoming episodes and the episode ledger | ✓ | ✓ | – | ✓ |  |
 | Poster-based Add Series picker | ○ | ○ | – | – | cargo#27 |
-| Calendar feed for episodes and digital releases | ○ | – | – | ○ | cargo#108 |
+| Calendar feed for episodes and digital releases | ✓ | – | – | ✓ | cargo#108 |
 
 ## Clean-up and Keep Forever
 
