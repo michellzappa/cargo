@@ -365,7 +365,11 @@
         "ios": "ships",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "cargoctl watched [--since] and cargo_history in MCP list the viewing history, newest first.",
+      "refs": [
+        "cargo#301"
+      ]
     },
     {
       "id": "history-keeps-entries",
@@ -813,7 +817,10 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "The Mac sends movies from the title card and episodes from the episode rows of the title page (#74)."
+      "notes": "The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). cargoctl player play and cargo_player take a title name or key; a series plays its next unwatched episode at its resume point (CargoNextUp). A name with more than one match returns the candidates.",
+      "refs": [
+        "cargo#301"
+      ]
     },
     {
       "id": "handoff",

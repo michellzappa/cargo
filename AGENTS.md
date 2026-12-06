@@ -305,6 +305,12 @@ from the file health references (TMDB), genres and rating from the title
 metadata. A title with no runtime stays in the list and ranks lower. There is
 no audience input: Cargo has no solo or together mode.
 
+`cargoctl watched` (MCP `cargo_history`) lists `personalCatalog.viewingHistory`,
+newest first. `cargoctl history` is the activity feed, not the viewing history.
+`cargoctl player <screen> play <text>` takes a Library ID, a key or a name
+(`CargoCLI.lookUpPlayTitle`). More than one match returns the candidates and
+sends nothing. Without S E, `CargoNextUp` picks the episode and the resume point.
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:

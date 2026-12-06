@@ -823,7 +823,7 @@ enum CargoMCP {
             properties: [
                 "screen": ["type": "string", "description": "Screen name or ID from cargo_players."],
                 "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "sleep"]],
-                "item": ["type": "string", "description": "Library item ID for play (movie:... / show:...)."],
+                "item": ["type": "string", "description": "For play: a Library ID (movie:... / show:...), an IMDb ID, a typed TMDB key or a title name. Without season and episode a series plays its next unwatched episode and a title resumes at its saved position. A name that matches more than one title sends nothing and returns the candidates."],
                 "season": ["type": "integer", "minimum": 1, "description": "Season for play, with episode."],
                 "episode": ["type": "integer", "minimum": 1, "description": "Episode for play, with season."],
                 "start_at": ["type": "string", "description": "Start time for play, in seconds, mm:ss or h:mm:ss."],
@@ -1041,6 +1041,19 @@ enum CargoMCP {
                 default:
                     throw InvalidArguments(message: "action is find or show.")
                 }
+            }
+        ),
+        Tool(
+            name: "cargo_history",
+            description: "The viewing history: the titles and episodes the person watched, with dates, newest first. Each row has the title, year, key, IMDb ID, season and episode, the watch date, the source (playback or manual) and whether the title is on the SSD now. Use it for what did I watch and for recommendations.",
+            properties: listOptions.merging([
+                "since": ["type": "string", "description": "An ISO date, or an age like 12h, 3d or 30d. Without it, the whole history."]
+            ]) { $1 },
+            required: [],
+            arguments: { input in
+                var args = ["watched"]
+                if let since = input["since"] as? String { args += ["--since", since] }
+                return args + options(input)
             }
         ),
         Tool(
