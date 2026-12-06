@@ -47,8 +47,8 @@ extension CargoCoordinator {
         var seen = Set<Int>()
         return (saved + imported).filter { title in
             guard title.mediaType == .movie, let id = title.tmdbID, seen.insert(id).inserted,
-                  let titleState = titleState(for: title) else { return false }
-            return titleState.onWatchlist && !titleState.isInLibrary && !titleState.isHiddenFromWatchlist
+                  let known = titleState(for: title) else { return false }
+            return known.onWatchlist && !known.isInLibrary && !known.isHiddenFromWatchlist
         }
     }
 
