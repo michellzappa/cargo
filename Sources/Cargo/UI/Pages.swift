@@ -1899,7 +1899,7 @@ final class LibraryPageViewController: PageViewController {
     @objc private func showPendingTrash(_ sender: NSButton) {
         let menu = NSMenu()
         for request in coordinator.dashboardPendingLibraryTrash {
-            let status = NSMenuItem(title: "\(request.title) · \(request.status.label)", action: nil, keyEquivalent: "")
+            let status = NSMenuItem(title: "\(request.title) · \(request.statusDetail)", action: nil, keyEquivalent: "")
             menu.addItem(status)
             let cancel = NSMenuItem(title: "Cancel Trash Request", action: #selector(cancelPendingTrash(_:)), keyEquivalent: "")
             cancel.target = self
