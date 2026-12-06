@@ -156,14 +156,20 @@ final class CargoTVOSClientModel {
         visibleLibrary.sorted { $0.addedAt > $1.addedAt }
     }
 
-    /// Home hides completed titles and returns at most `limit` visible items.
+    /// Home hides completed titles and titles on a shelf with Show in All and Home off. Returns at most
+    /// `limit` visible items.
     func recentlyAddedForHome(limit: Int = 20) -> [CargoRemoteLibraryItem] {
         guard limit > 0 else { return [] }
-        let items = recentlyAdded
+        let items = recentlyAdded.filter { showsInHome($0) }
         guard let snapshot else { return Array(items.prefix(limit)) }
         return Array(items.lazy.filter {
             CargoTitleVisibility.showsWhenHidingWatched($0, snapshot: snapshot)
         }.prefix(limit))
+    }
+
+    /// False for a title on a shelf with Show in All and Home off, such as Practice.
+    func showsInHome(_ item: CargoRemoteLibraryItem) -> Bool {
+        CargoShelf.showsInHome(shelfID: item.shelfID, shelves: shelves)
     }
 
     /// The titles that leave the SSD in the next 7 days, the soonest first.

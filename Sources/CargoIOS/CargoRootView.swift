@@ -615,7 +615,8 @@ struct CargoLibraryView: View {
             if hideWatched, check != .leavingSoon,
                !CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot) { return false }
             let inScope = switch scope {
-            case .all: true
+            // A shelf with Show in All and Home off (Practice) stays out of All.
+            case .all: CargoShelf.showsInHome(shelfID: item.shelfID, shelves: snapshot.shelves)
             case .movies: item.kind == .movie && item.shelfID == nil
             case .shows: item.kind == .show && item.shelfID == nil
             case .shelf(let id): item.shelfID == id
@@ -633,7 +634,39 @@ struct CargoLibraryView: View {
         if check == .leavingSoon { return items.sorted { lhs, rhs in
             (leaving.firstIndex { $0.id == lhs.id } ?? 0) < (leaving.firstIndex { $0.id == rhs.id } ?? 0)
         } }
+        if let shelfSort = selectedShelf?.sort {
+            return shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
+        }
         return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
+    }
+
+    /// The custom shelf on screen. Nil on All, Movies and TV Shows.
+    private var selectedShelf: CargoShelf? {
+        guard case .shelf(let id) = scope else { return nil }
+        return shelves.first { $0.id == id }
+    }
+
+    /// A shelf has its own sort, a resident setting that every app uses (#118). On a shelf the sort menu
+    /// changes it. Library Default goes back to this iPhone's sort.
+    private func shelfSortMenu(_ shelf: CargoShelf) -> some View {
+        Menu {
+            Picker("Sort Shelf by", selection: Binding(
+                get: { shelf.sort },
+                set: { next in
+                    var changed = shelf
+                    changed.sort = next
+                    Task { await model.execute(.saveShelf(changed)) }
+                }
+            )) {
+                Text("Library Default").tag(CargoShelfSort?.none)
+                ForEach(CargoShelfSort.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .disabled(!model.isConnected)
+        .accessibilityLabel("Sort \(shelf.name) by")
+        .accessibilityValue(shelf.sort?.label ?? "Library Default")
     }
 
     /// The titles that leave in the next 7 days, the soonest first.
@@ -715,7 +748,11 @@ struct CargoLibraryView: View {
                         }
                         .accessibilityLabel("Pending Trash")
                     }
-                    CargoSortMenu(selection: $sort)
+                    if let shelf = selectedShelf {
+                        shelfSortMenu(shelf)
+                    } else {
+                        CargoSortMenu(selection: $sort)
+                    }
                     CargoMediaViewModeMenu(selection: $viewMode)
                     Button {
                         Task { await model.refresh() }

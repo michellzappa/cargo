@@ -8,10 +8,11 @@ import Foundation
 extension CargoCoordinator {
     /// The clean-up report of the resident's own state.
     func libraryCleanupReport(now: Date = Date()) -> CargoCleanupReport {
+        let shelves = state.settings.shelves
         let items = state.libraryItems.map { item in
             CargoCleanupLibraryItem(
                 id: item.id, title: item.displayTitle, personalTitle: item.personalTitle(metadata: state.metadata[item.id]),
-                episodes: item.episodes
+                episodes: item.episodes, isOnKeptShelf: CargoShelf.keepsTitles(shelfID: item.shelfID, shelves: shelves)
             )
         }
         return CargoLibraryCleanup.evaluate(

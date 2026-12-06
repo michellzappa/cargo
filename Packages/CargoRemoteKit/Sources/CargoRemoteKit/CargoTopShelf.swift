@@ -335,7 +335,9 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
         let resume = snapshot.continueWatching.compactMap {
             item($0.libraryItem, season: $0.season, episode: $0.episode, progress: $0.fraction ?? ($0.isUpNext ? nil : 0.01))
         }
+        // A shelf with Show in All and Home off (Practice) stays out of Recently Added.
         let recent = snapshot.library
+            .filter { CargoShelf.showsInHome(shelfID: $0.shelfID, shelves: snapshot.shelves) }
             .sorted { $0.addedAt > $1.addedAt }
             .prefix(Self.recentlyAddedLimit)
             .compactMap { item($0, season: nil, episode: nil, progress: nil) }

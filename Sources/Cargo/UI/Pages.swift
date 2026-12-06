@@ -388,6 +388,17 @@ class PageViewController: NSViewController {
         return popup
     }
 
+    /// A sort control whose choices change with the page. The menu reads `options` each time it opens.
+    func sortPullDown(
+        dynamicOptions options: @escaping () -> [(raw: String, label: String)], current: @escaping () -> String,
+        onPick: @escaping (String) -> Void
+    ) -> NSPopUpButton {
+        let popup = SortPullDownButton(options: options, current: current, onPick: onPick)
+        popup.setContentHuggingPriority(.required, for: .horizontal)
+        popup.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return popup
+    }
+
     func modernFilterPopup(width: CGFloat? = nil, symbolName: String? = nil) -> NSPopUpButton {
         let popup = ModernPillPopupButton(frame: .zero, pullsDown: false)
         popup.controlSize = .large
@@ -1801,11 +1812,50 @@ final class LibraryPageViewController: PageViewController {
         return actions
     }
 
+    /// The custom shelf on screen. Nil on Movies, TV Shows and Unmatched.
+    private var selectedShelf: CargoShelf? {
+        selectedShelfID.flatMap { id in libraryShelves.first { $0.id == id } }
+    }
+
+    /// A shelf has its own sort (#118). Its choices replace the Mac sorts while the shelf is on screen. The
+    /// shelf sort is a resident setting, so a Mac that connects to a resident cannot change it here.
+    private static let shelfSortPrefix = "shelf:"
+
+    private func sortOptions() -> [(raw: String, label: String)] {
+        guard selectedShelf != nil, !coordinator.isRemoteClientMode else {
+            return Sort.allCases.map { ($0.rawValue, $0.label) }
+        }
+        return [(Self.shelfSortPrefix, "Library Default")]
+            + CargoShelfSort.allCases.map { (Self.shelfSortPrefix + $0.rawValue, $0.label) }
+    }
+
+    private func currentSortKey() -> String {
+        if let shelf = selectedShelf, !coordinator.isRemoteClientMode {
+            return Self.shelfSortPrefix + (shelf.sort?.rawValue ?? "")
+        }
+        return sort.rawValue
+    }
+
+    private func pickSort(_ raw: String) {
+        guard raw.hasPrefix(Self.shelfSortPrefix) else {
+            if let next = Sort(rawValue: raw) { sort = next }
+            return
+        }
+        guard var shelf = selectedShelf else { return }
+        shelf.sort = CargoShelfSort(rawValue: String(raw.dropFirst(Self.shelfSortPrefix.count)))
+        do {
+            try coordinator.saveShelf(shelf)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+        reload()
+    }
+
     override func accessoryView() -> NSView? {
         let popup = sortPullDown(
-            options: Sort.allCases.map { ($0.rawValue, $0.label) },
-            current: { [weak self] in self?.sort.rawValue ?? "" },
-            onPick: { [weak self] raw in if let next = Sort(rawValue: raw) { self?.sort = next } }
+            dynamicOptions: { [weak self] in self?.sortOptions() ?? [] },
+            current: { [weak self] in self?.currentSortKey() ?? "" },
+            onPick: { [weak self] raw in self?.pickSort(raw) }
         )
         let stack = NSStackView(views: [pendingTrashButton, viewModeControl, popup])
         stack.orientation = .horizontal
@@ -1920,8 +1970,15 @@ final class LibraryPageViewController: PageViewController {
         reload()
     }
 
-    private func sorted(_ items: [LibraryItem]) -> [LibraryItem] {
-        switch sort {
+    /// A shelf with its own sort uses it. Everything else uses the Mac sort.
+    private func sorted(_ items: [LibraryItem], shelfID: String? = nil) -> [LibraryItem] {
+        if let shelfSort = CargoShelf.sort(shelfID: shelfID ?? selectedShelfID, shelves: libraryShelves) {
+            let metadata = coordinator.dashboardState.metadata
+            return shelfSort.ordered(
+                items, added: \.addedAt, title: \.displayTitle, year: { $0.year ?? metadata[$0.id]?.year }
+            )
+        }
+        return switch sort {
         case .added: items.sorted { $0.addedAt > $1.addedAt }
         case .title: items.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
         case .size: items.sorted { $0.sizeBytes > $1.sizeBytes }
@@ -2051,7 +2108,7 @@ final class LibraryPageViewController: PageViewController {
         let movies = sorted(builtIn.filter { $0.kind == .movie }).map(row)
         let shows = sorted(builtIn.filter { $0.kind == .show }).map(row)
         let shelfSections = libraryShelves.compactMap { shelf -> ListSection? in
-            let rows = sorted(visible.filter { $0.shelfID == shelf.id }).map(row)
+            let rows = sorted(visible.filter { $0.shelfID == shelf.id }, shelfID: shelf.id).map(row)
             return rows.isEmpty ? nil : ListSection(title: shelf.name, rows: rows)
         }
         if tab == .movies { return [ListSection(rows: movies)] }

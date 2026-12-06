@@ -23,6 +23,57 @@ public enum CargoShelfMedia: String, Codable, CaseIterable, Equatable, Sendable 
     }
 }
 
+/// The order of one shelf in Library. Each app keeps its own sort for Movies and TV Shows, and for a shelf
+/// with no sort.
+public enum CargoShelfSort: String, Codable, CaseIterable, Equatable, Sendable {
+    /// Newest first by the date the title came to the SSD.
+    case added
+    /// Oldest first by the date the title came to the SSD.
+    case oldest
+    /// A to Z, the way Finder sorts names.
+    case title
+    /// Newest release year first. A title with no year comes last.
+    case year
+
+    public var label: String {
+        switch self {
+        case .added: "Date Added"
+        case .oldest: "Oldest First"
+        case .title: "Title"
+        case .year: "Year"
+        }
+    }
+
+    /// Sorts items. Ties go by title, then the input order stays.
+    public func ordered<Item>(
+        _ items: [Item], added: (Item) -> Date, title: (Item) -> String, year: (Item) -> Int?
+    ) -> [Item] {
+        // Sort keys once: `sorted` takes an escaping comparator, which may not
+        // capture the non-escaping key functions.
+        let keyed = items.map { (item: $0, added: added($0), title: title($0), year: year($0)) }
+        return keyed.enumerated().sorted { lhs, rhs in
+            let (a, b) = (lhs.element, rhs.element)
+            switch self {
+            case .added: if a.added != b.added { return a.added > b.added }
+            case .oldest: if a.added != b.added { return a.added < b.added }
+            case .year:
+                switch (a.year, b.year) {
+                case (let x?, let y?) where x != y: return x > y
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+            case .title: break
+            }
+            switch a.title.localizedStandardCompare(b.title) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: return lhs.offset < rhs.offset
+            }
+        }.map(\.element.item)
+    }
+}
+
 /// A special-interest library folder beside the built-in Movies and TV Shows
 /// folders. The `id` never changes. The name and the folder can.
 /// `folderName` is a single folder name under the library root, never a path.
@@ -36,10 +87,19 @@ public struct CargoShelf: Codable, Equatable, Identifiable, Sendable {
     /// The SF Symbol for the shelf in Library on every app. Nil means the
     /// generic shelf symbol. Older state files and clients have no value.
     public var symbol: String?
+    /// False keeps the shelf's titles out of the combined lists: the All scope of the iPhone Library, and the
+    /// Apple TV Home rows On Your Watchlist and Recently Added. Continue Watching and Leaving Soon still show them.
+    /// Nil means true. Older state files and clients have no value.
+    public var showInHome: Bool?
+    /// True means watched clean-up never moves a title on this shelf. Nil means false.
+    public var keepTitles: Bool?
+    /// The order of the shelf in Library on every app. Nil means the app's own sort.
+    public var sort: CargoShelfSort?
 
     public init(
         id: String, name: String, folderName: String, media: CargoShelfMedia = .both,
-        genreIDs: [Int] = [], symbol: String? = nil
+        genreIDs: [Int] = [], symbol: String? = nil, showInHome: Bool? = nil, keepTitles: Bool? = nil,
+        sort: CargoShelfSort? = nil
     ) {
         self.id = id
         self.name = name
@@ -47,6 +107,52 @@ public struct CargoShelf: Codable, Equatable, Identifiable, Sendable {
         self.media = media
         self.genreIDs = genreIDs
         self.symbol = symbol
+        self.showInHome = showInHome
+        self.keepTitles = keepTitles
+        self.sort = sort
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, folderName, media, genreIDs, symbol, showInHome, keepTitles, sort
+    }
+
+    /// A field that is missing decodes as its default. An unknown sort from a newer resident decodes as nil,
+    /// so one new value never breaks the whole snapshot.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        folderName = try c.decode(String.self, forKey: .folderName)
+        media = try c.decodeIfPresent(CargoShelfMedia.self, forKey: .media) ?? .both
+        genreIDs = try c.decodeIfPresent([Int].self, forKey: .genreIDs) ?? []
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
+        showInHome = try c.decodeIfPresent(Bool.self, forKey: .showInHome)
+        keepTitles = try c.decodeIfPresent(Bool.self, forKey: .keepTitles)
+        sort = (try? c.decodeIfPresent(String.self, forKey: .sort)).flatMap { $0 }.flatMap(CargoShelfSort.init(rawValue:))
+    }
+
+    /// True when the shelf's titles show in All and the Home rows.
+    public var showsInHome: Bool { showInHome ?? true }
+    /// True when watched clean-up never moves the shelf's titles.
+    public var keepsTitles: Bool { keepTitles ?? false }
+
+    /// True when a title on `shelfID` shows in All and the Home rows. A built-in title (nil) and a title on an
+    /// unknown shelf always show.
+    public static func showsInHome(shelfID: String?, shelves: [CargoShelf]) -> Bool {
+        guard let shelfID, let shelf = shelves.first(where: { $0.id == shelfID }) else { return true }
+        return shelf.showsInHome
+    }
+
+    /// True when watched clean-up never moves a title on `shelfID`.
+    public static func keepsTitles(shelfID: String?, shelves: [CargoShelf]) -> Bool {
+        guard let shelfID else { return false }
+        return shelves.first { $0.id == shelfID }?.keepsTitles ?? false
+    }
+
+    /// The sort a shelf scope uses: the shelf's own sort, else nil (the app's sort).
+    public static func sort(shelfID: String?, shelves: [CargoShelf]) -> CargoShelfSort? {
+        guard let shelfID else { return nil }
+        return shelves.first { $0.id == shelfID }?.sort
     }
 
     /// The symbol to draw: the chosen one, else the generic shelf symbol.

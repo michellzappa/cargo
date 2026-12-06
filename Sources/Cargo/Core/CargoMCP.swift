@@ -482,6 +482,9 @@ enum CargoMCP {
                 "media": ["type": "string", "enum": ["movies", "tv", "both"], "description": "Which media the shelf takes."],
                 "genres": ["type": "array", "items": ["type": "integer", "minimum": 1], "description": "TMDB genre IDs that route new files to the shelf. 99 is Documentary. An empty list clears the rule on set."],
                 "symbol": ["type": "string", "description": "SF Symbol name for the shelf in Library on every app, such as music.note. An empty string uses the generic symbol."],
+                "show_in_home": ["type": "boolean", "description": "False keeps the shelf's titles out of the iPhone All scope and the Apple TV Home rows On Your Watchlist and Recently Added."],
+                "keep_titles": ["type": "boolean", "description": "True exempts the shelf's titles from watched clean-up."],
+                "sort": ["type": "string", "enum": ["added", "oldest", "title", "year", "default"], "description": "The shelf's order in Library on every app. default uses each app's own sort."],
                 "library_id": ["type": "string", "description": "Library item ID (movie:... or show:...) for move."],
                 "shelf": ["type": "string", "description": "Target shelf ID for move, or default for the built-in Movies or TV Shows folder."],
                 "confirm": ["type": "boolean", "description": "Set true to carry out a move. Without it, move only previews."]
@@ -498,6 +501,9 @@ enum CargoMCP {
                     if let media = input["media"] as? String { result += ["--media", media] }
                     if let genres = input["genres"] as? [Int] { result += ["--genre", genres.map(String.init).joined(separator: ",")] }
                     if let symbol = input["symbol"] as? String { result += ["--symbol", symbol] }
+                    if let home = input["show_in_home"] as? Bool { result += ["--home", home ? "on" : "off"] }
+                    if let keep = input["keep_titles"] as? Bool { result += ["--keep", keep ? "on" : "off"] }
+                    if let sort = input["sort"] as? String { result += ["--sort", sort] }
                     return result
                 }
                 switch action {

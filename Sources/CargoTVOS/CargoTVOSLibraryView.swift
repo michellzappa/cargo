@@ -27,7 +27,7 @@ struct CargoTVOSShelvesView: View {
                     if let forYou = model.visibleDiscoverState?.row(id: CargoYouTubeDiscoverPlan.forYouRowID) {
                         CargoTVOSDiscoverShelf(row: forYou)
                     }
-                    shelf("On Your Watchlist", items: model.watchlistLibraryItems)
+                    shelf("On Your Watchlist", items: model.watchlistLibraryItems.filter { model.showsInHome($0) })
                     shelf("Leaving Soon", items: model.leavingSoon)
                     shelf("Recently Added", items: model.recentlyAddedForHome().filter { $0.kind != .video }, showsSeriesYear: true)
                     let videos = model.recentVideos()
@@ -122,8 +122,17 @@ struct CargoTVOSLibraryGridView: View {
         switch scope {
         case .movies: return source.filter { $0.kind == .movie && $0.shelfID == nil }
         case .shows: return source.filter { $0.kind == .show && $0.shelfID == nil }
-        case .shelf(let id): return source.filter { $0.shelfID == id }
+        case .shelf(let id):
+            let items = source.filter { $0.shelfID == id }
+            guard let shelfSort else { return items }
+            return shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
         }
+    }
+
+    /// The shelf's own sort, set on the Mac or the iPhone (#118). It replaces the sort picker on this tab.
+    private var shelfSort: CargoShelfSort? {
+        guard case .shelf(let id) = scope else { return nil }
+        return CargoShelf.sort(shelfID: id, shelves: model.shelves)
     }
 
     private var heading: String {
@@ -143,11 +152,17 @@ struct CargoTVOSLibraryGridView: View {
                         Spacer()
                         CargoTVOSRefreshButton()
                             .cargoSecondaryButtonStyle()
-                        Picker("Sort By", selection: $sort) {
-                            ForEach(CargoTVOSLibrarySort.allCases) { Text($0.label).tag($0) }
+                        if let shelfSort {
+                            Text("Sorted by \(shelfSort.label)")
+                                .font(.cargoMetadata)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Picker("Sort By", selection: $sort) {
+                                ForEach(CargoTVOSLibrarySort.allCases) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 560)
                         }
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: 560)
                     }
                     .focusSection()
 
