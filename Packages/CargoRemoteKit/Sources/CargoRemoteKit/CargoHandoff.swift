@@ -42,8 +42,8 @@ public enum CargoHandoff {
         return max(0, value)
     }
 
-    /// Screens a title can move to: every other online screen.
+    /// Screens a title can move to: every other screen in `CargoScreenList`.
     public static func targets(from source: CargoRemotePlayerState, among players: [CargoRemotePlayerState]) -> [CargoRemotePlayerState] {
-        players.filter { $0.screenID != source.screenID && $0.platform == "tvOS" }
+        CargoScreenList.targets(players, excluding: source.screenID)
     }
 }

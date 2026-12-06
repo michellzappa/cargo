@@ -75,6 +75,16 @@ final class CargoRemotePlayerRegistry {
         return stored
     }
 
+    /// Drops the state and the queued commands of one screen, for example
+    /// when the iPhone player closes. Returns true when a state was held.
+    @discardableResult
+    func remove(screenID: UUID) -> Bool {
+        let removed = states.removeValue(forKey: screenID) != nil
+        queues.removeValue(forKey: screenID)
+        if removed { onChange?() }
+        return removed
+    }
+
     /// All screen states, sorted by screen name. Drops states of screens that
     /// are no longer connected.
     func players(now: Date = Date()) -> [CargoRemotePlayerState] {

@@ -272,3 +272,13 @@ public struct CargoRemotePlayerNextCommand: Codable, Equatable, Sendable {
         self.command = command
     }
 }
+
+/// Body and reply of `POST /v1/players/state/withdraw`. The resident takes the
+/// screen from the client header. `removed` is true when it held a state.
+public struct CargoRemotePlayerWithdrawal: Codable, Equatable, Sendable {
+    public let removed: Bool
+
+    public init(removed: Bool = false) {
+        self.removed = removed
+    }
+}

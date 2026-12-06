@@ -859,10 +859,10 @@
       "name": "iPhone as a screen that others control",
       "area": "Remote control and screens",
       "surfaces": {
-        "mac": "no",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
-        "cli": "no"
+        "cli": "ships"
       },
       "refs": [
         "cargo#65"

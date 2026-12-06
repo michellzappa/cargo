@@ -463,6 +463,10 @@ final class CargoRemoteAPIRouter {
         case "/v1/players/state":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try postPlayerState(request, requestID: requestID, clientID: clientID)
+        case "/v1/players/state/withdraw":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            let peer = try connectedPeer(clientID, what: "A screen")
+            return success(CargoRemotePlayerWithdrawal(removed: playerRegistry.remove(screenID: peer.id)), requestID: requestID)
         case "/v1/players/commands":
             switch request.method {
             case "POST": return try postPlayerCommand(request, requestID: requestID, clientID: clientID)

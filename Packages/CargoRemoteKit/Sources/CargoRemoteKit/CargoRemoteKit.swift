@@ -2583,6 +2583,12 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/players/state", body: state)
     }
 
+    /// A screen tells the resident that it is no longer a screen, for example
+    /// when the iPhone player closes. The resident drops its state and queue.
+    public func withdrawPlayerState() async throws {
+        let _: CargoRemotePlayerWithdrawal = try await post("v1/players/state/withdraw", body: CargoRemotePlayerWithdrawal(), timeout: 5)
+    }
+
     public func players() async throws -> [CargoRemotePlayerState] { try await get("v1/players") }
 
     /// A controller sends one command to one screen.

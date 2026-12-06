@@ -47,15 +47,8 @@ final class CargoTVOSClientModel {
     @ObservationIgnored private var isAppActive = true
     /// True when the last connect failed because the resident refused the token.
     @ObservationIgnored private var tokenRejected = false
-    @ObservationIgnored private var commandTask: Task<Void, Never>?
-    @ObservationIgnored private var stateTask: Task<Void, Never>?
-    @ObservationIgnored private var statePostChain: Task<Void, Never>?
-    @ObservationIgnored private var lastPostedSignature: String?
-    @ObservationIgnored private var lastPostedAt = Date.distantPast
-    @ObservationIgnored private var lastTickPosition: Double?
-    @ObservationIgnored private var lastTickAt = Date()
-    @ObservationIgnored private var commandError: (message: String, until: Date)?
-    @ObservationIgnored private var lastCommandID: UUID?
+    /// The screen role: command long-poll, state reports and command rules (CargoRemoteKit).
+    @ObservationIgnored private var screen: CargoScreenChannel!
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
     private var api: CargoRemoteAPIClient?
@@ -90,7 +83,8 @@ final class CargoTVOSClientModel {
         residentName = UserDefaults.standard.string(forKey: "residentName")
         hasSavedResident = CargoSharedCredentialStore().read() != nil
             || (!address.isEmpty && CargoTVOSCredentials().readToken()?.isEmpty == false)
-        lastCommandID = UserDefaults.standard.string(forKey: "lastPlayerCommandID").flatMap(UUID.init)
+        screen = CargoScreenChannel(clientID: clientID, platform: "tvOS")
+        screen.host = self
         // A paired TV opens Home at once from the last saved snapshot.
         if hasSavedResident { snapshot = savedSnapshot.read() }
         codePairing.onApproved = { [weak self] address, token in
@@ -272,10 +266,7 @@ final class CargoTVOSClientModel {
 
     /// The episode after the one that plays now, when it is on the SSD.
     func nextEpisode(after controller: CargoTVOSPlayerController) -> CargoEpisodeKey? {
-        guard let season = controller.session.season, let episode = controller.session.episode,
-              let item = snapshot?.library.first(where: { $0.id == controller.itemID }) else { return nil }
-        let current = CargoEpisodeKey(season: season, episode: episode)
-        return libraryEpisodes(of: item).first { $0 > current }
+        snapshot?.nextLibraryEpisode(itemID: controller.itemID, season: controller.session.season, episode: controller.session.episode)
     }
 
     func libraryItem(id: String) -> CargoRemoteLibraryItem? {
@@ -509,7 +500,7 @@ final class CargoTVOSClientModel {
     func forgetResident() async {
         pollTask?.cancel()
         pollTask = nil
-        stopScreen()
+        screen.disconnect()
         playbackSession = nil
         playerController = nil
         if let api, presence != nil {
@@ -663,11 +654,11 @@ final class CargoTVOSClientModel {
             playerController = controller
             playbackSession = session
             playbackError = nil
-            reportPlayerState(force: true)
+            screen.report(force: true)
         } catch {
             playbackError = error.localizedDescription
-            commandError = (error.localizedDescription, Date().addingTimeInterval(6))
-            reportPlayerState(force: true, itemID: itemID, season: season, episode: episode)
+            screen.reportError(error.localizedDescription)
+            screen.report(force: true, pending: (itemID, season, episode))
         }
     }
 
@@ -723,7 +714,7 @@ final class CargoTVOSClientModel {
         playbackStartPosition = position > 0 ? position : nil
         playerController = controller
         playbackSession = session
-        reportPlayerState(force: true)
+        screen.report(force: true)
         // The resident lost the old session. A revoke is harmless if it kept it.
         Task { try? await api.revokePlaybackSession(id: old.session.id) }
         return true
@@ -737,7 +728,7 @@ final class CargoTVOSClientModel {
         }
         if playerController?.session.id == session.id {
             playerController = nil
-            reportPlayerState(force: true)
+            screen.report(force: true)
         }
         try? await connection.api.revokePlaybackSession(id: session.id)
         TVTopShelfContentProvider.topShelfContentDidChange()
@@ -749,7 +740,7 @@ final class CargoTVOSClientModel {
         playbackSession = nil
         playbackStartPosition = nil
         playerController = nil
-        reportPlayerState(force: true)
+        screen.report(force: true)
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
@@ -772,7 +763,7 @@ final class CargoTVOSClientModel {
         ) {
             presence = updated
         }
-        reportPlayerState(force: true)
+        screen.report(force: true)
     }
 
     // MARK: Screen role
@@ -786,210 +777,44 @@ final class CargoTVOSClientModel {
             if returning, isConnected { Task { await refresh() } }
         } else {
             // Tell the resident at once: phones stop treating this screen as the target.
-            reportPlayerState(force: true)
-            stopScreen()
+            screen.report(force: true)
+            screen.stop()
         }
     }
 
     private func startScreen() {
-        stopScreen()
+        screen.stop()
         guard isAppActive, let api, isConnected else { return }
-        commandTask = Task { @MainActor [weak self] in
-            var failures = 0
-            let backoff: [Double] = [1, 2, 5, 10]
-            while !Task.isCancelled {
-                guard let self else { return }
-                do {
-                    let command = try await api.nextPlayerCommand(after: self.lastCommandID, wait: 25)
-                    failures = 0
-                    self.residentAnswered(api)
-                    if let command {
-                        self.lastCommandID = command.id
-                        UserDefaults.standard.set(command.id.uuidString, forKey: "lastPlayerCommandID")
-                        if command.expiresAt > Date() { await self.run(command) }
-                    }
-                } catch {
-                    if Task.isCancelled { return }
-                    if Self.isPeerMissing(error), await self.reregisterPresence(api) {
-                        failures = 0
-                        continue
-                    }
-                    try? await Task.sleep(for: .seconds(backoff[min(failures, backoff.count - 1)]))
-                    failures += 1
-                }
-            }
-        }
-        stateTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                self?.fireSleepTimerIfDue()
-                self?.reportPlayerState(force: false)
-            }
-        }
-        reportPlayerState(force: true)
+        screen.start(api: api)
     }
 
-    private func stopScreen() {
-        commandTask?.cancel()
-        commandTask = nil
-        stateTask?.cancel()
-        stateTask = nil
-    }
-
-    private func run(_ command: CargoRemotePlayerCommand) async {
-        let controller = playerController
-        switch command.action {
-        case let .play(itemID, season, episode, startAt):
-            await startPlayback(
-                itemID: itemID, season: season, episode: episode,
-                startAt: startAt, issuedBy: command.issuedByName
-            )
-            return
-        case .pause:
-            controller?.pause()
-        case .resume:
-            controller?.resume()
-        case let .seek(seconds):
-            await controller?.seek(to: seconds)
-        case let .skip(seconds):
-            await controller?.skip(by: seconds)
-        case let .setSubtitle(trackID):
-            controller?.selectSubtitle(trackID: trackID)
-        case let .setAudio(trackID):
-            controller?.selectAudio(trackID: trackID)
-        case .nextEpisode:
-            await playNextEpisode()
-            return
-        case .stop:
-            stopPlayback()
-            return
-        case let .sleepTimer(setting):
-            guard let controller else {
-                commandError = ("Nothing is playing. Start a title to set a sleep timer.", Date().addingTimeInterval(6))
-                break
-            }
-            controller.setSleepTimer(setting)
-        }
-        reportPlayerState(force: true)
-    }
-
-    /// Runs once a second. When a timed sleep timer runs out, the screen
-    /// pauses and closes the player, so the Apple TV follows its own sleep
-    /// setting. The player view saves the position when it closes.
-    private func fireSleepTimerIfDue() {
-        guard let controller = playerController, let timer = controller.sleepTimer, timer.isDue(at: Date()) else { return }
-        controller.sleepTimer = nil
-        controller.pause()
-        stopPlayback()
-    }
-
+    /// Plays the next episode from the player's own Next button.
     func playNextEpisode() async {
-        guard let controller = playerController, let next = nextEpisode(after: controller) else {
-            commandError = ("No next episode.", Date().addingTimeInterval(6))
-            reportPlayerState(force: true)
-            return
-        }
-        await startPlayback(itemID: controller.itemID, season: next.season, episode: next.episode, startAt: 0)
-    }
-
-    // MARK: Player state
-
-    private func reportPlayerState(force: Bool, itemID: String? = nil, season: Int? = nil, episode: Int? = nil) {
-        guard let api, isConnected else { return }
-        if let commandError, commandError.until < Date() { self.commandError = nil }
-        let now = Date()
-        let state: CargoRemotePlayerState
-        if let controller = playerController {
-            let position = controller.positionSeconds
-            if let last = lastTickPosition {
-                let expected = controller.status == .playing ? now.timeIntervalSince(lastTickAt) : 0
-                if abs(position - last - expected) > 2.5 { lastPostedSignature = nil }
-            }
-            lastTickPosition = position
-            lastTickAt = now
-            state = CargoRemotePlayerState(
-                screenID: clientID,
-                screenName: screenName,
-                platform: "tvOS",
-                status: controller.status,
-                libraryItemID: controller.itemID,
-                title: controller.session.title,
-                season: controller.session.season,
-                episode: controller.session.episode,
-                positionSeconds: position,
-                durationSeconds: controller.durationSeconds,
-                subtitleTrackID: controller.selectedSubtitleID,
-                audioTrackID: controller.selectedAudioID,
-                subtitleTracks: controller.subtitleTracks,
-                audioTracks: controller.audioTracks,
-                errorMessage: commandError?.message ?? controller.failure,
-                sleepTimerEndsAt: controller.sleepTimer?.endsAt,
-                sleepAtEndOfItem: controller.sleepTimer?.atEndOfItem ?? false,
-                inFront: isAppActive,
-                updatedAt: now
-            )
-        } else {
-            lastTickPosition = nil
-            state = CargoRemotePlayerState(
-                screenID: clientID,
-                screenName: screenName,
-                platform: "tvOS",
-                status: commandError == nil ? .idle : .failed,
-                libraryItemID: itemID,
-                season: season,
-                episode: episode,
-                errorMessage: commandError?.message,
-                inFront: isAppActive,
-                updatedAt: now
-            )
-        }
-        let signature = [
-            state.status.rawValue, state.libraryItemID ?? "", "\(state.season ?? -1)", "\(state.episode ?? -1)",
-            state.subtitleTrackID ?? "-", state.audioTrackID ?? "-", "\(state.subtitleTracks.count)",
-            "\(state.audioTracks.count)", state.errorMessage ?? "",
-            "\(state.sleepTimerEndsAt?.timeIntervalSince1970 ?? 0)", "\(state.sleepAtEndOfItem)", "\(state.inFront)"
-        ].joined(separator: "|")
-        let heartbeat = state.status == .playing && now.timeIntervalSince(lastPostedAt) >= 5
-        guard force || signature != lastPostedSignature || heartbeat else { return }
-        lastPostedSignature = signature
-        lastPostedAt = now
-        let previous = statePostChain
-        statePostChain = Task {
-            await previous?.value
-            do {
-                _ = try await api.postPlayerState(state)
-                self.residentAnswered(api)
-            } catch where Self.isPeerMissing(error) {
-                _ = await self.reregisterPresence(api)
-            } catch {}
-        }
+        await screen.playNextEpisode()
     }
 
     /// The resident answers 404 `presence_peer_not_found` after a restart. It
     /// answered, so this is not an outage.
     private static func isPeerMissing(_ error: Error) -> Bool {
-        if case CargoRemoteAPIClient.ClientError.api(let apiError) = error {
-            return apiError.code == "presence_peer_not_found"
-        }
-        return false
+        CargoScreenChannel.isPeerMissing(error)
     }
 
     /// Any answer from the resident proves the link. A warning from an earlier
     /// failed poll goes away at once, not at the next 30 s poll.
-    private func residentAnswered(_ api: CargoRemoteAPIClient) {
+    fileprivate func residentAnswered(_ api: CargoRemoteAPIClient) {
         guard self.api === api, connectionError != nil else { return }
         connectionError = nil
     }
 
     /// Registers this screen again with the same ID. Returns true on success.
-    private func reregisterPresence(_ api: CargoRemoteAPIClient) async -> Bool {
+    fileprivate func reregisterPresence(_ api: CargoRemoteAPIClient) async -> Bool {
         guard self.api === api else { return false }
         guard let fresh = try? await api.registerPresence(
             CargoRemotePresenceRegistration(id: clientID, name: screenName, platform: "tvOS")
         ) else { return false }
         guard self.api === api else { return false }
         presence = fresh
-        reportPlayerState(force: true)
+        screen.report(force: true)
         return true
     }
 
@@ -1360,5 +1185,38 @@ private struct CargoTVOSCredentials {
     private enum CredentialsError: LocalizedError {
         case saveFailed
         var errorDescription: String? { "Cargo could not save the resident token securely." }
+    }
+}
+
+// MARK: - Screen host
+
+extension CargoTVOSClientModel: CargoScreenHost {
+    var screenPlayer: (any CargoScreenPlayer)? { playerController }
+    var screenIsInFront: Bool { isAppActive }
+
+    func screenPlay(itemID: String, season: Int?, episode: Int?, startAt: Double?, issuedBy: String) async {
+        await startPlayback(itemID: itemID, season: season, episode: episode, startAt: startAt, issuedBy: issuedBy)
+    }
+
+    func screenStop() {
+        stopPlayback()
+    }
+
+    func screenResidentAnswered(_ api: CargoRemoteAPIClient) {
+        residentAnswered(api)
+    }
+
+    func screenReregister(_ api: CargoRemoteAPIClient) async -> Bool {
+        await reregisterPresence(api)
+    }
+
+    /// When a timed sleep timer runs out, the screen pauses and closes the
+    /// player, so the Apple TV follows its own sleep setting. The player view
+    /// saves the position when it closes.
+    func screenTick() {
+        guard let controller = playerController, let timer = controller.sleepTimer, timer.isDue(at: Date()) else { return }
+        controller.sleepTimer = nil
+        controller.pause()
+        stopPlayback()
     }
 }
