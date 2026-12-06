@@ -324,7 +324,8 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   state (`CargoSeriesProgress.status`) comes from TMDB `status` in the Mac
   metadata cache, which the resident passes to `CargoTitleStateIndex` as
   `seriesMetadata`. Search,
-  Library, Watchlist and History show everything. The resident applies it in
+  Library and History show everything. The Watchlist hides what
+  `CargoTitleState.isHiddenFromWatchlist` names (see below). The resident applies it in
   `/v1/discover/query`, trending, recent and genre or company lists, and fills
   the page again after it filters.
 - `CargoTitleMenu` is the one title menu: names, order and groups for every
@@ -356,7 +357,8 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   replaces it, while the page stays open (`snapshot.pageState(for:title:year:)` adds the
   stage). The Watchlist button shows only for a title that is not in the Library. The More
   menu lists the page extras (Start Over, Find Releases, Watch Trailer) first. Never add a
-  flat button for a title action to a page.
+  flat button for a title action to a page. The one exception is the Keep button on the
+  Leaving Soon line (see Watched clean-up).
 - The title artwork is a second entry point for the trailer on iPhone and Apple TV. Apple TV
   has no web view: it streams the trailer through the resident like Play now
   (`CargoTrailerPlay`, only while `isYouTubeReady`), and focus returns to the artwork when
@@ -371,8 +373,11 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
 
 A title is on the Watchlist, watched, or neither, and watched wins. Not
 Interested excludes both: marking it removes the Watchlist entry and clears
-Watched, and marking Watched or adding to the Watchlist clears it. The resident
-enforces this in `CargoCoordinator+PersonalCatalog.swift` and
+Watched, and marking Watched or adding to the Watchlist clears it. A row that
+the imported IMDb list holds leaves the Watchlist too (`onWatchlist` and
+`isHiddenFromWatchlist`), and Undo Not Interested brings it back. Every save
+(title page, Import from Link) goes through `CargoPersonalCatalog.noteSaved`.
+The resident enforces this in `CargoCoordinator+PersonalCatalog.swift` and
 `setIMDbLiteBookmark`. There is no user rating.
 
 The imported IMDb Watchlist is an intake source for Cargo's Watchlist. Cargo
