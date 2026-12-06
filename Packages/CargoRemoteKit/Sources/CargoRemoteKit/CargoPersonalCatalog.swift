@@ -334,6 +334,26 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
         return changed
     }
 
+    /// A new Cargo save of a movie or series. It ends the trash hiding and the dismissal of the imported
+    /// row, and clears Watched and Not Interested, because the Watchlist excludes both. Viewing history
+    /// stays. Every path that saves a title calls this.
+    public mutating func noteSaved(_ title: CargoPersonalTitle, now: Date = Date()) {
+        clearTrashed(title)
+        setDismissed(title, at: nil)
+        for index in entries.indices where entries[index].episode == nil && entries[index].title.matches(title) {
+            if entries[index].isWatched == true {
+                entries[index].isWatched = false
+                entries[index].updatedAt = now
+            }
+            if entries[index].isNotInterested == true {
+                entries[index].isNotInterested = nil
+                entries[index].notInterestedAt = nil
+                entries[index].updatedAt = now
+            }
+        }
+        entries.removeAll { !$0.holdsRecord }
+    }
+
     /// When the person last dismissed the imported IMDb row of the movie or series, if they did.
     public func dismissedAt(_ title: CargoPersonalTitle) -> Date? {
         entries.filter { $0.episode == nil && $0.matches(title: title, episode: nil) }.compactMap(\.dismissedAt).max()
