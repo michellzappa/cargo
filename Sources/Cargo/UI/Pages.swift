@@ -1627,11 +1627,39 @@ final class LibraryPageViewController: PageViewController {
     private var selectedShelfID: String? = UserDefaults.standard.string(forKey: "cargo.library.shelf") {
         didSet {
             UserDefaults.standard.set(selectedShelfID, forKey: "cargo.library.shelf")
+            if oldValue != selectedShelfID, selectedVideoChannel != nil {
+                selectedVideoChannel = nil
+                return
+            }
             reload()
         }
     }
     private var tabControl: NSPopUpButton?
     private var tabControlSignature: [String] = []
+
+    /// The sort of a video shelf (cargo#346): Newest, Oldest, Unwatched, Longest.
+    private var videoSort = CargoVideoShelfSort(stored: UserDefaults.standard.string(forKey: "cargo.library.videoSort")) {
+        didSet {
+            UserDefaults.standard.set(videoSort.rawValue, forKey: "cargo.library.videoSort")
+            reload()
+        }
+    }
+
+    /// The channel picked in the channel outline of a video shelf. Nil shows the whole shelf.
+    private var selectedVideoChannel: String? {
+        didSet { reload() }
+    }
+    private lazy var channelControl: NSPopUpButton = {
+        let control = NSPopUpButton(frame: .zero, pullsDown: false)
+        control.controlSize = .regular
+        control.target = self
+        control.action = #selector(videoChannelChanged(_:))
+        control.toolTip = "Channel"
+        control.setAccessibilityLabel("Channel")
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        return control
+    }()
+    private var channelControlSignature: [String] = []
 
     private var libraryShelves: [CargoShelf] { coordinator.dashboardState.settings.shelves }
 
@@ -1737,6 +1765,83 @@ final class LibraryPageViewController: PageViewController {
         }
     }
 
+    /// The channel outline of a video shelf: All Channels, then each channel with its count, newest upload
+    /// first. It shows only on a video shelf with more than one channel.
+    private func syncChannelControl() {
+        let channels = selectedShelfVideos.map { videos in
+            CargoVideoShelfLayout.channels(videos, video: coordinator.videoShelfDescriber())
+        } ?? []
+        if let channel = selectedVideoChannel, !channels.contains(where: { $0.name == channel }) {
+            selectedVideoChannel = nil
+            return
+        }
+        channelControl.isHidden = channels.count < 2
+        let signature = channels.map { "\($0.name)|\($0.count)" }
+        if signature != channelControlSignature {
+            channelControlSignature = signature
+            channelControl.removeAllItems()
+            channelControl.addItem(withTitle: "All Channels")
+            channelControl.lastItem?.representedObject = nil
+            if !channels.isEmpty { channelControl.menu?.addItem(.separator()) }
+            for channel in channels {
+                channelControl.addItem(withTitle: "\(channel.name) (\(channel.count))")
+                channelControl.lastItem?.representedObject = channel.name
+            }
+        }
+        let index = channelControl.menu?.items.firstIndex { ($0.representedObject as? String) == selectedVideoChannel } ?? 0
+        channelControl.selectItem(at: selectedVideoChannel == nil ? 0 : index)
+    }
+
+    @objc private func videoChannelChanged(_ sender: NSPopUpButton) {
+        selectedVideoChannel = sender.selectedItem?.representedObject as? String
+    }
+
+    /// The YouTube channel ID of the channel on screen, from the sidecar of one of its videos.
+    private var selectedVideoChannelID: String? {
+        guard let channel = selectedVideoChannel else { return nil }
+        return selectedShelfVideos?.first { $0.channel == channel && $0.channelID != nil }?.channelID
+    }
+
+    /// The sections of a video shelf from `CargoVideoShelfLayout` (cargo#346). The list shows the rows; a channel
+    /// row with more videos than it shows ends in a See All row that opens the channel. The poster grid has no
+    /// headers, so it shows one grid. A picked channel shows only its videos.
+    private func videoShelfSections(_ videos: [LibraryItem], row: (LibraryItem) -> ListRow) -> [ListSection] {
+        guard !videos.isEmpty else { return [] }
+        let describe = coordinator.videoShelfDescriber()
+        func decorated(_ item: LibraryItem, in sectionID: String? = nil) -> ListRow {
+            var line = row(item)
+            let video = describe(item)
+            if video.isWatched {
+                line.titleColor = .secondaryLabelColor
+                if !line.marks.contains(.watched) { line.marks.append(.watched) }
+            }
+            if video.isStarted { line.progress = video.progress }
+            return sectionID.map { line.withID($0 + "/" + line.id) } ?? line
+        }
+        if let channel = selectedVideoChannel {
+            let items = CargoVideoShelfLayout.videos(videos, inChannel: channel, sort: videoSort, video: describe)
+            let title = "\(channel) · \(CargoVideoShelfLayout.countText(videos.filter { $0.channel == channel }.count))"
+            return [ListSection(title: title, rows: items.map { decorated($0) })]
+        }
+        if viewMode == .posters {
+            return [ListSection(rows: CargoVideoShelfLayout.sorted(videos, by: videoSort, video: describe).map { decorated($0) })]
+        }
+        return CargoVideoShelfLayout.sections(videos, sort: videoSort, video: describe).map { section in
+            var rows = section.items.map { decorated($0, in: section.isRow ? section.id : nil) }
+            if let channel = section.channel, section.totalCount > section.items.count {
+                rows.append(ListRow(
+                    id: section.id + "/seeAll",
+                    title: "See All \(CargoVideoShelfLayout.countText(section.totalCount))",
+                    titleColor: .controlAccentColor,
+                    primaryAction: RowAction(title: "See All") { [weak self] in self?.selectedVideoChannel = channel },
+                    menuActions: [RowAction(title: "See All") { [weak self] in self?.selectedVideoChannel = channel }]
+                ))
+            }
+            let title = section.kind == .allVideos ? "All Videos · \(videoSort.label)" : section.title
+            return ListSection(title: title, rows: rows)
+        }
+    }
+
     override var subtitle: String {
         let items = coordinator.dashboardState.libraryItems
         guard !items.isEmpty else { return "" }
@@ -1765,7 +1870,7 @@ final class LibraryPageViewController: PageViewController {
     }
 
     override func listActions() -> [RowAction] {
-        [
+        var actions = [
             RowAction(title: "Rescan Library", isEnabled: !coordinator.isRemoteClientMode) { [weak self] in
                 guard let self else { return }
                 Task { await self.coordinator.scanLibrary(); self.coordinator.refreshInboxListing() }
@@ -1775,6 +1880,18 @@ final class LibraryPageViewController: PageViewController {
                 NSWorkspace.shared.open(url)
             }
         ]
+        // The Library channel page: Follow and the YouTube channel page of the channel on screen.
+        if let channelID = selectedVideoChannelID, coordinator.dashboardYouTubeReady {
+            let following = coordinator.isFollowingYouTubeChannel(channelID)
+            actions.append(RowAction(title: following ? "Unfollow Channel" : "Follow Channel", isSeparatorBefore: true) { [weak self] in
+                guard let self else { return }
+                run { try await self.coordinator.setYouTubeFollow(channelID: channelID, follow: !following) }
+            })
+            actions.append(RowAction(title: "Open Channel Page") { [weak self] in
+                self?.openYouTubePage(.channel(channelID))
+            })
+        }
+        return actions
     }
 
     private lazy var pendingTrashButton = barButton("Pending Trash", action: #selector(showPendingTrash(_:)))
@@ -1833,7 +1950,22 @@ final class LibraryPageViewController: PageViewController {
     /// shelf sort is a resident setting, so a Mac that connects to a resident cannot change it here.
     private static let shelfSortPrefix = "shelf:"
 
+    private static let videoSortPrefix = "video:"
+
+    /// The videos on the shelf on screen, when the shelf holds only videos (YouTube, Practice). Nil otherwise.
+    private var selectedShelfVideos: [LibraryItem]? {
+        guard let shelfID = selectedShelfID else { return nil }
+        let items = coordinator.dashboardState.libraryItems.filter {
+            $0.shelfID == shelfID && !coordinator.undoQueue.hides(.libraryTrash($0.id))
+        }
+        guard !items.isEmpty, items.allSatisfy({ $0.kind == .video }) else { return nil }
+        return items
+    }
+
     private func sortOptions() -> [(raw: String, label: String)] {
+        if selectedShelfVideos != nil {
+            return CargoVideoShelfSort.allCases.map { (Self.videoSortPrefix + $0.rawValue, $0.label) }
+        }
         guard selectedShelf != nil, !coordinator.isRemoteClientMode else {
             return Sort.allCases.map { ($0.rawValue, $0.label) }
         }
@@ -1842,6 +1974,7 @@ final class LibraryPageViewController: PageViewController {
     }
 
     private func currentSortKey() -> String {
+        if selectedShelfVideos != nil { return Self.videoSortPrefix + videoSort.rawValue }
         if let shelf = selectedShelf, !coordinator.isRemoteClientMode {
             return Self.shelfSortPrefix + (shelf.sort?.rawValue ?? "")
         }
@@ -1849,6 +1982,10 @@ final class LibraryPageViewController: PageViewController {
     }
 
     private func pickSort(_ raw: String) {
+        if raw.hasPrefix(Self.videoSortPrefix) {
+            videoSort = CargoVideoShelfSort(stored: String(raw.dropFirst(Self.videoSortPrefix.count)))
+            return
+        }
         guard raw.hasPrefix(Self.shelfSortPrefix) else {
             if let next = Sort(rawValue: raw) { sort = next }
             return
@@ -1869,7 +2006,7 @@ final class LibraryPageViewController: PageViewController {
             current: { [weak self] in self?.currentSortKey() ?? "" },
             onPick: { [weak self] raw in self?.pickSort(raw) }
         )
-        let stack = NSStackView(views: [pendingTrashButton, viewModeControl, popup])
+        let stack = NSStackView(views: [pendingTrashButton, channelControl, viewModeControl, popup])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
@@ -1878,6 +2015,7 @@ final class LibraryPageViewController: PageViewController {
 
     override func refreshAccessories() {
         syncTabControl()
+        syncChannelControl()
         viewModeControl.selectedSegment = viewMode.rawValue
         pendingTrashButton.isHidden = coordinator.dashboardPendingLibraryTrash.isEmpty
         refreshHeaderLayout()
@@ -2142,12 +2280,12 @@ final class LibraryPageViewController: PageViewController {
             ?? CargoLocalVideoArt.shared.fileURL(forPath: item.relativePath)
     }
 
-    /// A shelf's titles. Videos sit in one section per folder (a channel, or a folder such as THOY 30min).
+    /// A shelf's titles. Videos follow the video shelf layout (cargo#346).
     private func shelfSections(_ items: [LibraryItem], row: (LibraryItem) -> ListRow) -> [ListSection] {
         let videos = items.filter { $0.kind == .video }
         let others = items.filter { $0.kind != .video }
         var sections = others.isEmpty ? [] : [ListSection(rows: others.map(row))]
-        sections += CargoVideoFolders.group(videos, folder: \.channel).map { ListSection(title: $0.name, rows: $0.items.map(row)) }
+        sections += videoShelfSections(videos, row: row)
         return sections.isEmpty ? [ListSection(rows: [])] : sections
     }
 
@@ -2177,7 +2315,7 @@ final class LibraryPageViewController: PageViewController {
             case .unmatched: return false
             }
         }
-        let rows = sorted(visible).map { item in
+        let remoteRow: (LibraryItem) -> ListRow = { [self] item in
             let meta = state.metadata[item.id]
             let detail = item.kind == .video
                 ? videoDetail(item)
@@ -2218,7 +2356,10 @@ final class LibraryPageViewController: PageViewController {
                     + healthParts.actions
             )
         }
-        return [ListSection(rows: rows)]
+        if selectedShelfID != nil {
+            return shelfSections(sorted(visible), row: remoteRow)
+        }
+        return [ListSection(rows: sorted(visible).map(remoteRow))]
     }
 
     /// The file health badge, lines and actions of one library row (#104). The lines show on every row that has findings.
@@ -2548,5 +2689,17 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         case .warning: .warning("Warning")
         case .failure: .failure("Failed")
         }
+    }
+}
+
+extension ListRow {
+    /// The same row under another ID. A video can sit in two sections of a video shelf (Continue Watching
+    /// and its channel), and each table row needs its own ID.
+    func withID(_ id: String) -> ListRow {
+        ListRow(
+            id: id, title: title, titleColor: titleColor, details: details, summary: summary, badge: badge,
+            progress: progress, thumbnail: thumbnail, reservesPosterSlot: reservesPosterSlot, marks: marks,
+            primaryAction: primaryAction, menuActions: menuActions
+        )
     }
 }

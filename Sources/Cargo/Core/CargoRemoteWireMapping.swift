@@ -113,7 +113,9 @@ extension CargoRemoteLibraryItem {
             durationSeconds: item.durationSeconds ?? localArt?.durationSeconds,
             // A local video has a frame the resident made. The path names no file, only an HMAC.
             thumbnailURL: item.videoID.map(CargoVideoNaming.thumbnailURL(videoID:))
-                ?? localArt?.thumbnail.map { CargoLocalVideoArt.apiPrefix + $0 }
+                ?? localArt?.thumbnail.map { CargoLocalVideoArt.apiPrefix + $0 },
+            uploadDate: item.uploadDate,
+            channelID: item.channelID
         )
     }
 }

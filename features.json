@@ -485,13 +485,13 @@
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "A video shelf shows its folders as groups on every surface. Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The YouTube shelf keeps one section per channel. The Mac Library lists a shelf flat."
+      "notes": "A video shelf uses the video shelf layout on every surface (rows per channel and a Library channel page). Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The Mac Library lists a movie or TV shelf flat."
     },
     {
       "id": "shelves-local-videos",
-      "name": "Local videos on a video shelf: folder groups, frame thumbnails and lengths",
+      "name": "Local videos on a video shelf: folder rows, frame thumbnails and lengths",
       "area": "Library and shelves",
-      "owner": "CargoLocalVideoArt (resident), CargoVideoFolders (CargoRemoteKit)",
+      "owner": "CargoLocalVideoArt (resident), CargoVideoShelfLayout (CargoRemoteKit)",
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
@@ -1469,6 +1469,19 @@
       "notes": "Video items show the thumbnail, channel and length. Mac Library, iPhone Library and an Apple TV Home row."
     },
     {
+      "id": "video-shelf-layout",
+      "name": "Video shelf layout: a grid for a few videos, rows for many, Library channel page",
+      "area": "YouTube",
+      "owner": "CargoVideoShelfLayout (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "Up to 24 videos show as one grid, newest first. More show rows: Continue Watching, New (unwatched, added in the last 14 days), one row per channel with 3 or more videos (newest upload first), Other Channels and All Videos with the sort bar (Newest, Oldest, Unwatched, Longest). Watched videos are dimmed with a check. The Library channel page shows the name, the count, the sort bar, the downloaded videos, Follow and a link to the YouTube channel page. Apple TV: lazy rows and grids, a focusable row header (See All), focus memory per row, Play/Pause plays the focused video, a long press opens the video menu. iPhone: stacked sections with See All. Mac: sections in the Library list, a channel pop-up as the outline, the poster view shows one grid. cargoctl has no shelf view."
+    },
+    {
       "id": "youtube-play-now",
       "name": "Play a YouTube video now, streamed through the resident",
       "area": "YouTube",
@@ -1479,7 +1492,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Keep Forever and Trash. A live stream (LIVE badge, Play now only, no Get, no resume position) plays through the resident, which proxies the YouTube HLS playlists and segments with no ffmpeg. No DVR."
+      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Mark Watched, Keep Forever and Trash. A live stream (LIVE badge, Play now only, no Get, no resume position) plays through the resident, which proxies the YouTube HLS playlists and segments with no ffmpeg. No DVR."
     },
     {
       "id": "youtube-pages",

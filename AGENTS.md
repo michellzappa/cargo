@@ -354,8 +354,8 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   because its client model has no subscription command. A page supplies only
   the actions it alone can run. Never name a title action in a page.
 - A downloaded YouTube video has no `CargoTitleState` (no TMDB or IMDb ID). Its menu is
-  `CargoTitleMenu.videoSections` with `CargoVideoMenuState`: Play or Resume, Keep Forever
-  and Trash. A YouTube search result is `CargoYouTubeResultRow` (CargoRemoteKit): the apps
+  `CargoTitleMenu.videoSections` with `CargoVideoMenuState`: Play or Resume, Mark Watched
+  (YouTube videos only), Keep Forever and Trash. A YouTube search result is `CargoYouTubeResultRow` (CargoRemoteKit): the apps
   only render it. Get state is `snapshot.youtubeGetState(videoID:)`. The YouTube scope, Get
   and Play now show only while `snapshot.isYouTubeReady` (the key and every tool). A YouTube
   search runs on submit, never while the person types, because each search costs API quota.
@@ -580,12 +580,18 @@ A shelf with media `video` holds local files that are not YouTube downloads
   resolve the relative URL with `CargoResidentAddress.resolve`, which each
   client model sets on connect.
 
-`CargoVideoFolders.group` groups a video shelf by folder (the item's
-`channel`: the YouTube channel folder or the local folder). Each folder is one
-group, in Finder order (`localizedStandardCompare`). A shelf with one folder or none
-shows one group with no header. The Mac (local mode), iPhone and Apple TV
-Library use it. The Apple TV Home YouTube row shows only items with a
-`videoID`.
+`CargoVideoShelfLayout` (cargo#346) decides the sections of every video shelf
+on Mac, iPhone and Apple TV. The channel is the item's `channel`: the YouTube
+channel folder or the local folder. Up to `gridLimit` (24) videos give one
+grid, newest first. More give rows: Continue Watching, New (unwatched, added in
+the last 14 days), one row per channel with 3 or more videos (ordered by newest
+upload), Other Channels, and All Videos with the sort bar
+(`CargoVideoShelfSort`). The upload date and the channel ID come from the
+sidecar (`uploadDate`, `channelID` on the wire). `snapshot.videoShelfDescriber()`
+reads play positions and the watched log once per list. A channel row header
+opens the Library channel page (name, count, sort bar, downloaded videos,
+Follow). Change the numbers and the order only in `CargoVideoShelfLayout` and
+its tests. The Apple TV Home YouTube row shows only items with a `videoID`.
 
 Local videos have no watched state, no Continue Watching and no clean-up:
 `personalTitle` needs a `videoID`. Folders inside a movie shelf (for

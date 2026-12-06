@@ -135,9 +135,9 @@ struct CargoTVOSYouTubeVideoPage: View {
                 .cargoPrimaryButtonStyle()
             }
             if detail.isLive != true { CargoTVOSYouTubeGetButton(videoID: videoID) }
-            if let item, let state, !CargoTitleMenu.videoSections(for: state, supported: [.keep]).isEmpty {
+            if let item, let state, !CargoTitleMenu.videoSections(for: state, supported: [.watched, .keep]).isEmpty {
                 Menu {
-                    CargoTVOSVideoActions(item: item, supported: [.keep])
+                    CargoTVOSVideoActions(item: item, supported: [.watched, .keep])
                 } label: {
                     Label("More", systemImage: "ellipsis")
                 }
