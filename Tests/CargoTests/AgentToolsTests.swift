@@ -6,6 +6,7 @@ import XCTest
 final class AgentToolsTests: XCTestCase {
     func testGetPreviewAndConfirm() throws {
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_get", input: ["key": "tt35511966"]), ["get", "tt35511966"])
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_discover_networks", input: [:]), ["discover", "networks"])
         XCTAssertEqual(
             try CargoMCP.cliArguments(forTool: "cargo_get", input: [
                 "key": "tmdb:tv:1396", "season": 2, "episode": 5, "pick": 3, "confirm": true

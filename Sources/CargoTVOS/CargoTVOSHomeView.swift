@@ -2,7 +2,8 @@ import CargoRemoteKit
 import SwiftUI
 
 /// The navigation of a connected TV: a sidebar with Home, Discover, Watchlist and Search on top,
-/// the Library section (Movies, TV Shows, custom shelves) and Settings last.
+/// the Streaming section (My services, all services, TV networks), the Library section
+/// (Movies, TV Shows, custom shelves) and Settings last.
 struct CargoTVOSHomeView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     /// The selection is optional because `TabSection` needs an optional selection.
@@ -15,7 +16,7 @@ struct CargoTVOSHomeView: View {
     }
 
     private enum CargoTVOSTab: Hashable {
-        case home, discover, watchlist, search, movies, shows, shelf(String), settings
+        case home, discover, watchlist, search, service(Int), services, networks, movies, shows, shelf(String), settings
     }
 
     var body: some View {
@@ -31,6 +32,19 @@ struct CargoTVOSHomeView: View {
             }
             Tab(value: .search, role: .search) {
                 CargoTVOSSearchView()
+            }
+            TabSection("Streaming") {
+                ForEach(model.myServices) { service in
+                    Tab(service.name, systemImage: "play.tv.fill", value: CargoTVOSTab.service(service.providerID)) {
+                        CargoTVOSServiceView(service: service)
+                    }
+                }
+                Tab("Services", systemImage: "square.grid.2x2.fill", value: CargoTVOSTab.services) {
+                    CargoTVOSServicesView()
+                }
+                Tab("Networks", systemImage: "antenna.radiowaves.left.and.right", value: CargoTVOSTab.networks) {
+                    CargoTVOSNetworksView()
+                }
             }
             TabSection("Library") {
                 Tab("Movies", systemImage: "film.fill", value: CargoTVOSTab.movies) {
@@ -62,7 +76,9 @@ struct CargoTVOSHomeView: View {
                 .padding(.bottom, 8)
         }
         .task(id: model.isConnected) {
-            if model.isConnected { await model.refresh() }
+            guard model.isConnected else { return }
+            await model.refresh()
+            await model.loadServices()
         }
     }
 }

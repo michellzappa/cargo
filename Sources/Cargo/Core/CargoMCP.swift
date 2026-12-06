@@ -157,7 +157,7 @@ enum CargoMCP {
             description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, a Chill chart for movies, a streamer, genre, company or person), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
             properties: [
                 "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
-                "source": ["type": "string", "description": "trending, new, top, chart:<moviemeter|top250|rt|trakt|yts> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, or person:<id>. Defaults to trending."],
+                "source": ["type": "string", "description": "trending, new, top, chart:<moviemeter|top250|rt|trakt|yts> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, person:<id>, or network:<TMDB network id> (TV only; IDs from cargo_discover_networks). Defaults to trending."],
                 "genre": ["type": "integer", "minimum": 1, "description": "Genre filter (TMDB genre ID)."],
                 "from": ["type": "integer", "description": "First year."],
                 "to": ["type": "integer", "description": "Last year."],
@@ -195,6 +195,13 @@ enum CargoMCP {
                 if let kind = input["kind"] as? String { args += ["--kind", kind] }
                 return args
             }
+        ),
+        Tool(
+            name: "cargo_discover_networks",
+            description: "List the TV networks Discover offers (BBC One, TV Globo, HBO and others), grouped by country, with the TMDB network IDs that cargo_discover takes as network:<id> with kind tv.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["discover", "networks"] }
         ),
         Tool(
             name: "cargo_services",

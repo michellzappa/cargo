@@ -110,11 +110,13 @@ struct CargoTVOSDiscoverView: View {
 }
 
 /// One row of posters from one source, with a See All tile at the end.
-private struct CargoTVOSDiscoverRow: View {
+struct CargoTVOSDiscoverRow: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let title: String
     let kind: CargoDiscoverKind
     let source: CargoDiscoverQuerySource
+    /// The heading of the See All grid. Nil means the row title and the kind, for example "Trending Movies".
+    var seeAllTitle: String?
 
     @AppStorage("discoverShowWatched") private var showWatched = false
     @State private var loaded: [CargoIMDbLiteSearchHit] = []
@@ -156,7 +158,7 @@ private struct CargoTVOSDiscoverRow: View {
                     }
                     CargoTVOSTile(
                         title: "See All", symbol: "square.grid.2x2.fill",
-                        route: CargoTVOSBrowseRoute(title: "\(title) \(kind.title)", kind: kind, source: source),
+                        route: CargoTVOSBrowseRoute(title: seeAllTitle ?? "\(title) \(kind.title)", kind: kind, source: source),
                         matchesPoster: true
                     )
                 }

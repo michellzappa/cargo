@@ -97,14 +97,23 @@
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
-        "tv": "partial",
+        "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Apple TV lists a few services in a Discover row.",
-      "refs": [
-        "cargo#214",
-        "cargo#211"
-      ]
+      "notes": "Apple TV lists My services first in the Streaming sidebar section, then every service of the region."
+    },
+    {
+      "id": "discover-network",
+      "name": "Browse TV networks by country",
+      "area": "Discover",
+      "owner": "CargoTVNetworks (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "United Kingdom, Brazil and United States networks. The resident's region comes first."
     },
     {
       "id": "discover-company",

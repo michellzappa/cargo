@@ -257,6 +257,7 @@ final class CargoDiscoverBrowser {
         case .genre(_, let name): name
         case .company(let company): company.name
         case .person(_, let name): name
+        case .network(_, let name): name
         }
     }
 
@@ -274,6 +275,7 @@ final class CargoDiscoverBrowser {
         case .genre(_, let name): return "\(name) \(kind.title)"
         case .company(let company): return company.name
         case .person(_, let name): return "\(kind.title) with \(name)"
+        case .network(_, let name): return "\(kind.title) on \(name)"
         }
     }
 

@@ -88,6 +88,8 @@ cargoctl subscriptions
 cargoctl discover --kind tv --source streamer:8
 cargoctl discover --kind movie --source chart:top250 --min-rating 8
 cargoctl discover streamers --kind movie
+cargoctl discover networks
+cargoctl discover --kind tv --source network:4
 cargoctl imdb-lite search "The Matrix" --type movie
 cargoctl imdb-lite season 125935 1
 cargoctl list-import extract https://example.com/best-films-of-2026
@@ -117,7 +119,7 @@ Cargo reads only page content. It drops scripts, styles, navigation, hidden elem
 
 The iPhone Share extension captures the page in Safari (`Resources/CargoIOSShare/CargoShareCapture.js`) and sends it with the link as `pageHTML` (150 KB at most), so a list you see signed in imports without a sign-in on the Mac. A client can send a `progressID` with extract and ask `POST /v1/list-import/progress` for the milestone (loading, finding titles part by part, matching) while it waits. `POST /v1/list-import/cancel` stops the read at its next milestone. A finished review marks a partial list: a page longer than Cargo reads, or parts the model could not read.
 
-`cargoctl discover` runs the same query as the Discover page. `cargo-mcp` exposes Cargo commands to local MCP clients over stdio, including `cargo_discover` and `cargo_discover_streamers`. Configure the client to run `~/.local/bin/cargo-mcp`. The [standalone IMDb Lite tool](imdb-lite/README.md) provides title search and metadata from the terminal.
+`cargoctl discover` runs the same query as the Discover page. `cargo-mcp` exposes Cargo commands to local MCP clients over stdio, including `cargo_discover`, `cargo_discover_streamers` and `cargo_discover_networks`. Configure the client to run `~/.local/bin/cargo-mcp`. The [standalone IMDb Lite tool](imdb-lite/README.md) provides title search and metadata from the terminal.
 
 The AppKit resident and the SwiftUI iPhone and Apple TV apps share remote models and a typed HTTP client in [CargoRemoteKit](Packages/CargoRemoteKit). The resident API listens on loopback by default at `127.0.0.1:39817`. Paired clients use bearer authentication. Private movie streams use a short-lived URL for the selected movie. The resident keeps its provider credentials in Keychain.
 
