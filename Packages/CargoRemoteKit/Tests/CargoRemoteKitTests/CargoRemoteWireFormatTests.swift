@@ -71,6 +71,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             ("moveToShelf", .moveToShelf(libraryItemID: "movie:a", shelfID: "docs")),
             ("moveToShelf_nil", .moveToShelf(libraryItemID: "movie:a", shelfID: nil)),
             ("removeShelf", .removeShelf(id: "docs")),
+            ("skipInboxJob", .skipInboxJob(id: id)),
             ("setSubscriptionPaused", .setSubscriptionPaused(id: id, paused: true)),
             ("refreshSubscriptionSchedule_default", .refreshSubscriptionSchedule()),
             ("createTheaterShare_path", .createTheaterShare(

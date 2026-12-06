@@ -980,7 +980,7 @@ enum CargoMCP {
             refresh, searchChill {query}, sendChillResult {id},
             sendChillRelease {url, title?}, addTransfer {url}, cancelTransfer {id: int}, retryTransfer {id: int},
             cleanFinishedTransfers, requestExtraction {remoteFileID}, deleteRemoteFile {remoteFileID},
-            enqueueLocalSync {remoteFileID}, organizeLocalJob {id: uuid}, refreshWatchlist,
+            enqueueLocalSync {remoteFileID}, organizeLocalJob {id: uuid}, skipInboxJob {id: uuid}, refreshWatchlist,
             refreshPersonalWatchlist {url?}, clearFailedJobs, clearHistory,
             refreshSubscriptionSchedule,
             addSeriesSubscription {imdbID?, tmdbID?, title, year?, backfill?} (at least one title ID),
@@ -1186,10 +1186,10 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_inbox",
-            description: "The Inbox on the resident: downloaded files that wait for organization, that download or that failed. organize moves one waiting file into the library (its shelf, Movies or TV Shows). clear_failed removes the failed entries.",
+            description: "The Inbox on the resident: downloaded files that wait for organization, that download or that failed. organize moves one waiting file into the library (its shelf, Movies or TV Shows). skip moves one waiting file to the macOS Trash and removes its entry (no undo from here). clear_failed removes the failed entries.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "organize", "clear_failed"]],
-                "id": ["type": "string", "description": "Inbox entry UUID from list. Required for organize."]
+                "action": ["type": "string", "enum": ["list", "organize", "skip", "clear_failed"]],
+                "id": ["type": "string", "description": "Inbox entry UUID from list. Required for organize and skip."]
             ]) { $1 },
             required: [],
             arguments: { input in
@@ -1200,6 +1200,9 @@ enum CargoMCP {
                 case "organize":
                     guard let id = input["id"] as? String else { throw InvalidArguments(message: "organize requires id.") }
                     return ["inbox", "organize", id]
+                case "skip":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "skip requires id.") }
+                    return ["inbox", "skip", id]
                 case "clear_failed":
                     return ["inbox", "clear-failed"]
                 default:

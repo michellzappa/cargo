@@ -922,8 +922,17 @@ final class InboxPageViewController: PageViewController {
 
         let downloading = state.localJobs
             .filter { coordinator.isRemoteClientMode ? $0.status != .completed : [.queued, .downloading, .importing, .failed].contains($0.status) }
+            .filter { !coordinator.undoQueue.hides(.inboxFile($0.id.uuidString)) }
             .map { job in
                 let displayName = LibraryOrganizer.displayTitle(for: job.name)
+                // Only a remote client lists waiting jobs here. The resident skips the file.
+                let skip: [RowAction] = job.status == .needsReview ? [
+                    RowAction(title: "Skip", isDestructive: true, isSeparatorBefore: true) { [weak self] in
+                        self?.runWithUndo(.inboxFile(job.id.uuidString)) { coordinator in
+                            try await coordinator.skipInboxJobRouted(jobID: job.id)
+                        }
+                    }
+                ] : []
                 return ListRow(
                     id: job.id.uuidString,
                     title: displayName,
@@ -932,7 +941,7 @@ final class InboxPageViewController: PageViewController {
                     progress: job.status == .downloading ? job.progress : nil,
                     thumbnail: job.posterURL.flatMap(URL.init(string:))
                         ?? LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata),
-                    menuActions: [copyAction("Copy Name", displayName), revealAction(job.destination)]
+                    menuActions: [copyAction("Copy Name", displayName), revealAction(job.destination)] + skip
                 )
             }
 
@@ -986,14 +995,17 @@ final class InboxPageViewController: PageViewController {
                         revealAction(entry.sourceURL.path),
                         copyAction("Copy Path", entry.sourceURL.path),
                         RowAction(
-                            title: "Move to Trash",
+                            title: "Skip",
                             isDestructive: true,
                             isEnabled: exists,
                             isSeparatorBefore: true
                         ) { [weak self] in
                             self?.runWithUndo(.inboxFile(entry.sourceURL.path)) { coordinator in
-                                try FileManager.default.trashItem(at: entry.sourceURL, resultingItemURL: nil)
-                                coordinator.refreshInboxListing()
+                                if let job = entry.job {
+                                    try await coordinator.skipInboxJobRouted(jobID: job.id)
+                                } else {
+                                    try coordinator.skipInboxFile(at: entry.sourceURL)
+                                }
                             }
                         }
                     ]

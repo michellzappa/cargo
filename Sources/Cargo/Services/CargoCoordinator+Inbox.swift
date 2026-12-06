@@ -137,6 +137,59 @@ extension CargoCoordinator {
         return destinationURL
     }
 
+    // MARK: - Skip
+
+    /// Skip: moves the file of one waiting Inbox job to the macOS Trash and
+    /// removes the job. `cargoctl inbox skip`, iPhone and the Mac window use it.
+    /// A remote client sends `skipInboxJob`; the resident resolves the path.
+    func skipInboxJobRouted(jobID: UUID) async throws {
+        if try await executeRemoteIfNeeded(.skipInboxJob(id: jobID)) { return }
+        try skipInboxJob(jobID: jobID)
+    }
+
+    func skipInboxJob(jobID: UUID) throws {
+        guard let job = state.localJobs.first(where: { $0.id == jobID }),
+              job.status == .needsReview,
+              let sourcePath = job.destination else {
+            throw SettingsError.inboxFileMissing
+        }
+        try skipInboxFile(at: URL(fileURLWithPath: sourcePath))
+    }
+
+    /// Moves one file inside the Inbox folder to the macOS Trash. The file must
+    /// sit below the Inbox folder after symlinks resolve. A waiting job for the
+    /// file leaves the list, so the Inbox does not show a missing file.
+    func skipInboxFile(at sourceURL: URL) throws {
+        defer { refreshInboxListing() }
+        guard let rootURL = libraryRootURL() else {
+            throw SettingsError.inboxFileMissing
+        }
+        let isAccessingScopedResource = rootURL.startAccessingSecurityScopedResource()
+        defer {
+            if isAccessingScopedResource {
+                rootURL.stopAccessingSecurityScopedResource()
+            }
+        }
+        let inboxURL = rootURL.appendingPathComponent(state.settings.stagingDirectoryName, isDirectory: true)
+        let fileURL = TheaterPathPolicy.resolved(sourceURL)
+        guard TheaterPathPolicy.isInside(fileURL, root: inboxURL),
+              fileURL != TheaterPathPolicy.resolved(inboxURL),
+              FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw SettingsError.inboxFileMissing
+        }
+        do {
+            try FileManager.default.trashItem(at: fileURL, resultingItemURL: nil)
+        } catch {
+            throw SettingsError.unableToMoveFile
+        }
+        removeEmptyInboxFolders(afterMoving: sourceURL.standardizedFileURL, rootURL: rootURL)
+        state.localJobs.removeAll { job in
+            job.status == .needsReview
+                && job.destination.map { TheaterPathPolicy.resolved(URL(fileURLWithPath: $0)) } == fileURL
+        }
+        recordHistory(kind: .info, title: "Skipped", detail: "\(fileURL.lastPathComponent) moved to the Trash")
+    }
+
     func removeEmptyInboxFolders(afterMoving sourceURL: URL, rootURL: URL) {
         let inboxURL = rootURL.appendingPathComponent(
             state.settings.stagingDirectoryName,

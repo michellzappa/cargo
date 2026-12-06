@@ -207,6 +207,7 @@ enum CargoCLI {
                                --watchlist follows the Get of that Watchlist title.
       inbox                    the files that wait for organization, download or failed
       inbox organize <id>      organize one waiting file into the library (its shelf, Movies or TV Shows)
+      inbox skip <id>          move one waiting file to the macOS Trash and remove its entry
       inbox clear-failed       remove the failed entries
       settings                 every resident setting, and for each secret only "set" or "not set"
       settings keys            the setting and secret names, with the values each takes
@@ -1299,13 +1300,14 @@ enum CargoCLI {
     }
 
     /// `inbox` lists the files that wait for organization or that failed. `inbox organize <job-id>`
-    /// organizes one into the library. `inbox clear-failed` drops the failed entries.
+    /// organizes one into the library. `inbox skip <job-id>` moves its file to the macOS Trash.
+    /// `inbox clear-failed` drops the failed entries.
     private static func handleInbox(_ arguments: [String], options: ListOptions) async throws -> Any? {
         let jobs = try await residentSnapshot()["syncJobs"] as? [[String: Any]] ?? []
         switch (arguments.first, arguments.count) {
         case (nil, _):
             return filtered(jobs.filter { $0["status"] as? String != CargoRemoteLocalSyncStatus.completed.rawValue }, options: options)
-        case ("organize", 2):
+        case ("organize", 2), ("skip", 2):
             guard let id = UUID(uuidString: arguments[1]) else {
                 throw Failure(message: "The Inbox ID is a UUID. Run cargoctl inbox.")
             }
@@ -1315,12 +1317,16 @@ enum CargoCLI {
             guard job["status"] as? String == CargoRemoteLocalSyncStatus.needsReview.rawValue else {
                 throw Failure(message: "\(job["name"] as? String ?? "That file") does not wait for organization. Its status is \(job["statusLabel"] as? String ?? "unknown").")
             }
+            if arguments[0] == "skip" {
+                _ = try await sendCommand(.skipInboxJob(id: id))
+                return ["skipped": job["name"] ?? NSNull(), "next": "The file is in the macOS Trash on the resident."] as [String: Any]
+            }
             _ = try await sendCommand(.organizeLocalJob(id: id))
             return ["organized": job["name"] ?? NSNull(), "next": "Run cargoctl library to see it."] as [String: Any]
         case ("clear-failed", 1):
             return try await sendCommand(.clearFailedJobs)
         default:
-            throw Failure(message: "Use cargoctl inbox, inbox organize <id> or inbox clear-failed.")
+            throw Failure(message: "Use cargoctl inbox, inbox organize <id>, inbox skip <id> or inbox clear-failed.")
         }
     }
 

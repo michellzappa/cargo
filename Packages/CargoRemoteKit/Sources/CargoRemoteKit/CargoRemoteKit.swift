@@ -2002,6 +2002,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case deleteRemoteFile(remoteFileID: Int)
     case enqueueLocalSync(remoteFileID: Int)
     case organizeLocalJob(id: UUID)
+    /// Skips one waiting Inbox job: the resident moves its file to the macOS Trash and removes the job.
+    case skipInboxJob(id: UUID)
     case refreshWatchlist
     case refreshPersonalWatchlist(url: String?)
     case clearFailedJobs
@@ -2041,7 +2043,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash, runLibraryCleanup, fetchLibrarySubtitles
         case refresh, searchChill, sendChillResult, sendChillRelease, sendWatchlistRelease
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
-        case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
+        case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, skipInboxJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, refreshTheaterExposure
         case saveShelf, removeShelf, moveToShelf
@@ -2082,6 +2084,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .deleteRemoteFile: self = .deleteRemoteFile(remoteFileID: try values.decode(Int.self, forKey: .remoteFileID))
         case .enqueueLocalSync: self = .enqueueLocalSync(remoteFileID: try values.decode(Int.self, forKey: .remoteFileID))
         case .organizeLocalJob: self = .organizeLocalJob(id: try values.decode(UUID.self, forKey: .id))
+        case .skipInboxJob: self = .skipInboxJob(id: try values.decode(UUID.self, forKey: .id))
         case .refreshWatchlist: self = .refreshWatchlist
         case .refreshPersonalWatchlist: self = .refreshPersonalWatchlist(url: try values.decodeIfPresent(String.self, forKey: .url))
         case .clearFailedJobs: self = .clearFailedJobs
@@ -2200,6 +2203,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .deleteRemoteFile(let id): try type(.deleteRemoteFile); try values.encode(id, forKey: .remoteFileID)
         case .enqueueLocalSync(let id): try type(.enqueueLocalSync); try values.encode(id, forKey: .remoteFileID)
         case .organizeLocalJob(let id): try type(.organizeLocalJob); try values.encode(id, forKey: .id)
+        case .skipInboxJob(let id): try type(.skipInboxJob); try values.encode(id, forKey: .id)
         case .refreshWatchlist: try type(.refreshWatchlist)
         case .refreshPersonalWatchlist(let url): try type(.refreshPersonalWatchlist); try values.encodeIfPresent(url, forKey: .url)
         case .clearFailedJobs: try type(.clearFailedJobs)
