@@ -1,0 +1,83 @@
+# Build from source
+
+Cargo uses Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Cargo.xcodeproj` is generated from [project.yml](../project.yml) and is not tracked in git.
+
+## Prerequisites
+
+1. Xcode with macOS 14+ SDK, iOS 26 SDK, and the tvOS 26 component installed (if building `CargoTVOS`).
+2. `xcodegen` (`brew install xcodegen`) and `gitleaks` (`brew install gitleaks`, required by the pre-commit/verify hooks).
+3. Clone [EasySubsKit](https://github.com/michellzappa/easysubs) as a sibling directory next to this repo named `easysubs` (`../easysubs`). `HouseKit` and `SwiftNIO` resolve remotely via `project.yml`, and `ItsytvCore` and `CargoRemoteKit` are included in the repository.
+
+## Versioning and verify gate
+
+One release version in [VERSION](../VERSION) covers all five targets (Mac app, iPhone app, Share extension, Apple TV app, Top Shelf). Only `scripts/cut-release.sh` changes `VERSION`.
+
+Before running `xcodebuild` directly, stamp `Config/Version.xcconfig` using `scripts/build-number.sh` (which computes the build number from commit count and refuses shallow clones):
+
+```sh
+./scripts/build-number.sh
+```
+
+Enable the repo git hooks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Cargo's verification entry point is [scripts/verify](../scripts/verify):
+
+- `scripts/verify --staged`: pre-commit cheap checks (version file, five `Info.plist` version keys, changelog format, feature map, `gitleaks`, and `VERSION` guard)
+- `scripts/verify --changed`: cheap checks + changelog/parity coverage against `origin/main`, plus the build when app code changed
+- `scripts/verify --only checks` or `scripts/verify --only build`: run either half (`checks.yml` runs `--only checks` on Linux; `build.yml` runs `--only build` on `mz-mini`)
+
+## Generate, build, and test
+
+```sh
+./scripts/build-number.sh
+xcodegen generate
+swift test --package-path Packages/CargoRemoteKit
+xcodebuild test -project Cargo.xcodeproj -scheme Cargo -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project Cargo.xcodeproj -scheme Cargo -configuration Release -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project Cargo.xcodeproj -scheme CargoIOS -sdk iphonesimulator -derivedDataPath build/DerivedDataIOS CODE_SIGNING_ALLOWED=NO
+```
+
+To build the Apple TV client (`CargoTVOS`):
+
+```sh
+xcodebuild build -project Cargo.xcodeproj -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/DerivedDataTVOS CODE_SIGNING_ALLOWED=NO
+```
+
+## Apple TV Top Shelf architecture
+
+The Top Shelf row displays up to 20 posters: titles playing or paused on any Cargo screen, then Continue Watching, then Recently Added, using `cargo://title?id=` and `cargo://play?id=` deep links.
+
+- Each time the `CargoTVOS` snapshot refreshes, it writes `topshelf.json` inside `Library/Caches` in the App Group container (`group.app.cargo.CargoTVOS`) and asks tvOS to reload Top Shelf. (tvOS permits writes under `Library/Caches` only, not the container root.)
+- The `CargoTVOSTopShelf` extension uses XcodeGen type `app-extension` (linking `_NSExtensionMain`; `tv-app-extension` links legacy `_TVExtensionMain`, which tvOS 26 ignores). It reads only `topshelf.json`, makes no network requests, and holds no token. If the cache is empty, tvOS displays the static Top Shelf asset.
+- Resident credentials stay in the shared Keychain access group (`$(AppIdentifierPrefix)app.cargo.CargoTVOS.shared`).
+- Signed device builds need the App Groups capability enabled on both App IDs (`app.cargo.CargoTVOS` and `app.cargo.CargoTVOS.TopShelf`), which automatic signing registers.
+
+## Signed local install
+
+For a signed Mac install at `~/Applications/Cargo.app`, set your Apple Development team in [project.yml](../project.yml) and run:
+
+```sh
+./scripts/build-app.sh
+```
+
+Before quitting Cargo to reinstall, `./scripts/build-app.sh` checks `cargoctl players` and `cargoctl streams` so an active stream is not interrupted silently (`--force` skips the check). Keep the signing identity and install path stable so macOS retains Keychain and folder permissions across rebuilds. `./scripts/build-app.sh` also installs the `cargoctl` and `cargo-mcp` wrapper scripts into `~/.local/bin` pointing at the installed `Cargo.app` binary.
+
+To build and install signed companion apps onto paired devices:
+
+```sh
+./scripts/install-ios.sh <paired-device>
+./scripts/install-tvos.sh <paired-device>
+```
+
+## Developer notes
+
+- [Working on Cargo (AGENTS.md)](../AGENTS.md): build rules, traps, shared title logic, and feature-map checks
+- [Milestones (docs/MILESTONES.md)](MILESTONES.md): active factory milestone order
+- [Product plan (PLAN.md)](../PLAN.md): initial build milestone log and surface boundaries
+- [Build issues (BUILD_ISSUES.md)](../BUILD_ISSUES.md): known platform risks and architecture notes
+- [Changelog (CHANGELOG.md)](../CHANGELOG.md): release history
+- [Security (SECURITY.md)](../SECURITY.md): reporting security issues

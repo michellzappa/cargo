@@ -1,0 +1,118 @@
+# How Cargo works
+
+Cargo is a local-first movie, TV, and YouTube library for Mac, iPhone, and Apple TV. Instead of running a cloud backend or asking you to sign in to a Cargo account, one Mac runs Cargo as the home base and your other Apple devices connect to it.
+
+## The resident and your screens
+
+One Mac acts as the **resident**. It holds your media drive, your API keys in macOS Keychain, conversion and download tools (`ffmpeg`, `ffprobe`, `yt-dlp`, `deno`), and the local server that coordinates everything.
+
+Your iPhone, your Apple TV, or a second Mac pair with that resident over your local network or Tailscale. None of those screens store provider keys or read the drive directly. The resident handles every external request and streams video to each screen.
+
+```text
+           External services (only what you enable)
+           TMDB · OMDb · OpenSubtitles · TheIntroDB / IntroDB
+           SponsorBlock · IMDb · YouTube Data API · Put.io · Chill
+                                     |
+                                     v
+  +------------------------------------------------------------------------+
+  | Mac resident                                                           |
+  |                                                                        |
+  |  Media drive (Movies, TV Shows, Shelves, YouTube, _Inbox)              |
+  |  Keychain (keys and per-device tokens)                                 |
+  |  Tools (ffmpeg, ffprobe, yt-dlp, deno)                                 |
+  |  Control API (:39817)                      Theater server (:39818)     |
+  +------------------------------------------------------------------------+
+             |                                             |
+      LAN or Tailscale                     Tailscale Funnel (:443) or reverse proxy
+             |                                             |
+             v                                             v
+   iPhone · Apple TV · 2nd Mac                   Browser (/watch/<token>)
+   cargoctl · cargo-mcp
+```
+
+## Three network layers
+
+Cargo separates private device control, Apple TV wake, and public browser sharing so each stays isolated:
+
+1. **Paired devices (port `39817`).** Paired Macs and iPhones connect with a `cargo://pair` link. Apple TVs show a 6-digit code and QR code, which you approve on the Mac, in `cargoctl`, or with a paired iPhone that already holds its own device token (the legacy shared token cannot approve or deny screens). Each paired iPhone and Apple TV gets its own token (stored hashed on the resident), so you can revoke one device without disconnecting the others. By default, the Control API listens only on loopback (`127.0.0.1:39817`) until you enable Local network in **Settings → Devices**.
+2. **Apple TV wake (Companion pairing).** Optional pairing between the resident Mac and each Apple TV using a 4-digit PIN. When you send Play to an offline or sleeping Apple TV screen, the resident wakes that Apple TV and opens Cargo on it.
+3. **Theater (port `39818`).** A separate HTTP server for expiring single-title browser links (`/watch`). When exposed through Tailscale Funnel (on port `443`) or your own reverse proxy, visitors can watch only the shared link without reaching the Control API on port `39817`.
+
+## Three ways media enters your library
+
+You do not need Put.io or Chill to use Cargo.
+
+- **Existing local folders and video shelves:** Choose your media folder in **Settings → Library**. Cargo indexes Movies, TV Shows, and local video shelves without moving or renaming existing files, adds metadata and posters from TMDB (or frame thumbnails and durations for local video shelves), pre-scans MKV key frames, and checks file health in the background.
+- **YouTube (API key + local tools):** Search YouTube or browse Cargo's private on-resident **YouTube Discover** mix, stream any video or live stream with **Play now**, **Get** videos to the `YouTube` shelf with thumbnails and captions, or **Follow** channels for new uploads.
+- **Optional Put.io and Chill acquisition:** Find a title in Discover, your Watchlist, or Import from Link, send a release from Chill to Put.io with **Get**, let the resident download and verify it into `_Inbox`, and organize it into your Library with subtitles.
+
+```text
+  Your existing SSD files ----------------------------------+
+                                                            v
+  YouTube (Discover/Search/Follow) -> yt-dlp -> YouTube shelf -> Library -> Watch & Resume
+                                                            ^                   |
+  Discover / Watchlist / Link -> Get -> Put.io -> _Inbox ---+                   v
+     (TMDB, Chill)                    (.part + verify)           Trash <- Leaving Soon
+                                                               (Keep Forever or Theater protects)
+```
+
+Why `_Inbox` and `Leaving Soon` exist:
+
+- **`_Inbox` keeps unfinished or unclear files out of your Library.** Downloads write to `.part` files first and are verified before Cargo removes the remote copy. Unrecognized filenames stay in `_Inbox` with an explanation so you can organize or skip them.
+- **`Leaving Soon` keeps clean-up predictable.** When watched clean-up is enabled, finished titles wait a set number of days, appear in Leaving Soon for 7 days, and can be protected with **Keep Forever** (or shelf-level **Keep Titles**).
+
+## Which screen does what
+
+Cargo gives each surface one clear job rather than putting every setting on every screen.
+
+| Surface | Job | Owns | Leaves to other surfaces |
+|---|---|---|---|
+| **Mac** | Run Cargo | The media drive, all resident settings (Put.io, Chill, YouTube, shelves, services, clean-up rules, Theater, Following, pairing, revoking devices, Calendar feed), Inbox, History, File Health, Disk details, YouTube **Play now** window, sends movies and episodes to Cargo screens | Built-in movie/TV player with track picker, Skip Intro, and SponsorBlock (Mac opens local files in your default player) |
+| **iPhone** | Remote and curate | Discover (Movies, TV, YouTube), Watchlist, Import from Link and Safari Share extension (including YouTube links), title, video and channel pages, Now Playing (defaults to an open Apple TV), acts as a remote screen while its player is open, Handoff, Library with real folder browsing and video shelf sections, playback with Skip Intro and SponsorBlock | Creating shelves, changing resident automation rules or clean-up settings |
+| **Apple TV** | Watch | Instant Home from saved snapshot (Continue Watching, Recently Added, Leaving Soon, `For You` YouTube row, shelves with folder browsing and video shelf sections), Discover with My services and TV networks, Search (Titles and YouTube), Get, Play now, Trailers, system player with Skip Intro, SponsorBlock, resume and track picking, Library Trash with Undo, YouTube Discover Seeds in Settings, Top Shelf | Resident settings beyond pairing and YouTube Discover Seeds, Inbox, Watchlist management beyond Cargo saves, Theater management, Health lists, Disk view |
+| **`cargoctl` and `cargo-mcp`** | Script and automate | Every capability first: snapshots, Discover, Watchlist, Viewing history, Import from Link, My services, YouTube, Shelves, Disk, Clean-up, Health, Following, Calendar feed, Digest, Tonight picker, Theater, Playback diagnostics, Skip markers, Trivia, Handoff, Pairing, Device tokens, Wake, Settings, Logs | Visual poster browsing |
+
+See [Features by surface](../FEATURES.md) for the exact per-surface feature table.
+
+## Rules that explain Cargo's behavior
+
+A few deliberate rules shape how lists and files behave:
+
+- **Watchlist, Watched, and Not Interested are mutually exclusive.** Marking a title **Watched** removes it from your Watchlist. Marking **Not Interested** removes it from both Watchlist and Watched (including imported IMDb Watchlist rows). Discover hides Watched and Not Interested titles by default (toggle **Show Watched** to bring watched titles back, except ended series watched to the end).
+- **IMDb Watchlist is intake; Dismiss is local.** Cargo never edits your IMDb list. Using **Dismiss** on an imported title hides it in Cargo lists until IMDb adds it again after that date (Search still shows everything).
+- **Trashing a Library item hides it from the Watchlist.** Moving a Library title to Trash hides it from your Watchlist until you save it again or add it on IMDb after that date.
+- **Viewing history outlives the file.** Cargo matches viewing history by IMDb or TMDB ID and episode (and `videoID` for YouTube), so removing media and re-adding it later reconnects your watch history.
+- **Shelves route only new files.** Custom shelves match TMDB genres when Cargo organizes a new file from `_Inbox`. Cargo never moves files already in your Library on its own; use **Move to Shelf** on Mac or `cargoctl shelves move` (which also moves downloaded YouTube videos between video shelves). **Keep Titles** exempts a shelf from watched clean-up, and **Show in All and Home** controls whether a shelf appears in iPhone All, Apple TV Home rows, and Top Shelf.
+- **Keep Forever appears when it matters.** **Keep Forever** shows in a title menu only while the title is in the Leaving Soon window (or already kept, where the menu shows **Allow Clean-up**).
+- **My services tracks availability without prices.** Selecting your streaming services highlights where titles stream on title pages and groups your Cargo Watchlist by availability.
+- **One viewer, no accounts.** Cargo tracks one Watchlist, one resume state, and one watched history for the resident. There are no user accounts or separate viewer profiles. YouTube Discover builds its mix privately on the resident with an API key only (no Google login or browser cookies).
+- **Get is manual.** Adding a title to your Watchlist never starts a download on its own. Downloads start only when you select **Get** (or follow a series, feed, or YouTube channel).
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **Resident** | The Mac installation that holds the library folder, Keychain credentials, conversion tools, and local HTTP API. |
+| **Controller** | A paired iPhone, second Mac, or `cargoctl` client sending commands to the resident. |
+| **Screen** | A device that plays media and reports player state, such as an Apple TV or an iPhone with its player open. |
+| **Source** | An external searcher or downloader registered on the resident, such as Chill, Put.io, or YouTube. |
+| **Get** | The title or video action that fetches a movie, season, episode (via Chill + Put.io), or YouTube video (via `yt-dlp`) into your Library. |
+| **Play now** | Streams a YouTube video or live stream directly through the resident without downloading it to the library. |
+| **`_Inbox`** | The staging folder inside your library root where Put.io downloads land as `.part` files and wait to be verified and organized. |
+| **Shelf** | A folder beside `Movies` and `TV Shows` (such as `Documentaries`, `YouTube`, or a local video shelf) with its own icon, sort order, and clean-up options. |
+| **Keep Forever** | A flag on a Leaving Soon title that stops automatic watched clean-up from moving it to Trash. |
+| **Leaving Soon** | The 7-day window before a watched title moves to Trash, surfaced in notifications, Apple TV Home, and iPhone Library. |
+| **Theater** | Cargo's isolated HTTP server for creating expiring, view-capped browser links to a single movie, episode, or folder. |
+| **My services** | Your list of streaming services in your resident's region, marked on title pages and Watchlist availability groups. |
+| **Following** | Series, RSS/Atom feeds, and YouTube channels that Cargo checks for new releases or uploads. |
+| **Seed** | A topic, YouTube channel, or playlist you inject into the private YouTube Discover mix. |
+| **Not Interested** | A mark that hides a title from Discover (or a video from YouTube Discover) and clears Watchlist and Watched state for movies and series. |
+| **Episode ledger** | Per-episode tracking state for series you follow. |
+
+## Next steps
+
+- Follow [Setup](setup.md) to configure your Mac resident and pair your screens.
+- Read [Library and automation](library-and-automation.md) for `_Inbox`, Shelves, File Health, and clean-up rules.
+- Read [Discover, watching and Theater](discover-and-watching.md) for Discover, YouTube, playback, Skip Intro, Handoff, and browser sharing.
+- Read [CLI and MCP](cli-and-mcp.md) for `cargoctl` and `cargo-mcp`.
+- Read [Privacy and troubleshooting](privacy.md) for Keychain storage, network boundaries, and fixes.

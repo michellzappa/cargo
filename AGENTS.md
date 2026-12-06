@@ -729,6 +729,20 @@ A change ships on every surface in one pass.
   in `PLAN.md` "Deliberate differences". A difference that is not written
   down is a bug.
 
+## User docs
+
+User guides live in [README.md](README.md) and `docs/`:
+
+- `docs/how-it-works.md` (resident topology, pipeline, surface jobs, glossary)
+- `docs/setup.md` (Mac setup, pairing, optional integrations)
+- `docs/library-and-automation.md` (naming, shelves, `_Inbox`, automation, clean-up, File Health, disk)
+- `docs/discover-and-watching.md` (Discover, YouTube, title pages, Import from Link, My services, playback, Theater, Diagnostics)
+- `docs/cli-and-mcp.md` (`cargoctl` and `cargo-mcp`)
+- `docs/privacy.md` (privacy policy and troubleshooting)
+- `docs/building.md` (XcodeGen, build commands, Top Shelf, signed installs)
+
+A PR that changes `features.json`, `SettingsPages.swift`, `CargoCLI.swift` or `CargoMCP.swift` updates the matching guide in `docs/` in the same PR.
+
 ## Writing
 
 Docs, comments and commit messages use Simplified Technical English: active
