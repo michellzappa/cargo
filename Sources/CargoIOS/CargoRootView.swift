@@ -1966,6 +1966,8 @@ struct CargoInboxView: View {
 struct CargoSettingsView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
+    @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
+    @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
     @State private var watchlistURL = ""
 
     var body: some View {
@@ -2076,6 +2078,18 @@ struct CargoSettingsView: View {
                 } footer: {
                     Text("Topics, channels and playlists that Cargo adds to the Discover mix.")
                 }
+            }
+            Section {
+                Picker("Skip Intro", selection: $skipIntro) {
+                    ForEach(CargoSkipMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Picker("Skip Credits", selection: $skipCredits) {
+                    ForEach(CargoSkipMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+            } header: {
+                Text("Playback")
+            } footer: {
+                Text("Button shows a button for the length of an intro, recap, preview or the credits. Auto skips it and shows a short notice. Applies to playback on this iPhone.")
             }
             if let libraryDisk = model.snapshot?.libraryDisk {
                 Section("Library disk") {

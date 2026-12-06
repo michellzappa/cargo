@@ -1512,6 +1512,19 @@
         "cli": "no"
       },
       "notes": "On by default, with a switch in Settings, Sources, YouTube. The resident asks sponsor.ajay.app with a 4 character hash prefix, caches per video, and serves the segments in the playback session (Play now and downloaded videos, with a sidecar). The player skips when playback enters a segment and shows a Skipped toast. iPhone has a Back button. Apple TV has no button: a rewind into the segment plays it. Downloads keep the whole file. The Mac has no in-app player, so it sends playback to a screen that skips."
+    },
+    {
+      "id": "skip-intro-markers",
+      "name": "Skip Intro and Skip Credits",
+      "area": "Playback",
+      "owner": "CargoIntroMarkers (CargoRemoteKit), CargoIntroMarkerClient, CargoSkipPlayback, CargoSkipMode",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "As Infuse does it. The resident asks TheIntroDB.org (v4 /media, TMDB or IMDb ID, season and episode) and IntroDB.app (/segments, IMDb ID) when a playback session starts, keeps each answer 30 days per movie or episode, and asks again at the next play while a title has none. TheIntroDB wins per kind. Chapters named Intro, Opening, Credits or Ending win over both. A segment that ends after the file is dropped. The session carries them as skipSegments (intro, recap, credits, preview, with source). iPhone and Apple TV show Skip Intro, Skip Recap, Skip Preview, Next Episode (an episode with a next episode on the SSD) or Skip Credits, or skip with a notice in Auto. Settings, Playback holds Skip Intro and Skip Credits (Off, Button, Auto) per device. cargoctl markers and cargo_markers show each source. The Mac has no in-app player and no setting: its Playback page says where to set them."
     }
   ]
 }

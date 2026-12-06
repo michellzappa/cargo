@@ -1085,6 +1085,26 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_markers",
+            description: "Show the Skip Intro markers of a library movie or episode: embedded chapters named Intro or Credits, what TheIntroDB.org and IntroDB.app return, and the one set a screen gets (intro, recap, credits, preview, with start and end in seconds and the source). A source answer stays 30 days in the cache. fresh asks the services again.",
+            properties: [
+                "id": ["type": "string", "description": "Library ID (movie:... / show:...)."],
+                "season": ["type": "integer", "minimum": 0],
+                "episode": ["type": "integer", "minimum": 1],
+                "fresh": ["type": "boolean", "description": "Skip the 30-day cache."]
+            ],
+            required: ["id"],
+            arguments: { input in
+                guard let id = input["id"] as? String else { throw InvalidArguments(message: "id is required.") }
+                var args = ["markers", id]
+                if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
+                    args += ["--season", String(season), "--episode", String(episode)]
+                }
+                if input["fresh"] as? Bool == true { args.append("--fresh") }
+                return args
+            }
+        ),
+        Tool(
             name: "cargo_watched",
             description: "Mark a title, or one episode, watched or unwatched. Watched removes the title from the Watchlist and starts its clean-up wait.",
             properties: [

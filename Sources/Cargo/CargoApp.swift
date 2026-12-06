@@ -258,6 +258,8 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 playerRegistry: remotePlayerRegistry,
                 playbackSessions: CargoPlaybackSessionStore(sponsorSegments: { [weak coordinator] videoID, file in
                     await coordinator?.sponsorSegments(videoID: videoID, videoFile: file) ?? []
+                }, introMarkers: { [weak coordinator] target, duration in
+                    await coordinator?.introMarkers(for: target, durationSeconds: duration) ?? []
                 }),
                 knownScreens: coordinator.knownScreens,
                 screenPairings: coordinator.screenPairings,

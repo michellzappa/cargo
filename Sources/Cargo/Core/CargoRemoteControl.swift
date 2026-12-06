@@ -1084,6 +1084,15 @@ extension CargoRemoteController: CargoLocalTheaterSharing {
     }
 }
 
+extension CargoRemoteController: CargoRemoteMarkersProviding {
+    func markersReport(itemID: String, season: Int?, episode: Int?, fresh: Bool) async throws -> CargoMarkersReport {
+        let target = try playbackTarget(itemID: itemID, season: season, episode: episode)
+        defer { if target.didStartSecurityScope { target.scopeRoot.stopAccessingSecurityScopedResource() } }
+        let duration = await TheaterMediaEngine.shared.probe(fileURL: target.fileURL).durationSeconds
+        return await coordinator.markersReport(for: target, durationSeconds: duration, fresh: fresh)
+    }
+}
+
 extension CargoRemoteController: CargoRemotePlaybackProviding {
     func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget {
         guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }) else {

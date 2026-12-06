@@ -51,6 +51,12 @@ protocol CargoRemotePlaybackProviding: AnyObject {
     ) throws -> CargoRemotePlaybackProgressUpdateResult
 }
 
+/// Reads the intro markers of a Library title for `cargoctl markers`.
+@MainActor
+protocol CargoRemoteMarkersProviding: AnyObject {
+    func markersReport(itemID: String, season: Int?, episode: Int?, fresh: Bool) async throws -> CargoMarkersReport
+}
+
 struct CargoPlaybackSessionRecord: Sendable {
     let id: String
     let libraryItemID: String
@@ -86,6 +92,8 @@ actor CargoPlaybackSessionStore {
     private let youtubeToolCheck: @Sendable () throws -> Void
     /// The sponsor segments of a video (SponsorBlock). Empty when the setting is off.
     private let sponsorSegments: @Sendable (String, URL?) async -> [CargoSkipSegment]
+    /// The intro, recap, credits and preview markers of a Library file (#334). Empty when none are known.
+    private let introMarkers: @Sendable (CargoRemotePlaybackTarget, Double?) async -> [CargoSkipSegment]
     private let youtubeSegmentMaker: @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome
     private var sessions: [String: CargoPlaybackSessionRecord] = [:]
     /// YouTube segments in the making, by session ID and segment name.
@@ -101,6 +109,7 @@ actor CargoPlaybackSessionStore {
         youtubeResolver: @escaping @Sendable (String) async throws -> CargoYouTubeStream = { try await CargoYouTubeRunner.resolve(videoID: $0) },
         youtubeToolCheck: @escaping @Sendable () throws -> Void = { try CargoYouTubeRunner.requireTools() },
         sponsorSegments: @escaping @Sendable (String, URL?) async -> [CargoSkipSegment] = { _, _ in [] },
+        introMarkers: @escaping @Sendable (CargoRemotePlaybackTarget, Double?) async -> [CargoSkipSegment] = { _, _ in [] },
         youtubeSegmentMaker: @escaping @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome = {
             await CargoYouTubeSegmenter.make(stream: $0, start: $1, length: $2, output: $3)
         },
@@ -109,6 +118,7 @@ actor CargoPlaybackSessionStore {
         self.liveFetch = liveFetch
         self.youtubeToolCheck = youtubeToolCheck
         self.sponsorSegments = sponsorSegments
+        self.introMarkers = introMarkers
         self.mediaEngine = mediaEngine
         self.vodHLS = vodHLS
         self.now = now
@@ -261,6 +271,9 @@ actor CargoPlaybackSessionStore {
             skipSegments = await sponsorSegments(videoID, target.fileURL)
         }
         let probe = await mediaEngine.probe(fileURL: target.fileURL)
+        if skipSegments.isEmpty {
+            skipSegments = await introMarkers(target, probe.durationSeconds)
+        }
         let discoveredTracks = await mediaEngine.subtitleTracks(for: target.fileURL)
         let safeTracks = discoveredTracks.filter { track in
             guard track.source == .sidecar, let path = track.localPath else { return true }

@@ -5,13 +5,20 @@ import Foundation
 public struct CargoSkipSegment: Codable, Equatable, Hashable, Sendable {
     public let start: Double
     public let end: Double
+    /// A SponsorBlock category, or an intro marker kind (`intro`, `recap`, `credits`, `preview`).
     public let category: String
+    /// Where an intro marker came from: `theintrodb`, `introdb` or `chapters`. Nil for SponsorBlock.
+    public let source: String?
 
-    public init(start: Double, end: Double, category: String) {
+    public init(start: Double, end: Double, category: String, source: String? = nil) {
         self.start = start
         self.end = end
         self.category = category
+        self.source = source
     }
+
+    /// True for an intro, recap, credits or preview marker. A player shows these by the person's mode.
+    public var isMarker: Bool { CargoIntroMarkers.kinds.contains(category) }
 
     /// The words of the toast: "Skipped sponsor".
     public var toastMessage: String {
@@ -19,6 +26,10 @@ public struct CargoSkipSegment: Codable, Equatable, Hashable, Sendable {
         case "sponsor": "Skipped sponsor"
         case "selfpromo": "Skipped self-promotion"
         case "interaction": "Skipped reminder"
+        case "intro": "Skipped intro"
+        case "recap": "Skipped recap"
+        case "credits": "Skipped credits"
+        case "preview": "Skipped preview"
         default: "Skipped segment"
         }
     }
@@ -63,9 +74,10 @@ public enum CargoSponsorBlock {
     public static func merged(_ segments: [CargoSkipSegment]) -> [CargoSkipSegment] {
         var result: [CargoSkipSegment] = []
         for segment in segments.sorted(by: { $0.start < $1.start }) {
-            if let last = result.last, segment.start <= last.end {
+            if let last = result.last, segment.start <= last.end, last.isMarker == segment.isMarker,
+               !last.isMarker || last.category == segment.category {
                 result[result.count - 1] = CargoSkipSegment(
-                    start: last.start, end: max(last.end, segment.end), category: last.category
+                    start: last.start, end: max(last.end, segment.end), category: last.category, source: last.source
                 )
             } else {
                 result.append(segment)
