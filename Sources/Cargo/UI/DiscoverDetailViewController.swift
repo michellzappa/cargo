@@ -747,7 +747,7 @@ final class DiscoverDetailViewController: NSViewController {
             primaryButton.title = primary.title
             primaryButton.image = Theme.symbol(primary.symbolName, pointSize: 12, weight: .medium)
             primaryButton.toolTip = actions.isWorking
-                ? "Cargo moves this title to the Library. Play appears here when it is ready."
+                ? "Cargo is moving this title to your Library. Play appears here when it is ready."
                 : primary.action == .get ? "Find releases for this title" : nil
         } else {
             primaryButton.isHidden = true
