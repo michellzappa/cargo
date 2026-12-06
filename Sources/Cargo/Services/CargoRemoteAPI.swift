@@ -67,7 +67,7 @@ final class CargoRemoteEventFeed {
         revision &+= 1
     }
 
-    func event(since: UInt64?, snapshot: CargoRemoteSnapshot) -> CargoRemoteEvent {
+    func event(since: UInt64?, snapshot: CargoRemoteSnapshot?) -> CargoRemoteEvent {
         let changed = since.map { $0 != revision } ?? true
         return CargoRemoteEvent(
             revision: revision,
@@ -277,9 +277,25 @@ final class CargoRemoteAPIRouter {
         self.decoder.dateDecodingStrategy = .iso8601
     }
 
+    /// The longest a cached controller snapshot serves while the event feed
+    /// revision stays the same. Some snapshot fields (Apple TV status, disk
+    /// use) change without a coordinator notification.
+    static let snapshotCacheSeconds: TimeInterval = 2
+    private var snapshotCache: [UUID?: (revision: UInt64, at: Date, snapshot: CargoRemoteSnapshot)] = [:]
+
     /// The controller's snapshot plus the live player states of the registry.
-    private func currentSnapshot(clientID: UUID?) -> CargoRemoteSnapshot {
-        var snapshot = controller.snapshot(clientID: clientID)
+    /// The controller snapshot runs on the main actor and costs hundreds of
+    /// milliseconds on a big library, so screens that poll at the same time
+    /// share one per client until the state changes or the cache ages out.
+    private func currentSnapshot(clientID: UUID?, now: Date = Date()) -> CargoRemoteSnapshot {
+        var snapshot: CargoRemoteSnapshot
+        if let cached = snapshotCache[clientID], cached.revision == eventFeed.revision,
+           now.timeIntervalSince(cached.at) < Self.snapshotCacheSeconds, now >= cached.at {
+            snapshot = cached.snapshot
+        } else {
+            snapshot = controller.snapshot(clientID: clientID)
+            snapshotCache[clientID] = (eventFeed.revision, now, snapshot)
+        }
         snapshot.players = playerRegistry.players()
         return snapshot
     }
@@ -331,6 +347,8 @@ final class CargoRemoteAPIRouter {
                 }
                 if let caller { noteUse(by: caller, request: request) }
                 response = try await route(request, requestID: requestID)
+                // A command answers before every change it starts has published.
+                if request.path == "/v1/commands" { snapshotCache.removeAll() }
             }
         } catch let error as CargoRemoteAPIError {
             response = failure(error, requestID: requestID)
@@ -1143,10 +1161,9 @@ final class CargoRemoteAPIRouter {
         } else {
             since = nil
         }
-        return success(
-            eventFeed.event(since: since, snapshot: currentSnapshot(clientID: clientID)),
-            requestID: requestID
-        )
+        // An unchanged revision carries no snapshot, so do not build one.
+        let snapshot = since == eventFeed.revision ? nil : currentSnapshot(clientID: clientID)
+        return success(eventFeed.event(since: since, snapshot: snapshot), requestID: requestID)
     }
 
     private func command(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {
