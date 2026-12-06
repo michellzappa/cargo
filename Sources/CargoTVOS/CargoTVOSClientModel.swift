@@ -1039,6 +1039,11 @@ final class CargoTVOSClientModel {
         servicesRegion = config.region
     }
 
+    /// The IMDb trivia of a title, read by the resident. A failed read has no items and a reason.
+    func titleTrivia(imdbID: String) async throws -> CargoTitleTrivia {
+        try await connectedAPI().titleTrivia(imdbID: imdbID)
+    }
+
     func availability(key: String) async throws -> CargoTitleAvailability {
         try await connectedAPI().availability(key: key)
     }

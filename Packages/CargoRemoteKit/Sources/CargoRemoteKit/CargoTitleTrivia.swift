@@ -1,0 +1,343 @@
+import Foundation
+
+// Title trivia from IMDb, for the Trivia section of a title page on Mac, iPhone and Apple TV.
+// The resident reads the IMDb trivia page in a hidden web view and serves the result on
+// `/v1/titles/trivia`. The parser here is pure, so unit tests cover it without a web view.
+
+/// One trivia item.
+public struct CargoTriviaItem: Codable, Equatable, Identifiable, Sendable {
+    /// The IMDb trivia ID (`tr` and digits), or a stable index key for an item read from the page text.
+    public let id: String
+    /// Plain text. No HTML.
+    public let text: String
+    /// True when IMDb marks the item as a spoiler. Every surface hides the text until the person asks.
+    public let isSpoiler: Bool
+    /// The IMDb category, such as "Cameo" or "Director trademark". Nil for uncategorized items.
+    public let category: String?
+    /// How many people found the item interesting, when IMDb gives it.
+    public let interested: Int?
+    /// How many people voted on the item, when IMDb gives it.
+    public let votes: Int?
+
+    public init(
+        id: String, text: String, isSpoiler: Bool = false, category: String? = nil,
+        interested: Int? = nil, votes: Int? = nil
+    ) {
+        self.id = id
+        self.text = text
+        self.isSpoiler = isSpoiler
+        self.category = category
+        self.interested = interested
+        self.votes = votes
+    }
+
+    /// "312 of 340 found this interesting", or nil without votes.
+    public var interestLine: String? {
+        guard let interested, let votes, votes > 0 else { return nil }
+        return "\(interested) of \(votes) found this interesting"
+    }
+}
+
+/// The trivia of one title. A failed read has no items and a reason.
+public struct CargoTitleTrivia: Codable, Equatable, Sendable {
+    public let imdbID: String
+    public let items: [CargoTriviaItem]
+    public let fetchedAt: Date
+    /// The IMDb page the items come from.
+    public let sourceURL: String
+    /// Why there are no items, when the read failed. Nil for a good read.
+    public let reason: String?
+
+    public init(imdbID: String, items: [CargoTriviaItem], fetchedAt: Date, sourceURL: String, reason: String? = nil) {
+        self.imdbID = imdbID
+        self.items = items
+        self.fetchedAt = fetchedAt
+        self.sourceURL = sourceURL
+        self.reason = reason
+    }
+
+    /// How many items a title page shows before Show All.
+    public static let previewCount = 3
+
+    /// The IMDb trivia page of a title.
+    public static func sourceURL(imdbID: String) -> String {
+        "https://www.imdb.com/title/\(imdbID)/trivia/"
+    }
+
+    /// The items a page shows: the first `previewCount`, or all of them. Items that are not spoilers
+    /// come first, in IMDb order.
+    public func shownItems(showAll: Bool) -> [CargoTriviaItem] {
+        let ordered = items.filter { !$0.isSpoiler } + items.filter(\.isSpoiler)
+        return showAll ? ordered : Array(ordered.prefix(Self.previewCount))
+    }
+
+    /// True when Show All has more to show.
+    public var hasMore: Bool { items.count > Self.previewCount }
+
+    /// The Show All button title, with the count.
+    public var showAllTitle: String { "Show All \(items.count)" }
+}
+
+/// The body of `/v1/titles/trivia`.
+public struct CargoTitleTriviaRequest: Codable, Equatable, Sendable {
+    public let imdbID: String
+    /// True reads IMDb again and replaces the cached answer.
+    public let refresh: Bool?
+
+    public init(imdbID: String, refresh: Bool? = nil) {
+        self.imdbID = imdbID
+        self.refresh = refresh
+    }
+
+    /// The route of the trivia request.
+    public static let path = "/v1/titles/trivia"
+
+    /// The IMDb ID when it is valid (`tt` and digits), else nil.
+    public var validIMDbID: String? {
+        CargoIMDbLiteKey.normalized(imdbID).flatMap { $0.hasPrefix("tt") ? $0 : nil }
+    }
+}
+
+/// One trivia text that the web view read from the rendered page, used when `__NEXT_DATA__` has no trivia.
+public struct CargoTriviaPageText: Codable, Equatable, Sendable {
+    public let text: String
+    /// The heading of the page section the text sits in, such as "Spoilers".
+    public let section: String?
+
+    public init(text: String, section: String? = nil) {
+        self.text = text
+        self.section = section
+    }
+}
+
+/// Reads trivia items from what the IMDb trivia page holds. Pure: no network, no web view.
+///
+/// The parser walks the whole `__NEXT_DATA__` JSON and takes every object that looks like a trivia
+/// item: an `id` that starts with `tr` and a text field. It knows these shapes:
+///
+/// - The page data: `props.pageProps.contentData.categories[]`, each with `id`, `name` and
+///   `section.items[]`. An item has `id`, `htmlContent`, and `userVotingProps` or `interestScore`
+///   with `usersInterested` and `usersVoted`. The category with ID `spoilers` holds the spoilers.
+/// - The GraphQL shape: `trivia.edges[].node` with `id`, `text.plaidHtml` (or `text.plainText`),
+///   `category { id text }`, `isSpoiler` and `interestScore { usersInterested usersVoted }`.
+///
+/// A shape it does not know gives no items, and the resident then uses the page text.
+public enum CargoIMDbTriviaParser {
+    public struct Result: Equatable, Sendable {
+        public let items: [CargoTriviaItem]
+        /// Why there are no items. Nil when there are items.
+        public let reason: String?
+    }
+
+    /// The items from `__NEXT_DATA__`, else from the page text.
+    public static func parse(nextData: String?, pageText: [CargoTriviaPageText]) -> Result {
+        let fromData = nextData.map(items(nextData:)) ?? []
+        if !fromData.isEmpty { return Result(items: fromData, reason: nil) }
+        let fromText = items(pageText: pageText)
+        if !fromText.isEmpty { return Result(items: fromText, reason: nil) }
+        let reason: String
+        if nextData == nil {
+            reason = "The IMDb page had no page data and no trivia text."
+        } else if nextData.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) }) == nil {
+            reason = "The IMDb page data is not valid JSON, and the page had no trivia text."
+        } else {
+            reason = "The IMDb page lists no trivia, or its shape changed."
+        }
+        return Result(items: [], reason: reason)
+    }
+
+    /// The items in the `__NEXT_DATA__` JSON text. Empty when the JSON is not valid or holds no trivia.
+    public static func items(nextData: String) -> [CargoTriviaItem] {
+        guard let root = try? JSONSerialization.jsonObject(with: Data(nextData.utf8)) else { return [] }
+        var found: [CargoTriviaItem] = []
+        var seen = Set<String>()
+        walk(root, category: nil, found: &found, seen: &seen, depth: 0)
+        return found
+    }
+
+    /// Items from the page text. Blank texts and repeated texts are skipped.
+    public static func items(pageText: [CargoTriviaPageText]) -> [CargoTriviaItem] {
+        var seen = Set<String>()
+        var result: [CargoTriviaItem] = []
+        for entry in pageText {
+            let text = plainText(fromHTML: entry.text)
+            guard !text.isEmpty, seen.insert(text).inserted else { continue }
+            let section = entry.section.map(plainText(fromHTML:)).flatMap { $0.isEmpty ? nil : $0 }
+            let spoiler = section.map(isSpoilerName) ?? false
+            result.append(CargoTriviaItem(
+                id: "text-\(result.count + 1)", text: text, isSpoiler: spoiler,
+                category: spoiler ? nil : section.flatMap(categoryLabel)
+            ))
+        }
+        return result
+    }
+
+    // MARK: Walk
+
+    private static let maxDepth = 40
+
+    private static func walk(_ value: Any, category: String?, found: inout [CargoTriviaItem], seen: inout Set<String>, depth: Int) {
+        guard depth < maxDepth else { return }
+        if let array = value as? [Any] {
+            for element in array { walk(element, category: category, found: &found, seen: &seen, depth: depth + 1) }
+            return
+        }
+        guard let object = value as? [String: Any] else { return }
+        if let item = item(from: object, category: category) {
+            if seen.insert(item.id).inserted { found.append(item) }
+            return
+        }
+        // A category object: `{ id, name, section: { items } }`. Its name passes down to its items.
+        var inner = category
+        if object["section"] is [String: Any] {
+            if let name = object["name"] as? String, !name.isEmpty {
+                inner = name
+            } else if let id = object["id"] as? String, !id.isEmpty {
+                inner = id
+            }
+        }
+        // Sorted keys keep the order stable: a dictionary has no order of its own.
+        for key in object.keys.sorted() {
+            walk(object[key]!, category: inner, found: &found, seen: &seen, depth: depth + 1)
+        }
+    }
+
+    private static func item(from object: [String: Any], category: String?) -> CargoTriviaItem? {
+        guard let id = object["id"] as? String, id.hasPrefix("tr"), id.count > 2,
+              id.dropFirst(2).allSatisfy(\.isNumber),
+              let raw = rawText(of: object) else { return nil }
+        let text = plainText(fromHTML: raw)
+        guard !text.isEmpty else { return nil }
+        // GraphQL nodes carry their own category.
+        var name = category
+        if let own = object["category"] as? [String: Any] {
+            name = (own["text"] as? String) ?? (own["name"] as? String) ?? (own["id"] as? String) ?? name
+        } else if let own = object["category"] as? String {
+            name = own
+        }
+        let spoiler = (object["isSpoiler"] as? Bool) == true || (object["spoiler"] as? Bool) == true
+            || name.map(isSpoilerName) == true
+        let (interested, votes) = interest(in: object)
+        return CargoTriviaItem(
+            id: id, text: text, isSpoiler: spoiler, category: spoiler ? nil : name.flatMap(categoryLabel),
+            interested: interested, votes: votes
+        )
+    }
+
+    private static func rawText(of object: [String: Any]) -> String? {
+        if let html = object["htmlContent"] as? String { return html }
+        if let text = object["text"] as? String { return text }
+        if let text = object["text"] as? [String: Any] {
+            return (text["plaidHtml"] as? String) ?? (text["plainText"] as? String)
+        }
+        if let article = object["displayableArticle"] as? [String: Any],
+           let body = article["body"] as? [String: Any] {
+            return (body["plaidHtml"] as? String) ?? (body["plainText"] as? String)
+        }
+        return nil
+    }
+
+    /// `usersInterested` and `usersVoted` anywhere inside the item, else `upVotes` and `downVotes`.
+    private static func interest(in object: [String: Any]) -> (Int?, Int?) {
+        var interested: Int?
+        var voted: Int?
+        var up: Int?
+        var down: Int?
+        func scan(_ value: Any, depth: Int) {
+            guard depth < 6 else { return }
+            if let array = value as? [Any] {
+                array.forEach { scan($0, depth: depth + 1) }
+            } else if let dict = value as? [String: Any] {
+                for (key, child) in dict {
+                    switch key {
+                    case "usersInterested": interested = interested ?? number(child)
+                    case "usersVoted": voted = voted ?? number(child)
+                    case "upVotes": up = up ?? number(child)
+                    case "downVotes": down = down ?? number(child)
+                    default: scan(child, depth: depth + 1)
+                    }
+                }
+            }
+        }
+        scan(object, depth: 0)
+        if let interested, let voted, voted >= interested { return (interested, voted) }
+        if let up, let down { return (up, up + down) }
+        return (nil, nil)
+    }
+
+    private static func number(_ value: Any) -> Int? {
+        if let int = value as? Int, int >= 0 { return int }
+        if let double = value as? Double, double >= 0, double < 1e12 { return Int(double) }
+        return nil
+    }
+
+    private static func isSpoilerName(_ name: String) -> Bool {
+        name.lowercased().contains("spoiler")
+    }
+
+    /// A readable category label. "uncategorized" has none. An ID such as `director-trademark`
+    /// becomes "Director trademark".
+    static func categoryLabel(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.lowercased() != "uncategorized", trimmed.lowercased() != "trivia" else { return nil }
+        guard trimmed.contains("-") || trimmed.contains("_"), !trimmed.contains(" ") else { return trimmed }
+        let words = trimmed.replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init)
+        guard let first = words.first else { return nil }
+        return ([first.prefix(1).uppercased() + first.dropFirst()] + words.dropFirst()).joined(separator: " ")
+    }
+
+    // MARK: HTML to text
+
+    /// Plain text from IMDb's small HTML: tags removed, entities decoded, white space collapsed.
+    public static func plainText(fromHTML html: String) -> String {
+        var output = ""
+        output.reserveCapacity(html.count)
+        var index = html.startIndex
+        while index < html.endIndex {
+            let character = html[index]
+            if character == "<" {
+                guard let close = html[index...].firstIndex(of: ">") else {
+                    output.append(contentsOf: html[index...])
+                    break
+                }
+                let tag = html[html.index(after: index)..<close].lowercased()
+                if tag.hasPrefix("br") || tag.hasPrefix("/p") || tag.hasPrefix("/li") || tag.hasPrefix("/div") {
+                    output.append(" ")
+                }
+                index = html.index(after: close)
+            } else if character == "&", let semicolon = html[index...].prefix(12).firstIndex(of: ";"),
+                      let decoded = entity(String(html[html.index(after: index)..<semicolon])) {
+                output.append(decoded)
+                index = html.index(after: semicolon)
+            } else {
+                output.append(character)
+                index = html.index(after: index)
+            }
+        }
+        return output.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    private static func entity(_ name: String) -> String? {
+        switch name {
+        case "amp": return "&"
+        case "lt": return "<"
+        case "gt": return ">"
+        case "quot": return "\""
+        case "apos": return "'"
+        case "nbsp": return " "
+        case "hellip": return "\u{2026}"
+        case "mdash": return "\u{2014}"
+        case "ndash": return "\u{2013}"
+        case "rsquo", "lsquo": return name == "rsquo" ? "\u{2019}" : "\u{2018}"
+        case "rdquo", "ldquo": return name == "rdquo" ? "\u{201D}" : "\u{201C}"
+        default: break
+        }
+        if name.hasPrefix("#x") || name.hasPrefix("#X") {
+            return UInt32(name.dropFirst(2), radix: 16).flatMap(Unicode.Scalar.init).map { String(Character($0)) }
+        }
+        if name.hasPrefix("#") {
+            return UInt32(name.dropFirst()).flatMap(Unicode.Scalar.init).map { String(Character($0)) }
+        }
+        return nil
+    }
+}

@@ -279,6 +279,19 @@ H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
 
+## Title trivia
+
+The title page Trivia section (Mac, iPhone, Apple TV) reads `POST /v1/titles/trivia`
+(`CargoTitleTriviaRequest`, answer `CargoTitleTrivia`). A plain HTTP GET of the IMDb
+trivia page gets a JavaScript challenge (202, empty body), so `CargoIMDbTriviaService`
+loads the page in one hidden `WKWebView` with the default user agent, one title at a
+time, 25 s per title. It reads `__NEXT_DATA__`, else the rendered trivia text, and
+`CargoIMDbTriviaParser` (CargoRemoteKit, pure, unit tested) makes the items. Never fetch
+IMDb from a shell or spoof headers. The cache is one file per IMDb ID in
+`~/Library/Caches/Cargo/imdb-trivia` (Cargo has no sandbox): 7 days for a read with items, 1 hour for a failure. A failure has no items
+and a `reason`, and the resident logs it under category `imdb-trivia` (`cargoctl logs`).
+`cargoctl trivia <imdb-id> [--refresh]` and MCP `cargo_title_trivia` read the same route.
+
 ## Digest and tonight
 
 `cargoctl digest` and `cargoctl tonight` (MCP `cargo_digest`, `cargo_tonight`)

@@ -838,6 +838,8 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
+                    CargoTitleTriviaSection(imdbID: personalTitle?.ref?.imdbID ?? enrichment?.imdbID)
+
                     if let recommendations = enrichment?.recommendations, !recommendations.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("More Like This")

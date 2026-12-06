@@ -83,6 +83,7 @@ struct CargoTVOSTitleDetailView: View {
                 if item.kind == .show {
                     seasonsSection
                 }
+                CargoTVOSTriviaRow(imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID)
             }
             .padding(.bottom, 60)
         }

@@ -2411,6 +2411,17 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/youtube/video", body: CargoYouTubeVideoRequest(videoID: videoID))
     }
 
+    /// The IMDb trivia of a title. The resident reads the IMDb page and caches the answer for 7 days
+    /// (1 hour after a failed read). A read can wait behind other titles, so the timeout is long.
+    public func titleTrivia(imdbID: String, refresh: Bool = false) async throws -> CargoTitleTrivia {
+        let request = CargoTitleTriviaRequest(imdbID: imdbID, refresh: refresh ? true : nil)
+        guard let valid = request.validIMDbID else { throw ClientError.invalidRequest }
+        return try await post(
+            String(CargoTitleTriviaRequest.path.dropFirst()),
+            body: CargoTitleTriviaRequest(imdbID: valid, refresh: request.refresh), timeout: 90
+        )
+    }
+
     /// One channel and one page of its uploads. Pass the token of the last page to read the next one.
     public func youtubeChannel(_ channel: String, pageToken: String? = nil) async throws -> CargoYouTubeChannelPage {
         guard CargoYouTubeChannelRef(channel) != nil else { throw ClientError.invalidRequest }

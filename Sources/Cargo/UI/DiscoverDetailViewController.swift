@@ -101,6 +101,10 @@ final class DiscoverDetailViewController: NSViewController {
     private var requestTask: Task<Void, Never>?
     private var ratingsTask: Task<Void, Never>?
     private var enrichmentTask: Task<Void, Never>?
+    /// The IMDb trivia section. It loads after the page opens and never blocks it.
+    private let triviaView = CargoTriviaSectionView()
+    private var triviaTask: Task<Void, Never>?
+    private var triviaIMDbID: String?
     private var omdbRatings: OMDBRatings?
     private var pendingDetailRequests = 0
 
@@ -137,6 +141,7 @@ final class DiscoverDetailViewController: NSViewController {
         requestTask?.cancel()
         ratingsTask?.cancel()
         enrichmentTask?.cancel()
+        triviaTask?.cancel()
     }
 
     override func loadView() {
@@ -541,6 +546,8 @@ final class DiscoverDetailViewController: NSViewController {
                 companiesSection.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
 
+            addTriviaSection()
+
             if let recs = imdbLiteTitle.recommendations, !recs.isEmpty {
                 let strip = RecommendationStripView(
                     recommendations: recs,
@@ -550,6 +557,33 @@ final class DiscoverDetailViewController: NSViewController {
                 sectionsStack.addArrangedSubview(strip)
                 strip.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
+        } else {
+            addTriviaSection()
+        }
+    }
+
+    /// Adds the Trivia section for a title with an IMDb ID, and starts its load once per ID.
+    private func addTriviaSection() {
+        guard let imdbID = personalTitle?.ref?.imdbID ?? resolvedIMDbID else { return }
+        sectionsStack.addArrangedSubview(triviaView)
+        triviaView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+        guard triviaIMDbID != imdbID else { return }
+        triviaIMDbID = imdbID
+        triviaView.state = .loading
+        triviaTask?.cancel()
+        triviaTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let trivia: CargoTitleTrivia
+            do {
+                trivia = try await coordinator.loadTitleTrivia(imdbID: imdbID)
+            } catch {
+                trivia = CargoTitleTrivia(
+                    imdbID: imdbID, items: [], fetchedAt: Date(), sourceURL: CargoTitleTrivia.sourceURL(imdbID: imdbID),
+                    reason: error.localizedDescription
+                )
+            }
+            guard !Task.isCancelled, triviaIMDbID == imdbID else { return }
+            triviaView.state = .loaded(trivia)
         }
     }
 
