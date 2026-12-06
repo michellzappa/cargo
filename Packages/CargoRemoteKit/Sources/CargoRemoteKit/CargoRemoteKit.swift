@@ -335,6 +335,8 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
     public let rating: Double?
     public let externalURL: String
     public let episodeCounts: [Int: Int]
+    /// TMDB's series status, such as "Returning Series" or "Ended". Nil for movies and older residents.
+    public let showStatus: String?
 
     public init(
         tmdbID: Int,
@@ -345,8 +347,10 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
         overview: String?,
         rating: Double?,
         externalURL: String,
-        episodeCounts: [Int: Int]
+        episodeCounts: [Int: Int],
+        showStatus: String? = nil
     ) {
+        self.showStatus = showStatus
         self.tmdbID = tmdbID
         self.imdbID = imdbID
         self.mediaType = mediaType

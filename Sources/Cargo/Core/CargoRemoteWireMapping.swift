@@ -85,7 +85,8 @@ extension CargoRemoteTitleMetadata {
             overview: metadata.overview,
             rating: metadata.voteAverage,
             externalURL: metadata.pageURL.absoluteString,
-            episodeCounts: metadata.episodeCounts
+            episodeCounts: metadata.episodeCounts,
+            showStatus: metadata.mediaType == .tv ? metadata.showStatus : nil
         )
     }
 }

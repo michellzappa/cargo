@@ -77,6 +77,10 @@ extension CargoRemoteSnapshot {
 
     /// The episodes on the SSD, in order. Specials (season 0) stay out.
     public func libraryEpisodes(of item: CargoRemoteLibraryItem) -> [CargoEpisodeKey] {
+        Self.libraryEpisodes(of: item)
+    }
+
+    public static func libraryEpisodes(of item: CargoRemoteLibraryItem) -> [CargoEpisodeKey] {
         item.episodes
             .filter { $0.key > 0 }
             .flatMap { season, episodes in episodes.map { CargoEpisodeKey(season: season, episode: $0) } }
@@ -90,6 +94,10 @@ extension CargoRemoteSnapshot {
 
     /// Saved positions that are valid and not within 30 seconds of the end.
     public func activeProgress(itemID: String) -> [CargoRemotePlaybackProgress] {
+        Self.activeProgress(itemID: itemID, in: playbackProgress)
+    }
+
+    public static func activeProgress(itemID: String, in playbackProgress: [CargoRemotePlaybackProgress]) -> [CargoRemotePlaybackProgress] {
         playbackProgress.filter { progress in
             guard progress.libraryItemID == itemID,
                   progress.positionSeconds > 0, progress.positionSeconds <= 86_400 else { return false }
@@ -100,17 +108,30 @@ extension CargoRemoteSnapshot {
     }
 
     public func nextUp(for item: CargoRemoteLibraryItem) -> CargoNextUp {
-        let progress = activeProgress(itemID: item.id)
+        Self.nextUp(for: item, playbackProgress: playbackProgress, personalCatalog: personalCatalog)
+    }
+
+    /// The same rule on plain values, so the Mac can run it on its own state.
+    public static func nextUp(
+        for item: CargoRemoteLibraryItem, playbackProgress: [CargoRemotePlaybackProgress],
+        personalCatalog: CargoPersonalCatalog
+    ) -> CargoNextUp {
+        let progress = activeProgress(itemID: item.id, in: playbackProgress)
         if item.kind != .show {
             let saved = progress.first { $0.season == nil }
             return .init(episode: nil, progress: saved, date: saved?.updatedAt)
         }
         let episodes = libraryEpisodes(of: item)
+        let title = item.personalTitle
+        func isWatched(_ episode: CargoEpisodeKey) -> Bool {
+            guard let title else { return false }
+            return personalCatalog.isWatched(title, episode: episode.personalEpisode)
+        }
         let latestProgress = progress
             .filter { $0.season != nil && $0.episode != nil }
             .max { $0.updatedAt < $1.updatedAt }
         var lastWatched: (key: CargoEpisodeKey, date: Date)?
-        if let title = item.personalTitle {
+        if let title {
             lastWatched = personalCatalog.entries
                 .filter { $0.isWatched == true && $0.title.matches(title) }
                 .compactMap { entry in
@@ -125,10 +146,10 @@ extension CargoRemoteSnapshot {
             )
         }
         if let lastWatched,
-           let next = episodes.first(where: { $0 > lastWatched.key && !isWatched(item, episode: $0) }) {
+           let next = episodes.first(where: { $0 > lastWatched.key && !isWatched($0) }) {
             return .init(episode: next, progress: nil, date: lastWatched.date)
         }
-        let first = episodes.first { !isWatched(item, episode: $0) } ?? episodes.first
+        let first = episodes.first { !isWatched($0) } ?? episodes.first
         return .init(episode: first, progress: nil, date: nil)
     }
 }

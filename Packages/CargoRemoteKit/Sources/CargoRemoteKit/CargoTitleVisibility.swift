@@ -19,13 +19,15 @@ public enum CargoTitleVisibility {
     /// Every other context shows everything.
     ///
     /// A movie is watched when the person marked it watched. A series is watched when the person marked the
-    /// whole series watched. A series in progress stays visible and carries an "Up to S3E4" badge.
+    /// whole series watched, or when it has ended and the person watched every episode it has
+    /// (`CargoSeriesProgress.isWatchedToEnd`). A returning series stays visible. A series in progress stays
+    /// visible and carries an "Up to S3E4" badge.
     public static func isVisible(_ state: CargoTitleState, in context: Context, showWatched: Bool = false) -> Bool {
         // The Watchlist hides a title that waits for the trash or went to the trash and was not saved again.
         if context == .watchlist { return !state.isHiddenFromWatchlist }
         guard context == .discover else { return true }
         if state.isNotInterested { return false }
-        if state.isWatched, !showWatched { return false }
+        if state.isWatched || state.series?.isWatchedToEnd == true, !showWatched { return false }
         return true
     }
 

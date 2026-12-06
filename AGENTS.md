@@ -223,7 +223,12 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   and IMDb ID). `snapshot.titleState(for:)` reads it. Do not add a second copy
   of these rules to an app.
 - `CargoTitleVisibility` decides what a list shows. Discover hides watched and
-  Not Interested titles, and `showWatched` brings watched ones back. Search,
+  Not Interested titles, and `showWatched` brings watched ones back. A series
+  counts as watched when it has ended and the person watched every episode
+  TMDB lists (`CargoSeriesProgress.isWatchedToEnd`). The ended or returning
+  state (`CargoSeriesProgress.status`) comes from TMDB `status` in the Mac
+  metadata cache, which the resident passes to `CargoTitleStateIndex` as
+  `seriesMetadata`. Search,
   Library, Watchlist and History show everything. The resident applies it in
   `/v1/discover/query`, trending, recent and genre or company lists, and fills
   the page again after it filters.
@@ -249,9 +254,18 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   (`CargoYouTubeVideoDetail`), and its channel link opens the channel page
   (`CargoYouTubeChannelPage`). These pages use `videos.list`, `channels.list` and
   `playlistItems.list` only, never `search.list`, and the resident caches them 24 hours.
-- A title page shows the primary item and one More menu from `CargoTitleMenu.pageActions`
-  on every platform. The More menu lists the page extras (Start Over, Find Releases, Watch
-  Trailer) first. Never add a flat button for a title action to a page.
+- A title page shows one action row from `CargoTitleMenu.pageRow` on every platform: the
+  primary button, the Watchlist button, then one More menu. The primary button is Play or
+  Resume for a title in the Library, named with what plays (`CargoNextUp.playTitle`, such as
+  "Resume S2 E4"). Else it is Get, and after a send it shows the transfer stage until Play
+  replaces it, while the page stays open (`snapshot.pageState(for:title:year:)` adds the
+  stage). The Watchlist button shows only for a title that is not in the Library. The More
+  menu lists the page extras (Start Over, Find Releases, Watch Trailer) first. Never add a
+  flat button for a title action to a page.
+- Each platform has one title page per `CargoTitleRef`. Apple TV routes every poster through
+  `CargoTVOSTitleRoute`, which shows the Library page while the Library has the title and the
+  Get page otherwise. Mac and iPhone use one page view for every title
+  (`DiscoverDetailViewController`, `CargoTitleDetailView`). Find Releases never closes it.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
 - Discover lists on the clients also filter the loaded rows through
   `CargoTitleVisibility`, so a title that changes state leaves at once.

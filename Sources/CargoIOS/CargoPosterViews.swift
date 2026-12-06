@@ -902,7 +902,11 @@ struct CargoTitleDetailView: View {
             }
             .navigationDestination(item: $releaseSearchQuery) { query in
                 ScrollView {
-                    CargoIMDbLiteChillSearchResultsView(query: query, returnTitle: nil) { releaseSearchQuery = nil }
+                    // After a send the page comes back, and its primary button shows the transfer.
+                    CargoIMDbLiteChillSearchResultsView(
+                        query: query, returnTitle: nil, onReturn: { releaseSearchQuery = nil },
+                        onSent: { releaseSearchQuery = nil }
+                    )
                 }
                 .navigationTitle("Find Releases")
             }
@@ -915,26 +919,71 @@ struct CargoTitleDetailView: View {
             }
     }
 
+    /// The state the action row reads: the served state, with the transfer stage and the Library item
+    /// this page found. The page stays open from Get to Play, so the row follows the title live.
+    private var pageState: CargoTitleState? {
+        guard let personalTitle, let ref = personalTitle.ref, let snapshot = model.snapshot else { return nil }
+        let hit = resolvedBookmarkHit
+        var state = snapshot.pageState(
+            for: ref, title: hit?.title ?? personalTitle.title, year: hit?.year ?? personalTitle.year,
+            libraryItemID: resolvedLibraryItem?.id ?? hit?.libraryItemID
+        )
+        if state.libraryItemIDs.isEmpty, let id = resolvedLibraryItem?.id { state.libraryItemIDs = [id] }
+        return state
+    }
+
+    /// The Library item that Play starts, and the movie or episode it starts.
+    private var playTarget: (item: CargoRemoteLibraryItem, next: CargoNextUp)? {
+        guard model.isConnected, let snapshot = model.snapshot else { return nil }
+        let item = resolvedLibraryItem
+            ?? pageState?.libraryItemIDs.first.flatMap { id in snapshot.library.first { $0.id == id } }
+        guard let item else { return nil }
+        let next = snapshot.nextUp(for: item)
+        // A series with no episode on the SSD has nothing to play.
+        guard item.kind != .show || next.episode != nil else { return nil }
+        return (item, next)
+    }
+
+    /// Primary, Watchlist, More: the same row and order as on Mac and Apple TV (`CargoTitleMenu.pageRow`).
     @ViewBuilder
     private var titleActions: some View {
-        let playableMovie = model.isConnected && resolvedLibraryItem?.kind == .movie ? resolvedLibraryItem : nil
         let canFindReleases = model.isConnected || hasReleaseAction
-        let state = model.titleState(for: personalTitle)
+        let state = pageState
+        let target = playTarget
         let theaterItem = model.snapshot?.theaterSharingEnabled == true ? resolvedLibraryItem : nil
         let hasLibraryTitle = resolvedLibraryItem != nil || state?.isInLibrary == true
+        let watchlistHit = resolvedBookmarkHit ?? personalTitle?.watchlistHit
+        let row = state.map { state -> CargoTitlePageRow in
+            var supported: Set<CargoTitleAction> = [.play, .watched, .notInterested]
+            if canFindReleases { supported.insert(.get) }
+            if watchlistHit != nil { supported.insert(.watchlist) }
+            let playTitle = target.map { $0.next.playTitle(isSeries: $0.item.kind == .show) }
+            return CargoTitleMenu.pageRow(for: state, supported: supported, playTitle: playTitle)
+        }
         let showGet = canFindReleases && !hasLibraryTitle
         let showMore = state != nil || theaterItem != nil || (hasLibraryTitle && canFindReleases)
 
-        if playableMovie != nil || showGet || showMore {
+        if target != nil || showGet || row?.watchlist != nil || showMore {
             HStack(spacing: 8) {
-                if let playableMovie {
+                if let target {
                     CargoPlayButton(
-                        itemID: playableMovie.id, style: .card, busy: openingPlayback != nil,
-                        menuItem: state.flatMap { CargoTitleMenu.items(for: $0, supported: [.play]).first },
+                        itemID: target.item.id, season: target.next.episode?.season, episode: target.next.episode?.episode,
+                        style: .card, busy: openingPlayback != nil,
+                        menuItem: row?.primary?.action == .play ? row?.primary : nil,
                         onLocal: { openingPlayback = $0 }
                     )
+                } else if let primary = row?.primary, row?.isWorking == true {
+                    // The release is on its way. The button names the stage until Play replaces it.
+                    Label(primary.title, systemImage: primary.symbolName)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint("Play appears here when the title is in your Library")
                 } else if showGet {
-                    let get = state.flatMap { CargoTitleMenu.pageActions(for: $0, supported: [.get]).primary } ?? CargoTitleMenu.get
+                    let get = row?.primary?.action == .get ? row?.primary ?? CargoTitleMenu.get : CargoTitleMenu.get
                     Button(action: findReleases) {
                         Label(get.title, systemImage: get.symbolName)
                             .font(.subheadline.weight(.semibold))
@@ -945,6 +994,19 @@ struct CargoTitleDetailView: View {
                     .accessibilityHint("Finds releases for this title")
                 }
 
+                if let item = row?.watchlist, let watchlistHit, let personalTitle {
+                    Button {
+                        model.toggleWatchlist(watchlistHit, title: personalTitle, saved: state?.savedInCargo == true)
+                    } label: {
+                        Image(systemName: item.symbolName)
+                            .frame(minWidth: 34, minHeight: 34)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .accessibilityLabel(item.title)
+                    .disabled(!model.isConnected)
+                }
+
                 if showMore {
                     Menu {
                         CargoTitleMenuView(
@@ -952,7 +1014,7 @@ struct CargoTitleDetailView: View {
                             handlers: pageHandlers(canFindReleases: canFindReleases),
                             follow: seriesSubscriptionAction,
                             theaterItem: theaterItem, onShare: { theaterSelection = $0 },
-                            showsRewatch: true, isPage: true
+                            showsRewatch: true, isPage: true, pageState: state
                         )
                         if let theaterItem, state?.isInLibrary != true {
                             CargoTheaterShareMenuAction(item: theaterItem, action: CargoTitleMenu.shareInTheater) {
@@ -978,8 +1040,10 @@ struct CargoTitleDetailView: View {
         return handlers
     }
 
+    /// Find Releases opens inside the page. After a send the page stays, and its primary button follows
+    /// the title from the transfer to Play. Offline, the page hands the search to its caller.
     private func findReleases() {
-        if let action = detail.action, hasReleaseAction {
+        if !model.isConnected, let action = detail.action, hasReleaseAction {
             performAction(action)
         } else {
             releaseSearchQuery = releaseQuery

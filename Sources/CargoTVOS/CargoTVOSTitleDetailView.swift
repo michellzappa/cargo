@@ -238,6 +238,9 @@ struct CargoTVOSTitleDetailView: View {
         } else {
             let seasons = seasonNumbers.filter { $0 > 0 }.count
             if seasons > 1 { parts.append("\(seasons) seasons") }
+            if let status = model.titleState(for: item)?.series?.status ?? CargoSeriesStatus(tmdbStatus: details?.status) {
+                parts.append(status.label)
+            }
         }
         if let certification = details?.certification, !certification.isEmpty { parts.append(certification) }
         if let rating = details?.tmdbRating ?? item.metadata?.rating, rating > 0 {
@@ -284,7 +287,7 @@ struct CargoTVOSTitleDetailView: View {
 
     /// "Resume at 1:02:13", "Play", "Resume S2 E4 at 12:30", "Play S1 E1".
     private func primaryLabel(_ next: CargoNextUp) -> String {
-        let base = CargoTVOSTitleActions.playLabel(next, kind: item.kind)
+        let base = next.playTitle(isSeries: item.kind == .show)
         guard let position = next.resumePosition else { return base }
         return "\(base) at \(CargoTVOSFormat.clock(position))"
     }

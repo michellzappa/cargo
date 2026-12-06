@@ -109,6 +109,61 @@ public enum CargoTitleMenu {
         return (primary, sections)
     }
 
+    /// The action row of a title page on every platform, in this order: the primary button, the
+    /// Watchlist button, and one More menu. One route per `CargoTitleRef` shows this row.
+    ///
+    /// - Primary: Play or Resume for a title in the Library, with `playTitle` when the page knows
+    ///   what plays ("Resume S2 E4"). Else the live transfer stage while Cargo moves the title
+    ///   ("Downloading 40%"), else Get. The page keeps the same button through the whole change.
+    /// - Watchlist: a button for a title that is not in the Library, when Cargo can change it.
+    ///   A title in the Library gets no Add to Watchlist. A saved title in the Library keeps
+    ///   Remove from Watchlist in the More menu.
+    /// - More: `pageActions(for:supported:cleanup:)` without the Watchlist button.
+    public static func pageRow(
+        for state: CargoTitleState, supported: Set<CargoTitleAction>, playTitle: String? = nil,
+        cleanup: @autoclosure () -> CargoCleanupReport? = nil
+    ) -> CargoTitlePageRow {
+        let page = pageActions(for: state, supported: supported, cleanup: cleanup())
+        var primary = page.primary
+        var isWorking = false
+        var owned = state.isInLibrary
+        if case .ready = state.stage { owned = true }
+        if let current = primary, current.action == .play, let playTitle, !playTitle.isEmpty {
+            primary = CargoTitleMenuItem(action: .play, title: playTitle, symbolName: current.symbolName, isDestructive: false)
+        } else if !state.isInLibrary, case .ready = state.stage, supported.contains(.play) {
+            // The Library has the file, but no ID links it to the title yet.
+            primary = CargoTitleMenuItem(action: .play, title: playTitle ?? "Play", symbolName: "play.fill", isDestructive: false)
+        } else if !state.isInLibrary, state.stage.isInProgress, supported.contains(.get) {
+            primary = CargoTitleMenuItem(
+                action: .get, title: state.stage.label ?? "Working", symbolName: state.stage.symbolName,
+                isDestructive: false
+            )
+            isWorking = true
+        }
+
+        var watchlist: CargoTitleMenuItem?
+        var more: [CargoTitleMenuSection] = []
+        for section in page.more {
+            var items = section.items
+            if let index = items.firstIndex(where: { $0.action == .watchlist }) {
+                if !owned {
+                    let item = items.remove(at: index)
+                    watchlist = CargoTitleMenuItem(
+                        action: .watchlist, title: item.title,
+                        symbolName: state.savedInCargo ? "checkmark" : "plus", isDestructive: false
+                    )
+                } else if !state.savedInCargo {
+                    items.remove(at: index)
+                }
+            }
+            guard !items.isEmpty else { continue }
+            more.append(CargoTitleMenuSection(
+                kind: section.kind, title: section.title, symbolName: section.symbolName, items: items
+            ))
+        }
+        return CargoTitlePageRow(primary: primary, isWorking: isWorking, watchlist: watchlist, more: more)
+    }
+
     /// The sections for a title, in menu order: primary (Play, Resume or Get), open, Watch Status
     /// (a submenu) and more. A section with no items is left out.
     ///
@@ -181,5 +236,37 @@ public enum CargoTitleMenu {
         cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> [CargoTitleMenuItem] {
         sections(for: state, supported: supported, cleanup: cleanup()).flatMap(\.items)
+    }
+}
+
+/// The action row of a title page: primary, Watchlist, More. `CargoTitleMenu.pageRow` builds it.
+public struct CargoTitlePageRow: Equatable, Sendable {
+    /// Play, Resume, Get, or the transfer stage. Nil when the page can run none of them.
+    public let primary: CargoTitleMenuItem?
+    /// True while the primary button shows the transfer stage. The button then runs no Get.
+    public let isWorking: Bool
+    /// The Watchlist button: "Add to Watchlist" or "Remove from Watchlist". Nil hides it.
+    public let watchlist: CargoTitleMenuItem?
+    /// The More menu.
+    public let more: [CargoTitleMenuSection]
+
+    public init(
+        primary: CargoTitleMenuItem?, isWorking: Bool = false, watchlist: CargoTitleMenuItem? = nil,
+        more: [CargoTitleMenuSection] = []
+    ) {
+        self.primary = primary
+        self.isWorking = isWorking
+        self.watchlist = watchlist
+        self.more = more
+    }
+}
+
+extension CargoNextUp {
+    /// The name of the primary button: "Play", "Resume", "Play S1 E1" or "Resume S2 E4". A series
+    /// names the episode that plays.
+    public func playTitle(isSeries: Bool) -> String {
+        let verb = progress == nil ? "Play" : "Resume"
+        guard isSeries, let episode else { return verb }
+        return "\(verb) \(episode.label)"
     }
 }

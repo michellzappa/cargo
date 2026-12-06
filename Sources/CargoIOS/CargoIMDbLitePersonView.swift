@@ -351,6 +351,8 @@ struct CargoIMDbLiteChillSearchResultsView: View {
     let query: String
     var returnTitle: String? = "Back to Filmography"
     let onReturn: () -> Void
+    /// Runs after a release goes to Put.io, for example to go back to the title page.
+    var onSent: (() -> Void)? = nil
 
     @State private var results: CargoRemoteSearchState?
     @State private var error: String?
@@ -420,7 +422,10 @@ struct CargoIMDbLiteChillSearchResultsView: View {
             button: "Send",
             destructive: false
         ) {
-            Task { await model.execute(.sendChillRelease(url: result.link, title: result.title)) }
+            Task {
+                await model.execute(.sendChillRelease(url: result.link, title: result.title))
+                onSent?()
+            }
         }
     }
 
