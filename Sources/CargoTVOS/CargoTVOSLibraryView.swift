@@ -171,6 +171,14 @@ struct CargoTVOSLibraryGridView: View {
                     } else if items.isEmpty {
                         ContentUnavailableView("No Titles", systemImage: "rectangle.stack")
                             .frame(maxWidth: .infinity, minHeight: 400)
+                    } else if case .shelf(let id) = scope, let shelf = model.shelves.first(where: { $0.id == id }),
+                              CargoShelfFolders.browses(shelf) {
+                        // A shelf shows its real folders (#210). A folder opens its own page.
+                        let level = CargoShelfFolders.listing(items, at: "") { $0.shelfFolders }
+                        CargoTVOSFolderGrid(shelfID: id, folders: level.folders)
+                        if !level.items.isEmpty {
+                            CargoTVOSPosterGrid(items: level.items)
+                        }
                     } else {
                         CargoTVOSPosterGrid(items: items)
                     }
@@ -183,6 +191,98 @@ struct CargoTVOSLibraryGridView: View {
             .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
+    }
+}
+
+// MARK: Shelf folders
+
+/// One folder inside a shelf, by its path inside the shelf folder.
+struct CargoTVOSShelfFolderRoute: Hashable {
+    let shelfID: String
+    let path: String
+}
+
+/// The subfolders of one shelf level, as 16:9 tiles. A tile pushes the folder page. Nothing moves on disk.
+struct CargoTVOSFolderGrid: View {
+    let shelfID: String
+    let folders: [CargoShelfFolders.Folder]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if !folders.isEmpty {
+            let columns = Array(
+                repeating: GridItem(.flexible(), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
+                count: CargoTVOSTheme.columns(.card, for: typeSize)
+            )
+            LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
+                ForEach(folders) { folder in
+                    NavigationLink(value: CargoTVOSShelfFolderRoute(shelfID: shelfID, path: folder.path)) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            CargoTVOSArtwork(url: nil, symbol: "folder.fill")
+                                .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                                .cargoFocusedArtwork()
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(folder.name)
+                                    .font(.cargoCardTitle)
+                                    .cargoTitleLines()
+                                Text(folder.titleCount == 1 ? "1 title" : "\(folder.titleCount) titles")
+                                    .font(.cargoMetadata)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .cargoFocusItem("folder:" + folder.path)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(folder.name), folder, \(folder.titleCount) titles")
+                }
+            }
+            .focusSection()
+        }
+    }
+}
+
+/// One folder of a shelf: its subfolders, then its titles. Back returns to the level above.
+struct CargoTVOSShelfFolderView: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    let route: CargoTVOSShelfFolderRoute
+    @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .title
+
+    private var listing: CargoShelfFolders.Listing<CargoRemoteLibraryItem> {
+        let source = sort == .title ? model.libraryItems : model.recentlyAdded
+        var items = source.filter { $0.shelfID == route.shelfID }
+        if let shelfSort = CargoShelf.sort(shelfID: route.shelfID, shelves: model.shelves) {
+            items = shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
+        }
+        return CargoShelfFolders.listing(items, at: route.path) { $0.shelfFolders }
+    }
+
+    var body: some View {
+        let level = listing
+        ScrollView {
+            VStack(alignment: .leading, spacing: 56) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(route.path.split(separator: "/").last.map(String.init) ?? route.path).font(.cargoHero)
+                    let shelfName = model.shelves.first { $0.id == route.shelfID }?.name ?? "Shelf"
+                    Text([shelfName, CargoShelfFolders.trail(CargoShelfFolders.parent(of: route.path))]
+                        .compactMap { $0 }.joined(separator: " › "))
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
+                if level.folders.isEmpty, level.items.isEmpty {
+                    ContentUnavailableView("No Titles", systemImage: "folder")
+                        .frame(maxWidth: .infinity, minHeight: 400)
+                }
+                CargoTVOSFolderGrid(shelfID: route.shelfID, folders: level.folders)
+                if !level.items.isEmpty {
+                    CargoTVOSPosterGrid(items: level.items)
+                }
+            }
+            .padding(.bottom, 60)
+        }
+        .scrollIndicators(.hidden)
+        .cargoScreenBackground()
+        .cargoFocusMemory(firstID: level.folders.first.map { "folder:" + $0.path } ?? level.items.first?.id)
     }
 }
 
@@ -635,6 +735,9 @@ extension View {
         }
         .navigationDestination(for: CargoTVOSYouTubeChannelRoute.self) { route in
             CargoTVOSYouTubeChannelPage(channel: route.channel)
+        }
+        .navigationDestination(for: CargoTVOSShelfFolderRoute.self) { route in
+            CargoTVOSShelfFolderView(route: route)
         }
     }
 }

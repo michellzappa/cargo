@@ -440,13 +440,22 @@
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
-        "tv": "partial",
+        "tv": "ships",
         "cli": "ships"
+      }
+    },
+    {
+      "id": "shelves-folders",
+      "name": "Browse the real folders inside a shelf",
+      "area": "Library and shelves",
+      "owner": "CargoShelfFolders (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
       },
-      "notes": "A video shelf shows its folders as groups on every surface. The folders inside a movie or TV shelf are not groups yet.",
-      "refs": [
-        "cargo#210"
-      ]
+      "notes": "A video shelf shows its folders as groups on every surface. Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The YouTube shelf keeps one section per channel. The Mac Library lists a shelf flat."
     },
     {
       "id": "shelves-local-videos",
