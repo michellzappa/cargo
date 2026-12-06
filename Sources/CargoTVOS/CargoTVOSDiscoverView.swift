@@ -133,27 +133,36 @@ struct CargoTVOSDiscoverRow: View {
         loaded.filter { model.isVisibleInDiscover($0, showWatched: showWatched) }
     }
 
+    /// The shared first-load rule (#269): placeholders, the cards, nothing, or the error.
+    private var phase: CargoPosterLoadPhase {
+        CargoPosterPlaceholders.phase(
+            itemCount: hits.count, isLoading: isLoading, hasLoaded: hasLoaded, error: error,
+            count: CargoPosterPlaceholders.rowCount
+        )
+    }
+
     var body: some View {
         Group {
-            if hits.isEmpty {
-                if let error {
-                    VStack(alignment: .leading, spacing: 28) {
-                        Text(title).font(.cargoSection)
-                        HStack(spacing: 32) {
-                            Text(error).font(.cargoMetadata).foregroundStyle(.secondary)
-                            Button("Try Again") { Task { await load() } }
-                                .cargoSecondaryButtonStyle()
-                        }
-                    }
-                    .focusSection()
-                } else if isLoading {
-                    VStack(alignment: .leading, spacing: 28) {
-                        Text(title).font(.cargoSection)
-                        CargoTVOSLoadingState(title: "Loading titles…", minHeight: CargoTVOSTheme.posterHeight)
+            switch phase {
+            case .failed(let message):
+                VStack(alignment: .leading, spacing: 28) {
+                    Text(title).font(.cargoSection)
+                    HStack(spacing: 32) {
+                        Text(message).font(.cargoMetadata).foregroundStyle(.secondary)
+                        Button("Try Again") { Task { await load() } }
+                            .cargoSecondaryButtonStyle()
                     }
                 }
+                .focusSection()
+            case .placeholders(let count):
+                VStack(alignment: .leading, spacing: 28) {
+                    Text(title).font(.cargoSection)
+                    CargoTVOSPosterPlaceholderRow(count: count)
+                }
+            case .empty:
                 // An empty row shows nothing.
-            } else {
+                EmptyView()
+            case .content:
                 CargoTVOSShelf(title: title, firstID: hits.first?.id) {
                     ForEach(hits.prefix(20)) { hit in
                         CargoTVOSHitPoster(hit: hit)
@@ -250,7 +259,11 @@ struct CargoTVOSBrowseView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 Text(route.title).font(.cargoHero)
-                if hits.isEmpty, let error {
+                // The first page shows poster placeholders in the grid (#269). The page holds focus, so Back works.
+                if hits.isEmpty, loaded.isEmpty, nextPage == 1, error == nil {
+                    CargoTVOSPosterPlaceholderGrid()
+                        .cargoHoldsFocus()
+                } else if hits.isEmpty, let error {
                     ContentUnavailableView {
                         Label("Cannot Load Titles", systemImage: "exclamationmark.triangle")
                     } description: {
@@ -433,5 +446,67 @@ struct CargoTVOSHitActions: View {
                 }
             }
         }
+    }
+}
+
+// MARK: First-load placeholders
+
+/// One poster-shaped placeholder (#269): the artwork, a title line and a year line, in the size of a
+/// poster card. It takes no focus. `CargoPosterPlaceholders` decides when a view shows it.
+struct CargoTVOSPosterPlaceholder: View {
+    private static let fill = Color.white.opacity(0.08)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CargoTVOSTheme.artworkShape
+                .fill(Self.fill)
+                .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
+            VStack(alignment: .leading, spacing: 10) {
+                Capsule().fill(Self.fill).frame(height: 22)
+                Capsule().fill(Self.fill).frame(width: 80, height: 18)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .cargoColumnWidth(.poster)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A row of poster placeholders for a Discover or Home row that loads for the first time.
+struct CargoTVOSPosterPlaceholderRow: View {
+    var count = CargoPosterPlaceholders.rowCount
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
+                ForEach(0..<count, id: \.self) { _ in CargoTVOSPosterPlaceholder() }
+            }
+        }
+        .scrollClipDisabled()
+        .scrollIndicators(.hidden)
+        .scrollDisabled(true)
+        .accessibilityElement()
+        .accessibilityLabel(CargoPosterPlaceholders.accessibilityLabel)
+    }
+}
+
+/// A grid of poster placeholders in the columns of the Library and Discover grids.
+struct CargoTVOSPosterPlaceholderGrid: View {
+    var count = CargoPosterPlaceholders.gridCount
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
+            count: CargoTVOSTheme.columns(.poster, for: typeSize)
+        )
+    }
+
+    var body: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
+            ForEach(0..<count, id: \.self) { _ in CargoTVOSPosterPlaceholder() }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(CargoPosterPlaceholders.accessibilityLabel)
     }
 }

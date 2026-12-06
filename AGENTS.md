@@ -386,6 +386,11 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   (`CargoLibraryFiles`, `cargoctl library files`). Only the last path component leaves the
   resident, never a folder. Discover lists never show a file name.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
+- A poster view takes its first-load state from `CargoPosterPlaceholders.phase`: poster-shaped
+  placeholders in the row or grid, the cards (a refresh keeps them), the empty state, or the
+  error. Mac (`PosterGridViewController.placeholderCount`), iPhone
+  (`CargoPosterPlaceholderGrid`) and Apple TV (`CargoTVOSPosterPlaceholderRow` and `Grid`)
+  only render it. Never show a spinner in place of posters.
 - Discover lists on the clients also filter the loaded rows through
   `CargoTitleVisibility`, so a title that changes state leaves at once.
 

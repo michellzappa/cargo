@@ -236,6 +236,13 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let showingGrid = shouldShowPosterGrid
         list.emptyState = emptyState
         posterGridController.emptyState = emptyState
+        // The first load of a title list shows poster placeholders (#269). YouTube results are 16:9, not posters.
+        let posterRows = sections.reduce(0) { $0 + $1.rows.count }
+        let phase = CargoPosterPlaceholders.phase(
+            itemCount: posterRows, isLoading: isLoading, hasLoaded: true, error: loadError
+        )
+        posterGridController.placeholderCount = scope == .titles && !showsDiscoverRows && selectedPerson == nil
+            ? (phase.isPlaceholder ? CargoPosterPlaceholders.gridCount : 0) : 0
         if showingGrid {
             posterGridController.apply(sections.flatMap(\.rows))
         } else {

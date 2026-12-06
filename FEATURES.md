@@ -75,6 +75,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ |  |
+| Poster-shaped placeholders during the first load of Library and Discover | ✓ | ✓ | ✓ | – | A refresh keeps the loaded cards. Empty and error states stay distinct. The Mac Library reads the local state and the Apple TV opens with a snapshot, so neither Library has a first load: Mac renders it in Discover, Apple TV in Discover rows and grids, iPhone in Library and Discover. |
 | Browse shelves | ✓ | ✓ | ✓ | ✓ |  |
 | Browse the real folders inside a shelf | – | ✓ | ✓ | – | A video shelf shows its folders as groups on every surface. Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The YouTube shelf keeps one section per channel. The Mac Library lists a shelf flat. |
 | Local videos on a video shelf: folder groups, frame thumbnails and lengths | ✓ | ✓ | ✓ | – |  |

@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 
 /// Poster-card presentation for catalog rows. The list remains the canonical
 /// presentation; this controller is only used by pages that opt into cards.
@@ -36,6 +37,18 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     var emptyState = EmptyState(symbol: "film.stack", title: "Nothing here") {
         didSet { updateEmptyState() }
     }
+
+    /// Poster-shaped placeholders while the first load runs (#269). The page sets it from
+    /// `CargoPosterPlaceholders`. Loaded rows always win, so a refresh keeps the cards.
+    var placeholderCount = 0 {
+        didSet {
+            guard placeholderCount != oldValue, isViewLoaded, rows.isEmpty else { return }
+            collectionView.reloadData()
+            updateEmptyState()
+        }
+    }
+
+    private var showsPlaceholders: Bool { rows.isEmpty && placeholderCount > 0 }
 
     override func loadView() {
         view = NSView()
@@ -113,7 +126,10 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         }
         let oldRenderKey = renderKey
         renderKey = newRenderKey
-        if !oldRenderKey.isEmpty, newRenderKey.starts(with: oldRenderKey) {
+        if oldRenderKey.isEmpty || newRenderKey.isEmpty {
+            // Placeholders give way to the cards, or the cards to placeholders: one reload.
+            collectionView.reloadData()
+        } else if newRenderKey.starts(with: oldRenderKey) {
             let rows = oldRenderKey.count..<newRenderKey.count
             collectionView.insertItems(at: Set(rows.map { IndexPath(item: $0, section: 0) }))
         } else if let removed = CargoRemovals.indexes(from: oldRenderKey, to: newRenderKey), !newRenderKey.isEmpty {
@@ -126,7 +142,8 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
 
     private func updateEmptyState() {
         guard isViewLoaded else { return }
-        let hasRows = !rows.isEmpty
+        let hasRows = !rows.isEmpty || showsPlaceholders
+        collectionView.setAccessibilityLabel(showsPlaceholders ? CargoPosterPlaceholders.accessibilityLabel : nil)
         scrollView.isHidden = !hasRows
         emptyLabel.isHidden = hasRows
         emptyLabel.stringValue = [emptyState.title, emptyState.detail]
@@ -135,7 +152,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        rows.count
+        showsPlaceholders ? placeholderCount : rows.count
     }
 
     func collectionView(
@@ -143,6 +160,10 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         itemForRepresentedObjectAt indexPath: IndexPath
     ) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: Self.itemIdentifier, for: indexPath)
+        if showsPlaceholders {
+            (item as? PosterGridItem)?.configurePlaceholder()
+            return item
+        }
         guard let posterItem = item as? PosterGridItem, rows.indices.contains(indexPath.item) else { return item }
         posterItem.configure(with: rows[indexPath.item])
         return posterItem
@@ -152,7 +173,10 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     // image view and labels, so handling mouseUp on the card itself can leave
     // AppKit's selection/context-menu routing bypassed.
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
-        guard let indexPath = indexPaths.first, rows.indices.contains(indexPath.item) else { return }
+        guard !showsPlaceholders, let indexPath = indexPaths.first, rows.indices.contains(indexPath.item) else {
+            collectionView.deselectItems(at: indexPaths)
+            return
+        }
         collectionView.deselectItems(at: indexPaths)
         rows[indexPath.item].primaryAction?.handler()
     }
@@ -212,6 +236,20 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
             labels.topAnchor.constraint(equalTo: posterView.bottomAnchor, constant: 8),
             labels.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor)
         ])
+    }
+
+    /// A poster-shaped blank with no title, no menu and no action (#269).
+    func configurePlaceholder() {
+        isMenuOpen = false
+        posterView.load(nil, asPoster: false)
+        posterView.marks = []
+        action = nil
+        menuActions = []
+        titleLabel.stringValue = ""
+        detailLabel.stringValue = ""
+        detailLabel.isHidden = true
+        view.toolTip = nil
+        installMenu()
     }
 
     func configure(with row: ListRow) {
