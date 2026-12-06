@@ -86,6 +86,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.onYouTubeNotice = { [notificationService] title, body in
             notificationService.post(title: title, body: body)
         }
+        coordinator.startTheaterCache()
         if LaunchAtLogin.isEnabled != coordinator.state.settings.launchAtLoginEnabled {
             try? LaunchAtLogin.setEnabled(coordinator.state.settings.launchAtLoginEnabled)
         }

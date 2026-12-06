@@ -21,7 +21,9 @@ enum TheaterPathPolicy {
     /// Returns the resolved URL when `url` sits inside one of `roots`. Throws otherwise.
     static func authorize(_ url: URL, allowedRoots: [URL]) throws -> URL {
         let real = resolved(url)
-        guard allowedRoots.contains(where: { isInside(real, root: $0) }) else {
+        guard allowedRoots.contains(where: { isInside(real, root: $0) }),
+              // Cargo's own cache folder in the library is never shared.
+              !real.pathComponents.contains(TheaterMediaEngine.libraryCacheFolderName) else {
             throw TheaterError.pathNotAllowed(url.path)
         }
         return real

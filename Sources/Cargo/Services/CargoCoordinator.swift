@@ -58,6 +58,7 @@ final class CargoCoordinator {
         case unableToMoveFile
         case invalidTransferURL
         case libraryRootMissing
+        case reservedDirectoryName
 
         var errorDescription: String? {
             switch self {
@@ -67,6 +68,8 @@ final class CargoCoordinator {
                 "Choose a library folder in Settings first."
             case .emptyDirectoryName:
                 "Library folder names cannot be empty."
+            case .reservedDirectoryName:
+                "Cargo keeps its cache in \(TheaterMediaEngine.libraryCacheFolderName). Choose another folder name."
             case .invalidIMDbWatchlistURL:
                 "Enter a public IMDb Watchlist URL."
             case .remoteFileMissing:
@@ -202,7 +205,16 @@ final class CargoCoordinator {
     var remoteFolderID = 0
     var remoteFolderName = "Put.io root"
     private var libraryRootResolutionAttempted = false
-    private var resolvedLibraryRootURL: URL?
+    private var resolvedLibraryRootURL: URL? {
+        didSet {
+            if drivesTheaterCache, resolvedLibraryRootURL != oldValue {
+                pushTheaterCacheRoot(resolvedLibraryRootURL)
+            }
+        }
+    }
+    /// True only in the app's coordinator: the Theater cache follows its library root.
+    /// Test coordinators leave the shared media engine alone.
+    var drivesTheaterCache = false
     private(set) var libraryRootBookmarkNeedsRepair = false
 
     var canGoBackRemoteFolder: Bool {
@@ -311,6 +323,8 @@ final class CargoCoordinator {
         libraryRootResolutionAttempted = false
         resolvedLibraryRootURL = nil
         libraryRootBookmarkNeedsRepair = false
+        // Resolve again at once, so the Theater cache does not wait for the next caller.
+        if drivesTheaterCache { _ = libraryRootURL() }
     }
 
     var isConnected: Bool {
@@ -510,6 +524,9 @@ final class CargoCoordinator {
         }
         guard values.allSatisfy({ !$0.isEmpty }) else {
             throw SettingsError.emptyDirectoryName
+        }
+        guard !values.contains(where: { $0.lowercased() == TheaterMediaEngine.libraryCacheFolderName }) else {
+            throw SettingsError.reservedDirectoryName
         }
 
         var next = state.settings
