@@ -123,16 +123,90 @@ actor TheaterMediaEngine {
 
     private var probeCache: [String: CachedProbe] = [:]
     private var hlsSessions: [String: ActiveHLSSession] = [:]
-    let cacheRoot: URL
+    /// A fixed cache folder (tests). Nil in the app: the cache follows the library root.
+    private let fixedCacheRoot: URL?
+    /// The library root that the coordinator set last.
+    private var libraryRoot: URL?
+    private var lastUnavailableReason: String?
 
     init(cacheRoot: URL? = nil) {
-        if let cacheRoot {
-            self.cacheRoot = cacheRoot
-        } else {
-            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-                ?? FileManager.default.temporaryDirectory
-            self.cacheRoot = caches.appendingPathComponent("Cargo/theater", isDirectory: true)
+        self.fixedCacheRoot = cacheRoot
+    }
+
+    // MARK: - Cache location
+
+    /// The hidden cache folder at the library root. The library scan and the
+    /// other library walkers skip hidden folders.
+    nonisolated static let libraryCacheFolderName = ".cargo-cache"
+
+    /// `<libraryRoot>/.cargo-cache/theater`: MP4 copies, HLS segment folders and
+    /// subtitle files of Theater links and of Apple TV and iPhone playback sessions.
+    nonisolated static func cacheRoot(inLibrary root: URL) -> URL {
+        root.appendingPathComponent(libraryCacheFolderName, isDirectory: true)
+            .appendingPathComponent("theater", isDirectory: true)
+    }
+
+    /// The folder on the internal disk that older builds used.
+    nonisolated static var legacyCacheRoot: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Cargo/theater", isDirectory: true)
+    }
+
+    /// The coordinator calls this when it resolves, changes or clears the library root.
+    func setLibraryRoot(_ root: URL?) {
+        guard root != libraryRoot else { return }
+        libraryRoot = root
+        lastUnavailableReason = nil
+        if let root {
+            logger.info("theater cache root \(Self.cacheRoot(inLibrary: root).path, privacy: .public)")
         }
+    }
+
+    /// The cache folder now. Nil when no library root is set or its volume is
+    /// not mounted. Cargo never falls back to the internal disk: the media is
+    /// on the library volume, so nothing could play anyway.
+    func currentCacheRoot() -> URL? {
+        if let fixedCacheRoot { return fixedCacheRoot }
+        guard let libraryRoot else {
+            noteCacheUnavailable("no library folder is set")
+            return nil
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: libraryRoot.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            noteCacheUnavailable("the library folder \(libraryRoot.path) is not mounted")
+            return nil
+        }
+        lastUnavailableReason = nil
+        return Self.cacheRoot(inLibrary: libraryRoot)
+    }
+
+    /// Logs once for each new reason, so a player that asks for segments does not flood the log.
+    private func noteCacheUnavailable(_ reason: String) {
+        guard reason != lastUnavailableReason else { return }
+        lastUnavailableReason = reason
+        logger.error("theater cache unavailable: \(reason, privacy: .public). Copies and HLS segments fail until the library volume is back.")
+    }
+
+    /// Bytes on disk of a folder and everything in it. Zero when it does not exist.
+    nonisolated static func allocatedSize(of folder: URL) -> Int64 {
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            total += Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+        }
+        return total
+    }
+
+    /// Deletes the old cache folder on the internal disk. Its copies rebuild on
+    /// demand on the library volume. Returns the bytes freed, or nil when the folder was not there.
+    nonisolated static func removeLegacyCache() -> Int64? {
+        guard let legacy = legacyCacheRoot, FileManager.default.fileExists(atPath: legacy.path) else { return nil }
+        let bytes = allocatedSize(of: legacy)
+        try? FileManager.default.removeItem(at: legacy)
+        return bytes
     }
 
     // MARK: - Video item discovery (single file or series/folder)
@@ -442,7 +516,7 @@ actor TheaterMediaEngine {
 
         case .embedded:
             guard let streamIndex = track.streamIndex, let ffmpeg = Self.ffmpegPath() else { return nil }
-            let shareDir = cacheDirectory(for: token)
+            guard let shareDir = cacheDirectory(for: token) else { return nil }
             let cached = shareDir.appendingPathComponent("sub-\(itemIndex)-\(streamIndex).vtt")
             if let existing = try? Data(contentsOf: cached), !existing.isEmpty {
                 return existing
@@ -531,10 +605,10 @@ actor TheaterMediaEngine {
         return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
-    private var streamsRoot: URL { cacheRoot.appendingPathComponent("streams", isDirectory: true) }
+    private var streamsRoot: URL? { currentCacheRoot()?.appendingPathComponent("streams", isDirectory: true) }
 
-    private func streamFile(key: String) -> URL {
-        streamsRoot.appendingPathComponent(key, isDirectory: true).appendingPathComponent("stream.mp4")
+    private func streamFile(key: String) -> URL? {
+        streamsRoot?.appendingPathComponent(key, isDirectory: true).appendingPathComponent("stream.mp4")
     }
 
     /// Current state of the browser stream for a file. Starts the copy when it is missing.
@@ -550,10 +624,11 @@ actor TheaterMediaEngine {
             return .original
         }
         let key = Self.streamKey(for: videoURL)
-        let file = streamFile(key: key)
+        // No cache folder: the library volume is gone, so no copy can be made.
+        guard let file = streamFile(key: key) else { return .failed }
         if FileManager.default.fileExists(atPath: file.path) { return .ready(file) }
         if failedStreams.contains(key) { return .failed }
-        startPreparing(videoURL: videoURL, key: key, probe: probed)
+        startPreparing(videoURL: videoURL, key: key, output: file, probe: probed)
         return .preparing
     }
 
@@ -570,9 +645,8 @@ actor TheaterMediaEngine {
         }
     }
 
-    private func startPreparing(videoURL: URL, key: String, probe: TheaterMediaProbe) {
+    private func startPreparing(videoURL: URL, key: String, output: URL, probe: TheaterMediaProbe) {
         guard preparing[key] == nil, let ffmpeg = Self.ffmpegPath() else { return }
-        let output = streamFile(key: key)
         let logger = self.logger
         let task = Task.detached(priority: .utility) { () -> URL? in
             // Write outside `streams/` so a prune can never remove a copy that is still being made.
@@ -673,6 +747,7 @@ actor TheaterMediaEngine {
 
     /// Removes every shared copy whose key is not in `keep`. Called when shares end or the app starts.
     func pruneStreams(keeping keep: Set<String>) {
+        guard let streamsRoot else { return }
         let dirs = (try? FileManager.default.contentsOfDirectory(
             at: streamsRoot, includingPropertiesForKeys: nil)) ?? []
         logger.info("prune streams: keep=\(keep.sorted().joined(separator: ","), privacy: .public) dirs=\(dirs.map(\.lastPathComponent).joined(separator: ","), privacy: .public) preparing=\(self.preparing.keys.sorted().joined(separator: ","), privacy: .public)")
@@ -689,8 +764,8 @@ actor TheaterMediaEngine {
         guard let ffmpeg = Self.ffmpegPath() else { return nil }
 
         let sessionKey = "\(token):\(itemIndex)"
-        let dir = cacheDirectory(for: token)
-            .appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
+        guard let dir = cacheDirectory(for: token)?
+            .appendingPathComponent("hls-\(itemIndex)", isDirectory: true) else { return nil }
         let playlist = dir.appendingPathComponent("playlist.m3u8")
 
         if let existing = hlsSessions[sessionKey] {
@@ -764,9 +839,9 @@ actor TheaterMediaEngine {
         if let session = hlsSessions[sessionKey] {
             session.lastTouched = Date()
         }
-        let fileURL = cacheDirectory(for: token)
+        guard let fileURL = cacheDirectory(for: token)?
             .appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
-            .appendingPathComponent(name)
+            .appendingPathComponent(name) else { return nil }
         return FileManager.default.fileExists(atPath: fileURL.path) ? fileURL : nil
     }
 
@@ -788,7 +863,8 @@ actor TheaterMediaEngine {
         guard let ffmpeg = Self.ffmpegPath() else { return nil }
         let probed = await probe(fileURL: videoURL)
         let key = "\(token):\(itemIndex)"
-        let directory = cacheDirectory(for: token).appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
+        guard let directory = cacheDirectory(for: token)?
+            .appendingPathComponent("hls-\(itemIndex)", isDirectory: true) else { return nil }
 
         func restart(useHardwareEncoder: Bool) -> Bool {
             if let old = hlsSessions.removeValue(forKey: key), old.process.isRunning {
@@ -848,7 +924,8 @@ actor TheaterMediaEngine {
     /// HLS WebVTT renditions use this 90 kHz MPEG-TS clock in X-TIMESTAMP-MAP.
     func firstHLSPacketPTS(token: String, itemIndex: Int = 0) async -> Int64? {
         guard let ffprobe = Self.ffprobePath() else { return nil }
-        let directory = cacheDirectory(for: token).appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
+        guard let directory = cacheDirectory(for: token)?
+            .appendingPathComponent("hls-\(itemIndex)", isDirectory: true) else { return nil }
         let segment = directory.appendingPathComponent("seg_00000.ts")
         guard FileManager.default.fileExists(atPath: segment.path) else { return nil }
         return await Task.detached(priority: .utility) {
@@ -863,8 +940,10 @@ actor TheaterMediaEngine {
                 session.process.terminate()
             }
         }
-        let dir = cacheDirectory(for: token)
-        try? FileManager.default.removeItem(at: dir)
+        // An unmounted volume keeps the folder. The next clean-up pass removes it.
+        if let dir = cacheDirectory(for: token) {
+            try? FileManager.default.removeItem(at: dir)
+        }
     }
 
     func stopAll() {
@@ -875,6 +954,7 @@ actor TheaterMediaEngine {
         }
         hlsSessions.removeAll()
         // Keep `streams/`: the shared MP4 copies outlive the app for active shares.
+        guard let cacheRoot = currentCacheRoot() else { return }
         let entries = (try? FileManager.default.contentsOfDirectory(at: cacheRoot, includingPropertiesForKeys: nil)) ?? []
         for entry in entries where entry.lastPathComponent != "streams" {
             try? FileManager.default.removeItem(at: entry)
@@ -993,8 +1073,8 @@ actor TheaterMediaEngine {
         }
     }
 
-    private func cacheDirectory(for token: String) -> URL {
-        cacheRoot.appendingPathComponent(token, isDirectory: true)
+    private func cacheDirectory(for token: String) -> URL? {
+        currentCacheRoot()?.appendingPathComponent(token, isDirectory: true)
     }
 
     // MARK: - Language helpers

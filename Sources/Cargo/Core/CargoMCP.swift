@@ -345,7 +345,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_disk",
-            description: "The library volume: free and total space, size per shelf, a forecast (\"full in about N weeks\" or \"not filling up\") and the largest titles. The forecast uses the bytes added per day over the last 30 days. Deletes do not lower it.",
+            description: "The library volume: free and total space, size per shelf, a forecast (\"full in about N weeks\" or \"not filling up\") and the largest titles. The forecast uses the bytes added per day over the last 30 days. Deletes do not lower it. theaterCache gives the path and size of the Theater and playback cache on the library volume.",
             properties: listOptions,
             required: [],
             arguments: { input in ["disk"] + options(input) }

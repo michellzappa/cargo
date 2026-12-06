@@ -56,7 +56,8 @@ enum CargoCLI {
       disk                     library volume: free and total space, size per shelf, a forecast ("full in about N
                                weeks" or "not filling up"), and the largest titles. The forecast uses the bytes added
                                per day over the last 30 days. Deletes do not lower it. --limit <n> sets how many
-                               titles show (20 by default). --grep filters them.
+                               titles show (20 by default). --grep filters them. theaterCache gives the path and
+                               size of the Theater and playback cache (<library>/.cargo-cache/theater).
       cleanup [status]         watched clean-up: settings, the titles that are done, and when each leaves the SSD
       cleanup run [--dry-run]  move every due title to the Trash now, through the library trash queue.
                                --dry-run lists the titles and moves nothing.
@@ -881,12 +882,30 @@ enum CargoCLI {
         }
         var listOptions = options
         if listOptions.limit == nil { listOptions.limit = 20 }
-        return [
+        var result: [String: Any] = [
             "free": summary.freeLine,
             "forecast": summary.forecast.line,
             "summary": raw,
             "titles": filtered(titles, options: listOptions) ?? []
-        ] as [String: Any]
+        ]
+        if let cache = theaterCache() { result["theaterCache"] = cache }
+        return result
+    }
+
+    /// Path and size of the Theater cache on the library volume. Nil when no library folder is set.
+    private static func theaterCache() -> [String: Any]? {
+        // Not `CargoStore()`: its init moves an undecodable state file aside.
+        guard let data = try? Data(contentsOf: CargoStore.defaultStateURL),
+              let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let settings = state["settings"] as? [String: Any],
+              let rootPath = settings["libraryRootPath"] as? String else { return nil }
+        let folder = TheaterMediaEngine.cacheRoot(inLibrary: URL(fileURLWithPath: rootPath, isDirectory: true))
+        let bytes = TheaterMediaEngine.allocatedSize(of: folder)
+        return [
+            "path": folder.path,
+            "bytes": bytes,
+            "size": ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        ]
     }
 
     private static func status() async throws -> [String: Any] {

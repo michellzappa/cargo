@@ -86,7 +86,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Per-shelf metadata source | ○ | – | – | ○ | cargo#117 |
 | Smart shelves: tags and rule-based collections | ○ | ○ | ○ | ○ | cargo#116 |
 | File health checks and fixes | ✓ | ✓ | ✓ | ✓ | Apple TV shows one line for an unreadable file. |
-| Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ |  |
+| Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ | cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. |
 | Quality profiles and quiet upgrades | ○ | – | – | ○ | cargo#103 |
 
 ## Playback

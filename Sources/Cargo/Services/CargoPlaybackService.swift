@@ -304,16 +304,22 @@ actor CargoPlaybackSessionStore {
             : safeTracks
 
         if needsHLS, mode == .hls {
+            // HLS segments live on the library volume. Without it nothing could play.
+            guard await mediaEngine.currentCacheRoot() != nil else {
+                releaseScope(for: target)
+                throw CargoPlaybackError.libraryUnavailable
+            }
             let hlsToken = TheaterToken.generate()
             // Copied video: scan the key frames and serve a finished playlist.
             // A failed or slow scan falls back to ffmpeg's own playlist.
             if probe.canCopyVideoIntoHLS,
+               let cacheRoot = await mediaEngine.currentCacheRoot(),
                let vod = await vodHLS.prepare(
                    token: hlsToken,
                    source: target.fileURL,
                    durationSeconds: probe.durationSeconds,
                    audioCodec: probe.audioCodec,
-                   cacheRoot: mediaEngine.cacheRoot
+                   cacheRoot: cacheRoot
                ) {
                 return makeSession(
                     target: target,
@@ -443,8 +449,9 @@ actor CargoPlaybackSessionStore {
     /// input answers HTTP 403, the URLs expired: the resident reads the video
     /// again once, keeps the new URLs on the session and tries the segment once more.
     private func youtubeSegmentURL(session id: String, index: Int) async -> URL? {
-        guard let record = record(for: id), let plan = record.hlsPlan else { return nil }
-        let directory = mediaEngine.cacheRoot
+        guard let record = record(for: id), let plan = record.hlsPlan,
+              let cacheRoot = await mediaEngine.currentCacheRoot() else { return nil }
+        let directory = cacheRoot
             .appendingPathComponent(record.engineToken, isDirectory: true)
             .appendingPathComponent("youtube", isDirectory: true)
         let name = CargoHLSPlan.segmentName(index)
