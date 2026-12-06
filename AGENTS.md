@@ -357,6 +357,10 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   stage). The Watchlist button shows only for a title that is not in the Library. The More
   menu lists the page extras (Start Over, Find Releases, Watch Trailer) first. Never add a
   flat button for a title action to a page.
+- The title artwork is a second entry point for the trailer on iPhone and Apple TV. Apple TV
+  has no web view: it streams the trailer through the resident like Play now
+  (`CargoTrailerPlay`, only while `isYouTubeReady`), and focus returns to the artwork when
+  the player closes. Play or Get keeps the default focus.
 - Each platform has one title page per `CargoTitleRef`. Apple TV routes every poster through
   `CargoTVOSTitleRoute`, which shows the Library page while the Library has the title and the
   Get page otherwise. Mac and iPhone use one page view for every title

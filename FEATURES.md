@@ -43,7 +43,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Title page with credits, seasons and episodes | ✓ | ✓ | ✓ | ✓ | A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite. |
 | One title menu: Play, Get, Watch Status and More | ✓ | ✓ | ✓ | – | Apple TV lists fewer actions. cargoctl has its own commands. |
 | Title marks: Library, Watchlist, watched, Not Interested | ✓ | ✓ | ✓ | ✓ |  |
-| Watch Trailer | ✓ | ✓ | – | – |  |
+| Watch Trailer | ✓ | ✓ | ✓ | – | iPhone and Apple TV also play it from the title artwork. Apple TV streams it through the resident like Play now, so it shows only while YouTube is set up on the Mac. |
 | Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic | ✓ | ✓ | ✓ | ✓ | One chip per source (IMDb, Rotten Tomatoes, Metacritic, TMDB) with a band mark, from CargoTitleRatings. No combined score. |
 | Where to watch: streaming availability in your region | ✓ | ✓ | ✓ | ✓ | Provider logo chips with a check badge for your services. Mac and iPhone open the TMDB watch page; Apple TV is info only. An owned Library title skips it. |
 | Ended or returning state on a series page | ✓ | ✓ | ✓ | ✓ | Discover hides an ended series watched to the end. cargoctl title-state shows the status. |

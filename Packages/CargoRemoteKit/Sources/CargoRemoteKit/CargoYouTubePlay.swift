@@ -43,3 +43,23 @@ public enum CargoYouTubeDeepLink {
         return parts[1]
     }
 }
+
+/// A title trailer that a screen plays through the resident, like Play now (#265). Apple TV has no web
+/// view, so it cannot embed the YouTube player as the iPhone does. The trailer is a page extra: the More
+/// menu lists `CargoTitleMenu.watchTrailer`, and the title artwork is a second entry point with the
+/// same name. Neither replaces Play or Get as the primary action.
+public enum CargoTrailerPlay {
+    /// The name and symbol of every trailer entry point, the artwork included.
+    public static let item = CargoTitleMenu.watchTrailer
+
+    /// The play ID of a trailer link, or nil when the link is not a YouTube video link.
+    public static func playID(forTrailer url: URL?) -> String? {
+        guard let url, let videoID = CargoYouTubeLink.videoID(from: url.absoluteString) else { return nil }
+        return CargoYouTubePlayID.id(forVideo: videoID)
+    }
+
+    /// The play ID a screen offers: only when the resident can stream YouTube (`isYouTubeReady`).
+    public static func playID(forTrailer url: URL?, youTubeReady: Bool) -> String? {
+        youTubeReady ? playID(forTrailer: url) : nil
+    }
+}
