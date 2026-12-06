@@ -1133,6 +1133,32 @@ final class CargoTVOSClientModel {
         }
     }
 
+    /// The Discover seeds: list, add, edit or remove. The same request as the iPhone.
+    func youtubeSeeds(_ request: CargoYouTubeSeedRequest) async throws -> CargoYouTubeSeedList {
+        try await connectedAPI().youtubeSeeds(request)
+    }
+
+    /// Removes a seed after the undo delay. The list hides it at once. An error shows in the action alert.
+    func removeSeedWithUndo(_ seed: CargoYouTubeSeed, completion: @escaping @MainActor (CargoYouTubeSeedList?) -> Void) {
+        guard let api, isConnected else {
+            actionError = "Connect to Cargo and try again."
+            return
+        }
+        undoQueue.enqueue(.discoverSeed(seed.id)) { [weak self] in
+            guard let self else { return }
+            guard self.api === api, self.isConnected else {
+                self.actionError = "Action canceled because the Cargo connection changed."
+                return
+            }
+            do {
+                completion(try await api.youtubeSeeds(CargoYouTubeSeedRequest(action: .remove, id: seed.id)))
+            } catch {
+                self.actionError = error.localizedDescription
+                completion(nil)
+            }
+        }
+    }
+
     /// The Library item of a downloaded video.
     func libraryVideo(videoID: String) -> CargoRemoteLibraryItem? {
         snapshot?.library.first { $0.kind == .video && $0.videoID == videoID }
