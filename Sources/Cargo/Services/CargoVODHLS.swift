@@ -235,18 +235,65 @@ actor CargoVODHLS {
     static let scanBudget: TimeInterval = 40
 
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "vod-hls")
-    private let indexDirectory: URL
+    /// A fixed index folder (tests). Nil in the app: the index follows the library root.
+    private let fixedIndexDirectory: URL?
+    private var libraryRoot: URL?
+    private var lastUnavailableReason: String?
     private var sessions: [String: Session] = [:]
     private var scans: [String: Task<CargoVODIndex?, Never>] = [:]
 
     init(indexDirectory: URL? = nil) {
-        if let indexDirectory {
-            self.indexDirectory = indexDirectory
-        } else {
-            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-                ?? FileManager.default.temporaryDirectory
-            self.indexDirectory = caches.appendingPathComponent("Cargo/vod-index", isDirectory: true)
+        self.fixedIndexDirectory = indexDirectory
+    }
+
+    // MARK: - Index location
+
+    /// `<libraryRoot>/.cargo-cache/vod-index`: one key-frame index for each library video.
+    nonisolated static func indexDirectory(inLibrary root: URL) -> URL {
+        TheaterMediaEngine.libraryCacheFolder("vod-index", inLibrary: root)
+    }
+
+    /// The folder on the internal disk that older builds used.
+    nonisolated static var legacyIndexDirectory: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Cargo/vod-index", isDirectory: true)
+    }
+
+    /// Deletes the old index folder on the internal disk. The indexes rebuild on the library volume.
+    /// Returns the bytes freed, or nil when the folder was not there.
+    nonisolated static func removeLegacyIndex() -> Int64? {
+        TheaterMediaEngine.removeFolder(legacyIndexDirectory)
+    }
+
+    /// The coordinator calls this when it resolves, changes or clears the library root.
+    func setLibraryRoot(_ root: URL?) {
+        guard root != libraryRoot else { return }
+        libraryRoot = root
+        lastUnavailableReason = nil
+    }
+
+    /// The index folder now. Nil when no library root is set or its volume is not mounted.
+    /// Playback then runs without an index, as it does for a file that cannot be scanned.
+    /// Cargo never falls back to the internal disk.
+    private func currentIndexDirectory() -> URL? {
+        if let fixedIndexDirectory { return fixedIndexDirectory }
+        guard let libraryRoot else {
+            noteIndexUnavailable("no library folder is set")
+            return nil
         }
+        guard TheaterMediaEngine.libraryFolderIsMounted(libraryRoot) else {
+            noteIndexUnavailable("the library folder \(libraryRoot.path) is not mounted")
+            return nil
+        }
+        lastUnavailableReason = nil
+        return Self.indexDirectory(inLibrary: libraryRoot)
+    }
+
+    /// Logs once for each new reason, so a scan pass does not flood the log.
+    private func noteIndexUnavailable(_ reason: String) {
+        guard reason != lastUnavailableReason else { return }
+        lastUnavailableReason = reason
+        logger.error("key-frame index unavailable: \(reason, privacy: .public). Playback runs without an index until the library volume is back.")
     }
 
     // MARK: - Session
@@ -461,7 +508,7 @@ actor CargoVODHLS {
         if let running = scans[key] {
             task = running
         } else {
-            let directory = indexDirectory
+            let directory = cacheURL.deletingLastPathComponent()
             task = Task.detached(priority: .utility) {
                 let started = Date()
                 guard let scanned = Self.scan(source: source, ffprobe: ffprobe, size: Int64(size), mtime: mtime),
@@ -506,7 +553,7 @@ actor CargoVODHLS {
     ) async -> BackgroundScan {
         guard let location = cacheLocation(for: source) else { return .failed }
         let (cacheURL, size, mtime) = (location.url, location.size, location.mtime)
-        let directory = indexDirectory
+        let directory = cacheURL.deletingLastPathComponent()
         return await Task.detached(priority: .utility) { () -> BackgroundScan in
             let stopped = Watchdog()
             let scanned = Self.scan(source: source, ffprobe: ffprobe, size: Int64(size), mtime: mtime) {
@@ -533,7 +580,8 @@ actor CargoVODHLS {
 
     private func cacheLocation(for source: URL) -> (key: String, url: URL, size: Int, mtime: Double)? {
         let values = try? source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        guard let size = values?.fileSize, let modified = values?.contentModificationDate else { return nil }
+        guard let size = values?.fileSize, let modified = values?.contentModificationDate,
+              let indexDirectory = currentIndexDirectory() else { return nil }
         let mtime = modified.timeIntervalSince1970
         let key = CargoVODPlanner.cacheKey(path: source.path, size: Int64(size), mtime: mtime)
         return (key, indexDirectory.appendingPathComponent("\(key).json"), size, mtime)

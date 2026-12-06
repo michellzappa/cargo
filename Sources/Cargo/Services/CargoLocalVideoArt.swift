@@ -2,12 +2,15 @@ import AppKit
 import AVFoundation
 import CryptoKit
 import Foundation
+import os
 
 /// Thumbnails and lengths of local videos: files on a video shelf with no YouTube ID, such as the yoga
 /// classes on the Practice shelf. YouTube videos keep YouTube's own thumbnail.
 ///
 /// The resident grabs one frame with ffmpeg (AVFoundation when ffmpeg is missing) and reads the length
-/// with the file prober. Everything lives in the Caches folder, never on the SSD. A thumbnail's file name is
+/// with the file prober. Everything lives in `<libraryRoot>/.cargo-cache/local-video-art` on the library
+/// volume, never on the internal disk. With no library root or an unmounted volume the cache is not there:
+/// there are no thumbnails and no lengths until the volume is back. A thumbnail's file name is
 /// an HMAC of the file's path, size and date with a key only this Mac holds, so the name is the capability:
 /// the API serves it without a bearer token, like a playback stream URL.
 final class CargoLocalVideoArt: @unchecked Sendable {
@@ -33,15 +36,75 @@ final class CargoLocalVideoArt: @unchecked Sendable {
     private let lock = NSLock()
     private var index: [String: Entry] = [:]
     private var running = false
-    private let folder: URL
-    private let key: SymmetricKey
+    /// A fixed folder (tests). Nil in the app: the cache follows the library root.
+    private let fixedFolder: URL?
+    private var libraryRoot: URL?
+    private var lastUnavailableReason: String?
+    /// The folder that `index` and `key` were read from. Nil when the cache is not available.
+    private var loadedFolder: URL?
+    private var key: SymmetricKey?
+    private let logger = Logger(subsystem: "app.cargo.Cargo", category: "local-video-art")
 
     init(folder: URL? = nil) {
-        let base = folder ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        self.fixedFolder = folder
+    }
+
+    // MARK: - Location
+
+    /// `<libraryRoot>/.cargo-cache/local-video-art`.
+    static func folder(inLibrary root: URL) -> URL {
+        TheaterMediaEngine.libraryCacheFolder("local-video-art", inLibrary: root)
+    }
+
+    /// The folder on the internal disk that older builds used.
+    static var legacyFolder: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("app.cargo.Cargo/LocalVideoArt", isDirectory: true)
-        self.folder = base
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let keyURL = base.appendingPathComponent("key")
+    }
+
+    /// Deletes the old folder on the internal disk. The thumbnails rebuild on the library volume.
+    /// Returns the bytes freed, or nil when the folder was not there.
+    static func removeLegacyFolder() -> Int64? {
+        TheaterMediaEngine.removeFolder(legacyFolder)
+    }
+
+    /// The coordinator calls this when it resolves, changes or clears the library root.
+    func setLibraryRoot(_ root: URL?) {
+        lock.withLock {
+            guard root != libraryRoot else { return }
+            libraryRoot = root
+            lastUnavailableReason = nil
+        }
+    }
+
+    /// The cache folder and key now. Nil when no library root is set or its volume is not mounted.
+    /// Cargo never falls back to the internal disk. Call with `lock` held.
+    private func activeLocked() -> (folder: URL, key: SymmetricKey)? {
+        let wanted: URL
+        if let fixedFolder {
+            wanted = fixedFolder
+        } else if let libraryRoot, TheaterMediaEngine.libraryFolderIsMounted(libraryRoot) {
+            wanted = Self.folder(inLibrary: libraryRoot)
+            lastUnavailableReason = nil
+        } else {
+            let reason = libraryRoot.map { "the library folder \($0.path) is not mounted" } ?? "no library folder is set"
+            if reason != lastUnavailableReason {
+                lastUnavailableReason = reason
+                logger.error("local video art unavailable: \(reason, privacy: .public). No thumbnails until the library volume is back.")
+            }
+            loadedFolder = nil
+            key = nil
+            index = [:]
+            return nil
+        }
+        if loadedFolder != wanted || key == nil { load(wanted) }
+        guard let key, loadedFolder == wanted else { return nil }
+        return (wanted, key)
+    }
+
+    private func load(_ folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let keyURL = folder.appendingPathComponent("key")
         if let data = try? Data(contentsOf: keyURL), data.count == 32 {
             key = SymmetricKey(data: data)
         } else {
@@ -51,16 +114,18 @@ final class CargoLocalVideoArt: @unchecked Sendable {
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyURL.path)
             key = fresh
         }
-        if let data = try? Data(contentsOf: base.appendingPathComponent("index.json")),
+        index = [:]
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("index.json")),
            let saved = try? JSONDecoder().decode([String: Entry].self, from: data) {
             index = saved
         }
+        loadedFolder = folder
     }
 
     // MARK: - Reading
 
     func entry(forPath path: String) -> Entry? {
-        lock.withLock { index[path] }
+        lock.withLock { activeLocked() == nil ? nil : index[path] }
     }
 
     /// The API path of the thumbnail of a library file, or nil when there is none yet.
@@ -70,15 +135,20 @@ final class CargoLocalVideoArt: @unchecked Sendable {
 
     /// The cached thumbnail of a library file on this Mac.
     func fileURL(forPath path: String) -> URL? {
-        entry(forPath: path)?.thumbnail.map { folder.appendingPathComponent($0) }
+        lock.withLock {
+            guard let active = activeLocked() else { return nil }
+            return index[path]?.thumbnail.map { active.folder.appendingPathComponent($0) }
+        }
     }
 
     /// The thumbnail for an API request name. Nil for a name that is not one of ours.
     func fileURL(forThumbnailName name: String) -> URL? {
         guard name.range(of: #"^[0-9a-f]{40}\.jpg$"#, options: .regularExpression) != nil else { return nil }
-        let known = lock.withLock { index.values.contains { $0.thumbnail == name } }
-        guard known else { return nil }
-        let url = folder.appendingPathComponent(name)
+        let folder = lock.withLock { () -> URL? in
+            guard let active = activeLocked(), index.values.contains(where: { $0.thumbnail == name }) else { return nil }
+            return active.folder
+        }
+        guard let url = folder?.appendingPathComponent(name) else { return nil }
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
@@ -95,6 +165,9 @@ final class CargoLocalVideoArt: @unchecked Sendable {
         guard start else { return false }
         defer { lock.withLock { running = false } }
 
+        // No cache folder: the library volume is gone, so there is nothing to make or keep.
+        guard let active = lock.withLock({ activeLocked() }) else { return false }
+        let folder = active.folder
         var changed = false
         let live = Set(files.map(\.path))
         let gone = lock.withLock { index.keys.filter { !live.contains($0) } }
@@ -110,11 +183,13 @@ final class CargoLocalVideoArt: @unchecked Sendable {
             if let old = entry(forPath: file.path), old.sizeBytes == Int64(size), old.modifiedAt == modified { continue }
             let probe = await CargoFileProber.probe(file.url)
             let duration = probe?.durationSeconds.map { Int($0.rounded()) }
-            let name = thumbnailName(path: file.path, size: Int64(size), modified: modified)
+            let name = thumbnailName(path: file.path, size: Int64(size), modified: modified, key: active.key)
             let output = folder.appendingPathComponent(name)
             let made = await Self.makeThumbnail(of: file.url, at: Self.frameTime(duration: duration), to: output)
             let entry = Entry(sizeBytes: Int64(size), modifiedAt: modified, durationSeconds: duration, thumbnail: made ? name : nil)
             let old = lock.withLock { () -> Entry? in
+                // The library root changed while this pass ran: the entry belongs to the old folder.
+                guard loadedFolder == folder else { return nil }
                 let old = index[file.path]
                 index[file.path] = entry
                 return old
@@ -124,17 +199,17 @@ final class CargoLocalVideoArt: @unchecked Sendable {
             }
             changed = true
         }
-        if changed { save() }
+        if changed { save(to: folder) }
         return changed
     }
 
-    private func save() {
-        let snapshot = lock.withLock { index }
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+    private func save(to folder: URL) {
+        let snapshot = lock.withLock { loadedFolder == folder ? index : nil }
+        guard let snapshot, let data = try? JSONEncoder().encode(snapshot) else { return }
         try? data.write(to: folder.appendingPathComponent("index.json"), options: [.atomic])
     }
 
-    private func thumbnailName(path: String, size: Int64, modified: Date) -> String {
+    private func thumbnailName(path: String, size: Int64, modified: Date, key: SymmetricKey) -> String {
         let message = Data("\(path)|\(size)|\(modified.timeIntervalSince1970)".utf8)
         let mac = HMAC<Insecure.SHA1>.authenticationCode(for: message, using: key)
         return mac.map { String(format: "%02x", $0) }.joined() + ".jpg"

@@ -501,7 +501,8 @@
         "ios": "ships",
         "tv": "ships",
         "cli": "no"
-      }
+      },
+      "notes": "Thumbnails and lengths live in <library>/.cargo-cache/local-video-art. With the library volume unmounted there are none."
     },
     {
       "id": "shelves-manage",
@@ -603,7 +604,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume."
+      "notes": "cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index) and the local video art (local-video-art) in the same folder."
     },
     {
       "id": "library-quality",
@@ -760,7 +761,7 @@
         "cli": "ships"
       },
       "owner": "CargoKeyframePrescan and CargoVODHLS (resident)",
-      "notes": "The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan."
+      "notes": "The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. The index lives in <library>/.cargo-cache/vod-index. With the library volume unmounted there is no index."
     },
     {
       "id": "play-transcode",

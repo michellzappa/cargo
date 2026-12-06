@@ -338,21 +338,33 @@ extension CargoCoordinator: TheaterShareStore {
 
     // MARK: - Cache location
 
-    /// Moves the Theater cache to `<libraryRoot>/.cargo-cache/theater` and keeps it
-    /// with the library root. Deletes the old cache folder on the internal disk.
+    /// Moves the caches that follow the library root to `<libraryRoot>/.cargo-cache`: the Theater
+    /// and playback cache, the key-frame index and the local video art. Keeps them with the library
+    /// root. Deletes the old folders on the internal disk and logs the bytes freed.
     func startTheaterCache() {
         drivesTheaterCache = true
         pushTheaterCacheRoot(libraryRootURL())
         Task.detached(priority: .utility) {
-            guard let bytes = TheaterMediaEngine.removeLegacyCache() else { return }
-            let freed = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            Logger(subsystem: "app.cargo.Cargo", category: "theater-media")
-                .info("removed the old theater cache on the internal disk: \(freed, privacy: .public) (\(bytes, privacy: .public) bytes) freed")
+            let old: [(name: String, remove: () -> Int64?)] = [
+                ("theater cache", TheaterMediaEngine.removeLegacyCache),
+                ("key-frame index", CargoVODHLS.removeLegacyIndex),
+                ("local video art", CargoLocalVideoArt.removeLegacyFolder)
+            ]
+            let logger = Logger(subsystem: "app.cargo.Cargo", category: "theater-media")
+            for (name, remove) in old {
+                guard let bytes = remove() else { continue }
+                let freed = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+                logger.info("removed the old \(name, privacy: .public) on the internal disk: \(freed, privacy: .public) (\(bytes, privacy: .public) bytes) freed")
+            }
         }
     }
 
     func pushTheaterCacheRoot(_ root: URL?) {
-        Task { await TheaterMediaEngine.shared.setLibraryRoot(root) }
+        CargoLocalVideoArt.shared.setLibraryRoot(root)
+        Task {
+            await TheaterMediaEngine.shared.setLibraryRoot(root)
+            await CargoVODHLS.shared.setLibraryRoot(root)
+        }
     }
 
     func cleanupEndedTheaterCaches() {
