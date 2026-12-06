@@ -390,6 +390,10 @@ final class CargoRemoteAPIRouter {
                 ),
                 requestID: requestID
             )
+        case "/v1/diagnostics/keyframes":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            let progress = await CargoKeyframePrescan.shared.progress()
+            return success(progress, requestID: requestID)
         case "/v1/state":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(currentSnapshot(clientID: clientID), requestID: requestID)

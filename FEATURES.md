@@ -99,7 +99,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Sleep timer | ✓ | ✓ | ✓ | ✓ |  |
 | Playback recovers after the resident restarts | – | ✓ | ✓ | – | cargo#195 |
 | Playback check: decode a title's first media piece and read player errors | – | – | – | ✓ | cargoctl playback check and errors, cargo_playback in MCP. The screens report every player failure to the resident. |
-| First play is seekable without a wait for key frames | – | ○ | ○ | – | cargo#97 |
+| First play is seekable without a wait for key frames | – | ✓ | ✓ | ✓ | The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. |
 | Remux and transcode with FFmpeg | ✓ | – | – | ✓ | The resident does the work. Clients only play. |
 | Live Activity and lock-screen controls | – | ○ | – | – | cargo#124 |
 | Mac widget for Now Playing | ○ | – | – | – | cargo#125 |

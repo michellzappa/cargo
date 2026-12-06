@@ -22,7 +22,7 @@ enum CargoCLI {
     private static let usage = """
     cargoctl: inspect and drive the running Cargo resident. Output is JSON.
 
-      status                   build, Put.io state, disk, counts
+      status                   build, Put.io state, disk, counts, key-frame pre-scan progress
       transfers | files | media | jobs | history | library | watchlist | subscriptions | ledger | theater
                                one list from the resident's snapshot
       theater share <path-or-library-id> [--title <text>] [--days <n>] [--views <n>] [--viewers <n>] [--no-download] [--season <n> --episode <n>]
@@ -842,6 +842,10 @@ enum CargoCLI {
             counts[name] = (snapshot[key] as? [Any])?.count ?? 0
         }
         result["counts"] = counts
+        // An older resident has no key-frame route. Status still answers.
+        if let keyframes = try? await residentData(path: "/v1/diagnostics/keyframes") {
+            result["keyframeScan"] = keyframes
+        }
         return result
     }
 

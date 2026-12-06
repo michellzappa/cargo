@@ -87,6 +87,7 @@ extension CargoCoordinator {
         runLibraryCleanupIfNeeded(libraryChanged: libraryChanged)
         scheduleFileHealthPass()
         scheduleLocalVideoArtPass()
+        scheduleKeyframePrescan()
     }
 
     /// Builds the disk summary, adds today's sample to the history and warns once.

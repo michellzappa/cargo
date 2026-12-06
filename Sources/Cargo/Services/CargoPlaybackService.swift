@@ -269,11 +269,9 @@ actor CargoPlaybackSessionStore {
             return sidecar.path.hasPrefix(root.path + "/")
         }
 
-        let ext = target.fileURL.pathExtension.lowercased()
         // AVPlayer handles H.264 and AAC/MP3 in QuickTime containers reliably.
         // Theater's browser-oriented WebM check is intentionally broader.
-        let nativeContainer = ["mp4", "m4v", "mov"].contains(ext)
-        let canPlayDirectly = nativeContainer && probe.isDirectPlayCompatible
+        let canPlayDirectly = CargoVODPlanner.playsDirectly(pathExtension: target.fileURL.pathExtension, probe: probe)
         let hasSidecarTracks = safeTracks.contains { $0.source == .sidecar }
         let needsHLS = !canPlayDirectly || hasSidecarTracks
         let canUseHLS = TheaterMediaEngine.ffmpegPath() != nil

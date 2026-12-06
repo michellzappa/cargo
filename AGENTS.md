@@ -266,6 +266,15 @@ one full screen cover, so a new session never closes the player. Apple TV
 shows no connection toast over the video: a control outage does not stop a
 stream, and any resident answer clears a stale warning.
 
+`CargoKeyframePrescan` fills the key-frame index cache of `CargoVODHLS`
+before the first play. After each library scan the coordinator sends every
+video file to it, newest title first. It works one file at a time, skips a
+file with a cached index and a file that plays directly or is transcoded
+(`CargoVODPlanner.needsKeyframeIndex`), and waits while a stream plays. A
+file it settled is not tried again until Cargo restarts or the file changes.
+`cargoctl status` shows its progress under `keyframeScan`
+(`/v1/diagnostics/keyframes`).
+
 H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
