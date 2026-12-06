@@ -847,6 +847,8 @@ final class CargoRemoteController: CargoRemoteControlling {
         case .organizeLocalJob(let id):
             _ = try await coordinator.organizeLocalJobRouted(jobID: id)
             await coordinator.scanLibrary()
+        case .skipInboxJob(let id):
+            try coordinator.skipInboxJob(jobID: id)
         case .saveShelf(let shelf):
             try coordinator.saveShelf(shelf)
         case .removeShelf(let id):

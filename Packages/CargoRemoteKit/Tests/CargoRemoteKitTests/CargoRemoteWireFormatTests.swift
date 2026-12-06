@@ -37,7 +37,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testEveryCommandKeepsItsWireFormat() throws {
         let fixtures = try commandFixtures()
-        XCTAssertEqual(fixtures.count, 50)
+        XCTAssertEqual(fixtures.count, 51)
         for (name, json) in fixtures {
             let command = try decoder.decode(CargoRemoteCommand.self, from: Data(json.utf8))
             let encoded = String(decoding: try encoder.encode(command), as: UTF8.self)
@@ -50,7 +50,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: Data(fixture.json.utf8)) as? [String: Any]
             return object?["type"] as? String
         })
-        XCTAssertEqual(types.count, 40)
+        XCTAssertEqual(types.count, 41)
         XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "editPersonalCatalog", "youtubeGet", "youtubeFollow", "youtubeUnfollow"]))
     }
 
@@ -71,6 +71,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             ("moveToShelf", .moveToShelf(libraryItemID: "movie:a", shelfID: "docs")),
             ("moveToShelf_nil", .moveToShelf(libraryItemID: "movie:a", shelfID: nil)),
             ("removeShelf", .removeShelf(id: "docs")),
+            ("skipInboxJob", .skipInboxJob(id: id)),
             ("setSubscriptionPaused", .setSubscriptionPaused(id: id, paused: true)),
             ("refreshSubscriptionSchedule_default", .refreshSubscriptionSchedule()),
             ("createTheaterShare_path", .createTheaterShare(

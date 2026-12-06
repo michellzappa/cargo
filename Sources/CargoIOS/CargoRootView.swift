@@ -1998,8 +1998,12 @@ struct CargoInboxView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.inbox") private var sort: CargoListSort = .newest
 
+    private var jobs: [CargoRemoteSyncJob] {
+        (model.snapshot?.syncJobs ?? []).filter { !model.undoQueue.hides(.inboxFile($0.id.uuidString)) }
+    }
+
     var body: some View {
-        List(sort.ordered(model.snapshot?.syncJobs ?? [], date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
+        List(sort.ordered(jobs, date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
                 VStack(alignment: .leading, spacing: 4) {
                     CargoMediaLine(
                         title: job.displayName ?? model.displayTitle(for: job.name),
@@ -2027,11 +2031,27 @@ struct CargoInboxView: View {
                         Button("Reveal in Library", systemImage: "film.stack") { model.requestedLibraryItem = item }
                     }
                     CargoCopyAction(title: "Copy Name", value: job.displayName ?? model.displayTitle(for: job.name))
+                    if job.status == .needsReview {
+                        Divider()
+                        skipButton(job)
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if job.status == .needsReview { skipButton(job) }
                 }
             }
+            .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Inbox")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+    }
+
+    /// Skip moves the file to the Trash on the resident Mac, after the undo delay.
+    private func skipButton(_ job: CargoRemoteSyncJob) -> some View {
+        Button("Skip", systemImage: "trash", role: .destructive) {
+            model.executeWithUndo(.inboxFile(job.id.uuidString), command: .skipInboxJob(id: job.id))
+        }
+        .disabled(!model.isConnected)
     }
 }
 

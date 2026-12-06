@@ -971,12 +971,9 @@
         "mac": "ships",
         "ios": "ships",
         "tv": "no",
-        "cli": "partial"
+        "cli": "ships"
       },
-      "refs": [
-        "cargo#286"
-      ],
-      "notes": "cargoctl inbox lists, organizes and clears failed entries. Skip has no resident action yet (cargo#286)."
+      "notes": "Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). cargoctl inbox lists, organizes, skips and clears failed entries."
     },
     {
       "id": "organize-auto",

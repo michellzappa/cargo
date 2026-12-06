@@ -1186,6 +1186,7 @@ final class CargoTests: XCTestCase {
             .deleteRemoteFile(remoteFileID: 45),
             .enqueueLocalSync(remoteFileID: 99),
             .organizeLocalJob(id: UUID()),
+            .skipInboxJob(id: UUID()),
             .refreshWatchlist,
             .refreshPersonalWatchlist(url: "https://www.imdb.com/user/ur123/watchlist/"),
             .clearFailedJobs,
@@ -2139,6 +2140,37 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(job.status, .completed)
         XCTAssertEqual(job.destination?.hasSuffix("Movies/Arrival (2016).mkv"), true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: job.destination!))
+    }
+
+    @MainActor
+    func testSkipInboxRefusesFilesOutsideTheInbox() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoSkipTests-\(UUID().uuidString)", isDirectory: true)
+        let stateURL = directory.appendingPathComponent("state.json")
+        let libraryRoot = directory.appendingPathComponent("Library", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = libraryRoot.appendingPathComponent("_Inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let outside = libraryRoot.appendingPathComponent("Movie.mkv")
+        try Data("x".utf8).write(to: outside)
+
+        let store = CargoStore(stateURL: stateURL)
+        var state = store.snapshot()
+        state.settings = CargoSettings(libraryRootPath: libraryRoot.path)
+        let escaping = LocalSyncJob(
+            id: UUID(), remoteFileID: 1, name: "Movie.mkv", status: .needsReview, progress: 1,
+            destination: inbox.appendingPathComponent("../Movie.mkv").path, errorMessage: nil, updatedAt: Date()
+        )
+        state.localJobs = [escaping]
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+
+        XCTAssertThrowsError(try coordinator.skipInboxFile(at: outside))
+        XCTAssertThrowsError(try coordinator.skipInboxFile(at: inbox))
+        XCTAssertThrowsError(try coordinator.skipInboxJob(jobID: escaping.id))
+        XCTAssertThrowsError(try coordinator.skipInboxJob(jobID: UUID()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        XCTAssertEqual(coordinator.state.localJobs.map(\.id), [escaping.id])
     }
 
     @MainActor

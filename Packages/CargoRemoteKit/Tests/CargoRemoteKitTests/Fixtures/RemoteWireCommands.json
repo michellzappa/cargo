@@ -21,6 +21,7 @@
 "deleteRemoteFile": {"remoteFileID":9,"type":"deleteRemoteFile"},
 "enqueueLocalSync": {"remoteFileID":10,"type":"enqueueLocalSync"},
 "organizeLocalJob": {"id":"11111111-1111-1111-1111-111111111111","type":"organizeLocalJob"},
+"skipInboxJob": {"id":"11111111-1111-1111-1111-111111111111","type":"skipInboxJob"},
 "saveShelf": {"shelf":{"folderName":"Docs","genreIDs":[99],"id":"docs","media":"both","name":"Docs"},"type":"saveShelf"},
 "removeShelf": {"shelfID":"docs","type":"removeShelf"},
 "moveToShelf": {"libraryItemID":"movie:a","shelfID":"docs","type":"moveToShelf"},

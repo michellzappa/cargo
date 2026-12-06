@@ -137,7 +137,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | Transfers: list, add by link, retry | ✓ | ✓ | – | ✓ |  |
 | Put.io files and trash | ✓ | ✓ | – | ✓ |  |
-| Inbox: review and organize downloaded files | ✓ | ✓ | – | ◐ | cargoctl inbox lists, organizes and clears failed entries. Skip has no resident action yet (cargo#286). cargo#286 |
+| Inbox: review and organize downloaded files | ✓ | ✓ | – | ✓ | Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). cargoctl inbox lists, organizes, skips and clears failed entries. |
 | Organize identified files into Movies, TV Shows and shelves | ✓ | – | – | – | The resident does it by itself. Settings choose the steps. |
 | Verify the local copy before Put.io trash | ✓ | – | – | – |  |
 
