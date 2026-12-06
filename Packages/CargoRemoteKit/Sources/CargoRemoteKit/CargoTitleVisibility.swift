@@ -25,7 +25,7 @@ public enum CargoTitleVisibility {
     /// visible and carries an "Up to S3E4" badge.
     public static func isVisible(_ state: CargoTitleState, in context: Context, showWatched: Bool = false) -> Bool {
         // The Watchlist hides a title that waits for the trash, went to the trash and was not saved again,
-        // or has a dismissed imported row and no Cargo save.
+        // is Not Interested, or has a dismissed imported row and no Cargo save.
         if context == .watchlist { return !state.isHiddenFromWatchlist }
         guard context == .discover else { return true }
         if state.isNotInterested { return false }
