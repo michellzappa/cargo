@@ -177,13 +177,22 @@ mz runs the release cut. Agents never run it, never tag and never change
 - A delete the user starts has no confirmation dialog. `CargoUndoQueue` hides
   the item at once, shows an Undo toast, and runs the action after 6 seconds.
   A new delete action goes through the queue, and its list filters on
-  `hides(_:)`. Revoke Link and Clear Activity keep their dialogs.
+  `hides(_:)`. Revoke Link, Revoke Device and Clear Activity keep their dialogs.
 - Connection and transient messages go through the shared toast model
   (`CargoToast` and `CargoConnectionToastRule` in CargoRemoteKit). Each app
   has one host. Do not add banners or one-off toasts. The undo queue feeds the
   same stack.
 - The Put.io token and the OpenSubtitles password live in the Keychain.
   Never write them to the JSON state file or to logs.
+- Each paired device has its own token (`CargoPairedDevices`). The resident
+  issues it at pairing (screen code or QR, pairing link, Copy new token) and
+  keeps only its SHA-256 in `state.json`. Never store, return or log a raw
+  device token after the one response that hands it out. The shared resident
+  token still opens the API for old clients until mz rotates it, and the
+  resident records which clients still use it. `cargoctl` signs every call
+  with the CLI token. Listing and Revoke are local only
+  (`/v1/local/devices`, CLI token): `cargo-mcp` lists paired devices but never
+  revokes one.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 

@@ -279,4 +279,15 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         let event = try decoder.decode(CargoRemoteEvent.self, from: Data(expected.utf8))
         XCTAssertEqual(String(decoding: try encoder.encode(event), as: UTF8.self), expected)
     }
+
+    /// A screen collects its own device token in this body. Old screens read
+    /// the same shape, so the field names must not change.
+    func testPairingStatusKeepsItsWireFormat() throws {
+        let expected = try fixture("RemoteWirePairingStatus")
+        let status = try decoder.decode(CargoScreenPairingStatus.self, from: Data(expected.utf8))
+        XCTAssertEqual(status, CargoScreenPairingStatus(state: .approved, token: "device-token-for-one-screen"))
+        XCTAssertEqual(String(decoding: try encoder.encode(status), as: UTF8.self), expected)
+        let pending = String(decoding: try encoder.encode(CargoScreenPairingStatus(state: .pending)), as: UTF8.self)
+        XCTAssertEqual(pending, #"{"state":"pending"}"#)
+    }
 }

@@ -9,8 +9,10 @@ within a week.
 
 ## In scope
 
-- The Mac resident's remote API (`/v1/...`) over Tailscale: pairing, client
-  tokens, the commands a paired client can send.
+- The Mac resident's remote API (`/v1/...`) over Tailscale: pairing, the
+  token of each paired device and the shared resident token, the commands a
+  paired client can send. The resident stores only a hash of each device
+  token.
 - Theater links: what a link can serve, link expiry and revocation.
 - Credentials: the Put.io token, the OpenSubtitles password and client tokens
   in the Keychain. They must never reach the state file, logs or the wire.

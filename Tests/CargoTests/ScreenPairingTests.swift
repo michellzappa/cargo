@@ -169,7 +169,10 @@ final class ScreenPairingTests: XCTestCase {
         let approved = try await call(router, "POST", "/v1/pairing/poll", body: pollBody)
         let data = try XCTUnwrap(approved.json["data"] as? [String: Any])
         XCTAssertEqual(data["state"] as? String, "approved")
-        XCTAssertEqual(data["token"] as? String, "resident-token")
+        // The screen gets its own device token, never the shared resident token.
+        let deviceToken = try XCTUnwrap(data["token"] as? String)
+        XCTAssertNotEqual(deviceToken, "resident-token")
+        XCTAssertEqual(deviceToken.count, 43)
 
         let again = try await call(router, "POST", "/v1/pairing/poll", body: pollBody)
         let second = try XCTUnwrap(again.json["data"] as? [String: Any])

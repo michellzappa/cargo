@@ -79,10 +79,10 @@ final class CargoScreenPairingStore {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    nonisolated static func sanitizedName(_ raw: String) -> String {
+    nonisolated static func sanitizedName(_ raw: String, fallback: String = "Apple TV") -> String {
         let cleaned = String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "Apple TV" : String(cleaned.prefix(40))
+        return cleaned.isEmpty ? fallback : String(cleaned.prefix(40))
     }
 
     nonisolated static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
@@ -154,6 +154,12 @@ final class CargoScreenPairingStore {
         case .expired:
             return .expired
         }
+    }
+
+    /// The name and platform of a request, for the device token the resident
+    /// issues when the screen collects its approval.
+    func screen(for requestID: UUID) -> (name: String, platform: String?)? {
+        records[requestID].map { ($0.screenName, $0.platform) }
     }
 
     // MARK: Approver side (bearer token)

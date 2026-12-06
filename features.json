@@ -1212,15 +1212,16 @@
       "name": "One token for each paired device",
       "area": "Settings and pairing",
       "surfaces": {
-        "mac": "planned",
+        "mac": "ships",
         "ios": "no",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
         "cargo#73",
         "cargo#7"
-      ]
+      ],
+      "notes": "The resident keeps only a hash of each device token. iPhone and Apple TV get their own token at pairing and need no change. cargo-mcp lists paired devices but cannot revoke one."
     },
     {
       "id": "second-mac",

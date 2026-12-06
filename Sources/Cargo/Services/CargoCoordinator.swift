@@ -109,6 +109,8 @@ final class CargoCoordinator {
     let appleTVPlayback: AppleTVPlaybackService
     /// tvOS screens the resident remembers, persisted in state.json.
     let knownScreens: CargoKnownScreens
+    /// One token for each paired device. state.json holds only the token hashes.
+    let pairedDevices: CargoPairedDevices
     private(set) lazy var screenWaker = CargoCompanionWaker(service: appleTVPlayback) { [weak self] kind, title, detail in
         self?.recordHistory(kind: kind, title: title, detail: detail)
     }
@@ -227,6 +229,7 @@ final class CargoCoordinator {
         self.youtubeKeySet = keychain.readYouTubeKey()?.isEmpty == false
         self.state = store.snapshot()
         self.knownScreens = CargoKnownScreens(screens: self.state.knownScreens)
+        self.pairedDevices = CargoPairedDevices(state: self.state.pairedDevices)
         self.appleTVPlayback = AppleTVPlaybackService()
         self.remotePresenceRegistry.knownScreens = { [knownScreens = self.knownScreens] in
             knownScreens.sorted().map { CargoRemoteKnownScreen(id: $0.id, name: $0.name, lastSeenAt: $0.lastSeenAt) }
@@ -236,6 +239,11 @@ final class CargoCoordinator {
             self.state.knownScreens = screens
             self.persistQuietly()
             self.scheduleChangeNotification()
+        }
+        self.pairedDevices.onChange = { [weak self] devices in
+            guard let self else { return }
+            self.state.pairedDevices = devices
+            self.persistQuietly()
         }
         self.appleTVPlayback.onChange = { [weak self] in
             self?.scheduleChangeNotification()
@@ -379,10 +387,18 @@ final class CargoCoordinator {
         try keychain.ensureRemoteAPIToken()
     }
 
-    func rotateRemoteAPIToken() throws -> String {
-        let token = try keychain.rotateRemoteAPIToken()
+    /// Replaces the shared token. Every client that still uses it must pair
+    /// again. Devices with their own token keep working.
+    func rotateRemoteAPIToken() throws {
+        _ = try keychain.rotateRemoteAPIToken()
+        pairedDevices.forgetSharedTokenUsers()
         scheduleChangeNotification()
-        return token
+    }
+
+    /// A new device token for a pairing link or a copied token. The caller
+    /// hands it out once. Cargo keeps only its hash.
+    func issueDeviceToken(name: String, method: CargoPairingMethod) -> String {
+        pairedDevices.issue(name: name, platform: nil, method: method).token
     }
 
     func persist() throws {

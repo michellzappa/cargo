@@ -126,6 +126,9 @@ enum CargoCLI {
       youtube key set          read the YouTube Data API key from stdin and save it in the Keychain: pbpaste | cargoctl youtube key set
       youtube key clear        remove the YouTube Data API key
       devices                  every device: the resident, connected Macs, iPhones and Apple TVs, and offline screens
+      devices paired           every paired device with its own token: name, platform, paired and last seen, and the
+                               clients that still use the shared resident token. Never prints a token.
+      devices revoke <id>      cut one paired device. Its token stops working at once. The others stay connected.
       streams                  Mac CPU and Cargo's share of it (ffmpeg apart), and every active stream: title, screen,
                                mode (direct, remux, transcode), delivered rate now, source resolution, codec and bitrate
       players                  the player state of every connected screen
@@ -311,7 +314,22 @@ enum CargoCLI {
         case "state":
             return try await residentSnapshot()
         case "devices":
-            return filtered(try await devices(), options: options)
+            switch arguments.dropFirst().first {
+            case nil:
+                return filtered(try await devices(), options: options)
+            case "paired":
+                return try await residentData(path: CargoRemoteAPIRouter.localDevicesPath, localOnly: true)
+            case "revoke":
+                guard arguments.count == 3, let id = UUID(uuidString: arguments[2]) else {
+                    throw Failure(message: "Use cargoctl devices revoke <id>. Run cargoctl devices paired for the IDs.")
+                }
+                let body = try JSONEncoder().encode(CargoRevokeDeviceRequest(id: id))
+                return try await residentData(
+                    path: CargoRemoteAPIRouter.localDevicesRevokePath, method: "POST", body: body, localOnly: true
+                )
+            default:
+                throw Failure(message: "Use cargoctl devices, cargoctl devices paired or cargoctl devices revoke <id>.")
+            }
         case "streams":
             return try await residentData(path: "/v1/diagnostics/streams")
         case "players":
@@ -702,10 +720,12 @@ enum CargoCLI {
     private static func residentData(
         path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 120, localOnly: Bool = false
     ) async throws -> Any {
-        // The local-only routes take the CLI token. Paired clients never get it.
-        let token = localOnly ? KeychainStore().readLocalCLIToken() : KeychainStore().readRemoteAPIToken()
-        guard let token, !token.isEmpty else {
-            throw Failure(message: "Could not read the resident API token from Keychain. Open Cargo once, then retry.")
+        // Every call takes the CLI token, so cargoctl does not depend on the
+        // shared resident token. Paired clients never get the CLI token, and
+        // the resident accepts it only from this Mac. `localOnly` marks the
+        // routes that accept nothing else.
+        guard let token = KeychainStore().readLocalCLIToken(), !token.isEmpty else {
+            throw Failure(message: "Could not read the CLI token from Keychain. Open Cargo once, then retry.")
         }
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)\(path)")!)
         request.httpMethod = method

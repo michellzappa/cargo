@@ -212,6 +212,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 controller: remoteAPIController,
                 token: token,
                 localCLIToken: localCLIToken,
+                pairedDevices: coordinator.pairedDevices,
                 eventFeed: remoteAPIEventFeed,
                 presenceRegistry: coordinator.remotePresenceRegistry,
                 playerRegistry: remotePlayerRegistry,
