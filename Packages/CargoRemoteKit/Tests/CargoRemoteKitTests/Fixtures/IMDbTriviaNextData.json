@@ -1,0 +1,54 @@
+{
+  "props": {
+    "pageProps": {
+      "tconst": "tt0111161",
+      "contentData": {
+        "entityMetadata": { "id": "tt0111161", "titleText": { "text": "The Shawshank Redemption" } },
+        "categories": [
+          {
+            "id": "uncategorized",
+            "name": "Uncategorized",
+            "section": {
+              "total": 2,
+              "items": [
+                {
+                  "id": "tr0000001",
+                  "htmlContent": "Stephen King sold the rights for <a href=\"/name/nm0000175/\">$1</a>.<br/>He never cashed the check.",
+                  "userVotingProps": { "interestScore": { "usersInterested": 312, "usersVoted": 340 } }
+                },
+                {
+                  "id": "tr0000002",
+                  "htmlContent": "Shot at the Ohio State Reformatory &amp; nearby &quot;Mansfield&quot; &#8212; in 1993.",
+                  "userVotingProps": { "interestScore": { "usersInterested": 120, "usersVoted": 150 } }
+                }
+              ]
+            }
+          },
+          {
+            "id": "director-trademark",
+            "name": "Director trademark",
+            "section": {
+              "items": [
+                { "id": "tr0000003", "htmlContent": "A long tracking shot opens the film." }
+              ]
+            }
+          },
+          {
+            "id": "spoilers",
+            "name": "Spoilers",
+            "section": {
+              "items": [
+                {
+                  "id": "tr0000004",
+                  "htmlContent": "The poster hides the tunnel.",
+                  "userVotingProps": { "interestScore": { "usersInterested": 99, "usersVoted": 100 } }
+                },
+                { "id": "tr0000001", "htmlContent": "A repeated item is skipped." }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

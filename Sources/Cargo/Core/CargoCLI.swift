@@ -72,6 +72,10 @@ enum CargoCLI {
       state                    the whole snapshot
       personal-catalog         watched state, Not Interested marks and viewing history
       title-state <key>        one title's state: Library, stage, Watchlist, watched, Not Interested, series progress
+      trivia <imdb-id> [--refresh]
+                               the IMDb trivia of one title: text, spoiler flag, category and interest votes.
+                               The resident reads the IMDb page in a hidden web view and caches it 7 days
+                               (1 hour after a failed read). --refresh reads IMDb again.
       not-interested           titles marked Not Interested, newest first
       not-interested add|remove <typed-tmdb-key>
                                hide a title from Discover, or bring it back. Never starts a download.
@@ -405,6 +409,8 @@ enum CargoCLI {
             return filtered(try await residentData(path: "/v1/screens"), options: options)
         case "wake":
             return try await wake(Array(arguments.dropFirst()))
+        case "trivia":
+            return try await trivia(Array(arguments.dropFirst()))
         case "title-state":
             return try await titleState(Array(arguments.dropFirst()))
         case "not-interested":
@@ -463,6 +469,23 @@ enum CargoCLI {
     }
 
     // MARK: - Resident API
+
+    /// `trivia <imdb-id> [--refresh]`. Parses the arguments without the resident, so tests can call it.
+    static func triviaRequest(from arguments: [String]) throws -> CargoTitleTriviaRequest {
+        let usage = "Use cargoctl trivia <IMDb ID such as tt0111161> [--refresh]."
+        let refresh = arguments.contains("--refresh")
+        let words = arguments.filter { $0 != "--refresh" }
+        guard words.count == 1, let imdbID = CargoTitleTriviaRequest(imdbID: words[0]).validIMDbID else {
+            throw Failure(message: usage)
+        }
+        return CargoTitleTriviaRequest(imdbID: imdbID, refresh: refresh ? true : nil)
+    }
+
+    private static func trivia(_ arguments: [String]) async throws -> Any {
+        let body = try JSONEncoder().encode(try triviaRequest(from: arguments))
+        return try await residentData(path: CargoTitleTriviaRequest.path, method: "POST", body: body)
+    }
+
 
     /// Builds a `CargoDiscoverQuery` from flags. Pure, so tests can call it.
     static func discoverQuery(from arguments: [String]) throws -> CargoDiscoverQuery {

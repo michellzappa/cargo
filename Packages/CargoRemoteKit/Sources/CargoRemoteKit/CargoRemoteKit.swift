@@ -2415,6 +2415,17 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post("v1/youtube/video", body: CargoYouTubeVideoRequest(videoID: videoID))
     }
 
+    /// The IMDb trivia of a title. The resident reads the IMDb page and caches the answer for 7 days
+    /// (1 hour after a failed read). A read can wait behind other titles, so the timeout is long.
+    public func titleTrivia(imdbID: String, refresh: Bool = false) async throws -> CargoTitleTrivia {
+        let request = CargoTitleTriviaRequest(imdbID: imdbID, refresh: refresh ? true : nil)
+        guard let valid = request.validIMDbID else { throw ClientError.invalidRequest }
+        return try await post(
+            String(CargoTitleTriviaRequest.path.dropFirst()),
+            body: CargoTitleTriviaRequest(imdbID: valid, refresh: request.refresh), timeout: 90
+        )
+    }
+
     /// One channel and one page of its uploads. Pass the token of the last page to read the next one.
     public func youtubeChannel(_ channel: String, pageToken: String? = nil) async throws -> CargoYouTubeChannelPage {
         guard CargoYouTubeChannelRef(channel) != nil else { throw ClientError.invalidRequest }
@@ -2570,6 +2581,12 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     /// A screen posts its own state. The resident takes the screen ID from the client header.
     public func postPlayerState(_ state: CargoRemotePlayerState) async throws -> CargoRemotePlayerState {
         try await post("v1/players/state", body: state)
+    }
+
+    /// A screen tells the resident that it is no longer a screen, for example
+    /// when the iPhone player closes. The resident drops its state and queue.
+    public func withdrawPlayerState() async throws {
+        let _: CargoRemotePlayerWithdrawal = try await post("v1/players/state/withdraw", body: CargoRemotePlayerWithdrawal(), timeout: 5)
     }
 
     public func players() async throws -> [CargoRemotePlayerState] { try await get("v1/players") }

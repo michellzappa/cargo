@@ -85,7 +85,8 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                         onClose: { session = nil },
                         onPlayNext: nextEpisode(after: openedRequest).map { next in
                             { session = nil; request = next }
-                        }
+                        },
+                        onReplace: { next in await replace(loaded, with: next) }
                     )
                     .id(loaded.id)
                 }
@@ -98,6 +99,22 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
             } message: {
                 Text(error ?? "")
             }
+    }
+
+    /// Plays another title or episode in the open player, for a play or Next
+    /// Episode command from another device (#65). The cover stays open: only
+    /// the player view inside it changes, as after a recovery.
+    private func replace(_ old: CargoRemotePlaybackSession, with next: CargoPlaybackRequest) async -> Bool {
+        guard session?.id == old.id, let fresh = try? await model.startPlayback(next) else { return false }
+        guard session?.id == old.id else {
+            await model.closePlayback(fresh)
+            return false
+        }
+        startPosition = next.startPosition
+        openedRequest = next
+        recoveries = 0
+        session = fresh
+        return true
     }
 
     /// Opens a new session for the same item and resumes at `position`.
@@ -130,6 +147,8 @@ struct CargoIOSMoviePlayerView: View {
     let onClose: () -> Void
     /// Plays the next episode of the show, or nil when the title has none on the SSD (#334).
     var onPlayNext: (() -> Void)?
+    /// Opens another title in this player. False: refused.
+    var onReplace: (CargoPlaybackRequest) async -> Bool = { _ in false }
 
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -158,6 +177,8 @@ struct CargoIOSMoviePlayerView: View {
     @State private var reconnecting = false
     @State private var stallStartedAt: Date?
     @State private var recoveryTask: Task<Void, Never>?
+    /// This player as a Cargo screen while it is open (#65).
+    @State private var screenPlayer = CargoIOSScreenPlayer()
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
     private var subtitlePreferenceValue = "system"
 
@@ -360,7 +381,10 @@ struct CargoIOSMoviePlayerView: View {
                 }
             }
         }
+        .onAppear(perform: connectScreen)
         .onDisappear {
+            model.detachScreenPlayer(screenPlayer)
+            screenPlayer.clear()
             recoveryTask?.cancel()
             let report = checkpointPosition()
             let didComplete = completed
@@ -555,6 +579,7 @@ struct CargoIOSMoviePlayerView: View {
     }
 
     private func seek(to position: Double) {
+        guard failure == nil else { return }
         let target = min(max(position, 0), duration ?? .infinity)
         controlActivity += 1
         if let duration, target < duration { completed = false }
@@ -568,6 +593,88 @@ struct CargoIOSMoviePlayerView: View {
             return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
         }
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    // MARK: Screen role (#65)
+
+    /// Makes this player a Cargo screen. Other devices list it and send it
+    /// commands while it is open and the app runs in front.
+    private func connectScreen() {
+        let bridge = screenPlayer
+        bridge.report = { currentScreenReport() }
+        bridge.onPause = { remotePause() }
+        bridge.onResume = { remoteResume() }
+        bridge.onSeek = { seconds in if ready { seek(to: seconds) } }
+        bridge.onSubtitle = { trackID in selectSubtitle(trackID: trackID) }
+        bridge.onAudio = { trackID in selectAudio(trackID: trackID) }
+        bridge.onSleepTimer = { setting in sleepTimer = CargoSleepTimer(setting, now: Date()) }
+        bridge.onPlay = { next in await onReplace(next) }
+        bridge.onClose = { onClose() }
+        model.attachScreenPlayer(bridge)
+    }
+
+    private func currentScreenReport() -> CargoScreenPlayerReport {
+        let item = player?.currentItem
+        let status: CargoRemotePlayerStatus
+        if failure != nil {
+            status = .failed
+        } else if completed {
+            status = .ended
+        } else if !ready || reconnecting {
+            status = .loading
+        } else {
+            status = player?.timeControlStatus == .paused ? .paused : .playing
+        }
+        var position = 0.0
+        if let seconds = player?.currentTime().seconds, seconds.isFinite, seconds >= 0 { position = seconds }
+        return CargoScreenPlayerReport(
+            status: status,
+            libraryItemID: request?.itemID ?? model.libraryItemID(forPlayback: session),
+            title: session.title,
+            season: session.season,
+            episode: session.episode,
+            positionSeconds: position,
+            durationSeconds: duration,
+            subtitleTrackID: CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: item),
+            audioTrackID: CargoScreenTracks.selectedAudioID(in: audioGroup, item: item),
+            subtitleTracks: CargoScreenTracks.subtitleTracks(in: subtitleGroup),
+            audioTracks: CargoScreenTracks.audioTracks(in: audioGroup),
+            failure: failure,
+            sleepTimer: sleepTimer
+        )
+    }
+
+    private func remotePause() {
+        guard let player, player.timeControlStatus != .paused else { return }
+        player.pause()
+        checkpoint()
+    }
+
+    private func remoteResume() {
+        guard let player, ready, failure == nil, player.timeControlStatus == .paused else { return }
+        togglePlayback()
+    }
+
+    /// Selects the exact track a remote names and keeps its language as the
+    /// subtitle choice, as the Subtitles menu does. Nil turns subtitles off.
+    private func selectSubtitle(trackID: String?) {
+        guard let item = player?.currentItem, let group = subtitleGroup else { return }
+        guard let trackID else {
+            chooseSubtitlePreference(.off)
+            return
+        }
+        guard let option = CargoScreenTracks.subtitleOption(trackID, in: group) else { return }
+        item.select(option, in: group)
+        let preference = CargoPlaybackSubtitlePreference.languageCode(from: option.extendedLanguageTag)
+            .map(CargoPlaybackSubtitlePreference.language) ?? .system
+        subtitlePreferenceValue = preference.storageValue
+    }
+
+    private func selectAudio(trackID: String) {
+        guard let item = player?.currentItem, let group = audioGroup,
+              let option = CargoScreenTracks.audioOption(trackID, in: group) else { return }
+        item.select(option, in: group)
+        selectedAudio = option
     }
 
     /// Moves playback to a screen at the current position. This player closes
@@ -821,5 +928,48 @@ private struct CargoAVKitMoviePlayer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player { controller.player = player }
+    }
+}
+
+/// The open iPhone player as a Cargo screen (#65). The player view fills in
+/// the closures. `CargoScreenChannel` runs remote commands through it.
+@MainActor
+final class CargoIOSScreenPlayer: CargoScreenPlayer {
+    var report: @MainActor () -> CargoScreenPlayerReport = { CargoScreenPlayerReport(status: .loading) }
+    var onPause: @MainActor () -> Void = {}
+    var onResume: @MainActor () -> Void = {}
+    var onSeek: @MainActor (Double) -> Void = { _ in }
+    var onSubtitle: @MainActor (String?) -> Void = { _ in }
+    var onAudio: @MainActor (String) -> Void = { _ in }
+    var onSleepTimer: @MainActor (CargoSleepTimerSetting) -> Void = { _ in }
+    var onPlay: @MainActor (CargoPlaybackRequest) async -> Bool = { _ in false }
+    var onClose: @MainActor () -> Void = {}
+
+    var screenReport: CargoScreenPlayerReport { report() }
+
+    func pause() { onPause() }
+    func resume() { onResume() }
+    func seek(to seconds: Double) async { onSeek(seconds) }
+    func skip(by seconds: Double) async { onSeek(report().positionSeconds + seconds) }
+    func selectSubtitle(trackID: String?) { onSubtitle(trackID) }
+    func selectAudio(trackID: String) { onAudio(trackID) }
+    func setSleepTimer(_ setting: CargoSleepTimerSetting) { onSleepTimer(setting) }
+
+    /// Opens another title in this player. False: refused.
+    func play(_ request: CargoPlaybackRequest) async -> Bool { await onPlay(request) }
+
+    func close() { onClose() }
+
+    /// Drops the closures when the player view goes, so the view state is freed.
+    func clear() {
+        report = { CargoScreenPlayerReport(status: .loading) }
+        onPause = {}
+        onResume = {}
+        onSeek = { _ in }
+        onSubtitle = { _ in }
+        onAudio = { _ in }
+        onSleepTimer = { _ in }
+        onPlay = { _ in false }
+        onClose = {}
     }
 }

@@ -1,0 +1,3 @@
+"trivia": {"fetchedAt":"2026-12-06T10:00:00Z","imdbID":"tt0111161","items":[{"category":"Cameo","id":"tr0000001","interested":312,"isSpoiler":false,"text":"A plain fact & a \"quote\".","votes":340},{"id":"tr0000002","isSpoiler":true,"text":"The ending."}],"sourceURL":"https:\/\/www.imdb.com\/title\/tt0111161\/trivia\/"}
+"failed": {"fetchedAt":"2026-12-06T10:00:00Z","imdbID":"tt0111161","items":[],"reason":"IMDb did not answer in 25 seconds.","sourceURL":"https:\/\/www.imdb.com\/title\/tt0111161\/trivia\/"}
+"request": {"imdbID":"tt0111161","refresh":true}

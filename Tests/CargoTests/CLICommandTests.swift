@@ -113,4 +113,20 @@ final class CLICommandTests: XCTestCase {
         )
         XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_settings", input: ["action": "secret"]))
     }
+
+    func testTriviaCommandTakesOneIMDbIDAndRefresh() throws {
+        XCTAssertEqual(try CargoCLI.triviaRequest(from: ["TT0111161"]), CargoTitleTriviaRequest(imdbID: "tt0111161"))
+        XCTAssertEqual(
+            try CargoCLI.triviaRequest(from: ["--refresh", "tt0111161"]), CargoTitleTriviaRequest(imdbID: "tt0111161", refresh: true)
+        )
+        XCTAssertThrowsError(try CargoCLI.triviaRequest(from: []))
+        XCTAssertThrowsError(try CargoCLI.triviaRequest(from: ["tmdb:movie:603"]))
+        XCTAssertThrowsError(try CargoCLI.triviaRequest(from: ["tt1", "tt2"]))
+        XCTAssertTrue(CargoMCP.toolNames.contains("cargo_title_trivia"))
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_title_trivia", input: ["imdbID": "tt0111161", "refresh": true]),
+            ["trivia", "tt0111161", "--refresh"]
+        )
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_title_trivia", input: ["imdbID": "tt0111161"]), ["trivia", "tt0111161"])
+    }
 }

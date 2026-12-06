@@ -308,6 +308,19 @@ H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
 
+## Title trivia
+
+The title page Trivia section (Mac, iPhone, Apple TV) reads `POST /v1/titles/trivia`
+(`CargoTitleTriviaRequest`, answer `CargoTitleTrivia`). A plain HTTP GET of the IMDb
+trivia page gets a JavaScript challenge (202, empty body), so `CargoIMDbTriviaService`
+loads the page in one hidden `WKWebView` with the default user agent, one title at a
+time, 25 s per title. It reads `__NEXT_DATA__`, else the rendered trivia text, and
+`CargoIMDbTriviaParser` (CargoRemoteKit, pure, unit tested) makes the items. Never fetch
+IMDb from a shell or spoof headers. The cache is one file per IMDb ID in
+`~/Library/Caches/Cargo/imdb-trivia` (Cargo has no sandbox): 7 days for a read with items, 1 hour for a failure. A failure has no items
+and a `reason`, and the resident logs it under category `imdb-trivia` (`cargoctl logs`).
+`cargoctl trivia <imdb-id> [--refresh]` and MCP `cargo_title_trivia` read the same route.
+
 ## Digest and tonight
 
 `cargoctl digest` and `cargoctl tonight` (MCP `cargo_digest`, `cargo_tonight`)
@@ -343,7 +356,8 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   state (`CargoSeriesProgress.status`) comes from TMDB `status` in the Mac
   metadata cache, which the resident passes to `CargoTitleStateIndex` as
   `seriesMetadata`. Search,
-  Library, Watchlist and History show everything. The resident applies it in
+  Library and History show everything. The Watchlist hides what
+  `CargoTitleState.isHiddenFromWatchlist` names (see below). The resident applies it in
   `/v1/discover/query`, trending, recent and genre or company lists, and fills
   the page again after it filters.
 - `CargoTitleMenu` is the one title menu: names, order and groups for every
@@ -375,7 +389,8 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   replaces it, while the page stays open (`snapshot.pageState(for:title:year:)` adds the
   stage). The Watchlist button shows only for a title that is not in the Library. The More
   menu lists the page extras (Start Over, Find Releases, Watch Trailer) first. Never add a
-  flat button for a title action to a page.
+  flat button for a title action to a page. The one exception is the Keep button on the
+  Leaving Soon line (see Watched clean-up).
 - The title artwork is a second entry point for the trailer on iPhone and Apple TV. Apple TV
   has no web view: it streams the trailer through the resident like Play now
   (`CargoTrailerPlay`, only while `isYouTubeReady`), and focus returns to the artwork when
@@ -390,8 +405,11 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
 
 A title is on the Watchlist, watched, or neither, and watched wins. Not
 Interested excludes both: marking it removes the Watchlist entry and clears
-Watched, and marking Watched or adding to the Watchlist clears it. The resident
-enforces this in `CargoCoordinator+PersonalCatalog.swift` and
+Watched, and marking Watched or adding to the Watchlist clears it. A row that
+the imported IMDb list holds leaves the Watchlist too (`onWatchlist` and
+`isHiddenFromWatchlist`), and Undo Not Interested brings it back. Every save
+(title page, Import from Link) goes through `CargoPersonalCatalog.noteSaved`.
+The resident enforces this in `CargoCoordinator+PersonalCatalog.swift` and
 `setIMDbLiteBookmark`. There is no user rating.
 
 The imported IMDb Watchlist is an intake source for Cargo's Watchlist. Cargo

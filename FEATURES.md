@@ -48,7 +48,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Where to watch: streaming availability in your region | ✓ | ✓ | ✓ | ✓ | Provider logo chips with a check badge for your services. Mac and iPhone open the TMDB watch page; Apple TV is info only. An owned Library title skips it. |
 | Ended or returning state on a series page | ✓ | ✓ | ✓ | ✓ | Discover hides an ended series watched to the end. cargoctl title-state shows the status. |
 | One action row on every title page: Play or Get, Watchlist, More | ✓ | ✓ | ✓ | – | Play names the episode it starts. After Get the button shows the transfer until Play replaces it. cargoctl has its own commands. |
-| Trivia and connections | ○ | ○ | – | – | cargo#25 |
+| Trivia from IMDb | ✓ | ✓ | ✓ | ✓ | A Trivia section on the title page: three items, Show All, spoilers hidden until the person asks. The resident reads the IMDb trivia page in a hidden web view, one page at a time, and caches it 7 days (1 hour after a failed read). Apple TV shows focusable cards. No movie connections. cargoctl trivia <imdb-id> [--refresh], MCP cargo_title_trivia. cargo#25 |
 
 ## Watchlist
 
@@ -118,7 +118,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Handoff: move a playing title to another screen | ✓ | ✓ | – | ✓ |  |
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |
 | Tell the controller when a command is not picked up | ✓ | ✓ | – | ✓ | The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts. |
-| iPhone as a screen that others control | – | ○ | – | – | cargo#65 |
+| iPhone as a screen that others control | ✓ | ✓ | – | ✓ | cargo#65 |
 | Profiles on Apple TV | – | – | ○ | – | cargo#175 |
 | Soft gold focus glow behind the active title | – | – | ✓ | – | cargo#268 |
 | Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ◐ | – | cargo#209, cargo#201 |

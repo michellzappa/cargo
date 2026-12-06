@@ -96,6 +96,13 @@ final class CargoClientModel {
     private let clientID: UUID
     private let defaultClientName = "Cargo iPhone"
     private let snapshotCacheURL: URL
+    /// The screen role while the player is open (#65): command long-poll and
+    /// state reports from CargoRemoteKit, the same as on Apple TV.
+    @ObservationIgnored private var screen: CargoScreenChannel!
+    @ObservationIgnored private var screenAPI: CargoRemoteAPIClient?
+    @ObservationIgnored private var localScreenPlayer: CargoIOSScreenPlayer?
+    @ObservationIgnored private var screenWithdrawTask: Task<Void, Never>?
+    @ObservationIgnored private var isInBackground = false
 
     init() {
         residentAddress = UserDefaults.standard.string(forKey: "residentAddress") ?? ""
@@ -112,6 +119,8 @@ final class CargoClientModel {
         let applicationSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         snapshotCacheURL = applicationSupport.appendingPathComponent("CargoIOS/snapshot.json")
         snapshot = Self.readSnapshot(from: snapshotCacheURL)
+        screen = CargoScreenChannel(clientID: clientID, platform: Self.presencePlatform)
+        screen.host = self
     }
 
     /// True after the user chose Disconnect, until the next connect.
@@ -321,6 +330,8 @@ final class CargoClientModel {
         eventRevision = nil
         connectionState = .disconnected
         lastError = nil
+        await withdrawScreen()
+        screen.disconnect()
         if let previousAPI {
             _ = try? await previousAPI.unregisterPresence(clientID: clientID)
         }
@@ -598,6 +609,12 @@ final class CargoClientModel {
         let config = try await api.setServices(services)
         watchlistServiceReport = nil
         return config
+    }
+
+    /// The IMDb trivia of a title, read by the resident. A failed read has no items and a reason.
+    func titleTrivia(imdbID: String) async throws -> CargoTitleTrivia {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.titleTrivia(imdbID: imdbID)
     }
 
     func availability(key: String) async throws -> CargoTitleAvailability {
@@ -912,9 +929,10 @@ final class CargoClientModel {
     // MARK: Play target and remote
 
     /// Screens a controller can play on: online Apple TVs from the snapshot.
+    /// Screens a controller can play on: online Apple TVs, then other
+    /// iPhones whose player is open (`CargoScreenList`). Never this device.
     var onlineScreens: [CargoPlayScreen] {
-        (snapshot?.players ?? [])
-            .filter { $0.platform == "tvOS" }
+        CargoScreenList.targets(snapshot?.players ?? [], excluding: clientID)
             .map { CargoPlayScreen(target: .screen($0.screenID), name: $0.screenName) }
     }
 
@@ -1007,9 +1025,11 @@ final class CargoClientModel {
         }
     }
 
+    /// Screens that play or pause now. This iPhone's own player is not one:
+    /// it never shows in its own mini player.
     var activePlayers: [CargoRemotePlayerState] {
         (snapshot?.players ?? [])
-            .filter { [.playing, .paused, .loading].contains($0.status) }
+            .filter { $0.screenID != clientID && [.playing, .paused, .loading].contains($0.status) }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 
@@ -1073,6 +1093,7 @@ final class CargoClientModel {
     /// Screens a playing title can move to, other than its own screen.
     func handoffTargets(from player: CargoRemotePlayerState) -> [CargoPlayScreen] {
         CargoHandoff.targets(from: player, among: snapshot?.players ?? [])
+            .filter { $0.screenID != clientID }
             .map { CargoPlayScreen(target: .screen($0.screenID), name: $0.screenName) }
     }
 
@@ -1141,6 +1162,66 @@ final class CargoClientModel {
         if !isConnected { connectionLogger.info("Resident connection restored") }
         connectionState = .connected(presence?.residentName ?? "Cargo")
         lastError = nil
+        updateScreenRole()
+    }
+
+    // MARK: Screen role (#65)
+
+    /// The open player calls this when it appears. While it stays open and
+    /// the app runs in front, this iPhone is a screen: other devices list it
+    /// and send it commands.
+    func attachScreenPlayer(_ player: CargoIOSScreenPlayer) {
+        screenWithdrawTask?.cancel()
+        screenWithdrawTask = nil
+        localScreenPlayer = player
+        updateScreenRole()
+        screen.report(force: true)
+    }
+
+    /// The player calls this when it closes. A new session (a recovery, a play
+    /// or Next Episode command) attaches a new player at once, so the iPhone
+    /// stops being a screen only when no player follows within a moment.
+    func detachScreenPlayer(_ player: CargoIOSScreenPlayer) {
+        guard localScreenPlayer === player else { return }
+        localScreenPlayer = nil
+        screen.stop()
+        screenAPI = nil
+        screenWithdrawTask?.cancel()
+        screenWithdrawTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, let self, self.localScreenPlayer == nil else { return }
+            await self.screen.withdraw()
+        }
+    }
+
+    /// The root view calls this when the scene goes to or leaves the
+    /// background. In the background the iPhone is no screen.
+    func setInBackground(_ background: Bool) {
+        guard background != isInBackground else { return }
+        isInBackground = background
+        if background {
+            Task { await withdrawScreen() }
+        } else {
+            updateScreenRole()
+        }
+    }
+
+    private func withdrawScreen() async {
+        let pending = screenWithdrawTask != nil
+        screenWithdrawTask?.cancel()
+        screenWithdrawTask = nil
+        guard pending || screenAPI != nil || screen.isRunning else { return }
+        screenAPI = nil
+        await screen.withdraw()
+    }
+
+    /// Starts the screen role when a player is open, the app runs in front and
+    /// the resident answers. A new resident connection restarts it.
+    private func updateScreenRole() {
+        guard !isInBackground, localScreenPlayer != nil, let api, isConnected else { return }
+        guard !(screen.isRunning && screenAPI === api) else { return }
+        screenAPI = api
+        screen.start(api: api)
     }
 
     private func updateSnapshot(_ value: CargoRemoteSnapshot) {
@@ -1288,4 +1369,49 @@ struct CargoPlayScreen: Identifiable, Equatable {
     let name: String
 
     var id: CargoPlayTarget { target }
+}
+
+// MARK: - Screen host
+
+extension CargoClientModel: CargoScreenHost {
+    var screenPlayer: (any CargoScreenPlayer)? { localScreenPlayer }
+    var screenName: String { defaultClientName }
+    var screenIsInFront: Bool { !isInBackground }
+
+    /// A play or Next Episode command opens the title in the open player.
+    /// `startAt` nil resumes at the saved position.
+    func screenPlay(itemID: String, season: Int?, episode: Int?, startAt: Double?, issuedBy: String) async {
+        let request = CargoPlaybackRequest(
+            itemID: itemID, season: season, episode: episode,
+            startPosition: startAt ?? playbackPosition(itemID: itemID, season: season, episode: episode)
+        )
+        guard let player = localScreenPlayer, await player.play(request) else {
+            screen.reportError("Cargo could not open the title on this iPhone.")
+            screen.report(force: true, pending: (itemID, season, episode))
+            return
+        }
+        // The new player view reports its state when it attaches.
+    }
+
+    func screenStop() {
+        localScreenPlayer?.close()
+    }
+
+    func screenResidentAnswered(_ api: CargoRemoteAPIClient) {
+        guard self.api === api, case .failed = connectionState else { return }
+        markConnected()
+    }
+
+    func screenReregister(_ api: CargoRemoteAPIClient) async -> Bool {
+        guard self.api === api else { return false }
+        let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: Self.presencePlatform)
+        guard let fresh = try? await api.registerPresence(registration), self.api === api else { return false }
+        presence = fresh
+        eventRevision = nil
+        screen.report(force: true)
+        return true
+    }
+
+    /// The iPhone player runs its own sleep timer.
+    func screenTick() {}
 }
