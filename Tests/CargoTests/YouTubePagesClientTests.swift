@@ -52,14 +52,16 @@ final class YouTubePagesClientTests: XCTestCase {
         XCTAssertEqual(log.paths, ["/youtube/v3/videos"])
     }
 
-    func testChannelPageNeverSearchesAndDropsLiveUploads() async throws {
+    func testChannelPageNeverSearchesAndKeepsLiveUploads() async throws {
         let log = Log()
         let youtube = client(log)
         let page = try await youtube.channelPage(channel: "@achannel", pageToken: nil)
         XCTAssertEqual(page.title, "A channel")
         XCTAssertEqual(page.handle, "@achannel")
         XCTAssertEqual(page.subscriberCount, 4_200)
-        XCTAssertEqual(page.uploads.map(\.title), ["One"])
+        // A live upload stays, with a LIVE badge and Play now only (#303).
+        XCTAssertEqual(page.uploads.map(\.title), ["One", "Live"])
+        XCTAssertEqual(page.uploads.last?.isLive, true)
         XCTAssertEqual(page.nextPageToken, "NEXT")
         XCTAssertFalse(log.paths.contains { $0.hasSuffix("/search") })
         let again = try await youtube.channelPage(channel: "@achannel", pageToken: nil)
