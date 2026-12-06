@@ -100,7 +100,7 @@ private struct CargoTVOSSidebarHeader: ViewModifier {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(model.residentName ?? "Cargo")
                         .font(.cargoCardTitle)
-                    Text(model.isConnected ? "Connected" : model.isWaitingForResident ? "Connecting" : "Not connected")
+                    Text(model.isConnected && model.connectionError == nil ? "Connected" : model.isWaitingForResident ? "Connecting" : "Not connected")
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                 }

@@ -29,7 +29,7 @@ struct CargoTVOSShelvesView: View {
                     }
                     shelf("On Your Watchlist", items: model.watchlistLibraryItems.filter { model.showsInHome($0) })
                     shelf("Leaving Soon", items: model.leavingSoon)
-                    shelf("Recently Added", items: model.recentlyAddedForHome().filter { $0.kind != .video }, showsSeriesYear: true)
+                    shelf("Recently Added", items: model.recentlyAddedForHome(), showsSeriesYear: true)
                     let videos = model.recentVideos()
                     if !videos.isEmpty {
                         CargoTVOSShelf(title: "YouTube", firstID: videos.first?.id) {
@@ -44,7 +44,9 @@ struct CargoTVOSShelvesView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoTitleDestination()
-            .task(id: model.isYouTubeReady) {
+            // A launch from the saved snapshot is ready before it connects. Load again once it connects.
+            .task(id: model.isYouTubeReady && model.isConnected) {
+                guard model.isConnected else { return }
                 if model.youtubeDiscoverState == nil { await model.loadYouTubeDiscover(refresh: false) }
             }
         }
@@ -834,8 +836,7 @@ struct CargoTVOSTrashButton: View {
             }
         } else {
             Button(entry.title, systemImage: entry.symbolName, role: .destructive) {
-                model.trashWithUndo(item)
-                onQueued?()
+                if model.trashWithUndo(item) { onQueued?() }
             }
         }
     }
