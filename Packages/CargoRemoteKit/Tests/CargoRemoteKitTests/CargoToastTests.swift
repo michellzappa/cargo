@@ -89,6 +89,44 @@ import Testing
         #expect(rule.nextChange(now: at(12)) == nil)
     }
 
+    private func restoring(_ phase: CargoLinkPhase) -> CargoConnectionToastRule.Input {
+        .init(phase: phase, residentName: "Studio", hasSnapshot: true, isFirstConnect: false, isRestoring: true)
+    }
+
+    @Test func fastRestoreShowsNothing() {
+        var rule = CargoConnectionToastRule()
+        rule.update(restoring(.connecting), now: at(0))
+        #expect(rule.toast(now: at(1)) == nil)
+        #expect(rule.nextChange(now: at(1)) == at(1.5))
+        rule.update(input(.connected), now: at(1.2))
+        #expect(rule.toast(now: at(1.3)) == nil)
+    }
+
+    @Test func slowRestoreSaysConnectingThenConnected() throws {
+        var rule = CargoConnectionToastRule()
+        rule.update(restoring(.connecting), now: at(0))
+        let toast = try #require(rule.toast(now: at(2)))
+        #expect(toast.id == "connection.restoring")
+        #expect(toast.message == "Connecting to Studio…")
+        #expect(!toast.showsProgress)
+        rule.update(input(.connected), now: at(2.5))
+        #expect(rule.toast(now: at(3))?.id == "connection.connected")
+    }
+
+    @Test func failedRestoreStaysUntilTheResidentAnswers() throws {
+        var rule = CargoConnectionToastRule()
+        rule.update(restoring(.connecting), now: at(0))
+        rule.update(restoring(.down), now: at(4))
+        let toast = try #require(rule.toast(now: at(60)))
+        #expect(toast.id == "connection.down")
+        #expect(toast.detail == "Showing saved data")
+        #expect(rule.nextChange(now: at(60)) == nil)
+        rule.update(restoring(.connecting), now: at(75))
+        #expect(rule.toast(now: at(75))?.id == "connection.restoring")
+        rule.update(input(.connected), now: at(76))
+        #expect(rule.toast(now: at(76))?.id == "connection.connected")
+    }
+
     @Test func firstConnectNeverShowsAToast() {
         var rule = CargoConnectionToastRule()
         rule.update(input(.down, first: true), now: at(0))

@@ -6,7 +6,8 @@ struct CargoTVOSRootView: View {
 
     var body: some View {
         Group {
-            if model.isConnected {
+            // A paired TV with saved data opens Home at once, before the resident answers.
+            if model.isConnected || (model.hasSavedResident && model.snapshot != nil) {
                 CargoTVOSHomeView()
             } else if model.hasSavedResident {
                 CargoTVOSReconnectView()
@@ -14,7 +15,16 @@ struct CargoTVOSRootView: View {
                 CargoTVOSPairingView()
             }
         }
-        .task { await model.restoreConnection() }
+        .task {
+            // One loop for the whole launch: Home from saved data and the reconnect
+            // screen both wait on it. It tries again every 15 seconds.
+            await model.restoreConnection()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, model.hasSavedResident, !model.isConnected, !model.isConnecting else { continue }
+                await model.restoreConnection()
+            }
+        }
         // The cover keys on "a player is open", not on the session. A new
         // session (next episode, or a recovery after a resident restart)
         // swaps the player inside the cover and never closes it.
