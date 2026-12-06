@@ -120,14 +120,18 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(state.badges, [.watched(now)])
     }
 
-    func testImportedWatchlistCountsAndCargoCannotRemoveIt() throws {
+    func testImportedWatchlistCountsAndOffersDismiss() throws {
         let title = movie(949, "tt0113277")
         let imported = CargoRemoteWatchlistItem(id: "tt0113277", title: "Heat", year: 1995, titleType: "movie", addedAt: nil)
         let state = index(imported: [imported]).state(for: try XCTUnwrap(title.ref))
         XCTAssertTrue(state.onWatchlist)
+        XCTAssertTrue(state.isImported)
         XCTAssertFalse(state.savedInCargo)
-        let menu = CargoTitleMenu.items(for: state).map(\.action)
-        XCTAssertFalse(menu.contains(.watchlist))
+        let menu = CargoTitleMenu.items(for: state)
+        XCTAssertFalse(menu.map(\.action).contains(.watchlist))
+        XCTAssertEqual(menu.first { $0.action == .dismiss }?.title, "Dismiss from Watchlist")
+        let status = try XCTUnwrap(CargoTitleMenu.sections(for: state).first { $0.kind == .watchStatus })
+        XCTAssertEqual(status.items.map(\.action), [.dismiss, .watched, .notInterested])
     }
 
     func testSeriesProgressAndWatchCount() throws {
@@ -637,5 +641,138 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(CargoNextUp(episode: .init(season: 1, episode: 3), progress: progress, date: nil).playTitle(isSeries: true), "Resume S1 E3")
         XCTAssertEqual(CargoNextUp(episode: .init(season: 1, episode: 1), progress: nil, date: nil).playTitle(isSeries: true), "Play S1 E1")
         XCTAssertEqual(CargoNextUp(episode: .init(season: 1, episode: 3), progress: progress, date: nil).playTitle(isSeries: false), "Resume")
+    }
+
+    // MARK: Imported Watchlist intake and Dismiss
+
+    private func importedRow(addedAt: Date?, tmdb: Int? = nil) -> CargoRemoteWatchlistItem {
+        CargoRemoteWatchlistItem(
+            id: "tt0113277", title: "Heat", year: 1995, titleType: "movie", addedAt: addedAt,
+            metadata: tmdb.map {
+                CargoRemoteTitleMetadata(
+                    tmdbID: $0, imdbID: "tt0113277", mediaType: "movie", posterURL: nil, overview: nil, rating: nil,
+                    externalURL: "", episodeCounts: [:]
+                )
+            }
+        )
+    }
+
+    private func dismissed(at date: Date, title: CargoPersonalTitle? = nil) -> CargoPersonalCatalog {
+        var catalog = CargoPersonalCatalog()
+        XCTAssertTrue(catalog.setDismissed(title ?? movie(nil, "tt0113277"), at: date))
+        return catalog
+    }
+
+    func testDismissHidesImportedRowAndKeepsTheSourceRow() throws {
+        let rows = [importedRow(addedAt: now)]
+        let state = index(dismissed(at: now.addingTimeInterval(60)), imported: rows).state(for: try XCTUnwrap(movie(949, "tt0113277").ref))
+        XCTAssertFalse(state.onWatchlist)
+        XCTAssertFalse(state.isImported)
+        XCTAssertTrue(state.isDismissed)
+        XCTAssertTrue(state.isNoteworthy)
+        XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .watchlist))
+        XCTAssertFalse(state.badges.contains(.onWatchlist))
+        // The source row stays in the imported list. Cargo only hides it.
+        XCTAssertEqual(rows.count, 1)
+        // Dismiss leaves Discover, Search and the Library alone.
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover))
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .search))
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .library))
+        // A dismissed title can go on the Watchlist again as a Cargo save.
+        XCTAssertEqual(CargoTitleMenu.items(for: state).first?.title, "Get")
+        XCTAssertTrue(CargoTitleMenu.items(for: state).map(\.title).contains("Add to Watchlist"))
+    }
+
+    func testDismissalLastsAcrossRefreshesWhileIMDbHoldsTheRow() throws {
+        let catalog = dismissed(at: now)
+        let ref = try XCTUnwrap(movie(949, "tt0113277").ref)
+        // A refresh brings the same row with the same IMDb date, or with no date.
+        XCTAssertTrue(index(catalog, imported: [importedRow(addedAt: now.addingTimeInterval(-60))]).state(for: ref).isDismissed)
+        XCTAssertTrue(index(catalog, imported: [importedRow(addedAt: nil)]).state(for: ref).isDismissed)
+        XCTAssertTrue(index(catalog, imported: [importedRow(addedAt: now)]).state(for: ref).isDismissed)
+        // The dismissal survives a restart: the catalog decodes with it.
+        let data = try JSONEncoder().encode(catalog)
+        let decoded = try JSONDecoder().decode(CargoPersonalCatalog.self, from: data)
+        XCTAssertTrue(index(decoded, imported: [importedRow(addedAt: nil)]).state(for: ref).isDismissed)
+    }
+
+    func testIMDbAddAfterDismissalImportsTheTitleAgain() throws {
+        let state = index(dismissed(at: now), imported: [importedRow(addedAt: now.addingTimeInterval(60))])
+            .state(for: try XCTUnwrap(movie(949, "tt0113277").ref))
+        XCTAssertTrue(state.isImported)
+        XCTAssertFalse(state.isDismissed)
+        XCTAssertTrue(state.onWatchlist)
+    }
+
+    func testNewIMDbAdditionsStillImportNextToADismissedRow() throws {
+        let other = CargoRemoteWatchlistItem(id: "tt0133093", title: "The Matrix", year: 1999, titleType: "movie", addedAt: now)
+        let state = index(dismissed(at: now), imported: [importedRow(addedAt: nil), other]).state(for: try XCTUnwrap(movie(nil, "tt0133093", "The Matrix").ref))
+        XCTAssertTrue(state.isImported)
+        XCTAssertTrue(state.onWatchlist)
+    }
+
+    func testDismissalReconcilesTitleIdentity() throws {
+        // Dismissed from a surface that knew only the TMDB ID. The imported row has only the IMDb ID.
+        let catalog = dismissed(at: now, title: movie(949, nil))
+        let item = libraryItem("heat", tmdb: 949, imdb: "tt0113277")
+        let state = index(catalog, imported: [importedRow(addedAt: nil)], library: [item])
+            .state(for: try XCTUnwrap(movie(nil, "tt0113277").ref))
+        XCTAssertTrue(state.isDismissed)
+        XCTAssertFalse(state.onWatchlist)
+        // The Library item stays.
+        XCTAssertEqual(state.libraryItemIDs, ["heat"])
+    }
+
+    func testCargoSaveKeepsADismissedTitleOnTheWatchlist() throws {
+        let title = movie(949, "tt0113277")
+        let state = index(dismissed(at: now), saved: [hit(title)], imported: [importedRow(addedAt: nil)])
+            .state(for: try XCTUnwrap(title.ref))
+        XCTAssertTrue(state.onWatchlist)
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .watchlist))
+        XCTAssertFalse(CargoTitleMenu.items(for: state).map(\.action).contains(.dismiss))
+    }
+
+    func testDismissKeepsWatchedNotInterestedAndTrash() {
+        let title = movie(949, "tt0113277")
+        var catalog = CargoPersonalCatalog()
+        catalog.entries = [CargoPersonalMediaEntry(title: title, episode: nil, isWatched: true, updatedAt: now)]
+        catalog.setTrashed(title, at: now)
+        catalog.setDismissed(title, at: now.addingTimeInterval(10))
+        XCTAssertTrue(catalog.isWatched(title))
+        XCTAssertEqual(catalog.trashedAt(title), now)
+        XCTAssertEqual(catalog.dismissedAt(title), now.addingTimeInterval(10))
+        catalog.setNotInterested(title, true, now: now)
+        catalog.setTrashed(title, at: now.addingTimeInterval(20))
+        XCTAssertEqual(catalog.dismissedAt(title), now.addingTimeInterval(10))
+        XCTAssertTrue(catalog.isNotInterested(title))
+        XCTAssertEqual(catalog.entries.count, 1)
+        XCTAssertFalse(catalog.setDismissed(title, at: now.addingTimeInterval(10)))
+        XCTAssertTrue(catalog.setDismissed(title, at: nil))
+        XCTAssertNil(catalog.dismissedAt(title))
+        XCTAssertTrue(catalog.isNotInterested(title))
+    }
+
+    func testClearingTheOnlyDismissalDropsTheEntry() {
+        var catalog = dismissed(at: now)
+        XCTAssertEqual(catalog.entries.count, 1)
+        XCTAssertTrue(catalog.setDismissed(movie(nil, "tt0113277"), at: nil))
+        XCTAssertTrue(catalog.entries.isEmpty)
+        XCTAssertFalse(catalog.setDismissed(movie(nil, "tt0113277"), at: nil))
+    }
+
+    func testOldEntryAndStateDecodeWithoutDismissFields() throws {
+        let entry = CargoPersonalMediaEntry(title: movie(949, "tt0113277"), episode: nil, isWatched: true, updatedAt: now)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+        XCTAssertNil(object["dismissedAt"])
+        let decoded = try JSONDecoder().decode(CargoPersonalMediaEntry.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(decoded.dismissedAt)
+        let state = CargoTitleState(ref: movie(949, "tt0113277").ref!, onWatchlist: true)
+        var stateObject = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        stateObject.removeValue(forKey: "isImported")
+        stateObject.removeValue(forKey: "isDismissed")
+        let decodedState = try JSONDecoder().decode(CargoTitleState.self, from: JSONSerialization.data(withJSONObject: stateObject))
+        XCTAssertFalse(decodedState.isDismissed)
+        XCTAssertFalse(decodedState.isImported)
+        XCTAssertFalse(decodedState.isHiddenFromWatchlist)
     }
 }

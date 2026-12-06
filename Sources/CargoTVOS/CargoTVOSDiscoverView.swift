@@ -402,7 +402,7 @@ struct CargoTVOSHitActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let hit: CargoIMDbLiteSearchHit
 
-    private static let supported: Set<CargoTitleAction> = [.watchlist, .watched, .notInterested]
+    private static let supported: Set<CargoTitleAction> = [.watchlist, .dismiss, .watched, .notInterested]
 
     var body: some View {
         if let state = model.snapshot?.titleState(for: hit.personalTitle) {
@@ -412,6 +412,10 @@ struct CargoTVOSHitActions: View {
                 case .watchlist:
                     Button(entry.title, systemImage: entry.symbolName) {
                         Task { await model.setOnWatchlist(hit, saved: !state.savedInCargo) }
+                    }
+                case .dismiss:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setDismissed(personal) }
                     }
                 case .watched:
                     Button(entry.title, systemImage: entry.symbolName) {

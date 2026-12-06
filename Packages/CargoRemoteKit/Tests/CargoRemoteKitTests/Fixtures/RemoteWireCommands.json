@@ -1,5 +1,6 @@
 {
 "editPersonalCatalog": {"change":{"removeViewingEvent":{"id":"11111111-1111-1111-1111-111111111111"}},"type":"editPersonalCatalog"},
+"editPersonalCatalog_dismiss": {"change":{"setDismissed":{"dismissed":true,"title":{"imdbID":"tt1","mediaType":"movie","title":"W","year":1999}}},"type":"editPersonalCatalog"},
 "prepareLibraryTrash": {"libraryItemID":"movie:a","type":"prepareLibraryTrash"},
 "confirmLibraryTrash": {"requestID":"11111111-1111-1111-1111-111111111111","type":"confirmLibraryTrash"},
 "cancelLibraryTrash": {"requestID":"11111111-1111-1111-1111-111111111111","type":"cancelLibraryTrash"},

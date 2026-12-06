@@ -130,10 +130,14 @@ public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
     /// When the title's library item went to the macOS Trash. The Watchlist hides the title until a later re-add.
     /// Optional so older state decodes.
     public var trashedAt: Date?
+    /// When the person dismissed the imported IMDb Watchlist row of the title. Cargo hides the imported row
+    /// until IMDb adds the title again after this date. The IMDb list itself does not change.
+    /// Optional so older state decodes.
+    public var dismissedAt: Date?
 
     public init(
         title: CargoPersonalTitle, episode: CargoPersonalEpisode?, isWatched: Bool? = nil, updatedAt: Date,
-        isNotInterested: Bool? = nil, notInterestedAt: Date? = nil, trashedAt: Date? = nil
+        isNotInterested: Bool? = nil, notInterestedAt: Date? = nil, trashedAt: Date? = nil, dismissedAt: Date? = nil
     ) {
         self.title = title
         self.episode = episode
@@ -142,10 +146,14 @@ public struct CargoPersonalMediaEntry: Codable, Equatable, Sendable {
         self.isNotInterested = isNotInterested
         self.notInterestedAt = notInterestedAt
         self.trashedAt = trashedAt
+        self.dismissedAt = dismissedAt
     }
 
-    /// An entry with no watch state, no Not Interested mark and no trash date holds nothing, so Cargo drops it.
-    public var holdsRecord: Bool { isWatched != nil || isNotInterested == true || trashedAt != nil }
+    /// An entry with no watch state, no Not Interested mark, no trash date and no dismissal holds nothing,
+    /// so Cargo drops it.
+    public var holdsRecord: Bool {
+        isWatched != nil || isNotInterested == true || trashedAt != nil || dismissedAt != nil
+    }
 
     public func matches(title: CargoPersonalTitle, episode: CargoPersonalEpisode?) -> Bool {
         guard self.title.matches(title) else { return false }
@@ -256,7 +264,8 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
             isWatched: related.compactMap(\.isWatched).first, updatedAt: now,
             isNotInterested: related.compactMap(\.isNotInterested).first,
             notInterestedAt: related.compactMap(\.notInterestedAt).first,
-            trashedAt: related.compactMap(\.trashedAt).first
+            trashedAt: related.compactMap(\.trashedAt).first,
+            dismissedAt: related.compactMap(\.dismissedAt).first
         )
         if notInterested {
             guard entry.isNotInterested != true else { return false }
@@ -285,7 +294,8 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
             title: related.reduce(title) { $0.merging($1.title) }, episode: nil,
             isWatched: related.compactMap(\.isWatched).first, updatedAt: related.first?.updatedAt ?? date,
             isNotInterested: related.compactMap(\.isNotInterested).first,
-            notInterestedAt: related.compactMap(\.notInterestedAt).first
+            notInterestedAt: related.compactMap(\.notInterestedAt).first,
+            dismissedAt: related.compactMap(\.dismissedAt).first
         )
         entry.trashedAt = date
         entries.removeAll { $0.matches(title: title, episode: nil) }
@@ -305,6 +315,44 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
         return changed
     }
 
+    /// When the person last dismissed the imported IMDb row of the movie or series, if they did.
+    public func dismissedAt(_ title: CargoPersonalTitle) -> Date? {
+        entries.filter { $0.episode == nil && $0.matches(title: title, episode: nil) }.compactMap(\.dismissedAt).max()
+    }
+
+    /// The imported IMDb Watchlist is an intake source. A row stays dismissed while the IMDb list still holds
+    /// it. IMDb adding the title again after the dismissal is a new addition, so the row comes back.
+    public static func isDismissed(addedAt: Date?, dismissedAt: Date?) -> Bool {
+        guard let dismissedAt else { return false }
+        guard let addedAt else { return true }
+        return addedAt <= dismissedAt
+    }
+
+    /// True when the person dismissed this imported row.
+    public func isDismissed(_ title: CargoPersonalTitle, addedAt: Date?) -> Bool {
+        Self.isDismissed(addedAt: addedAt, dismissedAt: dismissedAt(title))
+    }
+
+    /// Dismisses the imported IMDb row of a movie or series, or clears the dismissal with nil. Watched,
+    /// Not Interested, the trash date and the Library do not change. Returns false when nothing changed.
+    @discardableResult
+    public mutating func setDismissed(_ title: CargoPersonalTitle, at date: Date?) -> Bool {
+        let related = entries.filter { $0.matches(title: title, episode: nil) }.sorted { $0.updatedAt > $1.updatedAt }
+        let current = related.compactMap(\.dismissedAt).max()
+        guard current != date else { return false }
+        let entry = CargoPersonalMediaEntry(
+            title: related.reduce(title) { $0.merging($1.title) }, episode: nil,
+            isWatched: related.compactMap(\.isWatched).first, updatedAt: related.first?.updatedAt ?? date ?? Date(),
+            isNotInterested: related.compactMap(\.isNotInterested).first,
+            notInterestedAt: related.compactMap(\.notInterestedAt).first,
+            trashedAt: related.compactMap(\.trashedAt).first,
+            dismissedAt: date
+        )
+        entries.removeAll { $0.matches(title: title, episode: nil) }
+        if entry.holdsRecord { entries.append(entry) }
+        return true
+    }
+
     /// Watched movies and series, newest first.
     public var watchedTitles: [CargoPersonalMediaEntry] {
         entries.filter { $0.episode == nil && $0.isWatched == true }.sorted { $0.updatedAt > $1.updatedAt }
@@ -319,6 +367,9 @@ public enum CargoPersonalCatalogChange: Codable, Equatable, Sendable {
     case setNotInterested(title: CargoPersonalTitle, notInterested: Bool, requestID: UUID)
     /// Keeps a title forever, or lets clean-up see it again. Applying it twice changes nothing.
     case setKeepForever(title: CargoPersonalTitle, keep: Bool)
+    /// Dismisses the imported IMDb Watchlist row of a title, or brings it back. The IMDb list and the
+    /// Library do not change. A retry keeps the row hidden.
+    case setDismissed(title: CargoPersonalTitle, dismissed: Bool)
 }
 
 extension CargoIMDbLiteSearchHit {

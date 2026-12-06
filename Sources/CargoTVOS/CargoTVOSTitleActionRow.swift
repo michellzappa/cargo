@@ -60,7 +60,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     /// Open, Play and Get have their own place on a title page. Watchlist is in the Watch Status menu
     /// when the page can run it.
     private var supported: Set<CargoTitleAction> {
-        var supported: Set<CargoTitleAction> = [.watched, .notInterested, .keep]
+        var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep]
         if watchlist != nil { supported.insert(.watchlist) }
         if startOver != nil { supported.insert(.startOver) }
         if trash != nil { supported.insert(.trash) }
@@ -114,6 +114,10 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                 case .watchlist:
                     if let watchlist {
                         Button(entry.title, systemImage: entry.symbolName, action: watchlist.toggle)
+                    }
+                case .dismiss:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.setDismissed(personal) }
                     }
                 case .watched:
                     Button(entry.title, systemImage: entry.symbolName) {

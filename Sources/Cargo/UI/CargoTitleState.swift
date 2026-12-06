@@ -64,8 +64,8 @@ extension CargoCoordinator {
     }
 
     /// The one title menu as row actions. Names, order and eligibility come from `CargoTitleMenu`. The page
-    /// supplies the actions only it can run (Open, Play, Get, Share, Follow, Trash). Watchlist, Watched,
-    /// Not Interested, Log Another Watch and Keep Forever run here. Watch Status is a submenu. `libraryItemID` tells the menu about a file the state does not know.
+    /// supplies the actions only it can run (Open, Play, Get, Share, Follow, Trash). Watchlist, Dismiss,
+    /// Watched, Not Interested, Log Another Watch and Keep Forever run here. Watch Status is a submenu. `libraryItemID` tells the menu about a file the state does not know.
     func titleMenu(
         for title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil, libraryItemID: String? = nil,
         cleanup: CargoCleanupReport? = nil,
@@ -180,6 +180,12 @@ extension CargoCoordinator {
             return RowAction(title: item.title) { [weak self] in
                 self?.performTitleChange(leaving: saved ? .leaveToWatch(title.listKey) : nil) {
                     try await $0.setIMDbLiteBookmark(hit, isSaved: !saved)
+                }
+            }
+        case .dismiss:
+            return RowAction(title: item.title) { [weak self] in
+                self?.performTitleChange(leaving: .leaveToWatch(title.listKey)) {
+                    try await $0.editPersonalCatalog(.setDismissed(title: title, dismissed: true))
                 }
             }
         case .watched:

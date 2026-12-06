@@ -312,6 +312,16 @@ final class CargoTVOSClientModel {
         }
     }
 
+    /// Dismisses the imported IMDb row of a title. The IMDb list and the Library do not change.
+    func setDismissed(_ title: CargoPersonalTitle) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.editPersonalCatalog(.setDismissed(title: title, dismissed: true)))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
     /// Discover hides what the shared visibility rule hides. The state is live, so a title leaves at once.
     func isVisibleInDiscover(_ hit: CargoIMDbLiteSearchHit, showWatched: Bool) -> Bool {
         guard let state = snapshot?.titleState(for: hit.personalTitle) else { return true }

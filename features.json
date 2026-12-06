@@ -332,7 +332,7 @@
         "tv": "no",
         "cli": "no"
       },
-      "notes": "The imported list is read only."
+      "notes": "The imported list is intake for Cargo's Watchlist. Dismiss hides an imported title in Cargo and never changes the IMDb list."
     },
     {
       "id": "watched",

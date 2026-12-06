@@ -49,6 +49,11 @@ extension CargoClientModel {
         await execute(.editPersonalCatalog(.setNotInterested(title: title, notInterested: notInterested, requestID: UUID())))
     }
 
+    /// Dismisses the imported IMDb row of a title. The IMDb list and the Library do not change.
+    func setDismissed(_ title: CargoPersonalTitle, _ dismissed: Bool) async {
+        await execute(.editPersonalCatalog(.setDismissed(title: title, dismissed: dismissed)))
+    }
+
     /// The Watchlist hides what the shared visibility rule hides: titles in the trash queue and trashed titles.
     func isVisibleOnWatchlist(_ title: CargoPersonalTitle) -> Bool {
         guard let state = titleState(for: title) else { return true }
@@ -64,7 +69,8 @@ extension CargoClientModel {
 }
 
 /// The one title menu. Names, order and eligibility come from `CargoTitleMenu`. The call site supplies
-/// the actions only it can run and any custom controls. This view runs Watchlist, Watched, Not Interested and Keep Forever.
+/// the actions only it can run and any custom controls. This view runs Watchlist, Dismiss, Watched, Not Interested
+/// and Keep Forever.
 struct CargoTitleMenuView: View {
     @Environment(CargoClientModel.self) private var model
     let title: CargoPersonalTitle?
@@ -106,7 +112,7 @@ struct CargoTitleMenuView: View {
     }
 
     private func supported(for title: CargoPersonalTitle) -> Set<CargoTitleAction> {
-        var supported: Set<CargoTitleAction> = [.watched, .notInterested, .keep]
+        var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep]
         supported.formUnion(handlers.keys)
         supported.formUnion(custom.keys)
         if hit != nil || title.watchlistHit != nil { supported.insert(.watchlist) }
@@ -122,7 +128,7 @@ struct CargoTitleMenuView: View {
             view
         } else {
             switch item.action {
-            case .watchlist, .watched, .notInterested, .keep:
+            case .watchlist, .dismiss, .watched, .notInterested, .keep:
                 stateButton(item, title: title, state: state)
             case .shareInTheater:
                 if let theaterItem, let onShare {
@@ -150,6 +156,13 @@ struct CargoTitleMenuView: View {
                 }
                 .disabled(!model.isConnected)
             }
+        case .dismiss:
+            Button(item.title, systemImage: item.symbolName) {
+                model.undoQueue.runNow(.leaveToWatch(title.listKey)) { [model] in
+                    await model.setDismissed(title, true)
+                }
+            }
+            .disabled(!model.isConnected)
         case .watched:
             Button(item.title, systemImage: item.symbolName) {
                 let leaving: CargoUndoAction = state.isWatched ? .leaveWatched(title.listKey) : .leaveToWatch(title.listKey)
