@@ -501,3 +501,10 @@ A change ships on every surface in one pass.
 
 Docs, comments and commit messages use Simplified Technical English: active
 voice, short sentences, one word for one thing. No em dashes in UI copy.
+
+One word for following a series or a feed in UI copy: the action is Follow
+and Unfollow, the list is Following, the history says Followed and
+Unfollowed. A followed series gets each new episode when it airs; Unfollow
+stops new downloads and keeps the files. Code, the wire (`subscriptions`,
+`CargoRemoteSubscription`) and `cargoctl subscriptions` keep the old name.
+Follow is not Watchlist: Watchlist saves one title to watch later.

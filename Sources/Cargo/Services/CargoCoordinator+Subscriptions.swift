@@ -19,13 +19,13 @@ enum SubscriptionError: LocalizedError, Equatable, Sendable {
         case .invalidTMDBID:
             "Enter a positive TMDB ID."
         case .emptyTitle:
-            "Subscription title cannot be empty."
+            "The name of a followed series or feed cannot be empty."
         case .invalidFeedURL:
             "Enter an HTTP or HTTPS feed URL."
         case .duplicateSubscription:
-            "Cargo already has a subscription for this source."
+            "You already follow this series or feed."
         case .subscriptionNotFound:
-            "Cargo could not find that subscription."
+            "Cargo could not find that followed series or feed."
         case .invalidEpisodeNumber:
             "Season and episode numbers must be positive."
         case .invalidQualityProfile:
@@ -68,7 +68,7 @@ extension CargoCoordinator {
                 backfill: backfill
             )
             let detail = backfill == .newOnly ? "New episodes only" : backfill.displayName
-            recordHistory(kind: .info, title: "Subscribed to \(subscription.title)", detail: detail)
+            recordHistory(kind: .info, title: "Followed \(subscription.title)", detail: detail)
             return
         } else if let requestedTMDBID {
             guard let key = keychain.readTMDBKey(), !key.isEmpty else {
@@ -114,7 +114,7 @@ extension CargoCoordinator {
         state.metadata[seriesMetadataCacheKey(tmdbID: resolvedTMDBID)] = metadata
         persistQuietly()
         let detail = backfill == .newOnly ? "New episodes only" : backfill.displayName
-        recordHistory(kind: .info, title: "Subscribed to \(subscription.title)", detail: detail)
+        recordHistory(kind: .info, title: "Followed \(subscription.title)", detail: detail)
     }
 
     private func isSeriesSubscribed(imdbID: String?, tmdbID: Int?) -> Bool {
@@ -666,7 +666,7 @@ extension CargoCoordinator {
         let command = CargoRemoteCommand.addSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year, backfill: nil)
         if try await executeRemoteIfNeeded(command) { return }
         try addSeriesSubscription(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year)
-        recordHistory(kind: .info, title: "Subscribed to \(title)", detail: "New episodes only")
+        recordHistory(kind: .info, title: "Followed \(title)", detail: "New episodes only")
     }
 
     /// Looks the series up on TMDB, then subscribes. TMDB gives the IDs a subscription needs.
@@ -683,7 +683,7 @@ extension CargoCoordinator {
         )
         if try await executeRemoteIfNeeded(command) { return }
         try addFeedSubscription(url: url, title: title, keywords: keywords, unwantedKeywords: unwantedKeywords)
-        recordHistory(kind: .info, title: "Subscribed to feed \(title)", detail: "New items only")
+        recordHistory(kind: .info, title: "Followed feed \(title)", detail: "New items only")
     }
 
     func setSubscriptionPausedFromDashboard(id: UUID, paused: Bool) async throws {
@@ -695,6 +695,6 @@ extension CargoCoordinator {
         if try await executeRemoteIfNeeded(.removeSubscription(id: id)) { return }
         let title = state.subscriptions.first(where: { $0.id == id })?.title
         try removeSubscription(id: id)
-        if let title { recordHistory(kind: .info, title: "Unsubscribed from \(title)", detail: "") }
+        if let title { recordHistory(kind: .info, title: "Unfollowed \(title)", detail: "") }
     }
 }

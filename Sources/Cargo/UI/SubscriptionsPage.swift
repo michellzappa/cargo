@@ -23,8 +23,8 @@ final class SubscriptionsPageViewController: PageViewController {
     override var emptyState: EmptyState {
         EmptyState(
             symbol: page.symbolName,
-            title: "No subscriptions yet",
-            detail: "Add a series by name, or use Subscribe on a show in Library or Discover."
+            title: "Not following anything yet",
+            detail: "Add a series by name, or use Follow on a show in Library or Discover. Cargo gets each new episode when it airs."
         )
     }
 
@@ -226,7 +226,7 @@ final class SubscriptionsPageViewController: PageViewController {
             actions.append(copyAction("Copy Feed URL", feedURL))
         }
         actions.append(RowAction(
-            title: "Unsubscribe",
+            title: "Unfollow",
             isDestructive: true,
             isSeparatorBefore: true
         ) { [weak self] in
@@ -268,13 +268,13 @@ final class SubscriptionsPageViewController: PageViewController {
     /// Shows what TMDB matched, so a wrong match is caught before it is saved.
     private func confirmSubscribe(to metadata: TMDBMetadata) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Subscribe to \(metadata.title)\(metadata.year.map { " (\($0))" } ?? "")?"
+        alert.messageText = "Follow \(metadata.title)\(metadata.year.map { " (\($0))" } ?? "")?"
         var info = metadata.overview.map { String($0.prefix(280)) } ?? ""
         if coordinator.dashboardSeriesSubscription(imdbID: metadata.imdbID) != nil {
             info = "You already follow this series."
         }
-        alert.informativeText = info
-        alert.addButton(withTitle: "Subscribe")
+        alert.informativeText = info.isEmpty ? "Cargo gets each new episode when it airs." : info
+        alert.addButton(withTitle: "Follow")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
     }
