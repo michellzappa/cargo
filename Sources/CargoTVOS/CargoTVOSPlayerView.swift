@@ -445,6 +445,12 @@ struct CargoTVOSPlayerView: View {
             case .keepPlaying:
                 controller.isReconnecting = false
                 stallStartedAt = nil
+                // The item can fail during the check. That failure fired while the check ran.
+                if item.status == .failed {
+                    recoveryTask = nil
+                    showFailure(for: item)
+                    return
+                }
             case .fail, .wait:
                 controller.isReconnecting = false
                 if sawOutage {
