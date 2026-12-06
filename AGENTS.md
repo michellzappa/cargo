@@ -357,6 +357,15 @@ Watchlist on a saved title also dismisses its imported row, and a new save
 clears the dismissal. Dismiss never changes Watched, Not Interested, the trash
 date or the Library.
 
+Viewing history (`CargoPersonalCatalog.viewingHistory`) outlives the media.
+Each `CargoViewingEvent` keeps the title, year, IDs, episode and source
+(manual or playback). Trash, rescans and restarts never remove an event, and
+`CargoViewingEvent.isAvailable(in:libraryAvailable:)` matches by ID, so a file
+added again under another name reconnects. A rewatch is its own event. Only
+the person changes an event: `setViewingEventDate` corrects one date and
+`removeViewingEvent` removes one event (Mac, iPhone, `cargoctl watched date`
+and `watched remove`).
+
 The library trash queue also hides a title from the Watchlist. A title whose
 library item waits in `pendingLibraryTrash` (any status) sets
 `CargoTitleState.isTrashPending`, and `CargoTitleVisibility` in the `.watchlist`

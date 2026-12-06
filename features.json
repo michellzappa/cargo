@@ -372,11 +372,12 @@
       "name": "Keep viewing history after the media leaves the SSD",
       "area": "Watchlist",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
+      "notes": "Entries match by IMDb or TMDB ID and episode, so a file added again reconnects. Change Date and Remove correct one entry.",
       "refs": [
         "cargo#38"
       ]

@@ -180,6 +180,10 @@ enum CargoCLI {
       playback errors          the last player failures the screens reported
       watched set <typed-tmdb-key> [S E] [--unwatched]
                                mark a title or one episode watched or unwatched
+      watched date <event-id> <iso-date>
+                               correct the date of one viewing history entry (IDs from personal-catalog)
+      watched remove <event-id>
+                               remove one viewing history entry. Other watches of the title stay.
       trash <library-id>       prepare moving a library title to the Trash. It returns a plan and moves nothing.
       trash confirm <plan-id>  move the title of a prepared plan to the Trash (through the trash queue)
       trash cancel <request-id>
@@ -1347,6 +1351,9 @@ enum CargoCLI {
 
     private static func handleWatched(_ arguments: [String]) async throws -> Any {
         var rest = arguments
+        if rest.first == "date" || rest.first == "remove" {
+            return try await handleViewingEntry(rest)
+        }
         guard rest.first == "set" else {
             throw Failure(message: "Use cargoctl watched set <typed-tmdb-key> [S E] [--unwatched].")
         }
@@ -1372,6 +1379,23 @@ enum CargoCLI {
         return try await sendCommand(.editPersonalCatalog(
             .setWatched(title: title, episode: episode, watched: watched, requestID: UUID())
         ))
+    }
+
+    /// Corrects or removes one viewing history entry by its ID.
+    private static func handleViewingEntry(_ arguments: [String]) async throws -> Any {
+        let usage = "Use cargoctl watched date <event-id> <iso-date> or cargoctl watched remove <event-id>."
+        guard arguments.count >= 2, let id = UUID(uuidString: arguments[1]) else { throw Failure(message: usage) }
+        if arguments[0] == "remove", arguments.count == 2 {
+            return try await sendCommand(.editPersonalCatalog(.removeViewingEvent(id: id)))
+        }
+        guard arguments[0] == "date", arguments.count == 3 else { throw Failure(message: usage) }
+        let full = ISO8601DateFormatter()
+        let day = ISO8601DateFormatter()
+        day.formatOptions = [.withFullDate]
+        guard let date = full.date(from: arguments[2]) ?? day.date(from: arguments[2]) else {
+            throw Failure(message: "Use an ISO date such as 2026-11-30 or 2026-11-30T20:00:00Z.")
+        }
+        return try await sendCommand(.editPersonalCatalog(.setViewingEventDate(id: id, watchedAt: date)))
     }
 
     // MARK: - Clean-up

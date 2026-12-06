@@ -775,4 +775,81 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertFalse(decodedState.isImported)
         XCTAssertFalse(decodedState.isHiddenFromWatchlist)
     }
+
+    // MARK: Viewing history outlives the media
+
+    func testHistoryReconnectsToAFileAddedAgainUnderAnotherName() throws {
+        let watch = CargoViewingEvent(id: UUID(), title: movie(949, "tt0113277"), episode: nil, watchedAt: now, source: .playback)
+        XCTAssertFalse(watch.isAvailable(in: [], libraryAvailable: true), "the file left the SSD")
+        // The same movie comes back under another file name, with only its TMDB ID.
+        let again = libraryItem("Movies/Heat Directors Cut (1995)/heat.dc.mkv", tmdb: 949, imdb: nil)
+        XCTAssertTrue(watch.isAvailable(in: [again], libraryAvailable: true))
+        XCTAssertFalse(watch.isAvailable(in: [again], libraryAvailable: false), "the SSD is not connected")
+
+        let show = series(95396, "tt11280740")
+        let episode = CargoPersonalEpisode(season: 1, episode: 2, name: "Half Loop")
+        let episodeWatch = CargoViewingEvent(id: UUID(), title: show, episode: episode, watchedAt: now, source: .manual)
+        let library = seriesLibraryItem(episodes: [1: [2]], metadataCounts: [:])
+        XCTAssertTrue(episodeWatch.isAvailable(in: [library], libraryAvailable: nil))
+        XCTAssertFalse(episodeWatch.isAvailable(in: [seriesLibraryItem(episodes: [1: [3]], metadataCounts: [:])], libraryAvailable: nil))
+        XCTAssertEqual(episodeWatch.episode?.label, "S01E02 · Half Loop", "the label stays without metadata")
+    }
+
+    func testCorrectingOneWatchKeepsTheRewatch() {
+        let title = movie(949, "tt0113277")
+        let first = CargoViewingEvent(id: UUID(), title: title, episode: nil, watchedAt: now, source: .playback)
+        let rewatch = CargoViewingEvent(id: UUID(), title: title, episode: nil, watchedAt: now.addingTimeInterval(3600), source: .manual)
+        var catalog = CargoPersonalCatalog(
+            entries: [CargoPersonalMediaEntry(title: title, episode: nil, isWatched: true, updatedAt: now)],
+            viewingHistory: [rewatch, first]
+        )
+        let corrected = now.addingTimeInterval(-86_400 * 30)
+        XCTAssertTrue(catalog.setViewingEventDate(id: first.id, watchedAt: corrected))
+        XCTAssertEqual(catalog.viewingHistory.count, 2)
+        XCTAssertEqual(catalog.viewingHistory.first { $0.id == first.id }?.watchedAt, corrected)
+        XCTAssertEqual(catalog.viewingHistory.first { $0.id == first.id }?.source, .playback)
+        XCTAssertEqual(catalog.viewingHistory.first { $0.id == rewatch.id }, rewatch)
+        XCTAssertTrue(catalog.isWatched(title))
+        XCTAssertFalse(catalog.setViewingEventDate(id: first.id, watchedAt: corrected), "the same date changes nothing")
+        XCTAssertFalse(catalog.setViewingEventDate(id: UUID(), watchedAt: corrected))
+        let state = CargoTitleStateIndex(personalCatalog: catalog).state(for: title.ref!)
+        XCTAssertEqual(state.watchCount, 2)
+        XCTAssertEqual(state.watchedAt, rewatch.watchedAt)
+    }
+
+    func testWatchDateRange() {
+        XCTAssertTrue(CargoViewingEvent.isValidDate(now, now: now))
+        XCTAssertTrue(CargoViewingEvent.isValidDate(CargoViewingEvent.earliestDate, now: now))
+        XCTAssertFalse(CargoViewingEvent.isValidDate(CargoViewingEvent.earliestDate.addingTimeInterval(-1), now: now))
+        XCTAssertFalse(CargoViewingEvent.isValidDate(now.addingTimeInterval(86_400 * 2), now: now))
+    }
+
+    func testOldStateWithHistoryDecodes() throws {
+        let json = """
+        {"entries":[{"title":{"mediaType":"movie","tmdbID":949,"imdbID":"tt0113277","title":"Heat","year":1995},\
+        "isWatched":true,"updatedAt":"2025-01-02T20:00:00Z"},\
+        {"title":{"mediaType":"tv","imdbID":"tt11280740","title":"Severance","year":2022},\
+        "episode":{"season":1,"episode":2},"isWatched":true,"updatedAt":"2025-01-03T20:00:00Z"}],\
+        "viewingHistory":[{"id":"11111111-1111-1111-1111-111111111111",\
+        "title":{"mediaType":"movie","tmdbID":949,"imdbID":"tt0113277","title":"Heat","year":1995},\
+        "watchedAt":"2025-01-02T20:00:00Z","source":"playback"},\
+        {"id":"22222222-2222-2222-2222-222222222222",\
+        "title":{"mediaType":"tv","imdbID":"tt11280740","title":"Severance","year":2022},\
+        "episode":{"season":1,"episode":2},"watchedAt":"2025-01-03T20:00:00Z","source":"manual"}],\
+        "titleAudiences":{},"people":[]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let catalog = try decoder.decode(CargoPersonalCatalog.self, from: Data(json.utf8))
+        XCTAssertEqual(catalog.viewingHistory.count, 2)
+        XCTAssertEqual(catalog.viewingHistory.last?.episode?.label, "S01E02")
+        XCTAssertEqual(catalog.viewingHistory.first?.source, .playback)
+        XCTAssertTrue(catalog.isWatched(movie(nil, "tt0113277")))
+        XCTAssertTrue(catalog.keepForever.isEmpty)
+        XCTAssertNil(catalog.entries.first?.trashedAt)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let again = try decoder.decode(CargoPersonalCatalog.self, from: encoder.encode(catalog))
+        XCTAssertEqual(again, catalog)
+    }
 }

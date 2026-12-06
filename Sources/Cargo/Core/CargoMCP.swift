@@ -1071,6 +1071,28 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_viewing_entry",
+            description: "Correct or remove one viewing history entry (IDs from cargoctl personal-catalog or cargo_state, personalCatalog.viewingHistory). date sets the watch date of that entry. remove deletes it. Other watches of the title, the watched state and the Library stay.",
+            properties: [
+                "action": ["type": "string", "enum": ["date", "remove"]],
+                "id": ["type": "string", "description": "The viewing event ID."],
+                "date": ["type": "string", "description": "date: an ISO date, such as 2026-11-30 or 2026-11-30T20:00:00Z."]
+            ],
+            required: ["action", "id"],
+            arguments: { input in
+                guard let action = input["action"] as? String, let id = input["id"] as? String else {
+                    throw InvalidArguments(message: "action and id are required.")
+                }
+                switch action {
+                case "remove": return ["watched", "remove", id]
+                case "date":
+                    guard let date = input["date"] as? String else { throw InvalidArguments(message: "date is required.") }
+                    return ["watched", "date", id, date]
+                default: throw InvalidArguments(message: "action is date or remove.")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_trash",
             description: "Move a library title to the Trash in two steps. prepare returns a plan (title, series or movie, Theater links that protect it) and moves nothing. confirm moves the planned title through the trash queue, with Cargo's undo wait. cancel stops a pending request (IDs from cargo_list pending-trash or cargo_cleanup).",
             properties: [

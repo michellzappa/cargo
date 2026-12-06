@@ -2431,6 +2431,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         ) { [weak self] in
             self?.runWithUndo(.viewingEntry(event.id)) { try await $0.editPersonalCatalog(.removeViewingEvent(id: event.id)) }
         }
+        let changeDate = RowAction(title: "Change Date…") { [weak self] in self?.changeViewingDate(event) }
         let details = [
             event.episode?.label,
             Formatters.dateTime.string(from: event.watchedAt),
@@ -2439,8 +2440,29 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         return ListRow(
             id: event.id.uuidString, title: title.displayTitle, details: details,
             badge: available ? .success("In Library") : .neutral("Unavailable"),
-            primaryAction: open, menuActions: [open, remove]
+            primaryAction: open, menuActions: [open, changeDate, remove]
         )
+    }
+
+    /// Corrects the date of one viewing entry. The other entries of the title stay.
+    private func changeViewingDate(_ event: CargoViewingEvent) {
+        let alert = NSAlert()
+        alert.messageText = "Change the watch date"
+        alert.informativeText = [event.title.displayTitle, event.episode?.label].compactMap { $0 }.joined(separator: " · ")
+        alert.addButton(withTitle: "Change")
+        alert.addButton(withTitle: "Cancel")
+        let picker = NSDatePicker(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        picker.datePickerStyle = .textFieldAndStepper
+        picker.datePickerElements = [.yearMonthDay, .hourMinute]
+        picker.minDate = CargoViewingEvent.earliestDate
+        picker.maxDate = Date()
+        picker.dateValue = event.watchedAt
+        alert.accessoryView = picker
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let date = picker.dateValue
+        run { [weak self] in
+            try await self?.coordinator.editPersonalCatalog(.setViewingEventDate(id: event.id, watchedAt: date))
+        }
     }
 
     private static func color(for kind: CargoHistoryKind) -> NSColor? {

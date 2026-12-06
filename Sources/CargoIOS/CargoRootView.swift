@@ -2365,6 +2365,7 @@ struct CargoHistoryView: View {
     @State private var showingViews = true
     @State private var query = ""
     @State private var selectedTitle: CargoTitleDetail?
+    @State private var datingEvent: CargoViewingEvent?
 
     private var views: [CargoViewingEvent] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2413,11 +2414,13 @@ struct CargoHistoryView: View {
         .sheet(item: $selectedTitle) { title in
             CargoTitleDetailView(detail: title) { _ in }
         }
+        .sheet(item: $datingEvent) { event in
+            CargoViewingDateSheet(event: event)
+        }
     }
 
     private func viewingRow(_ event: CargoViewingEvent) -> some View {
-        let available = model.snapshot?.libraryAvailable != false
-            && model.snapshot?.library.contains { $0.contains(event.title, episode: event.episode) } == true
+        let available = event.isAvailable(in: model.snapshot?.library ?? [], libraryAvailable: model.snapshot?.libraryAvailable)
         return Button {
             selectedTitle = CargoTitleDetail(
                 id: event.id.uuidString, title: event.title.title, subtitle: event.title.year.map(String.init) ?? "",
@@ -2437,10 +2440,51 @@ struct CargoHistoryView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button("Change Date…", systemImage: "calendar") { datingEvent = event }
+                .disabled(!model.isConnected)
             Button("Remove Viewing Entry", systemImage: "trash", role: .destructive) {
                 model.executeWithUndo(.viewingEntry(event.id), command: .editPersonalCatalog(.removeViewingEvent(id: event.id)))
             }
             .disabled(!model.isConnected)
+        }
+    }
+}
+
+/// Corrects the date of one viewing entry. The other entries of the title stay.
+private struct CargoViewingDateSheet: View {
+    @Environment(CargoClientModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let event: CargoViewingEvent
+    @State private var date: Date
+
+    init(event: CargoViewingEvent) {
+        self.event = event
+        _date = State(initialValue: event.watchedAt)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(event.title.displayTitle)
+                    if let episode = event.episode { Text(episode.label).foregroundStyle(.secondary) }
+                }
+                DatePicker("Watched", selection: $date, in: CargoViewingEvent.earliestDate...Date())
+            }
+            .navigationTitle("Change Date")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let id = event.id
+                        let watchedAt = date
+                        Task { await model.execute(.editPersonalCatalog(.setViewingEventDate(id: id, watchedAt: watchedAt))) }
+                        dismiss()
+                    }
+                    .disabled(!model.isConnected)
+                }
+            }
         }
     }
 }

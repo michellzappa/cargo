@@ -59,7 +59,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Mark watched and log another watch | ✓ | ✓ | ✓ | ✓ |  |
 | Not Interested list with Undo | ✓ | ✓ | ✓ | ✓ |  |
 | History of activity and viewing | ✓ | ✓ | – | ✓ |  |
-| Keep viewing history after the media leaves the SSD | ○ | ○ | – | ○ | cargo#38 |
+| Keep viewing history after the media leaves the SSD | ✓ | ✓ | – | ✓ | Entries match by IMDb or TMDB ID and episode, so a file added again reconnects. Change Date and Remove correct one entry. cargo#38 |
 | Viewing diary, year in review and export | ○ | ○ | – | ○ | cargo#106 |
 
 ## Import from Link
