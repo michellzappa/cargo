@@ -296,6 +296,12 @@ While a stream plays, Cargo also holds a `ProcessInfo` activity
 (user initiated, latency critical, no idle sleep), so App Nap does not slow
 the windowless resident.
 
+Media requests (`GET` and `HEAD` under `/v1/playback/stream/`) never touch the
+main actor. The HTTP server sends them to `CargoPlaybackStreamRoute`, which
+reads only the session store (an actor) and the file system. Every other route
+still goes through the `@MainActor` router. The server runs two event loops.
+Do not add main-actor state to the stream route (cargo#329).
+
 Playback sessions live in memory only. The resident answers a stream request
 for an unknown or expired session with 410 `playback_session_gone`, never 503,
 because a retry cannot work. `CargoPlaybackRecovery` (CargoRemoteKit) holds the

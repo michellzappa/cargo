@@ -249,6 +249,11 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let token = try keychainStore.ensureRemoteAPIToken()
             let localCLIToken = try keychainStore.ensureLocalCLIToken()
             let scope = coordinator.state.settings.remoteNetworkScope
+            let playbackSessions = CargoPlaybackSessionStore(sponsorSegments: { [weak coordinator] videoID, file in
+                await coordinator?.sponsorSegments(videoID: videoID, videoFile: file) ?? []
+            }, introMarkers: { [weak coordinator] target, duration in
+                await coordinator?.introMarkers(for: target, durationSeconds: duration) ?? []
+            })
             let router = CargoRemoteAPIRouter(
                 controller: remoteAPIController,
                 token: token,
@@ -257,11 +262,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 eventFeed: remoteAPIEventFeed,
                 presenceRegistry: coordinator.remotePresenceRegistry,
                 playerRegistry: remotePlayerRegistry,
-                playbackSessions: CargoPlaybackSessionStore(sponsorSegments: { [weak coordinator] videoID, file in
-                    await coordinator?.sponsorSegments(videoID: videoID, videoFile: file) ?? []
-                }, introMarkers: { [weak coordinator] target, duration in
-                    await coordinator?.introMarkers(for: target, durationSeconds: duration) ?? []
-                }),
+                playbackSessions: playbackSessions,
                 knownScreens: coordinator.knownScreens,
                 screenPairings: coordinator.screenPairings,
                 waker: coordinator.screenWaker,
@@ -277,8 +278,13 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 host: scope.bindHost,
                 port: CargoHTTPServer.Configuration.defaultPort
             )
+            // Media requests skip the main actor, so a busy main thread cannot stall a stream (cargo#329).
+            let streamRoute = CargoPlaybackStreamRoute(sessions: playbackSessions)
             let server = CargoHTTPServer(configuration: configuration, streamMetrics: streamMetrics) { request in
-                await router.handle(request)
+                if CargoPlaybackStreamRoute.matches(request) {
+                    return await streamRoute.respond(request)
+                }
+                return await router.handle(request)
             }
             try server.start()
             remoteAPIServer = server
