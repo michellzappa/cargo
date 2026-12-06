@@ -2459,7 +2459,11 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
                     && (query.isEmpty || $0.title.title.localizedCaseInsensitiveContains(query)
                         || $0.episode?.label.localizedCaseInsensitiveContains(query) == true)
             }.sorted { $0.watchedAt > $1.watchedAt }
-            return [ListSection(rows: events.map { viewingRow($0, state: state) })]
+            // The wire items, so availability uses the one rule (`CargoViewingEvent.isAvailable`).
+            let library = state.libraryItems.map {
+                CargoRemoteKit.CargoRemoteLibraryItem($0, metadata: state.metadata[$0.id])
+            }
+            return [ListSection(rows: events.map { viewingRow($0, library: library) })]
         }
         let rows = state.history.prefix(200).map { entry in
             ListRow(
@@ -2474,18 +2478,12 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         return [ListSection(rows: rows)]
     }
 
-    private func viewingRow(_ event: CargoViewingEvent, state: CargoState) -> ListRow {
+    private func viewingRow(_ event: CargoViewingEvent, library: [CargoRemoteKit.CargoRemoteLibraryItem]) -> ListRow {
         let title = event.title
         let online = coordinator.isRemoteClientMode
             ? coordinator.remoteClientSession.snapshot?.libraryAvailable
             : coordinator.watchlistLibraryAvailable
-        let available = online != false && state.libraryItems.contains { item in
-            guard let metadata = state.metadata[item.id],
-                  let mediaType = CargoIMDbLiteMediaType(rawValue: metadata.mediaType.rawValue),
-                  title.matches(.init(mediaType: mediaType, tmdbID: metadata.tmdbID, imdbID: metadata.imdbID,
-                                      title: item.title, year: item.year)) else { return false }
-            return event.episode.map { item.episodes[$0.season, default: []].contains($0.episode) } ?? true
-        }
+        let available = event.isAvailable(in: library, libraryAvailable: online)
         let open = RowAction(title: "View Title") { [weak self] in
             guard let self else { return }
             openTitleCard(DiscoverTitle(
