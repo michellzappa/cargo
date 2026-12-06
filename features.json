@@ -1492,7 +1492,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Mark Watched, Keep Forever and Trash. A live stream (LIVE badge, Play now only, no Get, no resume position) plays through the resident, which proxies the YouTube HLS playlists and segments with no ffmpeg. No DVR. On the Mac, Play now lists This Mac first, then each online screen. This Mac plays the resident's HLS session in its own player window, with no seek bar for a live stream, and ends the session when the window closes."
+      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Mark Watched, Keep Forever and Trash. A live stream (LIVE badge, Play now only, no Get, no resume position) plays through the resident, which proxies the YouTube HLS playlists and segments with no ffmpeg. No DVR. On the Mac, Play now lists This Mac first, then each online screen. This Mac plays the resident's HLS session in its own player window, with no seek bar for a live stream, and ends the session when the window closes. A video that is not live is cut into segments by ffmpeg, one run per segment. The audio is copied AAC, cut on AAC frame boundaries, so segments join with no click."
     },
     {
       "id": "youtube-pages",

@@ -19,6 +19,9 @@ struct CargoYouTubeStream: Equatable, Sendable {
     var isLive = false
     /// The video bit rate of a live stream, in bits per second, for the master playlist.
     var bitsPerSecond: Int?
+    /// True when the audio is AAC (YouTube `m4a` or `mp4a`). The segmenter then copies the audio
+    /// frames instead of encoding them again, so the segments join without a click.
+    var audioIsAAC = false
 }
 
 enum CargoYouTubeResolveError: LocalizedError, Equatable, Sendable {
@@ -105,12 +108,15 @@ enum CargoYouTubeFormats {
 
         let video: [String: Any]
         let audio: [String: Any]?
+        let audioIsAAC: Bool
         if let videoOnly, let audioOnly {
             video = videoOnly
             audio = audioOnly
+            audioIsAAC = true
         } else if let progressive {
             video = progressive
             audio = nil
+            audioIsAAC = codec(progressive, "acodec").hasPrefix("mp4a")
         } else {
             throw CargoYouTubeResolveError.noFormat
         }
@@ -124,7 +130,8 @@ enum CargoYouTubeFormats {
             audioURL: audio.flatMap { ($0["url"] as? String).flatMap(URL.init(string:)) },
             headers: headers,
             width: number(video["width"]).map(Int.init),
-            height: height(video) > 0 ? height(video) : nil
+            height: height(video) > 0 ? height(video) : nil,
+            audioIsAAC: audioIsAAC
         )
     }
 
@@ -339,6 +346,16 @@ enum CargoYouTubeSegmenter {
     /// ffmpeg seeks each HTTP input with `-ss`, cuts at `length`, and forces a key frame at
     /// the segment start, so every segment decodes alone. `-output_ts_offset` puts the
     /// segment at its place on the playlist timeline.
+    ///
+    /// Each segment comes from its own ffmpeg run, so the audio must join without a click.
+    /// An AAC encoder run per segment starts with its priming frame and fades in, and a
+    /// 4 s cut is not a whole number of AAC frames. Cargo therefore copies the source AAC
+    /// frames (`-c:a copy`). `-ss` and `-t` on the input, with `-copypriorss:a 0`, keep exactly
+    /// the frames with a time in `[start, start + length)`. The next segment starts with the
+    /// next frame, so the audio has no gap and no overlap. Audio that is not AAC is still encoded
+    /// per segment and can click (YouTube serves AAC, so this is a fallback). The muxer must not
+    /// shift the first segment (`-avoid_negative_ts disabled`), or its audio and video start
+    /// 80 ms late and overlap segment 1.
     nonisolated static func arguments(
         stream: CargoYouTubeStream,
         start: Double,
@@ -348,28 +365,36 @@ enum CargoYouTubeSegmenter {
     ) -> [String] {
         let headers = headerText(stream.headers)
         let seek = String(format: "%.3f", start)
+        let span = String(format: "%.3f", length)
         var args = ["-hide_banner", "-loglevel", "error", "-y"]
         func input(_ url: URL) {
             if !headers.isEmpty { args += ["-headers", headers] }
-            args += ["-ss", seek, "-i", url.absoluteString]
+            args += ["-ss", seek, "-t", span, "-i", url.absoluteString]
         }
         input(stream.videoURL)
-        if let audio = stream.audioURL {
+        // A progressive file with AAC audio opens a second time for the audio. Only a separate input
+        // drops the frames before `start`, so the copied frames cut exactly.
+        if let audio = stream.audioURL ?? (stream.audioIsAAC ? stream.videoURL : nil) {
             input(audio)
             args += ["-map", "0:v:0", "-map", "1:a:0"]
         } else {
             args += ["-map", "0:v:0", "-map", "0:a:0?"]
         }
-        args += ["-t", String(format: "%.3f", length)]
+        args += ["-t", span]
         if hardwareEncoder {
             args += ["-c:v", "h264_videotoolbox", "-b:v", "6000k", "-pix_fmt", "yuv420p", "-g", "1000"]
         } else {
             args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-g", "1000", "-sc_threshold", "0"]
         }
+        args += ["-force_key_frames", "0"]
+        if stream.audioIsAAC {
+            args += ["-c:a", "copy", "-copypriorss:a", "0"]
+        } else {
+            args += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
+        }
         args += [
-            "-force_key_frames", "0",
-            "-c:a", "aac", "-ac", "2", "-b:a", "192k",
             "-sn",
+            "-avoid_negative_ts", "disabled",
             "-output_ts_offset", seek,
             "-f", "mpegts",
             output.path
