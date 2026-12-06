@@ -137,6 +137,15 @@ struct CargoTVOSPlayerView: View {
                     }
             }
 
+            // The skip toast. The player has no focus for a button, so a rewind into the segment plays it.
+            CargoToastStackView(
+                toasts: [controller.skipPlayback.toast.map(\.withoutAction)], style: .tv, showsActions: false
+            ) { _ in }
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 40)
+                .scaleEffect(0.8, anchor: .bottom)
+                .allowsHitTesting(false)
+
             if let banner = controller.bannerText {
                 VStack {
                     Text(banner)
@@ -275,6 +284,7 @@ struct CargoTVOSPlayerView: View {
             let report = checkpointPosition()
             let didComplete = completed
             controller.stopHealthMonitor()
+            controller.skipPlayback.detach()
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             Task {
@@ -353,6 +363,7 @@ struct CargoTVOSPlayerView: View {
         guard !Task.isCancelled else { return }
         controller.player = newPlayer
         controller.monitorHealth()
+        controller.skipPlayback.attach(to: newPlayer, segments: session.skipSegments)
     }
 
     private func loadAudio(from asset: AVURLAsset) async {

@@ -120,6 +120,7 @@ struct CargoIOSMoviePlayerView: View {
     @State private var sleepTimer: CargoSleepTimer?
     @State private var player: AVPlayer?
     @State private var healthMonitor: CargoPlaybackHealthMonitor?
+    @State private var skipPlayback = CargoSkipPlayback()
     @State private var subtitleGroup: AVMediaSelectionGroup?
     @State private var subtitleTracks: [CargoIOSSubtitleTrack] = []
     @State private var audioGroup: AVMediaSelectionGroup?
@@ -254,6 +255,12 @@ struct CargoIOSMoviePlayerView: View {
                 .padding()
             }
         }
+        .overlay(alignment: .bottom) {
+            // The skip toast uses the shared toast view. Back seeks to the start of the skipped segment.
+            CargoToastStackView(toasts: [skipPlayback.toast]) { _ in skipPlayback.back() }
+                .padding(.horizontal)
+                .padding(.bottom, controlsVisible ? 120 : 24)
+        }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .accessibilityAction(.escape, onClose)
@@ -285,6 +292,7 @@ struct CargoIOSMoviePlayerView: View {
             }
             monitor.attach(newPlayer)
             healthMonitor = monitor
+            skipPlayback.attach(to: newPlayer, segments: session.skipSegments)
         }
         .task(id: player?.currentItem) {
             guard let item = player?.currentItem, let asset = item.asset as? AVURLAsset else { return }
@@ -326,6 +334,7 @@ struct CargoIOSMoviePlayerView: View {
             let report = checkpointPosition()
             let didComplete = completed
             healthMonitor?.stop()
+            skipPlayback.detach()
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             Task {

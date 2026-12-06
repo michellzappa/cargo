@@ -11,6 +11,8 @@ final class CargoTVOSPlayerController {
     let session: CargoRemotePlaybackSession
     let itemID: String
     var player: AVPlayer?
+    /// Skips sponsor segments (#308). The toast host of the player draws its toast.
+    let skipPlayback = CargoSkipPlayback()
     var subtitleGroup: AVMediaSelectionGroup?
     var audioGroup: AVMediaSelectionGroup?
     var isReady = false

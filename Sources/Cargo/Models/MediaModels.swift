@@ -339,6 +339,8 @@ struct CargoSettings: Codable, Equatable, Sendable {
     /// Subtitles after organizing: Put.io's own first, then OpenSubtitles (EasySubsKit).
     var automaticSubtitlesEnabled: Bool
     var subtitleLanguage: String
+    /// Skip sponsor segments (SponsorBlock) in YouTube playback. On by default (#308).
+    var youtubeSkipSponsors: Bool = true
     var openSubtitlesUsername: String
     var openSubtitlesAPIKey: String
     var imdbWatchlistURL: String
@@ -469,6 +471,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         case automaticTransferCleanEnabled
         case automaticSubtitlesEnabled
         case subtitleLanguage
+        case youtubeSkipSponsors
         case openSubtitlesUsername
         case openSubtitlesAPIKey
         case imdbWatchlistURL
@@ -517,6 +520,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         automaticTransferCleanEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticTransferCleanEnabled) ?? false
         automaticSubtitlesEnabled = try container.decodeIfPresent(Bool.self, forKey: .automaticSubtitlesEnabled) ?? true
         subtitleLanguage = try container.decodeIfPresent(String.self, forKey: .subtitleLanguage) ?? "en"
+        youtubeSkipSponsors = try container.decodeIfPresent(Bool.self, forKey: .youtubeSkipSponsors) ?? true
         openSubtitlesUsername = try container.decodeIfPresent(String.self, forKey: .openSubtitlesUsername) ?? ""
         openSubtitlesAPIKey = try container.decodeIfPresent(String.self, forKey: .openSubtitlesAPIKey) ?? ""
         imdbWatchlistURL = try container.decodeIfPresent(String.self, forKey: .imdbWatchlistURL)

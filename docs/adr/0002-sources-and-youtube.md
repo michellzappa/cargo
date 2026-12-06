@@ -184,11 +184,39 @@ The surfaces follow `standards/every-platform.md`. `cargoctl` first.
 
 - A shared YouTube link opens `cargo://youtube/video/<id>` in the iPhone app (`CargoYouTubeDeepLink`),
   which shows the video page in a sheet. The Get sheet stays as the fallback when the app cannot open.
+### Addendum: captions with every download (#307)
+
+- `yt-dlp` runs with `--write-subs --write-auto-subs --sub-langs <language> --convert-subs srt`. The language
+  is the subtitle language of Settings (`YouTubeDownloadRules.captionLanguages`, which accepts only letters,
+  digits and a hyphen). Manual captions win. Auto captions fill the gap.
+- `YouTubeShelfWriter` moves each `<id>.<lang>.srt` to `<name>.<lang>.srt` beside the video. The playback
+  service already lists a sidecar SRT as a subtitle track, so the iPhone and Apple TV players show it like a
+  movie subtitle. Trash moves the captions with the video.
+- A refused caption (HTTP 429, no captions) is a warning in yt-dlp. It never fails the download.
+- Play now has no captions. The HLS plan has no caption track, and the resident would have to fetch and time
+  the caption file for a stream it cuts on demand. Downloads only.
+
+### Addendum: SponsorBlock (#308)
+
+- On by default. The switch is `youtubeSkipSponsors` in Settings, Sources, YouTube.
+- The resident asks `https://sponsor.ajay.app/api/skipSegments/<first 4 hex characters of sha256(videoID)>`
+  for the categories sponsor, selfpromo and interaction and the action type skip. The service never sees the
+  video ID. `CargoSponsorBlock` (CargoRemoteKit) holds the request, the parsing and the merge of overlaps.
+- `CargoSponsorBlockClient` caches the answer per video for 24 hours in memory. A failed request is not cached.
+  A video with no segments (HTTP 404) caches an empty list.
+- The resident serves the segments as `skipSegments` in `CargoRemotePlaybackSession`: for Play now, and for a
+  downloaded video through `<name>.sponsorblock.json` beside it (written at the end of a download, or at the
+  first play). Downloads keep the whole file.
+- iPhone and Apple TV share `CargoSkipPlayback`. A time observer seeks past a segment when playback enters it
+  and shows the toast "Skipped sponsor" through the shared toast view. iPhone adds a Back button that seeks to
+  the segment start. Apple TV has no focus for a button over the system player, so a rewind into a skipped
+  segment plays it (`CargoSponsorSkipper`, which both players use).
+- The Mac has no in-app player. It sends playback to a screen, and that screen skips.
 
 ## Not now
 
 - Moving Put.io transfers and sync jobs onto `CargoDownloadJob`.
-- Playlists, captions as subtitle files, SponsorBlock, 4K.
+- Playlists, captions in Play now, 4K.
 - Search through yt-dlp without an API key.
 
 ## Hand steps for mz

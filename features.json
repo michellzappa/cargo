@@ -1453,6 +1453,32 @@
         "cargo#315",
         "cargo#316"
       ]
+    },
+    {
+      "id": "youtube-captions",
+      "name": "Captions with every YouTube download",
+      "area": "YouTube",
+      "owner": "YouTubeDownloadRules.downloadArguments, YouTubeShelfWriter, subtitle language setting",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "yt-dlp fetches manual captions first and auto captions as the fallback, in the subtitle language of Settings, as <name>.<lang>.srt beside the video. The player lists them like movie subtitles. Play now has no captions: the HLS plan has no caption track yet. The Mac has no in-app player, so it shows them on the screen it plays to."
+    },
+    {
+      "id": "youtube-sponsorblock",
+      "name": "Skip sponsor segments (SponsorBlock)",
+      "area": "YouTube",
+      "owner": "CargoSponsorBlock (CargoRemoteKit), CargoSponsorBlockClient, CargoSkipPlayback, youtubeSkipSponsors setting",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "On by default, with a switch in Settings, Sources, YouTube. The resident asks sponsor.ajay.app with a 4 character hash prefix, caches per video, and serves the segments in the playback session (Play now and downloaded videos, with a sidecar). The player skips when playback enters a segment and shows a Skipped toast. iPhone has a Back button. Apple TV has no button: a rewind into the segment plays it. Downloads keep the whole file. The Mac has no in-app player, so it sends playback to a screen that skips."
     }
   ]
 }
