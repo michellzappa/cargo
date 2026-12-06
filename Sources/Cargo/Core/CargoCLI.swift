@@ -187,6 +187,8 @@ enum CargoCLI {
       playback check <library-id> [--season <n> --episode <n>]
                                open a real playback session, decode its first media piece, report codecs, mode and errors
       playback errors          the last player failures the screens reported
+      playback report [--since 7d]
+                               finished sessions: start time, stalls per hour, errors
       markers <library-id> [--season <n> --episode <n>] [--fresh]
                                the Skip Intro markers of a movie or episode: embedded chapters, TheIntroDB.org
                                and IntroDB.app, and the one set a screen gets. --fresh skips the 30-day cache.
@@ -2456,6 +2458,21 @@ enum CargoCLI {
         switch arguments.first {
         case "errors":
             return filtered(try await residentData(path: "/v1/playback/errors"), options: options)
+        case "report":
+            var since = Date().addingTimeInterval(-7 * 86_400)
+            var rest = arguments.dropFirst()
+            while let flag = rest.popFirst() {
+                guard flag == "--since", let raw = rest.popFirst(), let date = parseSince(raw) else {
+                    throw Failure(message: "Use cargoctl playback report [--since <ISO date or age like 12h or 7d>].")
+                }
+                since = date
+            }
+            let records = try decoded(
+                [CargoPlaybackRun].self, from: try await residentData(path: "/v1/playback/sessions/history")
+            )
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            return try JSONSerialization.jsonObject(with: encoder.encode(CargoPlaybackReport.make(records: records, since: since)))
         case "check":
             var rest = arguments.dropFirst()
             guard let itemID = rest.popFirst() else { throw Failure(message: "Use cargoctl playback check <library-id>.") }
@@ -2472,7 +2489,7 @@ enum CargoCLI {
             let body = try encodedBody(CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode))
             return try await residentData(path: "/v1/playback/check", method: "POST", body: body, timeout: 300)
         default:
-            throw Failure(message: "Use cargoctl playback check <library-id> or playback errors.")
+            throw Failure(message: "Use cargoctl playback check <library-id>, playback errors or playback report.")
         }
     }
 

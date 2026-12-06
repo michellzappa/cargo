@@ -484,6 +484,9 @@ final class CargoRemoteAPIRouter {
             case "GET": return success(Array(recentPlaybackErrors.reversed()), requestID: requestID)
             default: throw CargoRemoteAPIError.methodNotAllowed
             }
+        case "/v1/playback/sessions/history":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(streamMetrics.sessionHistory(), requestID: requestID)
         case "/v1/playback/health":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try recordPlaybackHealth(request, requestID: requestID)
@@ -798,6 +801,7 @@ final class CargoRemoteAPIRouter {
         for line in report.errorLog {
             logger.error("playback error log: \(line, privacy: .public)")
         }
+        streamMetrics.recordError(session: report.playbackSessionID, message: "\(code): \(report.message)")
         recentPlaybackErrors.append(CargoPlaybackErrorEntry(
             receivedAt: Date(), screen: screen, source: source, libraryItemID: record?.libraryItemID ?? report.libraryItemID,
             report: report

@@ -1060,10 +1060,11 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_playback",
-            description: "Diagnose playback. check opens a real playback session for a library title, makes its first media piece the way a screen gets it, decodes it with ffmpeg and returns the codecs, the stream mode (direct, vod-hls, hls, transcode), the decode problems and the recent player errors for that title. errors lists the last player failures the screens reported, with error domain and code.",
+            description: "Diagnose playback. check opens a real playback session for a library title, makes its first media piece the way a screen gets it, decodes it with ffmpeg and returns the codecs, the stream mode (direct, vod-hls, hls, transcode), the decode problems and the recent player errors for that title. errors lists the last player failures the screens reported, with error domain and code. report sums the finished sessions since a time (default 7 days): start time median and p95, stalls per hour, errors, and the worst sessions.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["check", "errors"]],
+                "action": ["type": "string", "enum": ["check", "errors", "report"]],
                 "id": ["type": "string", "description": "Library ID, for check."],
+                "since": ["type": "string", "description": "For report: an ISO date or an age such as 24h or 7d."],
                 "season": ["type": "integer", "minimum": 0],
                 "episode": ["type": "integer", "minimum": 1]
             ]) { $1 },
@@ -1072,6 +1073,8 @@ enum CargoMCP {
                 switch input["action"] as? String {
                 case "errors":
                     return ["playback", "errors"] + options(input)
+                case "report":
+                    return ["playback", "report"] + ((input["since"] as? String).map { ["--since", $0] } ?? [])
                 case "check":
                     guard let id = input["id"] as? String else { throw InvalidArguments(message: "check needs an id.") }
                     var args = ["playback", "check", id]
@@ -1080,7 +1083,7 @@ enum CargoMCP {
                     }
                     return args
                 default:
-                    throw InvalidArguments(message: "action is check or errors.")
+                    throw InvalidArguments(message: "action is check, errors or report.")
                 }
             }
         ),

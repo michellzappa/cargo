@@ -19,7 +19,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var mainWindowController = MainWindowController(coordinator: coordinator)
     private var devicesPage: DevicesPage?
     private let connectionSampler = CargoConnectionSampler()
-    private let streamMetrics = CargoStreamMetrics()
+    private let streamMetrics = CargoStreamMetrics(historyURL: CargoStreamMetrics.defaultHistoryURL)
     private let cpuSampler = CargoProcessCPUSampler()
     private let buildThrottle = CargoBuildThrottle()
     private var buildThrottleTask: Task<Void, Never>?
