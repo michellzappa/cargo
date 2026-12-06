@@ -27,6 +27,17 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
         }
     }
 
+    /// An SF Symbol for the stage on a title page button.
+    public var symbolName: String {
+        switch self {
+        case .needsReview: "exclamationmark.circle"
+        case .copying: "externaldrive.fill"
+        case .failed: "exclamationmark.triangle"
+        case .ready: "play.fill"
+        case .none, .unconfirmed, .sentToPutIO, .downloading: "arrow.down.circle"
+        }
+    }
+
     /// True while the resident still moves the title.
     public var isInProgress: Bool {
         switch self {
@@ -55,6 +66,24 @@ extension CargoRemoteSnapshot {
     ) -> CargoTitleStage {
         CargoTitleStageLookup(library: library, syncJobs: syncJobs, transfers: transfers, watchlist: watchlist)
             .stage(title: title, year: year, imdbID: imdbID, mediaType: mediaType, libraryItemID: libraryItemID)
+    }
+}
+
+extension CargoRemoteSnapshot {
+    /// The state of a title for its page: the served state, with the transfer stage the snapshot finds by
+    /// name when the served state has none. A title that only Discover knows has no served state, so its
+    /// page still follows a release through Put.io and the copy, and shows Play when the file arrives.
+    public func pageState(
+        for ref: CargoTitleRef, title: String, year: Int?, libraryItemID: String? = nil
+    ) -> CargoTitleState {
+        var state = titleState(for: ref)
+        if state.stage == .none {
+            state.stage = stage(
+                title: title, year: year, imdbID: ref.imdbID, mediaType: ref.mediaType, libraryItemID: libraryItemID
+            )
+        }
+        if state.libraryItemIDs.isEmpty, case .ready(let id) = state.stage { state.libraryItemIDs = [id] }
+        return state
     }
 }
 

@@ -1,6 +1,15 @@
 import AppKit
 import CargoRemoteKit
 
+/// The action row of a Mac title page: primary, Watchlist, More.
+struct CargoMacTitlePageActions {
+    let primary: CargoTitleMenuItem?
+    /// The primary button shows the transfer stage and runs nothing.
+    let isWorking: Bool
+    let watchlist: (item: CargoTitleMenuItem, action: RowAction)?
+    let more: [RowAction]
+}
+
 /// The stamp of the state a title index was built from.
 struct CargoTitleIndexStamp: Equatable {
     let lastUpdated: Date
@@ -70,13 +79,15 @@ extension CargoCoordinator {
         return rowActions(sections, title: title, state: state, hit: hit, supplied: supplied)
     }
 
-    /// The action row of a title page on the Mac, from `CargoTitleMenu.pageActions`: the primary item
-    /// for the page's main button and the More menu as row actions. `handlers` are the actions only the
-    /// page can run. An action with no handler is not offered. The menu item names come from the package.
+    /// The action row of a title page on the Mac, from `CargoTitleMenu.pageRow`: the primary item for the
+    /// page's main button, the Watchlist button, and the More menu as row actions. `handlers` are the actions
+    /// only the page can run. An action with no handler is not offered. The menu item names come from the
+    /// package. `stage` is the transfer stage the page found, and `playTitle` names what Play starts.
     func titlePageActions(
         for title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil, libraryItemID: String? = nil,
+        stage: CargoTitleStage = .none, playTitle: String? = nil,
         handlers: [CargoTitleAction: @MainActor () -> Void]
-    ) -> (primary: CargoTitleMenuItem?, more: [RowAction]) {
+    ) -> CargoMacTitlePageActions {
         // Open and Trash have no place on the page: the page is the open title.
         var supported = Set(CargoTitleAction.allCases)
         supported.subtract([.open, .trash, .startOver])
@@ -86,17 +97,52 @@ extension CargoCoordinator {
             let trailer = handlers[.watchTrailer].map {
                 [RowAction(title: CargoTitleMenu.watchTrailer.title, handler: $0)]
             }
-            return (CargoTitleMenu.get, trailer ?? [])
+            return CargoMacTitlePageActions(primary: CargoTitleMenu.get, isWorking: false, watchlist: nil, more: trailer ?? [])
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
-        let page = CargoTitleMenu.pageActions(for: state, supported: supported, cleanup: dashboardLibraryCleanup)
+        if state.stage == .none { state.stage = stage }
+        let row = CargoTitleMenu.pageRow(
+            for: state, supported: supported, playTitle: playTitle, cleanup: dashboardLibraryCleanup
+        )
         var supplied: [CargoTitleAction: [RowAction]] = [:]
-        for item in page.more.flatMap(\.items) {
+        for item in row.more.flatMap(\.items) {
             if let handler = handlers[item.action] {
                 supplied[item.action] = [RowAction(title: item.title, handler: handler)]
             }
         }
-        return (page.primary, rowActions(page.more, title: title, state: state, hit: hit, supplied: supplied))
+        let watchlist = row.watchlist.flatMap { item in
+            stateAction(item, title: title, state: state, hit: hit).map { (item: item, action: $0) }
+        }
+        return CargoMacTitlePageActions(
+            primary: row.primary, isWorking: row.isWorking, watchlist: watchlist,
+            more: rowActions(row.more, title: title, state: state, hit: hit, supplied: supplied)
+        )
+    }
+
+    /// What Play starts for a Library item, by the rule every platform uses.
+    func nextUp(for item: LibraryItem) -> CargoNextUp {
+        let state = dashboardState
+        return CargoRemoteSnapshot.nextUp(
+            for: CargoRemoteKit.CargoRemoteLibraryItem(item, metadata: state.metadata[item.id]),
+            playbackProgress: Array(state.playbackProgress.values), personalCatalog: state.personalCatalog
+        )
+    }
+
+    /// Where a title is on its way to the Library, by the rule the resident serves to every client.
+    func titleStage(for hit: CargoIMDbLiteSearchHit) -> CargoTitleStage {
+        let state = dashboardState
+        return CargoRemoteSnapshot.stage(
+            title: hit.title, year: hit.year, imdbID: hit.imdbID, mediaType: hit.mediaType,
+            libraryItemID: hit.libraryItemID,
+            library: state.libraryItems.map { CargoRemoteKit.CargoRemoteLibraryItem($0, metadata: state.metadata[$0.id]) },
+            syncJobs: state.localJobs.map {
+                CargoRemoteKit.CargoRemoteSyncJob($0, displayName: LibraryOrganizer.displayTitle(for: $0.name))
+            },
+            transfers: state.transfers.map {
+                CargoRemoteKit.CargoRemoteTransfer($0, displayName: LibraryOrganizer.displayTitle(for: $0.name))
+            },
+            watchlist: []
+        )
     }
 
     private func rowActions(
@@ -192,7 +238,8 @@ extension CargoState {
         func kitMetadata(_ meta: TMDBMetadata) -> CargoRemoteKit.CargoRemoteTitleMetadata {
             CargoRemoteKit.CargoRemoteTitleMetadata(
                 tmdbID: meta.tmdbID, imdbID: meta.imdbID, mediaType: meta.mediaType.rawValue, posterURL: nil,
-                overview: nil, rating: nil, externalURL: "", episodeCounts: [:]
+                overview: nil, rating: nil, externalURL: "", episodeCounts: meta.episodeCounts,
+                showStatus: meta.showStatus
             )
         }
         let imported = imdbWatchlistItems.map { item in
@@ -210,8 +257,21 @@ extension CargoState {
         }
         return CargoTitleStateIndex(
             personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: imported, library: library,
-            pendingLibraryTrash: pendingLibraryTrash
+            pendingLibraryTrash: pendingLibraryTrash, seriesMetadata: seriesStatusMetadata
         )
+    }
+
+    /// Every cached series with a TMDB status, so the title state knows ended and returning series
+    /// beyond the Library and the Watchlist.
+    var seriesStatusMetadata: [CargoRemoteKit.CargoRemoteTitleMetadata] {
+        metadata.values.compactMap { meta -> CargoRemoteKit.CargoRemoteTitleMetadata? in
+            guard meta.mediaType == .tv, meta.showStatus != nil else { return nil }
+            return CargoRemoteKit.CargoRemoteTitleMetadata(
+                tmdbID: meta.tmdbID, imdbID: meta.imdbID, mediaType: meta.mediaType.rawValue, posterURL: nil,
+                overview: nil, rating: nil, externalURL: "", episodeCounts: meta.episodeCounts,
+                showStatus: meta.showStatus
+            )
+        }
     }
 }
 

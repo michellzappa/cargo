@@ -11,14 +11,6 @@ enum CargoTVOSDiscoverError: LocalizedError {
     }
 }
 
-/// A title that is not in the Library. The route compares by title ID.
-struct CargoTVOSHitRoute: Hashable {
-    let hit: CargoIMDbLiteSearchHit
-
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.hit.id == rhs.hit.id }
-    func hash(into hasher: inout Hasher) { hasher.combine(hit.id) }
-}
-
 /// A full poster grid of one Discover source: a row's See All, a genre or a streaming service.
 struct CargoTVOSBrowseRoute: Hashable {
     let title: String
@@ -330,8 +322,8 @@ struct CargoTVOSHitGrid: View {
 
 // MARK: Poster
 
-/// A poster of a title from Discover or Search. A title in the Library opens the
-/// Library title page. Any other title opens the Get page. A badge shows
+/// A poster of a title from Discover or Search. It opens the one title page of the title:
+/// the Library page for a title in the Library, the Get page for any other title. A badge shows
 /// "In Library" or the stage of a title that is on its way.
 struct CargoTVOSHitPoster: View {
     @Environment(CargoTVOSClientModel.self) private var model
@@ -340,13 +332,7 @@ struct CargoTVOSHitPoster: View {
     private var stage: CargoTitleStage { model.stage(for: hit) }
 
     var body: some View {
-        Group {
-            if case .ready(let id) = stage {
-                NavigationLink(value: CargoTVOSTitleRoute(itemID: id)) { content }
-            } else {
-                NavigationLink(value: CargoTVOSHitRoute(hit: hit)) { content }
-            }
-        }
+        NavigationLink(value: CargoTVOSTitleRoute(hit: hit)) { content }
         .buttonStyle(.borderless)
         .cargoFocusItem(hit.id)
         .contextMenu { CargoTVOSHitActions(hit: hit) }

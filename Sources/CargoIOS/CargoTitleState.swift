@@ -25,6 +25,18 @@ extension CargoClientModel {
         CargoTitleMark.marks(for: titleState(for: title), inLibrary: inLibrary)
     }
 
+    /// Adds a title to the Watchlist, or removes it with Undo. One place for the title menu and the
+    /// Watchlist button of a title page.
+    func toggleWatchlist(_ hit: CargoIMDbLiteSearchHit, title: CargoPersonalTitle, saved: Bool) {
+        if saved {
+            undoQueue.runNow(.leaveToWatch(title.listKey)) { [weak self] in
+                await self?.setIMDbLiteBookmark(hit, isSaved: false)
+            }
+        } else {
+            Task { await setIMDbLiteBookmark(hit, isSaved: true) }
+        }
+    }
+
     func setWatched(_ title: CargoPersonalTitle, _ watched: Bool) async {
         await execute(.editPersonalCatalog(.setWatched(title: title, episode: nil, watched: watched, requestID: UUID())))
     }
@@ -65,19 +77,22 @@ struct CargoTitleMenuView: View {
     var theaterItem: CargoRemoteLibraryItem?
     var onShare: ((CargoTheaterShareSelection) -> Void)?
     var showsRewatch = false
-    /// A title page shows the More menu of `CargoTitleMenu.pageActions`: page extras first, and no primary item.
+    /// A title page shows the More menu of `CargoTitleMenu.pageRow`: page extras first, no primary item,
+    /// and no Watchlist item when the row shows the Watchlist button.
     var isPage = false
+    /// The state the page row reads, with its transfer stage. Nil reads the served state.
+    var pageState: CargoTitleState? = nil
 
     private func sections(for state: CargoTitleState, title: CargoPersonalTitle) -> [CargoTitleMenuSection] {
         let supported = supported(for: title)
         let cleanup = model.snapshot?.libraryCleanup
         return isPage
-            ? CargoTitleMenu.pageActions(for: state, supported: supported, cleanup: cleanup).more
+            ? CargoTitleMenu.pageRow(for: state, supported: supported, cleanup: cleanup).more
             : CargoTitleMenu.sections(for: state, supported: supported, cleanup: cleanup)
     }
 
     var body: some View {
-        if let title, let state = model.titleState(for: title) {
+        if let title, let state = pageState ?? model.titleState(for: title) {
             ForEach(sections(for: state, title: title)) { section in
                 if let name = section.title, let symbol = section.symbolName {
                     Menu(name, systemImage: symbol) {
@@ -131,13 +146,7 @@ struct CargoTitleMenuView: View {
         case .watchlist:
             if let hit = hit ?? title.watchlistHit {
                 Button(item.title, systemImage: item.symbolName) {
-                    if state.savedInCargo {
-                        model.undoQueue.runNow(.leaveToWatch(title.listKey)) { [model] in
-                            await model.setIMDbLiteBookmark(hit, isSaved: false)
-                        }
-                    } else {
-                        Task { await model.setIMDbLiteBookmark(hit, isSaved: true) }
-                    }
+                    model.toggleWatchlist(hit, title: title, saved: state.savedInCargo)
                 }
                 .disabled(!model.isConnected)
             }

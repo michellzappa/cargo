@@ -1,5 +1,26 @@
 import Foundation
 
+/// Whether a series still makes new episodes, from TMDB's `status` on the Mac's metadata.
+public enum CargoSeriesStatus: String, Codable, Sendable {
+    case returning
+    case ended
+
+    /// "Ended" and "Canceled" end a series. Every other known status ("Returning Series",
+    /// "In Production", "Planned", "Pilot") is returning. Nil or empty is unknown.
+    public init?(tmdbStatus: String?) {
+        guard let status = tmdbStatus?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !status.isEmpty else { return nil }
+        self = status.contains("ended") || status.contains("cancel") ? .ended : .returning
+    }
+
+    public var label: String {
+        switch self {
+        case .returning: "Returning"
+        case .ended: "Ended"
+        }
+    }
+}
+
 /// How far a person is through a series.
 public struct CargoSeriesProgress: Codable, Equatable, Sendable {
     public var episodesWatched: Int
@@ -7,11 +28,34 @@ public struct CargoSeriesProgress: Codable, Equatable, Sendable {
     public var upTo: CargoPersonalEpisode?
     /// A series subscription follows the show.
     public var isFollowed: Bool
+    /// Ended or returning. Nil when the Mac has no metadata for the series.
+    public var status: CargoSeriesStatus?
+    /// The series has ended and the person watched every episode it has.
+    public var isWatchedToEnd: Bool
 
-    public init(episodesWatched: Int = 0, upTo: CargoPersonalEpisode? = nil, isFollowed: Bool = false) {
+    public init(
+        episodesWatched: Int = 0, upTo: CargoPersonalEpisode? = nil, isFollowed: Bool = false,
+        status: CargoSeriesStatus? = nil, isWatchedToEnd: Bool = false
+    ) {
         self.episodesWatched = episodesWatched
         self.upTo = upTo
         self.isFollowed = isFollowed
+        self.status = status
+        self.isWatchedToEnd = isWatchedToEnd
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case episodesWatched, upTo, isFollowed, status, isWatchedToEnd
+    }
+
+    /// Fields added after the first release decode as their defaults. An unknown status decodes as nil.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        episodesWatched = try c.decodeIfPresent(Int.self, forKey: .episodesWatched) ?? 0
+        upTo = try c.decodeIfPresent(CargoPersonalEpisode.self, forKey: .upTo)
+        isFollowed = try c.decodeIfPresent(Bool.self, forKey: .isFollowed) ?? false
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap(CargoSeriesStatus.init(rawValue:))
+        isWatchedToEnd = try c.decodeIfPresent(Bool.self, forKey: .isWatchedToEnd) ?? false
     }
 
     /// "S3E4", or nil when no episode has a watch.
@@ -128,15 +172,24 @@ public struct CargoTitleStateIndex: Sendable {
     private let transfers: [CargoRemoteTransfer]
     private let pendingTrash: [CargoLibraryTrashRequest]
     private let stageLookup: CargoTitleStageLookup
+    /// TMDB status and episode counts of series, from Library and imported Watchlist metadata.
+    private let seriesMetadata: [(ref: CargoTitleRef, metadata: CargoRemoteTitleMetadata)]
 
     public init(
         personalCatalog: CargoPersonalCatalog, saved: [CargoIMDbLiteBookmark] = [],
         importedWatchlist: [CargoRemoteWatchlistItem] = [], library: [CargoRemoteLibraryItem] = [],
         subscriptions: [CargoRemoteSubscription] = [], playbackProgress: [CargoRemotePlaybackProgress] = [],
         syncJobs: [CargoRemoteSyncJob] = [], transfers: [CargoRemoteTransfer] = [],
-        pendingLibraryTrash: [CargoLibraryTrashRequest] = []
+        pendingLibraryTrash: [CargoLibraryTrashRequest] = [], seriesMetadata: [CargoRemoteTitleMetadata] = []
     ) {
         pendingTrash = pendingLibraryTrash
+        // The metadata the caller passes, then the metadata the lists carry.
+        let carried = library.compactMap(\.metadata) + importedWatchlist.compactMap(\.metadata)
+        self.seriesMetadata = (seriesMetadata + carried).compactMap { metadata -> (ref: CargoTitleRef, metadata: CargoRemoteTitleMetadata)? in
+            guard metadata.mediaType == "tv",
+                  let ref = CargoTitleRef(mediaType: .tv, tmdbID: metadata.tmdbID, imdbID: metadata.imdbID) else { return nil }
+            return (ref, metadata)
+        }
         libraryItems = library
         importedItems = importedWatchlist
         savedItems = saved
@@ -185,8 +238,16 @@ public struct CargoTitleStateIndex: Sendable {
                 item.entry.isWatched == true ? item.entry.episode : nil
             }
             let furthest = watchedEpisodes.max { ($0.season, $0.episode) < ($1.season, $1.episode) }
+            let metadata = seriesMetadata.first { $0.ref.matches(title) && $0.metadata.showStatus != nil }?.metadata
+                ?? seriesMetadata.first { $0.ref.matches(title) }?.metadata
+            let status = CargoSeriesStatus(tmdbStatus: metadata?.showStatus)
             series = CargoSeriesProgress(
-                episodesWatched: watchedEpisodes.count, upTo: furthest, isFollowed: followed.contains { $0.matches(title) }
+                episodesWatched: watchedEpisodes.count, upTo: furthest, isFollowed: followed.contains { $0.matches(title) },
+                status: status,
+                isWatchedToEnd: status == .ended && (watched || Self.coversEveryEpisode(
+                    watched: Set(watchedEpisodes.map { CargoEpisodeKey(season: $0.season, episode: $0.episode) }),
+                    episodeCounts: metadata?.episodeCounts ?? [:]
+                ))
             )
         }
         let notInterested = own?.isNotInterested == true && !watched
@@ -218,6 +279,15 @@ public struct CargoTitleStateIndex: Sendable {
 }
 
 extension CargoTitleStateIndex {
+    /// True when `watched` holds every episode TMDB lists, specials left out. False when TMDB lists none.
+    static func coversEveryEpisode(watched: Set<CargoEpisodeKey>, episodeCounts: [Int: Int]) -> Bool {
+        let seasons = episodeCounts.filter { $0.key > 0 && $0.value > 0 }
+        guard !seasons.isEmpty else { return false }
+        return seasons.allSatisfy { season, count in
+            (1...count).allSatisfy { watched.contains(CargoEpisodeKey(season: season, episode: $0)) }
+        }
+    }
+
     /// Every title the resident knows by name: Library, Cargo saves, imported Watchlist, personal catalog
     /// and followed series. Refs of one title merge, so each title appears once with all its IDs.
     public var knownTitles: [CargoKnownTitle] {

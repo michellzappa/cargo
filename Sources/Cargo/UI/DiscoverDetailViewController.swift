@@ -75,12 +75,16 @@ final class DiscoverDetailViewController: NSViewController {
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let provenanceLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    /// The action row of the page: one primary button and one More menu, as on iPhone and Apple TV.
-    private lazy var primaryActions = CargoWrappingView(views: [primaryButton, moreButton])
+    /// The action row of the page: the primary button, the Watchlist button and one More menu, as on
+    /// iPhone and Apple TV (`CargoTitleMenu.pageRow`).
+    private lazy var primaryActions = CargoWrappingView(views: [primaryButton, watchlistButton, moreButton])
     private lazy var actionStack = CargoWrappingView(views: [sendButton, shareEpisodeTheaterButton])
     private let primaryButton = NSButton(title: "Get", target: nil, action: nil)
     private let moreButton = NSButton(title: "", target: nil, action: nil)
-    /// What the primary button does, from `CargoTitleMenu.pageActions`.
+    private let watchlistButton = NSButton(title: "", target: nil, action: nil)
+    /// What the Watchlist button runs. Nil hides the button.
+    private var watchlistAction: RowAction?
+    /// What the primary button does, from `CargoTitleMenu.pageRow`.
     private var primaryAction: CargoTitleAction = .get
     private let sectionsStack = NSStackView()
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
@@ -306,6 +310,13 @@ final class DiscoverDetailViewController: NSViewController {
         primaryButton.imagePosition = .imageLeading
         primaryButton.target = self
         primaryButton.action = #selector(runPrimaryAction(_:))
+
+        watchlistButton.bezelStyle = .push
+        watchlistButton.controlSize = .regular
+        watchlistButton.imagePosition = .imageLeading
+        watchlistButton.isHidden = true
+        watchlistButton.target = self
+        watchlistButton.action = #selector(runWatchlistAction)
 
         moreButton.bezelStyle = .push
         moreButton.controlSize = .regular
@@ -707,8 +718,8 @@ final class DiscoverDetailViewController: NSViewController {
 
     private var hasTrailer: Bool { imdbLiteTitle?.trailerURL != nil }
 
-    /// The page actions from `CargoTitleMenu.pageActions`, with what only this page can run.
-    private var pageActions: (primary: CargoTitleMenuItem?, more: [RowAction]) {
+    /// The page actions from `CargoTitleMenu.pageRow`, with what only this page can run.
+    private var pageActions: CargoMacTitlePageActions {
         let libraryItem = matchingLibraryItem(metadata: tmdbMetadata)
         var handlers: [CargoTitleAction: @MainActor () -> Void] = [
             .findReleases: { [weak self] in self?.searchReleases() }
@@ -718,34 +729,58 @@ final class DiscoverDetailViewController: NSViewController {
         if isSeries, subscriptionIsAvailable {
             handlers[.follow] = { [weak self] in self?.toggleSubscription() }
         }
+        let playTitle = libraryItem.map { coordinator.nextUp(for: $0).playTitle(isSeries: $0.kind == .show) }
+        var stage = CargoTitleStage.none
+        if libraryItem == nil, let hit = resolvedBookmarkHit { stage = coordinator.titleStage(for: hit) }
         return coordinator.titlePageActions(
-            for: personalTitle, hit: resolvedBookmarkHit, libraryItemID: libraryItem?.id, handlers: handlers
+            for: personalTitle, hit: resolvedBookmarkHit, libraryItemID: libraryItem?.id, stage: stage,
+            playTitle: playTitle, handlers: handlers
         )
     }
 
     private func refreshPrimaryAction() {
-        let primary = pageActions.primary
-        let canPlay = !isSeries && matchingLibraryItem(metadata: tmdbMetadata) != nil
-        // A series plays from its episodes, so only Get shows for it.
-        guard let primary, primary.action == .get || canPlay else {
+        let actions = pageActions
+        if let primary = actions.primary {
+            primaryAction = primary.action
+            primaryButton.isHidden = false
+            primaryButton.isEnabled = !actions.isWorking
+            primaryButton.title = primary.title
+            primaryButton.image = Theme.symbol(primary.symbolName, pointSize: 12, weight: .medium)
+            primaryButton.toolTip = actions.isWorking
+                ? "Cargo is moving this title to your Library. Play appears here when it is ready."
+                : primary.action == .get ? "Find releases for this title" : nil
+        } else {
             primaryButton.isHidden = true
-            return
         }
-        primaryAction = primary.action
-        primaryButton.isHidden = false
-        primaryButton.title = primary.title
-        primaryButton.image = Theme.symbol(primary.symbolName, pointSize: 12, weight: .medium)
-        primaryButton.toolTip = primary.action == .get ? "Find releases for this title" : nil
+        watchlistAction = actions.watchlist?.action
+        if let item = actions.watchlist?.item {
+            watchlistButton.isHidden = false
+            watchlistButton.title = item.title
+            watchlistButton.image = Theme.symbol(item.symbolName, pointSize: 12, weight: .medium)
+        } else {
+            watchlistButton.isHidden = true
+        }
     }
 
     @objc private func runPrimaryAction(_ sender: NSButton) {
         switch primaryAction {
         case .play, .open:
-            guard !isSeries, let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
-            coordinator.play(item, from: sender)
+            guard let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
+            let next = coordinator.nextUp(for: item)
+            if item.kind == .show {
+                // A series plays the episode the button names.
+                guard let episode = next.episode else { return }
+                coordinator.play(item, season: episode.season, episode: episode.episode, from: sender)
+            } else {
+                coordinator.play(item, from: sender)
+            }
         default:
             searchReleases()
         }
+    }
+
+    @objc private func runWatchlistAction() {
+        watchlistAction?.handler()
     }
 
     @objc private func showMoreMenu(_ sender: NSButton) {
@@ -889,8 +924,9 @@ final class DiscoverDetailViewController: NSViewController {
 
     @objc private func back() { onBack() }
 
+    /// Opens Find Releases in its own window. The page stays open, so its primary button follows the
+    /// release through Put.io and the copy, and turns into Play.
     @objc private func searchReleases() {
-        onBack()
         let query = imdbLiteTitle.map { title in
             title.year.map { "\(title.title) \($0)" } ?? title.title
         } ?? seed.searchQuery

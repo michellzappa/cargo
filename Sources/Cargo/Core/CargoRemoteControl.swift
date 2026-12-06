@@ -148,8 +148,8 @@ enum CargoRemoteLinkSanitizer {
 }
 
 extension CargoRemoteSnapshot {
-    /// The title states the snapshot serves.
-    func makeTitleStates() -> [String: CargoTitleState] {
+    /// The title states the snapshot serves. `seriesMetadata` adds the TMDB status of series the lists do not hold.
+    func makeTitleStates(seriesMetadata: [CargoRemoteTitleMetadata] = []) -> [String: CargoTitleState] {
         CargoTitleStateIndex(
             personalCatalog: personalCatalog, saved: imdbLiteBookmarks,
             importedWatchlist: watchlist,
@@ -157,7 +157,8 @@ extension CargoRemoteSnapshot {
             subscriptions: subscriptions,
             playbackProgress: playbackProgress,
             syncJobs: syncJobs,
-            transfers: transfers
+            transfers: transfers,
+            seriesMetadata: seriesMetadata
         ).allStates()
     }
 
@@ -450,7 +451,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         snapshot.libraryDisk = coordinator.libraryDiskSummary
         snapshot.libraryCleanup = coordinator.libraryCleanupReport()
         snapshot.fileHealth = coordinator.fileHealthReport()
-        snapshot.titleStates = snapshot.makeTitleStates()
+        snapshot.titleStates = snapshot.makeTitleStates(seriesMetadata: state.seriesStatusMetadata)
         return snapshot
     }
 

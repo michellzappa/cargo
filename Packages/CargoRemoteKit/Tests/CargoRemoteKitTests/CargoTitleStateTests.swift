@@ -495,4 +495,147 @@ final class CargoTitleStateTests: XCTestCase {
         let decodedState = try JSONDecoder().decode(CargoTitleState.self, from: JSONSerialization.data(withJSONObject: stateObject))
         XCTAssertFalse(decodedState.isHiddenFromWatchlist)
     }
+
+    // MARK: Ended and returning series
+
+    private func endedSeriesIndex(status: String?, watched: [(Int, Int)], counts: [Int: Int] = [1: 2]) -> CargoTitleStateIndex {
+        let show = series(95396, "tt11280740")
+        var catalog = CargoPersonalCatalog()
+        catalog.entries = watched.map { .init(title: show, episode: .init(season: $0.0, episode: $0.1), isWatched: true, updatedAt: now) }
+        let item = CargoRemoteLibraryItem(
+            id: "series", kind: .show, title: "Severance", year: 2022, relativePath: "series", sizeBytes: 1,
+            addedAt: now, seasonCount: 1, episodeCount: 2, episodes: [1: [1, 2]],
+            metadata: CargoRemoteTitleMetadata(
+                tmdbID: 95396, imdbID: "tt11280740", mediaType: "tv", posterURL: nil, overview: nil,
+                rating: nil, externalURL: "", episodeCounts: counts, showStatus: status
+            )
+        )
+        return index(catalog, library: [item])
+    }
+
+    func testSeriesStatusReadsTMDBStatus() {
+        XCTAssertEqual(CargoSeriesStatus(tmdbStatus: "Ended"), .ended)
+        XCTAssertEqual(CargoSeriesStatus(tmdbStatus: "Canceled"), .ended)
+        XCTAssertEqual(CargoSeriesStatus(tmdbStatus: "Returning Series"), .returning)
+        XCTAssertEqual(CargoSeriesStatus(tmdbStatus: "In Production"), .returning)
+        XCTAssertNil(CargoSeriesStatus(tmdbStatus: nil))
+        XCTAssertNil(CargoSeriesStatus(tmdbStatus: " "))
+    }
+
+    func testEndedSeriesWatchedToTheEndLeavesDiscover() throws {
+        let ref = try XCTUnwrap(series(95396, "tt11280740").ref)
+        let done = endedSeriesIndex(status: "Ended", watched: [(1, 1), (1, 2)]).state(for: ref)
+        XCTAssertEqual(done.series?.status, .ended)
+        XCTAssertEqual(done.series?.isWatchedToEnd, true)
+        XCTAssertFalse(done.isWatched, "the whole series is not marked watched")
+        XCTAssertFalse(CargoTitleVisibility.isVisible(done, in: .discover))
+        XCTAssertTrue(CargoTitleVisibility.isVisible(done, in: .discover, showWatched: true))
+        XCTAssertTrue(CargoTitleVisibility.isVisible(done, in: .search))
+
+        let halfway = endedSeriesIndex(status: "Ended", watched: [(1, 1)]).state(for: ref)
+        XCTAssertEqual(halfway.series?.isWatchedToEnd, false)
+        XCTAssertTrue(CargoTitleVisibility.isVisible(halfway, in: .discover))
+
+        let returning = endedSeriesIndex(status: "Returning Series", watched: [(1, 1), (1, 2)]).state(for: ref)
+        XCTAssertEqual(returning.series?.status, .returning)
+        XCTAssertEqual(returning.series?.isWatchedToEnd, false)
+        XCTAssertTrue(CargoTitleVisibility.isVisible(returning, in: .discover))
+
+        let unknown = endedSeriesIndex(status: nil, watched: [(1, 1), (1, 2)]).state(for: ref)
+        XCTAssertNil(unknown.series?.status)
+        XCTAssertTrue(CargoTitleVisibility.isVisible(unknown, in: .discover))
+
+        let noCounts = endedSeriesIndex(status: "Ended", watched: [(1, 1), (1, 2)], counts: [:]).state(for: ref)
+        XCTAssertEqual(noCounts.series?.isWatchedToEnd, false, "no episode list means Cargo cannot know")
+    }
+
+    func testSeriesStatusFromMetadataTheCallerPasses() throws {
+        let show = series(95396, "tt11280740")
+        var catalog = CargoPersonalCatalog()
+        catalog.entries = [.init(title: show, episode: .init(season: 1, episode: 1), isWatched: true, updatedAt: now)]
+        let metadata = CargoRemoteTitleMetadata(
+            tmdbID: 95396, mediaType: "tv", posterURL: nil, overview: nil, rating: nil, externalURL: "",
+            episodeCounts: [1: 1], showStatus: "Ended"
+        )
+        let index = CargoTitleStateIndex(personalCatalog: catalog, seriesMetadata: [metadata])
+        let state = index.state(for: try XCTUnwrap(show.ref))
+        XCTAssertEqual(state.series?.isWatchedToEnd, true)
+    }
+
+    func testSeriesProgressWireKeepsOldShape() throws {
+        let old = Data(#"{"episodesWatched":2,"isFollowed":true}"#.utf8)
+        let decoded = try JSONDecoder().decode(CargoSeriesProgress.self, from: old)
+        XCTAssertEqual(decoded, CargoSeriesProgress(episodesWatched: 2, isFollowed: true))
+        let future = Data(#"{"episodesWatched":1,"isFollowed":false,"status":"paused","isWatchedToEnd":false}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(CargoSeriesProgress.self, from: future).status, "an unknown status decodes as nil")
+        let ended = CargoSeriesProgress(episodesWatched: 3, status: .ended, isWatchedToEnd: true)
+        XCTAssertEqual(try JSONDecoder().decode(CargoSeriesProgress.self, from: JSONEncoder().encode(ended)), ended)
+        let metadata = try JSONDecoder().decode(
+            CargoRemoteTitleMetadata.self,
+            from: Data(#"{"tmdbID":1,"mediaType":"tv","externalURL":"","episodeCounts":{}}"#.utf8)
+        )
+        XCTAssertNil(metadata.showStatus)
+    }
+
+    // MARK: Page row
+
+    func testPageRowForLibraryTitle() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
+        state.libraryItemIDs = ["a"]
+        let supported: Set<CargoTitleAction> = [.play, .watchlist, .watched, .notInterested, .follow]
+        let next = CargoNextUp(episode: CargoEpisodeKey(season: 2, episode: 4), progress: nil, date: nil)
+        let row = CargoTitleMenu.pageRow(for: state, supported: supported, playTitle: next.playTitle(isSeries: true))
+        XCTAssertEqual(row.primary?.title, "Play S2 E4")
+        XCTAssertEqual(row.primary?.action, .play)
+        XCTAssertFalse(row.isWorking)
+        XCTAssertNil(row.watchlist, "a title in the Library gets no Watchlist button")
+        XCTAssertFalse(row.more.flatMap(\.items).map(\.action).contains(.watchlist))
+
+        state.savedInCargo = true
+        state.onWatchlist = true
+        let saved = CargoTitleMenu.pageRow(for: state, supported: supported)
+        XCTAssertNil(saved.watchlist)
+        XCTAssertTrue(saved.more.flatMap(\.items).map(\.title).contains("Remove from Watchlist"))
+    }
+
+    func testPageRowForTitleNotInLibrary() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        let supported: Set<CargoTitleAction> = [.get, .play, .watchlist, .watched, .notInterested]
+        let row = CargoTitleMenu.pageRow(for: state, supported: supported)
+        XCTAssertEqual(row.primary?.action, .get)
+        XCTAssertEqual(row.watchlist?.title, "Add to Watchlist")
+        XCTAssertEqual(row.watchlist?.symbolName, "plus")
+        XCTAssertFalse(row.more.flatMap(\.items).map(\.action).contains(.watchlist))
+        XCTAssertEqual(row.more.flatMap(\.items).map(\.action), [.watched, .notInterested])
+
+        state.savedInCargo = true
+        state.onWatchlist = true
+        XCTAssertEqual(CargoTitleMenu.pageRow(for: state, supported: supported).watchlist?.symbolName, "checkmark")
+
+        state.stage = .downloading(progress: 0.4)
+        let working = CargoTitleMenu.pageRow(for: state, supported: supported)
+        XCTAssertEqual(working.primary?.title, "Downloading 40%")
+        XCTAssertTrue(working.isWorking)
+
+        state.stage = .ready(libraryItemID: "a")
+        let ready = CargoTitleMenu.pageRow(for: state, supported: supported)
+        XCTAssertEqual(ready.primary?.action, .play)
+        XCTAssertFalse(ready.isWorking)
+        XCTAssertNil(ready.watchlist)
+
+        state.stage = .failed(message: nil)
+        XCTAssertEqual(CargoTitleMenu.pageRow(for: state, supported: supported).primary?.title, "Get")
+
+        var imported = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        imported.onWatchlist = true
+        XCTAssertNil(CargoTitleMenu.pageRow(for: imported, supported: supported).watchlist, "Cargo cannot remove an imported title")
+    }
+
+    func testPlayTitleNamesTheEpisode() {
+        let progress = CargoRemotePlaybackProgress(libraryItemID: "a", season: 1, episode: 3, positionSeconds: 60, durationSeconds: 600, updatedAt: now)
+        XCTAssertEqual(CargoNextUp(episode: nil, progress: nil, date: nil).playTitle(isSeries: false), "Play")
+        XCTAssertEqual(CargoNextUp(episode: .init(season: 1, episode: 3), progress: progress, date: nil).playTitle(isSeries: true), "Resume S1 E3")
+        XCTAssertEqual(CargoNextUp(episode: .init(season: 1, episode: 1), progress: nil, date: nil).playTitle(isSeries: true), "Play S1 E1")
+        XCTAssertEqual(CargoNextUp(episode: .init(season: 1, episode: 3), progress: progress, date: nil).playTitle(isSeries: false), "Resume")
+    }
 }

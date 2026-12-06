@@ -23,9 +23,11 @@ struct CargoTVOSMenuSections<Row: View>: View {
 }
 
 /// The action row of a title page, shared by the Library page and the Get
-/// page: the main button and one More menu. The page supplies the main button
-/// (and any extra button). The More menu comes from `CargoTitleMenu.pageActions`,
-/// the same list as the long-press menu, with the page extras first.
+/// page: the main button, the Watchlist button and one More menu, in the order
+/// of `CargoTitleMenu.pageRow`. The page supplies the main button (and any extra
+/// button). The Watchlist button shows only for a title that is not in the
+/// Library. The More menu is the same list as the long-press menu, with the
+/// page extras first.
 struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     @Environment(CargoTVOSClientModel.self) private var model
 
@@ -69,6 +71,14 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         HStack(spacing: 28) {
             primary
             extra
+            if let item = row?.watchlist, let watchlist {
+                Button(action: watchlist.toggle) {
+                    Label(item.title, systemImage: item.symbolName)
+                }
+                .cargoSecondaryButtonStyle()
+                .labelStyle(.iconOnly)
+                .accessibilityLabel(item.title)
+            }
             if startOver != nil || hasMenuItems {
                 Menu {
                     moreItems
@@ -83,10 +93,12 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         .focusSection()
     }
 
-    private var sections: [CargoTitleMenuSection] {
-        guard let state, personal != nil else { return [] }
-        return CargoTitleMenu.pageActions(for: state, supported: supported, cleanup: model.snapshot?.libraryCleanup).more
+    private var row: CargoTitlePageRow? {
+        guard let state, personal != nil else { return nil }
+        return CargoTitleMenu.pageRow(for: state, supported: supported, cleanup: model.snapshot?.libraryCleanup)
     }
+
+    private var sections: [CargoTitleMenuSection] { row?.more ?? [] }
 
     private var hasMenuItems: Bool { !sections.isEmpty }
 

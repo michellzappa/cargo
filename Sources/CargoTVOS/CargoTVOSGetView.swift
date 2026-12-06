@@ -7,8 +7,9 @@ struct CargoTVOSReleaseRequest: Hashable {
 }
 
 /// The title page of a title that is not in the Library. The main button is
-/// Get. It follows the title through Put.io and the copy to the SSD, and turns
-/// into Play when the title reaches the Library.
+/// Get. It follows the title through Put.io and the copy to the SSD. When the
+/// title reaches the Library, `CargoTVOSTitleRoute` shows the Library page in
+/// its place, with Play as the main button.
 struct CargoTVOSGetTitleView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let hit: CargoIMDbLiteSearchHit
@@ -173,8 +174,9 @@ struct CargoTVOSGetTitleView: View {
         if let year = hit.year { parts.append(String(year)) }
         if hit.mediaType == .movie {
             if let minutes = detail?.runtimeMinutes, minutes > 0 { parts.append(CargoTitleFacts.runtime(minutes: minutes)) }
-        } else if let seasons = detail?.seasons, seasons > 1 {
-            parts.append("\(seasons) seasons")
+        } else {
+            if let seasons = detail?.seasons, seasons > 1 { parts.append("\(seasons) seasons") }
+            if let status = CargoSeriesStatus(tmdbStatus: detail?.status) { parts.append(status.label) }
         }
         if let certification = detail?.certification, !certification.isEmpty { parts.append(certification) }
         if let genres = detail?.genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: ", ")) }
@@ -194,13 +196,6 @@ struct CargoTVOSGetTitleView: View {
             ) {
                 primaryButton
                     .focused($focus, equals: .primary)
-            } extra: {
-                if case .ready(let id) = stage {
-                    NavigationLink(value: CargoTVOSTitleRoute(itemID: id)) {
-                        Label("Open in Library", systemImage: "rectangle.stack")
-                    }
-                    .cargoSecondaryButtonStyle()
-                }
             }
         }
     }
@@ -226,17 +221,9 @@ struct CargoTVOSGetTitleView: View {
             Button {
                 Task { await model.refresh() }
             } label: {
-                Label(stage.label ?? "Working", systemImage: stageSymbol)
+                Label(stage.label ?? "Working", systemImage: stage.symbolName)
             }
             .cargoPrimaryButtonStyle()
-        }
-    }
-
-    private var stageSymbol: String {
-        switch stage {
-        case .needsReview: "exclamationmark.circle"
-        case .copying: "externaldrive.fill"
-        default: "arrow.down.circle"
         }
     }
 

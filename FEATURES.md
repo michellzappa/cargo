@@ -45,7 +45,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Watch Trailer | ✓ | ✓ | – | – |  |
 | Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic | ◐ | ◐ | ◐ | ✓ | The design for one chip per source is open. cargo#187 |
 | Where to watch: streaming availability in your region | ◐ | ◐ | ◐ | ✓ | Service icons with links replace the text lines. cargo#188 |
-| Ended or returning state on a series page | ○ | ○ | ○ | – | cargo#139 |
+| Ended or returning state on a series page | ✓ | ✓ | ✓ | ✓ | Discover hides an ended series watched to the end. cargoctl title-state shows the status. |
+| One action row on every title page: Play or Get, Watchlist, More | ✓ | ✓ | ✓ | – | Play names the episode it starts. After Get the button shows the transfer until Play replaces it. cargoctl has its own commands. |
 | Trivia and connections | ○ | ○ | – | – | cargo#25 |
 
 ## Watchlist

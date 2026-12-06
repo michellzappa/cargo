@@ -178,9 +178,12 @@ extension CargoRemoteController {
 // MARK: Title visibility
 
 extension CargoRemoteController {
-    /// The index that visibility reads. Watched and Not Interested live in the personal catalog only.
+    /// The index that visibility reads. Watched and Not Interested live in the personal catalog. The TMDB
+    /// status of series comes from the metadata cache, so Discover hides an ended series watched to the end.
     func titleStateIndex(clientID: UUID?) -> CargoTitleStateIndex {
-        CargoTitleStateIndex(personalCatalog: coordinator.state.personalCatalog)
+        CargoTitleStateIndex(
+            personalCatalog: coordinator.state.personalCatalog, seriesMetadata: coordinator.state.seriesStatusMetadata
+        )
     }
 
     /// Drops the hits the visibility rule hides in a context. One rule for every list the resident serves.

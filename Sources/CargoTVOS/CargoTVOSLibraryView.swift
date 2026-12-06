@@ -595,9 +595,6 @@ extension View {
         navigationDestination(for: CargoTVOSTitleRoute.self) { route in
             CargoTVOSTitleRouteView(route: route)
         }
-        .navigationDestination(for: CargoTVOSHitRoute.self) { route in
-            CargoTVOSGetTitleView(hit: route.hit)
-        }
         .navigationDestination(for: CargoTVOSBrowseRoute.self) { route in
             CargoTVOSBrowseView(route: route)
         }
@@ -610,17 +607,51 @@ extension View {
     }
 }
 
+/// The one route to a title page. A poster names the title by its Library item or by its Discover hit.
+/// The page is the same for both: the Library page while the Library has the title, else the Get page.
 struct CargoTVOSTitleRoute: Hashable {
-    let itemID: String
+    let itemID: String?
+    let hit: CargoIMDbLiteSearchHit?
+
+    init(itemID: String) {
+        self.itemID = itemID
+        hit = nil
+    }
+
+    init(hit: CargoIMDbLiteSearchHit) {
+        itemID = hit.libraryItemID
+        self.hit = hit
+    }
+
+    /// The title key: the ref of the hit, else the Library item.
+    private var key: String { hit?.ref?.key ?? hit?.id ?? itemID ?? "" }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
+    func hash(into hasher: inout Hasher) { hasher.combine(key) }
 }
 
+/// Picks the page of a route from the live snapshot. A title that reaches the Library while its Get page
+/// is open turns into the Library page, where Play is the main button.
 private struct CargoTVOSTitleRouteView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let route: CargoTVOSTitleRoute
 
+    private var libraryItem: CargoRemoteLibraryItem? {
+        if let id = route.itemID, let item = model.libraryItem(id: id) { return item }
+        guard let hit = route.hit else { return nil }
+        if let ref = hit.ref, let id = model.snapshot?.titleState(for: ref).libraryItemIDs.first,
+           let item = model.libraryItem(id: id) {
+            return item
+        }
+        if case .ready(let id) = model.stage(for: hit) { return model.libraryItem(id: id) }
+        return nil
+    }
+
     var body: some View {
-        if let item = model.libraryItem(id: route.itemID) {
+        if let item = libraryItem {
             CargoTVOSTitleDetailView(item: item)
+        } else if let hit = route.hit {
+            CargoTVOSGetTitleView(hit: hit)
         } else {
             ContentUnavailableView("Title Not in Library", systemImage: "film")
                 .cargoHoldsFocus()
@@ -739,7 +770,7 @@ struct CargoTVOSTitleActions: View {
     @ViewBuilder
     private var playButtons: some View {
         let next = model.nextUp(for: item)
-        Button(CargoTVOSTitleActions.playLabel(next, kind: item.kind), systemImage: "play.fill") {
+        Button(next.playTitle(isSeries: item.kind == .show), systemImage: "play.fill") {
             Task { await model.playNextUp(item) }
         }
         if next.progress != nil {
@@ -747,13 +778,6 @@ struct CargoTVOSTitleActions: View {
                 Task { await model.play(item, episode: next.episode, startAt: 0) }
             }
         }
-    }
-
-    /// "Resume", "Resume S2 E4", "Play", "Play S1 E1".
-    static func playLabel(_ next: CargoNextUp, kind: CargoRemoteLibraryKind) -> String {
-        let verb = next.progress == nil ? "Play" : "Resume"
-        guard kind == .show, let episode = next.episode else { return verb }
-        return "\(verb) \(episode.label)"
     }
 }
 
