@@ -5,7 +5,6 @@ import Security
 import TVServices
 import UIKit
 
-
 @MainActor
 @Observable
 final class CargoTVOSClientModel {
@@ -329,13 +328,11 @@ final class CargoTVOSClientModel {
         return CargoTitleVisibility.isVisible(state, in: .discover, showWatched: showWatched)
     }
 
-    /// The Watchlist action for a title: nil when Cargo cannot change it, for
-    /// example a title from the imported IMDb watchlist.
-    func watchlistAction(for item: CargoRemoteLibraryItem) -> (saved: Bool, hit: CargoIMDbLiteSearchHit)? {
-        guard let title = item.personalTitle, let hit = title.watchlistHit, let snapshot else { return nil }
-        let saved = snapshot.isBookmarked(hit)
-        guard saved || !snapshot.isOnWatchlist(title) else { return nil }
-        return (saved, hit)
+    /// The state a Get page reads: the served state plus the transfer stage, so the page keeps one
+    /// button from Get to Play.
+    func pageState(for hit: CargoIMDbLiteSearchHit) -> CargoTitleState? {
+        guard let snapshot, let ref = hit.personalTitle.ref else { return nil }
+        return snapshot.pageState(for: ref, title: hit.title, year: hit.year, libraryItemID: hit.libraryItemID)
     }
 
     func setWatched(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, watched: Bool) async {
@@ -1064,17 +1061,6 @@ final class CargoTVOSClientModel {
             ))
         } else {
             snapshot = try await api.execute(.sendChillRelease(url: release.link, title: release.title))
-        }
-    }
-
-    func setBookmark(_ hit: CargoIMDbLiteSearchHit, saved: Bool) async {
-        guard let api, isConnected else { return }
-        do {
-            snapshot = try await api.setIMDbLiteBookmark(
-                CargoIMDbLiteBookmarkRequest(key: hit.id, title: saved ? hit : nil, isSaved: saved)
-            )
-        } catch {
-            actionError = error.localizedDescription
         }
     }
 

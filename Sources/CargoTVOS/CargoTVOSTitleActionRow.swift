@@ -24,47 +24,55 @@ struct CargoTVOSMenuSections<Row: View>: View {
 
 /// The action row of a title page, shared by the Library page and the Get
 /// page: the main button, the Watchlist button and one More menu, in the order
-/// of `CargoTitleMenu.pageRow`. The page supplies the main button (and any extra
-/// button). The Watchlist button shows only for a title that is not in the
-/// Library. The More menu is the same list as the long-press menu, with the
+/// of `CargoTitleMenu.pageRow`. The page supplies what the main button does (and any
+/// extra button). `CargoTitleMenu.pageRow` names it. The Watchlist button shows only
+/// for a title that is not in the Library. The More menu is the same list as the long-press menu, with the
 /// page extras first.
 struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     @Environment(CargoTVOSClientModel.self) private var model
 
     let personal: CargoPersonalTitle?
     let state: CargoTitleState?
-    /// Nil hides Watchlist in the menu, for example for a title from the imported list.
-    var watchlist: (saved: Bool, toggle: () -> Void)?
+    /// Saves or removes the title. The argument is the new saved state. Nil when the page cannot
+    /// run it (no TMDB ID). `CargoTitleMenu.pageRow` decides when the button and the menu item show.
+    var watchlist: ((_ saved: Bool) -> Void)?
+    /// The name of the main button when the page knows what plays ("Resume at 1:02:13").
+    var playTitle: String?
+    /// The main button while the page has no title state yet.
+    let fallbackPrimary: CargoTitleMenuItem
     /// Nil hides Start Over.
     var startOver: (() -> Void)?
     /// The Library item that Trash moves, and what the page does once it is queued. Nil hides Trash.
     var trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)?
     /// Plays the trailer. Nil hides Watch Trailer.
     var trailer: (() -> Void)?
-    let primary: Primary
+    /// The page draws the main button from the item `CargoTitleMenu.pageRow` names.
+    let primary: (CargoTitleMenuItem) -> Primary
     let extra: Extra
 
     init(
         personal: CargoPersonalTitle?, state: CargoTitleState?,
-        watchlist: (saved: Bool, toggle: () -> Void)? = nil, startOver: (() -> Void)? = nil,
+        watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
+        fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
         trailer: (() -> Void)? = nil,
-        @ViewBuilder primary: () -> Primary, @ViewBuilder extra: () -> Extra
+        @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary, @ViewBuilder extra: () -> Extra
     ) {
         self.personal = personal
         self.state = state
         self.watchlist = watchlist
+        self.playTitle = playTitle
+        self.fallbackPrimary = fallbackPrimary
         self.startOver = startOver
         self.trash = trash
         self.trailer = trailer
-        self.primary = primary()
+        self.primary = primary
         self.extra = extra()
     }
 
-    /// Open, Play and Get have their own place on a title page. Watchlist is in the Watch Status menu
-    /// when the page can run it.
+    /// Open has no place on a title page. Watchlist is in the Watch Status menu when the page can run it.
     private var supported: Set<CargoTitleAction> {
-        var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep]
+        var supported: Set<CargoTitleAction> = [.play, .get, .dismiss, .watched, .notInterested, .keep]
         if watchlist != nil { supported.insert(.watchlist) }
         if startOver != nil { supported.insert(.startOver) }
         if trash != nil { supported.insert(.trash) }
@@ -74,10 +82,10 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
 
     var body: some View {
         HStack(spacing: 28) {
-            primary
+            primary(row?.primary ?? fallbackPrimary)
             extra
             if let item = row?.watchlist, let watchlist {
-                Button(action: watchlist.toggle) {
+                Button { watchlist(state?.savedInCargo != true) } label: {
                     Label(item.title, systemImage: item.symbolName)
                 }
                 .cargoSecondaryButtonStyle()
@@ -100,7 +108,9 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
 
     private var row: CargoTitlePageRow? {
         guard let state, personal != nil else { return nil }
-        return CargoTitleMenu.pageRow(for: state, supported: supported, cleanup: model.snapshot?.libraryCleanup)
+        return CargoTitleMenu.pageRow(
+            for: state, supported: supported, playTitle: playTitle, cleanup: model.snapshot?.libraryCleanup
+        )
     }
 
     private var sections: [CargoTitleMenuSection] { row?.more ?? [] }
@@ -122,7 +132,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                     }
                 case .watchlist:
                     if let watchlist {
-                        Button(entry.title, systemImage: entry.symbolName, action: watchlist.toggle)
+                        Button(entry.title, systemImage: entry.symbolName) { watchlist(!state.savedInCargo) }
                     }
                 case .dismiss:
                     Button(entry.title, systemImage: entry.symbolName) {
@@ -164,13 +174,15 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
 extension CargoTVOSTitleActionRow where Extra == EmptyView {
     init(
         personal: CargoPersonalTitle?, state: CargoTitleState?,
-        watchlist: (saved: Bool, toggle: () -> Void)? = nil, startOver: (() -> Void)? = nil,
+        watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
+        fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
         trailer: (() -> Void)? = nil,
-        @ViewBuilder primary: () -> Primary
+        @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary
     ) {
         self.init(
-            personal: personal, state: state, watchlist: watchlist, startOver: startOver, trash: trash,
+            personal: personal, state: state, watchlist: watchlist, playTitle: playTitle,
+            fallbackPrimary: fallbackPrimary, startOver: startOver, trash: trash,
             trailer: trailer, primary: primary, extra: { EmptyView() }
         )
     }

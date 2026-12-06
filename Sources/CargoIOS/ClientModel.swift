@@ -537,14 +537,8 @@ final class CargoClientModel {
     }
 
     func seriesSubscription(imdbID: String?, tmdbID: Int?) -> CargoRemoteSubscription? {
-        let normalizedIMDbID = imdbID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return snapshot?.subscriptions.first { subscription in
-            guard case .series(let currentIMDbID, let currentTMDBID, _, _) = subscription.kind else { return false }
-            let imdbMatches = normalizedIMDbID?.hasPrefix("tt") == true
-                && currentIMDbID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedIMDbID
-            let tmdbMatches = (tmdbID ?? 0) > 0 && currentTMDBID == tmdbID
-            return imdbMatches || tmdbMatches
-        }
+        guard let ref = CargoTitleRef(mediaType: .tv, tmdbID: tmdbID, imdbID: imdbID) else { return nil }
+        return snapshot?.subscriptions.series(matching: ref)
     }
 
     func toggleSeriesSubscription(imdbID: String?, tmdbID: Int?, title: String, year: Int?) async {

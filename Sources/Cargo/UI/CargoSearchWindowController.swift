@@ -382,10 +382,9 @@ private enum CargoSearchIndex {
             )
         }
 
-        // A dismissed imported row stays out of every Cargo list.
+        // Search shows everything (`CargoTitleVisibility`), so a dismissed imported row shows here too.
         results += state.imdbWatchlistItems.filter { item in
-            !state.personalCatalog.isDismissed(item.personalTitle(metadata: state.metadata[item.id]), addedAt: item.addedAt)
-                && matches([item.title, item.id, item.year.map(String.init) ?? "", item.titleType ?? ""])
+            matches([item.title, item.id, item.year.map(String.init) ?? "", item.titleType ?? ""])
         }.map { item in
             let status = watchlistStatus(item)
             return CargoSearchResult(

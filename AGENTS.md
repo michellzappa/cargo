@@ -393,7 +393,11 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   run (`supported`). Mac builds it with `coordinator.titleMenu(for:supplied:)`
   (`RowAction.children` is the submenu), iPhone with `CargoTitleMenuView`,
   Apple TV with `CargoTVOSMenuSections` in `CargoTVOSTitleActions`,
-  `CargoTVOSHitActions` and the title page More menu. Apple TV has no Follow,
+  `CargoTVOSHitActions` and the title page More menu. The Apple TV title pages name their
+  main button, the Watchlist button and Start Over from `CargoTitleMenu.pageRow`
+  (`CargoTVOSTitleActionRow`). Series subscriptions match through `CargoTitleRef`
+  (`series(matching:)`), on Mac and iPhone, so the Follow name and the tap agree.
+  A Mac row names Follow through `titleMenu(named:)`. Apple TV has no Follow,
   because its client model has no subscription command. A page supplies only
   the actions it alone can run. Never name a title action in a page.
 - A downloaded YouTube video has no `CargoTitleState` (no TMDB or IMDb ID). Its menu is
@@ -449,8 +453,8 @@ The resident enforces this in `CargoCoordinator+PersonalCatalog.swift` and
 The imported IMDb Watchlist is an intake source for Cargo's Watchlist. Cargo
 never writes to the IMDb list. Dismiss from Watchlist (`CargoTitleAction.dismiss`,
 `CargoPersonalCatalogChange.setDismissed`) stores `dismissedAt` on the personal
-catalog entry. The imported row stays hidden on every surface while IMDb holds
-it, across refreshes and restarts. IMDb adding the title after that date
+catalog entry. The imported row stays hidden on every list while IMDb holds
+it, across refreshes and restarts. Search is the exception: it shows everything. IMDb adding the title after that date
 imports it again (`CargoPersonalCatalog.isDismissed(addedAt:dismissedAt:)`).
 `CargoTitleState.isImported` and `isDismissed` carry it. The menu offers
 Dismiss for a title on the Watchlist only through the import. Remove from

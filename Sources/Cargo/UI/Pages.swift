@@ -2199,9 +2199,9 @@ final class LibraryPageViewController: PageViewController {
                     for: personal, libraryItemID: item.id, cleanup: cleanup,
                     supplied: [
                         .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: theater,
-                        .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
                         .trash: [trashAction(for: item)]
-                    ]
+                    ],
+                    named: [.follow: subscriptionAction(for: meta, personal: personal)]
                 )
             menu.append(reveal)
             if let primary { menu.insert(primary, at: 0) }
@@ -2348,9 +2348,9 @@ final class LibraryPageViewController: PageViewController {
                         for: personal, libraryItemID: item.id, cleanup: cleanup,
                         supplied: [
                             .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: [shareInTheater],
-                            .follow: item.kind == .show ? [subscriptionAction(for: meta)] : [],
                             .trash: [trashAction(for: item)]
-                        ]
+                        ],
+                        named: [.follow: subscriptionAction(for: meta, personal: personal)]
                     )) + [copyAction("Copy Relative Path", item.relativePath)]
                     + shelfMoveActions(for: item)
                     + healthParts.actions
@@ -2396,17 +2396,22 @@ final class LibraryPageViewController: PageViewController {
             .joined(separator: " ")
     }
 
-    /// Follow or Unfollow a show, keyed by the IMDb ID TMDB matched.
-    private func subscriptionAction(for meta: TMDBMetadata?) -> RowAction {
-        if let existing = coordinator.dashboardSeriesSubscription(imdbID: meta?.imdbID) {
-            return RowAction(title: "Unfollow") { [weak self] in
-                guard let self else { return }
-                run { try await self.coordinator.unsubscribe(id: existing.id) }
+    /// Follow or Unfollow a show. `CargoTitleMenu` names it. The follow state is the one that names it: the
+    /// subscription matches through `CargoTitleRef`.
+    private func subscriptionAction(for meta: TMDBMetadata?, personal: CargoPersonalTitle?) -> (CargoTitleMenuItem) -> RowAction {
+        { [weak self] menuItem in
+            guard let self else { return RowAction(title: menuItem.title) {} }
+            if let personal, let ref = coordinator.titleState(for: personal)?.ref ?? personal.ref,
+               let existing = coordinator.dashboardSeriesSubscription(matching: ref) {
+                return RowAction(title: menuItem.title) { [weak self] in
+                    guard let self else { return }
+                    run { try await self.coordinator.unsubscribe(id: existing.id) }
+                }
             }
-        }
-        return RowAction(title: "Follow", isEnabled: meta?.imdbID?.isEmpty == false) { [weak self] in
-            guard let self, let meta else { return }
-            run { try await self.coordinator.subscribeSeries(metadata: meta) }
+            return RowAction(title: menuItem.title, isEnabled: meta?.imdbID?.isEmpty == false) { [weak self] in
+                guard let self, let meta else { return }
+                run { try await self.coordinator.subscribeSeries(metadata: meta) }
+            }
         }
     }
 
