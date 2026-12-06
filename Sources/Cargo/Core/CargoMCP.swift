@@ -634,6 +634,69 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_youtube_discover",
+            description: "The YouTube Discover mix of the running resident (ADR 0003): rows For You, New from Following, Because you watched <channel>, Trending and Picked for You, each video with ID, title, channel, length, upload date and source. The resident builds the mix from channel feeds, Trending and seeds, with no Google account, and refreshes every 3 hours. The answer shows the quota units used today of the 1,500 budget, and a note when the budget is used up. Needs the Data API key.",
+            properties: [
+                "row": ["type": "string", "description": "One row ID: for-you, following, trending, picked or because-<channel ID>. Optional."],
+                "refresh": ["type": "boolean", "description": "Rebuild the feeds first. Costs quota. Optional."]
+            ],
+            required: [],
+            arguments: { input in
+                var command = ["youtube", "discover"]
+                if let row = input["row"] as? String, !row.isEmpty { command += ["--row", row] }
+                if input["refresh"] as? Bool == true { command.append("--refresh") }
+                return command
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_seeds",
+            description: "The YouTube Discover seeds of the running resident: topics, channels and playlists that are injected into the mix, each with ID, weight (normal or boost) and end date, and the quota units they cost per day (a topic costs 100 units a day, a channel or playlist 8, of the 1,500 budget).",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["youtube", "seeds"] }
+        ),
+        Tool(
+            name: "cargo_youtube_seed_add",
+            description: "Add a seed to YouTube Discover: a topic (search text), a @handle or channel link, or a playlist link. The same seed again edits its weight and end date. A topic costs 100 quota units a day.",
+            properties: [
+                "seed": ["type": "string", "description": "A topic, a @handle, a channel ID or link, or a playlist link."],
+                "boost": ["type": "boolean", "description": "Double the weight of the seed. Optional."],
+                "until": ["type": "string", "description": "Last day, YYYY-MM-DD. Optional."]
+            ],
+            required: ["seed"],
+            arguments: { input in
+                guard let seed = input["seed"] as? String, !seed.isEmpty else { throw InvalidArguments(message: "seed is required.") }
+                var command = ["youtube", "seed", "add", seed]
+                if input["boost"] as? Bool == true { command.append("--boost") }
+                if let until = input["until"] as? String, !until.isEmpty { command += ["--until", until] }
+                return command
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_seed_remove",
+            description: "Remove a YouTube Discover seed by the ID that cargo_youtube_seeds lists.",
+            properties: ["id": ["type": "string", "description": "The seed ID."]],
+            required: ["id"],
+            arguments: { input in
+                guard let id = input["id"] as? String, !id.isEmpty else { throw InvalidArguments(message: "id is required.") }
+                return ["youtube", "seed", "remove", id]
+            }
+        ),
+        Tool(
+            name: "cargo_youtube_feedback",
+            description: "Tell YouTube Discover what you think of a video. not-interested hides the video for good, fewer-channel halves the weight of its channel, more raises the weight of its channel. The signal stays on the resident.",
+            properties: [
+                "video": ["type": "string", "description": "A YouTube link or an 11-character video ID."],
+                "action": ["type": "string", "enum": ["not-interested", "fewer-channel", "more"], "description": "The feedback."]
+            ],
+            required: ["video", "action"],
+            arguments: { input in
+                guard let video = input["video"] as? String, !video.isEmpty else { throw InvalidArguments(message: "video is required.") }
+                guard let action = input["action"] as? String, !action.isEmpty else { throw InvalidArguments(message: "action is required.") }
+                return ["youtube", "feedback", video, action]
+            }
+        ),
+        Tool(
             name: "cargo_youtube_play",
             description: "Play a YouTube video now, with no download. The resident reads the video with yt-dlp and streams it through ffmpeg as HLS. Give a screen name or ID (from cargo_players) and that screen plays it, like a Library item. Without a screen the resident opens a session and returns it. A live, members-only or login-only video is refused. Needs yt-dlp and ffmpeg on the resident. The stream saves no position and no viewing event.",
             properties: [

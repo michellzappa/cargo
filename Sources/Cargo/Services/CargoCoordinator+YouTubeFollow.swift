@@ -17,6 +17,7 @@ extension CargoCoordinator {
             uploadsPlaylistID: info.uploadsPlaylistID, followedAt: Date()
         ))
         persistQuietly()
+        youtubeDiscover.noteChannel(.follow, channelID: info.id, channelTitle: info.title)
         recordHistory(kind: .info, title: "Following \(info.title) on YouTube", detail: "The \(CargoYouTubeFollowRules.keepNewest) newest uploads, checked every 3 hours")
         await checkYouTubeFollows(only: info.id)
     }
@@ -27,6 +28,7 @@ extension CargoCoordinator {
         let title = state.youtubeFollows[index].title
         state.youtubeFollows.remove(at: index)
         persistQuietly()
+        youtubeDiscover.noteChannel(.unfollow, channelID: channelID, channelTitle: title)
         recordHistory(kind: .info, title: "Stopped following \(title) on YouTube", detail: "Downloaded videos stay in the library")
     }
 

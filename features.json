@@ -1443,15 +1443,27 @@
       "area": "YouTube",
       "owner": "ADR 0003",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
-        "tv": "planned",
-        "cli": "planned"
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
       },
+      "notes": "The resident builds the mix (cargo#314). The YouTube scope of Discover shows the rows while the search field is empty: For You, New from Following, Because you watched, Trending and Picked for You. Every video has Not Interested, Fewer from This Channel and More Like This (long press on Apple TV). A hide leaves at once and shows an Undo toast. Refresh is a menu action on Mac and a button on iPhone and Apple TV. Apple TV Home shows the For You row. cargoctl youtube discover and youtube feedback, MCP cargo_youtube_discover and cargo_youtube_feedback."
+    },
+    {
+      "id": "youtube-discover-seeds",
+      "name": "Seeds you inject into YouTube Discover: a topic, a channel or a playlist",
+      "area": "YouTube",
+      "owner": "CargoYouTubeSeed (CargoRemoteKit), YouTubeDiscoverService, /v1/youtube/seeds",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "partial",
+        "cli": "ships"
+      },
+      "notes": "Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Sources and iPhone Settings list, edit and remove seeds. Apple TV can add only. A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove.",
       "refs": [
-        "cargo#314",
-        "cargo#315",
-        "cargo#316"
+        "cargo#324"
       ]
     },
     {

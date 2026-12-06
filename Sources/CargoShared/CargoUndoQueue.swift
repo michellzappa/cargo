@@ -12,6 +12,11 @@ enum CargoUndoAction: Hashable {
     /// A title that leaves To Watch or Watched. These run at once, with no undo.
     case leaveToWatch(String)
     case leaveWatched(String)
+    /// A Discover seed that the person removes.
+    case discoverSeed(String)
+    /// A Discover video or a whole channel that the person hides. The feedback goes out after the undo delay.
+    case discoverVideo(String)
+    case discoverChannel(String)
 
     var pendingMessage: String {
         switch self {
@@ -23,6 +28,8 @@ enum CargoUndoAction: Hashable {
         case .theaterRecord: "Deleting Theater record…"
         case .inboxFile: "Moving to Trash…"
         case .leaveToWatch, .leaveWatched: "Updating Watchlist…"
+        case .discoverSeed: "Removing Discover seed…"
+        case .discoverVideo, .discoverChannel: "Saving feedback…"
         }
     }
 }
