@@ -97,10 +97,12 @@ struct CargoTVOSDiscoverView: View {
             .cargoScreenBackground()
             .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
-            .task {
+            .task(id: model.isConnected) {
+                guard model.isConnected else { return }
                 if genres.isEmpty, let list = try? await model.discoverGenres() { genres = list }
             }
-            .task(id: kind) {
+            .task(id: "\(kind)-\(model.isConnected)") {
+                guard model.isConnected else { return }
                 if streamers[kind] == nil, let list = try? await model.discoverStreamers(kind: kind) {
                     streamers[kind] = list
                 }
@@ -165,8 +167,10 @@ struct CargoTVOSDiscoverRow: View {
             }
         }
         // Show Watched off filters the loaded rows. Show Watched on loads again, because the
-        // resident left the watched titles out of the first answer.
-        .task(id: showWatched) {
+        // resident left the watched titles out of the first answer. The row also loads again
+        // when the TV connects: opened on the saved snapshot, the first load failed (#364).
+        .task(id: [showWatched, model.isConnected]) {
+            guard model.isConnected else { return }
             if !hasLoaded || (showWatched && !loadedWatched) { await load() }
         }
     }

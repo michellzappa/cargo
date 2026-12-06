@@ -15,8 +15,13 @@ extension CargoRemoteController {
         return state.libraryItems.compactMap { item -> CargoTonightCandidate? in
             guard !pendingIDs.contains(item.id) else { return nil }
             let metadata = state.metadata[item.id]
-            guard let title = item.personalTitle(metadata: metadata),
-                  !catalog.isWatched(title), !catalog.isNotInterested(title) else { return nil }
+            guard let title = item.personalTitle(metadata: metadata) else { return nil }
+            // The shared title state decides watched, Not Interested and the trash queue (#362).
+            if let titleState = coordinator.titleState(for: title),
+               titleState.isWatched || titleState.isNotInterested || titleState.isTrashPending
+                || titleState.series?.isWatchedToEnd == true {
+                return nil
+            }
             let reference = state.healthReferences[item.id]
             let canResume = state.playbackProgress.values.contains { $0.libraryItemID == item.id && $0.isResumable }
             let genres = metadata?.genreIDs ?? []
