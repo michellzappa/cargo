@@ -703,7 +703,7 @@
     },
     {
       "id": "play-check",
-      "name": "Playback check: decode a title's first media piece and read player errors",
+      "name": "Playback check, report and player errors",
       "area": "Playback",
       "surfaces": {
         "mac": "no",
@@ -711,7 +711,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "cargoctl playback check and errors, cargo_playback in MCP. The screens report every player failure to the resident."
+      "notes": "cargoctl playback check, errors and report, cargo_playback in MCP. The screens report every player failure and stall to the resident."
     },
     {
       "id": "play-seekable",

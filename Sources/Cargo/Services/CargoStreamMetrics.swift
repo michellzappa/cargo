@@ -132,6 +132,12 @@ struct CargoStreamTracker: Sendable {
         var window = CargoRateWindow()
         var lastByte: Date?
         var player: (report: CargoPlaybackHealthReport, at: Date)?
+        var registeredAt: Date?
+        var firstByte: Date?
+        var stalls = 0
+        var stallSeconds: Double = 0
+        var errors = 0
+        var lastError: String?
     }
 
     /// A player report older than this no longer shows.
@@ -139,6 +145,8 @@ struct CargoStreamTracker: Sendable {
 
     private var sessions: [String: (info: CargoStreamInfo, registeredAt: Date)] = [:]
     private var streams: [String: Stream] = [:]
+    /// Streams of a known session that ended since the last `takeFinished`.
+    private var finished: [CargoPlaybackRun] = []
 
     mutating func register(session: String, info: CargoStreamInfo, now: Date) {
         sessions = sessions.filter { now.timeIntervalSince($0.value.registeredAt) < Self.sessionLifetime }
@@ -157,7 +165,7 @@ struct CargoStreamTracker: Sendable {
     @discardableResult
     mutating func begin(session: String?, remote: String?, now: Date) -> String {
         let resolved = resolve(session: session, remote: remote)
-        var stream = streams[resolved.key] ?? Stream(info: resolved.info, startedAt: now, lastActivity: now)
+        var stream = streams[resolved.key] ?? newStream(key: resolved.key, info: resolved.info, now: now)
         stream.openRequests += 1
         stream.lastActivity = now
         streams[resolved.key] = stream
@@ -169,6 +177,7 @@ struct CargoStreamTracker: Sendable {
         stream.bytes += bytes
         stream.lastActivity = now
         stream.lastByte = now
+        if stream.firstByte == nil { stream.firstByte = now }
         stream.window.add(bytes, at: now)
         streams[key] = stream
     }
@@ -187,16 +196,54 @@ struct CargoStreamTracker: Sendable {
         let key = report.playbackSessionID
         if streams[key] == nil {
             guard let known = sessions[key] else { return nil }
-            streams[key] = Stream(info: known.info, startedAt: now, lastActivity: now)
+            streams[key] = newStream(key: key, info: known.info, now: now)
         }
         streams[key]?.player = (report, now)
+        if let stalls = streams[key]?.stalls, report.stallCount > stalls { streams[key]?.stalls = report.stallCount }
+        if report.event == .stallEnd, let seconds = report.stallSeconds, seconds > 0 {
+            streams[key]?.stallSeconds += seconds
+        }
         streams[key]?.lastActivity = now
         return streams[key].map { snapshot(key: key, stream: $0, now: now) }
     }
 
+    /// Counts a player failure on the session's stream. Unknown sessions are ignored.
+    mutating func recordError(session: String, message: String, now: Date) {
+        if streams[session] == nil {
+            guard let known = sessions[session] else { return }
+            streams[session] = newStream(key: session, info: known.info, now: now)
+        }
+        streams[session]?.errors += 1
+        streams[session]?.lastError = message
+        streams[session]?.lastActivity = now
+    }
+
+    /// The finished sessions since the last call.
+    mutating func takeFinished() -> [CargoPlaybackRun] {
+        defer { finished = [] }
+        return finished
+    }
+
+    private func newStream(key: String, info: CargoStreamInfo, now: Date) -> Stream {
+        var stream = Stream(info: info, startedAt: now, lastActivity: now)
+        stream.registeredAt = sessions[key]?.registeredAt
+        return stream
+    }
+
     mutating func snapshots(now: Date) -> [CargoStreamSnapshot] {
-        streams = streams.filter { _, stream in
-            stream.openRequests > 0 || now.timeIntervalSince(stream.lastActivity) < Self.idleLimit
+        for (key, stream) in streams
+        where stream.openRequests == 0 && now.timeIntervalSince(stream.lastActivity) >= Self.idleLimit {
+            streams[key] = nil
+            guard sessions[key] != nil else { continue }
+            finished.append(CargoPlaybackRun(
+                id: key, title: stream.info.title, client: stream.info.client, mode: stream.info.mode.rawValue,
+                startedAt: stream.startedAt, endedAt: stream.lastActivity,
+                startSeconds: stream.registeredAt.flatMap { registered in
+                    stream.firstByte.map { max(0, $0.timeIntervalSince(registered)) }
+                },
+                bytes: stream.bytes, stalls: stream.stalls, stallSeconds: stream.stallSeconds,
+                errors: stream.errors, lastError: stream.lastError
+            ))
         }
         return streams.map { key, stream in snapshot(key: key, stream: stream, now: now) }
             .sorted { ($0.info.client, $0.startedAt) < ($1.info.client, $1.startedAt) }
@@ -237,9 +284,42 @@ final class CargoStreamMetrics: Sendable {
     private struct State: Sendable {
         var totals = Snapshot()
         var tracker = CargoStreamTracker()
+        /// Finished sessions, oldest first, at most `CargoPlaybackReport.historyLimit`.
+        var history: [CargoPlaybackRun] = []
     }
 
-    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let state: OSAllocatedUnfairLock<State>
+    /// The file that keeps finished sessions across restarts. Nil keeps them in memory only.
+    private let historyURL: URL?
+    private let writer = DispatchQueue(label: "app.cargo.Cargo.playback-history")
+
+    init(historyURL: URL? = nil) {
+        self.historyURL = historyURL
+        var initial = State()
+        if let historyURL, let data = try? Data(contentsOf: historyURL) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            initial.history = (try? decoder.decode([CargoPlaybackRun].self, from: data)) ?? []
+        }
+        state = OSAllocatedUnfairLock(initialState: initial)
+    }
+
+    /// The file in Application Support that the resident uses.
+    static var defaultHistoryURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Cargo", isDirectory: true)
+            .appendingPathComponent("playback-sessions.json")
+    }
+
+    /// Finished sessions, newest first.
+    func sessionHistory() -> [CargoPlaybackRun] {
+        _ = streams()
+        return state.withLock { Array($0.history.reversed()) }
+    }
+
+    func recordError(session: String, message: String, now: Date = .now) {
+        state.withLock { $0.tracker.recordError(session: session, message: message, now: now) }
+    }
 
     func snapshot() -> Snapshot {
         state.withLock { $0.totals }
@@ -247,7 +327,28 @@ final class CargoStreamMetrics: Sendable {
 
     /// The active streams, one per playback session.
     func streams(now: Date = .now) -> [CargoStreamSnapshot] {
-        state.withLock { $0.tracker.snapshots(now: now) }
+        let (streams, history) = state.withLock { state -> ([CargoStreamSnapshot], [CargoPlaybackRun]?) in
+            let streams = state.tracker.snapshots(now: now)
+            let finished = state.tracker.takeFinished()
+            guard !finished.isEmpty else { return (streams, nil) }
+            state.history.append(contentsOf: finished)
+            if state.history.count > CargoPlaybackReport.historyLimit {
+                state.history.removeFirst(state.history.count - CargoPlaybackReport.historyLimit)
+            }
+            return (streams, state.history)
+        }
+        if let history, let historyURL { save(history, to: historyURL) }
+        return streams
+    }
+
+    private func save(_ history: [CargoPlaybackRun], to url: URL) {
+        writer.async {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            guard let data = try? encoder.encode(history) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     /// Records a player report. Returns the stream as it is now, or nil for an unknown session.

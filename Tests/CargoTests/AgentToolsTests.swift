@@ -87,6 +87,14 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_transfer", input: ["action": "retry"]))
     }
 
+    func testPlaybackReportArguments() throws {
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_playback", input: ["action": "report"]), ["playback", "report"])
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_playback", input: ["action": "report", "since": "24h"]),
+            ["playback", "report", "--since", "24h"]
+        )
+    }
+
     func testSinceParsing() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         XCTAssertEqual(CargoCLI.parseSince("12h", now: now), now.addingTimeInterval(-12 * 3600))

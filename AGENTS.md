@@ -245,6 +245,16 @@ The resident stores it on the stream (a report keeps a stream alive past the
 `CargoStallContext`: load average, send rate, seconds since the last byte and
 a likely cause. The monitor sets `preferredForwardBufferDuration` to 300 s.
 
+When a stream ends, `CargoStreamTracker` turns it into a
+`CargoPlaybackRun` (CargoRemoteKit): screen, title, mode, start
+time (session create to first media byte), stalls and stall seconds from the
+health reports, and player errors from `/v1/playback/errors`. Only streams of
+a known session get a record. `CargoStreamMetrics` keeps the last 1000 in
+`Application Support/Cargo/playback-sessions.json` and serves them at
+`GET /v1/playback/sessions/history`. `CargoPlaybackReport.make` sums them:
+`cargoctl playback report [--since 7d]` and `cargo_playback` action `report`.
+This is the number cargo#196 improves.
+
 `CargoBuildThrottle` puts build processes in `PRIO_DARWIN_BG` while a stream
 plays: `Runner.Worker` under `~/actions-runners`, `xcodebuild`, `swift-build`,
 JDK java under `~/opt`, and their descendants, own user only. Children inherit

@@ -55,6 +55,39 @@ final class StreamMetricsTests: XCTestCase {
         XCTAssertEqual(tracker.snapshots(now: t0.addingTimeInterval(76)).count, 0)
     }
 
+    func testEndedStreamBecomesASessionRecord() {
+        var tracker = CargoStreamTracker()
+        tracker.register(session: "s1", info: info(), now: t0)
+        let key = tracker.begin(session: "s1", remote: nil, now: t0.addingTimeInterval(2))
+        tracker.add(bytes: 500, key: key, now: t0.addingTimeInterval(3))
+        tracker.end(key: key, now: t0.addingTimeInterval(3))
+        let stall = CargoPlaybackHealthReport(
+            playbackSessionID: "s1", platform: "tvOS", event: .stallEnd, positionSeconds: 10, bufferedSeconds: 0,
+            observedBitsPerSecond: nil, indicatedBitsPerSecond: nil, stallCount: 2, stallSeconds: 4
+        )
+        _ = tracker.recordPlayer(stall, now: t0.addingTimeInterval(5))
+        tracker.recordError(session: "s1", message: "CoreMediaErrorDomain -12971: Cannot play", now: t0.addingTimeInterval(6))
+        XCTAssertEqual(tracker.snapshots(now: t0.addingTimeInterval(10)).count, 1)
+        XCTAssertTrue(tracker.takeFinished().isEmpty)
+        XCTAssertEqual(tracker.snapshots(now: t0.addingTimeInterval(30)).count, 0)
+        let records = tracker.takeFinished()
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.startSeconds ?? -1, 3, accuracy: 0.001)
+        XCTAssertEqual(records.first?.stalls, 2)
+        XCTAssertEqual(records.first?.stallSeconds, 4)
+        XCTAssertEqual(records.first?.errors, 1)
+        XCTAssertEqual(records.first?.mode, "transcode")
+        XCTAssertTrue(tracker.takeFinished().isEmpty)
+    }
+
+    func testStreamWithoutSessionLeavesNoRecord() {
+        var tracker = CargoStreamTracker()
+        let key = tracker.begin(session: nil, remote: "100.64.0.9", now: t0)
+        tracker.end(key: key, now: t0)
+        _ = tracker.snapshots(now: t0.addingTimeInterval(60))
+        XCTAssertTrue(tracker.takeFinished().isEmpty)
+    }
+
     func testUnknownSessionFallsBackToRemoteAddress() {
         var tracker = CargoStreamTracker()
         let key = tracker.begin(session: "unknown", remote: "100.64.0.9", now: t0)
