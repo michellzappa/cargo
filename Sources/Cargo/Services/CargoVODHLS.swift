@@ -495,6 +495,35 @@ actor CargoVODHLS {
 
     private func scanFinished(key: String) { scans.removeValue(forKey: key) }
 
+    /// A background scan for the pre-scan. It does not join or share the
+    /// scans that playback starts, so stopping it never takes an index from a
+    /// player. `shouldStop` is checked twice a second; when it returns true,
+    /// ffprobe ends and the result is `.stopped`.
+    enum BackgroundScan: Sendable { case indexed, stopped, failed }
+
+    func backgroundScan(
+        for source: URL, ffprobe: String, shouldStop: @escaping @Sendable () -> Bool
+    ) async -> BackgroundScan {
+        guard let location = cacheLocation(for: source) else { return .failed }
+        let (cacheURL, size, mtime) = (location.url, location.size, location.mtime)
+        let directory = indexDirectory
+        return await Task.detached(priority: .utility) { () -> BackgroundScan in
+            let stopped = Watchdog()
+            let scanned = Self.scan(source: source, ffprobe: ffprobe, size: Int64(size), mtime: mtime) {
+                guard shouldStop() else { return false }
+                stopped.finish()
+                return true
+            }
+            if stopped.isDone { return .stopped }
+            guard let scanned, !scanned.keyframes.isEmpty else { return .failed }
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(scanned) {
+                try? data.write(to: cacheURL, options: .atomic)
+            }
+            return .indexed
+        }.value
+    }
+
     /// True when the index cache holds a file for the source as it is now.
     /// The pre-scan uses it to skip a file. It does not read the file.
     func hasCachedIndex(for source: URL) -> Bool {
@@ -511,7 +540,11 @@ actor CargoVODHLS {
     }
 
     /// Read video packets only. No decode.
-    nonisolated static func scan(source: URL, ffprobe: String, size: Int64, mtime: Double) -> CargoVODIndex? {
+    /// `shouldStop`, when given, runs twice a second on a helper thread while
+    /// ffprobe reads. True ends ffprobe, and the scan returns nil.
+    nonisolated static func scan(
+        source: URL, ffprobe: String, size: Int64, mtime: Double, shouldStop: (() -> Bool)? = nil
+    ) -> CargoVODIndex? {
         let process = Process()
         let stdout = Pipe()
         process.executableURL = URL(fileURLWithPath: ffprobe)
@@ -526,8 +559,10 @@ actor CargoVODHLS {
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
+            let watchdog = shouldStop.map { Self.watch(pid: process.processIdentifier, shouldStop: $0) }
             let data = stdout.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
+            watchdog?.finish()
             guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return nil }
             let parsed = CargoVODPlanner.parseScan(text)
             return CargoVODIndex(
@@ -540,6 +575,30 @@ actor CargoVODHLS {
         } catch {
             return nil
         }
+    }
+
+    /// Ends a process by pid when `shouldStop` returns true. `finish()` stops the watch.
+    private final class Watchdog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        var isDone: Bool { lock.withLock { done } }
+        func finish() { lock.withLock { done = true } }
+    }
+
+    private nonisolated static func watch(pid: Int32, shouldStop: @escaping () -> Bool) -> Watchdog {
+        let watchdog = Watchdog()
+        nonisolated(unsafe) let check = shouldStop
+        let thread = Thread {
+            while !watchdog.isDone {
+                if check() {
+                    kill(pid, SIGTERM)
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        thread.start()
+        return watchdog
     }
 
     private nonisolated static func pruneOldIndexes(in directory: URL) {

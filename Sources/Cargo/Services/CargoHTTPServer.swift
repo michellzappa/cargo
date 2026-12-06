@@ -229,7 +229,19 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
             if !response.body.isEmpty {
                 var buffer = context.channel.allocator.buffer(capacity: response.body.count)
                 buffer.writeBytes(response.body)
-                context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: nil)
+                // Live YouTube segments and HLS playlists come from memory.
+                // They count as stream bytes too, so a live stream has a rate.
+                var promise: EventLoopPromise<Void>?
+                if isPlayback, response.statusCode < 400 {
+                    let stream = streamMetrics?.beginTransfer(
+                        session: Self.sessionID(in: requestHead?.uri), remote: context.remoteAddress?.ipAddress
+                    )
+                    let bytes = Int64(response.body.count)
+                    promise = mediaWritePromise(
+                        response: response, bytes: bytes, chunkBytes: bytes, isLast: true, stream: stream, context: context
+                    )
+                }
+                context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: promise)
             }
             context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { [writer] _ in
                 writer.close()

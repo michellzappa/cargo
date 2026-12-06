@@ -126,8 +126,8 @@ actor CargoKeyframePrescan {
             let file = queue.removeFirst()
             progressValue.phase = .scanning
             progressValue.current = file.path
-            await process(file)
             queuedPaths.remove(file.url.path)
+            await process(file)
             progressValue.current = nil
             progressValue.remaining = queue.count
         }
@@ -156,11 +156,17 @@ actor CargoKeyframePrescan {
             return
         }
         let started = Date()
-        if await vodHLS.index(for: file.url, ffprobe: ffprobe, budget: Self.scanBudget) != nil {
+        switch await vodHLS.backgroundScan(for: file.url, ffprobe: ffprobe, shouldStop: isBusy) {
+        case .indexed:
             settled[file.url.path] = stamp
             progressValue.scanned += 1
             logger.info("pre-scanned key frames of \(file.path, privacy: .public) in \(Date().timeIntervalSince(started), privacy: .public) s")
-        } else {
+        case .stopped:
+            // A stream started. Put the file back at the front; the pass waits, then scans it again.
+            queue.insert(file, at: 0)
+            queuedPaths.insert(file.url.path)
+            logger.info("stopped the key-frame pre-scan of \(file.path, privacy: .public): a stream started")
+        case .failed:
             // Settle a failed file too, so the next library scan does not try it
             // again. A changed file has a new stamp and gets a new try.
             settled[file.url.path] = stamp
