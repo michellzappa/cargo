@@ -854,6 +854,42 @@ struct CargoLibraryView: View {
         }
     }
 
+    /// The shared first-load rule (#269). Before the first snapshot the Library shows poster
+    /// placeholders, not the empty state. A failed first load shows the error.
+    private var libraryPhase: CargoPosterLoadPhase {
+        CargoPosterPlaceholders.phase(
+            itemCount: model.snapshot?.library.count ?? 0,
+            isLoading: model.connectionState == .connecting,
+            hasLoaded: model.snapshot != nil,
+            error: model.snapshot == nil ? model.lastError : nil
+        )
+    }
+
+    /// Placeholders or the first-load error replace the Library until the first snapshot.
+    private var showsLibraryLoadingState: Bool {
+        switch libraryPhase {
+        case .placeholders, .failed: true
+        case .content, .empty: false
+        }
+    }
+
+    @ViewBuilder
+    private var libraryLoadingState: some View {
+        if case .failed(let message) = libraryPhase {
+            ContentUnavailableView(
+                "Cannot Load the Library",
+                systemImage: "wifi.exclamationmark",
+                description: Text(message)
+            )
+            .frame(maxWidth: .infinity, minHeight: 220)
+        } else if viewMode == .posters {
+            CargoPosterPlaceholderGrid()
+        } else {
+            ProgressView("Loading titles…")
+                .frame(maxWidth: .infinity, minHeight: 120)
+        }
+    }
+
     @ViewBuilder
     private var libraryContent: some View {
         if viewMode == .posters {
@@ -861,7 +897,9 @@ struct CargoLibraryView: View {
                 leavingSection
                 VStack(alignment: .leading, spacing: 12) { folderRows }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if visibleItems.isEmpty {
+                if showsLibraryLoadingState {
+                    libraryLoadingState
+                } else if visibleItems.isEmpty {
                     if visibleFolders.isEmpty { libraryEmptyState }
                 } else {
                     // A video has a 16:9 thumbnail, not a poster. Videos list below the poster grid.
@@ -901,7 +939,9 @@ struct CargoLibraryView: View {
                 leavingSection
                     .listRowSeparator(.hidden)
                 folderRows
-                if visibleItems.isEmpty {
+                if showsLibraryLoadingState {
+                    libraryLoadingState
+                } else if visibleItems.isEmpty {
                     if visibleFolders.isEmpty { libraryEmptyState }
                 } else {
                     ForEach(visibleItems.filter { $0.kind != .video }) { item in

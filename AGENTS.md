@@ -366,6 +366,11 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   Get page otherwise. Mac and iPhone use one page view for every title
   (`DiscoverDetailViewController`, `CargoTitleDetailView`). Find Releases never closes it.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
+- A poster view takes its first-load state from `CargoPosterPlaceholders.phase`: poster-shaped
+  placeholders in the row or grid, the cards (a refresh keeps them), the empty state, or the
+  error. Mac (`PosterGridViewController.placeholderCount`), iPhone
+  (`CargoPosterPlaceholderGrid`) and Apple TV (`CargoTVOSPosterPlaceholderRow` and `Grid`)
+  only render it. Never show a spinner in place of posters.
 - Discover lists on the clients also filter the loaded rows through
   `CargoTitleVisibility`, so a title that changes state leaves at once.
 

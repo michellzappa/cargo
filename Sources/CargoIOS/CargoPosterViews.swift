@@ -190,6 +190,34 @@ struct CargoPosterCard: View {
     }
 }
 
+/// One poster-shaped placeholder in the size of a `CargoPosterCard` (#269): the artwork, a title
+/// line and a detail line. `CargoPosterPlaceholders` decides when a view shows it.
+struct CargoPosterPlaceholderCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(.quaternary)
+                .aspectRatio(CargoPosterPlaceholders.posterAspect, contentMode: .fit)
+            Capsule().fill(.quaternary).frame(height: 14)
+            Capsule().fill(.quaternary).frame(width: 56, height: 10)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Poster placeholders in the same adaptive grid as the posters.
+struct CargoPosterPlaceholderGrid: View {
+    var count = CargoPosterPlaceholders.gridCount
+
+    var body: some View {
+        CargoPosterGrid {
+            ForEach(0..<count, id: \.self) { _ in CargoPosterPlaceholderCard() }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(CargoPosterPlaceholders.accessibilityLabel)
+    }
+}
+
 enum CargoMediaViewMode: String, CaseIterable, Identifiable {
     case list
     case posters

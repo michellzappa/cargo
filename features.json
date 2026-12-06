@@ -436,6 +436,19 @@
       }
     },
     {
+      "id": "poster-placeholders",
+      "name": "Poster-shaped placeholders during the first load of Library and Discover",
+      "area": "Library and shelves",
+      "owner": "CargoPosterPlaceholders (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "A refresh keeps the loaded cards. Empty and error states stay distinct. The Mac Library reads the local state and the Apple TV opens with a snapshot, so neither Library has a first load: Mac renders it in Discover, Apple TV in Discover rows and grids, iPhone in Library and Discover."
+    },
+    {
       "id": "shelves-browse",
       "name": "Browse shelves",
       "area": "Library and shelves",
