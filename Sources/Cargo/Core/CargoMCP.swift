@@ -606,6 +606,34 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_digest",
+            description: "A digest of the last days (7 by default) from Cargo's own data: library titles that landed, episodes of followed series that Cargo downloaded, seasons that started, episodes that air in the next days, Watchlist titles that stream on mz's services now, and the newest unwatched titles that wait on the SSD (with runtime, genres and rating). Use it to write a weekly summary.",
+            properties: ["days": ["type": "integer", "minimum": 1, "maximum": 90, "description": "How many days back. 7 by default."]],
+            required: [],
+            arguments: { input in
+                guard let days = input["days"] else { return ["digest"] }
+                guard let number = days as? Int else { throw InvalidArguments(message: "days must be an integer.") }
+                return ["digest", "--days", String(number)]
+            }
+        ),
+        Tool(
+            name: "cargo_tonight",
+            description: "Picks for tonight from the unwatched movies and series on the SSD that fit the time. Each pick has the runtime (of the movie or the next episode), how many episodes fit, genres, TMDB rating, a score and the reasons. A mood favours some genres: light (comedy, animation, family), tense (thriller, crime, mystery, action), thoughtful (drama, documentary, history), romantic, epic (adventure, fantasy, science fiction, war) or scary (horror). Titles with no known runtime rank lower.",
+            properties: [
+                "minutes": ["type": "integer", "minimum": 10, "maximum": 600, "description": "The time available, in minutes."],
+                "mood": ["type": "string", "enum": ["light", "tense", "thoughtful", "romantic", "epic", "scary"]],
+                "limit": ["type": "integer", "minimum": 1, "maximum": 25, "description": "How many picks. 5 by default."]
+            ],
+            required: ["minutes"],
+            arguments: { input in
+                guard let minutes = input["minutes"] as? Int else { throw InvalidArguments(message: "minutes is required.") }
+                var args = ["tonight", "--minutes", String(minutes)]
+                if let mood = input["mood"] as? String { args += ["--mood", mood] }
+                if let limit = input["limit"] as? Int { args += ["--limit", String(limit)] }
+                return args
+            }
+        ),
+        Tool(
             name: "cargo_youtube_search",
             description: "Search YouTube through the running resident, or read one YouTube link. Returns up to 25 videos with title, channel, duration, upload date and video ID. Needs the Data API key. A repeat query within 24 hours is cached and costs no quota; when the daily quota is used up it says so until midnight Pacific.",
             properties: ["query": ["type": "string", "description": "Search words or a YouTube link."]],

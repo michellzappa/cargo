@@ -576,6 +576,21 @@ final class CargoRemoteAPIRouter {
         case "/v1/services/watchlist":
             _ = try imdbLiteRequest([String: String].self, from: request)
             return success(try await servicesProvider().watchlistServiceReport(), requestID: requestID)
+        case "/v1/tonight":
+            let payload = try imdbLiteRequest(CargoTonightRequest.self, from: request)
+            guard CargoTonight.minutes.contains(payload.minutes),
+                  CargoTonight.limits.contains(payload.limit ?? CargoTonight.defaultLimit) else {
+                throw CargoRemoteAPIError.badRequest(
+                    "Give minutes from \(CargoTonight.minutes.lowerBound) to \(CargoTonight.minutes.upperBound), and a limit from 1 to \(CargoTonight.limits.upperBound)."
+                )
+            }
+            return success(try agentProvider().tonight(payload, now: Date()), requestID: requestID)
+        case "/v1/digest":
+            let payload = try imdbLiteRequest(CargoDigestRequest.self, from: request)
+            guard CargoDigestBuilder.days.contains(payload.days) else {
+                throw CargoRemoteAPIError.badRequest("Give days from 1 to \(CargoDigestBuilder.days.upperBound).")
+            }
+            return success(try await agentProvider().digest(days: payload.days, now: Date()), requestID: requestID)
         case "/v1/imdb-lite/companies":
             let payload = try imdbLiteRequest(CargoAPISearchRequest.self, from: request)
             let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -628,6 +643,11 @@ final class CargoRemoteAPIRouter {
         default:
             throw CargoRemoteAPIError.notFound
         }
+    }
+
+    private func agentProvider() throws -> CargoRemoteAgentProviding {
+        guard let provider = controller as? CargoRemoteAgentProviding else { throw CargoRemoteAPIError.notFound }
+        return provider
     }
 
     private func servicesProvider() throws -> CargoRemoteServicesProviding {

@@ -1,9 +1,34 @@
+import CargoRemoteKit
 import Foundation
 import XCTest
 @testable import Cargo
 
 /// The MCP tools for agents map to the cargoctl verbs.
 final class AgentToolsTests: XCTestCase {
+    func testDigestAndTonightMapToTheCLI() throws {
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_digest", input: [:]), ["digest"])
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_digest", input: ["days": 14]), ["digest", "--days", "14"])
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_tonight", input: ["minutes": 90, "mood": "light", "limit": 3]),
+            ["tonight", "--minutes", "90", "--mood", "light", "--limit", "3"]
+        )
+        XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_tonight", input: [:]))
+    }
+
+    func testDigestAndTonightParseTheirFlags() throws {
+        XCTAssertEqual(try CargoCLI.parseDigestDays([]), 7)
+        XCTAssertEqual(try CargoCLI.parseDigestDays(["--days", "30"]), 30)
+        XCTAssertThrowsError(try CargoCLI.parseDigestDays(["--days", "0"]))
+        XCTAssertEqual(
+            try CargoCLI.parseTonight(["--minutes", "45", "--mood", "Scary"], limit: 2),
+            CargoTonightRequest(minutes: 45, mood: .scary, limit: 2)
+        )
+        XCTAssertEqual(try CargoCLI.parseTonight(["--minutes", "120"], limit: nil), CargoTonightRequest(minutes: 120))
+        XCTAssertThrowsError(try CargoCLI.parseTonight([], limit: nil))
+        XCTAssertThrowsError(try CargoCLI.parseTonight(["--minutes", "90", "--mood", "solo"], limit: nil))
+        XCTAssertThrowsError(try CargoCLI.parseTonight(["--minutes", "5"], limit: nil))
+    }
+
     func testGetPreviewAndConfirm() throws {
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_get", input: ["key": "tt35511966"]), ["get", "tt35511966"])
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_discover_networks", input: [:]), ["discover", "networks"])

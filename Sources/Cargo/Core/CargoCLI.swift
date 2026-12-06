@@ -170,6 +170,12 @@ enum CargoCLI {
       calendar revoke          turn the feed off. Every feed URL stops working.
       calendar check           read the digital release dates of the Watchlist movies from TMDB now. Cargo also does
                                this once a day, and posts a notice on the day a Watchlist movie is out digitally.
+      digest [--days <n>]      what happened in the last days (7 by default): titles that landed, new episodes of
+                               followed series, seasons that started, episodes that air soon, Watchlist titles on your
+                               services, and the unwatched titles that wait on the SSD
+      tonight --minutes <n> [--mood <mood>] [--limit <n>]
+                               picks from the unwatched titles on the SSD that fit the time, best first, with runtime,
+                               genres, rating and the reasons. Moods: light, tense, thoughtful, romantic, epic, scary.
       library find <text>      library titles whose name contains the text, with IDs, paths and sizes
       library show <library-id>
                                one library title with its title state and file health
@@ -359,6 +365,12 @@ enum CargoCLI {
             }
         case "streams":
             return try await residentData(path: "/v1/diagnostics/streams")
+        case "digest":
+            let body = try JSONEncoder().encode(CargoDigestRequest(days: try parseDigestDays(Array(arguments.dropFirst()))))
+            return try await residentData(path: "/v1/digest", method: "POST", body: body)
+        case "tonight":
+            let request = try parseTonight(Array(arguments.dropFirst()), limit: options.limit)
+            return try await residentData(path: "/v1/tonight", method: "POST", body: try JSONEncoder().encode(request))
         case "players":
             if arguments.dropFirst().first == "commands" {
                 return filtered(try await residentData(path: "/v1/players/commands"), options: options)
@@ -1045,7 +1057,6 @@ enum CargoCLI {
         }
     }
 
-    /// Seconds, mm:ss or h:mm:ss.
     static func parseCalendarAction(_ arguments: [String]) throws -> CargoLocalCalendarRequest.Action {
         guard arguments.count <= 1 else { throw Failure(message: "Use cargoctl calendar [status|url|rotate|revoke|check].") }
         guard let action = CargoLocalCalendarRequest.Action(rawValue: arguments.first ?? "status") else {
@@ -1054,6 +1065,54 @@ enum CargoCLI {
         return action
     }
 
+    // MARK: - Digest and tonight
+
+    static func parseDigestDays(_ arguments: [String]) throws -> Int {
+        let usage = "Use cargoctl digest [--days <n>], with n from 1 to \(CargoDigestBuilder.days.upperBound)."
+        switch arguments.count {
+        case 0:
+            return CargoDigestBuilder.defaultDays
+        case 2 where arguments[0] == "--days":
+            guard let days = Int(arguments[1]), CargoDigestBuilder.days.contains(days) else { throw Failure(message: usage) }
+            return days
+        default:
+            throw Failure(message: usage)
+        }
+    }
+
+    /// `limit` is the global `--limit` list option: here it sets how many picks come back.
+    static func parseTonight(_ arguments: [String], limit: Int?) throws -> CargoTonightRequest {
+        let usage = "Use cargoctl tonight --minutes <n> [--mood \(CargoTonightMood.allCases.map(\.rawValue).joined(separator: "|"))] [--limit <n>]."
+        var minutes: Int?
+        var mood: CargoTonightMood?
+        var index = 0
+        while index < arguments.count {
+            guard index + 1 < arguments.count else { throw Failure(message: usage) }
+            let value = arguments[index + 1]
+            switch arguments[index] {
+            case "--minutes":
+                guard let number = Int(value), CargoTonight.minutes.contains(number) else {
+                    throw Failure(message: "--minutes takes a number from \(CargoTonight.minutes.lowerBound) to \(CargoTonight.minutes.upperBound).")
+                }
+                minutes = number
+            case "--mood":
+                guard let parsed = CargoTonightMood(rawValue: value.lowercased()) else {
+                    throw Failure(message: "Unknown mood \(value). Moods: \(CargoTonightMood.namesLine).")
+                }
+                mood = parsed
+            default:
+                throw Failure(message: usage)
+            }
+            index += 2
+        }
+        guard let minutes else { throw Failure(message: usage) }
+        if let limit, !CargoTonight.limits.contains(limit) {
+            throw Failure(message: "--limit takes a number from 1 to \(CargoTonight.limits.upperBound).")
+        }
+        return CargoTonightRequest(minutes: minutes, mood: mood, limit: limit)
+    }
+
+    /// Seconds, mm:ss or h:mm:ss.
     static func parsePlayerTime(_ value: String) -> Double? {
         let parts = value.split(separator: ":", omittingEmptySubsequences: false)
         guard (1...3).contains(parts.count) else { return nil }

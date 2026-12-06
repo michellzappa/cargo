@@ -1348,7 +1348,7 @@
         "mac": "no",
         "ios": "no",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
         "cargo#107"
