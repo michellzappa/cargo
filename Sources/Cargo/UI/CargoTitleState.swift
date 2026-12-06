@@ -19,6 +19,8 @@ struct CargoTitleIndexStamp: Equatable {
     let library: Int
     let pendingTrash: Int
     let trashed: Int
+    let subscriptions: Int
+    let playbackProgress: Int
 }
 
 /// Title state for the Mac. The rules live in `CargoRemoteKit`; this feeds them the Mac's own state and runs
@@ -31,7 +33,8 @@ extension CargoCoordinator {
             lastUpdated: state.lastUpdated, catalogEntries: state.personalCatalog.entries.count,
             saved: state.imdbLiteBookmarks.count, imported: state.imdbWatchlistItems.count,
             library: state.libraryItems.count, pendingTrash: dashboardPendingLibraryTrash.count,
-            trashed: state.personalCatalog.entries.filter { $0.trashedAt != nil }.count
+            trashed: state.personalCatalog.entries.filter { $0.trashedAt != nil }.count,
+            subscriptions: state.subscriptions.count, playbackProgress: state.playbackProgress.count
         )
         if let cache = titleIndexCache, cache.stamp == stamp { return cache.index }
         let index = state.titleStateIndex(pendingLibraryTrash: dashboardPendingLibraryTrash)
@@ -263,6 +266,9 @@ extension CargoState {
         }
         return CargoTitleStateIndex(
             personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: imported, library: library,
+            // Follow and Resume read these. Without them the Mac menu says Follow for a followed series.
+            subscriptions: subscriptions.map(CargoRemoteSubscription.init),
+            playbackProgress: playbackProgress.values.sorted { $0.id < $1.id },
             pendingLibraryTrash: pendingLibraryTrash, seriesMetadata: seriesStatusMetadata
         )
     }
