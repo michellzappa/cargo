@@ -47,9 +47,12 @@ final class CargoShelfFoldersTests: XCTestCase {
 
     func testFolderWithOneTitleDeeperStaysAFolder() {
         let practice = ["Practice/Yoga/THOY 30min/Day 1.mp4"]
+        // At the root, Yoga holds the title two levels down, so it stays a folder.
         XCTAssertEqual(listing(practice, at: "").folders.map(\.path), ["Yoga"])
-        XCTAssertEqual(listing(practice, at: "Yoga").items, [])
-        XCTAssertEqual(listing(practice, at: "Yoga").folders.map(\.path), ["Yoga/THOY 30min"])
+        XCTAssertEqual(listing(practice, at: "").items, [])
+        // Inside Yoga, THOY 30min holds one title and no subfolder, so it shows as that title.
+        XCTAssertEqual(listing(practice, at: "Yoga").items, ["Practice/Yoga/THOY 30min/Day 1.mp4"])
+        XCTAssertEqual(listing(practice, at: "Yoga").folders, [])
     }
 
     func testUnknownPathIsEmpty() {
