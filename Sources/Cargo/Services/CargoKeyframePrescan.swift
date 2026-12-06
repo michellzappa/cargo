@@ -90,21 +90,26 @@ actor CargoKeyframePrescan {
         return value
     }
 
-    /// Adds the files of one library scan. Order is kept: put new titles
-    /// first. A file in the queue or settled in this run is not added again.
+    /// Adds the files of one library scan, newest title first. They go before
+    /// the files that already wait. A file in the queue or settled in this run
+    /// is not added again.
     /// `root` is the library root, opened for each file.
     func enqueue(_ files: [File], root: URL) {
         guard TheaterMediaEngine.ffprobePath() != nil else { return }
         self.root = root
         let accessing = root.startAccessingSecurityScopedResource()
         defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+        var fresh: [File] = []
         for file in files where !queuedPaths.contains(file.url.path) {
             // A file with no size or date is gone. Leave it to the next scan.
             guard let stamp = Self.stamp(of: file.url) else { continue }
             if settled[file.url.path] == stamp { continue }
-            queue.append(file)
+            fresh.append(file)
             queuedPaths.insert(file.url.path)
         }
+        // A file that is new since the last scan was just organized. It goes
+        // before the rest of the pass across the library.
+        queue = fresh + queue
         progressValue.remaining = queue.count + (progressValue.current == nil ? 0 : 1)
         guard worker == nil, !queue.isEmpty else { return }
         worker = Task(priority: .background) { [weak self] in
