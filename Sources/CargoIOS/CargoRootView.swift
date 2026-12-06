@@ -736,7 +736,7 @@ struct CargoLibraryView: View {
                         Menu {
                             ForEach(pendingTrash) { request in
                                 Section(request.title) {
-                                    Text(request.status.label)
+                                    Text(request.statusDetail)
                                     Button("Cancel Trash Request") {
                                         Task { await model.execute(.cancelLibraryTrash(id: request.id)) }
                                     }

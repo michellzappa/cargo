@@ -1177,10 +1177,10 @@
       "name": "Defer SSD Trash while Theater links need the file",
       "area": "Theater",
       "surfaces": {
-        "mac": "planned",
-        "ios": "no",
-        "tv": "no",
-        "cli": "planned"
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
       },
       "refs": [
         "cargo#39"

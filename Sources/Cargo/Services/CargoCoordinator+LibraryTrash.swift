@@ -94,10 +94,13 @@ extension CargoCoordinator {
             guard try Self.trashFingerprint(root: root, target: url) == entry.fingerprint else {
                 throw CargoLibraryTrashError.targetChanged
             }
-            if !protectingShares(for: url, now: now).isEmpty {
+            let holding = holdingLinks(for: url, now: now)
+            if !holding.isEmpty {
                 guard plan.allowsDeferral else { throw CargoLibraryTrashError.protectedByTheater }
+                var held = entry
+                held.display.hold = CargoTheaterHold.summary(of: holding)
                 var next = state
-                next.libraryTrashQueue.append(entry)
+                next.libraryTrashQueue.append(held)
                 try saveLibraryTrashState(next)
             } else {
                 try trash(url)
@@ -123,8 +126,11 @@ extension CargoCoordinator {
             || entry.display.status == .libraryUnavailable {
             do {
                 try withTrashTarget(relativePath: entry.relativePath) { root, url in
-                    if !protectingShares(for: url, now: now).isEmpty {
-                        updateLibraryTrashStatus(id: entry.display.id, status: .waitingForShares)
+                    let holding = holdingLinks(for: url, now: now)
+                    if !holding.isEmpty {
+                        updateLibraryTrashStatus(
+                            id: entry.display.id, status: .waitingForShares, hold: CargoTheaterHold.summary(of: holding)
+                        )
                         return
                     }
                     guard try Self.trashFingerprint(root: root, target: url) == entry.fingerprint else {
@@ -148,11 +154,12 @@ extension CargoCoordinator {
         libraryTrashTask?.cancel()
         libraryTrashTask = nil
         guard !state.libraryTrashQueue.isEmpty, let root = libraryRootURL() else { return }
-        let expiries = state.libraryTrashQueue.filter { $0.display.status == .waitingForShares }.flatMap { entry in
+        let checks = state.libraryTrashQueue.filter { $0.display.status == .waitingForShares }.compactMap { entry in
             let url = root.appendingPathComponent(entry.relativePath).resolvingSymlinksInPath()
-            return protectingShares(for: url, now: now).compactMap(\.expiresAt)
+            return CargoTheaterHold.nextCheck(of: holdingLinks(for: url, now: now))
         }
-        guard let next = expiries.min() else { return }
+        // A link with no end date sets no timer. Only a change to the link (revoke, extend, edit) releases it.
+        guard let next = checks.min() else { return }
         libraryTrashTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(max(0.25, next.timeIntervalSince(now))))
             guard !Task.isCancelled else { return }
@@ -160,14 +167,27 @@ extension CargoCoordinator {
         }
     }
 
+    /// The Theater links that keep `url` on the SSD. The rules live in `CargoTheaterHold`.
     func protectingShares(for url: URL, now: Date) -> [TheaterShare] {
         let target = url.standardizedFileURL.pathComponents
         return state.theaterShares.filter { share in
-            guard share.revokedAt == nil, share.expiresAt.map({ $0 > now }) ?? true,
-                  let shareURL = resolveFileURL(for: share) else { return false }
-            let path = shareURL.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-            return path.starts(with: target) || (share.isCollection && target.starts(with: path))
+            theaterHoldLink(for: share).map { CargoTheaterHold.holds($0, target: target, now: now) } ?? false
         }
+    }
+
+    private func holdingLinks(for url: URL, now: Date) -> [CargoTheaterHold.Link] {
+        let target = url.standardizedFileURL.pathComponents
+        return state.theaterShares.compactMap { theaterHoldLink(for: $0) }.filter {
+            CargoTheaterHold.holds($0, target: target, now: now)
+        }
+    }
+
+    private func theaterHoldLink(for share: TheaterShare) -> CargoTheaterHold.Link? {
+        guard let shareURL = resolveFileURL(for: share) else { return nil }
+        return CargoTheaterHold.Link(
+            pathComponents: shareURL.resolvingSymlinksInPath().standardizedFileURL.pathComponents,
+            isCollection: share.isCollection, expiresAt: share.expiresAt, revokedAt: share.revokedAt
+        )
     }
 
     private func withTrashTarget<T>(relativePath: String, _ action: (URL, URL) throws -> T) throws -> T {
@@ -185,10 +205,14 @@ extension CargoCoordinator {
         return try action(root, path)
     }
 
-    private func updateLibraryTrashStatus(id: UUID, status: CargoLibraryTrashRequest.Status) {
-        guard let index = state.libraryTrashQueue.firstIndex(where: { $0.display.id == id }),
-              state.libraryTrashQueue[index].display.status != status else { return }
+    private func updateLibraryTrashStatus(
+        id: UUID, status: CargoLibraryTrashRequest.Status, hold: CargoTheaterHold.Summary? = nil
+    ) {
+        guard let index = state.libraryTrashQueue.firstIndex(where: { $0.display.id == id }) else { return }
+        let current = state.libraryTrashQueue[index].display
+        guard current.status != status || current.hold != hold else { return }
         state.libraryTrashQueue[index].display.status = status
+        state.libraryTrashQueue[index].display.hold = hold
         persistQuietly()
     }
 
