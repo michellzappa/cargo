@@ -331,7 +331,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         var progress: Double?
         switch state {
         case .available:
-            break
+            if row.isLive { badge = .highlight(CargoYouTubeResultRow.liveBadgeText) }
         case .inProgress(let job):
             details.append(job.statusLine)
             badge = .neutral(state.label)
@@ -341,7 +341,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
         return ListRow(
             id: "video-\(row.id)", title: row.title, details: details, badge: badge, progress: progress,
-            thumbnail: row.thumbnailURL, primaryAction: open, menuActions: [open, playNow, get].compactMap { $0 }
+            thumbnail: row.thumbnailURL, primaryAction: open, menuActions: (row.isLive ? [open, playNow] : [open, playNow, get]).compactMap { $0 }
         )
     }
 

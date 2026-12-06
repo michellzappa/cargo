@@ -1422,7 +1422,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Keep Forever and Trash."
+      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Keep Forever and Trash. A live stream (LIVE badge, Play now only, no Get, no resume position) plays through the resident, which proxies the YouTube HLS playlists and segments with no ffmpeg. No DVR."
     },
     {
       "id": "youtube-pages",

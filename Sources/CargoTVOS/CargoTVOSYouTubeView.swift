@@ -33,6 +33,7 @@ private struct CargoTVOSYouTubeRow: View {
             .buttonStyle(.borderless)
             .accessibilityLabel("Open \(row.title)")
             VStack(alignment: .leading, spacing: 14) {
+                if row.isLive { CargoLiveBadge() }
                 Text(row.title)
                     .font(.cargoCardTitle)
                     .lineLimit(2)
@@ -58,7 +59,7 @@ private struct CargoTVOSYouTubeRow: View {
                         }
                         .cargoPrimaryButtonStyle()
                     }
-                    CargoTVOSYouTubeGetButton(videoID: row.videoID)
+                    if !row.isLive { CargoTVOSYouTubeGetButton(videoID: row.videoID) }
                 }
                 .padding(.top, 8)
             }
