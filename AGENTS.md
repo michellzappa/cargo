@@ -380,6 +380,11 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   `CargoTVOSTitleRoute`, which shows the Library page while the Library has the title and the
   Get page otherwise. Mac and iPhone use one page view for every title
   (`DiscoverDetailViewController`, `CargoTitleDetailView`). Find Releases never closes it.
+- A Library title page shows the media file name: one line for a movie or a video
+  (`CargoLibraryFiles.titleFileName(of:)`, from `relativePath`), and one line under each
+  episode row of a series. Episode names come from `POST /v1/library/files`
+  (`CargoLibraryFiles`, `cargoctl library files`). Only the last path component leaves the
+  resident, never a folder. Discover lists never show a file name.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
 - Discover lists on the clients also filter the loaded rows through
   `CargoTitleVisibility`, so a title that changes state leaves at once.

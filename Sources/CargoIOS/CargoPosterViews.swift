@@ -441,6 +441,8 @@ struct CargoTitleDetailView: View {
     @State private var showingTrailer = false
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var theaterSelection: CargoTheaterShareSelection?
+    /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
+    @State private var episodeFileNames: [String: String] = [:]
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -590,8 +592,29 @@ struct CargoTitleDetailView: View {
             guard loaded.tmdbID > 0, loaded.mediaType == "movie" || loaded.mediaType == "tv" else { return }
             availability = try? await model.availability(key: "tmdb:\(loaded.mediaType):\(loaded.tmdbID)")
         }
+        .task(id: episodeFilesTaskID) {
+            // The file name of each episode on the SSD (#275). The resident sends file names, never paths.
+            guard model.isConnected else { return }
+            var names: [String: String] = [:]
+            for id in episodeFileItemIDs {
+                guard let files = try? await model.libraryFiles(libraryItemID: id), !Task.isCancelled else { continue }
+                names.merge(files.episodeFileNames) { current, _ in current }
+            }
+            guard !Task.isCancelled else { return }
+            episodeFileNames = names
+        }
         .cargoPlayback($openingPlayback)
         .sheet(item: $theaterSelection) { CargoTheaterShareSheet(selection: $0) }
+    }
+
+    /// The Library series items whose episodes this page lists, primary first.
+    private var episodeFileItemIDs: [String] {
+        var seen = Set<String>()
+        return libraryEpisodes.map(\.libraryItemID).filter { seen.insert($0).inserted }
+    }
+
+    private var episodeFilesTaskID: String {
+        "\(episodeFileItemIDs.joined(separator: "|"))#\(libraryEpisodes.count)#\(model.isConnected)"
     }
 
     private var detailContent: some View {
@@ -640,6 +663,14 @@ struct CargoTitleDetailView: View {
                             Text(metadataLine)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        }
+                        if let fileName = resolvedLibraryItem.flatMap(CargoLibraryFiles.titleFileName(of:)) {
+                            Text(CargoLibraryFiles.line(fileName))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
                         }
                     }
 
@@ -721,6 +752,7 @@ struct CargoTitleDetailView: View {
                             seasons: enrichment?.seasonSummaries ?? [],
                             nextEpisode: enrichment?.nextEpisodeToAir,
                             libraryEpisodes: localEpisodes,
+                            episodeFileNames: episodeFileNames,
                             preferredSeason: resolvedLibraryItem.flatMap { model.snapshot?.nextUp(for: $0).episode?.season },
                             personalTitle: personalTitle,
                             isOpeningPlayback: openingPlayback != nil,

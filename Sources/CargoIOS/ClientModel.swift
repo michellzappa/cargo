@@ -622,6 +622,12 @@ final class CargoClientModel {
         return try await api.availability(key: key)
     }
 
+    /// The media file names of one Library title. Only file names travel, never a path.
+    func libraryFiles(libraryItemID: String) async throws -> CargoLibraryFiles {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.libraryFiles(libraryItemID: libraryItemID)
+    }
+
     /// Builds a fresh report and keeps it for the Watchlist filter and badges.
     @discardableResult
     func refreshWatchlistServices() async throws -> CargoWatchlistServiceReport {
