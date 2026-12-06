@@ -231,6 +231,14 @@ struct CargoIMDbLitePersonView: View {
                             .foregroundStyle(.secondary)
                             .padding(.leading, 68)
                     }
+                    if let synopsis = CargoDiscoverRowPresentation.shortSynopsis(credit.title.overview) {
+                        Text(synopsis)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 68)
+                    }
                     if let libraryItem = libraryItem(for: credit.title) {
                         Button {
                             model.requestedLibraryItem = libraryItem

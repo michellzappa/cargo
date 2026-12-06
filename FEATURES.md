@@ -25,7 +25,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Browse TV networks by country | – | – | ✓ | ✓ | United Kingdom, Brazil and United States networks. The resident's region comes first. |
 | Browse by production company | ✓ | ✓ | – | ✓ |  |
 | Browse people and their filmographies | ✓ | ✓ | – | ✓ |  |
-| Discover list view that compares titles | ○ | – | – | – | cargo#46 |
+| Discover list view that compares titles | ○ | ✓ | – | – | cargo#46 |
 | Browse by genre | ✓ | ✓ | ✓ | ✓ |  |
 
 ## Search
