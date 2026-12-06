@@ -156,11 +156,12 @@ final class CargoTVOSClientModel {
         visibleLibrary.sorted { $0.addedAt > $1.addedAt }
     }
 
-    /// Home hides completed titles and titles on a shelf with Show in All and Home off. Returns at most
-    /// `limit` visible items.
+    /// Home hides completed titles, videos (they have their own row) and titles on a shelf with Show in
+    /// All and Home off. Returns at most `limit` visible items. Filter before the limit, so a run of new
+    /// videos cannot empty the row.
     func recentlyAddedForHome(limit: Int = 20) -> [CargoRemoteLibraryItem] {
         guard limit > 0 else { return [] }
-        let items = recentlyAdded.filter { showsInHome($0) }
+        let items = recentlyAdded.filter { $0.kind != .video && showsInHome($0) }
         guard let snapshot else { return Array(items.prefix(limit)) }
         return Array(items.lazy.filter {
             CargoTitleVisibility.showsWhenHidingWatched($0, snapshot: snapshot)
@@ -214,10 +215,12 @@ final class CargoTVOSClientModel {
 
     /// Hides the title, shows Undo for 6 seconds, then asks the resident for a Trash plan
     /// and confirms it. A series moves with all its seasons. A failure shows in the action alert.
-    func trashWithUndo(_ item: CargoRemoteLibraryItem) {
+    /// Returns false when the title did not enter the undo queue.
+    @discardableResult
+    func trashWithUndo(_ item: CargoRemoteLibraryItem) -> Bool {
         guard let api, isConnected else {
             actionError = "Connect to Cargo and try again."
-            return
+            return false
         }
         let message = CargoLibraryTrashPlan.pendingMessage(title: item.title, isSeries: item.kind == .show)
         undoQueue.enqueue(.libraryTrash(item.id), message: message) { [weak self] in
@@ -237,6 +240,7 @@ final class CargoTVOSClientModel {
                 self.actionError = "Cargo could not move \(item.title) to Trash. \(error.localizedDescription)"
             }
         }
+        return true
     }
 
     func cancelTrash(_ request: CargoLibraryTrashRequest) async {
