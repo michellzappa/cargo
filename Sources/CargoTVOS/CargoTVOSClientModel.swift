@@ -717,10 +717,12 @@ final class CargoTVOSClientModel {
         )
         let controller = CargoTVOSPlayerController(session: session, itemID: old.itemID)
         controller.onFailure = old.onFailure
+        controller.onHealth = old.onHealth
         controller.sleepTimer = old.sleepTimer
         controller.recoveries = old.recoveries + 1
         controller.isReconnecting = true
-        playbackStartPosition = position > 0 ? position : nil
+        // A new live session has its own window. It starts at the live edge.
+        playbackStartPosition = position > 0 && !session.isLiveStream ? position : nil
         playerController = controller
         playbackSession = session
         reportPlayerState(force: true)

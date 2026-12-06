@@ -107,7 +107,8 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
             await model.closePlayback(fresh)
             return false
         }
-        startPosition = position > 0 ? position : nil
+        // A new live session has its own window. It starts at the live edge.
+        startPosition = position > 0 && !fresh.isLiveStream ? position : nil
         recoveries += 1
         session = fresh
         return true
@@ -760,6 +761,12 @@ struct CargoIOSMoviePlayerView: View {
             case .keepPlaying:
                 reconnecting = false
                 stallStartedAt = nil
+                // The item can fail during the check. That failure fired while the check ran.
+                if player?.currentItem?.status == .failed {
+                    recoveryTask = nil
+                    showFailure()
+                    return
+                }
             case .fail, .wait:
                 reconnecting = false
                 if sawOutage {
