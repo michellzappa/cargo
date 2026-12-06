@@ -26,9 +26,12 @@ on:
       - "release.json"
       - "LICENSE"
       - ".github/workflows/checks.yml"
-# A pull request run gives way to the next push; a run on main finishes.
+# A pull request run gives way to the next push to that pull request.
+# Pushes to main share one group: a run on main always finishes, and only the
+# newest waiting push stays queued, because GitHub drops an older pending run
+# in the same group. The newest commit covers the ones before it.
 concurrency:
-  group: build-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: build-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
