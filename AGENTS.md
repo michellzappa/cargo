@@ -225,7 +225,8 @@ creation, because media requests carry only the session ID. The screen name
 comes from `X-Cargo-Client-ID` on that create call, else the remote address.
 A stream ends 15 s after its last byte. `CargoProcessCPUSampler` reports
 Cargo's CPU (own process plus child processes) as a share of the whole Mac.
-`cargoctl streams` and the `cargo_streams` MCP tool read
+Media from memory (live YouTube segments, HLS playlists) counts too, so a
+live stream has a send rate. `cargoctl streams` and the `cargo_streams` MCP tool read
 `/v1/diagnostics/streams`. Theater streams (`TheaterHTTPServer`) are not
 tracked.
 
@@ -281,6 +282,9 @@ before the first play. After each library scan the coordinator sends every
 video file to it, newest title first. It works one file at a time, skips a
 file with a cached index and a file that plays directly or is transcoded
 (`CargoVODPlanner.needsKeyframeIndex`), and waits while a stream plays. A
+stream that starts during a scan ends its ffprobe (`backgroundScan`), and the
+file goes back to the front of the queue. The pre-scan never joins a scan
+that playback started. A
 file it settled is not tried again until Cargo restarts or the file changes.
 `cargoctl status` shows its progress under `keyframeScan`
 (`/v1/diagnostics/keyframes`).
