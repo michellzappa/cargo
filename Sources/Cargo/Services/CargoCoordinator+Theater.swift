@@ -78,6 +78,8 @@ extension CargoCoordinator: TheaterShareStore {
 
         state.theaterShares.insert(share, at: 0)
         try persist()
+        // A new link can hold a pending Trash request longer. Refresh the hold and its timer.
+        recheckPendingLibraryTrash()
         recordHistory(kind: .info, title: "Created Theater link", detail: share.title)
 
         // If this share did not already have TMDB metadata, look it up quietly in the background.

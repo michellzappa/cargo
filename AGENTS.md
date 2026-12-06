@@ -183,6 +183,13 @@ mz runs the release cut. Agents never run it, never tag and never change
 - The App Store Tailscale binary acts as a CLI only when `SHLVL` is set.
   Cargo sets it. Plain HTTP to a tailnet name needs the `ts.net` ATS
   exception in `Info.plist`.
+- A Trash request for a title that an active Theater link uses waits
+  (`waitingForShares`). The hold rules are pure and live in `CargoTheaterHold`
+  (CargoRemoteKit): a link holds while it is not revoked and has not ended, a
+  link with no end date holds until revoked, and a used-up view cap does not
+  release it. The resident checks again at start, on each link change and at
+  the next end date. It never moves a target whose fingerprint changed. A link
+  that ends never creates a Trash request.
 - Emptying the Put.io trash cannot be undone. Keep Cargo's automatic remote
   deletion behind its setting.
 - A delete the user starts has no confirmation dialog. `CargoUndoQueue` hides

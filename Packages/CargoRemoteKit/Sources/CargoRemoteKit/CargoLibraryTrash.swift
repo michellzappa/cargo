@@ -47,12 +47,26 @@ public struct CargoLibraryTrashRequest: Codable, Equatable, Identifiable, Sendab
     public let title: String
     public let requestedAt: Date
     public var status: Status
+    /// The Theater links that hold the item while the status is `waitingForShares`. Nil in state from
+    /// before the hold summary, and while no link holds the item.
+    public var hold: CargoTheaterHold.Summary?
 
-    public init(id: UUID, libraryItemID: String, title: String, requestedAt: Date, status: Status) {
+    public init(
+        id: UUID, libraryItemID: String, title: String, requestedAt: Date, status: Status,
+        hold: CargoTheaterHold.Summary? = nil
+    ) {
         self.id = id
         self.libraryItemID = libraryItemID
         self.title = title
         self.requestedAt = requestedAt
         self.status = status
+        self.hold = hold
+    }
+
+    /// The status with what holds it, for a menu or a list: "Trash Pending · 2 Theater links · until
+    /// 12 Dec". A badge uses the shorter `status.label`.
+    public var statusDetail: String {
+        guard status == .waitingForShares, let hold else { return status.label }
+        return "Trash Pending · \(hold.detail)"
     }
 }

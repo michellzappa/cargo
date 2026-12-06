@@ -458,6 +458,55 @@ final class CargoTests: XCTestCase {
     }
 
     @MainActor
+    func testLibraryTrashHoldsForALinkWithoutEndDateUntilRevoked() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = folder.appendingPathComponent("library")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let movie = root.appendingPathComponent("Fixture.mkv")
+        let other = root.appendingPathComponent("Other.mkv")
+        try Data("video".utf8).write(to: movie)
+        try Data("other".utf8).write(to: other)
+        let now = Date()
+        let item = LibraryItem(id: "movie:Fixture (2024)", kind: .movie, title: "Fixture", year: 2024,
+                               relativePath: "Fixture.mkv", sizeBytes: 5, addedAt: now, episodes: [:])
+        var state = CargoState.empty
+        state.settings.libraryRootPath = root.path
+        state.libraryItems = [item]
+        state.theaterShares = [
+            // No end date, and every view used: the link still holds the file.
+            TheaterShare(title: "Movie", filePath: movie.path, expiresAt: nil, maxFullViews: 1, fullViews: 1),
+            TheaterShare(title: "Other", filePath: other.path, expiresAt: nil)
+        ]
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        defer { coordinator.libraryTrashTask?.cancel() }
+        let plan = try coordinator.prepareLocalLibraryTrash(itemID: item.id, clientID: nil, now: now)
+        XCTAssertEqual(plan.protectingShares, 1, "An unrelated link must not hold the file")
+        try coordinator.confirmLocalLibraryTrash(planID: plan.id, clientID: nil, now: now) { _ in
+            XCTFail("A link without an end date must hold the file")
+        }
+        let pending = try XCTUnwrap(coordinator.dashboardPendingLibraryTrash.first)
+        XCTAssertEqual(pending.status, .waitingForShares)
+        XCTAssertEqual(pending.hold, CargoTheaterHold.Summary(links: 1, releasesAt: nil, untilRevoked: true))
+        XCTAssertNil(coordinator.libraryTrashTask, "A link without an end date sets no timer")
+
+        coordinator.recheckPendingLibraryTrash(now: now.addingTimeInterval(86_400 * 400)) { _ in
+            XCTFail("Time alone must not release a link without an end date")
+        }
+
+        coordinator.state.theaterShares[0].revokedAt = now
+        var moved: [URL] = []
+        coordinator.recheckPendingLibraryTrash(now: now.addingTimeInterval(1)) { target in
+            moved.append(target.resolvingSymlinksInPath())
+        }
+        XCTAssertEqual(moved, [movie.resolvingSymlinksInPath()])
+        XCTAssertTrue(coordinator.dashboardPendingLibraryTrash.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
+
+    @MainActor
     func testLibraryTrashRefusesAReplacementAfterConfirmation() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
