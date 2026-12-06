@@ -1978,7 +1978,7 @@ final class LibraryPageViewController: PageViewController {
                 items, added: \.addedAt, title: \.displayTitle, year: { $0.year ?? metadata[$0.id]?.year }
             )
         }
-        switch sort {
+        return switch sort {
         case .added: items.sorted { $0.addedAt > $1.addedAt }
         case .title: items.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
         case .size: items.sorted { $0.sizeBytes > $1.sizeBytes }
