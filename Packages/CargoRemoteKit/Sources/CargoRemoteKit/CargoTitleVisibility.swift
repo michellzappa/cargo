@@ -17,6 +17,7 @@ public enum CargoTitleVisibility {
     /// Discover hides Not Interested titles always, and watched titles unless `showWatched` is on.
     /// The Watchlist hides titles in the library trash queue, titles trashed and not saved again, and
     /// imported IMDb rows the person dismissed.
+    /// The Library hides titles waiting in the library trash queue (even when held by a Theater link).
     /// Every other context shows everything.
     ///
     /// A movie is watched when the person marked it watched. A series is watched when the person marked the
@@ -27,10 +28,16 @@ public enum CargoTitleVisibility {
         // The Watchlist hides a title that waits for the trash, went to the trash and was not saved again,
         // is Not Interested, or has a dismissed imported row and no Cargo save.
         if context == .watchlist { return !state.isHiddenFromWatchlist }
+        if context == .library { return !state.isTrashPending }
         guard context == .discover else { return true }
         if state.isNotInterested { return false }
         if state.isWatched || state.series?.isWatchedToEnd == true, !showWatched { return false }
         return true
+    }
+
+    /// True while a library item has no pending Trash request (matches unmatched titles and videos too).
+    public static func isVisibleInLibrary(itemID: String, pendingLibraryTrash: [CargoLibraryTrashRequest]) -> Bool {
+        !pendingLibraryTrash.contains { $0.libraryItemID == itemID }
     }
 
     /// Hide Watched hides watched titles and series with all known episodes watched.
@@ -70,11 +77,20 @@ public enum CargoTitleVisibility {
         _ items: [Item], in context: Context, showWatched: Bool = false,
         ref: (Item) -> CargoTitleRef?, state: (CargoTitleRef) -> CargoTitleState
     ) -> [Item] {
-        guard context == .discover || context == .watchlist else { return items }
+        guard context == .discover || context == .watchlist || context == .library else { return items }
         return items.filter { item in
             guard let ref = ref(item) else { return true }
             return isVisible(state(ref), in: context, showWatched: showWatched)
         }
+    }
+}
+
+extension CargoRemoteSnapshot {
+    /// Library items not waiting in the Trash queue (including items held by Theater shares).
+    public var visibleLibrary: [CargoRemoteLibraryItem] {
+        guard !pendingLibraryTrash.isEmpty else { return library }
+        let pending = Set(pendingLibraryTrash.map(\.libraryItemID))
+        return library.filter { !pending.contains($0.id) }
     }
 }
 

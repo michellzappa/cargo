@@ -65,7 +65,7 @@ extension CargoRemoteSnapshot {
     /// Saved positions and Up Next episodes, most recent first, one entry per title.
     public var continueWatching: [CargoContinueWatchingEntry] {
         let since = Date().addingTimeInterval(-Self.upNextWindow)
-        return library
+        return visibleLibrary
             .compactMap { item -> CargoContinueWatchingEntry? in
                 let next = nextUp(for: item)
                 if next.progress != nil { return .init(libraryItem: item, nextUp: next) }
@@ -336,7 +336,7 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
             item($0.libraryItem, season: $0.season, episode: $0.episode, progress: $0.fraction ?? ($0.isUpNext ? nil : 0.01))
         }
         // A shelf with Show in All and Home off (Practice) stays out of Recently Added.
-        let recent = snapshot.library
+        let recent = snapshot.visibleLibrary
             .filter { CargoShelf.showsInHome(shelfID: $0.shelfID, shelves: snapshot.shelves) }
             .sorted { $0.addedAt > $1.addedAt }
             .prefix(Self.recentlyAddedLimit)

@@ -42,6 +42,7 @@ struct CargoPosterImage: View {
     /// Width over height. A poster is 2:3. A video thumbnail is 16:9.
     var aspect: CGFloat = 2.0 / 3.0
     var placeholderSymbol = "film.stack"
+    var placeholderSize: CGFloat = 28
 
     @State private var image: UIImage?
     @State private var loadedURL: String?
@@ -60,7 +61,7 @@ struct CargoPosterImage: View {
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else {
                     Image(systemName: placeholderSymbol)
-                        .font(.system(size: 28, weight: .light))
+                        .font(.system(size: placeholderSize, weight: .light))
                         .foregroundStyle(.tertiary)
                 }
             }

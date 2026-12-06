@@ -34,6 +34,18 @@ extension CargoCoordinator {
         remoteClientSession.snapshot?.pendingLibraryTrash ?? state.libraryTrashQueue.map(\.display)
     }
 
+    func isPendingLibraryTrash(itemID: String) -> Bool {
+        !CargoTitleVisibility.isVisibleInLibrary(itemID: itemID, pendingLibraryTrash: dashboardPendingLibraryTrash)
+    }
+
+    /// Library items visible in the dashboard Library (excludes pending Trash items, even if held by Theater).
+    var visibleDashboardLibraryItems: [LibraryItem] {
+        let pending = dashboardPendingLibraryTrash
+        return dashboardState.libraryItems.filter {
+            CargoTitleVisibility.isVisibleInLibrary(itemID: $0.id, pendingLibraryTrash: pending)
+        }
+    }
+
     func prepareLibraryTrash(itemID: String) async throws -> CargoLibraryTrashPlan {
         if isRemoteClientMode {
             guard let plan = try await remoteClientSession.execute(.prepareLibraryTrash(id: itemID)).libraryTrashPlan else {

@@ -132,9 +132,9 @@ final class CargoTVOSClientModel {
         )
     }
 
-    /// The Library without the titles that wait in the Trash undo queue.
+    /// The Library without the titles that wait in the Trash undo queue or pending Trash queue.
     private var visibleLibrary: [CargoRemoteLibraryItem] {
-        (snapshot?.library ?? []).filter { !isTrashQueued($0.id) }
+        (snapshot?.visibleLibrary ?? []).filter { !isTrashQueued($0.id) }
     }
 
     var libraryItems: [CargoRemoteLibraryItem] {

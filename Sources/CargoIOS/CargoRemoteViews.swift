@@ -139,6 +139,7 @@ struct CargoMiniPlayer: View {
     @Environment(CargoClientModel.self) private var model
     let player: CargoRemotePlayerState
     let onOpen: () -> Void
+    var onOpenTitle: ((CargoNowPlayingDestination) -> Void)? = nil
     @State private var haptic = CargoHapticPulse()
 
     private var subtitle: String {
@@ -194,6 +195,15 @@ struct CargoMiniPlayer: View {
         .padding(.horizontal, 12)
         .overlay(alignment: .bottom) { progressLine }
         .cargoHaptics(haptic)
+        .contextMenu {
+            if let onOpenTitle, let destination = model.nowPlayingDestination(for: player) {
+                Button {
+                    onOpenTitle(destination)
+                } label: {
+                    Label(destination.openTitle, systemImage: destination.openSymbol)
+                }
+            }
+        }
     }
 
     /// Elapsed time and duration, like the remote sheet. The time moves while the screen plays.
@@ -269,10 +279,11 @@ struct CargoRemoteBar: View {
     let player: CargoRemotePlayerState?
     let screen: CargoRemotePlayerState?
     let onOpen: () -> Void
+    var onOpenTitle: ((CargoNowPlayingDestination) -> Void)? = nil
 
     var body: some View {
         if let player {
-            CargoMiniPlayer(player: player, onOpen: onOpen)
+            CargoMiniPlayer(player: player, onOpen: onOpen, onOpenTitle: onOpenTitle)
         } else if let screen {
             CargoTVBar(screen: screen, onOpen: onOpen)
         }
@@ -281,15 +292,35 @@ struct CargoRemoteBar: View {
 
 // MARK: - Remote sheet
 
+extension CargoNowPlayingDestination {
+    var openSymbol: String {
+        switch self {
+        case .title: "info.circle"
+        case .youtubeVideo: "play.rectangle"
+        }
+    }
+
+    var accessibilityHint: String {
+        switch self {
+        case .title: "Opens the title page"
+        case .youtubeVideo: "Opens the video page"
+        }
+    }
+}
+
 struct CargoRemoteSheet: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    private let initialDestination: CargoNowPlayingDestination?
     @State private var selectedID: UUID
+    @State private var path = NavigationPath()
+    @State private var didApplyInitialDestination = false
     @State private var dragPosition: Double?
     @State private var haptic = CargoHapticPulse()
 
-    init(initialScreenID: UUID) {
+    init(initialScreenID: UUID, initialDestination: CargoNowPlayingDestination? = nil) {
         _selectedID = State(initialValue: initialScreenID)
+        self.initialDestination = initialDestination
     }
 
     private var player: CargoRemotePlayerState? {
@@ -297,42 +328,81 @@ struct CargoRemoteSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            let active = model.activePlayers
-            if active.count > 1 {
-                Picker("Screen", selection: $selectedID) {
-                    ForEach(active) { Text($0.screenName).tag($0.screenID) }
+        NavigationStack(path: $path) {
+            VStack(spacing: 20) {
+                let active = model.activePlayers
+                if active.count > 1 {
+                    Picker("Screen", selection: $selectedID) {
+                        ForEach(active) { Text($0.screenName).tag($0.screenID) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
+                if let player, active.contains(where: { $0.screenID == player.screenID }) {
+                    content(player)
+                } else if let player {
+                    idleContent(player)
+                } else {
+                    Text("Nothing is playing.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxHeight: .infinity)
+                }
+                if let error = model.playerError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
             }
-            if let player, active.contains(where: { $0.screenID == player.screenID }) {
-                content(player)
-            } else if let player {
-                idleContent(player)
-            } else {
-                Text("Nothing is playing.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxHeight: .infinity)
-            }
-            if let error = model.playerError {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+            .padding(20)
+            .navigationTitle("Now Playing")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: CargoNowPlayingDestination.self) { destination in
+                switch destination {
+                case .title(let itemID):
+                    if let item = model.snapshot?.library.first(where: { $0.id == itemID }) {
+                        CargoTitleDetailView(detail: model.titleDetail(for: item), embedsNavigationStack: false) { action in
+                            if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {
+                                Task { await model.subscribeSeries(imdbID: imdbID, tmdbID: tmdbID, title: title, year: year) }
+                            }
+                        }
+                        .toolbar(.visible, for: .navigationBar)
+                    } else {
+                        ContentUnavailableView("Title unavailable", systemImage: "film")
+                            .toolbar(.visible, for: .navigationBar)
+                    }
+                case .youtubeVideo(let videoID):
+                    CargoYouTubeVideoPage(videoID: videoID)
+                        .toolbar(.visible, for: .navigationBar)
+                }
             }
         }
-        .padding(20)
         .presentationDragIndicator(.visible)
         .cargoHaptics(haptic)
-        .onAppear { model.remoteSheetOpen = true }
+        .onAppear {
+            model.remoteSheetOpen = true
+            if !didApplyInitialDestination, let initialDestination {
+                didApplyInitialDestination = true
+                path.append(initialDestination)
+            }
+        }
         .onDisappear { model.remoteSheetOpen = false }
         .onChange(of: model.activePlayers.isEmpty) { _, empty in
-            if empty, model.frontTargetScreen == nil { dismiss() }
+            if empty, model.frontTargetScreen == nil, path.isEmpty { dismiss() }
         }
         .onChange(of: model.frontTargetScreen?.screenID) { _, id in
-            if id == nil, model.activePlayers.isEmpty { dismiss() }
+            if id == nil, model.activePlayers.isEmpty, path.isEmpty { dismiss() }
         }
         .onChange(of: model.activePlayers.map(\.screenID)) { _, ids in
             if !ids.contains(selectedID), let first = ids.first { selectedID = first }
+        }
+        .onChange(of: model.requestedDiscoverGenre) { _, genre in
+            if genre != nil { dismiss() }
+        }
+        .onChange(of: model.requestedDiscoverSource) { _, source in
+            if source != nil { dismiss() }
+        }
+        .onChange(of: model.requestedLibraryItem?.id) { _, id in
+            if id != nil { dismiss() }
         }
     }
 
@@ -380,16 +450,34 @@ struct CargoRemoteSheet: View {
 
     @ViewBuilder
     private func content(_ player: CargoRemotePlayerState) -> some View {
-        VStack(spacing: 4) {
+        let destination = model.nowPlayingDestination(for: player)
+        let header = VStack(spacing: 4) {
             CargoPosterImage(urlString: model.posterURL(for: player), cornerRadius: 12)
                 .frame(maxHeight: 260)
-            Text(player.title ?? "Now Playing")
-                .font(.title3.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .padding(.top, 8)
+            HStack(spacing: 4) {
+                Text(player.title ?? "Now Playing")
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                if destination != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.top, 8)
             Text(subtitle(player))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+        }
+        if let destination {
+            NavigationLink(value: destination) {
+                header.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(destination.accessibilityHint)
+        } else {
+            header
         }
         scrubber(player)
         HStack(spacing: 36) {

@@ -553,4 +553,5 @@ private final class SidebarCellView: NSTableCellView {
 
 extension Notification.Name {
     static let cargoDiscoverGenreRequested = Self("CargoNavigation.discoverGenreRequested")
+    static let cargoNowPlayingDestinationRequested = Self("CargoNavigation.nowPlayingDestinationRequested")
 }

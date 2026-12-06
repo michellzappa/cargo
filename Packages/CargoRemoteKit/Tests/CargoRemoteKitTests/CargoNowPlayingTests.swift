@@ -91,4 +91,46 @@ final class CargoNowPlayingTests: XCTestCase {
         let other = state()
         XCTAssertEqual(CargoHandoff.targets(from: source, among: [source, other]).map(\.screenID), [other.screenID])
     }
+
+    func testPageDestinationResolvesTitleAndYouTubeVideoPages() {
+        let library = [
+            CargoRemoteLibraryItem(
+                id: "movie:Heat", kind: .movie, title: "Heat", year: 1995,
+                relativePath: "Movies/Heat (1995).mkv", sizeBytes: 1, addedAt: now,
+                seasonCount: 0, episodeCount: 0, episodes: [:]
+            ),
+            CargoRemoteLibraryItem(
+                id: "show:Severance", kind: .show, title: "Severance", year: 2022,
+                relativePath: "TV Shows/Severance (2022)", sizeBytes: 1, addedAt: now,
+                seasonCount: 1, episodeCount: 1, episodes: [1: [1]]
+            ),
+            CargoRemoteLibraryItem(
+                id: "video:yt", kind: .video, title: "Clip", year: nil,
+                relativePath: "YouTube/Clip.mp4", sizeBytes: 1, addedAt: now,
+                seasonCount: 0, episodeCount: 0, episodes: [:], videoID: "dQw4w9WgXcQ"
+            ),
+            CargoRemoteLibraryItem(
+                id: "video:local", kind: .video, title: "Practice", year: nil,
+                relativePath: "Practice/Drill.mp4", sizeBytes: 1, addedAt: now,
+                seasonCount: 0, episodeCount: 0, episodes: [:]
+            )
+        ]
+
+        XCTAssertEqual(state(item: "movie:Heat").pageDestination(in: library), .title(libraryItemID: "movie:Heat"))
+        XCTAssertEqual(state(item: "show:Severance").pageDestination(in: library), .title(libraryItemID: "show:Severance"))
+        XCTAssertEqual(state(item: "video:yt").pageDestination(in: library), .youtubeVideo(videoID: "dQw4w9WgXcQ"))
+        XCTAssertEqual(state(item: "youtube:dQw4w9WgXcQ").pageDestination(in: library), .youtubeVideo(videoID: "dQw4w9WgXcQ"))
+        XCTAssertEqual(state(status: .paused, item: "movie:Heat").pageDestination(in: library), .title(libraryItemID: "movie:Heat"))
+        XCTAssertEqual(state(status: .loading, item: "movie:Heat").pageDestination(in: library), .title(libraryItemID: "movie:Heat"))
+        XCTAssertNil(state(item: "video:local").pageDestination(in: library))
+        XCTAssertNil(state(item: "movie:Missing").pageDestination(in: library))
+        XCTAssertNil(state(item: nil).pageDestination(in: library))
+        XCTAssertNil(state(status: .idle, item: "movie:Heat").pageDestination(in: library))
+        XCTAssertNil(state(status: .ended, item: "movie:Heat").pageDestination(in: library))
+    }
+
+    func testPageDestinationNamesItsMenuItem() {
+        XCTAssertEqual(CargoNowPlayingDestination.title(libraryItemID: "movie:Heat").openTitle, "Open Title Page")
+        XCTAssertEqual(CargoNowPlayingDestination.youtubeVideo(videoID: "dQw4w9WgXcQ").openTitle, "Open Video Page")
+    }
 }

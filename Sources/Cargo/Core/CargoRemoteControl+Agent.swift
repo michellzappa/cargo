@@ -63,9 +63,12 @@ extension CargoRemoteController {
 
     func digest(days: Int, now: Date = Date()) async -> CargoDigest {
         let state = coordinator.state
-        let library = state.libraryItems.map {
-            CargoDigestTitle(libraryItemID: $0.id, title: $0.title, year: $0.year, kind: $0.kind.rawValue, addedAt: $0.addedAt)
-        }
+        let pendingIDs = Set(state.libraryTrashQueue.map(\.display.libraryItemID))
+        let library = state.libraryItems
+            .filter { !pendingIDs.contains($0.id) }
+            .map {
+                CargoDigestTitle(libraryItemID: $0.id, title: $0.title, year: $0.year, kind: $0.kind.rawValue, addedAt: $0.addedAt)
+            }
         var showNames: [String: String] = [:]
         var airings: [CargoDigestAiring] = []
         for subscription in state.subscriptions {

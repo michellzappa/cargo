@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 
 /// The dashboard window: unified toolbar, full-height sidebar, page title + subtitle in the title bar.
 @MainActor
@@ -45,6 +46,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
             self?.window?.title = page.title
             self?.window?.subtitle = subtitle
         }
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(nowPlayingDestinationRequested(_:)),
+            name: .cargoNowPlayingDestinationRequested,
+            object: coordinator
+        )
     }
 
     @available(*, unavailable)
@@ -191,5 +199,21 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuI
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(goBack(_:)) { return navigation.currentPage?.showsTitleCard == true }
         return true
+    }
+
+    @objc private func nowPlayingDestinationRequested(_ notification: Notification) {
+        guard let destination = notification.userInfo?["destination"] as? CargoNowPlayingDestination else { return }
+        openNowPlayingDestination(destination)
+    }
+
+    func openNowPlayingDestination(_ destination: CargoNowPlayingDestination) {
+        show(page: .library)
+        guard let library = navigation.currentPage as? LibraryPageViewController else { return }
+        switch destination {
+        case .title(let id):
+            library.openSearchResult(id: id)
+        case .youtubeVideo(let videoID):
+            library.openYouTubePage(.video(videoID))
+        }
     }
 }

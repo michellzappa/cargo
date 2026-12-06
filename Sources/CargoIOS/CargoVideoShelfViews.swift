@@ -129,7 +129,7 @@ struct CargoVideoChannelView: View {
     @State private var openingPlayback: CargoPlaybackRequest?
 
     private var shelfVideos: [CargoRemoteLibraryItem] {
-        (model.snapshot?.library ?? []).filter {
+        (model.snapshot?.visibleLibrary ?? []).filter {
             $0.kind == .video && $0.shelfID == shelfID && !model.undoQueue.hides(.libraryTrash($0.id))
         }
     }

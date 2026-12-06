@@ -542,6 +542,193 @@ final class CargoTests: XCTestCase {
     }
 
     @MainActor
+    func testPendingLibraryTrashProtectedByTheaterHidesFromLibraryUntilCancelled() throws {
+        let defaults = UserDefaults.standard
+        let oldTab = defaults.object(forKey: LibraryPageViewController.Tab.defaultsKey)
+        let oldShelf = defaults.object(forKey: "cargo.library.shelf")
+        defer {
+            if let oldTab { defaults.set(oldTab, forKey: LibraryPageViewController.Tab.defaultsKey) } else { defaults.removeObject(forKey: LibraryPageViewController.Tab.defaultsKey) }
+            if let oldShelf { defaults.set(oldShelf, forKey: "cargo.library.shelf") } else { defaults.removeObject(forKey: "cargo.library.shelf") }
+        }
+        defaults.removeObject(forKey: LibraryPageViewController.Tab.defaultsKey)
+        defaults.removeObject(forKey: "cargo.library.shelf")
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CargoPendingTrashHide-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let movies = folder.appendingPathComponent("Movies", isDirectory: true)
+        try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+        let file = movies.appendingPathComponent("Heat (1995).mkv")
+        try Data("video".utf8).write(to: file)
+
+        let now = Date()
+        let item = LibraryItem(
+            id: "movie:Heat (1995)", kind: .movie, title: "Heat", year: 1995,
+            relativePath: "Movies/Heat (1995).mkv", sizeBytes: 5, addedAt: now, episodes: [:]
+        )
+        let title = CargoPersonalTitle(mediaType: .movie, tmdbID: 949, imdbID: "tt0113277", title: "Heat", year: 1995)
+        var state = CargoState.empty
+        state.settings.libraryRootPath = folder.path
+        state.settings.libraryCleanup.enabled = true
+        state.libraryItems = [item]
+        state.metadata[item.id] = TMDBMetadata(
+            tmdbID: 949, mediaType: .movie, title: "Heat", year: 1995,
+            imdbID: "tt0113277", episodeCounts: [:], fetchedAt: now
+        )
+        state.personalCatalog.entries = [
+            CargoPersonalMediaEntry(title: title, episode: nil, isWatched: true, updatedAt: now)
+        ]
+        state.personalCatalog.viewingHistory = [
+            CargoViewingEvent(id: UUID(), title: title, episode: nil, watchedAt: now, source: .manual)
+        ]
+        state.theaterShares = [
+            TheaterShare(title: "Heat", filePath: file.path, expiresAt: now.addingTimeInterval(3600))
+        ]
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        defer { coordinator.libraryTrashTask?.cancel() }
+
+        let plan = try coordinator.prepareLocalLibraryTrash(itemID: item.id, clientID: nil, now: now)
+        XCTAssertEqual(plan.protectingShares, 1)
+        try coordinator.confirmLocalLibraryTrash(planID: plan.id, clientID: nil, now: now) { _ in
+            XCTFail("Active Theater share must hold the file")
+        }
+
+        XCTAssertEqual(coordinator.dashboardPendingLibraryTrash.map(\.libraryItemID), [item.id])
+        XCTAssertTrue(coordinator.visibleDashboardLibraryItems.isEmpty)
+        XCTAssertEqual(Page.library.count(in: coordinator), 0)
+        XCTAssertTrue(coordinator.libraryCleanupReport(now: now).titles.isEmpty)
+
+        let page = LibraryPageViewController(page: .library, coordinator: coordinator)
+        page.loadViewIfNeeded()
+        XCTAssertTrue(page.sections().flatMap(\.rows).isEmpty)
+
+        try coordinator.cancelLocalLibraryTrash(id: plan.id, now: now.addingTimeInterval(1))
+        XCTAssertTrue(coordinator.dashboardPendingLibraryTrash.isEmpty)
+        XCTAssertEqual(coordinator.visibleDashboardLibraryItems.map(\.id), [item.id])
+        XCTAssertEqual(Page.library.count(in: coordinator), 1)
+        XCTAssertEqual(coordinator.libraryCleanupReport(now: now).titles.map(\.id), [item.id])
+        page.reload()
+        XCTAssertEqual(page.sections().flatMap(\.rows).map(\.id), [item.id])
+    }
+
+    @MainActor
+    func testMacLibraryUsesShelfPillsWithBlackTextOnSelectedYellowPill() throws {
+        let defaults = UserDefaults.standard
+        let oldTab = defaults.object(forKey: LibraryPageViewController.Tab.defaultsKey)
+        let oldShelf = defaults.object(forKey: "cargo.library.shelf")
+        defer {
+            if let oldTab { defaults.set(oldTab, forKey: LibraryPageViewController.Tab.defaultsKey) } else { defaults.removeObject(forKey: LibraryPageViewController.Tab.defaultsKey) }
+            if let oldShelf { defaults.set(oldShelf, forKey: "cargo.library.shelf") } else { defaults.removeObject(forKey: "cargo.library.shelf") }
+        }
+        defaults.removeObject(forKey: LibraryPageViewController.Tab.defaultsKey)
+        defaults.removeObject(forKey: "cargo.library.shelf")
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CargoLibraryPills-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        var state = CargoState.empty
+        state.settings.libraryRootPath = folder.path
+        state.settings.shelves = [CargoShelf(id: "docs", name: "Documentaries", folderName: "Documentaries", media: .movies, genreIDs: [99])]
+        let now = Date()
+        let movie = LibraryItem(
+            id: "movie:Heat", kind: .movie, title: "Heat", year: 1995,
+            relativePath: "Movies/Heat.mkv", sizeBytes: 5, addedAt: now, episodes: [:]
+        )
+        let show = LibraryItem(
+            id: "show:Severance", kind: .show, title: "Severance", year: 2022,
+            relativePath: "TV Shows/Severance", sizeBytes: 5, addedAt: now, episodes: [1: [1]]
+        )
+        let unmatched = LibraryItem(
+            id: "movie:Unmatched", kind: .movie, title: "Mystery", year: 2020,
+            relativePath: "Movies/Mystery.mkv", sizeBytes: 5, addedAt: now, episodes: [:]
+        )
+        state.libraryItems = [movie, show, unmatched]
+        state.metadata[movie.id] = TMDBMetadata(tmdbID: 949, mediaType: .movie, title: "Heat", year: 1995, episodeCounts: [:], fetchedAt: now)
+        state.metadata[show.id] = TMDBMetadata(tmdbID: 95396, mediaType: .tv, title: "Severance", year: 2022, episodeCounts: [1: 1], fetchedAt: now)
+
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        let page = LibraryPageViewController(page: .library, coordinator: coordinator)
+        page.loadViewIfNeeded()
+
+        func allSubviews(in root: NSView) -> [NSView] {
+            [root] + root.subviews.flatMap(allSubviews(in:))
+        }
+
+        let subviews = allSubviews(in: page.view)
+        let pills = subviews.compactMap { $0 as? CargoShelfPillButton }
+        XCTAssertEqual(pills.map(\.key), ["movies", "shows", "shelf:docs"])
+        XCTAssertTrue(
+            subviews.compactMap { $0 as? NSPopUpButton }.allSatisfy {
+                $0 is SortPullDownButton || $0 is LibraryFilterPullDownButton
+                    || ($0.accessibilityLabel() == "Channel" && $0.isHidden)
+            }
+        )
+
+        let moviesPill = try XCTUnwrap(pills.first { $0.key == "movies" })
+        let showsPill = try XCTUnwrap(pills.first { $0.key == "shows" })
+        XCTAssertTrue(moviesPill.isSelected)
+        XCTAssertFalse(showsPill.isSelected)
+        XCTAssertEqual(
+            moviesPill.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
+            .black
+        )
+
+        showsPill.performClick(nil)
+        XCTAssertTrue(showsPill.isSelected)
+        XCTAssertFalse(moviesPill.isSelected)
+        XCTAssertEqual(page.sections().flatMap(\.rows).map(\.id), ["show:Severance"])
+    }
+
+    @MainActor
+    func testNowPlayingDestinationAndMenuItemsLinkToTitleOrVideoPage() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CargoNowPlayingLink-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let now = Date()
+        var state = CargoState.empty
+        state.libraryItems = [
+            LibraryItem(
+                id: "movie:Heat", kind: .movie, title: "Heat", year: 1995,
+                relativePath: "Movies/Heat.mkv", sizeBytes: 5, addedAt: now, episodes: [:]
+            ),
+            LibraryItem(
+                id: "video:yt", kind: .video, title: "Clip", year: nil,
+                relativePath: "YouTube/Clip.mp4", sizeBytes: 5, addedAt: now, episodes: [:],
+                videoID: "dQw4w9WgXcQ"
+            ),
+            LibraryItem(
+                id: "video:local", kind: .video, title: "Drill", year: nil,
+                relativePath: "Practice/Drill.mp4", sizeBytes: 5, addedAt: now, episodes: [:]
+            )
+        ]
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+
+        func screen(itemID: String) -> CargoRemotePlayerState {
+            CargoRemotePlayerState(
+                screenID: UUID(), screenName: "Living Room", platform: "tvOS", status: .playing,
+                libraryItemID: itemID, title: "Item", updatedAt: now
+            )
+        }
+
+        let movieScreen = screen(itemID: "movie:Heat")
+        XCTAssertEqual(coordinator.nowPlayingDestination(for: movieScreen), .title(libraryItemID: "movie:Heat"))
+        XCTAssertEqual(coordinator.nowPlayingMenuItems(for: movieScreen).first?.title, "Open Title Page")
+
+        let videoScreen = screen(itemID: "video:yt")
+        XCTAssertEqual(coordinator.nowPlayingDestination(for: videoScreen), .youtubeVideo(videoID: "dQw4w9WgXcQ"))
+        XCTAssertEqual(coordinator.nowPlayingMenuItems(for: videoScreen).first?.title, "Open Video Page")
+
+        let localVideoScreen = screen(itemID: "video:local")
+        XCTAssertNil(coordinator.nowPlayingDestination(for: localVideoScreen))
+        XCTAssertFalse(coordinator.nowPlayingMenuItems(for: localVideoScreen).contains { $0.title == "Open Title Page" || $0.title == "Open Video Page" })
+    }
+
+    @MainActor
     func testPersonalHistorySurvivesRemovalsAndMergesTitleIDs() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

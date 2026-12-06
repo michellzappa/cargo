@@ -445,6 +445,11 @@ enum CargoCLI {
         }
         if let key = snapshotLists[command] {
             let snapshot = try await residentSnapshot()
+            if command == "library", let items = snapshot[key] as? [[String: Any]] {
+                let pending = pendingTrashItemIDs(in: snapshot)
+                let visible = items.filter { !pending.contains($0["id"] as? String ?? "") }
+                return filtered(visible, options: options)
+            }
             return filtered(snapshot[key], options: options)
         }
         switch command {
@@ -3529,7 +3534,11 @@ enum CargoCLI {
         case "find":
             let text = CargoTitleMatch.normalize(arguments.dropFirst().joined(separator: " "))
             guard !text.isEmpty else { throw Failure(message: "Use cargoctl library find <text>.") }
-            let matches = library.filter { CargoTitleMatch.normalize($0["title"] as? String ?? "").contains(text) }
+            let pending = pendingTrashItemIDs(in: snapshot)
+            let matches = library.filter {
+                !pending.contains($0["id"] as? String ?? "")
+                    && CargoTitleMatch.normalize($0["title"] as? String ?? "").contains(text)
+            }
             return filtered(matches.map(summary), options: options) ?? []
         case "show":
             guard arguments.count == 2, let item = library.first(where: { $0["id"] as? String == arguments[1] }) else {
@@ -3552,6 +3561,11 @@ enum CargoCLI {
         default:
             throw Failure(message: "Use cargoctl library find <text>, library show <library-id> or library files <library-id>.")
         }
+    }
+
+    private static func pendingTrashItemIDs(in snapshot: [String: Any]) -> Set<String> {
+        let requests = snapshot["pendingLibraryTrash"] as? [[String: Any]] ?? []
+        return Set(requests.compactMap { $0["libraryItemID"] as? String })
     }
 
     /// The history feed since a time, newest first.

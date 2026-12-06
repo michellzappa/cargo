@@ -28,13 +28,27 @@ enum CargoNowPlayingFormat {
     }
 }
 
+@MainActor
+private final class NowPlayingHeaderView: NSStackView {
+    var isClickable = false
+
+    override func resetCursorRects() {
+        discardCursorRects()
+        if isClickable {
+            addCursorRect(bounds, cursor: .pointingHand)
+        }
+    }
+}
+
 /// The Now Playing controls at the bottom of the main window's sidebar. It
 /// reads the state once a second and reports the playing title, or nil when
 /// no screen plays, so its fold section can show or hide.
 @MainActor
 final class CargoNowPlayingView: NSStackView {
     private let coordinator: CargoCoordinator
+    private let headerView = NowPlayingHeaderView()
     private let titleLabel = Theme.label(style: .rowTitle)
+    private let chevronView = NSImageView()
     private let detailLabel = Theme.label(style: .detail)
     private let progressBar = CargoProgressBar()
     private let backButton = NSButton()
@@ -42,6 +56,7 @@ final class CargoNowPlayingView: NSStackView {
     private let forwardButton = NSButton()
     private let moreButton = NSButton()
     private var screen: CargoRemotePlayerState?
+    private var destination: CargoNowPlayingDestination?
     private var timer: Timer?
     /// The title that plays, or nil when no screen plays. Called on change only.
     var onTitleChange: ((String?) -> Void)?
@@ -55,6 +70,35 @@ final class CargoNowPlayingView: NSStackView {
         spacing = 4
         translatesAutoresizingMaskIntoConstraints = false
 
+        titleLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        chevronView.image = Theme.symbol("chevron.right", pointSize: 10, weight: .semibold)
+        chevronView.contentTintColor = .secondaryLabelColor
+        chevronView.setContentHuggingPriority(.required, for: .horizontal)
+        chevronView.setContentCompressionResistancePriority(.required, for: .horizontal)
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        chevronView.isHidden = true
+
+        let titleSpacer = NSView()
+        titleSpacer.translatesAutoresizingMaskIntoConstraints = false
+        titleSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        titleSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+
+        let titleRow = NSStackView(views: [titleLabel, chevronView, titleSpacer])
+        titleRow.orientation = .horizontal
+        titleRow.alignment = .centerY
+        titleRow.spacing = 4
+        titleRow.translatesAutoresizingMaskIntoConstraints = false
+
+        headerView.orientation = .vertical
+        headerView.alignment = .leading
+        headerView.spacing = 4
+        headerView.translatesAutoresizingMaskIntoConstraints = false
+        headerView.addArrangedSubview(titleRow)
+        headerView.addArrangedSubview(detailLabel)
+        titleRow.widthAnchor.constraint(equalTo: headerView.widthAnchor).isActive = true
+        detailLabel.widthAnchor.constraint(equalTo: headerView.widthAnchor).isActive = true
+        headerView.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(openTitle)))
+
         configure(backButton, symbol: "gobackward.10", label: "Back 10 seconds", action: #selector(back))
         configure(toggleButton, symbol: "pause.fill", label: "Pause", action: #selector(toggle))
         configure(forwardButton, symbol: "goforward.30", label: "Forward 30 seconds", action: #selector(forward))
@@ -66,8 +110,8 @@ final class CargoNowPlayingView: NSStackView {
         buttons.spacing = 10
         buttons.translatesAutoresizingMaskIntoConstraints = false
 
-        for view in [titleLabel, detailLabel, progressBar, buttons] { addArrangedSubview(view) }
-        for view in [titleLabel, detailLabel, progressBar, buttons] {
+        for view in [headerView, progressBar, buttons] { addArrangedSubview(view) }
+        for view in [headerView, progressBar, buttons] {
             view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
         refresh()
@@ -100,6 +144,10 @@ final class CargoNowPlayingView: NSStackView {
         guard window?.isVisible ?? false else { return }
         guard let current = coordinator.nowPlayingScreen else {
             screen = nil
+            destination = nil
+            headerView.isClickable = false
+            chevronView.isHidden = true
+            headerView.toolTip = nil
             report(nil)
             return
         }
@@ -108,6 +156,18 @@ final class CargoNowPlayingView: NSStackView {
         report(title)
         titleLabel.stringValue = title
         detailLabel.stringValue = "\(current.screenName) · \(CargoNowPlayingFormat.progress(of: current))"
+        destination = coordinator.nowPlayingDestination(for: current)
+        let clickable = destination != nil
+        chevronView.isHidden = !clickable
+        if headerView.isClickable != clickable {
+            headerView.isClickable = clickable
+            headerView.window?.invalidateCursorRects(for: headerView)
+        }
+        let tip = destination?.openTitle
+        headerView.toolTip = tip
+        headerView.setAccessibilityElement(clickable)
+        headerView.setAccessibilityRole(clickable ? .button : .group)
+        headerView.setAccessibilityLabel(clickable ? "\(title), \(tip ?? "")" : nil)
         let duration = current.durationSeconds ?? 0
         progressBar.fraction = duration > 0 ? CargoHandoff.estimatedPosition(of: current, at: Date()) / duration : 0
         let playing = current.status == .playing
@@ -120,6 +180,11 @@ final class CargoNowPlayingView: NSStackView {
         guard reportedTitle != .some(title) else { return }
         reportedTitle = .some(title)
         onTitleChange?(title)
+    }
+
+    @objc private func openTitle() {
+        guard let destination else { return }
+        coordinator.requestNowPlayingDestination(destination)
     }
 
     @objc private func back() { send(.skip(seconds: -10)) }

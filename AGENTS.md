@@ -619,11 +619,15 @@ the person changes an event: `setViewingEventDate` corrects one date and
 `removeViewingEvent` removes one event (Mac, iPhone, `cargoctl watched date`
 and `watched remove`).
 
-The library trash queue also hides a title from the Watchlist. A title whose
-library item waits in `pendingLibraryTrash` (any status) sets
-`CargoTitleState.isTrashPending`, and `CargoTitleVisibility` in the `.watchlist`
-context hides it on Mac, iPhone and Apple TV. Cancel Trash Request shows it
-again. When the trash completes, the resident stores `trashedAt` on the
+The library trash queue also hides a title from the Watchlist and the Library.
+A title whose library item waits in `pendingLibraryTrash` (any status, also
+while an active Theater link holds it) sets `CargoTitleState.isTrashPending`.
+`CargoTitleVisibility` (the `.watchlist` and `.library` contexts and
+`isVisibleInLibrary`) and `CargoRemoteSnapshot.visibleLibrary` hide it from the
+Watchlist, the Library lists, Continue Watching, Leaving Soon, the Top Shelf,
+Cmd-K search, the digests and `cargoctl library` on Mac, iPhone and Apple TV.
+Pending Trash still lists it. Cancel Trash Request shows it again. When the
+trash completes, the resident stores `trashedAt` on the
 personal catalog entry, removes the Cargo save, and the Watchlist keeps the
 title hidden until the person saves it again or IMDb adds it after that date.
 A new save clears `trashedAt`. Not Interested and Watched do not change. A
@@ -774,10 +778,11 @@ shows as the title. The YouTube shelf does not browse (`browses(_:)`). The Mac
 Library lists a shelf flat.
 
 The Mac shows the built-ins as shelf rows: the Settings shelf list and the Library
-shelf pop-up list Movies and TV Shows first. They are not in `settings.shelves`.
+shelf pills list Movies and TV Shows first. They are not in `settings.shelves`.
 Their folders are `moviesDirectoryName` and `tvShowsDirectoryName`, and
 `shelfID == nil` on the wire still means built-in. The Library has no All tab.
-It lists Movies, TV Shows and each shelf. Next to the pop-up, a filter menu has
+It lists Movies, TV Shows and each shelf as capsule pills (`CargoShelfPillButton`, the
+selected yellow pill has black text and icon, as on the iPhone). Next to the pills, a filter menu has
 Hide Watched and the Show Only checks (`CargoLibraryFilter`), the same as the iPhone.
 
 ### Routing order
@@ -809,7 +814,7 @@ apps show no other routing control.
 to `rectangle.stack`. Movies is `film` and TV Shows is `tv`. The Mac Settings
 shelf list offers `symbolChoices`. `cargoctl shelves set <id> --symbol <name>`
 accepts any name that `NSImage(systemSymbolName:)` knows, and `--symbol ""`
-clears it. The iPhone shelf bar and the Apple TV tabs use `displaySymbol`.
+clears it. The Mac shelf pills, the iPhone shelf bar and the Apple TV tabs use `displaySymbol`.
 
 ### iPhone Library scope
 

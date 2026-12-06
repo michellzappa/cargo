@@ -57,6 +57,81 @@ final class LayoutDumpTests: XCTestCase {
         }
     }
 
+    func testPersonFilmographyTablePreservesWindowSize() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoPersonLayoutTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = CargoStore(stateURL: folder.appendingPathComponent("state.json"))
+        let coordinator = CargoCoordinator(store: store, client: UnconfiguredPutIOClient(), chillClient: UnconfiguredChillClient())
+        let dashboard = MainWindowController(coordinator: coordinator)
+        let window = try XCTUnwrap(dashboard.window)
+        window.isRestorable = false
+        window.setFrameAutosaveName("")
+        dashboard.navigation.select(.discover)
+        let page = try XCTUnwrap(dashboard.navigation.currentPage as? IMDbLiteDiscoverPageViewController)
+
+        let longHit = CargoIMDbLiteSearchHit(
+            tmdbID: 101, imdbID: nil, mediaType: .movie,
+            title: String(repeating: "Long Film Title ", count: 8),
+            year: 2024, overview: "Long overview", posterURL: nil, tmdbRating: 8.1,
+            libraryItemID: nil, isWatchlisted: false
+        )
+        let seriesHit = CargoIMDbLiteSearchHit(
+            tmdbID: 102, imdbID: nil, mediaType: .tv,
+            title: "Short Series",
+            year: 2021, overview: nil, posterURL: nil, tmdbRating: 7.5,
+            libraryItemID: nil, isWatchlisted: false
+        )
+        let person = CargoIMDbLitePerson(
+            id: 77,
+            name: "Test Person",
+            profileURL: nil,
+            biography: "Bio",
+            credits: [
+                CargoIMDbLitePersonCredit(
+                    title: longHit,
+                    actingRoles: [String(repeating: "Character ", count: 10)],
+                    crewJobs: ["Producer"],
+                    isActing: true,
+                    isCrew: true
+                ),
+                CargoIMDbLitePersonCredit(
+                    title: seriesHit,
+                    actingRoles: ["Lead"],
+                    crewJobs: [],
+                    isActing: true,
+                    isCrew: false
+                )
+            ]
+        )
+
+        page.showPersonForTesting(person, asList: true)
+
+        for width in [820.0, 1020.0, 1450.0] {
+            window.setContentSize(NSSize(width: width, height: 680))
+            window.layoutIfNeeded()
+            let frame = window.frame
+            XCTAssertTrue(page.isShowingPersonTableForTesting)
+            XCTAssertFalse(page.isShowingPosterGridForTesting)
+            XCTAssertFalse(page.isShowingListForTesting)
+            XCTAssertFalse(page.view.hasAmbiguousLayout, "Person table has ambiguous layout at width \(width)")
+            XCTAssertEqual(window.frame, frame)
+
+            page.showDetail(for: longHit)
+            window.layoutIfNeeded()
+            XCTAssertEqual(window.frame, frame, "Opening credit detail at width \(width)")
+            XCTAssertFalse(page.isShowingPersonTableForTesting)
+
+            let detail = try XCTUnwrap(page.children.compactMap { $0 as? DiscoverDetailViewController }.first)
+            let topBar = try XCTUnwrap(detail.view.subviews.compactMap { $0 as? NSStackView }.first)
+            let backButton = try XCTUnwrap(topBar.arrangedSubviews.first as? NSButton)
+            backButton.performClick(nil)
+            window.layoutIfNeeded()
+            XCTAssertTrue(page.isShowingPersonTableForTesting)
+            XCTAssertEqual(window.frame, frame, "Returning to person filmography table at width \(width)")
+        }
+    }
+
     func testPagesFillContentPane() throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("CargoLayoutTests-\(UUID().uuidString)", isDirectory: true)

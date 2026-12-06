@@ -464,9 +464,73 @@ final class CargoTitleStateTests: XCTestCase {
 
     func testPendingTrashDoesNotHideOtherContexts() {
         let item = libraryItem("heat", tmdb: 949, imdb: "tt0113277")
-        let state = trashIndex(savedAt: now, library: [item], pending: [request("heat")]).state(for: movie(949, "tt0113277").ref!)
-        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .library))
-        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover))
+        let statuses: [CargoLibraryTrashRequest.Status] = [.waitingForShares, .libraryUnavailable, .targetChanged, .failed]
+        for status in statuses {
+            let state = trashIndex(savedAt: now, library: [item], pending: [request("heat", status: status)])
+                .state(for: movie(949, "tt0113277").ref!)
+            XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .library), "\(status)")
+            XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover), "\(status)")
+            XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .search), "\(status)")
+            XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .history), "\(status)")
+        }
+    }
+
+    func testPendingTrashHidesLibraryItemsFromVisibleLibraryContinueWatchingAndTopShelf() {
+        let poster = "https://image.tmdb.org/t/p/w500/poster.jpg"
+        let heldMovie = CargoRemoteLibraryItem(
+            id: "movie:Heat", kind: .movie, title: "Heat", year: 1995, relativePath: "Movies/Heat.mkv",
+            sizeBytes: 1, addedAt: now, seasonCount: 0, episodeCount: 0, episodes: [:],
+            metadata: CargoRemoteTitleMetadata(
+                tmdbID: 949, imdbID: "tt0113277", mediaType: "movie", posterURL: poster,
+                overview: nil, rating: nil, externalURL: "", episodeCounts: [:]
+            )
+        )
+        let keptVideo = CargoRemoteLibraryItem(
+            id: "video:Clip", kind: .video, title: "Clip", year: nil, relativePath: "Practice/Clip.mp4",
+            sizeBytes: 1, addedAt: now, seasonCount: 0, episodeCount: 0, episodes: [:]
+        )
+        let pending = [request("movie:Heat"), request("video:Clip", status: .libraryUnavailable)]
+        XCTAssertFalse(CargoTitleVisibility.isVisibleInLibrary(itemID: "movie:Heat", pendingLibraryTrash: pending))
+        XCTAssertFalse(CargoTitleVisibility.isVisibleInLibrary(itemID: "video:Clip", pendingLibraryTrash: pending))
+        XCTAssertTrue(CargoTitleVisibility.isVisibleInLibrary(itemID: "movie:Heat", pendingLibraryTrash: []))
+
+        let activeMovie = CargoRemoteLibraryItem(
+            id: "movie:Alien", kind: .movie, title: "Alien", year: 1979, relativePath: "Movies/Alien.mkv",
+            sizeBytes: 1, addedAt: now, seasonCount: 0, episodeCount: 0, episodes: [:],
+            metadata: CargoRemoteTitleMetadata(
+                tmdbID: 348, imdbID: "tt0078748", mediaType: "movie", posterURL: poster,
+                overview: nil, rating: nil, externalURL: "", episodeCounts: [:]
+            )
+        )
+        let snapshot = CargoRemoteSnapshot(
+            generatedAt: now, lastUpdated: now,
+            putIO: CargoRemoteConnection(connected: true, status: "OK"),
+            chill: CargoRemoteConnection(connected: true, status: "OK"),
+            appleTV: nil, disk: nil, remoteFolderID: 0, remoteFolderName: "Root", canGoBackRemoteFolder: false,
+            transfers: [], files: [], mediaFiles: [], syncJobs: [],
+            library: [heldMovie, keptVideo, activeMovie],
+            watchlist: [], pendingLibraryTrash: [request("movie:Heat")],
+            history: [],
+            chillSearch: CargoRemoteSearchState(query: "", status: "", results: []),
+            watchlistStatus: "", watchlistURL: nil,
+            playbackProgress: [
+                CargoRemotePlaybackProgress(
+                    libraryItemID: "movie:Heat", season: nil, episode: nil,
+                    positionSeconds: 120, durationSeconds: 600, updatedAt: now
+                ),
+                CargoRemotePlaybackProgress(
+                    libraryItemID: "movie:Alien", season: nil, episode: nil,
+                    positionSeconds: 90, durationSeconds: 600, updatedAt: now
+                )
+            ]
+        )
+
+        XCTAssertEqual(snapshot.library.map(\.id), ["movie:Heat", "video:Clip", "movie:Alien"])
+        XCTAssertEqual(snapshot.visibleLibrary.map(\.id), ["video:Clip", "movie:Alien"])
+        XCTAssertEqual(snapshot.continueWatching.map(\.libraryItem.id), ["movie:Alien"])
+
+        let cache = CargoTopShelfCache(snapshot: snapshot, now: now)
+        XCTAssertEqual(cache.items.map(\.libraryItemID), ["movie:Alien"])
     }
 
     func testCancelledTrashShowsTitleAgain() {

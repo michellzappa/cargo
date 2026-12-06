@@ -180,6 +180,7 @@ struct CargoDashboardView: View {
     @State private var morePath: [CargoNavigationDestination] = []
     @State private var discoverGenre: CargoIMDbLiteGenre?
     @State private var showRemote = false
+    @State private var remoteInitialDestination: CargoNowPlayingDestination?
 
     private var moreBadgeCount: Int {
         guard let snapshot = model.snapshot else { return 0 }
@@ -214,8 +215,17 @@ struct CargoDashboardView: View {
             set: { model.requestedLocalPlayback = $0 }
         ))
         .modifier(CargoMiniPlayerAccessory(
-            player: model.featuredPlayer, screen: model.frontTargetScreen
-        ) { showRemote = true })
+            player: model.featuredPlayer,
+            screen: model.frontTargetScreen,
+            onOpen: {
+                remoteInitialDestination = nil
+                showRemote = true
+            },
+            onOpenTitle: { destination in
+                remoteInitialDestination = destination
+                showRemote = true
+            }
+        ))
         .animation(.default, value: model.featuredPlayer?.screenID)
         .animation(.default, value: model.frontTargetScreen?.screenID)
         .sheet(item: Binding(
@@ -227,9 +237,9 @@ struct CargoDashboardView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showRemote) {
+        .sheet(isPresented: $showRemote, onDismiss: { remoteInitialDestination = nil }) {
             if let id = model.featuredPlayer?.screenID ?? model.frontTargetScreen?.screenID {
-                CargoRemoteSheet(initialScreenID: id)
+                CargoRemoteSheet(initialScreenID: id, initialDestination: remoteInitialDestination)
                     .presentationDetents([.large])
             }
         }
@@ -237,15 +247,22 @@ struct CargoDashboardView: View {
         .onChange(of: model.startTab) { _, tab in applyStartDestination(tab) }
         .onChange(of: model.requestedDiscoverGenre) { _, genre in
             guard let genre else { return }
+            showRemote = false
             selectedTab = .primary(.discover)
             discoverGenre = genre
             model.requestedDiscoverGenre = nil
         }
         .onChange(of: model.requestedDiscoverSource) { _, source in
-            if source != nil { selectedTab = .primary(.discover) }
+            if source != nil {
+                showRemote = false
+                selectedTab = .primary(.discover)
+            }
         }
         .onChange(of: model.requestedLibraryItem?.id) { _, id in
-            if id != nil { selectedTab = .primary(.library) }
+            if id != nil {
+                showRemote = false
+                selectedTab = .primary(.library)
+            }
         }
     }
 
@@ -289,17 +306,18 @@ private struct CargoMiniPlayerAccessory: ViewModifier {
     let player: CargoRemotePlayerState?
     let screen: CargoRemotePlayerState?
     let onOpen: () -> Void
+    var onOpenTitle: ((CargoNowPlayingDestination) -> Void)? = nil
 
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
             content.tabViewBottomAccessory(isEnabled: player != nil || screen != nil) {
-                CargoRemoteBar(player: player, screen: screen, onOpen: onOpen)
+                CargoRemoteBar(player: player, screen: screen, onOpen: onOpen, onOpenTitle: onOpenTitle)
             }
         } else {
             // iOS 26.0 cannot hide the system accessory: it shows an empty bar.
             content.safeAreaInset(edge: .bottom, spacing: 0) {
                 if player != nil || screen != nil {
-                    CargoRemoteBar(player: player, screen: screen, onOpen: onOpen)
+                    CargoRemoteBar(player: player, screen: screen, onOpen: onOpen, onOpenTitle: onOpenTitle)
                         .padding(.vertical, 8)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                         .padding(.horizontal, 8)
@@ -656,7 +674,7 @@ struct CargoLibraryView: View {
         let leavingIDs = Set(leaving.map(\.id))
         // Hide Watched and the Show Only check are the shared Library filter (`CargoLibraryFilter`), as on the Mac.
         let filter = CargoLibraryFilter(hideWatched: hideWatched, check: check)
-        let items = snapshot.library.filter { item in
+        let items = snapshot.visibleLibrary.filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             let inScope = switch scope {
             // A shelf with Show in All and Home off (Practice) stays out of All.
@@ -757,7 +775,7 @@ struct CargoLibraryView: View {
     /// The titles that leave in the next 7 days, the soonest first.
     private var leavingItems: [CargoRemoteLibraryItem] {
         let leaving = model.snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []
-        let library = model.snapshot?.library ?? []
+        let library = model.snapshot?.visibleLibrary ?? []
         return leaving.compactMap { title in
             library.first { $0.id == title.id && !model.undoQueue.hides(.libraryTrash($0.id)) }
         }
@@ -795,7 +813,7 @@ struct CargoLibraryView: View {
     var body: some View {
         NavigationStack {
             libraryContent
-            .safeAreaInset(edge: .top, spacing: 0) { shelfBar }
+            .safeAreaBar(edge: .top) { shelfBar }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
@@ -875,7 +893,7 @@ struct CargoLibraryView: View {
     /// placeholders, not the empty state. A failed first load shows the error.
     private var libraryPhase: CargoPosterLoadPhase {
         CargoPosterPlaceholders.phase(
-            itemCount: model.snapshot?.library.count ?? 0,
+            itemCount: model.snapshot?.visibleLibrary.count ?? 0,
             isLoading: model.connectionState == .connecting,
             hasLoaded: model.snapshot != nil,
             error: model.snapshot == nil ? model.lastError : nil
@@ -911,37 +929,39 @@ struct CargoLibraryView: View {
     private var libraryContent: some View {
         if viewMode == .posters {
             ScrollView {
-                leavingSection
-                VStack(alignment: .leading, spacing: 12) { folderRows }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if showsLibraryLoadingState {
-                    libraryLoadingState
-                } else if visibleItems.isEmpty {
-                    if visibleFolders.isEmpty { libraryEmptyState }
-                } else {
-                    // A video has a 16:9 thumbnail, not a poster. Videos list below the poster grid.
-                    CargoPosterGrid {
-                        ForEach(visibleItems.filter { $0.kind != .video }) { item in
-                            Button {
-                                selectedDetail = detail(for: item)
-                            } label: {
-                                CargoPosterCard(
-                                    title: item.title,
-                                    subtitle: detail(for: item),
-                                    posterURL: item.metadata?.posterURL,
-                                    badge: row(for: item, excluding: .noSubtitles).badge?.text,
-                                    marks: model.titleMarks(for: item.personalTitle)
-                                )
+                VStack(alignment: .leading, spacing: 12) {
+                    leavingSection
+                    VStack(alignment: .leading, spacing: 12) { folderRows }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if showsLibraryLoadingState {
+                        libraryLoadingState
+                    } else if visibleItems.isEmpty {
+                        if visibleFolders.isEmpty { libraryEmptyState }
+                    } else {
+                        // A video has a 16:9 thumbnail, not a poster. Videos list below the poster grid.
+                        CargoPosterGrid {
+                            ForEach(visibleItems.filter { $0.kind != .video }) { item in
+                                Button {
+                                    selectedDetail = detail(for: item)
+                                } label: {
+                                    CargoPosterCard(
+                                        title: item.title,
+                                        subtitle: detail(for: item),
+                                        posterURL: item.metadata?.posterURL,
+                                        badge: row(for: item, excluding: .noSubtitles).badge?.text,
+                                        marks: model.titleMarks(for: item.personalTitle)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu { libraryMenu(item) }
                             }
-                            .buttonStyle(.plain)
-                            .contextMenu { libraryMenu(item) }
                         }
+                        // Videos follow the one video shelf layout (cargo#346): a grid for a few, rows for many.
+                        videoShelfPosters(visibleItems.filter { $0.kind == .video })
                     }
-                    // Videos follow the one video shelf layout (cargo#346): a grid for a few, rows for many.
-                    videoShelfPosters(visibleItems.filter { $0.kind == .video })
                 }
+                .padding()
             }
-            .padding()
         } else {
             List {
                 leavingSection
@@ -1152,12 +1172,18 @@ struct CargoLibraryView: View {
                     Button {
                         scope = choice
                     } label: {
-                        Label(choice.title(shelves: shelves), systemImage: choice.symbol(shelves: shelves))
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(selected ? Color.white : Color.primary)
-                            .background(selected ? Color.accentColor : Color(.secondarySystemFill), in: Capsule())
+                        HStack(spacing: 6) {
+                            Image(systemName: choice.symbol(shelves: shelves))
+                                .imageScale(.small)
+                            Text(choice.title(shelves: shelves))
+                                .lineLimit(1)
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: true, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(selected ? Color.black : Color.primary)
+                        .background(selected ? Color.cargoAccent : Color(.secondarySystemFill), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1171,6 +1197,7 @@ struct CargoLibraryView: View {
                             Image(systemName: "xmark").font(.caption2.weight(.bold))
                         }
                         .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: true, vertical: true)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .foregroundStyle(.orange)
@@ -1183,47 +1210,11 @@ struct CargoLibraryView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
-        .background(.bar)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func detail(for item: CargoRemoteLibraryItem) -> CargoTitleDetail {
-        let metadata = item.metadata
-        // The page shows the file name on its own line (#275). It never shows the folder path.
-        let metadataLine = [
-            item.kind == .show && item.seasonCount > 1 ? "\(item.seasonCount) seasons" : nil,
-            ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
-        ]
-        .compactMap { $0 }
-        .joined(separator: " · ")
-
-        return CargoTitleDetail(
-            id: "library-\(item.id)",
-            title: item.title,
-            subtitle: detail(for: item),
-            posterURL: metadata?.posterURL,
-            rating: metadata?.rating,
-            ratingSource: metadata == nil ? nil : "TMDB",
-            overview: metadata?.overview,
-            metadataLine: metadataLine,
-            action: nil,
-            subscribeSeries: item.kind == .show && metadata?.mediaType == "tv"
-                ? model.seriesSubscribeAction(
-                    imdbID: metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
-                    tmdbID: metadata?.tmdbID,
-                    title: item.title,
-                    year: item.year
-                )
-                : nil,
-            episodes: item.kind == .show && metadata?.mediaType == "tv"
-                ? item.episodes.keys.sorted().flatMap { season in
-                    item.episodes[season, default: []].sorted().map { episode in
-                        CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: episode)
-                    }
-                }
-                : [],
-            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType):\($0.tmdbID)" },
-            libraryItemID: item.id
-        )
+        model.titleDetail(for: item)
     }
 }
 
