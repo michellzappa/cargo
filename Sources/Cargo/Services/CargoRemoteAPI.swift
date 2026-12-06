@@ -490,6 +490,9 @@ final class CargoRemoteAPIRouter {
         case "/v1/playback/check":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await checkPlayback(request, requestID: requestID)
+        case "/v1/playback/markers":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await playbackMarkers(request, requestID: requestID)
         case let path where path.hasPrefix(CargoLocalVideoArt.apiPrefix):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             let name = String(path.dropFirst(CargoLocalVideoArt.apiPrefix.count))
@@ -863,6 +866,25 @@ final class CargoRemoteAPIRouter {
         await playbackSessions.revoke(id: session.id)
         let errors = recentPlaybackErrors.filter { $0.libraryItemID == payload.libraryItemID }.suffix(5)
         return success(check.with(recentErrors: Array(errors.reversed())), requestID: requestID)
+    }
+
+    private func playbackMarkers(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 4096,
+              let payload = try? decoder.decode(CargoMarkersRequest.self, from: request.body),
+              (payload.season == nil) == (payload.episode == nil) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON Library item ID and optional season and episode.")
+        }
+        guard let provider = controller as? CargoRemoteMarkersProviding else {
+            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot read markers.")
+        }
+        do {
+            let report = try await provider.markersReport(
+                itemID: payload.libraryItemID, season: payload.season, episode: payload.episode, fresh: payload.fresh ?? false
+            )
+            return success(report, requestID: requestID)
+        } catch let error as CargoPlaybackError {
+            throw CargoRemoteAPIError.badRequest(error.localizedDescription)
+        }
     }
 
     private func revokePlaybackSession(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

@@ -38,6 +38,16 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
     /// New sessions the open player got after the resident lost one.
     @State private var recoveries = 0
 
+    /// The episode after the one that plays now, when it is on the SSD.
+    private func nextEpisode(after opened: CargoPlaybackRequest?) -> CargoPlaybackRequest? {
+        guard let opened, let season = opened.season, let episode = opened.episode,
+              let snapshot = model.snapshot, let item = snapshot.library.first(where: { $0.id == opened.itemID }) else { return nil }
+        let current = CargoEpisodeKey(season: season, episode: episode)
+        return snapshot.libraryEpisodes(of: item).first { $0 > current }.map {
+            CargoPlaybackRequest(itemID: opened.itemID, season: $0.season, episode: $0.episode, startPosition: 0)
+        }
+    }
+
     func body(content: Content) -> some View {
         content
             .task(id: request) {
@@ -72,7 +82,10 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                         },
                         onRecover: { position in await recover(from: loaded, at: position) },
                         onFinish: { await model.closePlayback(loaded) },
-                        onClose: { session = nil }
+                        onClose: { session = nil },
+                        onPlayNext: nextEpisode(after: openedRequest).map { next in
+                            { session = nil; request = next }
+                        }
                     )
                     .id(loaded.id)
                 }
@@ -114,6 +127,8 @@ struct CargoIOSMoviePlayerView: View {
     let onRecover: (Double) async -> Bool
     let onFinish: () async -> Void
     let onClose: () -> Void
+    /// Plays the next episode of the show, or nil when the title has none on the SSD (#334).
+    var onPlayNext: (() -> Void)?
 
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -255,6 +270,21 @@ struct CargoIOSMoviePlayerView: View {
                 .padding()
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            // Skip Intro, Skip Recap, Skip Preview, Next Episode or Skip Credits (#334).
+            if let skipButton = skipPlayback.button {
+                Button(skipButton.label, systemImage: skipButton.playsNextEpisode ? "forward.end.fill" : "forward.fill") {
+                    skipPlayback.pressButton()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.white.opacity(0.85))
+                .foregroundStyle(.black)
+                .padding(.trailing)
+                .padding(.bottom, controlsVisible ? 120 : 24)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: skipPlayback.button)
         .overlay(alignment: .bottom) {
             // The skip toast uses the shared toast view. Back seeks to the start of the skipped segment.
             CargoToastStackView(toasts: [skipPlayback.toast]) { _ in skipPlayback.back() }
@@ -292,7 +322,7 @@ struct CargoIOSMoviePlayerView: View {
             }
             monitor.attach(newPlayer)
             healthMonitor = monitor
-            skipPlayback.attach(to: newPlayer, segments: session.skipSegments)
+            skipPlayback.attach(to: newPlayer, segments: session.skipSegments, onNextEpisode: onPlayNext)
         }
         .task(id: player?.currentItem) {
             guard let item = player?.currentItem, let asset = item.asset as? AVURLAsset else { return }

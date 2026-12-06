@@ -97,6 +97,8 @@ struct CargoTVOSSettingsView: View {
     @State private var confirmForget = false
     @State private var screenNameDraft = ""
     @AppStorage(CargoTVOSStartOn.storageKey) private var startOn = CargoTVOSStartOn.home
+    @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
+    @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
 
     var body: some View {
         NavigationStack {
@@ -125,6 +127,17 @@ struct CargoTVOSSettingsView: View {
                         Text("Home").tag(CargoTVOSStartOn.home)
                         Text("Library").tag(CargoTVOSStartOn.library)
                     }
+                }
+                Section("Playback") {
+                    Picker("Skip Intro", selection: $skipIntro) {
+                        ForEach(CargoSkipMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Picker("Skip Credits", selection: $skipCredits) {
+                        ForEach(CargoSkipMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Text("Button shows a button for the length of an intro, recap, preview or the credits. Auto skips it and shows a short notice.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Section("Screen") {
                     TextField("Screen Name", text: $screenNameDraft)

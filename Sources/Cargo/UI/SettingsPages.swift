@@ -1826,6 +1826,9 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
         row("FFprobe", ffprobeLabel)
         note("Cargo finds these tools on its own. They convert formats such as MKV for iPhone playback and Theater. Install them with brew install ffmpeg.")
 
+        section("Skip Intro")
+        note("Cargo asks TheIntroDB.org and IntroDB.app for intro, recap, credits and preview times when a movie or episode starts, and keeps each answer 30 days. Chapters named Intro or Credits in the file win. The Mac has no player. Skip Intro and Skip Credits (Off, Button or Auto) are set in Settings on each iPhone and Apple TV. Check one title with cargoctl markers.")
+
         section("Subtitles")
         for language in SubtitleLanguage.common {
             languagePopup.addItem(withTitle: language.name)

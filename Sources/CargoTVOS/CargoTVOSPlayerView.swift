@@ -82,6 +82,11 @@ struct CargoTVOSPlayerView: View {
                         playback: controller,
                         nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
                         showsCancel: autoplayStarted,
+                        skipButtonTitle: controller.skipPlayback.button.flatMap { button in
+                            // The Up Next action already plays the next episode.
+                            button.playsNextEpisode && showsUpNext ? nil : button.label
+                        },
+                        onSkip: { controller.skipPlayback.pressButton() },
                         sleepTimer: controller.sleepTimer,
                         episodes: seasonEpisodes,
                         currentEpisode: session.season.flatMap { season in
@@ -363,7 +368,9 @@ struct CargoTVOSPlayerView: View {
         guard !Task.isCancelled else { return }
         controller.player = newPlayer
         controller.monitorHealth()
-        controller.skipPlayback.attach(to: newPlayer, segments: session.skipSegments)
+        controller.skipPlayback.attach(
+            to: newPlayer, segments: session.skipSegments, onNextEpisode: nextEpisode == nil ? nil : onPlayNext
+        )
     }
 
     private func loadAudio(from asset: AVURLAsset) async {
@@ -492,6 +499,9 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let playback: CargoTVOSPlayerController
     let nextEpisodeTitle: String?
     let showsCancel: Bool
+    /// The Skip Intro, Skip Credits or Next Episode button of the markers (#334), or nil.
+    let skipButtonTitle: String?
+    let onSkip: () -> Void
     let sleepTimer: CargoSleepTimer?
     let episodes: [CargoEpisodeKey]
     let currentEpisode: CargoEpisodeKey?
@@ -541,6 +551,11 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
         if controller.player !== player { controller.player = player }
         controller.transportBarCustomMenuItems = [sleepTimerMenu()]
         var actions: [UIAction] = []
+        if let skipButtonTitle {
+            actions.append(UIAction(title: skipButtonTitle, image: UIImage(systemName: "forward.fill")) { _ in
+                onSkip()
+            })
+        }
         if let nextEpisodeTitle {
             actions.append(UIAction(title: nextEpisodeTitle, image: UIImage(systemName: "forward.end.fill")) { _ in
                 onPlayNext()

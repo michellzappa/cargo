@@ -60,6 +60,15 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_playback", input: ["action": "check"]))
     }
 
+    func testMarkersToolBuildsTheCommand() throws {
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_markers", input: ["id": "show:S", "season": 1, "episode": 2, "fresh": true]),
+            ["markers", "show:S", "--season", "1", "--episode", "2", "--fresh"]
+        )
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_markers", input: ["id": "movie:M"]), ["markers", "movie:M"])
+        XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_markers", input: [:]))
+    }
+
     func testWritesNeedTheirArguments() throws {
         XCTAssertEqual(
             try CargoMCP.cliArguments(forTool: "cargo_watched", input: ["key": "tmdb:tv:1", "season": 1, "episode": 3, "watched": false]),

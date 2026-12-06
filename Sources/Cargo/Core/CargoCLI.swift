@@ -184,6 +184,9 @@ enum CargoCLI {
       playback check <library-id> [--season <n> --episode <n>]
                                open a real playback session, decode its first media piece, report codecs, mode and errors
       playback errors          the last player failures the screens reported
+      markers <library-id> [--season <n> --episode <n>] [--fresh]
+                               the Skip Intro markers of a movie or episode: embedded chapters, TheIntroDB.org
+                               and IntroDB.app, and the one set a screen gets. --fresh skips the 30-day cache.
       watched set <typed-tmdb-key> [S E] [--unwatched]
                                mark a title or one episode watched or unwatched
       watched date <event-id> <iso-date>
@@ -425,6 +428,8 @@ enum CargoCLI {
             return try await activity(Array(arguments.dropFirst()), options: options)
         case "playback":
             return try await handlePlayback(Array(arguments.dropFirst()), options: options)
+        case "markers":
+            return try await handleMarkers(Array(arguments.dropFirst()))
         case "trash":
             return try await handleTrash(Array(arguments.dropFirst()))
         case "transfer":
@@ -2430,6 +2435,27 @@ enum CargoCLI {
         default:
             throw Failure(message: "Use cargoctl playback check <library-id> or playback errors.")
         }
+    }
+
+    /// `markers <id> [--season n --episode n] [--fresh]`.
+    private static func handleMarkers(_ arguments: [String]) async throws -> Any {
+        var rest = arguments[...]
+        guard let itemID = rest.popFirst(), !itemID.hasPrefix("--") else {
+            throw Failure(message: "Use cargoctl markers <library-id> [--season <n> --episode <n>] [--fresh].")
+        }
+        var season: Int?
+        var episode: Int?
+        var fresh = false
+        while let flag = rest.popFirst() {
+            if flag == "--fresh" { fresh = true; continue }
+            guard flag == "--season" || flag == "--episode", let value = rest.popFirst().flatMap(Int.init) else {
+                throw Failure(message: "Unknown or incomplete markers option \(flag).")
+            }
+            if flag == "--season" { season = value } else { episode = value }
+        }
+        guard (season == nil) == (episode == nil) else { throw Failure(message: "Give --season and --episode together.") }
+        let body = try encodedBody(CargoMarkersRequest(libraryItemID: itemID, season: season, episode: episode, fresh: fresh ? true : nil))
+        return try await residentData(path: "/v1/playback/markers", method: "POST", body: body, timeout: 60)
     }
 
     /// `trash <id>`, `trash confirm <plan-id>` and `trash cancel <request-id>`.
