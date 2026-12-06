@@ -15,6 +15,99 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_tonight", input: [:]))
     }
 
+    func testHistoryToolMapsToWatched() throws {
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_history", input: [:]), ["watched"])
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_history", input: ["since": "30d", "limit": 5]),
+            ["watched", "--since", "30d", "--limit", "5"]
+        )
+    }
+
+    func testViewingHistoryIsNewestFirstAndHonorsSince() {
+        let now = Date()
+        let show = CargoPersonalTitle(mediaType: .tv, tmdbID: 7, imdbID: "tt7", title: "Show", year: 2020)
+        let movie = CargoPersonalTitle(mediaType: .movie, tmdbID: 8, imdbID: nil, title: "Film", year: 2001)
+        let catalog = CargoPersonalCatalog(viewingHistory: [
+            CargoViewingEvent(id: UUID(), title: movie, episode: nil, watchedAt: now.addingTimeInterval(-10 * 86_400), source: .manual),
+            CargoViewingEvent(
+                id: UUID(), title: show, episode: CargoPersonalEpisode(season: 1, episode: 2),
+                watchedAt: now.addingTimeInterval(-3600), source: .playback
+            )
+        ])
+        let all = CargoCLI.viewingHistory(catalog, library: [], libraryAvailable: true, since: nil)
+        XCTAssertEqual(all.map { $0["title"] as? String }, ["Show", "Film"])
+        XCTAssertEqual(all[0]["season"] as? Int, 1)
+        XCTAssertEqual(all[0]["episode"] as? Int, 2)
+        XCTAssertEqual(all[0]["key"] as? String, "tmdb:tv:7")
+        XCTAssertEqual(all[0]["onSSD"] as? Bool, false)
+        let recent = CargoCLI.viewingHistory(catalog, library: [], libraryAvailable: true, since: now.addingTimeInterval(-86_400))
+        XCTAssertEqual(recent.map { $0["title"] as? String }, ["Show"])
+    }
+
+    private func libraryItem(_ id: String, _ title: String, kind: CargoRemoteLibraryKind = .movie,
+                             episodes: [Int: [Int]] = [:], tmdbID: Int? = nil) -> CargoRemoteLibraryItem {
+        CargoRemoteLibraryItem(
+            id: id, kind: kind, title: title, year: 2020, relativePath: title, sizeBytes: 1, addedAt: Date(),
+            seasonCount: episodes.count, episodeCount: episodes.values.map(\.count).reduce(0, +), episodes: episodes,
+            metadata: tmdbID.map {
+                CargoRemoteTitleMetadata(
+                    tmdbID: $0, mediaType: kind == .show ? "tv" : "movie", posterURL: nil, overview: nil, rating: nil,
+                    externalURL: "", episodeCounts: [:]
+                )
+            }
+        )
+    }
+
+    func testPlayLookupFindsOneTitleOrReturnsCandidates() {
+        let alien = libraryItem("movie:alien", "Alien", tmdbID: 348)
+        let aliens = libraryItem("movie:aliens", "Aliens")
+        let dune = libraryItem("movie:dune-1984", "Dune")
+        let dune2 = libraryItem("movie:dune-2021", "Dune")
+        let library = [alien, aliens, dune, dune2]
+        XCTAssertEqual(CargoCLI.lookUpPlayTitle("movie:aliens", in: library), .item(aliens))
+        XCTAssertEqual(CargoCLI.lookUpPlayTitle("tmdb:movie:348", in: library), .item(alien))
+        XCTAssertEqual(CargoCLI.lookUpPlayTitle("alien", in: library), .item(alien))
+        XCTAssertEqual(CargoCLI.lookUpPlayTitle("dune", in: library), .candidates([dune, dune2]))
+        XCTAssertEqual(CargoCLI.lookUpPlayTitle("ali", in: library), .candidates([alien, aliens]))
+        XCTAssertEqual(CargoCLI.lookUpPlayTitle("matrix", in: library), .notFound)
+    }
+
+    func testPlayActionPicksTheNextEpisodeAndTheResumePoint() throws {
+        let show = libraryItem("show:s", "Show", kind: .show, episodes: [1: [1, 2, 3]], tmdbID: 9)
+        let title = try XCTUnwrap(show.personalTitle)
+        let catalog = CargoPersonalCatalog(entries: [
+            CargoPersonalMediaEntry(
+                title: title, episode: CargoPersonalEpisode(season: 1, episode: 1), isWatched: true, updatedAt: Date()
+            )
+        ])
+        XCTAssertEqual(
+            try CargoCLI.playAction(for: show, season: nil, episode: nil, startAt: nil, playbackProgress: [], personalCatalog: catalog),
+            .play(libraryItemID: "show:s", season: 1, episode: 2, startAt: nil)
+        )
+        let progress = CargoRemotePlaybackProgress(
+            libraryItemID: "show:s", season: 1, episode: 3, positionSeconds: 600, durationSeconds: 3000,
+            updatedAt: Date().addingTimeInterval(60)
+        )
+        XCTAssertEqual(
+            try CargoCLI.playAction(
+                for: show, season: nil, episode: nil, startAt: nil, playbackProgress: [progress], personalCatalog: catalog
+            ),
+            .play(libraryItemID: "show:s", season: 1, episode: 3, startAt: 600)
+        )
+        XCTAssertEqual(
+            try CargoCLI.playAction(for: show, season: 1, episode: 1, startAt: nil, playbackProgress: [progress], personalCatalog: catalog),
+            .play(libraryItemID: "show:s", season: 1, episode: 1, startAt: nil)
+        )
+        let movie = libraryItem("movie:m", "Movie")
+        let saved = CargoRemotePlaybackProgress(
+            libraryItemID: "movie:m", season: nil, episode: nil, positionSeconds: 1200, durationSeconds: 6000, updatedAt: Date()
+        )
+        XCTAssertEqual(
+            try CargoCLI.playAction(for: movie, season: nil, episode: nil, startAt: nil, playbackProgress: [saved], personalCatalog: .init()),
+            .play(libraryItemID: "movie:m", season: nil, episode: nil, startAt: 1200)
+        )
+    }
+
     func testDigestAndTonightParseTheirFlags() throws {
         XCTAssertEqual(try CargoCLI.parseDigestDays([]), 7)
         XCTAssertEqual(try CargoCLI.parseDigestDays(["--days", "30"]), 30)
