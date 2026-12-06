@@ -1166,6 +1166,20 @@ final class CargoTVOSClientModel {
         await startPlayback(itemID: row.playID, startAt: 0)
     }
 
+    /// Plays a title trailer through the resident, like Play now (#265). The play ID comes from
+    /// `CargoTrailerPlay`. A second press while the start runs waits.
+    func playTrailer(playID: String) async {
+        guard pendingPlaybackKey == nil else { return }
+        pendingPlaybackKey = playID
+        defer { pendingPlaybackKey = nil }
+        await startPlayback(itemID: playID, startAt: 0)
+    }
+
+    /// The trailer play ID of a title, or nil when it has no YouTube trailer or the resident cannot stream YouTube.
+    func trailerPlayID(_ title: CargoIMDbLiteTitle?) -> String? {
+        CargoTrailerPlay.playID(forTrailer: title?.trailerURL, youTubeReady: isYouTubeReady)
+    }
+
     func titleDetail(key: String) async throws -> CargoIMDbLiteTitle {
         try await connectedAPI().imdbLiteTitle(key: key)
     }

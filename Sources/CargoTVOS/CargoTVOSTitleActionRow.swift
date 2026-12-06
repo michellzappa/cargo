@@ -39,6 +39,8 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     var startOver: (() -> Void)?
     /// The Library item that Trash moves, and what the page does once it is queued. Nil hides Trash.
     var trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)?
+    /// Plays the trailer. Nil hides Watch Trailer.
+    var trailer: (() -> Void)?
     let primary: Primary
     let extra: Extra
 
@@ -46,6 +48,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: (saved: Bool, toggle: () -> Void)? = nil, startOver: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
+        trailer: (() -> Void)? = nil,
         @ViewBuilder primary: () -> Primary, @ViewBuilder extra: () -> Extra
     ) {
         self.personal = personal
@@ -53,6 +56,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         self.watchlist = watchlist
         self.startOver = startOver
         self.trash = trash
+        self.trailer = trailer
         self.primary = primary()
         self.extra = extra()
     }
@@ -64,6 +68,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         if watchlist != nil { supported.insert(.watchlist) }
         if startOver != nil { supported.insert(.startOver) }
         if trash != nil { supported.insert(.trash) }
+        if trailer != nil { supported.insert(.watchTrailer) }
         return supported
     }
 
@@ -79,7 +84,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                 .labelStyle(.iconOnly)
                 .accessibilityLabel(item.title)
             }
-            if startOver != nil || hasMenuItems {
+            if startOver != nil || trailer != nil || hasMenuItems {
                 Menu {
                     moreItems
                 } label: {
@@ -111,6 +116,10 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                     if let startOver {
                         Button(entry.title, systemImage: entry.symbolName, action: startOver)
                     }
+                case .watchTrailer:
+                    if let trailer {
+                        Button(entry.title, systemImage: entry.symbolName, action: trailer)
+                    }
                 case .watchlist:
                     if let watchlist {
                         Button(entry.title, systemImage: entry.symbolName, action: watchlist.toggle)
@@ -138,10 +147,16 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                 default: EmptyView()
                 }
             }
-        } else if let startOver {
-            // No title state yet: the page still knows the title has progress.
-            let item = CargoTitleMenu.startOver
-            Button(item.title, systemImage: item.symbolName, action: startOver)
+        } else {
+            // No title state yet: the page still knows the title has progress or a trailer.
+            if let startOver {
+                let item = CargoTitleMenu.startOver
+                Button(item.title, systemImage: item.symbolName, action: startOver)
+            }
+            if let trailer {
+                let item = CargoTitleMenu.watchTrailer
+                Button(item.title, systemImage: item.symbolName, action: trailer)
+            }
         }
     }
 }
@@ -151,11 +166,48 @@ extension CargoTVOSTitleActionRow where Extra == EmptyView {
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: (saved: Bool, toggle: () -> Void)? = nil, startOver: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
+        trailer: (() -> Void)? = nil,
         @ViewBuilder primary: () -> Primary
     ) {
         self.init(
             personal: personal, state: state, watchlist: watchlist, startOver: startOver, trash: trash,
-            primary: primary, extra: { EmptyView() }
+            trailer: trailer, primary: primary, extra: { EmptyView() }
         )
+    }
+}
+
+/// The title artwork as a second entry point for the trailer (#265), like the iPhone artwork from #229.
+/// With a trailer the artwork is a focusable button with a play badge, named Watch Trailer for VoiceOver.
+/// Without one it is plain artwork that focus skips. Play or Get stays the primary action and keeps the
+/// default focus.
+struct CargoTVOSTrailerArtwork<Artwork: View>: View {
+    /// Nil when the title has no playable trailer.
+    let play: (() -> Void)?
+    var busy = false
+    @ViewBuilder let artwork: () -> Artwork
+
+    var body: some View {
+        if let play {
+            Button(action: play) {
+                artwork()
+                    .overlay {
+                        if busy {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "play.fill")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 72, height: 72)
+                                .background(.black.opacity(0.55), in: Circle())
+                        }
+                    }
+                    .cargoFocusedArtwork()
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(CargoTrailerPlay.item.title)
+            .accessibilityHint("Plays the trailer")
+        } else {
+            artwork().accessibilityHidden(true)
+        }
     }
 }

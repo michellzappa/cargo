@@ -237,12 +237,14 @@
       "id": "title-trailer",
       "name": "Watch Trailer",
       "area": "Title page",
+      "owner": "CargoTrailerPlay (CargoRemoteKit) on Apple TV",
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
-        "tv": "no",
+        "tv": "ships",
         "cli": "no"
-      }
+      },
+      "notes": "iPhone and Apple TV also play it from the title artwork. Apple TV streams it through the resident like Play now, so it shows only while YouTube is set up on the Mac."
     },
     {
       "id": "title-ratings",

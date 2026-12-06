@@ -21,9 +21,23 @@ struct CargoTVOSTitleDetailView: View {
     @State private var availability: CargoTitleAvailability?
     @State private var notInLibrary: CargoIMDbLiteEpisode?
     @State private var releaseRequest: CargoTVOSReleaseRequest?
+    /// True from a trailer start until its player closes, so focus can go back to the artwork.
+    @State private var trailerStarted = false
     @FocusState private var focus: Focus?
 
-    private enum Focus: Hashable { case primary }
+    private enum Focus: Hashable { case primary, trailer }
+
+    /// Plays the trailer through the resident. Nil when the title has no playable trailer.
+    private var playTrailer: (() -> Void)? {
+        guard let playID = model.trailerPlayID(details) else { return nil }
+        return {
+            Task {
+                trailerStarted = true
+                await model.playTrailer(playID: playID)
+                if model.playbackSession == nil { trailerStarted = false }
+            }
+        }
+    }
 
     /// The hit the release list needs. Nil when Cargo does not know the TMDB ID.
     private var releaseHit: CargoIMDbLiteSearchHit? { item.personalTitle?.watchlistHit }
@@ -90,6 +104,12 @@ struct CargoTVOSTitleDetailView: View {
         .scrollClipDisabled()
         .background { backdrop }
         .defaultFocus($focus, .primary)
+        .onChange(of: model.playbackSession == nil) { _, closed in
+            // After the trailer, focus goes back to the artwork that started it.
+            guard closed, trailerStarted else { return }
+            trailerStarted = false
+            focus = .trailer
+        }
         .task(id: item.personalTitle?.key) {
             await model.loadDetails(for: item)
         }
@@ -176,10 +196,15 @@ struct CargoTVOSTitleDetailView: View {
 
     private var hero: some View {
         HStack(alignment: .bottom, spacing: 56) {
-            CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
-                .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
-                .overlay(alignment: .topTrailing) { CargoTVOSTitleMarks(item: item) }
-                .accessibilityHidden(true)
+            CargoTVOSTrailerArtwork(
+                play: playTrailer,
+                busy: model.trailerPlayID(details).map { model.pendingPlaybackKey == $0 } ?? false
+            ) {
+                CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
+                    .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
+                    .overlay(alignment: .topTrailing) { CargoTVOSTitleMarks(item: item) }
+            }
+            .focused($focus, equals: .trailer)
 
             VStack(alignment: .leading, spacing: 22) {
                 Text(item.title)
@@ -277,7 +302,8 @@ struct CargoTVOSTitleDetailView: View {
             watchlist: watchlist,
             startOver: startOver,
             // The title hides in every list at once, so its page closes too.
-            trash: (item: item, onQueued: { dismiss() })
+            trash: (item: item, onQueued: { dismiss() }),
+            trailer: playTrailer
         ) {
             Button {
                 Task { await model.play(item, episode: next.episode) }
