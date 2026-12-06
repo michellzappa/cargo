@@ -96,6 +96,8 @@ actor CargoPlaybackSessionStore {
     private let introMarkers: @Sendable (CargoRemotePlaybackTarget, Double?) async -> [CargoSkipSegment]
     private let youtubeSegmentMaker: @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome
     private var sessions: [String: CargoPlaybackSessionRecord] = [:]
+    /// The paired device that created each session. Sessions of the shared token and the CLI have none.
+    private var owners: [String: UUID] = [:]
     /// YouTube segments in the making, by session ID and segment name.
     private var youtubeSegmentTasks: [String: Task<URL?, Never>] = [:]
     private let liveFetch: @Sendable (URL, [String: String]) async -> CargoYouTubeLiveResponse?
@@ -361,8 +363,25 @@ actor CargoPlaybackSessionStore {
     }
 
     func revoke(id: String) async {
+        owners[id] = nil
         guard let record = sessions.removeValue(forKey: id) else { return }
         await release(record)
+    }
+
+    /// Marks the paired device that created a session, so Revoke Device can end it.
+    func setOwner(_ device: UUID, of id: String) {
+        owners = owners.filter { sessions[$0.key] != nil }
+        guard sessions[id] != nil else { return }
+        owners[id] = device
+    }
+
+    /// Ends every session a paired device created. Its stream URLs answer 410
+    /// at once, and the device cannot open a new session with a revoked token.
+    @discardableResult
+    func revoke(ownedBy device: UUID) async -> Int {
+        let ids = owners.filter { $0.value == device }.map(\.key)
+        for id in ids { await revoke(id: id) }
+        return ids.count
     }
 
     func hlsFileURL(for id: String, name: String) async -> URL? {

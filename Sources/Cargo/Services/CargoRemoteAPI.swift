@@ -263,6 +263,15 @@ final class CargoRemoteAPIRouter {
         self.controller = controller
         self.token = token
         self.pairedDevices = pairedDevices
+        pairedDevices.onRevoke = { [playbackSessions] device in
+            let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
+            Task {
+                let ended = await playbackSessions.revoke(ownedBy: device)
+                if ended > 0 {
+                    logger.notice("ended \(ended, privacy: .public) playback session(s) of revoked device \(device.uuidString.lowercased(), privacy: .public)")
+                }
+            }
+        }
         self.localCLIToken = localCLIToken
         self.eventFeed = eventFeed
         self.presenceRegistry = presenceRegistry
@@ -718,6 +727,7 @@ final class CargoRemoteAPIRouter {
             )
             let session = try await playbackSessions.create(from: target)
             await registerStream(session: session, request: request, clientID: try clientID(from: request))
+            await noteOwner(of: session, request: request)
             let now = Date()
             playbackWriters = playbackWriters.filter { $0.value.expiresAt > now }
             playbackWriters[target.progressID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
@@ -748,6 +758,7 @@ final class CargoRemoteAPIRouter {
         do {
             let session = try await playbackSessions.createYouTube(videoID: videoID)
             await registerStream(session: session, request: request, clientID: try clientID(from: request))
+            await noteOwner(of: session, request: request)
             return success(session, requestID: requestID)
         } catch let error as CargoYouTubeResolveError {
             throw CargoRemoteAPIError.playbackUnavailable(error.localizedDescription)
@@ -765,6 +776,12 @@ final class CargoRemoteAPIRouter {
         } catch {
             throw CargoRemoteAPIError.playbackUnavailable(error.localizedDescription)
         }
+    }
+
+    /// Records the paired device that opened a session, so Revoke Device ends it (#359).
+    private func noteOwner(of session: CargoRemotePlaybackSession, request: CargoAPIRequest) async {
+        guard case .device(let device) = caller(of: request) else { return }
+        await playbackSessions.setOwner(device, of: session.id)
     }
 
     /// Tells the stream metrics which title, screen and quality a session has.

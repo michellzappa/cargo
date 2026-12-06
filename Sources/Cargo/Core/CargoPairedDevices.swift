@@ -78,6 +78,8 @@ final class CargoPairedDevices {
     static let sharedTokenUserLimit = 32
 
     private(set) var state: CargoPairedDevicesState
+    /// Runs after a device is revoked. The API router ends the device's playback sessions here.
+    var onRevoke: ((UUID) -> Void)?
     var onChange: ((CargoPairedDevicesState) -> Void)?
     private let now: () -> Date
     private let makeToken: () -> String
@@ -135,6 +137,7 @@ final class CargoPairedDevices {
         guard let index = state.devices.firstIndex(where: { $0.id == id }) else { return nil }
         let removed = state.devices.remove(at: index)
         changed()
+        onRevoke?(removed.id)
         return removed
     }
 
