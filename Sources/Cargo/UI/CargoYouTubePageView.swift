@@ -143,6 +143,15 @@ private struct CargoYouTubeVideoPageView: View {
             Text(detail.metaLine).font(.callout).foregroundStyle(.secondary)
         }
         actions(detail)
+        if let item = coordinator.libraryVideo(videoID: videoID),
+           let fileName = CargoLibraryFiles.fileName(ofPath: item.relativePath) {
+            Text(CargoLibraryFiles.line(fileName))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+        }
         if !detail.description.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(detail.description)

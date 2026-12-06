@@ -209,6 +209,19 @@
       "notes": "A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite."
     },
     {
+      "id": "title-file-name",
+      "name": "Library title pages show the media file name, per episode for a series",
+      "area": "Title page",
+      "owner": "CargoLibraryFiles (CargoRemoteKit), resident /v1/library/files",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "File names only, never a folder path. Discover lists never show them. cargoctl library files lists them."
+    },
+    {
       "id": "title-menu",
       "name": "One title menu: Play, Get, Watch Status and More",
       "area": "Title page",

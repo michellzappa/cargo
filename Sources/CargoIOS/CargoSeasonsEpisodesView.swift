@@ -42,6 +42,8 @@ struct CargoSeasonsEpisodesView: View {
     let seasons: [CargoIMDbLiteSeasonSummary]
     let nextEpisode: CargoIMDbLiteEpisodeStub?
     let libraryEpisodes: [CargoTitleDetailEpisode]
+    /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
+    var episodeFileNames: [String: String] = [:]
     let preferredSeason: Int?
     let personalTitle: CargoPersonalTitle?
     let isOpeningPlayback: Bool
@@ -198,6 +200,9 @@ struct CargoSeasonsEpisodesView: View {
                             episode: episode,
                             isConnected: model.isConnected,
                             localLibraryID: libraryID,
+                            fileName: libraryID == nil ? nil : episodeFileNames[CargoLibraryFiles.episodeKey(
+                                season: episode.seasonNumber, episode: episode.episodeNumber
+                            )],
                             personalTitle: personalTitle,
                             isOpeningPlayback: isOpeningPlayback,
                             onPlay: onPlay,
@@ -299,6 +304,7 @@ private struct CargoEpisodeRow: View {
     let episode: CargoIMDbLiteEpisode
     let isConnected: Bool
     let localLibraryID: String?
+    let fileName: String?
     let personalTitle: CargoPersonalTitle?
     let isOpeningPlayback: Bool
     let onPlay: (CargoPlaybackRequest) -> Void
@@ -370,6 +376,15 @@ private struct CargoEpisodeRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
+                    }
+
+                    if let fileName {
+                        Text(CargoLibraryFiles.line(fileName))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
                     }
                 }
             }

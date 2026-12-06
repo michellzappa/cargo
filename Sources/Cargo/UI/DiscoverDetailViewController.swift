@@ -442,12 +442,27 @@ final class DiscoverDetailViewController: NSViewController {
             sectionsStack.addArrangedSubview(chips)
         }
 
+        // A movie in the Library shows its file name. A series shows one per episode row (#275).
+        let libraryItem = matchingLibraryItem(metadata: metadata)
+        if let libraryItem, libraryItem.kind != .show,
+           let fileName = CargoLibraryFiles.fileName(ofPath: libraryItem.relativePath) {
+            let label = Theme.label(
+                CargoLibraryFiles.line(fileName), style: .detail, color: .secondaryLabelColor, lineBreak: .byTruncatingMiddle
+            )
+            label.isSelectable = true
+            label.toolTip = fileName
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            sectionsStack.addArrangedSubview(label)
+            label.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
+        }
+
         if isSeries {
             if let loaded = imdbLiteTitle,
                let summaries = loaded.seasonSummaries,
                !summaries.isEmpty {
-                let ownedEpisodesBySeason = (matchingLibraryItem(metadata: metadata)?.episodes ?? [:])
+                let ownedEpisodesBySeason = (libraryItem?.episodes ?? [:])
                     .mapValues(Set.init)
+                let episodeFileNames = libraryItem.flatMap { coordinator.libraryFiles(itemID: $0.id)?.episodeFileNames } ?? [:]
                 let resolvedTMDBID = loaded.tmdbID > 0 ? loaded.tmdbID : (metadata?.tmdbID ?? 0)
                 let showTitle = loaded.title.isEmpty ? seed.title : loaded.title
                 let seasonsView = CargoSeasonsEpisodesView(
@@ -456,6 +471,7 @@ final class DiscoverDetailViewController: NSViewController {
                     seasons: summaries,
                     nextEpisode: loaded.nextEpisodeToAir,
                     ownedEpisodesBySeason: ownedEpisodesBySeason,
+                    episodeFileNames: episodeFileNames,
                     coordinator: coordinator,
                     personalTitle: personalTitle,
                     onSearchEpisode: { [weak self] query in

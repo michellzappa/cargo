@@ -1023,11 +1023,11 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_library",
-            description: "Find library titles by name (find, with ID, kind, path, size and TMDB key), or open one library title (show, with its episodes, title state and file health). The library ID is what cargo_player play and cargo_playback take.",
+            description: "Find library titles by name (find, with ID, kind, path, size and TMDB key), or open one library title (show, with its episodes, title state and file health), or list its media file names (files: the movie or video file, one per episode of a series, no folders). The library ID is what cargo_player play and cargo_playback take.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["find", "show"]],
+                "action": ["type": "string", "enum": ["find", "show", "files"]],
                 "text": ["type": "string", "description": "Part of the title, for find."],
-                "id": ["type": "string", "description": "Library ID (movie:... or show:...), for show."]
+                "id": ["type": "string", "description": "Library ID (movie:... or show:...), for show and files."]
             ]) { $1 },
             required: ["action"],
             arguments: { input in
@@ -1038,8 +1038,11 @@ enum CargoMCP {
                 case "show":
                     guard let id = input["id"] as? String else { throw InvalidArguments(message: "show needs an id.") }
                     return ["library", "show", id]
+                case "files":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "files needs an id.") }
+                    return ["library", "files", id]
                 default:
-                    throw InvalidArguments(message: "action is find or show.")
+                    throw InvalidArguments(message: "action is find, show or files.")
                 }
             }
         ),

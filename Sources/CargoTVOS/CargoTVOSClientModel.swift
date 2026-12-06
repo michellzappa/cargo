@@ -1047,6 +1047,11 @@ final class CargoTVOSClientModel {
         try await connectedAPI().availability(key: key)
     }
 
+    /// The media file names of one Library title. Only file names travel, never a path.
+    func libraryFiles(libraryItemID: String) async throws -> CargoLibraryFiles {
+        try await connectedAPI().libraryFiles(libraryItemID: libraryItemID)
+    }
+
     func discoverGenres() async throws -> [CargoIMDbLiteGenre] {
         try await connectedAPI().imdbLiteGenres()
     }

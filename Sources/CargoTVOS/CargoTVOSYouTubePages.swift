@@ -90,6 +90,13 @@ struct CargoTVOSYouTubeVideoPage: View {
                 if let progress = model.snapshot?.youtubeGetState(videoID: videoID).progress {
                     ProgressView(value: progress).frame(maxWidth: 520)
                 }
+                if let fileName = model.libraryVideo(videoID: videoID).flatMap(CargoLibraryFiles.titleFileName(of:)) {
+                    Text(CargoLibraryFiles.line(fileName))
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

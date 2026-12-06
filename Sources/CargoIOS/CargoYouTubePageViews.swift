@@ -77,6 +77,14 @@ struct CargoYouTubeVideoPage: View {
                 .tint(.accentColor)
                 .accessibilityLabel("Download progress")
         }
+        if let fileName = model.libraryVideo(videoID: videoID).flatMap(CargoLibraryFiles.titleFileName(of:)) {
+            Text(CargoLibraryFiles.line(fileName))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+        }
         if !detail.description.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(detail.description)

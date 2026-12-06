@@ -1113,8 +1113,8 @@ struct CargoLibraryView: View {
 
     private func detail(for item: CargoRemoteLibraryItem) -> CargoTitleDetail {
         let metadata = item.metadata
+        // The page shows the file name on its own line (#275). It never shows the folder path.
         let metadataLine = [
-            item.relativePath,
             item.kind == .show && item.seasonCount > 1 ? "\(item.seasonCount) seasons" : nil,
             ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
         ]

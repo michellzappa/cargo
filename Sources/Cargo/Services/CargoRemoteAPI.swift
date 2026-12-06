@@ -606,6 +606,12 @@ final class CargoRemoteAPIRouter {
         case "/v1/availability":
             let payload = try imdbLiteRequest(CargoAvailabilityRequest.self, from: request)
             return success(try await servicesProvider().availability(key: payload.key), requestID: requestID)
+        case "/v1/library/files":
+            let payload = try imdbLiteRequest(CargoLibraryFilesRequest.self, from: request, maxBytes: 1024)
+            guard payload.isValid else { throw CargoRemoteAPIError.badRequest("Provide a Library item ID.") }
+            guard let provider = controller as? CargoRemoteLibraryFilesProviding else { throw CargoRemoteAPIError.notFound }
+            guard let files = provider.libraryFiles(itemID: payload.libraryItemID) else { throw CargoRemoteAPIError.notFound }
+            return success(files, requestID: requestID)
         case "/v1/services/watchlist":
             _ = try imdbLiteRequest([String: String].self, from: request)
             return success(try await servicesProvider().watchlistServiceReport(), requestID: requestID)

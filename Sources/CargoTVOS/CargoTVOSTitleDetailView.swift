@@ -23,6 +23,8 @@ struct CargoTVOSTitleDetailView: View {
     @State private var releaseRequest: CargoTVOSReleaseRequest?
     /// True from a trailer start until its player closes, so focus can go back to the artwork.
     @State private var trailerStarted = false
+    /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
+    @State private var episodeFileNames: [String: String] = [:]
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case primary, trailer }
@@ -117,6 +119,12 @@ struct CargoTVOSTitleDetailView: View {
             if let key = item.personalTitle?.key {
                 availability = try? await model.availability(key: key)
             }
+        }
+        .task(id: "\(item.id)#\(item.episodeCount)#\(model.isConnected)") {
+            // The file name of each episode on the SSD (#275). The resident sends file names, never paths.
+            guard item.kind == .show, model.isConnected,
+                  let files = try? await model.libraryFiles(libraryItemID: item.id), !Task.isCancelled else { return }
+            episodeFileNames = files.episodeFileNames
         }
         .task(id: SeasonLoad(
             tmdbID: item.metadata?.tmdbID,
@@ -214,6 +222,13 @@ struct CargoTVOSTitleDetailView: View {
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if let fileName = CargoLibraryFiles.titleFileName(of: item) {
+                    Text(CargoLibraryFiles.line(fileName))
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 if !ratings.isEmpty {
                     CargoRatingChipsView(ratings: ratings, style: .tv)
                 }
@@ -473,6 +488,8 @@ struct CargoTVOSTitleDetailView: View {
         }
         let watched = model.isWatched(item, episode: key)
         let pending = model.pendingPlaybackKey == CargoTVOSClientModel.playbackKey(itemID: item.id, episode: key)
+        let fileName = available
+            ? episodeFileNames[CargoLibraryFiles.episodeKey(season: key.season, episode: key.episode)] : nil
         // The season line counts what the Library holds, so an episode names only what a press does.
         // The Watched icon on the still replaces a "Watched" line.
         let detail: String = {
@@ -521,6 +538,14 @@ struct CargoTVOSTitleDetailView: View {
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                         .cargoTitleLines()
+                    if let fileName {
+                        Text(fileName)
+                            .font(.cargoMetadata)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .accessibilityLabel(CargoLibraryFiles.line(fileName))
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
