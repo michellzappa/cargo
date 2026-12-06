@@ -143,7 +143,8 @@ extension CargoRemoteController {
                 }
             } else {
                 nextState.imdbLiteBookmarks.insert(CargoIMDbLiteBookmark(title: title, savedAt: now, provenance: provenance), at: 0)
-                nextState.personalCatalog.clearTrashed(title.personalTitle)
+                // The same rules as a save from a title page.
+                nextState.personalCatalog.noteSaved(title.personalTitle, now: now)
                 added += 1
             }
         }

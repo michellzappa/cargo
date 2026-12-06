@@ -256,9 +256,13 @@ final class CargoTitleStateTests: XCTestCase {
         var state = CargoTitleState(ref: ref)
         state.isWatched = true
         state.isNotInterested = true
-        for context in CargoTitleVisibility.Context.allCases where context != .discover {
+        for context in CargoTitleVisibility.Context.allCases where context != .discover && context != .watchlist {
             XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: context), "\(context)")
         }
+        // Not Interested excludes the Watchlist.
+        XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .watchlist))
+        state.isNotInterested = false
+        XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .watchlist))
     }
 
     func testFilterKeepsItemsWithoutRef() throws {
@@ -730,6 +734,41 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertTrue(state.onWatchlist)
         XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .watchlist))
         XCTAssertFalse(CargoTitleMenu.items(for: state).map(\.action).contains(.dismiss))
+    }
+
+    func testNotInterestedTakesAnImportedRowOffTheWatchlist() throws {
+        let title = movie(949, "tt0113277")
+        let ref = try XCTUnwrap(title.ref)
+        var catalog = CargoPersonalCatalog()
+        catalog.setNotInterested(title, true, now: now)
+        let state = index(catalog, imported: [importedRow(addedAt: now)]).state(for: ref)
+        XCTAssertTrue(state.isImported)
+        XCTAssertFalse(state.onWatchlist)
+        XCTAssertFalse(CargoTitleVisibility.isVisible(state, in: .watchlist))
+        XCTAssertFalse(CargoTitleMenu.items(for: state).map(\.action).contains(.dismiss))
+        // Undo Not Interested brings the imported row back. No dismissal was stored.
+        catalog.setNotInterested(title, false, now: now)
+        let back = index(catalog, imported: [importedRow(addedAt: now)]).state(for: ref)
+        XCTAssertTrue(back.onWatchlist)
+        XCTAssertNil(catalog.dismissedAt(title))
+    }
+
+    func testNoteSavedClearsWatchedNotInterestedTrashAndDismissal() {
+        let title = movie(949, "tt0113277")
+        var catalog = CargoPersonalCatalog()
+        catalog.setNotInterested(title, true, now: now)
+        catalog.setTrashed(title, at: now)
+        catalog.setDismissed(title, at: now)
+        catalog.noteSaved(title, now: now.addingTimeInterval(10))
+        XCTAssertFalse(catalog.isNotInterested(title))
+        XCTAssertNil(catalog.trashedAt(title))
+        XCTAssertNil(catalog.dismissedAt(title))
+        XCTAssertTrue(catalog.entries.isEmpty, "an entry with no record left goes")
+
+        var watched = CargoPersonalCatalog()
+        watched.entries = [CargoPersonalMediaEntry(title: title, episode: nil, isWatched: true, updatedAt: now)]
+        watched.noteSaved(title, now: now)
+        XCTAssertFalse(watched.isWatched(title))
     }
 
     func testDismissKeepsWatchedNotInterestedAndTrash() {

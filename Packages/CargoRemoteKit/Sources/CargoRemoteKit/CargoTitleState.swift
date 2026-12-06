@@ -147,10 +147,11 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
         isDismissed = try c.decodeIfPresent(Bool.self, forKey: .isDismissed) ?? false
     }
 
-    /// The Watchlist hides the title: its library item waits for the trash, it went to the trash, or the
-    /// person dismissed its imported IMDb row and Cargo has no save of it.
+    /// The Watchlist hides the title: its library item waits for the trash, it went to the trash, the
+    /// person marked it Not Interested, or the person dismissed its imported IMDb row and Cargo has no save
+    /// of it. Not Interested excludes the Watchlist, also for a row the imported IMDb list holds.
     public var isHiddenFromWatchlist: Bool {
-        isTrashPending || trashedAt != nil || (isDismissed && !savedInCargo)
+        isTrashPending || trashedAt != nil || isNotInterested || (isDismissed && !savedInCargo)
     }
 
     public var isInLibrary: Bool { !libraryItemIDs.isEmpty }
@@ -280,7 +281,7 @@ public struct CargoTitleStateIndex: Sendable {
             ref: title,
             libraryItemIDs: itemIDs,
             stage: stage,
-            onWatchlist: !watched && trashedAt == nil && (savedInCargo || isImported),
+            onWatchlist: !watched && !notInterested && trashedAt == nil && (savedInCargo || isImported),
             savedInCargo: savedInCargo,
             isWatched: watched,
             watchedAt: watched ? (dates.max() ?? own?.updatedAt) : nil,
