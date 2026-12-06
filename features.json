@@ -1505,7 +1505,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "A result, a downloaded video or a channel upload opens the video page: thumbnail, channel link, date, length, views, description, Play or Play now, Get and a More menu. The channel link opens the channel page with 25 uploads a page. Uses videos.list, channels.list and playlistItems.list only (never search.list), cached 24 hours. Apple TV has no Open in YouTube and no Trash. A link shared to the iPhone Share extension opens this video page in the app through cargo://youtube/video/<id> (the Get sheet is the fallback when the app cannot open). cargoctl youtube video and youtube channel, MCP cargo_youtube_video and cargo_youtube_channel."
+      "notes": "A result, a downloaded video or a channel upload opens the video page: thumbnail, channel link, date, length, views, description, Play or Play now, Get and a More menu. The channel link opens the channel page with 25 uploads a page. Uses videos.list, channels.list and playlistItems.list only (never search.list), cached 24 hours. The More menu holds Mark Watched, Keep Forever and Trash for a downloaded video on Mac, iPhone and Apple TV; Trash goes through the undo queue. Apple TV has no Open in YouTube. A link shared to the iPhone Share extension opens this video page in the app through cargo://youtube/video/<id> (the Get sheet is the fallback when the app cannot open). cargoctl youtube video and youtube channel, MCP cargo_youtube_video and cargo_youtube_channel."
     },
     {
       "id": "youtube-discover",
