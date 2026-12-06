@@ -1804,7 +1804,7 @@ final class LibraryPageViewController: PageViewController {
     private func shelfMoveActions(for item: LibraryItem) -> [RowAction] {
         let settings = coordinator.dashboardState.settings
         var targets: [(id: String?, name: String)] = settings.shelves.map { ($0.id, $0.name) }
-        if item.shelfID != nil { targets.append((nil, item.kind == .movie ? "Movies" : "TV Shows")) }
+        if item.shelfID != nil, item.kind != .video { targets.append((nil, item.kind == .movie ? "Movies" : "TV Shows")) }
         var actions: [RowAction] = []
         for target in targets where target.id != item.shelfID {
             guard let plan = try? CargoShelfPlanner.movePlan(item: item, shelfID: target.id, settings: settings) else { continue }
@@ -2079,7 +2079,7 @@ final class LibraryPageViewController: PageViewController {
                 }
             }) }
             menu.append(copyAction("Copy Path", url.path))
-            if item.kind != .video { menu.append(contentsOf: shelfMoveActions(for: item)) }
+            menu.append(contentsOf: shelfMoveActions(for: item))
             let healthParts = healthParts(for: item, report: health)
             details.append(contentsOf: healthParts.details)
             menu.insert(contentsOf: healthParts.actions, at: 0)
@@ -2214,7 +2214,7 @@ final class LibraryPageViewController: PageViewController {
                             .trash: [trashAction(for: item)]
                         ]
                     )) + [copyAction("Copy Relative Path", item.relativePath)]
-                    + (item.kind == .video ? [] : shelfMoveActions(for: item))
+                    + shelfMoveActions(for: item)
                     + healthParts.actions
             )
         }

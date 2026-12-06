@@ -37,8 +37,11 @@ enum CargoShelfPlanner {
     static func movePlan(item: LibraryItem, shelfID: String?, settings: CargoSettings) throws -> CargoShelfMovePlan {
         let folder: String
         let shelfName: String?
-        // A video has a sidecar and a thumbnail beside it. Cargo does not move the three files.
-        guard item.kind != .video else { throw CargoShelfError.invalid("Cargo keeps downloaded videos on their shelf.") }
+        // A video has no built-in folder. It moves only to a video shelf.
+        if item.kind == .video && shelfID == nil { throw CargoShelfError.invalid("A video moves only to a video shelf.") }
+        // A video with no YouTube ID takes its path as its ID. A move would change
+        // the ID and drop its resume position and watch state, so it stays put.
+        if item.kind == .video && item.id.contains("/") { throw CargoShelfError.invalid("Only a downloaded video can move to another shelf.") }
         if let shelfID {
             guard let shelf = settings.shelves.first(where: { $0.id == shelfID }) else { throw CargoShelfError.unknownShelf }
             let kind: CargoRemoteLibraryKind = item.kind.twin()
@@ -207,8 +210,8 @@ extension CargoCoordinator {
     // MARK: - Move to shelf
 
     /// Moves one library title to a shelf's folder. It never overwrites and
-    /// never touches a title a Theater link uses. Movie subtitle files move
-    /// with the movie.
+    /// never touches a title a Theater link uses. Files named after a movie or
+    /// a video (subtitles, the video sidecar) move with it.
     func moveLibraryItemToShelf(itemID: String, shelfID: String?) async throws {
         if try await executeRemoteIfNeeded(.moveToShelf(libraryItemID: itemID, shelfID: shelfID)) { return }
         try moveLocalLibraryItem(itemID: itemID, shelfID: shelfID)
@@ -232,9 +235,9 @@ extension CargoCoordinator {
         guard !fileManager.fileExists(atPath: destination.path) else { throw CargoShelfError.destinationExists }
         guard protectingShares(for: source, now: Date()).isEmpty else { throw CargoShelfError.sharedInTheater }
 
-        // Subtitle files named after the movie travel with it.
+        // Files named after the movie or video travel with it: subtitles and the `.cargo-video.json` sidecar.
         var moves = [(source, destination)]
-        if item.kind == .movie {
+        if item.kind == .movie || item.kind == .video {
             let stem = source.deletingPathExtension().lastPathComponent
             let siblings = (try? fileManager.contentsOfDirectory(at: source.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
             for sibling in siblings where sibling != source

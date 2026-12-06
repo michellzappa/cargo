@@ -78,7 +78,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Browse the real folders inside a shelf | – | ✓ | ✓ | – | A video shelf shows its folders as groups on every surface. Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The YouTube shelf keeps one section per channel. The Mac Library lists a shelf flat. |
 | Local videos on a video shelf: folder groups, frame thumbnails and lengths | ✓ | ✓ | ✓ | – |  |
 | Create and edit shelves and genre routing | ✓ | – | – | ✓ |  |
-| Move a title to a shelf | ✓ | – | – | ✓ |  |
+| Move a title to a shelf | ✓ | – | – | ✓ | A downloaded video moves too, to another video shelf, with its sidecar. A video has no built-in folder to move back to. |
 | Per-shelf sort order | ✓ | ✓ | ✓ | ✓ | A resident setting per custom shelf. The Mac sets it in Settings, Library and in the Library sort menu, the iPhone in the Library sort menu. Apple TV uses it. Movies and TV Shows keep each app's own sort. |
 | Per-shelf options: Show in All and Home, Keep Titles | ✓ | ✓ | ✓ | ✓ | The Mac and cargoctl set them. Show in All and Home off hides the shelf in the iPhone All scope and in the Apple TV Home rows On Your Watchlist and Recently Added and the Top Shelf. The Mac Library has no All list or Home rows. Keep Titles exempts the shelf from watched clean-up on the resident. |
 | Per-shelf metadata source | ○ | – | – | ○ | cargo#117 |

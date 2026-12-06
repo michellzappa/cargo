@@ -470,7 +470,8 @@ built-in. Routing happens only when Cargo organizes a new file
 (`shelfForNewFile` in `CargoCoordinator+Shelves.swift`). A title already in the
 library keeps its shelf. Cargo never moves existing files on its own. Move to
 Shelf (`moveLocalLibraryItem`) never overwrites and refuses a title that a
-Theater link uses. The shelf commands are cases of `CargoRemoteCommand` in
+Theater link uses. A downloaded video moves only to another video shelf (never
+to Movies or TV Shows), and its `.cargo-video.json` sidecar moves with it. The shelf commands are cases of `CargoRemoteCommand` in
 CargoRemoteKit.
 
 A shelf has three options, all optional on the wire so older state and

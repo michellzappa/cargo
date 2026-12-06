@@ -492,7 +492,8 @@
         "ios": "no",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "A downloaded video moves too, to another video shelf, with its sidecar. A video has no built-in folder to move back to."
     },
     {
       "id": "shelves-sort",
