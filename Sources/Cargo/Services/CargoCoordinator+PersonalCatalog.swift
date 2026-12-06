@@ -118,6 +118,13 @@ extension CargoCoordinator {
                 throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")
             }
             catalog.setKeepForever(title, keep)
+
+        case .setDismissed(let target, let dismissed):
+            // Dismiss hides the imported IMDb row in Cargo. The IMDb list and the Library do not change.
+            guard let title = target.validated() else {
+                throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")
+            }
+            catalog.setDismissed(title, at: dismissed ? now : nil)
         }
         state.personalCatalog = catalog
     }
@@ -136,6 +143,13 @@ extension CargoCoordinator {
 }
 
 extension CargoState {
+    /// True when an imported IMDb Watchlist row (the resident list or a client list) holds the title.
+    func hasImportedRow(for title: CargoPersonalTitle) -> Bool {
+        (imdbWatchlistItems + clientWatchlists.values.flatMap(\.items)).contains { item in
+            item.personalTitle(metadata: metadata[item.id]).matches(title)
+        }
+    }
+
     /// A poster Cargo already has for this title, so the Watched list can show it.
     func knownPoster(for title: CargoPersonalTitle) -> String? {
         if let bookmark = imdbLiteBookmarks.first(where: { $0.title.personalTitle.matches(title) }),
@@ -156,7 +170,8 @@ private extension CargoPersonalCatalog {
             title: canonical, episode: episode, isWatched: related.compactMap(\.isWatched).first, updatedAt: now,
             isNotInterested: related.compactMap(\.isNotInterested).first,
             notInterestedAt: related.compactMap(\.notInterestedAt).first,
-            trashedAt: related.compactMap(\.trashedAt).first
+            trashedAt: related.compactMap(\.trashedAt).first,
+            dismissedAt: related.compactMap(\.dismissedAt).first
         )
     }
 

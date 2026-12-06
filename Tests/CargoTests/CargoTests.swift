@@ -596,6 +596,37 @@ final class CargoTests: XCTestCase {
     }
 
     @MainActor
+    func testDismissHidesImportedRowAndRemoveFromWatchlistDismissesIt() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stateURL = directory.appendingPathComponent("state.json")
+        let coordinator = CargoCoordinator(store: CargoStore(stateURL: stateURL), client: StubPutIOClient())
+        coordinator.state.imdbWatchlistItems = [
+            IMDbWatchlistItem(id: "tt0133093", title: "Fixture", year: 1999, titleType: "movie", addedAt: nil)
+        ]
+        let imported = coordinator.state.imdbWatchlistItems[0].personalTitle(metadata: nil)
+        let date = Date(timeIntervalSince1970: 500)
+        try coordinator.applyPersonalCatalogChange(.setDismissed(title: imported, dismissed: true), now: date)
+        XCTAssertEqual(coordinator.state.personalCatalog.dismissedAt(imported), date)
+        XCTAssertEqual(coordinator.state.imdbWatchlistItems.count, 1, "the source row stays")
+        XCTAssertTrue(
+            CargoStore(stateURL: stateURL).snapshot().personalCatalog.isDismissed(imported, addedAt: nil),
+            "survives a restart"
+        )
+
+        // A Cargo save clears the dismissal. Remove from Watchlist dismisses the imported row again.
+        let hit = CargoIMDbLiteSearchHit(
+            tmdbID: 603, imdbID: "tt0133093", mediaType: .movie, title: "Fixture", year: 1999, overview: nil,
+            posterURL: nil, tmdbRating: nil, libraryItemID: nil, isWatchlisted: false
+        )
+        try await coordinator.setIMDbLiteBookmark(hit, isSaved: true)
+        XCTAssertNil(coordinator.state.personalCatalog.dismissedAt(imported))
+        try await coordinator.setIMDbLiteBookmark(hit, isSaved: false)
+        XCTAssertNotNil(coordinator.state.personalCatalog.dismissedAt(imported))
+        XCTAssertTrue(coordinator.state.imdbLiteBookmarks.isEmpty)
+    }
+
+    @MainActor
     func testWrappingViewKeepsItemsInsideItsWidthAndReflowsAfterResize() {
         func item(width: CGFloat) -> NSView {
             let view = NSView()

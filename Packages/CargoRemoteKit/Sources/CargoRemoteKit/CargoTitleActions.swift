@@ -6,6 +6,8 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case get
     case open
     case watchlist
+    /// Dismiss an imported IMDb Watchlist row. The IMDb list does not change.
+    case dismiss
     case watched
     case notInterested
     case logAnotherWatch
@@ -39,7 +41,7 @@ public struct CargoTitleMenuSection: Equatable, Identifiable, Sendable {
         case primary
         /// Open.
         case open
-        /// The "Watch Status" submenu: Watchlist, Watched, Not Interested, Log Another Watch.
+        /// The "Watch Status" submenu: Watchlist or Dismiss, Watched, Not Interested, Log Another Watch.
         case watchStatus
         /// Page extras: Start Over, Find Releases, Watch Trailer. Only `pageActions` returns this section.
         case page
@@ -169,6 +171,7 @@ public enum CargoTitleMenu {
     ///
     /// - Open: always. Play or Resume: when the Library has the title. Get: when it does not.
     /// - Watchlist and Not Interested: hidden for a watched title. Watched: always.
+    /// - Dismiss from Watchlist: a title on the Watchlist only through the imported IMDb list.
     /// - Log Another Watch: a watched movie.
     /// - Share in Theater and Trash: only for a title in the Library.
     /// - Follow: series only. Keep Forever: titles in Leaving Soon.
@@ -190,10 +193,12 @@ public enum CargoTitleMenu {
         }
 
         var status: [CargoTitleMenuItem?] = []
-        // A title from the imported IMDb list is already on the Watchlist and Cargo cannot remove it.
+        // A title on the Watchlist only through the imported IMDb list has Dismiss. The IMDb list does not change.
         if !state.isWatched, state.savedInCargo || !state.onWatchlist {
             status.append(item(.watchlist, state.savedInCargo ? "Remove from Watchlist" : "Add to Watchlist",
                                state.savedInCargo ? "bookmark.slash" : "bookmark"))
+        } else if !state.isWatched, state.isImported {
+            status.append(item(.dismiss, "Dismiss from Watchlist", "bookmark.slash"))
         }
         status.append(item(.watched, state.isWatched ? "Mark Unwatched" : "Mark Watched",
                            state.isWatched ? "arrow.uturn.backward.circle" : "checkmark.circle"))

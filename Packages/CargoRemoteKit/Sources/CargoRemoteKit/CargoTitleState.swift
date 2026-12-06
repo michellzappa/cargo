@@ -94,15 +94,21 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
     public var trashedAt: Date?
     /// The person keeps the title forever, so clean-up never moves it.
     public var isKept: Bool
+    /// An imported IMDb Watchlist row holds the title, and the person did not dismiss it.
+    public var isImported: Bool
+    /// The person dismissed the imported IMDb Watchlist row of the title. The IMDb list still holds it.
+    public var isDismissed: Bool
 
     public init(
         ref: CargoTitleRef, libraryItemIDs: [String] = [], stage: CargoTitleStage = .none, onWatchlist: Bool = false,
         savedInCargo: Bool = false, isWatched: Bool = false, watchedAt: Date? = nil, watchCount: Int = 0,
         isNotInterested: Bool = false, notInterestedAt: Date? = nil, canResume: Bool = false,
         series: CargoSeriesProgress? = nil, isTrashPending: Bool = false, trashedAt: Date? = nil,
-        isKept: Bool = false
+        isKept: Bool = false, isImported: Bool = false, isDismissed: Bool = false
     ) {
         self.isKept = isKept
+        self.isImported = isImported
+        self.isDismissed = isDismissed
         self.isTrashPending = isTrashPending
         self.trashedAt = trashedAt
         self.ref = ref
@@ -137,10 +143,15 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
         isTrashPending = try c.decodeIfPresent(Bool.self, forKey: .isTrashPending) ?? false
         trashedAt = try c.decodeIfPresent(Date.self, forKey: .trashedAt)
         isKept = try c.decodeIfPresent(Bool.self, forKey: .isKept) ?? false
+        isImported = try c.decodeIfPresent(Bool.self, forKey: .isImported) ?? false
+        isDismissed = try c.decodeIfPresent(Bool.self, forKey: .isDismissed) ?? false
     }
 
-    /// The Watchlist hides the title: its library item waits for the trash, or went to the trash.
-    public var isHiddenFromWatchlist: Bool { isTrashPending || trashedAt != nil }
+    /// The Watchlist hides the title: its library item waits for the trash, it went to the trash, or the
+    /// person dismissed its imported IMDb row and Cargo has no save of it.
+    public var isHiddenFromWatchlist: Bool {
+        isTrashPending || trashedAt != nil || (isDismissed && !savedInCargo)
+    }
 
     public var isInLibrary: Bool { !libraryItemIDs.isEmpty }
 
@@ -148,6 +159,7 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
     public var isNoteworthy: Bool {
         isInLibrary || stage != .none || onWatchlist || isWatched || isNotInterested
             || (series?.episodesWatched ?? 0) > 0 || series?.isFollowed == true || isTrashPending || trashedAt != nil
+            || isDismissed
     }
 }
 
@@ -229,7 +241,13 @@ public struct CargoTitleStateIndex: Sendable {
         let watched = own?.isWatched == true
         let dates = events.filter { $0.ref.matches(title) }.map(\.date)
         let savedInCargo = saved.contains { $0.matches(title) }
-        let isImported = imported.contains { $0.matches(title) }
+        // The imported IMDb list is an intake source. A dismissed row stays hidden until IMDb adds the title again.
+        let dismissedAt = related.compactMap { $0.ref.season == nil ? $0.entry.dismissedAt : nil }.max()
+        let importedRows = importedItems.filter { $0.ref?.matches(title) == true }
+        let isImported = importedRows.contains {
+            !CargoPersonalCatalog.isDismissed(addedAt: $0.addedAt, dismissedAt: dismissedAt)
+        }
+        let isDismissed = !importedRows.isEmpty && !isImported
         let itemIDs = library.filter { $0.ref.matches(title) }.map(\.id)
         let resumable = progress.contains { itemIDs.contains($0.libraryItemID) && $0.isResumable }
         var series: CargoSeriesProgress?
@@ -273,7 +291,9 @@ public struct CargoTitleStateIndex: Sendable {
             series: series,
             isTrashPending: pending,
             trashedAt: trashedAt,
-            isKept: title.keys.contains { personalCatalog.keepForever.contains($0) }
+            isKept: title.keys.contains { personalCatalog.keepForever.contains($0) },
+            isImported: isImported,
+            isDismissed: isDismissed
         )
     }
 }

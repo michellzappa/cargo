@@ -55,7 +55,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Watchlist: save titles in Cargo | ✓ | ✓ | ✓ | ✓ |  |
-| Import an IMDb watchlist | ✓ | ✓ | – | – | The imported list is read only. |
+| Import an IMDb watchlist | ✓ | ✓ | – | – | The imported list is intake for Cargo's Watchlist. Dismiss hides an imported title in Cargo and never changes the IMDb list. |
 | Mark watched and log another watch | ✓ | ✓ | ✓ | ✓ |  |
 | Not Interested list with Undo | ✓ | ✓ | ✓ | ✓ |  |
 | History of activity and viewing | ✓ | ✓ | – | ✓ |  |

@@ -334,8 +334,19 @@ A title is on the Watchlist, watched, or neither, and watched wins. Not
 Interested excludes both: marking it removes the Watchlist entry and clears
 Watched, and marking Watched or adding to the Watchlist clears it. The resident
 enforces this in `CargoCoordinator+PersonalCatalog.swift` and
-`setIMDbLiteBookmark`. The imported IMDb list is read only. There is no user
-rating.
+`setIMDbLiteBookmark`. There is no user rating.
+
+The imported IMDb Watchlist is an intake source for Cargo's Watchlist. Cargo
+never writes to the IMDb list. Dismiss from Watchlist (`CargoTitleAction.dismiss`,
+`CargoPersonalCatalogChange.setDismissed`) stores `dismissedAt` on the personal
+catalog entry. The imported row stays hidden on every surface while IMDb holds
+it, across refreshes and restarts. IMDb adding the title after that date
+imports it again (`CargoPersonalCatalog.isDismissed(addedAt:dismissedAt:)`).
+`CargoTitleState.isImported` and `isDismissed` carry it. The menu offers
+Dismiss for a title on the Watchlist only through the import. Remove from
+Watchlist on a saved title also dismisses its imported row, and a new save
+clears the dismissal. Dismiss never changes Watched, Not Interested, the trash
+date or the Library.
 
 The library trash queue also hides a title from the Watchlist. A title whose
 library item waits in `pendingLibraryTrash` (any status) sets
@@ -346,7 +357,7 @@ personal catalog entry, removes the Cargo save, and the Watchlist keeps the
 title hidden until the person saves it again or IMDb adds it after that date.
 A new save clears `trashedAt`. Not Interested and Watched do not change. A
 Watchlist list on any platform filters through `isVisibleOnWatchlist`, never
-its own check. Apple TV has no Watchlist list, only the menu. Cargo has no
+its own check. The Apple TV Watchlist lists Cargo saves only. Cargo has no
 automatic fetch from the Watchlist: Get is a manual action.
 
 Watched clean-up (`CargoLibraryCleanup` in CargoRemoteKit, `CargoCoordinator+Cleanup.swift`)
