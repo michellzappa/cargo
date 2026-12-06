@@ -1,0 +1,100 @@
+import Foundation
+import XCTest
+@testable import CargoRemoteKit
+
+/// The IMDb trivia parser. The fixtures are hand-built in the `__NEXT_DATA__` shapes the parser
+/// documents: the page data (`contentData.categories`) and the GraphQL edges.
+final class CargoTitleTriviaTests: XCTestCase {
+    private func fixture(_ name: String) throws -> String {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json"))
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    func testPageDataGivesItemsWithCategoriesSpoilersAndVotes() throws {
+        let items = CargoIMDbTriviaParser.items(nextData: try fixture("IMDbTriviaNextData"))
+        XCTAssertEqual(items.map(\.id), ["tr0000001", "tr0000002", "tr0000003", "tr0000004"])
+        XCTAssertEqual(items[0].text, "Stephen King sold the rights for $1. He never cashed the check.")
+        XCTAssertNil(items[0].category)
+        XCTAssertEqual(items[0].interested, 312)
+        XCTAssertEqual(items[0].votes, 340)
+        XCTAssertEqual(items[0].interestLine, "312 of 340 found this interesting")
+        XCTAssertEqual(items[1].text, "Shot at the Ohio State Reformatory & nearby \"Mansfield\" \u{2014} in 1993.")
+        XCTAssertEqual(items[2].category, "Director trademark")
+        XCTAssertNil(items[2].votes)
+        XCTAssertTrue(items[3].isSpoiler)
+        XCTAssertNil(items[3].category)
+        XCTAssertFalse(items[0].isSpoiler)
+    }
+
+    func testGraphQLShapeGivesItems() throws {
+        let items = CargoIMDbTriviaParser.items(nextData: try fixture("IMDbTriviaGraphQL"))
+        XCTAssertEqual(items.map(\.id), ["tr0000010", "tr0000011"])
+        XCTAssertEqual(items[0].text, "A GraphQL fact.")
+        XCTAssertEqual(items[0].category, "Cameo")
+        XCTAssertEqual(items[0].interested, 5)
+        XCTAssertEqual(items[0].votes, 8)
+        XCTAssertTrue(items[1].isSpoiler)
+        XCTAssertEqual(items[1].text, "A spoiler fact.")
+    }
+
+    func testMalformedAndEmptyDataGiveNoItemsAndAReason() {
+        XCTAssertTrue(CargoIMDbTriviaParser.items(nextData: "").isEmpty)
+        XCTAssertTrue(CargoIMDbTriviaParser.items(nextData: "{not json").isEmpty)
+        XCTAssertTrue(CargoIMDbTriviaParser.items(nextData: "{\"props\":{\"pageProps\":{}}}").isEmpty)
+        XCTAssertTrue(CargoIMDbTriviaParser.items(nextData: "[1, \"tr1\", null]").isEmpty)
+        XCTAssertTrue(CargoIMDbTriviaParser.items(nextData: "{\"id\":\"tr123\"}").isEmpty)
+
+        let missing = CargoIMDbTriviaParser.parse(nextData: nil, pageText: [])
+        XCTAssertTrue(missing.items.isEmpty)
+        XCTAssertEqual(missing.reason, "The IMDb page had no page data and no trivia text.")
+        let broken = CargoIMDbTriviaParser.parse(nextData: "{broken", pageText: [])
+        XCTAssertEqual(broken.reason, "The IMDb page data is not valid JSON, and the page had no trivia text.")
+        let empty = CargoIMDbTriviaParser.parse(nextData: "{}", pageText: [])
+        XCTAssertEqual(empty.reason, "The IMDb page lists no trivia, or its shape changed.")
+    }
+
+    func testPageTextIsTheFallback() {
+        let result = CargoIMDbTriviaParser.parse(nextData: "{\"props\":{}}", pageText: [
+            CargoTriviaPageText(text: "  First  fact. ", section: "Uncategorized"),
+            CargoTriviaPageText(text: "First fact.", section: "Uncategorized"),
+            CargoTriviaPageText(text: "", section: nil),
+            CargoTriviaPageText(text: "The twist.", section: "Spoilers"),
+            CargoTriviaPageText(text: "A cameo.", section: "Cameo")
+        ])
+        XCTAssertNil(result.reason)
+        XCTAssertEqual(result.items.map(\.text), ["First fact.", "The twist.", "A cameo."])
+        XCTAssertEqual(result.items.map(\.id), ["text-1", "text-2", "text-3"])
+        XCTAssertNil(result.items[0].category)
+        XCTAssertTrue(result.items[1].isSpoiler)
+        XCTAssertEqual(result.items[2].category, "Cameo")
+    }
+
+    func testPageDataWinsOverPageText() throws {
+        let result = CargoIMDbTriviaParser.parse(
+            nextData: try fixture("IMDbTriviaGraphQL"), pageText: [CargoTriviaPageText(text: "Other text.")]
+        )
+        XCTAssertEqual(result.items.count, 2)
+    }
+
+    func testPlainTextFromHTML() {
+        XCTAssertEqual(CargoIMDbTriviaParser.plainText(fromHTML: "a<br>b<i>c</i> &lt;d&gt; &#x41;&nbsp;e"), "a bc <d> A e")
+        XCTAssertEqual(CargoIMDbTriviaParser.plainText(fromHTML: "5 < 6 & 7 &unknown; x"), "5 < 6 & 7 &unknown; x")
+    }
+
+    func testShownItemsPutSpoilersLastAndCapThePreview() {
+        let items = (1...5).map { CargoTriviaItem(id: "tr\($0)", text: "Fact \($0)", isSpoiler: $0 == 1) }
+        let trivia = CargoTitleTrivia(imdbID: "tt1", items: items, fetchedAt: Date(), sourceURL: CargoTitleTrivia.sourceURL(imdbID: "tt1"))
+        XCTAssertEqual(trivia.shownItems(showAll: false).map(\.id), ["tr2", "tr3", "tr4"])
+        XCTAssertEqual(trivia.shownItems(showAll: true).map(\.id), ["tr2", "tr3", "tr4", "tr5", "tr1"])
+        XCTAssertTrue(trivia.hasMore)
+        XCTAssertEqual(trivia.showAllTitle, "Show All 5")
+        XCTAssertEqual(CargoTitleTrivia.sourceURL(imdbID: "tt1"), "https://www.imdb.com/title/tt1/trivia/")
+    }
+
+    func testRequestValidatesTheIMDbID() {
+        XCTAssertEqual(CargoTitleTriviaRequest(imdbID: " TT0111161 ").validIMDbID, "tt0111161")
+        XCTAssertNil(CargoTitleTriviaRequest(imdbID: "tmdb:movie:603").validIMDbID)
+        XCTAssertNil(CargoTitleTriviaRequest(imdbID: "tt12ab").validIMDbID)
+        XCTAssertNil(CargoTitleTriviaRequest(imdbID: "../etc").validIMDbID)
+    }
+}

@@ -93,6 +93,16 @@ extension CargoCoordinator {
         return try await CargoRemoteController(coordinator: self).imdbLitePerson(id: id, clientID: nil)
     }
 
+    /// The IMDb trivia of a title, from the resident (own or paired). Never throws on an IMDb failure:
+    /// the answer then has no items and a reason.
+    func loadTitleTrivia(imdbID: String) async throws -> CargoTitleTrivia {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.titleTrivia(imdbID: imdbID)
+        }
+        return await CargoIMDbTriviaService.shared.trivia(imdbID: imdbID)
+    }
+
     func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         if isRemoteClientMode {
             guard let client = remoteClientSession.client else {

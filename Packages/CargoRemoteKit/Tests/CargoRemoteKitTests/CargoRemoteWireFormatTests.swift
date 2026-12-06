@@ -319,6 +319,30 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertNil(snapshot.youtube)
     }
 
+    func testTitleTriviaKeepsItsWireFormat() throws {
+        let lines = try fixture("TitleTriviaWire").split(separator: "\n").map { line -> (String, String) in
+            let text = String(line)
+            let split = try XCTUnwrap(text.range(of: "\": "))
+            return (String(text[text.index(after: text.startIndex)..<split.lowerBound]), String(text[split.upperBound...]))
+        }
+        let fixtures = Dictionary(uniqueKeysWithValues: lines)
+        XCTAssertEqual(fixtures.count, 3)
+        try assertRoundTrip(CargoTitleTrivia.self, try XCTUnwrap(fixtures["trivia"]), "trivia")
+        try assertRoundTrip(CargoTitleTrivia.self, try XCTUnwrap(fixtures["failed"]), "failed")
+        try assertRoundTrip(CargoTitleTriviaRequest.self, try XCTUnwrap(fixtures["request"]), "request")
+        func text<T: Encodable>(_ value: T) throws -> String { String(decoding: try encoder.encode(value), as: UTF8.self) }
+        let fetched = Date(timeIntervalSince1970: 1_796_551_200)
+        let source = CargoTitleTrivia.sourceURL(imdbID: "tt0111161")
+        XCTAssertEqual(try text(CargoTitleTrivia(imdbID: "tt0111161", items: [
+            CargoTriviaItem(id: "tr0000001", text: "A plain fact & a \"quote\".", category: "Cameo", interested: 312, votes: 340),
+            CargoTriviaItem(id: "tr0000002", text: "The ending.", isSpoiler: true)
+        ], fetchedAt: fetched, sourceURL: source)), fixtures["trivia"])
+        XCTAssertEqual(try text(CargoTitleTrivia(
+            imdbID: "tt0111161", items: [], fetchedAt: fetched, sourceURL: source, reason: "IMDb did not answer in 25 seconds."
+        )), fixtures["failed"])
+        XCTAssertEqual(try text(CargoTitleTriviaRequest(imdbID: "tt0111161", refresh: true)), fixtures["request"])
+    }
+
     func testEventKeepsItsWireFormat() throws {
         let expected = try fixture("RemoteWireEvent")
         let event = try decoder.decode(CargoRemoteEvent.self, from: Data(expected.utf8))

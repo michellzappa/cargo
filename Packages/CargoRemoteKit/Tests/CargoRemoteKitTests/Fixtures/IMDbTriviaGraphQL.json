@@ -1,0 +1,31 @@
+{
+  "props": {
+    "pageProps": {
+      "mainColumnData": {
+        "trivia": {
+          "edges": [
+            {
+              "node": {
+                "id": "tr0000010",
+                "text": { "plaidHtml": "<p>A GraphQL fact.</p>" },
+                "category": { "id": "cameo", "text": "Cameo" },
+                "isSpoiler": false,
+                "interestScore": { "usersInterested": 5, "usersVoted": 8 }
+              }
+            },
+            {
+              "node": {
+                "id": "tr0000011",
+                "text": { "plainText": "A spoiler fact." },
+                "category": { "id": "uncategorized", "text": "Uncategorized" },
+                "isSpoiler": true
+              }
+            },
+            { "node": { "id": "tr0000012", "text": { "plaidHtml": "   " } } },
+            { "node": { "id": "title-not-trivia", "text": "Not a trivia ID." } }
+          ]
+        }
+      }
+    }
+  }
+}
