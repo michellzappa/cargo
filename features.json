@@ -688,13 +688,12 @@
       "area": "Playback",
       "surfaces": {
         "mac": "no",
-        "ios": "planned",
-        "tv": "planned",
-        "cli": "no"
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
       },
-      "refs": [
-        "cargo#97"
-      ]
+      "owner": "CargoKeyframePrescan and CargoVODHLS (resident)",
+      "notes": "The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan."
     },
     {
       "id": "play-transcode",

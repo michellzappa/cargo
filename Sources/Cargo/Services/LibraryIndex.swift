@@ -32,7 +32,7 @@ struct LibraryItem: Codable, Identifiable, Sendable, Equatable {
 }
 
 enum LibraryIndex {
-    private static let videoExtensions: Set<String> = ["avi", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "ts", "webm", "wmv"]
+    static let videoExtensions: Set<String> = ["avi", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "ts", "webm", "wmv"]
 
     static func scan(root: URL, settings: CargoSettings) -> [LibraryItem] {
         var items: [LibraryItem] = []

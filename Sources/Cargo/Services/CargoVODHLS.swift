@@ -97,6 +97,23 @@ enum CargoVODPlanner {
         return result
     }
 
+    /// Containers AVPlayer opens itself. A file in one plays directly when
+    /// its codecs allow it.
+    static let nativeContainers: Set<String> = ["mp4", "m4v", "mov"]
+
+    /// True when AVPlayer can play the file as it is, with no HLS.
+    static func playsDirectly(pathExtension: String, probe: TheaterMediaProbe) -> Bool {
+        nativeContainers.contains(pathExtension.lowercased()) && probe.isDirectPlayCompatible
+    }
+
+    /// True when the first play of the file uses the key-frame index: Cargo
+    /// copies its video into HLS. A native file with sidecar subtitles also
+    /// goes through HLS. The pre-scan does not look for sidecars, so it
+    /// leaves that case to the first play.
+    static func needsKeyframeIndex(pathExtension: String, probe: TheaterMediaProbe) -> Bool {
+        probe.canCopyVideoIntoHLS && !playsDirectly(pathExtension: pathExtension, probe: probe)
+    }
+
     /// Cache key from the path, size and modification time.
     static func cacheKey(path: String, size: Int64, mtime: Double) -> String {
         let text = "\(path)|\(size)|\(Int64((mtime * 1000).rounded()))"
@@ -430,12 +447,9 @@ actor CargoVODHLS {
     /// Load the cached index or scan the file. Waits at most `budget` seconds.
     /// A scan that outlasts the budget keeps running and fills the cache.
     func index(for source: URL, ffprobe: String, budget: TimeInterval) async -> CargoVODIndex? {
-        let values = try? source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        guard let size = values?.fileSize, let modified = values?.contentModificationDate else { return nil }
+        guard let location = cacheLocation(for: source) else { return nil }
+        let (key, cacheURL, size, mtime) = (location.key, location.url, location.size, location.mtime)
         let path = source.path
-        let mtime = modified.timeIntervalSince1970
-        let key = CargoVODPlanner.cacheKey(path: path, size: Int64(size), mtime: mtime)
-        let cacheURL = indexDirectory.appendingPathComponent("\(key).json")
 
         if let data = try? Data(contentsOf: cacheURL),
            let cached = try? JSONDecoder().decode(CargoVODIndex.self, from: data),
@@ -480,6 +494,21 @@ actor CargoVODHLS {
     }
 
     private func scanFinished(key: String) { scans.removeValue(forKey: key) }
+
+    /// True when the index cache holds a file for the source as it is now.
+    /// The pre-scan uses it to skip a file. It does not read the file.
+    func hasCachedIndex(for source: URL) -> Bool {
+        guard let location = cacheLocation(for: source) else { return false }
+        return FileManager.default.fileExists(atPath: location.url.path)
+    }
+
+    private func cacheLocation(for source: URL) -> (key: String, url: URL, size: Int, mtime: Double)? {
+        let values = try? source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        guard let size = values?.fileSize, let modified = values?.contentModificationDate else { return nil }
+        let mtime = modified.timeIntervalSince1970
+        let key = CargoVODPlanner.cacheKey(path: source.path, size: Int64(size), mtime: mtime)
+        return (key, indexDirectory.appendingPathComponent("\(key).json"), size, mtime)
+    }
 
     /// Read video packets only. No decode.
     nonisolated static func scan(source: URL, ffprobe: String, size: Int64, mtime: Double) -> CargoVODIndex? {

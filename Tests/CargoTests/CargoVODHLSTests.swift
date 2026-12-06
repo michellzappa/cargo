@@ -130,4 +130,72 @@ final class CargoVODHLSTests: XCTestCase {
         for codec in ["aac", "ac3", "eac3", "mp3"] { XCTAssertTrue(CargoVODPlanner.canCopyAudio(codec: codec)) }
         for codec in ["dts", "truehd", "flac", "opus"] { XCTAssertFalse(CargoVODPlanner.canCopyAudio(codec: codec)) }
     }
+    // MARK: - Key-frame pre-scan
+
+    private func probe(video: String?, audio: String?, container: String) -> TheaterMediaProbe {
+        TheaterMediaProbe(
+            durationSeconds: 100, fileSizeBytes: 1, containerFormat: container, videoCodec: video,
+            audioCodec: audio, audioChannels: 2, width: 1920, height: 1080, embeddedSubtitles: []
+        )
+    }
+
+    func testPrescanRuleTakesCopiedVideoOnly() {
+        // MKV with H.264: copied into HLS, so it needs the index.
+        XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(pathExtension: "MKV", probe: probe(video: "h264", audio: "ac3", container: "mkv")))
+        // MP4 with H.264 and AAC: direct play.
+        XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mp4", probe: probe(video: "h264", audio: "aac", container: "mp4")))
+        // MP4 with H.264 and AC-3: HLS with copied video.
+        XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mp4", probe: probe(video: "h264", audio: "ac3", container: "mp4")))
+        // HEVC in MKV: transcoded, no index.
+        XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mkv", probe: probe(video: "hevc", audio: "aac", container: "mkv")))
+    }
+
+    func testPrescanFilesComeInItemOrder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let show = root.appendingPathComponent("TV Shows/Show (2020)/Season 01", isDirectory: true)
+        try FileManager.default.createDirectory(at: show, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Movies"), withIntermediateDirectories: true)
+        for name in ["S01E02.mkv", "S01E01.mkv", "S01E01.srt"] {
+            try Data().write(to: show.appendingPathComponent(name))
+        }
+        try Data().write(to: root.appendingPathComponent("Movies/Film (2021).mkv"))
+
+        let items = [
+            LibraryItem(
+                id: "movie:Film (2021)", kind: .movie, title: "Film", year: 2021,
+                relativePath: "Movies/Film (2021).mkv", sizeBytes: 0, addedAt: Date(), episodes: [:]
+            ),
+            LibraryItem(
+                id: "show:Show (2020)", kind: .show, title: "Show", year: 2020,
+                relativePath: "TV Shows/Show (2020)", sizeBytes: 0, addedAt: Date(), episodes: [1: [1, 2]]
+            ),
+            LibraryItem(
+                id: "movie:Gone (2000)", kind: .movie, title: "Gone", year: 2000,
+                relativePath: "Movies/Gone (2000).mkv", sizeBytes: 0, addedAt: Date(), episodes: [:]
+            )
+        ]
+        let files = CargoCoordinator.keyframePrescanFiles(items: items, root: root)
+        XCTAssertEqual(files.map(\.url.lastPathComponent), ["Film (2021).mkv", "S01E01.mkv", "S01E02.mkv"])
+        XCTAssertEqual(files[1].path, "TV Shows/Show (2020)/S01E01.mkv")
+    }
+
+    func testCachedIndexIsFoundWithoutAScan() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("film.mkv")
+        try Data([1, 2, 3]).write(to: source)
+        let vod = CargoVODHLS(indexDirectory: folder.appendingPathComponent("index", isDirectory: true))
+        let isCachedBefore = await vod.hasCachedIndex(for: source)
+        XCTAssertFalse(isCachedBefore)
+
+        let values = try source.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let mtime = try XCTUnwrap(values.contentModificationDate).timeIntervalSince1970
+        let key = CargoVODPlanner.cacheKey(path: source.path, size: 3, mtime: mtime)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("index"), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("index/\(key).json"))
+        let isCachedAfter = await vod.hasCachedIndex(for: source)
+        XCTAssertTrue(isCachedAfter)
+    }
 }
