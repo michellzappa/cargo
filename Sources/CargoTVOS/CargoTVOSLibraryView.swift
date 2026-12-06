@@ -32,9 +32,10 @@ struct CargoTVOSShelvesView: View {
                     shelf("Recently Added", items: model.recentlyAddedForHome(), showsSeriesYear: true)
                     let videos = model.recentVideos()
                     if !videos.isEmpty {
+                        let describe = model.snapshot?.videoShelfDescriber()
                         CargoTVOSShelf(title: "YouTube", firstID: videos.first?.id) {
                             ForEach(videos) { item in
-                                CargoTVOSVideoCard(item: item)
+                                CargoTVOSVideoCard(item: item, video: describe?(item))
                             }
                         }
                     }
@@ -137,6 +138,13 @@ struct CargoTVOSLibraryGridView: View {
         return CargoShelf.sort(shelfID: id, shelves: model.shelves)
     }
 
+    /// A shelf that holds only videos, such as YouTube or Practice.
+    private var isVideoShelf: Bool {
+        guard case .shelf(let id) = scope else { return false }
+        let items = model.libraryItems.filter { $0.shelfID == id }
+        return !items.isEmpty && items.allSatisfy { $0.kind == .video }
+    }
+
     private var heading: String {
         switch scope {
         case .movies: "Movies"
@@ -154,7 +162,10 @@ struct CargoTVOSLibraryGridView: View {
                         Spacer()
                         CargoTVOSRefreshButton()
                             .cargoSecondaryButtonStyle()
-                        if let shelfSort {
+                        if isVideoShelf {
+                            // A video shelf has its own sort bar above the video grid.
+                            EmptyView()
+                        } else if let shelfSort {
                             Text("Sorted by \(shelfSort.label)")
                                 .font(.cargoMetadata)
                                 .foregroundStyle(.secondary)
@@ -405,15 +416,8 @@ struct CargoTVOSPosterGrid: View {
         )
     }
 
-    private var cardColumns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: CargoTVOSTheme.itemSpacing, alignment: .top),
-            count: CargoTVOSTheme.columns(.card, for: typeSize)
-        )
-    }
-
     var body: some View {
-        // A downloaded video has a 16:9 thumbnail, not a poster. Videos sit in a card grid below the posters.
+        // A downloaded video has a 16:9 thumbnail, not a poster. Videos sit below the posters.
         let posters = items.filter { $0.kind != .video }
         let videos = items.filter { $0.kind == .video }
         VStack(alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
@@ -424,19 +428,9 @@ struct CargoTVOSPosterGrid: View {
                     }
                 }
             }
-            // One grid per folder: a channel, or a folder such as THOY 30min on the Practice shelf.
-            ForEach(Array(CargoVideoFolders.group(videos, folder: \.channel).enumerated()), id: \.offset) { _, folder in
-                VStack(alignment: .leading, spacing: 24) {
-                    if let name = folder.name {
-                        Text(name).font(.cargoCardTitle).foregroundStyle(.secondary)
-                    }
-                    LazyVGrid(columns: cardColumns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
-                        ForEach(folder.items) { item in
-                            CargoTVOSVideoCard(item: item)
-                        }
-                    }
-                }
-                .focusSection()
+            // Videos follow the one video shelf layout (cargo#346): a grid for a few, rows for many.
+            if !videos.isEmpty {
+                CargoTVOSVideoShelf(items: videos)
             }
         }
         .focusSection()
@@ -740,6 +734,9 @@ extension View {
         }
         .navigationDestination(for: CargoTVOSShelfFolderRoute.self) { route in
             CargoTVOSShelfFolderView(route: route)
+        }
+        .navigationDestination(for: CargoTVOSVideoChannelRoute.self) { route in
+            CargoTVOSVideoChannelPage(route: route)
         }
     }
 }

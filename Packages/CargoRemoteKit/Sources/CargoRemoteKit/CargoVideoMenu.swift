@@ -9,12 +9,21 @@ public struct CargoVideoMenuState: Equatable, Sendable {
     public var isKept: Bool
     /// The video is in Leaving Soon, so Keep Forever applies.
     public var canKeep: Bool
+    /// The watched log has the video. Only a YouTube video (with a video ID) has a watched state.
+    public var isWatched: Bool
+    /// The video has a video ID, so Mark Watched applies. A local video has no watched state.
+    public var canMarkWatched: Bool
 
-    public init(libraryItemID: String, canResume: Bool = false, isKept: Bool = false, canKeep: Bool = false) {
+    public init(
+        libraryItemID: String, canResume: Bool = false, isKept: Bool = false, canKeep: Bool = false,
+        isWatched: Bool = false, canMarkWatched: Bool = false
+    ) {
         self.libraryItemID = libraryItemID
         self.canResume = canResume
         self.isKept = isKept
         self.canKeep = canKeep
+        self.isWatched = isWatched
+        self.canMarkWatched = canMarkWatched
     }
 }
 
@@ -75,10 +84,11 @@ extension CargoTitleMenu {
         action: .play, title: "Play now", symbolName: "play.fill", isDestructive: false
     )
 
-    /// The sections of a downloaded video: Play or Resume, then Keep Forever and Trash. A video has no
-    /// Open page, no Watchlist, no Not Interested, no Get and no Follow. Every platform renders this list
-    /// and runs the actions in `supported`.
+    /// The sections of a downloaded video: Play or Resume, then Mark Watched, Keep Forever and Trash. A video
+    /// has no Open page, no Watchlist, no Not Interested, no Get and no Follow. Every platform renders this
+    /// list and runs the actions in `supported`.
     ///
+    /// - Mark Watched: only for a YouTube video. A watched video shows Mark Unwatched.
     /// - Keep Forever: only for a video in Leaving Soon, or one that is kept (then Allow Clean-up).
     public static func videoSections(
         for state: CargoVideoMenuState, supported: Set<CargoTitleAction> = Set(CargoTitleAction.allCases)
@@ -89,6 +99,10 @@ extension CargoTitleMenu {
         }
         let primary = [item(.play, state.canResume ? "Resume" : "Play", "play.fill")]
         var more: [CargoTitleMenuItem?] = []
+        if state.canMarkWatched {
+            more.append(item(.watched, state.isWatched ? "Mark Unwatched" : "Mark Watched",
+                             state.isWatched ? "eye.slash" : "checkmark.circle"))
+        }
         if state.isKept || state.canKeep {
             more.append(item(.keep, state.isKept ? "Allow Clean-up" : "Keep Forever", state.isKept ? "pin.slash" : "pin"))
         }
@@ -107,7 +121,9 @@ extension CargoRemoteSnapshot {
             libraryItemID: item.id,
             canResume: playbackProgress.contains { $0.libraryItemID == item.id && $0.isResumable },
             isKept: item.personalTitle.map { personalCatalog.isKept($0) } ?? false,
-            canKeep: libraryCleanup?.canKeep(forLibraryItem: item.id, now: now) ?? false
+            canKeep: libraryCleanup?.canKeep(forLibraryItem: item.id, now: now) ?? false,
+            isWatched: item.videoID != nil && item.personalTitle.map { personalCatalog.isWatched($0) } == true,
+            canMarkWatched: item.videoID != nil
         )
     }
 }

@@ -28,8 +28,9 @@ enum CargoNowPlayingFormat {
     }
 }
 
-/// The Now Playing section at the bottom of the main window's sidebar. It
-/// hides itself when no screen plays and reads the state once a second.
+/// The Now Playing controls at the bottom of the main window's sidebar. It
+/// reads the state once a second and reports the playing title, or nil when
+/// no screen plays, so its fold section can show or hide.
 @MainActor
 final class CargoNowPlayingView: NSStackView {
     private let coordinator: CargoCoordinator
@@ -42,6 +43,9 @@ final class CargoNowPlayingView: NSStackView {
     private let moreButton = NSButton()
     private var screen: CargoRemotePlayerState?
     private var timer: Timer?
+    /// The title that plays, or nil when no screen plays. Called on change only.
+    var onTitleChange: ((String?) -> Void)?
+    private var reportedTitle: String??
 
     init(coordinator: CargoCoordinator) {
         self.coordinator = coordinator
@@ -66,8 +70,6 @@ final class CargoNowPlayingView: NSStackView {
         for view in [titleLabel, detailLabel, progressBar, buttons] {
             view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
-        setCustomSpacing(8, after: buttons)
-        isHidden = true
         refresh()
     }
 
@@ -98,12 +100,13 @@ final class CargoNowPlayingView: NSStackView {
         guard window?.isVisible ?? false else { return }
         guard let current = coordinator.nowPlayingScreen else {
             screen = nil
-            if !isHidden { isHidden = true }
+            report(nil)
             return
         }
         screen = current
-        if isHidden { isHidden = false }
-        titleLabel.stringValue = CargoNowPlayingFormat.title(of: current)
+        let title = CargoNowPlayingFormat.title(of: current)
+        report(title)
+        titleLabel.stringValue = title
         detailLabel.stringValue = "\(current.screenName) · \(CargoNowPlayingFormat.progress(of: current))"
         let duration = current.durationSeconds ?? 0
         progressBar.fraction = duration > 0 ? CargoHandoff.estimatedPosition(of: current, at: Date()) / duration : 0
@@ -111,6 +114,12 @@ final class CargoNowPlayingView: NSStackView {
         toggleButton.image = Theme.symbol(playing ? "pause.fill" : "play.fill", pointSize: 13)
         toggleButton.setAccessibilityLabel(playing ? "Pause" : "Play")
         toggleButton.isEnabled = current.status != .loading
+    }
+
+    private func report(_ title: String?) {
+        guard reportedTitle != .some(title) else { return }
+        reportedTitle = .some(title)
+        onTitleChange?(title)
     }
 
     @objc private func back() { send(.skip(seconds: -10)) }

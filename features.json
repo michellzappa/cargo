@@ -209,6 +209,19 @@
       "notes": "A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite."
     },
     {
+      "id": "title-file-name",
+      "name": "Library title pages show the media file name, per episode for a series",
+      "area": "Title page",
+      "owner": "CargoLibraryFiles (CargoRemoteKit), resident /v1/library/files",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "File names only, never a folder path. Discover lists never show them. cargoctl library files lists them."
+    },
+    {
       "id": "title-menu",
       "name": "One title menu: Play, Get, Watch Status and More",
       "area": "Title page",
@@ -442,6 +455,19 @@
       }
     },
     {
+      "id": "poster-placeholders",
+      "name": "Poster-shaped placeholders during the first load of Library and Discover",
+      "area": "Library and shelves",
+      "owner": "CargoPosterPlaceholders (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "A refresh keeps the loaded cards. Empty and error states stay distinct. The Mac Library reads the local state and the Apple TV opens with a snapshot, so neither Library has a first load: Mac renders it in Discover, Apple TV in Discover rows and grids, iPhone in Library and Discover."
+    },
+    {
       "id": "shelves-browse",
       "name": "Browse shelves",
       "area": "Library and shelves",
@@ -463,13 +489,13 @@
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "A video shelf shows its folders as groups on every surface. Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The YouTube shelf keeps one section per channel. The Mac Library lists a shelf flat."
+      "notes": "A video shelf uses the video shelf layout on every surface (rows per channel and a Library channel page). Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The Mac Library lists a movie or TV shelf flat."
     },
     {
       "id": "shelves-local-videos",
-      "name": "Local videos on a video shelf: folder groups, frame thumbnails and lengths",
+      "name": "Local videos on a video shelf: folder rows, frame thumbnails and lengths",
       "area": "Library and shelves",
-      "owner": "CargoLocalVideoArt (resident), CargoVideoFolders (CargoRemoteKit)",
+      "owner": "CargoLocalVideoArt (resident), CargoVideoShelfLayout (CargoRemoteKit)",
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
@@ -1451,6 +1477,19 @@
       "notes": "Video items show the thumbnail, channel and length. Mac Library, iPhone Library and an Apple TV Home row."
     },
     {
+      "id": "video-shelf-layout",
+      "name": "Video shelf layout: a grid for a few videos, rows for many, Library channel page",
+      "area": "YouTube",
+      "owner": "CargoVideoShelfLayout (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "Up to 24 videos show as one grid, newest first. More show rows: Continue Watching, New (unwatched, added in the last 14 days), one row per channel with 3 or more videos (newest upload first), Other Channels and All Videos with the sort bar (Newest, Oldest, Unwatched, Longest). Watched videos are dimmed with a check. The Library channel page shows the name, the count, the sort bar, the downloaded videos, Follow and a link to the YouTube channel page. Apple TV: lazy rows and grids, a focusable row header (See All), focus memory per row, Play/Pause plays the focused video, a long press opens the video menu. iPhone: stacked sections with See All. Mac: sections in the Library list, a channel pop-up as the outline, the poster view shows one grid. cargoctl has no shelf view."
+    },
+    {
       "id": "youtube-play-now",
       "name": "Play a YouTube video now, streamed through the resident",
       "area": "YouTube",
@@ -1461,7 +1500,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Keep Forever and Trash. A live stream (LIVE badge, Play now only, no Get, no resume position) plays through the resident, which proxies the YouTube HLS playlists and segments with no ffmpeg. No DVR."
+      "notes": "Play now on every result row, through the play action of a library item. A video menu lists Play, Resume, Mark Watched, Keep Forever and Trash. A live stream (LIVE badge, Play now only, no Get, no resume position) plays through the resident, which proxies the YouTube HLS playlists and segments with no ffmpeg. No DVR. On the Mac, Play now lists This Mac first, then each online screen. This Mac plays the resident's HLS session in its own player window, with no seek bar for a live stream, and ends the session when the window closes."
     },
     {
       "id": "youtube-pages",
@@ -1497,13 +1536,10 @@
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
-        "tv": "partial",
+        "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Sources and iPhone Settings list, edit and remove seeds. Apple TV can add only. A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove.",
-      "refs": [
-        "cargo#324"
-      ]
+      "notes": "Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Sources, iPhone Settings and Apple TV Settings list, add, edit and remove seeds. Apple TV has no date picker: its editor sets the end as a span from today. A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove."
     },
     {
       "id": "youtube-captions",

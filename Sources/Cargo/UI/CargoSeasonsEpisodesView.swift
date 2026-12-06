@@ -11,6 +11,8 @@ final class CargoSeasonsEpisodesView: NSView {
     private let seasons: [CargoIMDbLiteSeasonSummary]
     private let nextEpisode: CargoIMDbLiteEpisodeStub?
     private let ownedEpisodesBySeason: [Int: Set<Int>]
+    /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
+    private let episodeFileNames: [String: String]
     private let coordinator: CargoCoordinator
     private let personalTitle: CargoPersonalTitle?
     private let onSearchEpisode: (String) -> Void
@@ -34,6 +36,7 @@ final class CargoSeasonsEpisodesView: NSView {
         seasons: [CargoIMDbLiteSeasonSummary],
         nextEpisode: CargoIMDbLiteEpisodeStub?,
         ownedEpisodesBySeason: [Int: Set<Int>],
+        episodeFileNames: [String: String] = [:],
         coordinator: CargoCoordinator,
         personalTitle: CargoPersonalTitle?,
         onSearchEpisode: @escaping (String) -> Void,
@@ -44,6 +47,7 @@ final class CargoSeasonsEpisodesView: NSView {
         self.seasons = seasons.sorted { $0.seasonNumber < $1.seasonNumber }
         self.nextEpisode = nextEpisode
         self.ownedEpisodesBySeason = ownedEpisodesBySeason
+        self.episodeFileNames = episodeFileNames
         self.coordinator = coordinator
         self.personalTitle = personalTitle
         self.onSearchEpisode = onSearchEpisode
@@ -302,6 +306,9 @@ final class CargoSeasonsEpisodesView: NSView {
                         showTitle: showTitle,
                         episode: episode,
                         isOwnedInLibrary: isOwnedInLibrary,
+                        fileName: isOwnedInLibrary ? episodeFileNames[CargoLibraryFiles.episodeKey(
+                            season: episode.seasonNumber, episode: episode.episodeNumber
+                        )] : nil,
                         onSearchEpisode: onSearchEpisode,
                         onPlayEpisode: onPlayEpisode,
                         watchedControl: watchedControl(for: episode)
@@ -565,6 +572,7 @@ private final class EpisodeRowView: NSView {
         showTitle: String,
         episode: CargoIMDbLiteEpisode,
         isOwnedInLibrary: Bool,
+        fileName: String?,
         onSearchEpisode: @escaping (String) -> Void,
         onPlayEpisode: ((String, Int, Int, NSView) -> Void)?,
         watchedControl: CargoWatchedButton?
@@ -581,7 +589,7 @@ private final class EpisodeRowView: NSView {
         let stillView = EpisodeStillView()
         stillView.load(episode.stillURL)
 
-        let middleStack = makeMiddleStack(episode: episode)
+        let middleStack = makeMiddleStack(episode: episode, fileName: fileName)
         let trailingStack = makeTrailingStack(
             showTitle: showTitle,
             episode: episode,
@@ -625,7 +633,7 @@ private final class EpisodeRowView: NSView {
         layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.42).cgColor
     }
 
-    private func makeMiddleStack(episode: CargoIMDbLiteEpisode) -> NSStackView {
+    private func makeMiddleStack(episode: CargoIMDbLiteEpisode, fileName: String?) -> NSStackView {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -683,6 +691,18 @@ private final class EpisodeRowView: NSView {
             overviewLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             stack.addArrangedSubview(overviewLabel)
             overviewLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        if let fileName {
+            let fileLabel = Theme.label(
+                CargoLibraryFiles.line(fileName), style: .detail, color: .tertiaryLabelColor, lineBreak: .byTruncatingMiddle
+            )
+            fileLabel.isSelectable = true
+            fileLabel.toolTip = fileName
+            fileLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            fileLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            stack.addArrangedSubview(fileLabel)
+            fileLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
 
         return stack

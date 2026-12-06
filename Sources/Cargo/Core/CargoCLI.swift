@@ -190,6 +190,9 @@ enum CargoCLI {
       library find <text>      library titles whose name contains the text, with IDs, paths and sizes
       library show <library-id>
                                one library title with its title state and file health
+      library files <library-id>
+                               the media file names of one library title: the file of a movie or video, one file per
+                               episode of a series. File names only, no folders.
       activity [--since <iso-date|12h|3d>] [--warnings]
                                the activity feed (downloads, organizes, failures), newest first. 24 hours by default.
       playback check <library-id> [--season <n> --episode <n>]
@@ -2601,8 +2604,12 @@ enum CargoCLI {
                 result["fileHealth"] = findings.filter { $0["libraryItemID"] as? String == arguments[1] }
             }
             return result
+        case "files":
+            guard arguments.count == 2 else { throw Failure(message: "Use cargoctl library files <library-id>.") }
+            let body = try JSONEncoder().encode(CargoLibraryFilesRequest(libraryItemID: arguments[1]))
+            return try await residentData(path: "/v1/library/files", method: "POST", body: body)
         default:
-            throw Failure(message: "Use cargoctl library find <text> or library show <library-id>.")
+            throw Failure(message: "Use cargoctl library find <text>, library show <library-id> or library files <library-id>.")
         }
     }
 

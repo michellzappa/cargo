@@ -21,10 +21,13 @@ struct LibraryItem: Codable, Identifiable, Sendable, Equatable {
     var episodes: [Int: [Int]]
     /// The shelf this title sits on. Nil means the built-in Movies or TV Shows folder.
     var shelfID: String? = nil
-    /// A `video` item (a downloaded YouTube video) carries these three, read from its sidecar file.
+    /// A `video` item (a downloaded YouTube video) carries these, read from its sidecar file.
     var videoID: String? = nil
     var channel: String? = nil
     var durationSeconds: Int? = nil
+    /// ISO date of the upload, `2009-10-25`.
+    var uploadDate: String? = nil
+    var channelID: String? = nil
 
     var displayTitle: String { year.map { "\(title) (\($0))" } ?? title }
     var episodeCount: Int { episodes.values.reduce(0) { $0 + $1.count } }
@@ -135,7 +138,9 @@ enum LibraryIndex {
                     shelfID: shelfID,
                     videoID: videoID,
                     channel: sidecar?.channel ?? url.deletingLastPathComponent().lastPathComponent,
-                    durationSeconds: sidecar?.durationSeconds
+                    durationSeconds: sidecar?.durationSeconds,
+                    uploadDate: sidecar?.uploadDate,
+                    channelID: sidecar?.channelID
                 ))
             }
         }

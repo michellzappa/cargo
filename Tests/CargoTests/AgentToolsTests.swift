@@ -143,6 +143,10 @@ final class AgentToolsTests: XCTestCase {
             ["library", "show", "movie:X (2020)"]
         )
         XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_library", input: ["action": "files", "id": "show:Y (2021)"]),
+            ["library", "files", "show:Y (2021)"]
+        )
+        XCTAssertEqual(
             try CargoMCP.cliArguments(forTool: "cargo_activity", input: ["since": "12h", "warnings_only": true]),
             ["activity", "--since", "12h", "--warnings"]
         )

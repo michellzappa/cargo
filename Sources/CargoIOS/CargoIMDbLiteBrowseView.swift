@@ -391,9 +391,14 @@ struct CargoIMDbLiteBrowseView: View {
                 Button("Retry") { requestTitlePage(nextPage ?? 1) }
                     .disabled(!model.isConnected)
             }
-        } else if hits.isEmpty, isSearching {
-            ProgressView("Loading titles…")
-                .frame(maxWidth: .infinity, minHeight: 120)
+        } else if hits.isEmpty, isSearching || (!hasSearched && model.isConnected) {
+            // The first load shows poster placeholders in the grid (#269).
+            if viewMode == .posters {
+                CargoPosterPlaceholderGrid()
+            } else {
+                ProgressView("Loading titles…")
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            }
         } else if hits.isEmpty, hasSearched, nextPage == nil {
             ContentUnavailableView(
                 "No titles found",

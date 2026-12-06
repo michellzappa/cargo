@@ -139,6 +139,13 @@ struct CargoTVOSSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                if model.isYouTubeReady {
+                    Section {
+                        NavigationLink("YouTube Discover Seeds") { CargoTVOSYouTubeSeedsView() }
+                    } footer: {
+                        Text("Topics, channels and playlists that Cargo adds to the Discover mix.")
+                    }
+                }
                 Section("Screen") {
                     TextField("Screen Name", text: $screenNameDraft)
                         .onSubmit { Task { await model.setScreenName(screenNameDraft) } }
