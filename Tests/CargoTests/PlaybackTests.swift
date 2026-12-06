@@ -6,6 +6,68 @@ import XCTest
 
 final class PlaybackTests: XCTestCase {
     @MainActor
+    func testRevokeDeviceEndsItsPlaybackSessions() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoRevokeSessionTests-\(UUID().uuidString)", isDirectory: true)
+        let library = directory.appendingPathComponent("Library", isDirectory: true)
+        let movies = library.appendingPathComponent("Movies", isDirectory: true)
+        try FileManager.default.createDirectory(at: movies, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let contents = Data("movie playback fixture".utf8)
+        try contents.write(to: movies.appendingPathComponent("Fixture (2020).mp4"))
+
+        let coordinator = CargoCoordinator(
+            store: CargoStore(stateURL: directory.appendingPathComponent("state.json")),
+            client: UnconfiguredPutIOClient(),
+            chillClient: UnconfiguredChillClient()
+        )
+        coordinator.state.settings.libraryRootPath = library.path
+        coordinator.state.libraryItems = [
+            LibraryItem(
+                id: "movie:fixture", kind: .movie, title: "Fixture", year: 2020,
+                relativePath: "Movies/Fixture (2020).mp4", sizeBytes: Int64(contents.count), addedAt: Date(), episodes: [:]
+            )
+        ]
+        let devices = CargoPairedDevices()
+        let tv = devices.issue(name: "Living Room", platform: "tvOS", method: .screenCode)
+        let phone = devices.issue(name: "Air", platform: "iOS", method: .screenCode)
+        let store = CargoPlaybackSessionStore(mediaEngine: TheaterMediaEngine(cacheRoot: directory.appendingPathComponent("cache")))
+        let router = CargoRemoteAPIRouter(
+            controller: CargoRemoteController(coordinator: coordinator),
+            token: "test-token",
+            pairedDevices: devices,
+            playbackSessions: store
+        )
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        func start(token: String) async throws -> CargoRemotePlaybackSession {
+            let response = await router.handle(CargoAPIRequest(
+                method: "POST", uri: "/v1/playback/sessions",
+                headers: ["authorization": "Bearer \(token)"],
+                body: try JSONEncoder().encode(CargoRemotePlaybackSessionRequest(libraryItemID: "movie:fixture"))
+            ))
+            XCTAssertEqual(response.statusCode, 200)
+            return try XCTUnwrap(decoder.decode(CargoAPIEnvelope<CargoRemotePlaybackSession>.self, from: response.body).data)
+        }
+
+        let tvSession = try await start(token: tv.token)
+        let phoneSession = try await start(token: phone.token)
+        let sharedSession = try await start(token: "test-token")
+
+        devices.revoke(id: tv.device.id)
+        for _ in 0..<50 where await store.record(for: tvSession.id) != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let tvRecord = await store.record(for: tvSession.id)
+        let phoneRecord = await store.record(for: phoneSession.id)
+        let sharedRecord = await store.record(for: sharedSession.id)
+        XCTAssertNil(tvRecord)
+        XCTAssertNotNil(phoneRecord)
+        XCTAssertNotNil(sharedRecord)
+    }
+
+    @MainActor
     func testTVPlaybackStreamsSelectedEpisodeAndKeepsPerEpisodeProgress() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CargoTVPlaybackTests-\(UUID().uuidString)", isDirectory: true)

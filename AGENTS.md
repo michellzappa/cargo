@@ -203,7 +203,9 @@ mz runs the release cut. Agents never run it, never tag and never change
   resident records which clients still use it. `cargoctl` signs every call
   with the CLI token. Listing and Revoke are local only
   (`/v1/local/devices`, CLI token): `cargo-mcp` lists paired devices but never
-  revokes one.
+  revokes one. Revoke also ends every playback session the
+  device opened (`CargoPlaybackSessionStore.revoke(ownedBy:)`, through
+  `CargoPairedDevices.onRevoke`), so its stream URLs answer 410 at once.
 - Apple TV launch: a paired TV opens Home at once from the last snapshot
   (`CargoTVOSSavedSnapshot`, app Caches, Theater links removed). Home shows the
   saved data in full colour: no dimming, because the usual connect takes under a
