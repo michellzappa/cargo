@@ -295,6 +295,14 @@ H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
 
+Play now (`CargoYouTubeSegmenter`) makes each HLS segment in its own ffmpeg run.
+The audio is copied AAC (`-c:a copy`), never encoded per segment: a new AAC
+encoder per segment adds a priming frame, and 4 s is not a whole number of AAC
+frames, so each join clicks. `-ss`, `-t` and `-copypriorss:a 0` on the input keep
+the frames with a time in `[start, start + length)`, so segments join with no
+gap and no overlap. `-avoid_negative_ts disabled` stops the muxer from shifting
+segment 0. Audio that is not AAC is still encoded per segment and can click. YouTube serves AAC, so this is a fallback.
+
 ## Title trivia
 
 The title page Trivia section (Mac, iPhone, Apple TV) reads `POST /v1/titles/trivia`
