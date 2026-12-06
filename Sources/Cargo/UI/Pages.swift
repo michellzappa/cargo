@@ -832,7 +832,7 @@ final class FilesPageViewController: PageViewController {
         }
         var sections = [ListSection(rows: folders + rows)]
         if !archives.isEmpty {
-            sections.append(ListSection(title: "Archives — Put.io unpacks these server-side", rows: archives))
+            sections.append(ListSection(title: "Archives (Put.io unpacks these server-side)", rows: archives))
         }
         return sections
     }

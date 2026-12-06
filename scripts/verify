@@ -52,7 +52,7 @@ changed_files() {
 }
 # Paths that never reach the Xcode build. Anything else does.
 build_reached() {
-  grep -vE '(\.md$|^changelog/|^docs/|^\.github/|^\.githooks/|^features\.json$|^release\.json$|^\.gitleaks\.toml$|^scripts/(verify|cut-release\.sh)$|^LICENSE$)' || true
+  grep -vE '(\.md$|^changelog/|^docs/|^\.github/|^\.githooks/|^features\.json$|^release\.json$|^\.gitleaks\.toml$|^scripts/(verify|cut-release\.sh|copy-lint\.mjs|copy-lint\.json|docs-freshness\.mjs)$|^LICENSE$)' || true
 }
 
 # --- cheap checks -----------------------------------------------------------------
@@ -114,6 +114,12 @@ cheap_checks() {
   run "five Info.plist files read the generated version" "use \$(MARKETING_VERSION) and \$(CURRENT_PROJECT_VERSION)" check_plists
   run "changelog format" "see changelog/README.md" node Vendor/factory/changelog.mjs --check
   run "feature map" "node Vendor/factory/features.mjs --write" node Vendor/factory/features.mjs --check
+  run "copy lint" "fix the copy, or add '// cargo-lint:allow <rule>' with the reason above (scripts/copy-lint.json)" node scripts/copy-lint.mjs
+  if [[ "$mode" == staged ]]; then
+    run "docs freshness" "read the doc against the code, then move verified: in its front matter" node scripts/docs-freshness.mjs --staged
+  else
+    run "docs freshness" "read the doc against the code, then move verified: in its front matter" node scripts/docs-freshness.mjs
+  fi
   run "secrets (gitleaks)" "remove the secret and rotate it, or allowlist a test value in .gitleaks.toml" gitleaks_scan
   if [[ "$mode" == staged ]]; then
     run "VERSION guard" "leave VERSION to scripts/cut-release.sh" check_version_guard

@@ -399,7 +399,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         if let confirmation = template.confirmation {
             let alert = NSAlert()
             alert.messageText = actions.count > 1
-                ? String(format: confirmation.pluralMessage ?? "%d items — \(confirmation.message)", actions.count)
+                ? String(format: confirmation.pluralMessage ?? "%d items: \(confirmation.message)", actions.count)
                 : confirmation.message
             alert.informativeText = confirmation.detail
             alert.addButton(withTitle: confirmation.button)

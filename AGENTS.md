@@ -50,8 +50,9 @@ Apple TV app, Top Shelf), per the factory
 Hooks, agents and CI call it. Never copy its steps into a workflow.
 
 - `scripts/verify --staged` (pre-commit): version file, the five `Info.plist`
-  version keys, changelog format, feature map, gitleaks on the staged files,
-  and a refusal of a `VERSION` change outside the release cut.
+  version keys, changelog format, feature map, copy lint, docs freshness
+  (a staged change to owned code must move the doc's `verified`), gitleaks on
+  the staged files, and a refusal of a `VERSION` change outside the release cut.
 - `scripts/verify --changed` (pre-push, and an agent before it ships): the
   same cheap checks, plus changelog coverage and parity against
   `origin/main`, then the build when the change reaches app code.
@@ -67,6 +68,18 @@ Hooks, agents and CI call it. Never copy its steps into a workflow.
 - CI: `checks.yml` runs `scripts/verify --only checks` on Linux for every PR
   and push to `main`. `build.yml` runs `scripts/verify --only build` on
   mz-mini, and skips a change to docs, the changelog or the feature map only.
+- Copy lint: `scripts/copy-lint.mjs` scans the Swift string literals in
+  `Sources/` and `Packages/CargoRemoteKit/Sources/` for an em dash and for the
+  retired terms (subscribe, subscription: UI copy says Follow). Rules and the
+  skipped wire files are in `scripts/copy-lint.json`. An exception is a
+  `// cargo-lint:allow <rule>` comment on the same line, with the reason on
+  the line above. An allow that matches nothing fails.
+- Docs freshness: `scripts/docs-freshness.mjs`. A doc under `docs/` that
+  describes code has front matter with `verified: YYYY-MM-DD` and an `owns:`
+  list of paths. The gate fails when an owned path has a commit (author date)
+  or an uncommitted change after `verified`. Read the doc against the code,
+  then change the doc or move the date. Never move the date without the read.
+  A doc with no front matter (ADR 0001, MILESTONES.md) is not checked.
 - `SECURITY.md` says how to report a problem. `.gitleaks.toml` allows the
   invented values in `Tests/` and fixtures.
 

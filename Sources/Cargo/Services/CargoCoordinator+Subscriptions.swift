@@ -39,7 +39,8 @@ enum SubscriptionError: LocalizedError, Equatable, Sendable {
 // for one concern so the core file stays readable.
 extension CargoCoordinator {
     private func seriesMetadataCacheKey(tmdbID: Int) -> String {
-        "subscription:tmdb:\(tmdbID)"
+        // Stored ledger key, not rendered. The wire keeps the name subscription.
+        "subscription:tmdb:\(tmdbID)" // cargo-lint:allow retired-term
     }
 
     /// Adds a series from a remote UI. Resolve one missing identity on the
