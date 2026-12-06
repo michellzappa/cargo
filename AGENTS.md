@@ -279,6 +279,16 @@ H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
 
+## Digest and tonight
+
+`cargoctl digest` and `cargoctl tonight` (MCP `cargo_digest`, `cargo_tonight`)
+read `POST /v1/digest` and `POST /v1/tonight`. The rules are pure and live in
+`CargoDigestBuilder` and `CargoTonight` in CargoRemoteKit, with unit tests.
+`CargoRemoteControl+Agent.swift` feeds them the resident state. Runtimes come
+from the file health references (TMDB), genres and rating from the title
+metadata. A title with no runtime stays in the list and ranks lower. There is
+no audience input: Cargo has no solo or together mode.
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:

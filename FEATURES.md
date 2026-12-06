@@ -207,7 +207,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | MCP tools for AI clients | – | – | – | ✓ | Each tool runs one cargoctl command. |
-| Weekly digest and a tonight picker | – | – | – | ○ | cargo#107 |
+| Weekly digest and a tonight picker | – | – | – | ✓ | cargo#107 |
 
 ## YouTube
 
