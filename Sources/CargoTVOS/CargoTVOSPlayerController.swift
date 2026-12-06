@@ -31,6 +31,23 @@ final class CargoTVOSPlayerController {
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     /// Sends a player failure to the resident log. The model sets it.
     @ObservationIgnored var onFailure: ((CargoPlaybackErrorReport) -> Void)?
+    /// Sends the player's buffer, rate and stalls to the resident. The model sets it.
+    @ObservationIgnored var onHealth: ((CargoPlaybackHealthReport) -> Void)?
+    @ObservationIgnored private var healthMonitor: CargoPlaybackHealthMonitor?
+
+    /// Starts the health reports for the current player and sets its read-ahead.
+    func monitorHealth() {
+        guard let player else { return }
+        let monitor = healthMonitor ?? CargoPlaybackHealthMonitor(sessionID: session.id, platform: "tvOS") { [weak self] report in
+            self?.onHealth?(report)
+        }
+        monitor.attach(player)
+        healthMonitor = monitor
+    }
+
+    func stopHealthMonitor() {
+        healthMonitor?.stop()
+    }
 
     /// Shows the failure and sends it to the resident with its error code.
     func fail(_ message: String, item: AVPlayerItem?) {

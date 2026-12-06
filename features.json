@@ -1284,6 +1284,17 @@
       }
     },
     {
+      "id": "playback-health",
+      "name": "Player stall reports, buffer and rate, and builds slowed while a stream plays",
+      "area": "Diagnostics",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
       "id": "logs",
       "name": "Cargo's unified log",
       "area": "Diagnostics",

@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 import os
 
@@ -35,11 +36,27 @@ struct CargoStreamSnapshot: Codable, Equatable, Sendable {
     var idleSeconds: Double
     var bytesSent: Int64
     var rateBitsPerSecond: Double
+    /// Seconds since Cargo last handed a byte of this stream to the network.
+    var secondsSinceLastByte: Double?
+    /// The player's last report, when it is recent.
+    var player: CargoPlaybackHealthReport?
 
     var summary: String {
-        var parts = [info.client, info.title, info.mode.label, "\(Self.rate(rateBitsPerSecond)) now"]
+        var parts = [info.client, info.title, info.mode.label, "\(Self.rate(rateBitsPerSecond)) sent"]
         if let source = sourceLabel { parts.append("source \(source)") }
+        if let player = playerLabel { parts.append(player) }
         return parts.joined(separator: " · ")
+    }
+
+    /// What the player reports: "stalled" or its rate, its buffer and its stalls.
+    var playerLabel: String? {
+        guard let player else { return nil }
+        var parts: [String] = []
+        if player.event == .stallStart { parts.append("STALLED") }
+        if let observed = player.observedBitsPerSecond, observed > 0 { parts.append("player gets \(Self.rate(observed))") }
+        if let buffered = player.bufferedSeconds { parts.append(String(format: "%.0f s buffered", buffered)) }
+        parts.append(player.stallCount == 1 ? "1 stall" : "\(player.stallCount) stalls")
+        return parts.joined(separator: ", ")
     }
 
     var sourceLabel: String? {
@@ -113,7 +130,12 @@ struct CargoStreamTracker: Sendable {
         var bytes: Int64 = 0
         var openRequests = 0
         var window = CargoRateWindow()
+        var lastByte: Date?
+        var player: (report: CargoPlaybackHealthReport, at: Date)?
     }
+
+    /// A player report older than this no longer shows.
+    static let playerReportLifetime: TimeInterval = 45
 
     private var sessions: [String: (info: CargoStreamInfo, registeredAt: Date)] = [:]
     private var streams: [String: Stream] = [:]
@@ -146,6 +168,7 @@ struct CargoStreamTracker: Sendable {
         guard var stream = streams[key] else { return }
         stream.bytes += bytes
         stream.lastActivity = now
+        stream.lastByte = now
         stream.window.add(bytes, at: now)
         streams[key] = stream
     }
@@ -157,21 +180,40 @@ struct CargoStreamTracker: Sendable {
         streams[key] = stream
     }
 
+    /// A player report keeps its stream alive: a player with a long buffer
+    /// can go longer than `idleLimit` without a request. Returns the stream
+    /// as it is now, for the log line. Nil for an unknown session.
+    mutating func recordPlayer(_ report: CargoPlaybackHealthReport, now: Date) -> CargoStreamSnapshot? {
+        let key = report.playbackSessionID
+        if streams[key] == nil {
+            guard let known = sessions[key] else { return nil }
+            streams[key] = Stream(info: known.info, startedAt: now, lastActivity: now)
+        }
+        streams[key]?.player = (report, now)
+        streams[key]?.lastActivity = now
+        return streams[key].map { snapshot(key: key, stream: $0, now: now) }
+    }
+
     mutating func snapshots(now: Date) -> [CargoStreamSnapshot] {
         streams = streams.filter { _, stream in
             stream.openRequests > 0 || now.timeIntervalSince(stream.lastActivity) < Self.idleLimit
         }
-        return streams.map { key, stream in
-            CargoStreamSnapshot(
-                id: key,
-                info: stream.info,
-                startedAt: stream.startedAt,
-                idleSeconds: max(0, now.timeIntervalSince(stream.lastActivity)),
-                bytesSent: stream.bytes,
-                rateBitsPerSecond: stream.window.bitsPerSecond(now: now, since: stream.startedAt)
-            )
-        }
-        .sorted { ($0.info.client, $0.startedAt) < ($1.info.client, $1.startedAt) }
+        return streams.map { key, stream in snapshot(key: key, stream: stream, now: now) }
+            .sorted { ($0.info.client, $0.startedAt) < ($1.info.client, $1.startedAt) }
+    }
+
+    private func snapshot(key: String, stream: Stream, now: Date) -> CargoStreamSnapshot {
+        let player = stream.player.flatMap { now.timeIntervalSince($0.at) < Self.playerReportLifetime ? $0.report : nil }
+        return CargoStreamSnapshot(
+            id: key,
+            info: stream.info,
+            startedAt: stream.startedAt,
+            idleSeconds: max(0, now.timeIntervalSince(stream.lastActivity)),
+            bytesSent: stream.bytes,
+            rateBitsPerSecond: stream.window.bitsPerSecond(now: now, since: stream.startedAt),
+            secondsSinceLastByte: stream.lastByte.map { max(0, now.timeIntervalSince($0)) },
+            player: player
+        )
     }
 }
 
@@ -206,6 +248,11 @@ final class CargoStreamMetrics: Sendable {
     /// The active streams, one per playback session.
     func streams(now: Date = .now) -> [CargoStreamSnapshot] {
         state.withLock { $0.tracker.snapshots(now: now) }
+    }
+
+    /// Records a player report. Returns the stream as it is now, or nil for an unknown session.
+    func recordPlayer(_ report: CargoPlaybackHealthReport, now: Date = .now) -> CargoStreamSnapshot? {
+        state.withLock { $0.tracker.recordPlayer(report, now: now) }
     }
 
     func register(session: String, info: CargoStreamInfo, now: Date = .now) {
@@ -243,5 +290,64 @@ final class CargoStreamMetrics: Sendable {
             $0.totals.failedRequests += 1
             if let status { $0.totals.lastFailureStatus = status }
         }
+    }
+}
+
+/// What the resident saw when a player reported a stall, and a first guess
+/// at the cause. The guess only points where to look: the numbers stay in the log.
+struct CargoStallContext: Equatable, Sendable {
+    /// A sample with less media than this ahead of the play head is logged.
+    static let lowBufferSeconds: Double = 10
+    /// A load average this many times the core count means work waits for a core.
+    static let busyLoadPerCore: Double = 1.5
+    /// Cargo sent a byte this recently: it was not the one that stopped.
+    static let recentByteSeconds: Double = 3
+
+    var loadAverage: Double?
+    var cores: Int?
+    var secondsSinceLastByte: Double?
+    var sendBitsPerSecond: Double?
+    var sourceBitsPerSecond: Double?
+    var buildsThrottled: Int
+
+    var isMacBusy: Bool {
+        guard let loadAverage, let cores, cores > 0 else { return false }
+        return loadAverage >= Double(cores) * Self.busyLoadPerCore
+    }
+
+    var likelyCause: String {
+        if isMacBusy {
+            return "Mac busy: load \(Self.number(loadAverage)) on \(cores ?? 0) cores"
+        }
+        if let since = secondsSinceLastByte, since <= Self.recentByteSeconds {
+            return "network: Cargo was sending, the player did not get it in time"
+        }
+        if let since = secondsSinceLastByte {
+            return String(format: "no request: Cargo sent nothing for %.0f s", since)
+        }
+        return "no request: Cargo has sent nothing on this stream"
+    }
+
+    var text: String {
+        var parts = ["load \(Self.number(loadAverage))/\(cores.map(String.init) ?? "?") cores"]
+        if let send = sendBitsPerSecond { parts.append("sending \(CargoStreamSnapshot.rate(send))") }
+        if let source = sourceBitsPerSecond, source > 0 { parts.append("source \(CargoStreamSnapshot.rate(source))") }
+        if let since = secondsSinceLastByte { parts.append(String(format: "last byte %.1f s ago", since)) }
+        parts.append("builds in background \(buildsThrottled)")
+        return parts.joined(separator: ", ")
+    }
+
+    static func playerText(_ report: CargoPlaybackHealthReport) -> String {
+        var parts = [report.platform]
+        if let position = report.positionSeconds { parts.append(String(format: "at %.0f s", position)) }
+        if let buffered = report.bufferedSeconds { parts.append(String(format: "%.1f s buffered", buffered)) }
+        if let observed = report.observedBitsPerSecond, observed > 0 { parts.append("gets \(CargoStreamSnapshot.rate(observed))") }
+        if let indicated = report.indicatedBitsPerSecond, indicated > 0 { parts.append("needs \(CargoStreamSnapshot.rate(indicated))") }
+        parts.append("stalls \(report.stallCount)")
+        return parts.joined(separator: ", ")
+    }
+
+    private static func number(_ value: Double?) -> String {
+        value.map { String(format: "%.1f", $0) } ?? "?"
     }
 }

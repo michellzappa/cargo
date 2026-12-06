@@ -592,6 +592,9 @@ final class CargoTVOSClientModel {
             controller.onFailure = { report in
                 Task { try? await api.reportPlaybackError(report) }
             }
+            controller.onHealth = { report in
+                Task { try? await api.reportPlaybackHealth(report) }
+            }
             if let issuedBy, !issuedBy.isEmpty { controller.showBanner("Playing from \(issuedBy)") }
             // A timed sleep timer outlives one episode. "End of episode" does not.
             if let carried = playerController?.sleepTimer, !carried.atEndOfItem { controller.sleepTimer = carried }
