@@ -573,7 +573,8 @@
         "ios": "ships",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume."
     },
     {
       "id": "library-quality",

@@ -225,6 +225,12 @@ mz runs the release cut. Agents never run it, never tag and never change
   `TVAssets.xcassets`, so the color cannot live there).
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
+- The Theater and playback cache (MP4 copies, HLS and YouTube segments) lives
+  in `<libraryRoot>/.cargo-cache/theater`, on the library volume
+  (`TheaterMediaEngine.currentCacheRoot()`). With no library root or an
+  unmounted volume it is nil and the copy or HLS step fails. Never fall back
+  to the internal disk. Library walkers skip hidden folders; keep it so.
+  `cargoctl disk` shows its path and size.
 
 ## Diagnostics
 

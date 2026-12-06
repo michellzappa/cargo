@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // Theater screening links: create (file or series/folder), enrich with TMDB metadata,
 // resolve, revoke, extend, and track minimal access metrics.
@@ -333,6 +334,25 @@ extension CargoCoordinator: TheaterShareStore {
         try persist()
         recheckPendingLibraryTrash()
         return state.theaterShares[index]
+    }
+
+    // MARK: - Cache location
+
+    /// Moves the Theater cache to `<libraryRoot>/.cargo-cache/theater` and keeps it
+    /// with the library root. Deletes the old cache folder on the internal disk.
+    func startTheaterCache() {
+        drivesTheaterCache = true
+        pushTheaterCacheRoot(libraryRootURL())
+        Task.detached(priority: .utility) {
+            guard let bytes = TheaterMediaEngine.removeLegacyCache() else { return }
+            let freed = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            Logger(subsystem: "app.cargo.Cargo", category: "theater-media")
+                .info("removed the old theater cache on the internal disk: \(freed, privacy: .public) (\(bytes, privacy: .public) bytes) freed")
+        }
+    }
+
+    func pushTheaterCacheRoot(_ root: URL?) {
+        Task { await TheaterMediaEngine.shared.setLibraryRoot(root) }
     }
 
     func cleanupEndedTheaterCaches() {
