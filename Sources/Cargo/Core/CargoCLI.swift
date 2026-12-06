@@ -153,6 +153,9 @@ enum CargoCLI {
                                (pending, delivered, or expired when the screen did not take it in 60 s)
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
+                               ITEM is a Library ID, an IMDb ID, a typed TMDB key or a title name ("Severance").
+                               Without S E a series plays its next unwatched episode, and a title starts at its
+                               saved position. A name that matches more than one title returns the candidates.
                                sleep takes minutes (1 to 600), end (end of the episode) or off.
       handoff <from> <to>      move what one screen plays to another at the same position, then stop the source
                                The command expires after 60 s if the screen does not take it.
@@ -192,6 +195,8 @@ enum CargoCLI {
       markers <library-id> [--season <n> --episode <n>] [--fresh]
                                the Skip Intro markers of a movie or episode: embedded chapters, TheIntroDB.org
                                and IntroDB.app, and the one set a screen gets. --fresh skips the 30-day cache.
+      watched [--since <iso-date|12h|3d>]
+                               the viewing history: watched titles and episodes with dates, newest first
       watched set <typed-tmdb-key> [S E] [--unwatched]
                                mark a title or one episode watched or unwatched
       watched date <event-id> <iso-date>
@@ -315,7 +320,7 @@ enum CargoCLI {
             return try await handleShelves(Array(arguments.dropFirst()))
         }
         if command == "watched" {
-            return try await handleWatched(Array(arguments.dropFirst()))
+            return try await handleWatched(Array(arguments.dropFirst()), options: options)
         }
         if command == "library", arguments.count > 1 {
             return try await handleLibrary(Array(arguments.dropFirst()), options: options)
@@ -821,6 +826,16 @@ enum CargoCLI {
         return snapshot
     }
 
+    /// The snapshot as the apps decode it, for the rules that live in CargoRemoteKit.
+    private static func typedSnapshot() async throws -> CargoRemoteSnapshot {
+        let raw = try await residentSnapshot()
+        do {
+            return try snapshotDecoder.decode(CargoRemoteSnapshot.self, from: JSONSerialization.data(withJSONObject: raw))
+        } catch {
+            throw Failure(message: "cargoctl cannot read the resident snapshot: \(error.localizedDescription)")
+        }
+    }
+
     /// The library volume summary from the snapshot, with the largest titles. It holds no path.
     private static func disk(options: ListOptions) async throws -> Any {
         let snapshot = try await residentSnapshot()
@@ -896,8 +911,31 @@ enum CargoCLI {
         guard arguments.count >= 2 else {
             throw Failure(message: "Use cargoctl player <screen-name-or-id> <command>. Run cargoctl help for the commands.")
         }
-        let action = try parsePlayerAction(Array(arguments.dropFirst()))
+        var action = try parsePlayerAction(Array(arguments.dropFirst()))
         let target = try await resolveScreen(arguments[0])
+        if case let .play(text, season, episode, startAt) = action {
+            let snapshot = try await typedSnapshot()
+            switch lookUpPlayTitle(text, in: snapshot.library) {
+            case .item(let item):
+                action = try playAction(
+                    for: item, season: season, episode: episode, startAt: startAt,
+                    playbackProgress: snapshot.playbackProgress, personalCatalog: snapshot.personalCatalog
+                )
+            case .candidates(let items):
+                return [
+                    "sent": false,
+                    "message": "More than one Library title matches \(text). Play one by its ID.",
+                    "candidates": items.map { item -> [String: Any] in
+                        var entry: [String: Any] = ["id": item.id, "title": item.title, "kind": item.kind.rawValue]
+                        if let year = item.year { entry["year"] = year }
+                        if let key = item.personalTitle?.key { entry["key"] = key }
+                        return entry
+                    }
+                ] as [String: Any]
+            case .notFound:
+                throw Failure(message: "No Library title matches \(text). Run cargoctl library find <text>.")
+            }
+        }
         let body = try JSONEncoder().encode(CargoRemotePlayerCommandRequest(
             target: target,
             action: action,
@@ -1000,6 +1038,60 @@ enum CargoCLI {
         return match.id
     }
 
+    /// The Library title that `play` names.
+    enum PlayLookup: Equatable {
+        case item(CargoRemoteLibraryItem)
+        case candidates([CargoRemoteLibraryItem])
+        case notFound
+    }
+
+    /// Finds the title for `play`: a Library ID, then an IMDb ID or typed TMDB key,
+    /// then a name. An exact name wins over a partial one (the `library find` rule).
+    /// More than one match returns the candidates. Cargo never guesses.
+    static func lookUpPlayTitle(_ text: String, in library: [CargoRemoteLibraryItem]) -> PlayLookup {
+        func result(_ matches: [CargoRemoteLibraryItem]) -> PlayLookup? {
+            switch matches.count {
+            case 0: return nil
+            case 1: return .item(matches[0])
+            default: return .candidates(matches)
+            }
+        }
+        if let item = library.first(where: { $0.id == text }) { return .item(item) }
+        if let key = CargoIMDbLiteKey.normalized(text) {
+            return result(library.filter { $0.personalTitle?.keys.contains(key) == true }) ?? .notFound
+        }
+        let name = CargoTitleMatch.normalize(text)
+        guard !name.isEmpty else { return .notFound }
+        let exact = library.filter { CargoTitleMatch.normalize($0.title) == name }
+        let partial = library.filter { CargoTitleMatch.normalize($0.title).contains(name) }
+        return result(exact) ?? result(partial) ?? .notFound
+    }
+
+    /// The play command for one title. Given S E, it plays that episode. Otherwise a series
+    /// plays its next episode and a title its saved position (`CargoNextUp`, the same rule as
+    /// Continue Watching). An explicit start time wins.
+    static func playAction(
+        for item: CargoRemoteLibraryItem, season: Int?, episode: Int?, startAt: Double?,
+        playbackProgress: [CargoRemotePlaybackProgress], personalCatalog: CargoPersonalCatalog
+    ) throws -> CargoRemotePlayerAction {
+        if season != nil || episode != nil {
+            return .play(libraryItemID: item.id, season: season, episode: episode, startAt: startAt)
+        }
+        let next = CargoRemoteSnapshot.nextUp(
+            for: item, playbackProgress: playbackProgress, personalCatalog: personalCatalog
+        )
+        guard item.kind == .show else {
+            return .play(libraryItemID: item.id, season: nil, episode: nil, startAt: startAt ?? next.resumePosition)
+        }
+        guard let key = next.episode else {
+            throw Failure(message: "\(item.title) has no episode on the SSD.")
+        }
+        let resume = next.progress.flatMap { progress in
+            progress.season == key.season && progress.episode == key.episode ? progress.positionSeconds : nil
+        }
+        return .play(libraryItemID: item.id, season: key.season, episode: key.episode, startAt: startAt ?? resume)
+    }
+
     static func parsePlayerAction(_ arguments: [String]) throws -> CargoRemotePlayerAction {
         guard let name = arguments.first else { throw Failure(message: "player needs a command.") }
         let rest = Array(arguments.dropFirst())
@@ -1014,7 +1106,7 @@ enum CargoCLI {
         }
         switch name {
         case "play":
-            guard let item = rest.first else { throw Failure(message: "play needs a Library item ID.") }
+            guard let item = rest.first else { throw Failure(message: "play needs a title: a Library ID, a key or a name.") }
             let numbers = Array(rest.dropFirst())
             func positive(_ value: String) throws -> Int {
                 guard let number = Int(value), number > 0 else {
@@ -1424,13 +1516,28 @@ enum CargoCLI {
         return try JSONDecoder().decode(CargoIMDbLiteSearchHit.self, from: JSONSerialization.data(withJSONObject: hit)).personalTitle
     }
 
-    private static func handleWatched(_ arguments: [String]) async throws -> Any {
+    private static func handleWatched(_ arguments: [String], options: ListOptions) async throws -> Any {
         var rest = arguments
         if rest.first == "date" || rest.first == "remove" {
             return try await handleViewingEntry(rest)
         }
+        if rest.isEmpty || rest.first == "--since" {
+            var since: Date?
+            if !rest.isEmpty {
+                guard rest.count == 2, let date = parseSince(rest[1]) else {
+                    throw Failure(message: "--since takes an ISO date, or an age like 12h or 3d.")
+                }
+                since = date
+            }
+            let snapshot = try await typedSnapshot()
+            let rows = viewingHistory(
+                snapshot.personalCatalog, library: snapshot.library,
+                libraryAvailable: snapshot.libraryAvailable, since: since
+            )
+            return filtered(rows, options: options) ?? []
+        }
         guard rest.first == "set" else {
-            throw Failure(message: "Use cargoctl watched set <typed-tmdb-key> [S E] [--unwatched].")
+            throw Failure(message: "Use cargoctl watched [--since <date>] or watched set <typed-tmdb-key> [S E] [--unwatched].")
         }
         rest.removeFirst()
         var watched = true
@@ -1454,6 +1561,36 @@ enum CargoCLI {
         return try await sendCommand(.editPersonalCatalog(
             .setWatched(title: title, episode: episode, watched: watched, requestID: UUID())
         ))
+    }
+
+    /// The viewing history, newest first: one row per watch, with the event ID that
+    /// `watched date` and `watched remove` take. `onSSD` says if the Library holds it now.
+    static func viewingHistory(
+        _ catalog: CargoPersonalCatalog, library: [CargoRemoteLibraryItem], libraryAvailable: Bool?, since: Date?
+    ) -> [[String: Any]] {
+        let formatter = ISO8601DateFormatter()
+        return catalog.viewingHistory
+            .filter { event in since.map { event.watchedAt >= $0 } ?? true }
+            .sorted { $0.watchedAt > $1.watchedAt }
+            .map { event in
+                var row: [String: Any] = [
+                    "id": event.id.uuidString,
+                    "title": event.title.title,
+                    "mediaType": event.title.mediaType.rawValue,
+                    "watchedAt": formatter.string(from: event.watchedAt),
+                    "source": event.source.rawValue,
+                    "onSSD": event.isAvailable(in: library, libraryAvailable: libraryAvailable)
+                ]
+                if let year = event.title.year { row["year"] = year }
+                if let key = event.title.key { row["key"] = key }
+                if let imdbID = event.title.imdbID { row["imdbID"] = imdbID }
+                if let episode = event.episode {
+                    row["season"] = episode.season
+                    row["episode"] = episode.episode
+                    if let name = episode.name { row["episodeName"] = name }
+                }
+                return row
+            }
     }
 
     /// Corrects or removes one viewing history entry by its ID.

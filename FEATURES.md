@@ -58,7 +58,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Import an IMDb watchlist | ✓ | ✓ | – | – | The imported list is intake for Cargo's Watchlist. Dismiss hides an imported title in Cargo and never changes the IMDb list. |
 | Mark watched and log another watch | ✓ | ✓ | ✓ | ✓ |  |
 | Not Interested list with Undo | ✓ | ✓ | ✓ | ✓ |  |
-| History of activity and viewing | ✓ | ✓ | – | ✓ |  |
+| History of activity and viewing | ✓ | ✓ | – | ✓ | cargoctl watched [--since] and cargo_history in MCP list the viewing history, newest first. cargo#301 |
 | Keep viewing history after the media leaves the SSD | ✓ | ✓ | – | ✓ | Entries match by IMDb or TMDB ID and episode, so a file added again reconnects. Change Date and Remove correct one entry. cargo#38 |
 | Viewing diary, year in review and export | ○ | ○ | – | ○ | cargo#106 |
 
@@ -114,7 +114,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ |  |
 | Play on an Apple TV by default while Cargo is open there, with a remote bar | – | ✓ | ✓ | – |  |
 | Remote: pick the subtitle and audio track of a screen | ✓ | ✓ | – | ✓ | cargo#217 |
-| Play a title on a Cargo screen | ✓ | ✓ | – | ✓ | The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). |
+| Play a title on a Cargo screen | ✓ | ✓ | – | ✓ | The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). cargoctl player play and cargo_player take a title name or key; a series plays its next unwatched episode at its resume point (CargoNextUp). A name with more than one match returns the candidates. cargo#301 |
 | Handoff: move a playing title to another screen | ✓ | ✓ | – | ✓ |  |
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |
 | Tell the controller when a command is not picked up | ✓ | ✓ | – | ✓ | The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts. |
