@@ -92,11 +92,16 @@ extension CargoCoordinator {
         return .available
     }
 
-    /// The screens that Play now can start. A stream has no file, so This Mac is not one of them.
+    /// Where Play now can start. This Mac comes first, as it does for a title, then every online
+    /// screen with the current one first. This Mac plays the resident's HLS session in its own window,
+    /// because a stream has no file to open. It works on a resident Mac and on a Mac paired to one.
     func playNowChoices(_ row: CargoYouTubeResultRow) -> [CargoPlayChoice] {
+        var choices = [CargoPlayChoice(title: "This Mac", isThisMac: true) { [weak self] in
+            self?.playYouTubeOnThisMac(row)
+        }]
         let current = currentPlayScreen?.screenID
         let screens = playScreens
-        return (screens.filter { $0.screenID == current } + screens.filter { $0.screenID != current }).map { screen in
+        choices += (screens.filter { $0.screenID == current } + screens.filter { $0.screenID != current }).map { screen in
             CargoPlayChoice(title: screen.screenName, isThisMac: false) { [weak self] in
                 Task { @MainActor [weak self] in
                     do {
@@ -109,6 +114,41 @@ extension CargoCoordinator {
                 }
             }
         }
+        return choices
+    }
+
+    /// Asks the resident for the same HLS session that a paired screen gets, then plays it in a Mac
+    /// window. The window revokes the session when it closes.
+    func playYouTubeOnThisMac(_ row: CargoYouTubeResultRow) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let client = try youtubeStreamClient()
+                let session = try await client.createPlaybackSession(itemID: row.playID)
+                guard let url = URL(string: session.playbackURL) else {
+                    throw CargoRemoteAPIClient.ClientError.malformedResponse
+                }
+                CargoStreamPlayerWindowController.show(title: session.title, url: url) {
+                    Task { try? await client.revokePlaybackSession(id: session.id) }
+                }
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    /// The client for the resident that streams: the paired one, or this Mac's own resident on
+    /// loopback with the local CLI token (the way `cargoctl` signs in).
+    private func youtubeStreamClient() throws -> CargoRemoteAPIClient {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return client
+        }
+        guard let token = keychain.readLocalCLIToken(), !token.isEmpty,
+              let base = URL(string: "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)") else {
+            throw CargoRemoteAPIClient.ClientError.invalidResponse
+        }
+        return CargoRemoteAPIClient(baseURL: base, token: token)
     }
 
     /// The Play now row action. Nil when the resident lacks the tools.
