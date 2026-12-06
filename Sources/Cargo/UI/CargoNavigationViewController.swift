@@ -50,6 +50,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
     }()
     private let ssdLabel = Theme.label(style: .caption)
     private let ssdIndicator = CargoProgressBar()
+    private var storageSection: CargoSidebarFoldSection!
     private let contentContainer = NSViewController()
     private let toastStack = CargoToastStackView()
     private let connectionToasts = CargoConnectionToastController()
@@ -233,17 +234,40 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         ssdLabel.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(openSSDStorage(_:))))
         ssdIndicator.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(openSSDStorage(_:))))
 
+        // Two fold sections: what plays now, and the two storage readouts.
+        let storage = NSStackView(views: [putIORow, diskIndicator, ssdLabel, ssdIndicator])
+        storage.orientation = .vertical
+        storage.alignment = .leading
+        storage.spacing = 4
+        diskIndicator.widthAnchor.constraint(equalTo: storage.widthAnchor).isActive = true
+        ssdIndicator.widthAnchor.constraint(equalTo: storage.widthAnchor).isActive = true
+        putIORow.widthAnchor.constraint(equalTo: storage.widthAnchor).isActive = true
+        storage.setCustomSpacing(8, after: diskIndicator)
+
         let nowPlaying = CargoNowPlayingView(coordinator: coordinator)
-        let footer = NSStackView(views: [nowPlaying, putIORow, diskIndicator, ssdLabel, ssdIndicator])
+        let nowPlayingSection = CargoSidebarFoldSection(
+            title: "Now Playing",
+            content: nowPlaying,
+            defaultsKey: "CargoSidebar.nowPlayingFolded"
+        )
+        nowPlayingSection.isHidden = coordinator.nowPlayingScreen == nil
+        nowPlaying.onTitleChange = { [weak nowPlayingSection] title in
+            nowPlayingSection?.isHidden = title == nil
+            nowPlayingSection?.summary = title ?? ""
+        }
+        storageSection = CargoSidebarFoldSection(
+            title: "Storage",
+            content: storage,
+            defaultsKey: "CargoSidebar.storageFolded"
+        )
+
+        let footer = NSStackView(views: [nowPlayingSection, storageSection])
         footer.orientation = .vertical
         footer.alignment = .leading
-        footer.spacing = 4
+        footer.spacing = 14
         footer.translatesAutoresizingMaskIntoConstraints = false
-        nowPlaying.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
-        diskIndicator.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
-        ssdIndicator.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
-        putIORow.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
-        footer.setCustomSpacing(8, after: diskIndicator)
+        nowPlayingSection.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
+        storageSection.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true
 
         root.addSubview(scrollView)
         root.addSubview(footer)
@@ -265,11 +289,20 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         connectionDot.isHidden = connected
         connectionDot.layer?.backgroundColor = (connected ? NSColor.clear : NSColor.systemRed).cgColor
         let putIOName = coordinator.dashboardPutIOStatus.replacingOccurrences(of: "Connected as ", with: "")
+        // The folded Storage header: free space on Put.io, then on the SSD.
+        var putIOFree: String?
+        var ssdFree: String?
+        defer {
+            let free = [putIOFree, ssdFree].compactMap { $0 }
+            storageSection?.summary = !connected ? "Put.io offline"
+                : free.isEmpty ? "" : free.joined(separator: " · ") + " free"
+        }
 
         if let disk = coordinator.dashboardDiskUsage {
             diskLabel.stringValue = "Put.io · \(putIOName) · \(Formatters.shortBytes(disk.availableBytes)) free"
             diskLabel.toolTip = "\(Formatters.bytes(disk.usedBytes)) used of \(Formatters.bytes(disk.totalBytes)). Click to open Put.io files."
             diskIndicator.fraction = disk.fraction
+            putIOFree = Formatters.shortBytes(disk.availableBytes)
             emptyTrashMenuItem.isEnabled = !coordinator.isRemoteClientMode
                 && (coordinator.trashSummary?.count ?? 0) > 0
                 && !emptyingTrash
@@ -302,6 +335,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
                 ? "\(Formatters.bytes(Int64(total) - free)) used of \(Formatters.bytes(Int64(total))). The saved path is working without prompting; click to open the library. Re-select the library root in Settings only if you want to renew its bookmark."
                 : "\(Formatters.bytes(Int64(total) - free)) used of \(Formatters.bytes(Int64(total))). Click to open the library."
             ssdIndicator.fraction = 1 - Double(free) / Double(total)
+            ssdFree = Formatters.shortBytes(free)
             ssdLabel.isHidden = false
             ssdIndicator.isHidden = false
         } else {
