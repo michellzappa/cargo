@@ -537,8 +537,23 @@ final class CargoRemoteAPIRouter {
             let payload = try imdbLiteRequest(CargoIMDbLiteBookmarkRequest.self, from: request, maxBytes: 16_384)
             return success(try controller.setIMDbLiteBookmark(payload, clientID: clientID), requestID: requestID)
         case "/v1/list-import/extract":
-            let payload = try imdbLiteRequest(CargoListImportExtractRequest.self, from: request)
-            return success(try await controller.listImportExtract(url: payload.url, clientID: clientID), requestID: requestID)
+            // A page captured in Safari rides along, so this route takes up to the server body limit.
+            let payload = try imdbLiteRequest(CargoListImportExtractRequest.self, from: request, maxBytes: 255_000)
+            if let id = payload.progressID, !CargoListImportProgressRequest(id: id).isValid {
+                throw CargoRemoteAPIError.badRequest("Choose a valid progress ID.")
+            }
+            return success(try await controller.listImportExtract(payload, clientID: clientID), requestID: requestID)
+        case "/v1/list-import/progress", "/v1/list-import/cancel":
+            let payload = try imdbLiteRequest(CargoListImportProgressRequest.self, from: request, maxBytes: 1024)
+            guard payload.isValid else { throw CargoRemoteAPIError.badRequest("Choose a valid progress ID.") }
+            if request.path == "/v1/list-import/cancel" {
+                controller.listImportCancel(id: payload.id, clientID: clientID)
+                return success(CargoListImportProgressResponse(progress: nil), requestID: requestID)
+            }
+            return success(
+                CargoListImportProgressResponse(progress: controller.listImportProgress(id: payload.id, clientID: clientID)),
+                requestID: requestID
+            )
         case "/v1/list-import/confirm":
             let payload = try imdbLiteRequest(CargoListImportConfirmRequest.self, from: request, maxBytes: 32_768)
             return success(try controller.listImportConfirm(payload, clientID: clientID), requestID: requestID)
@@ -1871,9 +1886,19 @@ final class CargoRemoteClientSession {
         return remoteSnapshot
     }
 
-    func listImportExtract(url: String) async throws -> CargoListImportReview {
+    func listImportExtract(_ request: CargoListImportExtractRequest) async throws -> CargoListImportReview {
         guard let client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
-        return try await client.listImportExtract(url: url)
+        return try await client.listImportExtract(request)
+    }
+
+    func listImportProgress(id: String) async throws -> CargoListImportProgress? {
+        guard let client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+        return try await client.listImportProgress(id: id)
+    }
+
+    func listImportCancel(id: String) async throws {
+        guard let client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+        try await client.listImportCancel(id: id)
     }
 
     func listImportConfirm(_ request: CargoListImportConfirmRequest) async throws -> CargoListImportResult {

@@ -64,7 +64,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Import from Link: read a web page, match titles, add to the Watchlist | ✓ | ◐ | – | ✓ | iPhone also has a Share extension. cargo#203, cargo#204 |
+| Import from Link: read a web page, match titles, add to the Watchlist | ✓ | ✓ | – | ✓ | iPhone also has a Share extension. From Safari it sends the page as you see it, so a signed-in list imports. The review shows read progress and ticks only sure matches. |
 | Followed list sources that import again on a schedule | ○ | ○ | – | ○ | cargo#114 |
 
 ## Library and shelves

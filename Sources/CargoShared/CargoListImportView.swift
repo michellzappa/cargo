@@ -5,8 +5,12 @@ import SwiftUI
 /// What the Import from Link sheet needs from the resident. Mac and iPhone pass
 /// their own transport, so the view is the same on both.
 struct CargoListImportService {
-    var extract: (String) async throws -> CargoListImportReview
+    var extract: (CargoListImportExtractRequest) async throws -> CargoListImportReview
     var confirm: (CargoListImportConfirmRequest) async throws -> CargoListImportResult
+    /// Asks how far the resident is with a read. Nil when the transport cannot ask.
+    var progress: ((String) async throws -> CargoListImportProgress?)? = nil
+    /// Stops a read on the resident.
+    var cancel: ((String) async throws -> Void)? = nil
 }
 
 /// Paste a link, read the page, review the titles, add the ones you pick.
@@ -24,6 +28,9 @@ struct CargoListImportView: View {
     /// A link to read as soon as the view appears, for the Share extension. The
     /// address field stays hidden and the view closes itself after it adds titles.
     var initialLink: String?
+    /// The page Safari captured for the Share extension. The resident reads it
+    /// in place of loading the link, so a signed-in list works.
+    var initialPageHTML: String?
     let onClose: () -> Void
 
     @State private var address = ""
@@ -31,6 +38,9 @@ struct CargoListImportView: View {
     @State private var selection: Set<String> = []
     @State private var errorMessage: String?
     @State private var task: Task<Void, Never>?
+    /// The last milestone the resident reported for the read in progress.
+    @State private var progress: CargoListImportProgress?
+    @State private var progressID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -63,7 +73,7 @@ struct CargoListImportView: View {
             address = initialLink
             read()
         }
-        .onDisappear { task?.cancel() }
+        .onDisappear { stopReading() }
     }
 
     private var addressRow: some View {
@@ -93,11 +103,7 @@ struct CargoListImportView: View {
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
         case .reading:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Reading the page. This can take a minute.")
-                    .foregroundStyle(.secondary)
-            }
+            readingProgress
             Spacer(minLength: 0)
         case .review(let review), .adding(let review):
             reviewList(review)
@@ -108,8 +114,47 @@ struct CargoListImportView: View {
         }
     }
 
+    /// The read in progress: each milestone the app can see, then the resident's count.
+    private var readingProgress: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if initialPageHTML != nil {
+                Label("Captured the page from Safari.", systemImage: "checkmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if let fraction = progress?.fraction {
+                ProgressView(value: fraction)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+            Text(progressText)
+                .foregroundStyle(.secondary)
+            Text("Still reading. A long page can take a few minutes.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var progressText: String {
+        if let progress { return progress.text }
+        return initialPageHTML != nil ? "Sending the page to Cargo." : "Sending the link to Cargo."
+    }
+
     private func reviewList(_ review: CargoListImportReview) -> some View {
         List {
+            if review.notice != nil || review.isPartial {
+                Section {
+                    if let notice = review.notice {
+                        Label(notice, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                    if let partial = review.partialText {
+                        Label(partial, systemImage: "list.bullet.rectangle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section {
                 ForEach(review.matches) { match in
                     row(match)
@@ -172,7 +217,9 @@ struct CargoListImportView: View {
             Button("Close", action: onClose)
                 .keyboardShortcut(.cancelAction)
             Spacer()
-            if case .review(let review) = phase {
+            if case .reading = phase {
+                Button("Stop", action: stop)
+            } else if case .review(let review) = phase {
                 Button(selection.isEmpty ? "Add Titles" : "Add \(selection.count) \(selection.count == 1 ? "Title" : "Titles")") {
                     add(review)
                 }
@@ -193,9 +240,8 @@ struct CargoListImportView: View {
     }
 
     private func summary(_ review: CargoListImportReview) -> String {
-        var text = "\(review.matches.count) found on \(review.sourceName)"
-        if review.truncated { text += ". The page was long, so the list may be partial" }
-        return text
+        let finished = review.isPartial ? "Read finished, partial list" : "Read finished"
+        return "\(finished): \(review.matches.count) found on \(review.sourceName)"
     }
 
     private func detail(_ match: CargoListImportMatch) -> String {
@@ -207,22 +253,62 @@ struct CargoListImportView: View {
     private func read() {
         guard !isBusy else { return }
         errorMessage = nil
+        progress = nil
         phase = .reading
         let link = address
+        let id = UUID().uuidString
+        progressID = id
+        // The captured page belongs to the shared link only.
+        let pageHTML = link == initialLink ? initialPageHTML : nil
+        let request = CargoListImportExtractRequest(url: link, pageHTML: pageHTML, progressID: id)
         task = Task {
+            let poll = Task { await pollProgress(id: id) }
+            defer { poll.cancel() }
             do {
-                let review = try await service.extract(link)
+                let review = try await service.extract(request)
                 guard !Task.isCancelled else { return }
-                selection = Set(review.matches.filter(\.isSelectedByDefault).map(\.id))
+                progressID = nil
+                selection = review.defaultSelection
                 phase = .review(review)
-                if review.matches.isEmpty && review.unmatched.isEmpty {
+                if review.matches.isEmpty && review.unmatched.isEmpty && review.notice == nil {
                     errorMessage = "Cargo found no movies or TV shows on that page."
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                progressID = nil
                 errorMessage = error.localizedDescription
                 phase = .idle
             }
+        }
+    }
+
+    /// Asks the resident for the milestone of the read every second until the read ends.
+    private func pollProgress(id: String) async {
+        guard let ask = service.progress else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, progressID == id else { return }
+            if let current = try? await ask(id), progressID == id {
+                progress = current
+            }
+        }
+    }
+
+    /// Stops the read in progress and goes back to the start.
+    private func stop() {
+        stopReading()
+        progress = nil
+        errorMessage = "Stopped. Nothing was added."
+        phase = .idle
+    }
+
+    /// Cancels the local task and asks the resident to stop the read.
+    private func stopReading() {
+        task?.cancel()
+        guard let id = progressID else { return }
+        progressID = nil
+        if let cancel = service.cancel {
+            Task { try? await cancel(id) }
         }
     }
 

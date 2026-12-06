@@ -3,9 +3,20 @@ import Foundation
 
 extension CargoCoordinator {
     /// Reads a list page and returns a review. A paired Mac asks its resident.
-    func listImportExtract(url: String) async throws -> CargoListImportReview {
-        if isRemoteClientMode { return try await remoteClientSession.listImportExtract(url: url) }
-        return try await CargoRemoteController(coordinator: self).listImportExtract(url: url, clientID: nil)
+    func listImportExtract(_ request: CargoListImportExtractRequest) async throws -> CargoListImportReview {
+        if isRemoteClientMode { return try await remoteClientSession.listImportExtract(request) }
+        return try await CargoRemoteController(coordinator: self).listImportExtract(request, clientID: nil)
+    }
+
+    /// The milestone of a read in progress, for the Import from Link sheet.
+    func listImportProgress(id: String) async throws -> CargoListImportProgress? {
+        if isRemoteClientMode { return try await remoteClientSession.listImportProgress(id: id) }
+        return CargoRemoteController(coordinator: self).listImportProgress(id: id, clientID: nil)
+    }
+
+    func listImportCancel(id: String) async throws {
+        if isRemoteClientMode { return try await remoteClientSession.listImportCancel(id: id) }
+        CargoRemoteController(coordinator: self).listImportCancel(id: id, clientID: nil)
     }
 
     func listImportConfirm(_ request: CargoListImportConfirmRequest) async throws -> CargoListImportResult {

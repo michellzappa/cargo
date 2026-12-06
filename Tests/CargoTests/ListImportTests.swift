@@ -43,6 +43,178 @@ final class ListImportTests: XCTestCase {
         XCTAssertEqual(CargoListPage.readableText(html), "Best of 2026\nAnora & more\nSing Sing (2024)")
     }
 
+    /// A signed-out list page: an ad slot with an identifier, a script error box,
+    /// a hidden sign-in overlay, noscript text, and the list inside `<main>`.
+    private let pageWithInternals = """
+    <html><head><title>Watching</title><script>window.onerror = function () {}</script></head><body>
+    <div id="dfp-ad-top" class="ad top-ad"><p>Advertisement</p><p>div-gpt-ad-1234-0</p></div>
+    <p>ad_slot_mid_1</p>
+    <noscript>Please enable JavaScript in your browser settings.</noscript>
+    <div class="css-1x2y error-box"><p>TypeError: undefined is not an object (evaluating 'e.data')</p></div>
+    <div hidden><p>Log in to see your list</p></div>
+    <div style="display: none"><p>Hidden promo</p></div>
+    <main>
+      <h1>What to Watch</h1>
+      <p>Skip Advertisement</p>
+      <section aria-label="list"><ol>
+        <li><h2>Perfect Days</h2><p>A Tokyo toilet cleaner finds joy.</p></li>
+        <li><h2>9-1-1</h2></li>
+        <li><h2>WALL-E</h2></li>
+      </ol></section>
+      <div data-ad-slot="x"><p>Sponsored pick</p></div>
+    </main>
+    <footer>About us</footer>
+    </body></html>
+    """
+
+    func testPageTextKeepsOnlyMainContent() {
+        XCTAssertEqual(
+            CargoListPageText.lines(pageWithInternals),
+            ["What to Watch", "Perfect Days", "A Tokyo toilet cleaner finds joy.", "9-1-1", "WALL-E"]
+        )
+    }
+
+    func testPageTextWithoutMainDropsAdsErrorsAndHiddenElements() {
+        let html = pageWithInternals.replacingOccurrences(of: "<main>", with: "<div>").replacingOccurrences(of: "</main>", with: "</div>")
+        XCTAssertEqual(
+            CargoListPageText.lines(html),
+            ["What to Watch", "Perfect Days", "A Tokyo toilet cleaner finds joy.", "9-1-1", "WALL-E"]
+        )
+    }
+
+    func testPageInternalsAreRecognized() {
+        for line in ["Advertisement", "SKIP ADVERTISEMENT", "div-gpt-ad-1234-0", "ad_slot_top", "dfp-ad-top",
+                     "TypeError: undefined is not an object", "Please enable JavaScript to continue.",
+                     "Something went wrong. Please try again.", "{\"slot\":\"top\"}", "a1b2c3d4e5f6a7b8", "  "] {
+            XCTAssertTrue(CargoListPageText.isPageInternal(line), line)
+        }
+        for line in ["Perfect Days", "9-1-1", "WALL-E", "Se7en", "Blade Runner 2049", "Close", "M3GAN", "Spider-Man 2",
+                     "Anora & more", "The 400 Blows"] {
+            XCTAssertFalse(CargoListPageText.isPageInternal(line), line)
+        }
+    }
+
+    func testInternalElementAttributes() {
+        XCTAssertTrue(CargoListPageText.isInternalElement(#" class="ad-container""#))
+        XCTAssertTrue(CargoListPageText.isInternalElement(#" id="cookie-banner""#))
+        XCTAssertTrue(CargoListPageText.isInternalElement(#" aria-hidden="true""#))
+        XCTAssertTrue(CargoListPageText.isInternalElement(#" role="dialog""#))
+        XCTAssertTrue(CargoListPageText.isInternalElement(" hidden"))
+        XCTAssertTrue(CargoListPageText.isInternalElement(#" style="visibility : hidden""#.replacingOccurrences(of: " : ", with: ":")))
+        XCTAssertFalse(CargoListPageText.isInternalElement(#" class="add-to-list headline""#))
+        XCTAssertFalse(CargoListPageText.isInternalElement(#" class="shadow loaded""#))
+        XCTAssertFalse(CargoListPageText.isInternalElement(""))
+    }
+
+    func testSignInPageIsRecognized() {
+        let wall = "<main><h1>Log in to continue</h1><p>Create a free account or subscribe to read your list.</p></main>"
+        XCTAssertTrue(CargoListPageText.asksToSignIn(CargoListPageText.lines(wall, keepInternal: true)))
+        XCTAssertFalse(CargoListPageText.asksToSignIn(CargoListPageText.lines(jsonLD, keepInternal: true)))
+    }
+
+    private struct JunkExtractor: CargoListTitleExtracting {
+        func titles(in chunk: String, pageTitle: String?) async throws -> [CargoExtractedTitle] {
+            [
+                CargoExtractedTitle(title: "Perfect Days", year: 2023, kind: .movie, blurb: "TypeError: e is undefined"),
+                CargoExtractedTitle(title: "div-gpt-ad-1234-0", year: nil, kind: nil, blurb: nil),
+                CargoExtractedTitle(title: "Advertisement", year: nil, kind: nil, blurb: nil),
+                CargoExtractedTitle(title: "Anora", year: 2024, kind: .movie, blurb: "A dancer marries.")
+            ]
+        }
+    }
+
+    func testModelTitlesThatArePageInternalsAreDropped() async throws {
+        let output = try await CargoListExtraction.run(html: "<main><p>Perfect Days</p><p>Anora</p><p>Sing Sing</p></main>", pageTitle: nil) {
+            JunkExtractor()
+        }
+        XCTAssertEqual(output.titles.map(\.title), ["Perfect Days", "Anora"])
+        XCTAssertNil(output.titles[0].blurb)
+        XCTAssertEqual(output.titles[1].blurb, "A dancer marries.")
+        XCTAssertFalse(output.incomplete)
+    }
+
+    private struct FlakyExtractor: CargoListTitleExtracting {
+        func titles(in chunk: String, pageTitle: String?) async throws -> [CargoExtractedTitle] {
+            if chunk.contains("Fail") { throw CargoListImportError.modelFailed("Busy.") }
+            return chunk.split(separator: "\n").map { CargoExtractedTitle(title: String($0), year: nil, kind: nil, blurb: nil) }
+        }
+    }
+
+    func testAPartTheModelCannotReadGivesAnIncompleteList() async throws {
+        let lines = (1...200).map { $0 == 190 ? "<p>Fail here</p>" : "<p>Film number \($0)</p>" }.joined()
+        let output = try await CargoListExtraction.run(html: "<body>\(lines)</body>", pageTitle: nil) { FlakyExtractor() }
+        XCTAssertTrue(output.incomplete)
+        XCTAssertTrue(output.titles.contains { $0.title == "Film number 1" })
+        do {
+            _ = try await CargoListExtraction.run(html: "<p>Fail</p>", pageTitle: nil) { FlakyExtractor() }
+            XCTFail("Expected an error when no part could be read.")
+        } catch {
+            XCTAssertEqual(error as? CargoListImportError, .modelFailed("Busy."))
+        }
+    }
+
+    private final class Milestones: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [CargoListImportProgress] = []
+        func add(_ value: CargoListImportProgress) { lock.lock(); values.append(value); lock.unlock() }
+        var all: [CargoListImportProgress] { lock.lock(); defer { lock.unlock() }; return values }
+    }
+
+    func testReadingReportsEachPartAndStopsWhenAsked() async throws {
+        let lines = (1...400).map { "<li>* Title \($0)</li>" }.joined()
+        let html = "<html><body><ul>\(lines)</ul></body></html>"
+        let milestones = Milestones()
+        _ = try await CargoListExtraction.run(html: html, pageTitle: nil, makeExtractor: { StubExtractor() }) { progress in
+            milestones.add(progress)
+        }
+        let reported = milestones.all
+        XCTAssertGreaterThan(reported.count, 1)
+        XCTAssertTrue(reported.allSatisfy { $0.stage == .reading && $0.total == reported.count })
+        XCTAssertEqual(reported.map(\.completed), Array(0..<reported.count))
+
+        do {
+            _ = try await CargoListExtraction.run(html: html, pageTitle: nil, makeExtractor: { StubExtractor() }) { _ in
+                throw CancellationError()
+            }
+            XCTFail("Expected the read to stop.")
+        } catch is CancellationError {}
+    }
+
+    @MainActor
+    func testProgressStoreScopesByClientAndCancels() {
+        let store = CargoListImportProgressStore()
+        let mine = CargoListImportProgressStore.key(id: "read-1", clientID: UUID())
+        let other = CargoListImportProgressStore.key(id: "read-1", clientID: UUID())
+        store.begin(mine)
+        XCTAssertEqual(store.progress(mine)?.stage, .loading)
+        XCTAssertNil(store.progress(other))
+        XCTAssertNoThrow(try store.update(mine, CargoListImportProgress(stage: .matching, completed: 3, total: 9)))
+        XCTAssertEqual(store.progress(mine)?.completed, 3)
+        store.cancel(mine)
+        XCTAssertNil(store.progress(mine))
+        XCTAssertThrowsError(try store.update(mine, CargoListImportProgress(stage: .matching, completed: 4, total: 9)))
+        store.end(mine)
+        XCTAssertNil(store.progress(mine))
+        // A cancel that arrives first stops the read at its first milestone.
+        store.cancel(other)
+        store.begin(other)
+        XCTAssertThrowsError(try store.update(other, CargoListImportProgress(stage: .reading, completed: 0, total: 2)))
+    }
+
+    func testCaptureNoticeExplainsAnUnusableCapture() {
+        let signIn = CargoListPage.captureNotice(fromDevice: false, asksToSignIn: true, titleCount: 1, matchCount: 1, unmatchedCount: 0)
+        XCTAssertEqual(signIn?.contains("sign-in"), true)
+        XCTAssertEqual(signIn?.contains("Safari"), true)
+        let deviceSignIn = CargoListPage.captureNotice(fromDevice: true, asksToSignIn: true, titleCount: 0, matchCount: 0, unmatchedCount: 0)
+        XCTAssertEqual(deviceSignIn?.contains("Sign in to the site in Safari"), true)
+        XCTAssertNotNil(CargoListPage.captureNotice(fromDevice: false, asksToSignIn: false, titleCount: 0, matchCount: 0, unmatchedCount: 0))
+        XCTAssertNotNil(CargoListPage.captureNotice(fromDevice: true, asksToSignIn: false, titleCount: 4, matchCount: 0, unmatchedCount: 4))
+        // The NYT case of #203: five matches and 42 lines that match nothing.
+        XCTAssertNotNil(CargoListPage.captureNotice(fromDevice: false, asksToSignIn: false, titleCount: 47, matchCount: 5, unmatchedCount: 42))
+        XCTAssertNil(CargoListPage.captureNotice(fromDevice: true, asksToSignIn: true, titleCount: 12, matchCount: 10, unmatchedCount: 2))
+        XCTAssertNil(CargoListPage.captureNotice(fromDevice: false, asksToSignIn: false, titleCount: 3, matchCount: 3, unmatchedCount: 0))
+    }
+
     func testChunksKeepLinesWhole() {
         let text = (1...10).map { "Line number \($0)" }.joined(separator: "\n")
         let chunks = CargoListPage.chunks(of: text, limit: 40)

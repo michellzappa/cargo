@@ -347,7 +347,9 @@ protocol CargoRemoteControlling: AnyObject {
     func imdbLitePerson(id: Int, clientID: UUID?) async throws -> CargoIMDbLitePerson
     func imdbLitePeople(query: String, page: Int) async throws -> CargoIMDbLitePeoplePage
     func setIMDbLiteBookmark(_ request: CargoIMDbLiteBookmarkRequest, clientID: UUID?) throws -> CargoRemoteSnapshot
-    func listImportExtract(url: String, clientID: UUID?) async throws -> CargoListImportReview
+    func listImportExtract(_ request: CargoListImportExtractRequest, clientID: UUID?) async throws -> CargoListImportReview
+    func listImportProgress(id: String, clientID: UUID?) -> CargoListImportProgress?
+    func listImportCancel(id: String, clientID: UUID?)
     func listImportConfirm(_ request: CargoListImportConfirmRequest, clientID: UUID?) throws -> CargoListImportResult
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }

@@ -664,15 +664,23 @@ final class CargoClientModel {
     /// The Import from Link sheet reads and confirms through the paired resident.
     var listImportService: CargoListImportService {
         CargoListImportService(
-            extract: { [weak self] link in
+            extract: { [weak self] request in
                 guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
-                return try await api.listImportExtract(url: link)
+                return try await api.listImportExtract(request)
             },
             confirm: { [weak self] request in
                 guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
                 let result = try await api.listImportConfirm(request)
                 await self.refresh()
                 return result
+            },
+            progress: { [weak self] id in
+                guard let self, let api = self.api else { return nil }
+                return try await api.listImportProgress(id: id)
+            },
+            cancel: { [weak self] id in
+                guard let self, let api = self.api else { return }
+                try await api.listImportCancel(id: id)
             }
         )
     }
