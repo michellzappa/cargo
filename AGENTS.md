@@ -30,9 +30,14 @@ Apple TV app, Top Shelf), per the factory
   `~/Applications/Cargo.app` (`--system` for `/Applications`). `--debug`
   builds Debug. It also installs `cargoctl` and `cargo-mcp` to `~/.local/bin`.
   This is for mz's Mac.
+- The install quits Cargo, and that stops every stream. Before the build and
+  again before the quit, `build-app.sh` reads `cargoctl players` and
+  `cargoctl streams`. When a screen plays, it asks in a terminal and refuses
+  without one. `--force` skips the check. After the install it opens Cargo
+  again and waits up to 60 s until `cargoctl status` answers.
 - After making and verifying Cargo changes for mz, install the signed build on
-  mz-mini with `./scripts/build-app.sh`. Relaunch Cargo and use `cargoctl status`
-  to verify the running build.
+  mz-mini with `./scripts/build-app.sh`. Use `cargoctl status` to verify the
+  running build.
 - Use `./scripts/install-ios.sh Air` for signed installs on mz's iPhone
   (`install-tvos.sh` for the Apple TV). It takes the version from `VERSION`
   and advances the installed build number when the git count does not
