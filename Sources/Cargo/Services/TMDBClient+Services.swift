@@ -7,6 +7,7 @@ extension TMDBClient {
         let results: [String: Region]?
 
         struct Region: Decodable {
+            let link: String?
             let flatrate: [Provider]?
             let free: [Provider]?
             let ads: [Provider]?
@@ -25,10 +26,10 @@ extension TMDBClient {
         }
     }
 
-    /// Flat-rate, free and ad-supported offers for one title in `region`. One TMDB call.
-    func watchOffers(mediaType: String, tmdbID: Int, region: String) async throws -> [CargoTitleOffer] {
+    /// Flat-rate, free and ad-supported offers for one title in `region`, with TMDB's watch page. One TMDB call.
+    func watchOffers(mediaType: String, tmdbID: Int, region: String) async throws -> TMDBWatchOffers {
         let envelope: WatchOffersEnvelope = try await get("\(mediaType)/\(tmdbID)/watch/providers", [:])
-        guard let found = envelope.results?[region] else { return [] }
+        guard let found = envelope.results?[region] else { return TMDBWatchOffers(offers: [], link: nil) }
         let groups: [(CargoOfferKind, [WatchOffersEnvelope.Provider]?)] = [
             (.stream, found.flatrate), (.free, found.free), (.ads, found.ads)
         ]
@@ -44,6 +45,12 @@ extension TMDBClient {
                 ))
             }
         }
-        return offers
+        return TMDBWatchOffers(offers: offers, link: found.link)
     }
+}
+
+/// The offers of one title in one region, and TMDB's watch page for it.
+struct TMDBWatchOffers: Sendable {
+    let offers: [CargoTitleOffer]
+    let link: String?
 }

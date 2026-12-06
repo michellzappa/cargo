@@ -35,6 +35,17 @@ struct CargoTVOSTitleDetailView: View {
     }
 
     private var details: CargoIMDbLiteTitle? { model.details(for: item) }
+
+    /// The rating chips. Before the details load, only the TMDB score of the item is known.
+    private var ratings: [CargoRating] {
+        if let details {
+            let loaded = CargoTitleRatings.ratings(for: details)
+            if !loaded.isEmpty { return loaded }
+        }
+        return CargoTitleRatings.ratings(
+            imdb: nil, rottenTomatoes: nil, metacritic: nil, tmdb: item.metadata?.rating, tmdbVotes: nil
+        )
+    }
     private var overview: String? {
         let text = details?.overview ?? item.metadata?.overview
         return text?.isEmpty == false ? text : nil
@@ -178,11 +189,12 @@ struct CargoTVOSTitleDetailView: View {
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if let availability {
-                    Text(availability.summary)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(availability.isOnMyServices ? Color.green : Color.secondary)
-                        .lineLimit(1)
+                if !ratings.isEmpty {
+                    CargoRatingChipsView(ratings: ratings, style: .tv)
+                }
+                // An owned Library title that Cargo can play skips availability.
+                if let availability, CargoTitleAvailability.showsOnTitlePage(state: model.titleState(for: item)) {
+                    CargoProviderChipsView(chips: availability.chips(), style: .tv, opensLinks: false)
                 }
                 if let overview {
                     Button {
@@ -243,9 +255,6 @@ struct CargoTVOSTitleDetailView: View {
             }
         }
         if let certification = details?.certification, !certification.isEmpty { parts.append(certification) }
-        if let rating = details?.tmdbRating ?? item.metadata?.rating, rating > 0 {
-            parts.append("★ " + String(format: "%.1f", rating))
-        }
         if let genres = details?.genres, !genres.isEmpty { parts.append(genres.prefix(2).joined(separator: ", ")) }
         return parts.joined(separator: "  ·  ")
     }

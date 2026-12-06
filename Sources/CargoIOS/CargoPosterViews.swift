@@ -525,6 +525,23 @@ struct CargoTitleDetailView: View {
         return episodes.keys.sorted().compactMap { episodes[$0] }
     }
 
+    /// The rating chips. Before the title loads, only the TMDB score of the row is known.
+    private var ratingChips: [CargoRating] {
+        if let ratings = presentation?.ratings, !ratings.isEmpty { return ratings }
+        let tmdb = enrichment?.tmdbRating ?? (detail.ratingSource == "TMDB" ? detail.rating : nil)
+        return CargoTitleRatings.ratings(
+            imdb: enrichment?.imdbRating, rottenTomatoes: nil, metacritic: nil, tmdb: tmdb, tmdbVotes: nil
+        )
+    }
+
+    /// An owned Library title that Cargo can play skips availability.
+    private var showsAvailability: Bool {
+        if let state = model.titleState(for: personalTitle) {
+            return CargoTitleAvailability.showsOnTitlePage(state: state)
+        }
+        return resolvedLibraryItem == nil
+    }
+
     private var hasReleaseAction: Bool {
         if case .searchReleases? = detail.action { return true }
         return false
@@ -619,19 +636,6 @@ struct CargoTitleDetailView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        if presentation?.ratings.isEmpty ?? true {
-                            if let rating = enrichment?.tmdbRating ?? detail.rating, rating > 0 {
-                                let source = enrichment?.tmdbRating != nil ? "TMDB " : detail.ratingSource.map { "\($0) " } ?? ""
-                                Label("\(source)\(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.orange)
-                            }
-                            if let rating = enrichment?.imdbRating, rating > 0 {
-                                Label("IMDb \(rating.formatted(.number.precision(.fractionLength(1))))", systemImage: "star.fill")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.orange)
-                            }
-                        }
                         if let metadataLine = detail.metadataLine, !metadataLine.isEmpty {
                             Text(metadataLine)
                                 .font(.caption)
@@ -656,14 +660,8 @@ struct CargoTitleDetailView: View {
                         .accessibilityHidden(true)
                     }
 
-                    if let ratings = presentation?.ratings, !ratings.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(ratings) { badge in
-                                    ratingChip(badge)
-                                }
-                            }
-                        }
+                    if !ratingChips.isEmpty {
+                        CargoRatingChipsView(ratings: ratingChips)
                     }
 
                     titleActions
@@ -698,10 +696,8 @@ struct CargoTitleDetailView: View {
                         CargoProvenanceLine(provenance: provenance)
                     }
 
-                    if let availability {
-                        Label(availability.summary, systemImage: "tv")
-                            .font(.subheadline)
-                            .foregroundStyle(availability.isOnMyServices ? Color.green : Color.secondary)
+                    if let availability, showsAvailability {
+                        CargoProviderChipsView(chips: availability.chips())
                     }
 
                     if let overview = enrichment?.overview ?? detail.overview, !overview.isEmpty {
@@ -1115,26 +1111,6 @@ struct CargoTitleDetailView: View {
             .padding(.vertical, 6)
             .background(Color.secondary.opacity(0.12), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
-    }
-
-    private func ratingChip(_ badge: CargoTitleRatingBadge) -> some View {
-        HStack(spacing: 4) {
-            Text(badge.source)
-                .foregroundStyle(.secondary)
-            Text(badge.value)
-                .fontWeight(.bold)
-            if let detail = badge.detail, !detail.isEmpty {
-                Text("· \(detail)")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .font(.caption)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.secondary.opacity(0.12), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(badge.accessibilityLabel)
     }
 
     private func providerRow(title: String, providers: [CargoIMDbLiteWatchProvider]) -> some View {
