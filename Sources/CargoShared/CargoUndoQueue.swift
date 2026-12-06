@@ -19,7 +19,7 @@ enum CargoUndoAction: Hashable {
         case .transfer: "Removing transfer…"
         case .putIOFile: "Deleting from Put.io…"
         case .viewingEntry: "Removing viewing entry…"
-        case .subscription: "Unsubscribing…"
+        case .subscription: "Unfollowing…"
         case .theaterRecord: "Deleting Theater record…"
         case .inboxFile: "Moving to Trash…"
         case .leaveToWatch, .leaveWatched: "Updating Watchlist…"

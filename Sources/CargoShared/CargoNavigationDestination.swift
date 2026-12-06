@@ -49,7 +49,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         case .discover: "Discover"
         case .watchlist: "Watchlist"
         case .library: "Library"
-        case .subscriptions: "Subscriptions"
+        case .subscriptions: "Following"
         case .transfers: "Transfers"
         case .inbox: "Inbox"
         case .files: "Put.io Files"

@@ -305,7 +305,7 @@ enum CargoStartPage: String, Codable, CaseIterable, Equatable, Sendable {
         case .discover: "Discover"
         case .watchlist: "Watchlist"
         case .library: "Library"
-        case .subscriptions: "Subscriptions"
+        case .subscriptions: "Following"
         case .transfers: "Transfers"
         case .inbox: "Inbox"
         case .files: "Files"

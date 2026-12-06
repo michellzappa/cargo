@@ -2107,21 +2107,21 @@ struct CargoSubscriptionsView: View {
             }
             let other = subscriptions.filter { !scheduledIDs.contains($0.id) }
             if !other.isEmpty {
-                Section(upcoming.isEmpty ? "Following" : "Other Subscriptions") {
+                Section(upcoming.isEmpty ? "Following" : "Also Following") {
                     ForEach(other) { subscription in
                         managedSubscriptionRow(subscription, schedule: agenda.first { $0.subscriptionID == subscription.id })
                     }
                 }
             }
             if model.snapshot != nil, subscriptions.isEmpty {
-                ContentUnavailableView("No subscriptions", systemImage: "calendar",
-                                       description: Text("Follow a show to see upcoming episodes here."))
+                ContentUnavailableView("Not Following Anything", systemImage: "calendar",
+                                       description: Text("Follow a series and Cargo gets each new episode when it airs. Upcoming episodes show here."))
             }
         }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await refreshSchedule() }
             .task(id: model.isConnected) { await model.fillMissingSubscriptionSchedules() }
-            .navigationTitle("Subscriptions")
+            .navigationTitle("Following")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     CargoSortMenu(selection: $sort)
@@ -2231,7 +2231,7 @@ struct CargoSubscriptionsView: View {
     }
 
     private func unsubscribe(_ subscription: CargoRemoteSubscription) -> some View {
-        Button("Unsubscribe", systemImage: "minus.circle", role: .destructive) {
+        Button("Unfollow", systemImage: "minus.circle", role: .destructive) {
             model.executeWithUndo(.subscription(subscription.id), command: .removeSubscription(id: subscription.id))
         }
         .disabled(!model.isConnected)
