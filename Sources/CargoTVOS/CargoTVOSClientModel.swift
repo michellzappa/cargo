@@ -624,7 +624,9 @@ final class CargoTVOSClientModel {
             positionSeconds: position,
             completed: completed
         )
-        guard let result = try? await connection.api.updatePlaybackProgress(update), result.accepted else { return false }
+        guard let result = try? await connection.api.updatePlaybackProgress(update) else { return false }
+        residentAnswered(connection.api)
+        guard result.accepted else { return false }
         if playbackConnections[session.id]?.sequence == connection.sequence, api === connection.api,
            var current = snapshot {
             current.playbackProgress.removeAll {
@@ -633,6 +635,35 @@ final class CargoTVOSClientModel {
             if let progress = result.progress { current.playbackProgress.append(progress) }
             snapshot = current
         }
+        return true
+    }
+
+    /// Replaces a lost playback session (#195). The resident forgot it, most
+    /// often after a restart. The new session plays the same item from
+    /// `position`. The player stays on screen: the cover keys on the session,
+    /// so only the player view inside it changes. Returns false when the
+    /// resident refuses a new session. The old player then shows its failure.
+    func recoverPlayback(from old: CargoTVOSPlayerController, at position: Double) async -> Bool {
+        guard let api, let connection = playbackConnections[old.session.id],
+              playerController === old else { return false }
+        guard let session = try? await api.createPlaybackSession(
+            itemID: connection.itemID, season: connection.season, episode: connection.episode
+        ), self.api === api, playerController === old else { return false }
+        playbackConnections.removeValue(forKey: old.session.id)
+        playbackConnections[session.id] = PlaybackConnection(
+            api: api, itemID: connection.itemID, season: connection.season, episode: connection.episode
+        )
+        let controller = CargoTVOSPlayerController(session: session, itemID: old.itemID)
+        controller.onFailure = old.onFailure
+        controller.sleepTimer = old.sleepTimer
+        controller.recoveries = old.recoveries + 1
+        controller.isReconnecting = true
+        playbackStartPosition = position > 0 ? position : nil
+        playerController = controller
+        playbackSession = session
+        reportPlayerState(force: true)
+        // The resident lost the old session. A revoke is harmless if it kept it.
+        Task { try? await api.revokePlaybackSession(id: old.session.id) }
         return true
     }
 
@@ -709,6 +740,7 @@ final class CargoTVOSClientModel {
                 do {
                     let command = try await api.nextPlayerCommand(after: self.lastCommandID, wait: 25)
                     failures = 0
+                    self.residentAnswered(api)
                     if let command {
                         self.lastCommandID = command.id
                         UserDefaults.standard.set(command.id.uuidString, forKey: "lastPlayerCommandID")
@@ -864,6 +896,7 @@ final class CargoTVOSClientModel {
             await previous?.value
             do {
                 _ = try await api.postPlayerState(state)
+                self.residentAnswered(api)
             } catch where Self.isPeerMissing(error) {
                 _ = await self.reregisterPresence(api)
             } catch {}
@@ -877,6 +910,13 @@ final class CargoTVOSClientModel {
             return apiError.code == "presence_peer_not_found"
         }
         return false
+    }
+
+    /// Any answer from the resident proves the link. A warning from an earlier
+    /// failed poll goes away at once, not at the next 30 s poll.
+    private func residentAnswered(_ api: CargoRemoteAPIClient) {
+        guard self.api === api, connectionError != nil else { return }
+        connectionError = nil
     }
 
     /// Registers this screen again with the same ID. Returns true on success.

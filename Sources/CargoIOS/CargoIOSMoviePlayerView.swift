@@ -35,6 +35,8 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
     @State private var startPosition: Double?
     @State private var openedRequest: CargoPlaybackRequest?
     @State private var error: String?
+    /// New sessions the open player got after the resident lost one.
+    @State private var recoveries = 0
 
     func body(content: Content) -> some View {
         content
@@ -49,20 +51,31 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                     }
                     startPosition = opening.startPosition
                     openedRequest = opening
+                    recoveries = 0
                     session = loaded
                 } catch {
                     if !Task.isCancelled { self.error = error.localizedDescription }
                 }
             }
-            .fullScreenCover(item: $session) { loaded in
-                CargoIOSMoviePlayerView(
-                    session: loaded, startPosition: startPosition, request: openedRequest,
-                    onCheckpoint: { position, completed in
-                        await model.savePlaybackPosition(loaded, position: position, completed: completed)
-                    },
-                    onFinish: { await model.closePlayback(loaded) },
-                    onClose: { session = nil }
-                )
+            // The cover keys on "a player is open". A recovered session swaps
+            // the player view inside it and never closes the cover.
+            .fullScreenCover(isPresented: Binding(
+                get: { session != nil },
+                set: { if !$0 { session = nil } }
+            )) {
+                if let loaded = session {
+                    CargoIOSMoviePlayerView(
+                        session: loaded, startPosition: startPosition, request: openedRequest,
+                        recoveries: recoveries,
+                        onCheckpoint: { position, completed in
+                            await model.savePlaybackPosition(loaded, position: position, completed: completed)
+                        },
+                        onRecover: { position in await recover(from: loaded, at: position) },
+                        onFinish: { await model.closePlayback(loaded) },
+                        onClose: { session = nil }
+                    )
+                    .id(loaded.id)
+                }
             }
             .alert("Can’t Start Playback", isPresented: Binding(
                 get: { error != nil },
@@ -73,6 +86,19 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                 Text(error ?? "")
             }
     }
+
+    /// Opens a new session for the same item and resumes at `position`.
+    private func recover(from old: CargoRemotePlaybackSession, at position: Double) async -> Bool {
+        guard session?.id == old.id, let fresh = await model.restartPlayback(old) else { return false }
+        guard session?.id == old.id else {
+            await model.closePlayback(fresh)
+            return false
+        }
+        startPosition = position > 0 ? position : nil
+        recoveries += 1
+        session = fresh
+        return true
+    }
 }
 
 struct CargoIOSMoviePlayerView: View {
@@ -80,7 +106,12 @@ struct CargoIOSMoviePlayerView: View {
     let startPosition: Double?
     /// What this player opened. It lets Send to move the title to a screen.
     var request: CargoPlaybackRequest?
+    /// New sessions this player had after the resident lost one. Above zero,
+    /// the player opens in its "Reconnecting" state.
+    var recoveries = 0
     let onCheckpoint: (Double, Bool) async -> Bool
+    /// Opens a new session for the same item at a position. False: refused.
+    let onRecover: (Double) async -> Bool
     let onFinish: () async -> Void
     let onClose: () -> Void
 
@@ -107,6 +138,9 @@ struct CargoIOSMoviePlayerView: View {
     @State private var isScrubbing = false
     @State private var playhead = 0.0
     @State private var playbackSpeed: Float = 1
+    @State private var reconnecting = false
+    @State private var stallStartedAt: Date?
+    @State private var recoveryTask: Task<Void, Never>?
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
     private var subtitlePreferenceValue = "system"
 
@@ -143,7 +177,7 @@ struct CargoIOSMoviePlayerView: View {
                     .accessibilityHidden(true)
                     .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
                         if status == .readyToPlay { itemReady = true }
-                        if status == .failed { showFailure() }
+                        if status == .failed { handleTrouble(.itemFailed) }
                     }
                     .onReceive(player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)) {
                         isPlaying = $0 != .paused
@@ -152,7 +186,15 @@ struct CargoIOSMoviePlayerView: View {
                         for: AVPlayerItem.failedToPlayToEndTimeNotification,
                         object: item
                     ).receive(on: DispatchQueue.main)) { _ in
-                        showFailure()
+                        handleTrouble(.itemFailed)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(
+                        for: AVPlayerItem.newErrorLogEntryNotification,
+                        object: item
+                    ).receive(on: DispatchQueue.main)) { _ in
+                        guard let event = item.errorLog()?.events.last,
+                              CargoPlaybackRecovery.isSessionGone(statusCode: event.errorStatusCode) else { return }
+                        handleTrouble(.sessionGone)
                     }
                     .onReceive(NotificationCenter.default.publisher(
                         for: AVPlayerItem.didPlayToEndTimeNotification,
@@ -185,6 +227,11 @@ struct CargoIOSMoviePlayerView: View {
                 }
                 .padding()
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            } else if reconnecting || (recoveries > 0 && !ready) {
+                ProgressView("Reconnecting to \(model.residentDisplayName)…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .allowsHitTesting(false)
             } else if !ready {
                 ProgressView(startPosition == nil || startPosition == 0 || startOver
                     ? "Opening Player…" : "Preparing to Resume…")
@@ -255,6 +302,7 @@ struct CargoIOSMoviePlayerView: View {
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
             if controlsVisible, !isScrubbing { refreshPlayhead() }
+            watchForStall(now: now)
             // The sleep timer pauses this player. The position saves with the next checkpoint.
             if let sleepTimer, sleepTimer.isDue(at: now) {
                 self.sleepTimer = nil
@@ -274,6 +322,7 @@ struct CargoIOSMoviePlayerView: View {
             }
         }
         .onDisappear {
+            recoveryTask?.cancel()
             let report = checkpointPosition()
             let didComplete = completed
             healthMonitor?.stop()
@@ -614,6 +663,67 @@ struct CargoIOSMoviePlayerView: View {
                 return nil
             }
             return CargoIOSSubtitleTrack(languageCode: languageCode, title: option.displayName)
+        }
+    }
+
+    /// A long stall can mean the resident restarted. Check the stream then.
+    private func watchForStall(now: Date) {
+        guard ready, failure == nil, !completed, let player,
+              player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+            stallStartedAt = nil
+            return
+        }
+        let since = stallStartedAt ?? now
+        stallStartedAt = since
+        if now.timeIntervalSince(since) >= CargoPlaybackRecovery.stallSeconds {
+            handleTrouble(.stalled)
+        }
+    }
+
+    /// Checks the stream after a failure, a 410 or a long stall (#195). A gone
+    /// session gets a new one at the current position, with no tap. A resident
+    /// that does not answer gets `giveUpSeconds`, then the failure names it.
+    private func handleTrouble(_ trigger: CargoPlaybackRecovery.Trigger) {
+        guard recoveryTask == nil, failure == nil, !completed else { return }
+        guard let url = URL(string: session.playbackURL) else {
+            showFailure()
+            return
+        }
+        var position = startPosition ?? 0
+        if ready, let seconds = player?.currentTime().seconds, seconds.isFinite, seconds > 0 { position = seconds }
+        let resumeAt = position
+        recoveryTask = Task {
+            var sawOutage = false
+            let action = await CargoPlaybackRecovery.decide(
+                trigger: trigger,
+                recoveries: recoveries,
+                check: { await CargoPlaybackRecovery.check(url) },
+                onWaiting: {
+                    sawOutage = true
+                    reconnecting = true
+                }
+            )
+            guard !Task.isCancelled else { return }
+            switch action {
+            case .recreate:
+                reconnecting = true
+                player?.pause()
+                // On success the presentation swaps in a new player view.
+                if await onRecover(resumeAt) { return }
+                reconnecting = false
+                fail("Cargo could not restart this stream. Open the title again.")
+            case .keepPlaying:
+                reconnecting = false
+                stallStartedAt = nil
+            case .fail, .wait:
+                reconnecting = false
+                if sawOutage {
+                    fail("Can’t reach \(model.residentDisplayName). Check that the Mac is awake and Cargo is open.")
+                } else {
+                    showFailure()
+                }
+            }
+            recoveryTask = nil
         }
     }
 
