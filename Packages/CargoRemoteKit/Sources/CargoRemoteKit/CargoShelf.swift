@@ -48,14 +48,16 @@ public enum CargoShelfSort: String, Codable, CaseIterable, Equatable, Sendable {
     public func ordered<Item>(
         _ items: [Item], added: (Item) -> Date, title: (Item) -> String, year: (Item) -> Int?
     ) -> [Item] {
-        let byTitle: (Item, Item) -> Bool = { title($0).localizedStandardCompare(title($1)) == .orderedAscending }
-        return items.enumerated().sorted { lhs, rhs in
+        // Sort keys once: `sorted` takes an escaping comparator, which may not
+        // capture the non-escaping key functions.
+        let keyed = items.map { (item: $0, added: added($0), title: title($0), year: year($0)) }
+        return keyed.enumerated().sorted { lhs, rhs in
             let (a, b) = (lhs.element, rhs.element)
             switch self {
-            case .added: if added(a) != added(b) { return added(a) > added(b) }
-            case .oldest: if added(a) != added(b) { return added(a) < added(b) }
+            case .added: if a.added != b.added { return a.added > b.added }
+            case .oldest: if a.added != b.added { return a.added < b.added }
             case .year:
-                switch (year(a), year(b)) {
+                switch (a.year, b.year) {
                 case (let x?, let y?) where x != y: return x > y
                 case (_?, nil): return true
                 case (nil, _?): return false
@@ -63,10 +65,12 @@ public enum CargoShelfSort: String, Codable, CaseIterable, Equatable, Sendable {
                 }
             case .title: break
             }
-            if byTitle(a, b) { return true }
-            if byTitle(b, a) { return false }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
+            switch a.title.localizedStandardCompare(b.title) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: return lhs.offset < rhs.offset
+            }
+        }.map(\.element.item)
     }
 }
 
