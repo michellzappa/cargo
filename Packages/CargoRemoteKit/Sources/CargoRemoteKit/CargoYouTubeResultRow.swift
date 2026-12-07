@@ -5,6 +5,8 @@ import Foundation
 public struct CargoYouTubeResultRow: Identifiable, Equatable, Sendable {
     public let id: String
     public let videoID: String
+    public let extensionID: String?
+    public let sourceID: String?
     public let title: String
     public let channel: String?
     /// `4:05` or `1:02:03`. Nil when the source gave no duration.
@@ -18,11 +20,23 @@ public struct CargoYouTubeResultRow: Identifiable, Equatable, Sendable {
     /// The text of the LIVE badge. One word for every screen.
     public static let liveBadgeText = "LIVE"
 
-    /// Nil for a hit that is not a YouTube video.
+    public var isExtensionVideo: Bool { extensionID != nil && sourceID != nil }
+
+    /// Nil for a hit that is neither a YouTube video nor an extension video.
     public init?(hit: CargoSearchHit, now: Date = Date()) {
-        guard case .youtubeVideo(let videoID) = hit.ref else { return nil }
+        switch hit.ref {
+        case .youtubeVideo(let videoID):
+            self.videoID = videoID
+            self.extensionID = nil
+            self.sourceID = nil
+        case .extensionVideo(let extensionID, let sourceID, let videoID):
+            self.videoID = videoID
+            self.extensionID = extensionID
+            self.sourceID = sourceID
+        case .release, .chillEpisode:
+            return nil
+        }
         id = hit.id
-        self.videoID = videoID
         title = hit.title
         let trimmedChannel = hit.channel?.trimmingCharacters(in: .whitespacesAndNewlines)
         channel = (trimmedChannel?.isEmpty ?? true) ? nil : trimmedChannel
@@ -39,7 +53,12 @@ public struct CargoYouTubeResultRow: Identifiable, Equatable, Sendable {
     }
 
     /// The ID that Play now sends where a Library item ID goes.
-    public var playID: String { CargoYouTubePlayID.id(forVideo: videoID) }
+    public var playID: String {
+        if let extensionID, let sourceID {
+            return CargoExtensionVideoPlayID.id(extensionID: extensionID, sourceID: sourceID, videoID: videoID)
+        }
+        return CargoYouTubePlayID.id(forVideo: videoID)
+    }
 
     /// `Channel · 4:05 · 3 days ago`, with the parts that exist.
     public var detailLine: String {

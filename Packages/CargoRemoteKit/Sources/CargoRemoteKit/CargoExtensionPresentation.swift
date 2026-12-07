@@ -179,6 +179,38 @@ extension CargoRemoteSnapshot {
         }
     }
 
+    /// Extension catalogs grouped by declared `group` (falling back to the extension name).
+    public static func groupedExtensionCatalogSources(
+        _ extensions: [CargoRemoteExtensionSummary], kind: CargoDiscoverKind
+    ) -> [(title: String, sources: [CargoDiscoverQuerySource])] {
+        var order: [String] = []
+        var grouped: [String: [CargoDiscoverQuerySource]] = [:]
+        for summary in extensions where summary.enabled && summary.online {
+            for catalog in summary.catalogs where catalog.kinds.isEmpty || catalog.kinds.contains(kind.mediaType) {
+                let groupTitle = catalog.group.flatMap {
+                    let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty ? nil : trimmed
+                } ?? summary.name
+                if grouped[groupTitle] == nil { order.append(groupTitle) }
+                grouped[groupTitle, default: []].append(
+                    .extensionCatalog(extensionID: summary.id, catalogID: catalog.id, name: catalog.name)
+                )
+            }
+        }
+        return order.compactMap { title in
+            guard let sources = grouped[title], !sources.isEmpty else { return nil }
+            return (title: title, sources: sources)
+        }
+    }
+
+    /// Looks up the extension catalog metadata for a Discover source when available.
+    public static func extensionCatalog(
+        for source: CargoDiscoverQuerySource, in extensions: [CargoRemoteExtensionSummary]
+    ) -> CargoExtensionCatalog? {
+        guard case .extensionCatalog(let extensionID, let catalogID, _) = source else { return nil }
+        return extensions.first { $0.id == extensionID }?.catalogs.first { $0.id == catalogID }
+    }
+
     /// The extension actions the title menu lists for a title.
     public func titleExtensionActions(for state: CargoTitleState) -> [CargoTitleExtensionAction] {
         CargoTitleExtensionAction.matching(extensions ?? [], mediaType: state.ref.mediaType)

@@ -55,7 +55,7 @@ Cargo separates private device control, Apple TV wake, and public browser sharin
 You do not need Put.io or Chill to use Cargo.
 
 - **Existing local folders and video shelves:** Choose your media folder in **Settings → Library**. Cargo indexes Movies, TV Shows, and local video shelves without moving or renaming existing files, adds metadata and posters from TMDB (or frame thumbnails and durations for local video shelves), pre-scans MKV key frames, and checks file health in the background.
-- **YouTube (API key + local tools):** Search YouTube or browse Cargo's private on-resident **YouTube Discover** mix, stream any video or live stream with **Play now**, **Get** videos to the `YouTube` shelf with thumbnails and captions, or **Follow** channels for new uploads.
+- **YouTube and extension video sources:** Search YouTube or browse Cargo's private on-resident **YouTube Discover** mix, stream any video or live stream with **Play now**, **Get** videos to the `YouTube` shelf with thumbnails and captions, or **Follow** channels for new uploads. Registered `cargo.ext.v1` extensions with `videoSources` feed the same Discover mix, Live Now row, search, and resident-relayed **Play now** (HLS proxy, MP4/WebM segmentation, and external WebVTT captions).
 - **Optional Put.io and Chill acquisition:** Find a title in Discover, your Watchlist, or Import from Link, send a release from Chill to Put.io with **Get**, let the resident download and verify it into `_Inbox`, and organize it into your Library with subtitles.
 
 ```text
@@ -185,7 +185,7 @@ A few deliberate rules shape how lists and files behave:
 | **Screen** | A device that plays media and reports player state, such as an Apple TV or an iPhone with its player open. |
 | **Source** | An external searcher or downloader registered on the resident, such as Chill, Put.io, or YouTube. |
 | **Get** | The title or video action that fetches a movie, season, episode (via Chill + Put.io), or YouTube video (via `yt-dlp`) into your Library. |
-| **Play now** | Streams a YouTube video or live stream directly through the resident without downloading it to the library. |
+| **Play now** | Streams a YouTube or extension video or live stream directly through the resident without downloading it to the library. |
 | **`_Inbox`** | The staging folder inside your library root where Put.io downloads land as `.part` files and wait to be verified and organized. |
 | **Shelf** | A folder beside `Movies` and `TV Shows` (such as `Documentaries`, `YouTube`, or a local video shelf) with its own icon, sort order, and clean-up options. |
 | **Keep Forever** | A flag on a Leaving Soon title that stops automatic watched clean-up from moving it to Trash. |

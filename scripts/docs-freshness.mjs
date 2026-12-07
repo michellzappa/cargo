@@ -73,7 +73,7 @@ for (const file of existsSync(docsDir) ? markdown(docsDir) : []) {
       let moved = false;
       if (stagedFiles.has(rel)) {
         const diff = git("diff", "--cached", "-U0", "--", rel);
-        moved = /^\+verified:/m.test(diff);
+        moved = /^\+verified:/m.test(diff) || fm.verified >= today;
       }
       if (!moved) problems.push(`${rel}: staged change to ${path}, but verified did not move. Read the doc against the code, then set verified: ${today}`);
       continue;

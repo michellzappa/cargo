@@ -49,11 +49,27 @@ enum CargoYouTubeLive {
 
     /// The master playlist of a live session. It lists the one video variant and the audio playlist
     /// (when audio is a separate playlist). Every URL points at the resident.
-    static func masterPlaylist(stream: CargoYouTubeStream, sessionID: String) -> String {
+    static func masterPlaylist(
+        stream: CargoYouTubeStream,
+        sessionID: String,
+        subtitleTracks: [TheaterSubtitleTrack] = []
+    ) -> String {
         func url(_ name: String) -> String { "/v1/playback/stream/\(name)?session=\(sessionID)" }
         var lines = ["#EXTM3U", "#EXT-X-VERSION:6", "#EXT-X-INDEPENDENT-SEGMENTS"]
         var info = "#EXT-X-STREAM-INF:BANDWIDTH=\(stream.bitsPerSecond ?? 4_000_000)"
         if let width = stream.width, let height = stream.height { info += ",RESOLUTION=\(width)x\(height)" }
+        if !subtitleTracks.isEmpty {
+            for track in subtitleTracks {
+                let name = track.label
+                    .replacingOccurrences(of: "\\", with: "\\\\")
+                    .replacingOccurrences(of: "\"", with: "\\\"")
+                let language = track.language.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+                lines.append(
+                    "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",NAME=\"\(name)\",LANGUAGE=\"\(language)\",DEFAULT=NO,AUTOSELECT=YES,URI=\"\(url("subtitles/\(track.id).m3u8"))\""
+                )
+            }
+            info += ",SUBTITLES=\"captions\""
+        }
         if stream.audioURL != nil {
             lines.append(
                 "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"\(url(playlistName(track: audio)))\""

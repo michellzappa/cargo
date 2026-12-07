@@ -68,8 +68,15 @@ enum CargoDiscoverPill: Hashable, Identifiable {
         }
     }
 
-    static func available(youtubeReady: Bool) -> [CargoDiscoverPill] {
-        CargoDiscoverKind.allCases.map(CargoDiscoverPill.kind) + (youtubeReady ? [.youtube] : [])
+    static func available(youtubeReady: Bool, hasVideoSources: Bool = false) -> [CargoDiscoverPill] {
+        CargoDiscoverKind.allCases.map(CargoDiscoverPill.kind) + ((youtubeReady || hasVideoSources) ? [.youtube] : [])
+    }
+
+    static func label(for pill: CargoDiscoverPill, youtubeReady: Bool, hasVideoSources: Bool) -> String {
+        switch pill {
+        case .kind(let kind): kind.title
+        case .youtube: (!youtubeReady && hasVideoSources) ? "Video" : CargoDiscoverScope.youtube.label
+        }
     }
 
     /// The selected pill: YouTube in the YouTube scope, else the title kind.

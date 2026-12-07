@@ -64,7 +64,7 @@ struct CargoIMDbLiteBrowseView: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .onChange(of: searchPresented) { _, _ in leaveDismissedSearch() }
-        .onChange(of: model.isYouTubeReady) { _, ready in
+        .onChange(of: model.hasVideoDiscover) { _, ready in
             if !ready, scope == .youtube { changeScope(.titles) }
         }
         .toolbar {
@@ -243,8 +243,15 @@ struct CargoIMDbLiteBrowseView: View {
                     get: { CargoDiscoverPill.selected(scope: scope, kind: browser.kind) },
                     set: { changePill($0) }
                 )) {
-                    ForEach(CargoDiscoverPill.available(youtubeReady: model.isYouTubeReady)) { pill in
-                        Text(pill.title).tag(pill)
+                    ForEach(CargoDiscoverPill.available(
+                        youtubeReady: model.isYouTubeReady,
+                        hasVideoSources: model.hasExtensionVideoSources
+                    )) { pill in
+                        Text(CargoDiscoverPill.label(
+                            for: pill,
+                            youtubeReady: model.isYouTubeReady,
+                            hasVideoSources: model.hasExtensionVideoSources
+                        )).tag(pill)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -573,10 +580,10 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var lookupResults: some View {
-        if scope == .youtube, model.isYouTubeReady, lookup.query.isEmpty, query.isEmpty {
+        if scope == .youtube, model.hasVideoDiscover, lookup.query.isEmpty, query.isEmpty {
             CargoYouTubeDiscoverRows(playback: $openingPlayback)
         }
-        if scope == .youtube, model.isYouTubeReady, !lookup.query.isEmpty {
+        if scope == .youtube, model.hasVideoDiscover, !lookup.query.isEmpty {
             HStack {
                 Button("Add This Search to Discover") {
                     let text = lookup.query
@@ -689,12 +696,12 @@ struct CargoIMDbLiteBrowseView: View {
         } else if !hits.isEmpty {
             if viewMode == .posters {
                 CargoPosterGrid {
-                    ForEach(visibleHits) { hit in
+                    ForEach(visibleHits, id: \.rowKey) { hit in
                         posterTile(hit)
                     }
                 }
             } else {
-                ForEach(visibleHits) { hit in
+                ForEach(visibleHits, id: \.rowKey) { hit in
                     titleRow(hit)
                     Divider()
                 }
@@ -732,7 +739,7 @@ struct CargoIMDbLiteBrowseView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Button { selectedDetail = detail(for: hit) } label: {
                 HStack(alignment: .top, spacing: 10) {
-                    CargoPosterImage(urlString: hit.posterURL, cornerRadius: 6)
+                    CargoPosterImage(urlString: hit.stillURL ?? hit.posterURL, cornerRadius: 6)
                         .frame(width: 44, height: 66)
                         .clipped()
                         .overlay(alignment: .topTrailing) {
@@ -787,7 +794,7 @@ struct CargoIMDbLiteBrowseView: View {
             { model.requestedLibraryItem = item }
         }
         return CargoPosterCard(
-            title: hit.title, subtitle: subtitle(for: hit), posterURL: hit.posterURL, marks: marks(for: hit),
+            title: hit.title, subtitle: subtitle(for: hit), posterURL: hit.stillURL ?? hit.posterURL, marks: marks(for: hit),
             onOpen: { selectedDetail = detail(for: hit) }, onOpenLibrary: openLibrary
         )
         .contextMenu { titleMenu(hit) }
@@ -1065,8 +1072,8 @@ struct CargoIMDbLiteBrowseView: View {
             if page == 1 {
                 hits = response.results
             } else {
-                var seen = Set(hits.map(\.id))
-                hits.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
+                var seen = Set(hits.map(\.rowKey))
+                hits.append(contentsOf: response.results.filter { seen.insert($0.rowKey).inserted })
             }
             nextPage = response.nextPage.flatMap { $0 > page ? $0 : nil }
             cachedAt = [cachedAt, response.cachedAt].compactMap { $0 }.min()

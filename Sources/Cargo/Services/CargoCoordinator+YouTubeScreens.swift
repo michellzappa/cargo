@@ -11,6 +11,12 @@ extension CargoCoordinator {
         return youtubeQuickStatus().isReady
     }
 
+    /// True when either YouTube or an extension video source is available.
+    var dashboardHasVideoDiscover: Bool {
+        if let snapshot = remoteClientSession.snapshot { return snapshot.hasVideoDiscover }
+        return youtubeQuickStatus().isReady || !extensionRegistry.enabledVideoSources().isEmpty
+    }
+
     /// Searches YouTube. A pasted YouTube link returns its one video.
     func searchYouTube(query: String) async throws -> [CargoYouTubeResultRow] {
         let hits: [CargoSearchHit]
@@ -151,9 +157,10 @@ extension CargoCoordinator {
         return CargoRemoteAPIClient(baseURL: base, token: token)
     }
 
-    /// The Play now row action. Nil when the resident lacks the tools.
+    /// The Play now row action. Nil when the resident lacks streaming support for this item.
     func playNowRowAction(_ row: CargoYouTubeResultRow) -> RowAction? {
-        guard dashboardYouTubeReady else { return nil }
+        let ready = row.isExtensionVideo ? dashboardHasVideoDiscover : dashboardYouTubeReady
+        guard ready else { return nil }
         return RowAction(title: CargoTitleMenu.playNow.title, choices: { [weak self] in self?.playNowChoices(row) ?? [] }) {}
     }
 

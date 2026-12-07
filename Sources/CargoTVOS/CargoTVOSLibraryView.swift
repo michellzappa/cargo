@@ -57,7 +57,7 @@ struct CargoTVOSShelvesView: View {
             .cargoScreenBackground()
             .cargoTitleDestination()
             // A launch from the saved snapshot is ready before it connects. Load again once it connects.
-            .task(id: model.isYouTubeReady && model.isConnected) {
+            .task(id: model.hasVideoDiscover && model.isConnected) {
                 guard model.isConnected else { return }
                 if model.youtubeDiscoverState == nil { await model.loadYouTubeDiscover(refresh: false) }
             }
@@ -512,7 +512,7 @@ struct CargoTVOSSearchView: View {
             .prefix(8).map { $0 }
     }
 
-    private var showsYouTube: Bool { scope == .youtube && model.isYouTubeReady }
+    private var showsYouTube: Bool { scope == .youtube && model.hasVideoDiscover }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -549,8 +549,8 @@ struct CargoTVOSSearchView: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .searchable(text: $query, prompt: showsYouTube ? "Search YouTube or paste a link" : "Movies and shows")
-            .modifier(CargoTVOSSearchScopes(scope: $scope, enabled: model.isYouTubeReady))
+            .searchable(text: $query, prompt: showsYouTube ? "Search Video or paste a link" : "Movies and shows")
+            .modifier(CargoTVOSSearchScopes(scope: $scope, enabled: model.hasVideoDiscover))
             .searchSuggestions {
                 if !showsYouTube {
                     ForEach(suggestions, id: \.self) { name in
@@ -565,7 +565,7 @@ struct CargoTVOSSearchView: View {
                     remember()
                 }
             }
-            .onChange(of: model.isYouTubeReady) { _, ready in
+            .onChange(of: model.hasVideoDiscover) { _, ready in
                 if !ready { scope = .titles }
             }
             .cargoScreenBackground()

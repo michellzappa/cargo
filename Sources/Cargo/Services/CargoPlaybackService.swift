@@ -80,6 +80,8 @@ struct CargoPlaybackSessionRecord: Sendable {
     /// here and replaces them when YouTube answers HTTP 403. Such a session
     /// saves no position and no viewing event.
     var youtube: CargoYouTubeStream?
+    /// External VTT caption URLs mapped by synthetic subtitle track ID for extension streams.
+    var extensionCaptionURLs: [String: URL] = [:]
     /// What the client said it decodes. Nil for an older client.
     var capabilities: CargoPlaybackCapabilities? = nil
     /// The CODECS and VIDEO-RANGE of the master playlist (cargo#441). Nil
@@ -128,12 +130,19 @@ struct CargoPlaybackSessionRecord: Sendable {
 
 actor CargoPlaybackSessionStore {
     static let sessionLifetime: TimeInterval = 6 * 60 * 60
+    typealias ExtensionVideoResolver = @Sendable (CargoExtensionVideoPlayID.Target) async throws -> (
+        stream: CargoYouTubeStream,
+        skipSegments: [CargoSkipSegment],
+        subtitles: [TheaterSubtitleTrack],
+        captionURLs: [String: URL]
+    )
 
     private let mediaEngine: TheaterMediaEngine
     private let vodHLS: CargoVODHLS
     private let now: () -> Date
     private let youtubeResolver: @Sendable (String) async throws -> CargoYouTubeStream
     private let youtubeToolCheck: @Sendable () throws -> Void
+    private let extensionVideoResolver: ExtensionVideoResolver
     /// The sponsor segments of a video (SponsorBlock). Empty when the setting is off.
     private let sponsorSegments: @Sendable (String, URL?) async -> [CargoSkipSegment]
     /// The intro, recap, credits and preview markers of a Library file (#334). Empty when none are known.
@@ -154,6 +163,9 @@ actor CargoPlaybackSessionStore {
         now: @escaping () -> Date = Date.init,
         youtubeResolver: @escaping @Sendable (String) async throws -> CargoYouTubeStream = { try await CargoYouTubeRunner.resolve(videoID: $0) },
         youtubeToolCheck: @escaping @Sendable () throws -> Void = { try CargoYouTubeRunner.requireTools() },
+        extensionVideoResolver: @escaping ExtensionVideoResolver = { _ in
+            throw CargoExtensionVideoRelayError.unsupportedFormat
+        },
         sponsorSegments: @escaping @Sendable (String, URL?) async -> [CargoSkipSegment] = { _, _ in [] },
         introMarkers: @escaping @Sendable (CargoRemotePlaybackTarget, Double?) async -> [CargoSkipSegment] = { _, _ in [] },
         youtubeSegmentMaker: @escaping @Sendable (CargoYouTubeStream, Double, Double, URL) async -> CargoYouTubeSegmenter.Outcome = {
@@ -163,6 +175,7 @@ actor CargoPlaybackSessionStore {
     ) {
         self.liveFetch = liveFetch
         self.youtubeToolCheck = youtubeToolCheck
+        self.extensionVideoResolver = extensionVideoResolver
         self.sponsorSegments = sponsorSegments
         self.introMarkers = introMarkers
         self.mediaEngine = mediaEngine
@@ -216,6 +229,66 @@ actor CargoPlaybackSessionStore {
         )
     }
 
+    /// Starts an extension video stream through the resident relay.
+    func createExtensionVideo(target targetID: CargoExtensionVideoPlayID.Target) async throws -> CargoRemotePlaybackSession {
+        let resolved = try await extensionVideoResolver(targetID)
+        let stream = resolved.stream
+        let duration: Double? = stream.isLive ? nil : (stream.durationSeconds > 0 ? stream.durationSeconds : nil)
+        let probe = TheaterMediaProbe(
+            durationSeconds: duration,
+            fileSizeBytes: 0,
+            containerFormat: stream.isHLSProxy ? "mp4" : "mp4",
+            videoCodec: "h264",
+            audioCodec: "aac",
+            audioChannels: 2,
+            width: stream.width,
+            height: stream.height,
+            embeddedSubtitles: []
+        )
+        let target = CargoRemotePlaybackTarget(
+            libraryItemID: CargoExtensionVideoPlayID.id(
+                extensionID: targetID.extensionID,
+                sourceID: targetID.sourceID,
+                videoID: targetID.videoID
+            ),
+            season: nil,
+            episode: nil,
+            title: stream.title,
+            fileURL: URL(fileURLWithPath: "/dev/null"),
+            scopeRoot: URL(fileURLWithPath: "/dev/null"),
+            didStartSecurityScope: false
+        )
+        if stream.isHLSProxy {
+            return makeSession(
+                target: target,
+                engineToken: TheaterToken.generate(),
+                probe: probe,
+                mode: .hls,
+                tracks: resolved.subtitles,
+                hlsTimestampPTS: nil,
+                hlsPlan: nil,
+                youtube: stream,
+                extensionCaptionURLs: resolved.captionURLs,
+                skipSegments: resolved.skipSegments
+            )
+        }
+        guard let plan = CargoHLSPlan(duration: stream.durationSeconds) else {
+            throw CargoExtensionVideoRelayError.unsupportedFormat
+        }
+        return makeSession(
+            target: target,
+            engineToken: TheaterToken.generate(),
+            probe: probe,
+            mode: .hls,
+            tracks: resolved.subtitles,
+            hlsTimestampPTS: resolved.subtitles.isEmpty ? nil : 0,
+            hlsPlan: plan,
+            youtube: stream,
+            extensionCaptionURLs: resolved.captionURLs,
+            skipSegments: resolved.skipSegments
+        )
+    }
+
     /// A live stream has no length and no plan. The session serves a master playlist and the resident
     /// proxies the two media playlists and every segment (`livePlaylist`, `liveSegment`). It keeps no
     /// position and no watched mark, because no playback writer exists for a YouTube play ID.
@@ -252,21 +325,22 @@ actor CargoPlaybackSessionStore {
         )
     }
 
-    /// The master playlist of a live session. Nil for any other session.
+    /// The master playlist of an HLS proxy session. Nil for any other session.
     func liveMasterPlaylist(for id: String) -> String? {
-        guard let record = record(for: id), let stream = record.youtube, stream.isLive else { return nil }
-        return CargoYouTubeLive.masterPlaylist(stream: stream, sessionID: id)
+        guard let record = record(for: id), let stream = record.youtube, stream.isHLSProxy else { return nil }
+        return CargoYouTubeLive.masterPlaylist(stream: stream, sessionID: id, subtitleTracks: record.subtitleTracks)
     }
 
-    /// One media playlist of a live session, with its segment lines pointed at the resident. When YouTube
-    /// answers HTTP 403, the URLs expired: the resident reads the video again once and tries once more.
+    /// One media playlist of an HLS proxy session, with its segment lines pointed at the resident.
     func livePlaylist(for id: String, track: String) async -> String? {
-        guard var stream = record(for: id)?.youtube, stream.isLive else { return nil }
+        guard var stream = record(for: id)?.youtube, stream.isHLSProxy else { return nil }
         for attempt in 0..<2 {
             guard let url = track == CargoYouTubeLive.video ? stream.videoURL : stream.audioURL,
-                  let response = await liveFetch(url, stream.headers) else { return nil }
+                  let response = await proxyFetch(url, stream: stream, maxBytes: CargoExtensionVideoRelay.maxPlaylistBytes) else {
+                return nil
+            }
             if response.status == 403, attempt == 0 {
-                guard let fresh = await refreshLive(session: id, stale: stream) else { return nil }
+                guard let fresh = await refreshStream(session: id, stale: stream) else { return nil }
                 stream = fresh
                 continue
             }
@@ -274,21 +348,26 @@ actor CargoPlaybackSessionStore {
                   let text = String(data: response.data, encoding: .utf8), text.hasPrefix("#EXTM3U"),
                   sessions[id] != nil else { return nil }
             let result = CargoYouTubeLive.rewrite(text, base: url, track: track, sessionID: id)
+            if stream.isExtensionStream, !CargoExtensionVideoRelay.arePublicSegmentURLs(result.segments) {
+                return nil
+            }
             liveSegments[id] = CargoYouTubeLive.trimmed((liveSegments[id] ?? [:]).merging(result.segments) { _, new in new })
             return result.text
         }
         return nil
     }
 
-    /// One segment of a live session. The resident fetches it from YouTube at the request, with the same
-    /// 403 rule as `livePlaylist`.
+    /// One segment of an HLS proxy session. The resident fetches it at the request, with the same 403 rule.
     func liveSegment(for id: String, name: String) async -> (data: Data, contentType: String)? {
-        guard var stream = record(for: id)?.youtube, stream.isLive,
+        guard var stream = record(for: id)?.youtube, stream.isHLSProxy,
               let track = CargoYouTubeLive.track(ofSegmentName: name) else { return nil }
         for attempt in 0..<2 {
-            guard let url = liveSegments[id]?[name], let response = await liveFetch(url, stream.headers) else { return nil }
+            guard let url = liveSegments[id]?[name],
+                  let response = await proxyFetch(url, stream: stream, maxBytes: CargoExtensionVideoRelay.maxSegmentBytes) else {
+                return nil
+            }
             if response.status == 403, attempt == 0 {
-                guard let fresh = await refreshLive(session: id, stale: stream) else { return nil }
+                guard let fresh = await refreshStream(session: id, stale: stream) else { return nil }
                 stream = fresh
                 // The new playlist holds the new URL of this segment.
                 _ = await livePlaylist(for: id, track: track)
@@ -301,11 +380,26 @@ actor CargoPlaybackSessionStore {
         return nil
     }
 
-    /// Reads a live video again and keeps the new URLs on the session. Another request may have done it
-    /// already: then the session holds a newer stream and the resident uses that.
-    private func refreshLive(session id: String, stale: CargoYouTubeStream) async -> CargoYouTubeStream? {
+    private func proxyFetch(_ url: URL, stream: CargoYouTubeStream, maxBytes: Int) async -> CargoYouTubeLiveResponse? {
+        if stream.isExtensionStream {
+            return await CargoExtensionVideoRelay.safeFetch(url, headers: stream.headers, maxBytes: maxBytes)
+        }
+        return await liveFetch(url, stream.headers)
+    }
+
+    /// Reads an expiring stream again and keeps the new URLs on the session.
+    private func refreshStream(session id: String, stale: CargoYouTubeStream) async -> CargoYouTubeStream? {
         if let current = sessions[id]?.youtube, current != stale { return current }
-        guard let fresh = try? await youtubeResolver(stale.videoID), fresh.isLive, sessions[id] != nil else { return nil }
+        if stale.isExtensionStream {
+            guard let target = CargoExtensionVideoPlayID.target(from: stale.videoID),
+                  let resolved = try? await extensionVideoResolver(target),
+                  sessions[id] != nil else { return nil }
+            sessions[id]?.youtube = resolved.stream
+            return resolved.stream
+        }
+        guard let fresh = try? await youtubeResolver(stale.videoID), fresh.isLive == stale.isLive, sessions[id] != nil else {
+            return nil
+        }
         sessions[id]?.youtube = fresh
         return fresh
     }
@@ -526,8 +620,21 @@ actor CargoPlaybackSessionStore {
     }
 
     func webVTTData(for id: String, trackID: String) async -> Data? {
-        guard let record = record(for: id), record.mode == .hls,
-              let timestamp = record.hlsTimestampPTS,
+        guard let record = record(for: id), record.mode == .hls else { return nil }
+        if let captionURL = record.extensionCaptionURLs[trackID] {
+            guard let response = await CargoExtensionVideoRelay.safeFetch(
+                captionURL,
+                headers: record.youtube?.headers ?? [:],
+                maxBytes: CargoExtensionVideoRelay.maxCaptionBytes
+            ), (200..<300).contains(response.status) else {
+                return nil
+            }
+            if let timestamp = record.hlsTimestampPTS, let mapped = Self.addTimestampMap(to: response.data, pts: timestamp) {
+                return mapped
+            }
+            return response.data
+        }
+        guard let timestamp = record.hlsTimestampPTS,
               let track = record.subtitleTracks.first(where: { $0.id == trackID }),
               let source = await mediaEngine.webVTTData(
                 for: track,
@@ -569,15 +676,8 @@ actor CargoPlaybackSessionStore {
         var outcome = await youtubeSegmentMaker(stream, start, length, file)
         if outcome == .forbidden {
             // Another segment may have refreshed the URLs while this one ran.
-            if let current = sessions[id]?.youtube, current != stream {
-                stream = current
-            } else if let fresh = try? await youtubeResolver(stream.videoID) {
-                guard sessions[id] != nil else { return nil }
-                sessions[id]?.youtube = fresh
-                stream = fresh
-            } else {
-                return nil
-            }
+            guard let fresh = await refreshStream(session: id, stale: stream) else { return nil }
+            stream = fresh
             outcome = await youtubeSegmentMaker(stream, start, length, file)
         }
         return outcome == .made ? file : nil
@@ -592,6 +692,7 @@ actor CargoPlaybackSessionStore {
         hlsTimestampPTS: Int64?,
         hlsPlan: CargoHLSPlan? = nil,
         youtube: CargoYouTubeStream? = nil,
+        extensionCaptionURLs: [String: URL] = [:],
         skipSegments: [CargoSkipSegment] = [],
         capabilities: CargoPlaybackCapabilities? = nil,
         hlsVariant: CargoHLSVariant? = nil,
@@ -617,6 +718,7 @@ actor CargoPlaybackSessionStore {
             hlsTimestampPTS: hlsTimestampPTS,
             hlsPlan: hlsPlan ?? (mode == .hls && !probe.canCopyVideoIntoHLS ? CargoHLSPlan(duration: probe.durationSeconds) : nil),
             youtube: youtube,
+            extensionCaptionURLs: extensionCaptionURLs,
             capabilities: capabilities,
             hlsVariant: hlsVariant,
             keepsDolbyVision: keepsDolbyVision

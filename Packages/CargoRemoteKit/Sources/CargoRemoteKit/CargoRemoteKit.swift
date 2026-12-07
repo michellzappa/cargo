@@ -744,8 +744,35 @@ public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable
     /// Set on a row of Returning from your library: the season that is newer than the Library holds.
     /// Nil on every other row, and omitted from the wire then.
     public let returningSeason: Int?
+    /// Optional episode fields for documentary anthology extension catalogs. Nil elsewhere.
+    public let episodeTitle: String?
+    public let season: Int?
+    public let episode: Int?
+    public let stillURL: String?
+    public let runtimeMinutes: Int?
+    public let airDate: String?
 
     public var id: String { "tmdb:\(mediaType.rawValue):\(tmdbID)" }
+
+    /// Distinct list row identity for anthology episode rows that share one parent show tmdbID.
+    public var rowKey: String {
+        guard season != nil || episode != nil || episodeTitle != nil else { return id }
+        return "\(id):s\(season ?? 0)e\(episode ?? 0):\(episodeTitle ?? "")"
+    }
+
+    /// Formatted anthology episode label, such as `S46E2 · Einstein's Quantum Riddle`.
+    public var episodeLabel: String? {
+        var parts: [String] = []
+        if let season, let episode {
+            parts.append("S\(season)E\(episode)")
+        } else if let episode {
+            parts.append("Ep \(episode)")
+        }
+        if let episodeTitle, !episodeTitle.isEmpty {
+            parts.append(episodeTitle)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     /// The caption of a Returning from your library row, such as "New season 3". Nil on every other row.
     public var newSeasonLabel: String? { returningSeason.map { "New season \($0)" } }
@@ -761,7 +788,13 @@ public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable
         tmdbRating: Double?,
         libraryItemID: String?,
         isWatchlisted: Bool,
-        returningSeason: Int? = nil
+        returningSeason: Int? = nil,
+        episodeTitle: String? = nil,
+        season: Int? = nil,
+        episode: Int? = nil,
+        stillURL: String? = nil,
+        runtimeMinutes: Int? = nil,
+        airDate: String? = nil
     ) {
         self.tmdbID = tmdbID
         self.imdbID = imdbID
@@ -774,6 +807,12 @@ public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable
         self.libraryItemID = libraryItemID
         self.isWatchlisted = isWatchlisted
         self.returningSeason = returningSeason
+        self.episodeTitle = episodeTitle
+        self.season = season
+        self.episode = episode
+        self.stillURL = stillURL
+        self.runtimeMinutes = runtimeMinutes
+        self.airDate = airDate
     }
 }
 

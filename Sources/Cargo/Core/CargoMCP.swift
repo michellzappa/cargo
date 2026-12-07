@@ -894,11 +894,13 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_youtube_seed_add",
-            description: "Add a seed to YouTube Discover: a topic (search text), a @handle or channel link, or a playlist link. The same seed again edits its weight and end date. A topic costs 100 quota units a day.",
+            description: "Add a seed to YouTube Discover: a topic (search text), a @handle or channel link, or a playlist link. The same seed again edits its options. A topic costs 100 quota units a day.",
             properties: [
                 "seed": ["type": "string", "description": "A topic, a @handle, a channel ID or link, or a playlist link."],
                 "boost": ["type": "boolean", "description": "Double the weight of the seed. Optional."],
-                "until": ["type": "string", "description": "Last day, YYYY-MM-DD. Optional."]
+                "until": ["type": "string", "description": "Last day, YYYY-MM-DD. Optional."],
+                "min_duration_seconds": ["type": "integer", "description": "Minimum video duration in seconds. Optional."],
+                "allow_back_catalog": ["type": "boolean", "description": "Keep back-catalog items older than 60 days. Optional."]
             ],
             required: ["seed"],
             arguments: { input in
@@ -906,6 +908,10 @@ enum CargoMCP {
                 var command = ["youtube", "seed", "add", seed]
                 if input["boost"] as? Bool == true { command.append("--boost") }
                 if let until = input["until"] as? String, !until.isEmpty { command += ["--until", until] }
+                if let minDuration = input["min_duration_seconds"] as? Int, minDuration > 0 {
+                    command += ["--min-duration", String(minDuration)]
+                }
+                if input["allow_back_catalog"] as? Bool == true { command.append("--back-catalog") }
                 return command
             }
         ),
@@ -1498,14 +1504,17 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_extensions",
-            description: "The cargo.ext.v1 extensions on the resident: local HTTP services that add Discover catalogs, title actions, jobs and hooks. list returns each extension with its online state and capabilities, never a URL or a token. refresh reads the manifests and jobs again. add registers the extension at a URL on this Mac (http://127.0.0.1:<port>) without a token: an extension that needs a token is added with cargoctl extensions add <url> --token in a terminal. This tool cannot remove an extension. catalog reads one page of an extension catalog. options lists what a picker title action offers for one title. run runs a title action for one title: a picker action needs option from options.",
+            description: "The cargo.ext.v1 extensions on the resident: local HTTP services that add Discover catalogs, video sources, title actions, jobs and hooks. list returns each extension with its online state and capabilities, never a URL or a token. refresh reads manifests and jobs again. add registers a local extension without a token. catalog reads one page of an extension catalog. video_feed, video_search, and video_channel read a declared video source. options and run inspect or invoke a title action.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "refresh", "add", "catalog", "options", "run"]],
+                "action": ["type": "string", "enum": ["list", "refresh", "add", "catalog", "video_feed", "video_search", "video_channel", "options", "run"]],
                 "id": ["type": "string", "description": "Extension ID. Optional for refresh."],
                 "url": ["type": "string", "description": "Extension base URL. Required for add."],
-                "target": ["type": "string", "description": "<extID>:<catalogID> for catalog, <extID>:<actionID> for options and run."],
+                "target": ["type": "string", "description": "<extID>:<catalogID> for catalog, <extID>:<sourceID> for video actions, <extID>:<actionID> for options and run."],
                 "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Media type. Default movie for catalog; required for options and run."],
                 "page": ["type": "integer", "description": "Catalog page, from 1."],
+                "cursor": ["type": "string", "description": "Pagination cursor for video_feed, video_search, or video_channel."],
+                "query": ["type": "string", "description": "Search query for video_search."],
+                "channel_id": ["type": "string", "description": "Channel ID for video_channel."],
                 "tmdb_id": ["type": "integer"],
                 "imdb_id": ["type": "string", "description": "IMDb ID such as tt0063350."],
                 "title": ["type": "string"],
@@ -1525,6 +1534,33 @@ enum CargoMCP {
                 case "add":
                     guard let url = input["url"] as? String, !url.isEmpty else { throw InvalidArguments(message: "add requires url.") }
                     return ["extensions", "add", url]
+                case "video_feed":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "video_feed requires target.")
+                    }
+                    var args = ["extensions", "video-feed", target]
+                    if let cursor = input["cursor"] as? String, !cursor.isEmpty { args += ["--cursor", cursor] }
+                    return args + options(input)
+                case "video_search":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "video_search requires target.")
+                    }
+                    guard let query = input["query"] as? String, !query.isEmpty else {
+                        throw InvalidArguments(message: "video_search requires query.")
+                    }
+                    var args = ["extensions", "video-search", target, query]
+                    if let cursor = input["cursor"] as? String, !cursor.isEmpty { args += ["--cursor", cursor] }
+                    return args + options(input)
+                case "video_channel":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "video_channel requires target.")
+                    }
+                    guard let channelID = input["channel_id"] as? String, !channelID.isEmpty else {
+                        throw InvalidArguments(message: "video_channel requires channel_id.")
+                    }
+                    var args = ["extensions", "video-channel", target, channelID]
+                    if let cursor = input["cursor"] as? String, !cursor.isEmpty { args += ["--cursor", cursor] }
+                    return args + options(input)
                 case "catalog", "options", "run":
                     guard let target = input["target"] as? String, !target.isEmpty else {
                         throw InvalidArguments(message: "\(action) requires target.")

@@ -23,12 +23,24 @@ private struct CargoTVOSYouTubeRow: View {
         model.snapshot?.youtubeGetState(videoID: row.videoID) ?? .available
     }
 
+    private var canPlay: Bool {
+        row.isExtensionVideo ? model.hasVideoDiscover : model.isYouTubeReady
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 40) {
-            NavigationLink(value: CargoTVOSYouTubeVideoRoute(videoID: row.videoID)) {
-                CargoTVOSArtwork(url: row.thumbnailURL, symbol: "play.rectangle")
-                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                    .frame(width: 520)
+            Group {
+                if row.isExtensionVideo {
+                    Button {
+                        Task { await model.playYouTube(row) }
+                    } label: {
+                        thumbnail
+                    }
+                } else {
+                    NavigationLink(value: CargoTVOSYouTubeVideoRoute(videoID: row.videoID)) {
+                        thumbnail
+                    }
+                }
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Open \(row.title)")
@@ -43,7 +55,7 @@ private struct CargoTVOSYouTubeRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                if case .inProgress(let job) = getState {
+                if !row.isExtensionVideo, case .inProgress(let job) = getState {
                     Text(job.statusLine)
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
@@ -53,19 +65,25 @@ private struct CargoTVOSYouTubeRow: View {
                     }
                 }
                 HStack(spacing: 24) {
-                    if model.isYouTubeReady {
+                    if canPlay {
                         Button(CargoTitleMenu.playNow.title, systemImage: CargoTitleMenu.playNow.symbolName) {
                             Task { await model.playYouTube(row) }
                         }
                         .cargoPrimaryButtonStyle()
                     }
-                    if !row.isLive { CargoTVOSYouTubeGetButton(videoID: row.videoID) }
+                    if !row.isLive && !row.isExtensionVideo { CargoTVOSYouTubeGetButton(videoID: row.videoID) }
                 }
                 .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .focusSection()
+    }
+
+    private var thumbnail: some View {
+        CargoTVOSArtwork(url: row.thumbnailURL, symbol: "play.rectangle")
+            .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+            .frame(width: 520)
     }
 }
 

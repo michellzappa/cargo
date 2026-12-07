@@ -875,9 +875,41 @@ final class CargoRemoteAPIRouter {
             )
             eventFeed.publish()
             return success(result, requestID: requestID)
+        case ("video", "feed"):
+            let videoProvider = try extensionVideoProvider()
+            let payload = try extensionBody(CargoExtensionVideoFeedRequest.self, from: request, maxBytes: 4096)
+            return success(
+                try await videoProvider.extensionVideoFeed(extensionID: extensionID, sourceID: targetID, request: payload),
+                requestID: requestID
+            )
+        case ("video", "search"):
+            let videoProvider = try extensionVideoProvider()
+            let payload = try extensionBody(CargoExtensionVideoSearchRequest.self, from: request, maxBytes: 4096)
+            guard !payload.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CargoRemoteAPIError.badRequest("Enter a search query first.")
+            }
+            return success(
+                try await videoProvider.searchExtensionVideo(extensionID: extensionID, sourceID: targetID, request: payload),
+                requestID: requestID
+            )
+        case ("video", "channel"):
+            let videoProvider = try extensionVideoProvider()
+            let payload = try extensionBody(CargoExtensionVideoChannelRequest.self, from: request, maxBytes: 4096)
+            guard CargoExtensionProtocol.isValidIdentifier(payload.channelID) else {
+                throw CargoRemoteAPIError.badRequest("Give a valid channelID.")
+            }
+            return success(
+                try await videoProvider.extensionVideoChannel(extensionID: extensionID, sourceID: targetID, request: payload),
+                requestID: requestID
+            )
         default:
             throw CargoRemoteAPIError.notFound
         }
+    }
+
+    private func extensionVideoProvider() throws -> CargoRemoteExtensionVideoProviding {
+        guard let provider = controller as? CargoRemoteExtensionVideoProviding else { throw CargoRemoteAPIError.notFound }
+        return provider
     }
 
     private func localExtensions(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
@@ -924,6 +956,9 @@ final class CargoRemoteAPIRouter {
         }
         if CargoYouTubePlayID.isYouTube(payload.libraryItemID) {
             return try await createYouTubePlaybackSession(payload, request: request, requestID: requestID)
+        }
+        if CargoExtensionVideoPlayID.isExtensionVideo(payload.libraryItemID) {
+            return try await createExtensionVideoPlaybackSession(payload, request: request, requestID: requestID)
         }
         guard !payload.libraryItemID.isEmpty,
               (payload.season == nil) == (payload.episode == nil),
@@ -994,6 +1029,32 @@ final class CargoRemoteAPIRouter {
         }
     }
 
+    private func createExtensionVideoPlaybackSession(
+        _ payload: CargoRemotePlaybackSessionRequest, request: CargoAPIRequest, requestID: String
+    ) async throws -> CargoAPIResponse {
+        guard let target = CargoExtensionVideoPlayID.target(from: payload.libraryItemID),
+              payload.season == nil, payload.episode == nil else {
+            throw CargoRemoteAPIError.badRequest("Expected extvideo:<extensionID>:<sourceID>:<videoID>, with no season or episode.")
+        }
+        do {
+            let session = try await playbackSessions.createExtensionVideo(target: target)
+            await registerStream(session: session, request: request, clientID: try clientID(from: request))
+            await noteOwner(of: session, request: request)
+            return success(session, requestID: requestID)
+        } catch let error as LocalizedError {
+            throw CargoRemoteAPIError.playbackUnavailable(error.errorDescription ?? "Cargo could not play this stream.")
+        }
+    }
+
+    private func validateExtensionVideoPlay(_ itemID: String) throws {
+        guard let target = CargoExtensionVideoPlayID.target(from: itemID) else {
+            throw CargoRemoteAPIError.badRequest("Expected extvideo:<extensionID>:<sourceID>:<videoID>.")
+        }
+        if let videoProvider = controller as? CargoRemoteExtensionVideoProviding {
+            try videoProvider.validateExtensionVideoPlay(target: target)
+        }
+    }
+
     /// Records the paired device that opened a session, so Revoke Device ends it (#359).
     private func noteOwner(of session: CargoRemotePlaybackSession, request: CargoAPIRequest) async {
         guard case .device(let device) = caller(of: request) else { return }
@@ -1009,7 +1070,7 @@ final class CargoRemoteAPIRouter {
         let probe = record.probe
         let bitrate = probe.durationSeconds.flatMap { $0 > 0 ? Double(probe.fileSizeBytes) * 8 / $0 : nil }
         let mode: CargoStreamMode = record.mode == .direct ? .direct
-            : (record.youtube?.isLive == true || (record.copiesVideo && record.youtube == nil) ? .remux : .transcode)
+            : (record.youtube?.isHLSProxy == true || (record.copiesVideo && record.youtube == nil) ? .remux : .transcode)
         let plan = record.youtube == nil ? record.streamPlanText : nil
         streamMetrics.register(
             session: session.id,
@@ -1331,8 +1392,12 @@ final class CargoRemoteAPIRouter {
             throw CargoRemoteAPIError.badRequest("Expected a JSON player command with a target and an action.")
         }
         try validate(body.action)
-        if case .play(let itemID, _, _, _) = body.action, CargoYouTubePlayID.isYouTube(itemID) {
-            try validateYouTubePlay(itemID)
+        if case .play(let itemID, _, _, _) = body.action {
+            if CargoYouTubePlayID.isYouTube(itemID) {
+                try validateYouTubePlay(itemID)
+            } else if CargoExtensionVideoPlayID.isExtensionVideo(itemID) {
+                try validateExtensionVideoPlay(itemID)
+            }
         }
         let peer = presenceRegistry.peer(id: body.target)
         let known = knownScreens.screen(id: body.target)
@@ -1663,8 +1728,8 @@ final class CargoRemoteAPIRouter {
     private func youtubeFeedback(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
         guard request.body.count <= 1024,
               let payload = try? decoder.decode(CargoYouTubeFeedbackRequest.self, from: request.body),
-              CargoYouTubeLink.isValidID(payload.videoID) else {
-            throw CargoRemoteAPIError.badRequest("Expected a JSON body with an 11-character videoID and an action.")
+              CargoYouTubeLink.isValidID(payload.videoID) || CargoExtensionVideoPlayID.target(from: payload.videoID) != nil else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with a valid videoID and an action.")
         }
         guard let discover = controller as? CargoYouTubeDiscovering else { throw CargoRemoteAPIError.notFound }
         do {

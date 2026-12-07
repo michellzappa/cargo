@@ -1822,8 +1822,27 @@ enum CargoCLI {
         case jobs
         case jobAction(extensionID: String, jobID: String, action: CargoExtensionJobAction)
         case catalog(extensionID: String, catalogID: String, kind: CargoIMDbLiteMediaType, page: Int)
+        case videoFeed(extensionID: String, sourceID: String, cursor: String?, limit: Int?)
+        case videoSearch(extensionID: String, sourceID: String, query: String, cursor: String?, limit: Int?)
+        case videoChannel(extensionID: String, sourceID: String, channelID: String, cursor: String?, limit: Int?)
         case options(extensionID: String, actionID: String, title: CargoExtensionTitleRef)
         case run(extensionID: String, actionID: String, title: CargoExtensionTitleRef, optionID: String?)
+    }
+
+    private static func parseExtensionPair(
+        _ args: [String], usage: String
+    ) throws -> (extensionID: String, targetID: String, rest: ArraySlice<String>) {
+        guard let first = args.first else { throw Failure(message: usage) }
+        if first.contains(":") {
+            let (ext, target) = try parseExtensionTarget(first, usage: usage)
+            return (ext, target, args.dropFirst())
+        }
+        guard args.count >= 2,
+              CargoExtensionProtocol.isValidIdentifier(args[0]),
+              CargoExtensionProtocol.isValidIdentifier(args[1]) else {
+            throw Failure(message: usage)
+        }
+        return (args[0], args[1], args.dropFirst(2))
     }
 
     /// `<extID>:<targetID>`, both valid cargo.ext.v1 identifiers.
@@ -1947,6 +1966,71 @@ enum CargoCLI {
                 }
             }
             return .catalog(extensionID: extensionID, catalogID: catalogID, kind: kind, page: page)
+        case "video-feed":
+            let usage = "Use cargoctl extensions video-feed <extID>:<sourceID> [--cursor <c>] [--limit <n>]."
+            let parsed = try parseExtensionPair(rest, usage: usage)
+            var cursor: String?, limit: Int?
+            var flags = Array(parsed.rest)[...]
+            while let flag = flags.popFirst() {
+                switch flag {
+                case "--cursor":
+                    guard let value = flags.popFirst(), !value.isEmpty else { throw Failure(message: "--cursor needs a value.") }
+                    cursor = value
+                case "--limit":
+                    guard let value = flags.popFirst().flatMap(Int.init), (1...100).contains(value) else {
+                        throw Failure(message: "--limit needs a number from 1 to 100.")
+                    }
+                    limit = value
+                default: throw Failure(message: usage)
+                }
+            }
+            return .videoFeed(extensionID: parsed.extensionID, sourceID: parsed.targetID, cursor: cursor, limit: limit)
+        case "video-search":
+            let usage = "Use cargoctl extensions video-search <extID>:<sourceID> <query> [--cursor <c>] [--limit <n>]."
+            let parsed = try parseExtensionPair(rest, usage: usage)
+            var words: [String] = []
+            var cursor: String?, limit: Int?
+            var flags = Array(parsed.rest)[...]
+            while let arg = flags.popFirst() {
+                switch arg {
+                case "--cursor":
+                    guard let value = flags.popFirst(), !value.isEmpty else { throw Failure(message: "--cursor needs a value.") }
+                    cursor = value
+                case "--limit":
+                    guard let value = flags.popFirst().flatMap(Int.init), (1...100).contains(value) else {
+                        throw Failure(message: "--limit needs a number from 1 to 100.")
+                    }
+                    limit = value
+                default:
+                    guard !arg.hasPrefix("-") else { throw Failure(message: usage) }
+                    words.append(arg)
+                }
+            }
+            let query = words.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { throw Failure(message: usage) }
+            return .videoSearch(extensionID: parsed.extensionID, sourceID: parsed.targetID, query: query, cursor: cursor, limit: limit)
+        case "video-channel":
+            let usage = "Use cargoctl extensions video-channel <extID>:<sourceID> <channelID> [--cursor <c>] [--limit <n>]."
+            let parsed = try parseExtensionPair(rest, usage: usage)
+            var flags = Array(parsed.rest)[...]
+            guard let channelID = flags.popFirst(), CargoExtensionProtocol.isValidIdentifier(channelID) else {
+                throw Failure(message: usage)
+            }
+            var cursor: String?, limit: Int?
+            while let flag = flags.popFirst() {
+                switch flag {
+                case "--cursor":
+                    guard let value = flags.popFirst(), !value.isEmpty else { throw Failure(message: "--cursor needs a value.") }
+                    cursor = value
+                case "--limit":
+                    guard let value = flags.popFirst().flatMap(Int.init), (1...100).contains(value) else {
+                        throw Failure(message: "--limit needs a number from 1 to 100.")
+                    }
+                    limit = value
+                default: throw Failure(message: usage)
+                }
+            }
+            return .videoChannel(extensionID: parsed.extensionID, sourceID: parsed.targetID, channelID: channelID, cursor: cursor, limit: limit)
         case "options":
             let usage = "Use cargoctl extensions options <extID>:<actionID> movie|tv --tmdb <id> | --imdb <tt…> | --title <text> [--year <yyyy>] [--season <n>] [--episode <n>]."
             guard let target = rest.first else { throw Failure(message: usage) }
@@ -1960,7 +2044,7 @@ enum CargoCLI {
             let parsed = try parseExtensionTitle(Array(rest.dropFirst()), allowsOption: true, usage: usage)
             return .run(extensionID: extensionID, actionID: actionID, title: parsed.title, optionID: parsed.optionID)
         default:
-            throw Failure(message: "Use cargoctl extensions, extensions add, remove, refresh, jobs, job, catalog, options or run. Run cargoctl help.")
+            throw Failure(message: "Use cargoctl extensions, extensions add, remove, refresh, jobs, job, catalog, video-feed, video-search, video-channel, options or run. Run cargoctl help.")
         }
     }
 
@@ -2003,6 +2087,26 @@ enum CargoCLI {
             let request = CargoExtensionCatalogRequest(kind: kind, page: page, limit: options.limit ?? 40)
             return try await residentData(
                 path: "/v1/extensions/\(extensionID)/catalogs/\(catalogID)", method: "POST",
+                body: try encoder.encode(request), timeout: 30
+            )
+        case .videoFeed(let extensionID, let sourceID, let cursor, let limit):
+            let request = CargoExtensionVideoFeedRequest(cursor: cursor, limit: limit ?? options.limit ?? 40)
+            return try await residentData(
+                path: "/v1/extensions/\(extensionID)/video/\(sourceID)/feed", method: "POST",
+                body: try encoder.encode(request), timeout: 30
+            )
+        case .videoSearch(let extensionID, let sourceID, let query, let cursor, let limit):
+            let request = CargoExtensionVideoSearchRequest(query: query, cursor: cursor, limit: limit ?? options.limit ?? 25)
+            return try await residentData(
+                path: "/v1/extensions/\(extensionID)/video/\(sourceID)/search", method: "POST",
+                body: try encoder.encode(request), timeout: 30
+            )
+        case .videoChannel(let extensionID, let sourceID, let channelID, let cursor, let limit):
+            let request = CargoExtensionVideoChannelRequest(
+                channelID: channelID, cursor: cursor, limit: limit ?? options.limit ?? 40
+            )
+            return try await residentData(
+                path: "/v1/extensions/\(extensionID)/video/\(sourceID)/channel", method: "POST",
                 body: try encoder.encode(request), timeout: 30
             )
         case .options(let extensionID, let actionID, let title):
@@ -2431,7 +2535,7 @@ enum CargoCLI {
             return try await residentData(path: "/v1/youtube/discover", method: "POST", body: body)
         }
         if arguments.first == "seeds" || arguments.first == "seed" {
-            let usage = "Use cargoctl youtube seeds, youtube seed add <topic|@channel|playlist URL> [--boost] [--until <YYYY-MM-DD>] or youtube seed remove <id>."
+            let usage = "Use cargoctl youtube seeds, youtube seed add <topic|@channel|playlist URL> [--boost] [--until <YYYY-MM-DD>] [--min-duration <seconds>] [--back-catalog], youtube seed edit <id> [--boost|--normal] [--until <YYYY-MM-DD>|--clear-until] [--min-duration <seconds>|--clear-min-duration] [--back-catalog|--no-back-catalog] or youtube seed remove <id>."
             var request = CargoYouTubeSeedRequest(action: .list)
             if arguments.first == "seed" {
                 guard arguments.count >= 3 else { throw Failure(message: usage) }
@@ -2443,6 +2547,8 @@ enum CargoCLI {
                     var words: [String] = []
                     var weight = CargoYouTubeSeedWeight.normal
                     var until: String?
+                    var minDurationSeconds: Int?
+                    var allowBackCatalog = false
                     var index = 2
                     while index < arguments.count {
                         if arguments[index] == "--boost" {
@@ -2452,13 +2558,75 @@ enum CargoCLI {
                             guard index + 1 < arguments.count else { throw Failure(message: usage) }
                             until = arguments[index + 1]
                             index += 2
+                        } else if arguments[index] == "--min-duration" {
+                            guard index + 1 < arguments.count, let value = Int(arguments[index + 1]), value > 0 else {
+                                throw Failure(message: "--min-duration needs seconds above 0.")
+                            }
+                            minDurationSeconds = value
+                            index += 2
+                        } else if arguments[index] == "--back-catalog" {
+                            allowBackCatalog = true
+                            index += 1
                         } else {
                             words.append(arguments[index])
                             index += 1
                         }
                     }
                     guard !words.isEmpty else { throw Failure(message: usage) }
-                    request = CargoYouTubeSeedRequest(action: .add, text: words.joined(separator: " "), weight: weight, until: until)
+                    request = CargoYouTubeSeedRequest(
+                        action: .add, text: words.joined(separator: " "), weight: weight, until: until,
+                        minDurationSeconds: minDurationSeconds, allowBackCatalog: allowBackCatalog
+                    )
+                case "edit":
+                    let id = arguments[2]
+                    var weight: CargoYouTubeSeedWeight?
+                    var until: String?
+                    var clearUntil = false
+                    var minDurationSeconds: Int?
+                    var clearMinDuration = false
+                    var allowBackCatalog: Bool?
+                    var index = 3
+                    while index < arguments.count {
+                        switch arguments[index] {
+                        case "--boost":
+                            weight = .boost
+                            index += 1
+                        case "--normal":
+                            weight = .normal
+                            index += 1
+                        case "--until":
+                            guard index + 1 < arguments.count else { throw Failure(message: usage) }
+                            until = arguments[index + 1]
+                            index += 2
+                        case "--clear-until":
+                            clearUntil = true
+                            index += 1
+                        case "--min-duration":
+                            guard index + 1 < arguments.count, let value = Int(arguments[index + 1]), value > 0 else {
+                                throw Failure(message: "--min-duration needs seconds above 0.")
+                            }
+                            minDurationSeconds = value
+                            index += 2
+                        case "--clear-min-duration":
+                            clearMinDuration = true
+                            index += 1
+                        case "--back-catalog":
+                            allowBackCatalog = true
+                            index += 1
+                        case "--no-back-catalog":
+                            allowBackCatalog = false
+                            index += 1
+                        default:
+                            throw Failure(message: usage)
+                        }
+                    }
+                    request = CargoYouTubeSeedRequest(
+                        action: .edit, id: id, weight: weight, until: until,
+                        clearUntil: clearUntil ? true : nil,
+                        minDurationSeconds: minDurationSeconds,
+                        clearMinDuration: clearMinDuration ? true : nil,
+                        allowBackCatalog: allowBackCatalog
+                    )
                 default:
                     throw Failure(message: usage)
                 }
@@ -2468,12 +2636,15 @@ enum CargoCLI {
             return try await residentData(path: "/v1/youtube/seeds", method: "POST", body: try JSONEncoder().encode(request))
         }
         if arguments.first == "feedback" {
-            let usage = "Use cargoctl youtube feedback <video ID> <not-interested|fewer-channel|more>."
+            let usage = "Use cargoctl youtube feedback <video ID or extvideo play ID> <not-interested|fewer-channel|more>."
             guard arguments.count == 3, let action = CargoYouTubeFeedbackAction(cliName: arguments[2]) else {
                 throw Failure(message: usage)
             }
             let text = arguments[1]
-            guard let videoID = CargoYouTubeLink.isValidID(text) ? text : CargoYouTubeLink.videoID(from: text) else {
+            let videoID: String? = CargoExtensionVideoPlayID.target(from: text) != nil
+                ? text
+                : (CargoYouTubeLink.isValidID(text) ? text : CargoYouTubeLink.videoID(from: text))
+            guard let videoID else {
                 throw Failure(message: usage)
             }
             let body = try JSONEncoder().encode(CargoYouTubeFeedbackRequest(videoID: videoID, action: action))

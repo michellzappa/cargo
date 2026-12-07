@@ -981,6 +981,8 @@ final class CargoTVOSClientModel {
 
     /// The resident has the YouTube key and tools. The Search scope, Get and Play now show only then.
     var isYouTubeReady: Bool { snapshot?.isYouTubeReady == true }
+    /// True when YouTube or at least one extension video source is available.
+    var hasVideoDiscover: Bool { snapshot?.hasVideoDiscover == true }
 
     func searchYouTube(_ text: String) async throws -> [CargoYouTubeResultRow] {
         CargoYouTubeResultRow.rows(from: try await connectedAPI().searchYouTube(query: text).hits)
@@ -1015,7 +1017,7 @@ final class CargoTVOSClientModel {
     }
 
     func loadYouTubeDiscover(refresh: Bool) async {
-        guard isYouTubeReady, !isLoadingDiscover else { return }
+        guard hasVideoDiscover, !isLoadingDiscover else { return }
         isLoadingDiscover = true
         defer { isLoadingDiscover = false }
         do {

@@ -10,7 +10,56 @@ extension CargoCoordinator {
         service.inputs.region = { TMDBClient.watchRegion }
         service.inputs.excludedVideoIDs = { [weak self] in self?.youtubeDiscoverExcludedVideoIDs() ?? [] }
         service.inputs.derivedSignals = { [weak self] in self?.youtubeDiscoverDerivedSignals() ?? [] }
+        service.inputs.extensionVideoCandidates = { [weak self] in await self?.collectExtensionVideoCandidates() ?? [] }
+        service.inputs.extraTrendingCategoryIDs = { [weak self] in Set(self?.state.settings.youtubeTrendingCategories ?? []) }
         return service
+    }
+
+    func collectExtensionVideoCandidates(now: Date = Date()) async -> [CargoDiscoverCandidate] {
+        let sources = extensionRegistry.enabledVideoSources()
+        guard !sources.isEmpty else { return [] }
+        var collected: [CargoDiscoverCandidate] = []
+        await withTaskGroup(of: [CargoDiscoverCandidate].self) { group in
+            for summary in sources {
+                group.addTask { @MainActor [extensionRegistry] in
+                    guard let response = try? await extensionRegistry.fetchVideoFeed(
+                        extensionID: summary.extensionID,
+                        sourceID: summary.source.id,
+                        request: CargoExtensionVideoFeedRequest()
+                    ) else {
+                        return []
+                    }
+                    return response.items.map { item in
+                        CargoDiscoverCandidate(
+                            videoID: item.id,
+                            title: item.title,
+                            channelID: item.channelID,
+                            channelTitle: item.channelName ?? summary.source.name,
+                            publishedAt: item.publishedAt ?? now,
+                            durationSeconds: item.durationSeconds,
+                            viewCount: item.viewCount,
+                            thumbnailURL: item.thumbnailURL,
+                            isLive: item.isLive,
+                            source: .extensionSource,
+                            boosted: false,
+                            viaChannelID: nil,
+                            seedID: nil,
+                            fetchedAt: now,
+                            extensionID: summary.extensionID,
+                            videoSourceID: summary.source.id,
+                            videoSourceName: summary.source.name,
+                            evergreen: item.evergreen,
+                            allowBackCatalog: summary.source.allowBackCatalog,
+                            minDurationSeconds: summary.source.defaultMinDurationSeconds
+                        )
+                    }
+                }
+            }
+            for await items in group {
+                collected += items
+            }
+        }
+        return collected
     }
 
     /// The videos that Discover never offers: watched, and in the Library.
@@ -63,10 +112,22 @@ extension CargoCoordinator {
         case .list:
             return youtubeDiscover.seedList()
         case .add:
-            return try await youtubeDiscover.addSeed(text: request.text ?? "", weight: request.weight ?? .normal, until: until)
+            return try await youtubeDiscover.addSeed(
+                text: request.text ?? "",
+                weight: request.weight ?? .normal,
+                until: until,
+                minDurationSeconds: request.minDurationSeconds,
+                allowBackCatalog: request.allowBackCatalog == true
+            )
         case .edit:
             return try youtubeDiscover.editSeed(
-                id: request.id ?? "", weight: request.weight, until: until, clearUntil: request.clearUntil == true
+                id: request.id ?? "",
+                weight: request.weight,
+                until: until,
+                clearUntil: request.clearUntil == true,
+                minDurationSeconds: request.minDurationSeconds,
+                clearMinDuration: request.clearMinDuration == true,
+                allowBackCatalog: request.allowBackCatalog
             )
         case .remove:
             return try youtubeDiscover.removeSeed(id: request.id ?? "")

@@ -26,10 +26,44 @@ extension CargoCoordinator {
         await CargoYouTubeTools.fullStatus(keySet: youtubeKeySet)
     }
 
-    /// Searches YouTube through the `youtube` searcher in the registry.
+    /// Searches YouTube and enabled searchable extension video sources.
     func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hits = try await sources.searcher(id: "youtube").search(query: trimmed)
+        if CargoYouTubeLink.videoID(from: trimmed) != nil {
+            let hits = try await sources.searcher(id: "youtube").search(query: trimmed)
+            return CargoYouTubeSearchState(query: trimmed, hits: hits)
+        }
+        let searchableSources = extensionRegistry.enabledVideoSources().filter { $0.source.supportsSearch }
+        var hits: [CargoSearchHit] = []
+        var youtubeError: Error?
+        if youtubeQuickStatus().isReady || searchableSources.isEmpty {
+            do {
+                hits = try await sources.searcher(id: "youtube").search(query: trimmed)
+            } catch {
+                youtubeError = error
+            }
+        }
+        if !trimmed.isEmpty, !searchableSources.isEmpty {
+            await withTaskGroup(of: [CargoSearchHit].self) { group in
+                for summary in searchableSources {
+                    group.addTask { @MainActor [extensionRegistry] in
+                        let req = CargoExtensionVideoSearchRequest(query: trimmed, limit: 25)
+                        guard let response = try? await extensionRegistry.searchVideo(
+                            extensionID: summary.extensionID,
+                            sourceID: summary.source.id,
+                            request: req
+                        ) else {
+                            return []
+                        }
+                        return response.items.map { $0.searchHit(extensionID: summary.extensionID, sourceID: summary.source.id) }
+                    }
+                }
+                for await extHits in group {
+                    hits += extHits
+                }
+            }
+        }
+        if hits.isEmpty, let youtubeError { throw youtubeError }
         return CargoYouTubeSearchState(query: trimmed, hits: hits)
     }
 

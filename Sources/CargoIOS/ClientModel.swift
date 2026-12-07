@@ -755,6 +755,8 @@ final class CargoClientModel {
 
     /// The resident has the YouTube key and tools. The Search scope, Get and Play now show only then.
     var isYouTubeReady: Bool { snapshot?.isYouTubeReady == true }
+    var hasExtensionVideoSources: Bool { !(snapshot?.extensionVideoSources.isEmpty ?? true) }
+    var hasVideoDiscover: Bool { snapshot?.hasVideoDiscover == true }
 
     /// Searches YouTube through the resident. A pasted YouTube link returns its one video.
     func searchYouTube(query: String) async throws -> [CargoYouTubeResultRow] {

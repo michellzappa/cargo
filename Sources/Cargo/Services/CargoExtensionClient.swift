@@ -167,6 +167,65 @@ final class CargoExtensionClient: Sendable {
         )
     }
 
+    func fetchVideoFeed(
+        baseURL: URL, token: String?, sourceID: String, request: CargoExtensionVideoFeedRequest
+    ) async throws -> CargoExtensionVideoFeedResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(sourceID) else {
+            throw CargoExtensionClientError.invalidIdentifier(sourceID)
+        }
+        let response: CargoExtensionVideoFeedResponse = try await send(
+            baseURL: baseURL, path: ["video", sourceID, "feed"], method: "POST", token: token,
+            body: try Self.encoder().encode(request), timeout: CargoExtensionProtocol.defaultTimeoutSeconds
+        )
+        return response.sanitized()
+    }
+
+    func searchVideo(
+        baseURL: URL, token: String?, sourceID: String, request: CargoExtensionVideoSearchRequest
+    ) async throws -> CargoExtensionVideoFeedResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(sourceID) else {
+            throw CargoExtensionClientError.invalidIdentifier(sourceID)
+        }
+        let response: CargoExtensionVideoFeedResponse = try await send(
+            baseURL: baseURL, path: ["video", sourceID, "search"], method: "POST", token: token,
+            body: try Self.encoder().encode(request), timeout: CargoExtensionProtocol.defaultTimeoutSeconds
+        )
+        return response.sanitized()
+    }
+
+    func fetchVideoChannel(
+        baseURL: URL, token: String?, sourceID: String, request: CargoExtensionVideoChannelRequest
+    ) async throws -> CargoExtensionVideoChannelResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(sourceID) else {
+            throw CargoExtensionClientError.invalidIdentifier(sourceID)
+        }
+        let response: CargoExtensionVideoChannelResponse = try await send(
+            baseURL: baseURL, path: ["video", sourceID, "channel"], method: "POST", token: token,
+            body: try Self.encoder().encode(request), timeout: CargoExtensionProtocol.defaultTimeoutSeconds
+        )
+        return response.sanitized()
+    }
+
+    func resolveVideo(
+        baseURL: URL, token: String?, sourceID: String, videoID: String
+    ) async throws -> CargoExtensionVideoResolveResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(sourceID) else {
+            throw CargoExtensionClientError.invalidIdentifier(sourceID)
+        }
+        guard CargoExtensionProtocol.isValidIdentifier(videoID) else {
+            throw CargoExtensionClientError.invalidIdentifier(videoID)
+        }
+        let raw: CargoExtensionVideoResolveResponse = try await send(
+            baseURL: baseURL, path: ["video", sourceID, "resolve"], method: "POST", token: token,
+            body: try Self.encoder().encode(CargoExtensionVideoResolveRequest(id: videoID)),
+            timeout: CargoExtensionProtocol.actionTimeoutSeconds
+        )
+        guard let sanitized = raw.sanitized() else {
+            throw CargoExtensionClientError.malformedResponse("The extension returned a stream URL that Cargo does not allow.")
+        }
+        return sanitized
+    }
+
     func fetchActionOptions(
         baseURL: URL, token: String?, actionID: String, request: CargoExtensionOptionsRequest
     ) async throws -> CargoExtensionOptionsResponse {

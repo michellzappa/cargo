@@ -1,5 +1,5 @@
 ---
-verified: 2026-12-05
+verified: 2026-12-07
 owns:
   - Sources/Cargo/Services/YouTubeDiscoverService.swift
   - Sources/Cargo/Services/YouTubeClient+Discover.swift

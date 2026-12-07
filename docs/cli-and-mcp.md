@@ -96,6 +96,9 @@ Extensions are local HTTP services that add Discover catalogs, title actions, jo
 - `cargoctl extensions job <extID>:<jobID> retry|cancel|remove`: send one job action to its extension
 - `cargoctl status` counts `extensions`, `externalJobs` and `inboxItems`
 - `cargoctl extensions catalog <extID>:<catalogID> [movie|tv] [--page <n>] [--limit <n>]`: one page of an extension catalog. `--limit` is the page size (default 40)
+- `cargoctl extensions video-feed <extID>:<sourceID> [--cursor <c>] [--limit <n>]`: fetch one page of candidates from a declared extension video source
+- `cargoctl extensions video-search <extID>:<sourceID> <query> [--cursor <c>] [--limit <n>]`: search a declared extension video source
+- `cargoctl extensions video-channel <extID>:<sourceID> <channelID> [--cursor <c>] [--limit <n>]`: read a channel page and uploads from an extension video source
 - `cargoctl extensions options <extID>:<actionID> movie|tv <title flags>`: the options a picker title action offers for one title
 - `cargoctl extensions run <extID>:<actionID> movie|tv <title flags> [--option <id>]`: run a title action for one title. A picker action needs `--option` from `extensions options`. The title flags are `--tmdb <id>`, `--imdb <tt…>`, `--title <text>`, `--year <yyyy>`, `--season <n>` and `--episode <n>`. Give `--tmdb`, `--imdb` or `--title`
 

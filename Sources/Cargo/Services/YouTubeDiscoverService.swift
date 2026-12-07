@@ -81,6 +81,8 @@ final class YouTubeDiscoverService {
         var excludedVideoIDs: () -> Set<String> = { [] }
         /// Signals that the Library and the play history imply. They carry a video ID and no channel yet.
         var derivedSignals: () -> [CargoDiscoverSignal] = { [] }
+        var extensionVideoCandidates: () async -> [CargoDiscoverCandidate] = { [] }
+        var extraTrendingCategoryIDs: () -> Set<String> = { [] }
         var region: () -> String = { "US" }
         var now: () -> Date = { Date() }
         var random: (Int) -> Int = { Int.random(in: 0..<max($0, 1)) }
@@ -139,9 +141,12 @@ final class YouTubeDiscoverService {
 
     /// Records Not Interested, Fewer from This Channel or More Like This. The resident finds the channel.
     func feedback(videoID: String, action: CargoYouTubeFeedbackAction) async throws {
-        guard CargoYouTubeLink.isValidID(videoID) else { throw YouTubeClient.ClientError.videoNotFound }
+        let isExtension = CargoExtensionVideoPlayID.target(from: videoID) != nil
+        guard isExtension || CargoYouTubeLink.isValidID(videoID) else { throw YouTubeClient.ClientError.videoNotFound }
         var channel = store.data.log.videoChannels[videoID]
-        if channel == nil {
+        if channel == nil, isExtension {
+            channel = store.data.candidates.first { $0.trackingID == videoID }?.channelID
+        } else if channel == nil {
             let detail = try await client.videoDetail(videoID: videoID)
             noteVideo(videoID: videoID, channelID: detail.channelID, channelTitle: detail.channelTitle)
             channel = detail.channelID
@@ -178,7 +183,7 @@ final class YouTubeDiscoverService {
         loop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.client.hasKey { await self.runRefresh() }
+                await self.runRefresh()
                 try? await Task.sleep(for: .seconds(CargoYouTubeDiscoverPlan.refreshInterval))
             }
         }
@@ -207,6 +212,8 @@ final class YouTubeDiscoverService {
         var boosted = false
         var via: String?
         var seedID: String?
+        var minDurationSeconds: Int? = nil
+        var allowBackCatalog = false
     }
 
     private func refreshNow() async {
@@ -219,10 +226,12 @@ final class YouTubeDiscoverService {
         store.update { data in
             data.budget = spend.budget
             let fresh = collected.candidates
-            let freshIDs = Set(fresh.map(\.videoID))
-            let kept = data.candidates.filter { !collected.completed.contains($0.source) && !freshIDs.contains($0.videoID) }
+            let freshIDs = Set(fresh.map(\.trackingID))
+            let kept = data.candidates.filter { !collected.completed.contains($0.source) && !freshIDs.contains($0.trackingID) }
             let limit = CargoYouTubeDiscoverPlan.maxAgeDays
-            data.candidates = Array((fresh + kept).filter { CargoDiscoverRanker.ageDays($0.publishedAt, now: now) <= limit }.prefix(800))
+            data.candidates = Array((fresh + kept).filter {
+                $0.evergreen || $0.allowBackCatalog || $0.isLive || CargoDiscoverRanker.ageDays($0.publishedAt, now: now) <= limit
+            }.prefix(800))
             data.note = collected.note
             data.refreshedAt = now
         }
@@ -241,6 +250,20 @@ final class YouTubeDiscoverService {
 
     private func collect(now: Date) async -> Collected {
         var result = Collected()
+        let extensionCandidates = await inputs.extensionVideoCandidates()
+        if !extensionCandidates.isEmpty {
+            store.update { data in
+                for item in extensionCandidates {
+                    data.log.learn(videoID: item.trackingID, channelID: item.channelID, channelTitle: item.channelTitle)
+                }
+            }
+        }
+        result.completed.insert(.extensionSource)
+        if !client.hasKey, !extensionCandidates.isEmpty {
+            result.candidates = extensionCandidates
+            return result
+        }
+
         var raws: [Raw] = []
         var feedEntries: [String: CargoYouTubeFeedEntry] = [:]
         var trending: [YouTubeDiscoverVideo] = []
@@ -303,8 +326,9 @@ final class YouTubeDiscoverService {
         // Trending: the resident's region and the extra regions, per category. Statistics come with the answer.
         var regions = [inputs.region().uppercased()]
         for extra in plan.extraRegions where !regions.contains(extra) { regions.append(extra) }
+        let categories = plan.trendingCategories(includingExtraIDs: inputs.extraTrendingCategoryIDs())
         trendingLoop: for region in regions {
-            for category in plan.trendingCategories {
+            for category in categories {
                 var videos: [YouTubeDiscoverVideo] = []
                 let ok = await guarded(.trending) { videos = try await client.trendingVideos(region: region, categoryID: category.id) }
                 trending += videos
@@ -321,7 +345,7 @@ final class YouTubeDiscoverService {
         running = running && seedResult.note == nil
 
         // Video data. Data younger than a day is reused. The rest goes in `videos.list` calls of 50.
-        let old = Dictionary(store.data.candidates.map { ($0.videoID, $0) }, uniquingKeysWith: { first, _ in first })
+        let old = Dictionary(store.data.candidates.map { ($0.trackingID, $0) }, uniquingKeysWith: { first, _ in first })
         let trendingIDs = Set(trending.map(\.videoID))
         var videos: [String: YouTubeDiscoverVideo] = Dictionary(trending.map { ($0.videoID, $0) }, uniquingKeysWith: { first, _ in first })
         let derivedUnknown = inputs.derivedSignals().compactMap(\.videoID).filter { store.data.log.videoChannels[$0] == nil }
@@ -346,21 +370,35 @@ final class YouTubeDiscoverService {
         var bySource: [String: CargoDiscoverCandidate] = [:]
         func add(_ candidate: CargoDiscoverCandidate) {
             let weight = candidate.source.weight * (candidate.boosted ? 2 : 1)
-            if let held = bySource[candidate.videoID], held.source.weight * (held.boosted ? 2 : 1) >= weight { return }
-            bySource[candidate.videoID] = candidate
+            if let held = bySource[candidate.trackingID], held.source.weight * (held.boosted ? 2 : 1) >= weight { return }
+            bySource[candidate.trackingID] = candidate
+        }
+        for ext in extensionCandidates {
+            add(ext)
         }
         for video in trending {
             add(Self.candidate(video, source: .trending, boosted: false, via: nil, seedID: nil, now: now))
         }
         for raw in raws {
             if let video = videos[raw.videoID] {
-                add(Self.candidate(video, source: raw.source, boosted: raw.boosted, via: raw.via, seedID: raw.seedID, now: now))
+                add(Self.candidate(
+                    video,
+                    source: raw.source,
+                    boosted: raw.boosted,
+                    via: raw.via,
+                    seedID: raw.seedID,
+                    minDurationSeconds: raw.minDurationSeconds,
+                    allowBackCatalog: raw.allowBackCatalog,
+                    now: now
+                ))
             } else if let held = old[raw.videoID], now.timeIntervalSince(held.fetchedAt) < 86_400 {
                 var reused = held
                 reused.source = raw.source
                 reused.boosted = raw.boosted
                 reused.viaChannelID = raw.via
                 reused.seedID = raw.seedID
+                reused.minDurationSeconds = raw.minDurationSeconds
+                reused.allowBackCatalog = raw.allowBackCatalog
                 add(reused)
             } else {
                 result.completed.remove(raw.source)
@@ -371,13 +409,21 @@ final class YouTubeDiscoverService {
     }
 
     private static func candidate(
-        _ video: YouTubeDiscoverVideo, source: CargoDiscoverSource, boosted: Bool, via: String?, seedID: String?, now: Date
+        _ video: YouTubeDiscoverVideo,
+        source: CargoDiscoverSource,
+        boosted: Bool,
+        via: String?,
+        seedID: String?,
+        minDurationSeconds: Int? = nil,
+        allowBackCatalog: Bool = false,
+        now: Date
     ) -> CargoDiscoverCandidate {
         CargoDiscoverCandidate(
             videoID: video.videoID, title: video.title, channelID: video.channelID, channelTitle: video.channelTitle,
             publishedAt: video.publishedAt, durationSeconds: video.durationSeconds, viewCount: video.viewCount,
             thumbnailURL: video.thumbnailURL, isLive: video.isLive, source: source, boosted: boosted,
-            viaChannelID: via, seedID: seedID, fetchedAt: now
+            viaChannelID: via, seedID: seedID, fetchedAt: now,
+            allowBackCatalog: allowBackCatalog, minDurationSeconds: minDurationSeconds
         )
     }
 
@@ -401,7 +447,8 @@ final class YouTubeDiscoverService {
                     if let last = store.data.topicRuns[seed.id], now.timeIntervalSince(last) < plan.topicSeedGap {
                         ids = store.data.topicResults[seed.id] ?? []
                     } else {
-                        ids = try await client.searchVideoIDs(query: seed.value, publishedAfter: now.addingTimeInterval(-plan.maxAgeDays * 86_400))
+                        let publishedAfter = seed.allowBackCatalog ? nil : now.addingTimeInterval(-plan.maxAgeDays * 86_400)
+                        ids = try await client.searchVideoIDs(query: seed.value, publishedAfter: publishedAfter)
                         store.update { $0.topicRuns[seed.id] = now; $0.topicResults[seed.id] = ids }
                     }
                 case .channel:
@@ -413,7 +460,16 @@ final class YouTubeDiscoverService {
                 if let note = isStop(error) { result.note = note; return result }
                 continue
             }
-            result.raws += ids.map { Raw(videoID: $0, source: .seed, boosted: seed.isBoosted, seedID: seed.id) }
+            result.raws += ids.map {
+                Raw(
+                    videoID: $0,
+                    source: .seed,
+                    boosted: seed.isBoosted,
+                    seedID: seed.id,
+                    minDurationSeconds: seed.minDurationSeconds,
+                    allowBackCatalog: seed.allowBackCatalog
+                )
+            }
         }
         result.completed = [.seed]
         return result
@@ -428,7 +484,13 @@ final class YouTubeDiscoverService {
     }
 
     /// Adds a seed. The same topic, channel or playlist again edits the seed that exists.
-    func addSeed(text: String, weight: CargoYouTubeSeedWeight, until: Date?) async throws -> CargoYouTubeSeedList {
+    func addSeed(
+        text: String,
+        weight: CargoYouTubeSeedWeight,
+        until: Date?,
+        minDurationSeconds: Int? = nil,
+        allowBackCatalog: Bool = false
+    ) async throws -> CargoYouTubeSeedList {
         guard let parsed = CargoYouTubeSeedText.parse(text) else { throw SeedError.unreadable }
         let kind: CargoYouTubeSeedKind
         var value: String
@@ -448,21 +510,50 @@ final class YouTubeDiscoverService {
             value = page.channelID
             title = page.title
         }
+        let cleanMinDuration = minDurationSeconds.flatMap { $0 > 0 ? $0 : nil }
         if let index = store.data.seeds.firstIndex(where: { $0.matches(kind: kind, value: value) }) {
-            store.update { $0.seeds[index].weight = weight; $0.seeds[index].until = until }
+            store.update {
+                $0.seeds[index].weight = weight
+                $0.seeds[index].until = until
+                $0.seeds[index].minDurationSeconds = cleanMinDuration
+                $0.seeds[index].allowBackCatalog = allowBackCatalog
+            }
         } else {
             guard store.data.seeds.count < Self.seedLimit else { throw SeedError.tooMany }
-            let seed = CargoYouTubeSeed(kind: kind, value: value, title: title, weight: weight, until: until, createdAt: inputs.now())
+            let seed = CargoYouTubeSeed(
+                kind: kind,
+                value: value,
+                title: title,
+                weight: weight,
+                until: until,
+                minDurationSeconds: cleanMinDuration,
+                allowBackCatalog: allowBackCatalog,
+                createdAt: inputs.now()
+            )
             store.update { $0.seeds.append(seed) }
         }
         return seedList()
     }
 
-    func editSeed(id: String, weight: CargoYouTubeSeedWeight?, until: Date?, clearUntil: Bool) throws -> CargoYouTubeSeedList {
+    func editSeed(
+        id: String,
+        weight: CargoYouTubeSeedWeight?,
+        until: Date?,
+        clearUntil: Bool,
+        minDurationSeconds: Int? = nil,
+        clearMinDuration: Bool = false,
+        allowBackCatalog: Bool? = nil
+    ) throws -> CargoYouTubeSeedList {
         guard let index = store.data.seeds.firstIndex(where: { $0.id == id }) else { throw SeedError.notFound }
         store.update { data in
             if let weight { data.seeds[index].weight = weight }
             if clearUntil { data.seeds[index].until = nil } else if let until { data.seeds[index].until = until }
+            if clearMinDuration {
+                data.seeds[index].minDurationSeconds = nil
+            } else if let minDurationSeconds {
+                data.seeds[index].minDurationSeconds = minDurationSeconds > 0 ? minDurationSeconds : nil
+            }
+            if let allowBackCatalog { data.seeds[index].allowBackCatalog = allowBackCatalog }
         }
         return seedList()
     }

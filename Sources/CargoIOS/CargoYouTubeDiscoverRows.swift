@@ -30,9 +30,10 @@ struct CargoYouTubeDiscoverRows: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.title).font(.title3.weight(.semibold))
                         ForEach(row.items) { item in
-                            if let result = item.row, let videoID = item.videoID {
+                            if let result = item.row {
+                                let feedbackID = result.isExtensionVideo ? result.playID : result.videoID
                                 CargoYouTubeResultView(row: result, busy: playback != nil) { playback = $0 } feedback: { action in
-                                    model.discoverFeedback(videoID: videoID, channelID: item.channelID, action: action)
+                                    model.discoverFeedback(videoID: feedbackID, channelID: item.channelID, action: action)
                                 }
                                 Divider()
                             }

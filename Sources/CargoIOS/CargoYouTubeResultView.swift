@@ -14,45 +14,38 @@ struct CargoYouTubeResultView: View {
         model.snapshot?.youtubeGetState(videoID: row.videoID) ?? .available
     }
 
+    private var canPlay: Bool {
+        row.isExtensionVideo ? model.hasVideoDiscover : model.isYouTubeReady
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            NavigationLink {
-                CargoYouTubeVideoPage(videoID: row.videoID)
-            } label: {
-            HStack(alignment: .top, spacing: 12) {
-                CargoPosterImage(
-                    urlString: row.thumbnailURL?.absoluteString, cornerRadius: 8, aspect: 16.0 / 9.0,
-                    placeholderSymbol: "play.rectangle"
-                )
-                .frame(width: 128, height: 72)
-                .clipped()
-                VStack(alignment: .leading, spacing: 4) {
-                    if row.isLive { CargoLiveBadge() }
-                    Text(row.title)
-                        .font(.headline)
-                        .lineLimit(2)
-                    if !row.detailLine.isEmpty {
-                        Text(row.detailLine)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
+            if row.isExtensionVideo {
+                Button {
+                    onLocal(CargoPlaybackRequest(itemID: row.playID))
+                } label: {
+                    cardContent
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.plain)
+                .disabled(!canPlay || busy || !model.isConnected)
+            } else {
+                NavigationLink {
+                    CargoYouTubeVideoPage(videoID: row.videoID)
+                } label: {
+                    cardContent
+                }
+                .buttonStyle(.plain)
             }
-            .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
             HStack(spacing: 10) {
-                if !row.isLive { CargoYouTubeGetButton(videoID: row.videoID) }
-                if model.isYouTubeReady {
+                if !row.isLive && !row.isExtensionVideo { CargoYouTubeGetButton(videoID: row.videoID) }
+                if canPlay {
                     CargoPlayButton(
                         itemID: row.playID, style: .action, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
                     )
                 }
                 Spacer(minLength: 0)
             }
-            if let progress = getState.progress {
+            if !row.isExtensionVideo, let progress = getState.progress {
                 ProgressView(value: progress)
                     .tint(.accentColor)
                     .accessibilityLabel("Download progress")
@@ -62,15 +55,40 @@ struct CargoYouTubeResultView: View {
         .contextMenu { menu }
     }
 
+    private var cardContent: some View {
+        HStack(alignment: .top, spacing: 12) {
+            CargoPosterImage(
+                urlString: row.thumbnailURL?.absoluteString, cornerRadius: 8, aspect: 16.0 / 9.0,
+                placeholderSymbol: "play.rectangle"
+            )
+            .frame(width: 128, height: 72)
+            .clipped()
+            VStack(alignment: .leading, spacing: 4) {
+                if row.isLive { CargoLiveBadge() }
+                Text(row.title)
+                    .font(.headline)
+                    .lineLimit(2)
+                if !row.detailLine.isEmpty {
+                    Text(row.detailLine)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+    }
+
     @ViewBuilder
     private var menu: some View {
-        if getState.canGet, !row.isLive {
+        if getState.canGet, !row.isLive, !row.isExtensionVideo {
             Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) {
                 Task { await model.getYouTube(videoID: row.videoID) }
             }
             .disabled(!model.isConnected)
         }
-        if model.isYouTubeReady {
+        if canPlay {
             CargoPlayButton(
                 itemID: row.playID, style: .menu, busy: busy, menuItem: CargoTitleMenu.playNow, onLocal: onLocal
             )

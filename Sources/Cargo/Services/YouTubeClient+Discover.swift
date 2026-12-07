@@ -74,11 +74,12 @@ extension YouTubeClient {
     }
 
     /// A topic search for new videos. 100 units, so the caller runs it at most once a day per topic.
-    func searchVideoIDs(query: String, publishedAfter: Date) async throws -> [String] {
-        let body = try await call("search", [
-            "part": "id", "type": "video", "q": query, "maxResults": "15", "order": "relevance",
-            "publishedAfter": ISO8601DateFormatter().string(from: publishedAfter)
-        ])
+    func searchVideoIDs(query: String, publishedAfter: Date?) async throws -> [String] {
+        var params = ["part": "id", "type": "video", "q": query, "maxResults": "15", "order": "relevance"]
+        if let publishedAfter {
+            params["publishedAfter"] = ISO8601DateFormatter().string(from: publishedAfter)
+        }
+        let body = try await call("search", params)
         struct Found: Decodable {
             struct Item: Decodable {
                 struct ID: Decodable { let videoId: String? }
