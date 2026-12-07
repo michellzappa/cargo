@@ -124,7 +124,6 @@ struct CargoPosterCard: View {
          marks: [CargoTitleMark] = [], onOpen: (() -> Void)? = nil, onOpenLibrary: (() -> Void)? = nil) {
         self.title = title
         self.subtitle = subtitle
-        self.details = details.filter { !$0.isEmpty }
         self.posterURL = posterURL
         self.badge = badge
         self.marks = marks
@@ -310,6 +309,7 @@ struct CargoMediaLine: View {
         self.isVideo = isVideo
         self.title = title
         self.subtitle = subtitle
+        self.details = details.filter { !$0.isEmpty }
         self.posterURL = posterURL
         self.badge = badge
         self.progress = progress
