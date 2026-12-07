@@ -3,7 +3,7 @@ import AppKit
 
 /// Portrait card displaying a person's headshot, name, and optional role.
 @MainActor
-final class CargoPersonCardView: NSView {
+final class CargoPersonCardView: NSView, CargoStripCard {
     private static let cardWidth: CGFloat = 88
     private static let portraitHeight: CGFloat = 132
 
@@ -93,6 +93,10 @@ final class CargoPersonCardView: NSView {
         guard isInteractive else { return }
         onSelect?(member.id, member.name)
     }
+
+    var isActivatable: Bool { isInteractive }
+
+    func activate() { handleClick() }
 }
 
 /// Horizontal scrolling strip of person cards with a section header and optional "See All" popover.
@@ -103,7 +107,7 @@ final class CargoPersonStripView: NSView {
     private let title: String
     private let members: [CargoIMDbLiteCastMember]
     private let onSelect: ((Int, String) -> Void)?
-    private let scrollView = CargoNestedScrollView()
+    private let scrollView = CargoStripScrollView()
     private let cardsStack = NSStackView()
     private var activePopover: NSPopover?
 

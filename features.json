@@ -1329,7 +1329,7 @@
       "name": "Full keyboard navigation",
       "area": "Settings and pairing",
       "surfaces": {
-        "mac": "partial",
+        "mac": "ships",
         "ios": "no",
         "tv": "no",
         "cli": "no"

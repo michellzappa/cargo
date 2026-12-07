@@ -190,7 +190,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | One token for each paired device | ✓ | – | – | ✓ | The resident keeps only a hash of each device token. iPhone and Apple TV get their own token at pairing and need no change. cargo-mcp lists paired devices but cannot revoke one. cargo#73, cargo#7 |
 | A second Mac as a client of one resident | ◐ | – | – | – | cargo#40 |
 | Notifications for meaningful changes | ✓ | – | – | – |  |
-| Full keyboard navigation | ◐ | – | – | – | cargo#185 |
+| Full keyboard navigation | ✓ | – | – | – | cargo#185 |
 | Connection status, reconnect and toasts | ✓ | ✓ | ✓ | – |  |
 
 ## Diagnostics

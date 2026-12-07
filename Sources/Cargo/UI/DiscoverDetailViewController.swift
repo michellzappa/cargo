@@ -52,6 +52,8 @@ final class DiscoverDetailViewController: NSViewController {
     private let coordinator: CargoCoordinator
     private let seed: DiscoverTitle
     private let onBack: () -> Void
+    /// Called after the sections rebuild, when async content arrives (#185).
+    var onContentChanged: (() -> Void)?
     private let onSend: (() -> Void)?
     private let onShareInTheater: (() -> Void)?
     private let onShareEpisodeInTheater: (() -> Void)?
@@ -438,6 +440,7 @@ final class DiscoverDetailViewController: NSViewController {
             sectionsStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
+        defer { onContentChanged?() }
 
         // An owned Library title that Cargo can play skips availability.
         let showsAvailability = coordinator.titleState(for: personalTitle)
@@ -1176,7 +1179,7 @@ private final class ChipView: NSView {
 private final class RecommendationStripView: NSView {
     private static let stripHeight: CGFloat = 196
 
-    private let scrollView = CargoNestedScrollView()
+    private let scrollView = CargoStripScrollView()
     private let cardsStack = NSStackView()
 
     init(
@@ -1235,7 +1238,7 @@ private final class RecommendationStripView: NSView {
 }
 
 @MainActor
-private final class RecommendationCardView: NSView {
+private final class RecommendationCardView: NSView, CargoStripCard {
     private static let cardWidth: CGFloat = 92
     private static let posterHeight: CGFloat = 138
 
@@ -1317,6 +1320,10 @@ private final class RecommendationCardView: NSView {
         guard isInteractive else { return }
         onSelect?(hit)
     }
+
+    var isActivatable: Bool { isInteractive }
+
+    func activate() { handleClick() }
 }
 
 @MainActor

@@ -195,9 +195,25 @@ class PageViewController: NSViewController {
     let coordinator: CargoCoordinator
     let list = ListTableViewController()
     private var header: CargoWrappingView?
+    private var headerAccessoryViews: [NSView] = []
     private var titleCard: NSViewController?
     private let titleCardHost = CargoTitleCardHostView()
     var showsTitleCard: Bool { titleCard != nil }
+    /// Called when the views that Tab visits change, so the window relinks the key view loop (#185).
+    var onKeyViewsChanged: (() -> Void)?
+
+    /// The views Tab visits in this page, in order: the header controls, then the content.
+    /// Hidden views stay in the list. AppKit skips them.
+    var keyViewLoop: [NSView] {
+        _ = view
+        return CargoKeyViews.controls(in: headerAccessoryViews) + contentKeyViews()
+    }
+
+    /// The content of the page: the title card and what it holds, else the list.
+    func contentKeyViews() -> [NSView] {
+        guard showsTitleCard else { return [list.keyView] }
+        return [titleCardHost] + CargoKeyViews.controls(in: [titleCardHost])
+    }
 
     /// Secondary line shown under the window title.
     var subtitle: String {
@@ -223,6 +239,7 @@ class PageViewController: NSViewController {
         var top = view.topAnchor
         let trailing = accessoryView()
         let accessories = headerAccessories() ?? [leadingAccessoryView(), trailing].compactMap { $0 }
+        headerAccessoryViews = accessories
         if !accessories.isEmpty {
             let bar = CargoWrappingView(
                 views: accessories, horizontalSpacing: 12, verticalSpacing: 8,
@@ -289,6 +306,7 @@ class PageViewController: NSViewController {
     func presentTitleCard(_ detail: NSViewController) {
         closeTitleCard()
         titleCard = detail
+        (detail as? DiscoverDetailViewController)?.onContentChanged = { [weak self] in self?.titleCardContentChanged() }
         addChild(detail)
         // The host sets the frame. With no autoresizing constraints the
         // layout engine shrinks the detail to its fitting height.
@@ -314,6 +332,17 @@ class PageViewController: NSViewController {
     func titleCardVisibilityChanged() {
         header?.isHidden = showsTitleCard
         list.view.isHidden = showsTitleCard
+        onKeyViewsChanged?()
+    }
+
+    /// The card rebuilt its sections after async content loaded. Relink the
+    /// key view loop. When the focused strip left with the old sections, take
+    /// focus back so Escape still goes back (#185).
+    private func titleCardContentChanged() {
+        guard showsTitleCard else { return }
+        onKeyViewsChanged?()
+        guard let window = view.window, window.firstResponder == nil || window.firstResponder === window else { return }
+        window.makeFirstResponder(titleCardHost)
     }
 
     /// Opens the YouTube video page or channel page in the title card slot.
@@ -2599,6 +2628,12 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         search.delegate = self
         search.widthAnchor.constraint(equalToConstant: 190).isActive = true
         return NSStackView(views: [search, clearHistoryButton])
+    }
+
+    override func focusSearch() -> Bool {
+        guard showingViews, !search.isHidden else { return false }
+        view.window?.makeFirstResponder(search)
+        return true
     }
 
     override func refreshAccessories() {
