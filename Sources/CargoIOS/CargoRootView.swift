@@ -488,7 +488,11 @@ private struct CargoTransferRow: View {
     var body: some View {
         CargoMediaLine(
             title: transfer.displayName ?? model.displayTitle(for: transfer.name),
-            subtitle: ByteCountFormatter.string(fromByteCount: transfer.sizeBytes, countStyle: .file),
+            subtitle: CargoTransferLine.putio(
+                progress: transfer.progress,
+                sizeText: ByteCountFormatter.string(fromByteCount: transfer.sizeBytes, countStyle: .file),
+                isActive: [.downloading, .waiting].contains(transfer.status)
+            ),
             posterURL: transfer.posterURL ?? model.posterURL(for: transfer.name),
             badge: transfer.statusLabel,
             progress: [.downloading, .waiting].contains(transfer.status) ? transfer.progress : nil
@@ -2948,9 +2952,11 @@ extension CargoTransfersView {
     fileprivate func downloadJobRow(_ job: CargoDownloadJob) -> some View {
         let item = job.youtubeVideoID.flatMap { model.libraryVideo(videoID: $0) }
         let line = CargoMediaLine(
-            title: job.title, subtitle: item?.videoDetailLine ?? job.statusLine,
-            posterURL: item?.videoThumbnailURL?.absoluteString,
-            progress: job.state == .running ? job.progress : nil, isVideo: item != nil
+            title: job.title, subtitle: job.transferLine,
+            posterURL: item?.videoThumbnailURL?.absoluteString
+                ?? job.youtubeVideoID.map { CargoYouTubeLink.thumbnailURL(videoID: $0) },
+            badge: job.state.transferStatus.displayName,
+            progress: job.state == .running ? job.progress : nil, isVideo: job.youtubeVideoID != nil
         )
         if let item, let videoID = job.youtubeVideoID {
             HStack(alignment: .center, spacing: 8) {

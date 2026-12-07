@@ -662,8 +662,9 @@ final class TransfersPageViewController: PageViewController {
                 id: String(transfer.id),
                 title: displayName,
                 details: [
-                    "\(Formatters.percent(transfer.progress)) · \(Formatters.bytes(transfer.sizeBytes))",
-                    "\(isActive ? "Started" : "Transferred") \(Formatters.dateTime.string(from: transfer.updatedAt))"
+                    CargoTransferLine.putio(
+                        progress: transfer.progress, sizeText: Formatters.bytes(transfer.sizeBytes), isActive: isActive
+                    ) + " · \(isActive ? "Started" : "Transferred") \(Formatters.dateTime.string(from: transfer.updatedAt))"
                 ] + [transfer.problem].compactMap { $0 },
                 badge: Self.badge(for: transfer.status),
                 progress: isActive ? transfer.progress : nil,
@@ -675,30 +676,30 @@ final class TransfersPageViewController: PageViewController {
         return [ListSection(rows: downloadJobRows(state: state) + rows)]
     }
 
-    /// The jobs of the download sources (YouTube), beside the Put.io transfers. The text comes from CargoRemoteKit.
+    /// The jobs of the download sources (YouTube), beside the Put.io transfers. They look like a Put.io row:
+    /// the same status words and colours, the source first in the detail line, and View Title. The text
+    /// comes from CargoRemoteKit (`transferStatus`, `transferLine`).
     private func downloadJobRows(state: CargoState) -> [ListRow] {
         state.youtubeJobs.map { job in
-            var menu: [RowAction] = [copyAction("Copy Name", job.title)]
+            let open = job.youtubeVideoID.map { videoID in
+                RowAction(title: "View Title") { [weak self] in self?.openYouTubePage(.video(videoID)) }
+            }
+            var menu: [RowAction] = [open].compactMap { $0 } + [copyAction("Copy Name", job.title)]
             if job.state == .failed, let videoID = job.youtubeVideoID {
                 menu.insert(RowAction(title: "Retry") { [weak self] in
                     self?.run { try await self?.coordinator.getYouTube(videoID: videoID, title: job.title) }
-                }, at: 0)
+                }, at: open == nil ? 0 : 1)
             }
-            let badge: StatusBadge
-            switch job.state {
-            case .failed: badge = .failure("Failed")
-            case .done: badge = .success("Done")
-            case .queued: badge = .neutral("Queued")
-            case .running: badge = .neutral("Downloading")
-            }
+            let status = RemoteTransferStatus(rawValue: job.state.transferStatus.rawValue) ?? .unknown
             return ListRow(
                 id: "job-\(job.id)",
                 title: job.title,
-                details: [job.statusLine],
-                badge: badge,
+                details: [job.transferLine],
+                badge: Self.badge(for: status),
                 progress: job.state == .running ? job.progress : nil,
                 thumbnail: job.youtubeVideoID.flatMap { URL(string: CargoVideoNaming.thumbnailURL(videoID: $0)) },
                 isWideThumbnail: job.youtubeVideoID != nil,
+                primaryAction: open,
                 menuActions: menu
             )
         }

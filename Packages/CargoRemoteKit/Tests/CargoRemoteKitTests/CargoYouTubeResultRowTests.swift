@@ -68,6 +68,20 @@ final class CargoYouTubeResultRowTests: XCTestCase {
         XCTAssertNil(CargoYouTubeResultRow.ageText(publishedAt: "yesterday", now: now))
     }
 
+    func testTransferRowsShareOneShape() {
+        func job(_ state: CargoDownloadJobState, progress: Double? = nil, error: String? = nil) -> CargoDownloadJob {
+            CargoDownloadJob(id: "j", sourceID: "youtube", title: "t", state: state, progress: progress, error: error)
+        }
+        XCTAssertEqual(job(.queued).transferLine, "YouTube")
+        XCTAssertEqual(job(.running, progress: 0.424).transferLine, "YouTube · 42%")
+        XCTAssertEqual(job(.done).transferLine, "YouTube")
+        XCTAssertEqual(job(.failed, error: "Cargo quit during the download").transferLine, "YouTube · Cargo quit during the download")
+        XCTAssertEqual(job(.done).state.transferStatus, .completed)
+        XCTAssertEqual(job(.queued).state.transferStatus, .waiting)
+        XCTAssertEqual(CargoTransferLine.putio(progress: 0.42, sizeText: "2 GB", isActive: true), "Put.io · 42% · 2 GB")
+        XCTAssertEqual(CargoTransferLine.putio(progress: 1, sizeText: "2 GB", isActive: false), "Put.io · 2 GB")
+    }
+
     func testDownloadJobStatusLine() {
         func line(_ state: CargoDownloadJobState, progress: Double? = nil, error: String? = nil) -> String {
             CargoDownloadJob(id: "j", sourceID: "youtube", title: "t", state: state, progress: progress, error: error).statusLine
