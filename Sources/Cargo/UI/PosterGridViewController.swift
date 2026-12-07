@@ -48,6 +48,9 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     private let layout = NSCollectionViewFlowLayout()
     private var shape = CardShape.poster
 
+    /// The collection view, for the key view loop (#185).
+    var keyView: NSView { collectionView }
+
     var onScroll: (() -> Void)?
     var isNearScrollEnd: Bool { scrollView.isNearDocumentEnd }
 

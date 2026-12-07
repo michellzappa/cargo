@@ -111,6 +111,10 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         let controller = pages[page] ?? {
             let controller = page.makeViewController(coordinator: coordinator)
             pages[page] = controller
+            controller.onKeyViewsChanged = { [weak self, weak controller] in
+                guard let self, let controller, self.currentPage === controller else { return }
+                self.relinkKeyViewLoop()
+            }
             return controller
         }()
 
@@ -133,7 +137,17 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         if let row = sidebarRows.firstIndex(of: .page(page)), sidebarTableView.selectedRow != row {
             sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
+        relinkKeyViewLoop()
         onSelectionChange?(page, controller.subtitle)
+    }
+
+    /// Tab visits the sidebar, then the header controls, then the content, then the sidebar again (#185).
+    private func relinkKeyViewLoop() {
+        guard let page = currentPage else { return }
+        let chain = [sidebarTableView] + page.keyViewLoop
+        for (index, view) in chain.enumerated() {
+            view.nextKeyView = chain[(index + 1) % chain.count]
+        }
     }
 
     var currentPage: PageViewController? { pages[selectedPage] }

@@ -148,6 +148,8 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         // Actions apply to every selected row; ⌫ runs the destructive one.
         tableView.allowsMultipleSelection = true
         tableView.onDeleteKey = { [weak self] in self?.performDestructiveActionOnSelection() }
+        tableView.onReturnKey = { [weak self] in self?.performPrimaryActionOnSelection() }
+        tableView.onMenuKey = { [weak self] in self?.showMenuForSelection() }
         tableView.floatsGroupRows = false
         tableView.gridStyleMask = []
         tableView.dataSource = self
@@ -415,6 +417,24 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         for action in actions { action.handler() }
     }
 
+    /// The table itself, for the key view loop (#185).
+    var keyView: NSView { tableView }
+
+    /// Return runs the primary action of the selected row, as a double click does.
+    private func performPrimaryActionOnSelection() {
+        guard tableView.selectedRowIndexes.count == 1, let row = selectedRow,
+              let action = row.primaryAction, action.isEnabled else { return }
+        action.handler()
+    }
+
+    /// The context-menu key: opens the row actions under the selected row.
+    private func showMenuForSelection() {
+        let index = tableView.selectedRow
+        guard index >= 0 else { return }
+        let rect = tableView.rect(ofRow: index)
+        contextMenu.popUp(positioning: nil, at: NSPoint(x: rect.minX + 24, y: rect.maxY), in: tableView)
+    }
+
     private func performDestructiveActionOnSelection() {
         let rows = tableView.selectedRowIndexes.compactMap(row(at:))
         guard let first = rows.first,
@@ -437,16 +457,21 @@ enum CargoRemovals {
     }
 }
 
-/// Forwards ⌫ / ⌦ so the list can run the row's destructive action.
+/// Forwards ⌫ / ⌦ so the list can run the row's destructive action. Return
+/// runs the primary action. The menu key shows the row actions.
 private final class ListTableView: NSTableView {
     var onDeleteKey: () -> Void = {}
+    var onReturnKey: () -> Void = {}
+    var onMenuKey: () -> Void = {}
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 51 || event.keyCode == 117, selectedRow >= 0 {
-            onDeleteKey()
-            return
+        guard selectedRow >= 0 else { return super.keyDown(with: event) }
+        switch event.keyCode {
+        case 51, 117: onDeleteKey()
+        case 36, 76: onReturnKey() // Return, Enter
+        case 110: onMenuKey() // Menu key
+        default: super.keyDown(with: event)
         }
-        super.keyDown(with: event)
     }
 }
 
