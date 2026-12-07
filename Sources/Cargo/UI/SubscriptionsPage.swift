@@ -1,8 +1,9 @@
 import AppKit
 import CargoRemoteKit
 
-/// Series and feeds Cargo follows. Subscribing stores the subscription and its
-/// episode ledger; fetching new episodes is the background cycle's job.
+/// Series and feeds Cargo follows. The background cycle sends each aired
+/// episode of a followed series (`CargoCoordinator+EpisodeFetch`); Check Now
+/// runs the same fetch at once.
 final class SubscriptionsPageViewController: PageViewController {
     private enum Filter: Int {
         case all, series, feeds
@@ -19,6 +20,7 @@ final class SubscriptionsPageViewController: PageViewController {
     private lazy var addSeriesButton = barButton("Add Series…", action: #selector(addSeries))
     private lazy var addFeedButton = barButton("Add Feed…", action: #selector(addFeed))
     private lazy var refreshScheduleButton = barButton("Refresh Schedule", action: #selector(refreshSchedule))
+    private lazy var checkNowButton = barButton("Check Now", action: #selector(checkAllNow))
 
     override var emptyState: EmptyState {
         EmptyState(
@@ -38,7 +40,7 @@ final class SubscriptionsPageViewController: PageViewController {
     }
 
     override func accessoryView() -> NSView? {
-        let stack = NSStackView(views: [refreshScheduleButton, addSeriesButton, addFeedButton])
+        let stack = NSStackView(views: [checkNowButton, refreshScheduleButton, addSeriesButton, addFeedButton])
         stack.orientation = .horizontal
         stack.spacing = 8
         return stack
@@ -138,6 +140,11 @@ final class SubscriptionsPageViewController: PageViewController {
         run { try await self.coordinator.refreshSubscriptionSchedulesFromDashboard() }
     }
 
+    /// Check Now for every followed series: new aired episodes go to Put.io at once.
+    @objc private func checkAllNow() {
+        run { try await self.coordinator.checkSubscriptionsFromDashboard(id: nil) }
+    }
+
     private func row(for subscription: Subscription) -> ListRow {
         var details: [String] = []
         var title = subscription.title
@@ -210,12 +217,17 @@ final class SubscriptionsPageViewController: PageViewController {
     }
 
     private func menuActions(for subscription: Subscription) -> [RowAction] {
-        var actions: [RowAction] = [
-            RowAction(title: subscription.paused ? "Resume" : "Pause") { [weak self] in
+        var actions: [RowAction] = []
+        if subscription.imdbID != nil, !subscription.paused {
+            actions.append(RowAction(title: "Check Now") { [weak self] in
                 guard let self else { return }
-                run { try await self.coordinator.setSubscriptionPausedFromDashboard(id: subscription.id, paused: !subscription.paused) }
-            }
-        ]
+                run { try await self.coordinator.checkSubscriptionsFromDashboard(id: subscription.id) }
+            })
+        }
+        actions.append(RowAction(title: subscription.paused ? "Resume" : "Pause") { [weak self] in
+            guard let self else { return }
+            run { try await self.coordinator.setSubscriptionPausedFromDashboard(id: subscription.id, paused: !subscription.paused) }
+        })
         if let tmdbID = subscription.tmdbID, let url = URL(string: "https://www.themoviedb.org/tv/\(tmdbID)") {
             actions.append(RowAction(title: "Open on TMDB") { NSWorkspace.shared.open(url) })
         }

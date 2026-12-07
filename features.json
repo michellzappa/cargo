@@ -1044,12 +1044,28 @@
       "id": "subscriptions",
       "name": "Follow series and feeds",
       "area": "Subscriptions",
+      "owner": "CargoEpisodeFetch (CargoRemoteKit), CargoCoordinator+EpisodeFetch, checkSubscriptions command",
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "A followed series gets each aired episode with no step by mz: the background cycle adds it to the episode ledger, searches Chill 6 hours after it airs, picks a single-episode release with the quality profile (never a season pack) and sends it to Put.io once. No release: retry after 6 h, 12 h, 24 h, then daily, and stop after 7 days with a History warning. A paused series is skipped. Check Now runs the same fetch at once: Mac Following page (button and row menu), iPhone Following (toolbar and row menu), cargoctl subscriptions check, MCP cargo_subscriptions action check. Feeds are stored but not read yet (cargo#16)."
+    },
+    {
+      "id": "subscriptions-actions",
+      "name": "Get season N and Edit profile for a followed series",
+      "area": "Subscriptions",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "no",
+        "cli": "planned"
+      },
+      "refs": [
+        "cargo#424"
+      ]
     },
     {
       "id": "subscriptions-schedule",

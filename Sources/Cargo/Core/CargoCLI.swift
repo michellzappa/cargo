@@ -41,6 +41,9 @@ enum CargoCLI {
                                add a feed subscription
       subscriptions pause | resume | remove <id>
                                pause, resume, or remove a subscription
+      subscriptions check [<id>]
+                               Check now: read the schedule and the aired episodes of one followed series, or of all,
+                               and send each episode that is due through Chill to Put.io. Paused series are skipped.
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
       shelves                  the library shelves beside Movies and TV Shows, with title counts
@@ -1303,7 +1306,7 @@ enum CargoCLI {
 
     static func parseSubscriptionCommand(_ arguments: [String]) throws -> CargoRemoteCommand {
         guard let action = arguments.first else {
-            throw Failure(message: "subscriptions needs add-series, add-feed, pause, resume, or remove.")
+            throw Failure(message: "subscriptions needs add-series, add-feed, pause, resume, remove, or check.")
         }
         let rest = Array(arguments.dropFirst())
         switch action {
@@ -1391,8 +1394,14 @@ enum CargoCLI {
                 throw Failure(message: "remove needs a subscription UUID.")
             }
             return .removeSubscription(id: id)
+        case "check":
+            guard let raw = rest.first else { return .checkSubscriptions(id: nil) }
+            guard let id = UUID(uuidString: raw) else {
+                throw Failure(message: "check takes a subscription UUID, or nothing to check every series.")
+            }
+            return .checkSubscriptions(id: id)
         default:
-            throw Failure(message: "Unknown subscriptions action \(action). Use add-series, add-feed, pause, resume, or remove.")
+            throw Failure(message: "Unknown subscriptions action \(action). Use add-series, add-feed, pause, resume, remove, or check.")
         }
     }
 

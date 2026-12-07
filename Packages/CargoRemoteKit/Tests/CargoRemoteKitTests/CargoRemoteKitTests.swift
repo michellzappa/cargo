@@ -223,6 +223,8 @@ final class CargoRemoteKitTests: XCTestCase {
             .addFeedSubscription(url: "https://showrss.info/user/42.rss", title: "showRSS", keywords: ["1080p"], unwantedKeywords: ["cam"], backfill: nil),
             .removeSubscription(id: UUID()),
             .setSubscriptionPaused(id: UUID(), paused: true),
+            .checkSubscriptions(id: UUID()),
+            .checkSubscriptions(id: nil),
             .setEpisodeLedgerState(imdbID: "tt11280740", season: 2, episode: 3, state: .skipped)
         ]
 

@@ -78,6 +78,8 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             ("skipInboxJob", .skipInboxJob(id: id)),
             ("setSubscriptionPaused", .setSubscriptionPaused(id: id, paused: true)),
             ("refreshSubscriptionSchedule_default", .refreshSubscriptionSchedule()),
+            ("checkSubscriptions", .checkSubscriptions(id: id)),
+            ("checkSubscriptions_all", .checkSubscriptions(id: nil)),
             ("createTheaterShare_path", .createTheaterShare(
                 filePath: "/Volumes/x/a.mkv", libraryItemID: nil, season: nil, episode: nil, title: nil,
                 expiresAfterDays: nil, maxFullViews: nil, maxUniqueViewers: nil, allowDownload: nil

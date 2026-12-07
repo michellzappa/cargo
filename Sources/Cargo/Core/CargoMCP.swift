@@ -398,10 +398,10 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_subscriptions",
-            description: "List, add, pause, resume, or remove series and feed subscriptions on the running resident.",
+            description: "List, add, pause, resume, remove, or check series and feed subscriptions on the running resident. check is Check now: it sends each aired, missing episode that is due.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "add_series", "add_feed", "pause", "resume", "remove"]],
-                "id": ["type": "string", "description": "Subscription UUID for pause, resume, or remove."],
+                "action": ["type": "string", "enum": ["list", "add_series", "add_feed", "pause", "resume", "remove", "check"]],
+                "id": ["type": "string", "description": "Subscription UUID for pause, resume, or remove. Optional for check: without it every series is checked."],
                 "imdb_id": ["type": "string", "description": "IMDb ID for add_series, such as tt11280740."],
                 "tmdb_id": ["type": "integer", "minimum": 1, "description": "TMDB TV ID for add_series."],
                 "title": ["type": "string", "description": "Series or feed title."],
@@ -448,6 +448,9 @@ enum CargoMCP {
                         throw InvalidArguments(message: "\(action) requires id.")
                     }
                     return ["subscriptions", action, id]
+                case "check":
+                    if let id = input["id"] as? String { return ["subscriptions", "check", id] }
+                    return ["subscriptions", "check"]
                 default:
                     throw InvalidArguments(message: "Unknown subscriptions action \(action).")
                 }
@@ -1007,7 +1010,8 @@ enum CargoMCP {
             refreshSubscriptionSchedule,
             addSeriesSubscription {imdbID?, tmdbID?, title, year?, backfill?} (at least one title ID),
             addFeedSubscription {url, title, keywords?, unwantedKeywords?, backfill?}, removeSubscription {id: uuid},
-            setSubscriptionPaused {id: uuid, paused}, setEpisodeLedgerState {imdbID, season, episode, state}.
+            setSubscriptionPaused {id: uuid, paused}, checkSubscriptions {id?: uuid} (Check now),
+            setEpisodeLedgerState {imdbID, season, episode, state}.
             Read the outcome with cargo_list or cargo_state.
             """,
             properties: ["command": ["type": "object", "properties": ["type": ["type": "string"]], "required": ["type"]]],

@@ -460,10 +460,19 @@ extension CargoCoordinator {
         if episodeLedgerEntry(imdbID: normalizedIMDbID, season: season, episode: episode) != nil {
             return true
         }
+        // 2-4. Library index, active local jobs, and live Put.io transfers.
+        return isEpisodeHeld(imdbID: normalizedIMDbID, season: season, episode: episode, libraryOnly: false)
+    }
+
+    /// True when the Library has the episode, or, unless `libraryOnly`, an
+    /// active local job or a live Put.io transfer holds it. The ledger does not count.
+    func isEpisodeHeld(imdbID: String, season: Int, episode: Int, libraryOnly: Bool) -> Bool {
+        let normalizedIMDbID = EpisodeLedgerEntry.normalizeIMDbID(imdbID)
+        guard !normalizedIMDbID.isEmpty, season > 0, episode > 0 else { return false }
 
         let (candidates, matchedLibraryIDs) = showIdentities(for: normalizedIMDbID)
 
-        // 2. Direct library match when TMDB/IMDb metadata links a library item to this IMDb ID.
+        // Direct library match when TMDB/IMDb metadata links a library item to this IMDb ID.
         if !matchedLibraryIDs.isEmpty,
            state.libraryItems.contains(where: {
                $0.kind == .show && matchedLibraryIDs.contains($0.id) && ($0.episodes[season]?.contains(episode) == true)
@@ -473,8 +482,14 @@ extension CargoCoordinator {
 
         guard !candidates.isEmpty else { return false }
 
-        // 2-4. Library index, active local jobs, and live Put.io transfers via the shared duplicate index.
-        let index = knownMediaIndex(includeTransfers: true)
+        // Library index, and unless libraryOnly, active local jobs and live Put.io transfers, via the shared duplicate index.
+        var index: KnownMediaIndex
+        if libraryOnly {
+            index = KnownMediaIndex()
+            for item in state.libraryItems { index.insertLibraryItem(item) }
+        } else {
+            index = knownMediaIndex(includeTransfers: true)
+        }
         for candidate in candidates {
             if index.holder(
                 forEpisodeOfShow: candidate.title,

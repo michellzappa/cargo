@@ -888,6 +888,12 @@ final class CargoRemoteController: CargoRemoteControlling {
             } catch SubscriptionError.subscriptionNotFound {
                 throw CargoRemoteControlError.targetNotFound("subscription \(id.uuidString.lowercased())")
             }
+        case .checkSubscriptions(let id):
+            do {
+                try await coordinator.checkSubscriptionsNow(id: id)
+            } catch SubscriptionError.subscriptionNotFound {
+                throw CargoRemoteControlError.targetNotFound("subscription \(id?.uuidString.lowercased() ?? "")")
+            }
         case .setEpisodeLedgerState(let imdbID, let season, let episode, let state):
             try coordinator.setEpisodeLedgerState(
                 imdbID: imdbID,
