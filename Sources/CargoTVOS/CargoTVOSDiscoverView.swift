@@ -359,7 +359,7 @@ struct CargoTVOSHitGrid: View {
 
 /// A poster of a title from Discover or Search. It opens the one title page of the title:
 /// the Library page for a title in the Library, the Get page for any other title. A badge shows
-/// "In Library" or the stage of a title that is on its way.
+/// the pipeline step of the title (`CargoTitleStage.badge`): In Library, or the step of a title on its way.
 struct CargoTVOSHitPoster: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let hit: CargoIMDbLiteSearchHit
@@ -405,10 +405,10 @@ struct CargoTVOSHitPoster: View {
 
     @ViewBuilder
     private var badge: some View {
-        if let text = badgeText {
-            Text(text)
+        if let label = stage.badge {
+            Text(label.text)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(label.tone.color)
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -417,17 +417,12 @@ struct CargoTVOSHitPoster: View {
         }
     }
 
-    private var badgeText: String? {
-        if case .ready = stage { return "In Library" }
-        return stage.label
-    }
-
     private var accessibilityText: String {
         var parts = [hit.title]
         if let year = hit.year { parts.append(String(year)) }
         parts.append(hit.mediaType == .movie ? "Movie" : "Series")
         if let label = hit.newSeasonLabel { parts.append(label) }
-        if let badgeText { parts.append(badgeText) }
+        if let badge = stage.badge { parts.append(badge.text) }
         return parts.joined(separator: ", ")
     }
 }

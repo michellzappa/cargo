@@ -96,22 +96,9 @@ extension CargoDownloadJob {
 
     /// The one-line state for a transfer list: `YouTube · Downloading 42%`, `YouTube · Failed: reason`.
     public var statusLine: String {
-        let text: String
-        switch state {
-        case .queued:
-            text = "Queued"
-        case .running:
-            if let progress {
-                text = "Downloading \(Int((min(max(progress, 0), 1) * 100).rounded()))%"
-            } else {
-                text = "Downloading"
-            }
-        case .done:
-            text = "Done"
-        case .failed:
-            text = error.map { "Failed: \($0)" } ?? "Failed"
-        }
-        return "\(sourceName) · \(text)"
+        let text = step.label.text
+        guard state == .failed, let error else { return "\(sourceName) · \(text)" }
+        return "\(sourceName) · \(text): \(error)"
     }
 }
 

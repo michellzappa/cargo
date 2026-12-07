@@ -184,9 +184,9 @@ public struct CargoListImportMatch: Codable, Equatable, Identifiable, Sendable {
     public var canAdd: Bool { !isWatched }
 
     public var flagText: String? {
-        if isWatched { return "Watched" }
-        if inLibrary { return "In library" }
-        if onWatchlist { return "On watchlist" }
+        if isWatched { return CargoStatusLabel.watched.text }
+        if inLibrary { return CargoPipelineStep.inLibrary.label.text }
+        if onWatchlist { return CargoStatusLabel.onWatchlist.text }
         return nil
     }
 }

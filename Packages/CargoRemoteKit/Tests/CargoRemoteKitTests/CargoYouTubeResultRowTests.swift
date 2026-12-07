@@ -86,10 +86,10 @@ final class CargoYouTubeResultRowTests: XCTestCase {
         func line(_ state: CargoDownloadJobState, progress: Double? = nil, error: String? = nil) -> String {
             CargoDownloadJob(id: "j", sourceID: "youtube", title: "t", state: state, progress: progress, error: error).statusLine
         }
-        XCTAssertEqual(line(.queued), "YouTube · Queued")
+        XCTAssertEqual(line(.queued), "YouTube · Waiting")
         XCTAssertEqual(line(.running, progress: 0.424), "YouTube · Downloading 42%")
         XCTAssertEqual(line(.running), "YouTube · Downloading")
-        XCTAssertEqual(line(.done), "YouTube · Done")
+        XCTAssertEqual(line(.done), "YouTube · Completed")
         XCTAssertEqual(line(.failed, error: "old yt-dlp"), "YouTube · Failed: old yt-dlp")
     }
 

@@ -16,27 +16,6 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
     /// A job of a cargo.ext.v1 extension moves the title (ADR 0004). `label` is the job's stage label.
     case externalJob(label: String?, progress: Double?, state: CargoExtensionJobState)
 
-    public var label: String? {
-        switch self {
-        case .none: nil
-        case .unconfirmed: "Submission unconfirmed"
-        case .sentToPutIO: "Sent to Put.io"
-        case .downloading(let progress): progress.map { "Downloading \(Int(($0 * 100).rounded()))%" } ?? "Downloading"
-        case .copying(let progress): progress.map { "Copying to SSD \(Int(($0 * 100).rounded()))%" } ?? "Copying to SSD"
-        case .needsReview: "Needs review"
-        case .failed: "Failed"
-        case .ready: "Ready"
-        case .externalJob(let label, let progress, let state):
-            if let label, !label.isEmpty {
-                label
-            } else if state == .running, let progress {
-                "\(state.label) \(Int((min(max(progress, 0), 1) * 100).rounded()))%"
-            } else {
-                state.label
-            }
-        }
-    }
-
     /// An SF Symbol for the stage on a title page button.
     public var symbolName: String {
         switch self {

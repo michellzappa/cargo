@@ -341,17 +341,9 @@ private struct CargoEpisodeRow: View {
         return text
     }
 
-    private var statusBadge: (label: String, isAccent: Bool) {
-        if localLibraryID != nil {
-            return ("In Library", true)
-        }
-        if !episode.isAired {
-            return ("Upcoming", false)
-        }
-        if episode.ledgerState == "skipped" {
-            return ("Skipped", false)
-        }
-        return ("Missing", false)
+    /// The episode status from the shared rule in CargoRemoteKit.
+    private var statusBadge: CargoStatusLabel {
+        CargoEpisodeStatus(episode: episode, isOwnedInLibrary: localLibraryID != nil).badge
     }
 
     var body: some View {
@@ -443,21 +435,22 @@ private struct CargoEpisodeRow: View {
 
     private var statusBadgePill: some View {
         let badge = statusBadge
-        return Text(badge.label)
+        let color = badge.tone.color
+        return Text(badge.text)
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(badge.isAccent ? Color.cargoAccent : Color.secondary)
+            .foregroundStyle(color)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(
-                badge.isAccent ? Color.cargoAccent.opacity(0.16) : Color.secondary.opacity(0.12),
+                color.opacity(badge.tone == .neutral ? 0.12 : 0.16),
                 in: Capsule()
             )
             .overlay(
                 Capsule()
                     .strokeBorder(
-                        badge.isAccent ? Color.cargoAccent.opacity(0.45) : Color.secondary.opacity(0.25),
+                        color.opacity(badge.tone == .neutral ? 0.25 : 0.45),
                         lineWidth: 1
                     )
             )

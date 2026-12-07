@@ -245,13 +245,7 @@ final class TheaterPageViewController: PageViewController {
             details.insert(subtitle, at: 0)
         }
 
-        let badge: StatusBadge = switch share.status {
-        case .active: .success("Active")
-        case .expired: .neutral("Expired")
-        case .viewLimitReached: .warning("Views used")
-        case .revoked: .failure("Revoked")
-        case .fileMissing: .failure("File missing")
-        }
+        let badge = share.status.badge
 
         let copyLink = RowAction(title: "Copy Link") {
             NSPasteboard.general.clearContents()
@@ -348,13 +342,7 @@ final class TheaterPageViewController: PageViewController {
             details.insert(subtitle, at: 0)
         }
 
-        let badge: StatusBadge = switch status {
-        case .active: .success("Active")
-        case .expired: .neutral("Expired")
-        case .viewLimitReached: .warning("Views used")
-        case .revoked: .failure("Revoked")
-        case .fileMissing: .failure("File missing")
-        }
+        let badge = status.badge
 
         let copyLink = RowAction(title: "Copy Link") {
             NSPasteboard.general.clearContents()

@@ -1225,8 +1225,8 @@ final class CargoTests: XCTestCase {
     }
 
     func testStatusesHaveHumanReadableNames() {
-        XCTAssertEqual(RemoteTransferStatus.downloading.displayName, "Downloading")
-        XCTAssertEqual(LocalSyncStatus.needsReview.displayName, "In inbox · awaiting organization")
+        XCTAssertEqual(RemoteTransferStatus.downloading.badge.text, "Transferring")
+        XCTAssertEqual(LocalSyncStatus.needsReview.badge.text, "In Inbox")
     }
 
     func testRemoteCommandsRoundTripAsStableJSON() throws {

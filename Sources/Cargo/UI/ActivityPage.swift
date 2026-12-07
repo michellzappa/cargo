@@ -38,14 +38,6 @@ final class ActivityPageViewController: PageViewController {
         )
     }
 
-    /// The one map from a job tone to a Mac badge.
-    static func badge(for state: CargoExtensionJobState) -> StatusBadge {
-        switch state.tone {
-        case .neutral: .neutral(state.label)
-        case .info: .info(state.label)
-        case .success: .success(state.label)
-        case .warning: .warning(state.label)
-        case .failure: .failure(state.label)
-        }
-    }
+    /// The badge of a job state, from the status registry.
+    static func badge(for state: CargoExtensionJobState) -> StatusBadge { state.badge }
 }

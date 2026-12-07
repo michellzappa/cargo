@@ -279,6 +279,16 @@ struct CargoPosterGrid<Content: View>: View {
     }
 }
 
+extension CargoStatusTone {
+    /// The one tone to colour map of the iPhone. Words and tones come from the status registry in CargoRemoteKit.
+    var color: Color {
+        switch self {
+        case .neutral: .secondary
+        case .info, .success, .warning, .failure, .highlight: .cargoAccent
+        }
+    }
+}
+
 /// The shared media row used by every media list. Keeping artwork, title,
 /// status, progress and errors in one component makes Transfers, Inbox,
 /// Put.io files, Library, Watchlist and Discover read as one product.
@@ -286,7 +296,7 @@ struct CargoMediaLine: View {
     let title: String
     let subtitle: String?
     let posterURL: String?
-    let badge: String?
+    let badge: CargoStatusLabel?
     let progress: Double?
     let error: String?
     let marks: [CargoTitleMark]
@@ -301,7 +311,7 @@ struct CargoMediaLine: View {
         subtitle: String? = nil,
         details: [String] = [],
         posterURL: String? = nil,
-        badge: String? = nil,
+        badge: CargoStatusLabel? = nil,
         progress: Double? = nil,
         error: String? = nil,
         marks: [CargoTitleMark] = [],
@@ -350,10 +360,10 @@ struct CargoMediaLine: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if let badge, !badge.isEmpty {
-                    Text(badge)
+                if let badge {
+                    Text(badge.text)
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(badgeColor)
+                        .foregroundStyle(badge.tone.color)
                         .lineLimit(1)
                 }
 
@@ -374,14 +384,6 @@ struct CargoMediaLine: View {
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
-    }
-
-    private var badgeColor: Color {
-        let lower = badge?.lowercased() ?? ""
-        if lower.contains("fail") || lower.contains("error") { return .cargoAccent }
-        if lower.contains("complete") || lower.contains("organized") { return .cargoAccent }
-        if lower.contains("download") || lower.contains("queued") || lower.contains("inbox") { return .cargoAccent }
-        return .secondary
     }
 }
 

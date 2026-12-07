@@ -121,7 +121,7 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
                 id: result.id,
                 title: result.releaseTitle,
                 details: [details, result.title == result.releaseTitle ? nil : result.title].compactMap { $0 }.filter { !$0.isEmpty },
-                badge: result.seeders > 0 ? .success("\(result.seeders) seeders") : .neutral("No seeders"),
+                badge: .seeders(result.seeders),
                 primaryAction: send,
                 menuActions: [send, open, copyAction("Copy Link", result.link)]
             )

@@ -2,6 +2,17 @@ import CargoRemoteKit
 import SwiftUI
 import UIKit
 
+extension CargoStatusTone {
+    /// The one tone to colour map of Apple TV. Words and tones come from the status registry in CargoRemoteKit.
+    var color: Color {
+        switch self {
+        case .neutral: .secondary
+        case .warning: .orange
+        case .info, .success, .failure, .highlight: CargoTVOSTheme.accent
+        }
+    }
+}
+
 /// The one place for the Apple TV look: background, accent, sizes, type and
 /// button shapes. Views use these tokens and never their own values.
 enum CargoTVOSTheme {

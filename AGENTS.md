@@ -653,6 +653,29 @@ fixtures, so a wire change shows up as a failed test.
 - On tvOS an app may write in the App Group container only under
   `Library/Caches`. A write to the container root fails.
 
+## Registries
+
+Shared words and rules live in one registry in CargoRemoteKit. The apps only render them.
+
+- Status words and badge tones: `CargoStatusRegistry.swift`. `CargoPipelineStep` is the
+  journey of a file (Wanted, Unconfirmed, Waiting, Transferring on Put.io, Seeding,
+  Available, Downloading to the Mac, In Inbox, In Library, Completed for a transfer or job
+  row, Failed, Cancelled, Library Offline). `CargoStatusLabel` is one word and one
+  `CargoStatusTone`, and its static members hold the words outside the pipeline (On
+  Watchlist, Incomplete, Paused, Views Used and others). Every source maps onto it with
+  `badge` or `step`: `CargoTitleStage`, `CargoWatchlistProgress`, `CargoYouTubeGetState`,
+  `CargoDownloadJob`, the transfer, sync, Theater link and schedule statuses, and
+  `CargoEpisodeStatus`.
+- An app never writes a status word and never picks a badge colour. Each app maps a tone
+  to a colour in one place: Mac `CargoStatusTone.color` in `Theme.swift` (used by
+  `StatusBadgeView`), iPhone in `CargoPosterViews.swift`, Apple TV in `CargoTVOSTheme.swift`.
+- Never filter, sort or count by comparing a label string. Switch on the enum case
+  (`CargoWatchlistProgress`, `journeyOrder`, `isOnItsWay`).
+- The wire keeps its `statusLabel` strings for old clients. The resident fills them from
+  the registry. A new client reads `status.badge`.
+- A new status word goes into the registry and its unit tests (`CargoStatusRegistryTests`):
+  every word non-empty, one word per step, one tone per word.
+
 ## YouTube Discover
 
 ADR 0003 (`docs/adr/0003-youtube-discovery.md`) is the spec. Every number sits in

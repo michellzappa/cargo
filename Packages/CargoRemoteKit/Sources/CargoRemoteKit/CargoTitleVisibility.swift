@@ -91,11 +91,11 @@ public enum CargoTitleBadge: Equatable, Sendable {
     public var label: String {
         switch self {
         case .watched(let date):
-            guard let date else { return "Watched" }
-            return "Watched \(date.formatted(date: .abbreviated, time: .omitted))"
-        case .notInterested: return "Not Interested"
-        case .onWatchlist: return "On Watchlist"
-        case .inLibrary: return "In Library"
+            guard let date else { return CargoStatusLabel.watched.text }
+            return "\(CargoStatusLabel.watched.text) \(date.formatted(date: .abbreviated, time: .omitted))"
+        case .notInterested: return CargoStatusLabel.notInterested.text
+        case .onWatchlist: return CargoStatusLabel.onWatchlist.text
+        case .inLibrary: return CargoPipelineStep.inLibrary.label.text
         case .upTo(let episode): return "Up to \(episode)"
         case .stage(let text): return text
         }
@@ -129,7 +129,7 @@ extension CargoTitleState {
         if isInLibrary { result.append(.inLibrary) }
         switch stage {
         case .none, .ready: break
-        default: if let label = stage.label { result.append(.stage(label)) }
+        default: if let badge = stage.badge { result.append(.stage(badge.text)) }
         }
         return result
     }

@@ -93,7 +93,7 @@ struct CargoTheaterView: View {
                 title: share.title,
                 subtitle: subtitle(for: share),
                 posterURL: share.posterURL,
-                badge: share.statusLabel
+                badge: share.status.badge
             )
 
             HStack(spacing: 10) {

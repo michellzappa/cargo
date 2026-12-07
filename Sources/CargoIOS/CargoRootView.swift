@@ -474,7 +474,7 @@ struct CargoTransfersView: View {
             subtitle: reference.year.map(String.init) ?? "",
             posterURL: metadata?.posterURL ?? transfer.posterURL, rating: metadata?.rating,
             ratingSource: metadata == nil ? nil : "TMDB", overview: metadata?.overview,
-            metadataLine: transfer.statusLabel, action: nil, subscribeSeries: nil, episodes: episodes,
+            metadataLine: transfer.status.badge.text, action: nil, subscribeSeries: nil, episodes: episodes,
             imdbLiteKey: metadata.map { "tmdb:\($0.mediaType):\($0.tmdbID)" },
             libraryItemID: libraryItem?.id, releaseReference: reference
         )
@@ -525,7 +525,7 @@ private struct CargoTransferRow: View {
                 isActive: [.downloading, .waiting].contains(transfer.status)
             ),
             posterURL: transfer.posterURL ?? model.posterURL(for: transfer.name),
-            badge: transfer.statusLabel,
+            badge: transfer.status.badge,
             progress: [.downloading, .waiting].contains(transfer.status) ? transfer.progress : nil
         )
     }
@@ -800,7 +800,7 @@ struct CargoLibraryView: View {
                             } label: {
                                 CargoPosterCard(
                                     title: item.title, subtitle: detail(for: item), posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item, excluding: .noSubtitles), marks: []
+                                    badge: statusBadge(for: item, excluding: .noSubtitles)?.text, marks: []
                                 )
                                 .frame(width: 128)
                             }
@@ -950,7 +950,7 @@ struct CargoLibraryView: View {
                                     title: item.title,
                                     subtitle: detail(for: item),
                                     posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item, excluding: .noSubtitles),
+                                    badge: statusBadge(for: item, excluding: .noSubtitles)?.text,
                                     marks: model.titleMarks(for: item.personalTitle)
                                 )
                             }
@@ -1154,16 +1154,16 @@ struct CargoLibraryView: View {
         return result
     }
 
-    private func statusBadge(for item: CargoRemoteLibraryItem, excluding kind: CargoHealthKind? = nil) -> String? {
-        if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.label }
-        if let leaving = model.snapshot?.libraryCleanup?.badge(forLibraryItem: item.id) { return leaving }
-        return model.snapshot?.fileHealth?.badge(forLibraryItem: item.id, excluding: kind)
+    private func statusBadge(for item: CargoRemoteLibraryItem, excluding kind: CargoHealthKind? = nil) -> CargoStatusLabel? {
+        if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.badge }
+        if let leaving = model.snapshot?.libraryCleanup?.badgeLabel(forLibraryItem: item.id) { return leaving }
+        return model.snapshot?.fileHealth?.badgeLabel(forLibraryItem: item.id, excluding: kind)
     }
 
-    private func badge(for item: CargoRemoteLibraryItem) -> String? {
+    private func badge(for item: CargoRemoteLibraryItem) -> CargoStatusLabel? {
         if let status = statusBadge(for: item) { return status }
-        if isIncomplete(item) { return "Incomplete" }
-        if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false { return "Complete" }
+        if isIncomplete(item) { return .incomplete }
+        if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false { return .complete }
         return nil
     }
 
@@ -1377,7 +1377,7 @@ struct CargoFilesView: View {
             .max { $0.updatedAt < $1.updatedAt }
         let actionTitle: String
         if let job {
-            actionTitle = job.status == .failed ? "Retry" : job.statusLabel
+            actionTitle = job.status == .failed ? "Retry" : job.status.badge.text
         } else {
             actionTitle = "Sync"
         }
@@ -1387,7 +1387,7 @@ struct CargoFilesView: View {
                 title: model.displayTitle(for: file.name),
                 subtitle: ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file),
                 posterURL: file.posterURL ?? model.posterURL(for: file.name),
-                badge: job?.statusLabel,
+                badge: job?.status.badge,
                 progress: job?.status == .downloading ? job?.progress : nil,
                 error: job?.errorMessage
             )
@@ -1480,10 +1480,10 @@ private enum CargoWatchlistFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .all: "All"
-        case .wanted: "Wanted"
+        case .wanted: CargoPipelineStep.wanted.label.text
         case .onPutIO: "On Put.io"
-        case .inInbox: "In Inbox"
-        case .inLibrary: "In Library"
+        case .inInbox: CargoPipelineStep.inInbox.label.text
+        case .inLibrary: CargoPipelineStep.inLibrary.label.text
         case .onMyServices: "On My Services"
         case .notOnMyServices: "Not on My Services"
         }
@@ -1539,7 +1539,7 @@ struct CargoWatchlistView: View {
         model.watchlistServiceReport?.statuses[bookmark.id]
     }
 
-    private var visibleItems: [(item: CargoRemoteWatchlistItem, status: String)] {
+    private var visibleItems: [(item: CargoRemoteWatchlistItem, status: CargoWatchlistProgress)] {
         sort.ordered(model.snapshot?.watchlist ?? [], date: { $0.addedAt }, title: { $0.title }).compactMap { item in
             if model.isWatched(item.personalTitle) { return nil }
             if !model.isVisibleOnWatchlist(item.personalTitle) { return nil }
@@ -1548,10 +1548,10 @@ struct CargoWatchlistView: View {
             let matches: Bool
             switch filter {
             case .all: matches = true
-            case .wanted: matches = status == "Wanted"
-            case .onPutIO: matches = ["Transferring", "Available", "Queued"].contains(status)
-            case .inInbox: matches = status == "In Inbox"
-            case .inLibrary: matches = status == "In Library"
+            case .wanted: matches = status == .wanted
+            case .onPutIO: matches = status.isOnItsWay && status != .inInbox
+            case .inInbox: matches = status == .inInbox
+            case .inLibrary: matches = status == .inLibrary
             case .onMyServices, .notOnMyServices: matches = false
             }
             return matches ? (item, status) : nil
@@ -1825,9 +1825,9 @@ struct CargoWatchlistView: View {
                                             title: entry.item.title,
                                             subtitle: subtitle(for: entry.item),
                                             posterURL: entry.item.metadata?.posterURL,
-                                            badge: entry.status == "In Library" ? nil : entry.status,
+                                            badge: entry.status.rowBadge?.text,
                                             marks: model.titleMarks(for: entry.item.personalTitle,
-                                                                    inLibrary: entry.status == "In Library")
+                                                                    inLibrary: entry.status == .inLibrary)
                                         )
                                     }
                                     .buttonStyle(.plain)
@@ -1870,9 +1870,9 @@ struct CargoWatchlistView: View {
                                     title: entry.item.title,
                                     subtitle: subtitle(for: entry.item),
                                     posterURL: entry.item.metadata?.posterURL,
-                                    badge: entry.status == "In Library" ? nil : entry.status,
+                                    badge: entry.status.rowBadge,
                                             marks: model.titleMarks(for: entry.item.personalTitle,
-                                                                    inLibrary: entry.status == "In Library")
+                                                                    inLibrary: entry.status == .inLibrary)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -1910,17 +1910,18 @@ struct CargoWatchlistView: View {
         .joined(separator: " · ")
     }
 
-    private func status(for item: CargoRemoteWatchlistItem) -> String {
-        if let progress = item.progress { return progress.label }
-        guard let snapshot = model.snapshot else { return "Wanted" }
+    /// The served progress, else a name match against the snapshot for an older resident.
+    private func status(for item: CargoRemoteWatchlistItem) -> CargoWatchlistProgress {
+        if let progress = item.progress { return progress }
+        guard let snapshot = model.snapshot else { return .wanted }
         if snapshot.library.contains(where: { matches(item, title: $0.title, year: $0.year) }) {
-            return "In Library"
+            return .inLibrary
         }
         let matchingJobs = snapshot.syncJobs.filter { normalized($0.name).contains(normalized(item.title)) }
-        if matchingJobs.contains(where: { $0.status == .needsReview }) { return "In Inbox" }
-        if matchingJobs.contains(where: { [.queued, .downloading, .importing].contains($0.status) }) { return "Queued" }
-        if snapshot.mediaFiles.contains(where: { normalized($0.name).contains(normalized(item.title)) }) { return "Available" }
-        return "Wanted"
+        if matchingJobs.contains(where: { $0.status == .needsReview }) { return .inInbox }
+        if matchingJobs.contains(where: { [.queued, .downloading, .importing].contains($0.status) }) { return .syncing }
+        if snapshot.mediaFiles.contains(where: { normalized($0.name).contains(normalized(item.title)) }) { return .available }
+        return .wanted
     }
 
     private func matches(_ item: CargoRemoteWatchlistItem, title: String, year: Int?) -> Bool {
@@ -1934,7 +1935,8 @@ struct CargoWatchlistView: View {
             .joined(separator: " ")
     }
 
-    private func detail(for item: CargoRemoteWatchlistItem, status: String) -> CargoTitleDetail {
+    private func detail(for item: CargoRemoteWatchlistItem, status progress: CargoWatchlistProgress) -> CargoTitleDetail {
+        let status = progress.badge.text
         let canSearch = item.progress == nil || item.progress == .wanted || item.progress == .failed
         let type = item.titleType?.lowercased() ?? ""
         let isSeries = item.metadata?.mediaType == "tv" || type.contains("tv") || type.contains("series")
@@ -1968,7 +1970,7 @@ struct CargoWatchlistView: View {
             rating: hit.tmdbRating,
             ratingSource: hit.tmdbRating == nil ? nil : "TMDB",
             overview: hit.overview,
-            metadataLine: hit.libraryItemID != nil ? "In Library" : "On Watchlist",
+            metadataLine: hit.libraryItemID != nil ? CargoPipelineStep.inLibrary.label.text : CargoStatusLabel.onWatchlist.text,
             action: model.isConnected ? .searchReleases(query: query) : nil,
             subscribeSeries: hit.mediaType == .tv
                 ? model.seriesSubscribeAction(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)
@@ -2129,7 +2131,7 @@ struct CargoInboxView: View {
                         title: job.displayName ?? model.displayTitle(for: job.name),
                         subtitle: nil,
                         posterURL: job.posterURL ?? model.posterURL(for: job.name),
-                        badge: job.statusLabel,
+                        badge: job.status.badge,
                         progress: [.queued, .downloading, .importing].contains(job.status) ? job.progress : nil,
                         error: job.errorMessage
                     )
@@ -2694,7 +2696,7 @@ private struct CargoSubscriptionScheduleRow: View {
                         .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 6) {
-                    Text(entry.status.label)
+                    Text(entry.status.badge.text)
                     Text("·")
                     Text(formattedAirDate(entry.airDate))
                 }
@@ -3030,7 +3032,7 @@ struct CargoHistoryView: View {
                 if let episode = event.episode { Text(episode.label) }
                 Text(event.watchedAt, format: .dateTime.year().month().day().hour().minute())
                 Text(event.source == .manual ? "Logged manually" : "Playback")
-                Text(available ? "In Library" : "Unavailable")
+                Text(available ? CargoPipelineStep.inLibrary.label.text : CargoStatusLabel.unavailable.text)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -3131,7 +3133,7 @@ extension CargoTransfersView {
             title: job.title, subtitle: job.transferLine,
             posterURL: item?.videoThumbnailURL?.absoluteString
                 ?? job.youtubeVideoID.map { CargoYouTubeLink.thumbnailURL(videoID: $0) },
-            badge: job.state.transferStatus.displayName,
+            badge: job.badge,
             progress: job.state == .running ? job.progress : nil, isVideo: job.youtubeVideoID != nil
         )
         if let item, let videoID = job.youtubeVideoID {

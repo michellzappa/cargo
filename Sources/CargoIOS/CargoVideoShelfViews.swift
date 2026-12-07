@@ -19,7 +19,7 @@ struct CargoVideoLibraryRow: View {
     @Environment(CargoClientModel.self) private var model
     let item: CargoRemoteLibraryItem
     let video: CargoVideoShelfVideo?
-    var badge: String?
+    var badge: CargoStatusLabel?
     @Binding var openingPlayback: CargoPlaybackRequest?
 
     var body: some View {
