@@ -7,7 +7,7 @@ owns:
   - Sources/Cargo/Models/TheaterModels.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
-verified: 2026-12-07
+verified: 2026-12-08
 ---
 
 # How Cargo works
