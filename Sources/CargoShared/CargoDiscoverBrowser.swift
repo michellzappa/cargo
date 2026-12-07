@@ -82,6 +82,9 @@ final class CargoDiscoverBrowser {
     /// Streaming services per kind. The page loads them from the resident.
     private(set) var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
     private(set) var genres: [CargoIMDbLiteGenre] = []
+    /// The resident's extensions. Nil until the page passes them, so a remembered extension catalog stays
+    /// until the list is known. Empty: no extension, so the source menu has no extension catalogs.
+    private(set) var extensions: [CargoRemoteExtensionSummary]?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let currentYear: Int
@@ -137,6 +140,12 @@ final class CargoDiscoverBrowser {
         switch candidate {
         case .streamer(let id, _):
             return streamers[kind].map { $0.isEmpty || $0.contains { $0.providerID == id } } ?? true
+        case .extensionCatalog(let extensionID, let catalogID, _):
+            guard let extensions else { return true }
+            return CargoRemoteSnapshot.extensionCatalogSources(extensions, kind: kind).contains {
+                guard case .extensionCatalog(let otherExtension, let otherCatalog, _) = $0 else { return false }
+                return otherExtension == extensionID && otherCatalog == catalogID
+            }
         default: return true
         }
     }
@@ -144,6 +153,13 @@ final class CargoDiscoverBrowser {
     func setStreamers(_ list: [CargoDiscoverStreamer], for kind: CargoDiscoverKind) {
         streamers[kind] = list
         if kind == self.kind, !fits(source) { source = .trending }
+    }
+
+    /// Passes the resident's extensions (`snapshot.extensions`). A catalog that left falls back to Trending.
+    func setExtensions(_ list: [CargoRemoteExtensionSummary]) {
+        guard list != extensions else { return }
+        extensions = list
+        if !fits(source) { source = .trending }
     }
 
     func setGenres(_ list: [CargoIMDbLiteGenre]) {
@@ -243,6 +259,11 @@ final class CargoDiscoverBrowser {
         }
         let streamerItems = (streamers[kind] ?? []).map { item(.streamer(providerID: $0.providerID, name: $0.name)) }
         if !streamerItems.isEmpty { groups.append(.init(title: "Streamers", items: streamerItems)) }
+        // One group per extension, named after it. With no extension there is no group.
+        for summary in extensions ?? [] {
+            let items = CargoRemoteSnapshot.extensionCatalogSources([summary], kind: kind).map(item)
+            if !items.isEmpty { groups.append(.init(title: summary.name, items: items)) }
+        }
         if source.isBrowse { groups.append(.init(title: "Browse", items: [item(source)])) }
         return groups
     }
@@ -261,6 +282,7 @@ final class CargoDiscoverBrowser {
         case .company(let company): company.name
         case .person(_, let name): name
         case .network(_, let name): name
+        case .extensionCatalog(_, _, let name): name.isEmpty ? "Extension" : name
         }
     }
 
@@ -282,6 +304,7 @@ final class CargoDiscoverBrowser {
         case .company(let company): return company.name
         case .person(_, let name): return "\(kind.title) with \(name)"
         case .network(_, let name): return "\(kind.title) on \(name)"
+        case .extensionCatalog(_, _, let name): return name.isEmpty ? "Extension" : name
         }
     }
 

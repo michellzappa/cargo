@@ -1011,9 +1011,20 @@ final class CargoTests: XCTestCase {
             .subscriptions, .transfers, .inbox, .files, .theater, .history
         ]
         XCTAssertEqual(CargoNavigationDestination.primaryDestinations, expectedPrimary)
-        XCTAssertEqual(CargoNavigationDestination.secondaryDestinations, expectedSecondary)
+        XCTAssertEqual(
+            CargoNavigationDestination.secondaryDestinations,
+            [.subscriptions, .transfers, .activity, .inbox, .files, .theater, .history]
+        )
         XCTAssertEqual(CargoNavigationDestination.compactPrimary, expectedPrimary)
-        XCTAssertEqual(CargoNavigationDestination.compactMore, expectedSecondary + [.settings])
+        // Zero-extension rule: Activity shows only while an extension has jobs.
+        XCTAssertEqual(
+            CargoNavigationDestination.compactMoreSections(showsActivity: false).flatMap(\.items),
+            expectedSecondary + [.settings]
+        )
+        XCTAssertEqual(
+            CargoNavigationDestination.macSidebarSections(showsActivity: true).flatMap(\.items),
+            expectedPrimary + [.subscriptions, .transfers, .activity, .inbox, .files, .theater, .history]
+        )
         XCTAssertEqual(CargoNavigationDestination.macSidebarOrder, expectedPrimary + expectedSecondary)
         XCTAssertEqual(
             CargoNavigationDestination.compactAll.filter { $0 != .settings },

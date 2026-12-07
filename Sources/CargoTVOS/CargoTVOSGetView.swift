@@ -256,7 +256,7 @@ struct CargoTVOSGetTitleView: View {
             return "Cargo could not file this title alone. Open Cargo on \(model.residentName ?? "your Mac") and organize it from the Inbox."
         case .unconfirmed:
             return "Cargo did not get a confirmation. Check the Inbox on \(model.residentName ?? "your Mac") before you press Get again."
-        case .sentToPutIO, .downloading, .copying:
+        case .sentToPutIO, .downloading, .copying, .externalJob:
             return "Play appears here when the title is in your Library."
         case .none, .ready:
             return nil

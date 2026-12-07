@@ -64,6 +64,8 @@ final class CargoClientModel {
     var remoteSheetOpen = false
     /// Set to start local playback from outside a title page, for Continue Here.
     var requestedLocalPlayback: CargoPlaybackRequest?
+    /// An extension title action the root view shows in a sheet (ADR 0004).
+    var extensionActionRequest: CargoExtensionActionRequest?
     /// A fixed Default Screen from Settings. Nil means Automatic.
     private(set) var defaultScreenID: UUID?
     private(set) var defaultScreenName: String?
@@ -596,6 +598,47 @@ final class CargoClientModel {
     func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         return try await api.discoverStreamers(kind: kind)
+    }
+
+    // MARK: Extensions (ADR 0004)
+
+    /// The transport of the shared extension action sheet: the resident's extension routes.
+    var extensionActionService: CargoExtensionActionService {
+        CargoExtensionActionService(
+            options: { [weak self] extensionID, actionID, title in
+                guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
+                return try await api.extensionActionOptions(extensionID: extensionID, actionID: actionID, title: title)
+            },
+            run: { [weak self] extensionID, actionID, request in
+                guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
+                let response = try await api.runExtensionAction(extensionID: extensionID, actionID: actionID, request: request)
+                await self.refresh()
+                return response
+            }
+        )
+    }
+
+    /// Opens the extension action sheet for a title.
+    func presentExtensionAction(_ action: CargoTitleExtensionAction, title: CargoPersonalTitle) {
+        guard let ref = title.ref else { return }
+        extensionActionRequest = CargoExtensionActionRequest(
+            action: action, ref: ref, titleName: title.title, year: title.year
+        )
+    }
+
+    /// Retry, Cancel or Remove on one extension job, then a fresh snapshot.
+    func performExternalJobAction(_ job: CargoRemoteExternalJob, _ action: CargoExtensionJobAction) async {
+        guard let api, isConnected else {
+            actionError = "Connect to Cargo and try again."
+            return
+        }
+        do {
+            _ = try await api.performExtensionJobAction(extensionID: job.extensionID, jobID: job.jobID, action: action)
+            actionError = nil
+            await refresh()
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     func servicesConfig() async throws -> CargoServicesConfig {

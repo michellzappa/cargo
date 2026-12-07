@@ -29,6 +29,13 @@ When YouTube is configured in **Settings → Sources** (`API key` plus `yt-dlp`,
 
 Every movie and TV title page shares the same action row across Mac, iPhone, and Apple TV: one primary button (**Play**, **Resume** naming the next episode, or **Get**, showing live transfer progress after a send), **Watchlist** (for titles not yet in the Library), and **More** (`Start Over`, `Find Releases`, `Watch Trailer`, `Open`, `Watch Status`, `Share in Theater`, `Follow`, `Keep Forever` / `Allow Clean-up` when Leaving Soon, `Trash`). Each platform hides actions its surface job does not support.
 
+**Extensions** (ADR 0004) add to these screens on Mac, iPhone, and Apple TV, and only while one is added in **Settings → Extensions**:
+
+- **Catalogs:** each catalog an extension offers is a Discover source, named after the extension (on Apple TV, a row after the built-in rows). Cargo matches each item on TMDB, 40 a page, and keeps the list for 10 minutes. In the CLI the source is `extension:<extension-id>:<catalog-id>`.
+- **Title actions:** an extension action shows in the title menu (in **More** on a title page) for a title that is not in the Library, for the kinds it declares. A picker action lists the extension's options, recommended first. The result shows the extension's message.
+- **Stage:** while an extension job runs for a title, the title shows the job's stage, like a transfer.
+- **Activity:** a page with every extension job, active first, with **Retry**, **Cancel** and **Remove** where the job offers them (right click on Mac, long press on iPhone and Apple TV). It shows only while an extension declares jobs or a job exists.
+
 Title pages also show:
 
 - **Rating chips:** Separate chips per source (IMDb, Rotten Tomatoes, Metacritic, TMDB).

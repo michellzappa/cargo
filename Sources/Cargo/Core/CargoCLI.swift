@@ -672,8 +672,12 @@ enum CargoCLI {
         case "company": return .company(CargoIMDbLiteCompany(id: try id(), name: "", logoURL: nil, originCountry: nil))
         case "person": return .person(id: try id(), name: "")
         case "network": return .network(id: try id(), name: "")
+        case "extension":
+            let ids = (argument ?? "").split(separator: ":", maxSplits: 1).map(String.init)
+            guard ids.count == 2 else { throw Failure(message: "Use extension:<extension id>:<catalog id>.") }
+            return .extensionCatalog(extensionID: ids[0], catalogID: ids[1], name: "")
         default:
-            throw Failure(message: "--source needs trending, new, top, premieres, ontheair, returning (TV only), chart:<name>, streamer:<id>, genre:<id>, company:<id>, person:<id>, or network:<id> (TV only).")
+            throw Failure(message: "--source needs trending, new, top, premieres, ontheair, returning (TV only), chart:<name>, streamer:<id>, genre:<id>, company:<id>, person:<id>, network:<id> (TV only), or extension:<extension id>:<catalog id>.")
         }
     }
 

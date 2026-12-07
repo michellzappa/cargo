@@ -28,6 +28,8 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     case library
     case subscriptions
     case transfers
+    /// The jobs of the cargo.ext.v1 extensions (ADR 0004). Shown only while `snapshot.showsActivity`.
+    case activity
     case inbox
     case files
     case theater
@@ -39,7 +41,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     var section: CargoNavigationSection {
         switch self {
         case .discover, .watchlist, .library: .primary
-        case .subscriptions, .transfers, .inbox, .files, .theater, .history: .secondary
+        case .subscriptions, .transfers, .activity, .inbox, .files, .theater, .history: .secondary
         case .settings: .system
         }
     }
@@ -51,6 +53,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         case .library: "Library"
         case .subscriptions: "Following"
         case .transfers: "Transfers"
+        case .activity: "Activity"
         case .inbox: "Inbox"
         case .files: "Put.io Files"
         case .theater: "Theater"
@@ -66,6 +69,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         case .library: "film.stack"
         case .subscriptions: "dot.radiowaves.up.forward"
         case .transfers: "arrow.down.circle"
+        case .activity: "puzzlepiece.extension"
         case .inbox: "tray"
         case .files: "folder"
         case .theater: "popcorn"
@@ -79,33 +83,43 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
     static let secondaryDestinations: [Self] = allCases.filter { $0.section == .secondary }
     static let systemDestinations: [Self] = allCases.filter { $0.section == .system }
 
+    /// Destinations that show only on a condition. Activity needs an extension with jobs (zero-extension rule).
+    static let conditionalDestinations: Set<Self> = [.activity]
+
+    /// Whether a destination shows now. `showsActivity` is `snapshot.showsActivity`.
+    func isShown(showsActivity: Bool) -> Bool {
+        self != .activity || showsActivity
+    }
+
     /// Grouped sections rendered directly in the macOS sidebar.
-    static var macSidebarSections: [(section: CargoNavigationSection, items: [Self])] {
+    static func macSidebarSections(showsActivity: Bool) -> [(section: CargoNavigationSection, items: [Self])] {
         [
             (.primary, primaryDestinations),
-            (.secondary, secondaryDestinations)
+            (.secondary, secondaryDestinations.filter { $0.isShown(showsActivity: showsActivity) })
         ]
     }
 
-    /// Flat macOS sidebar order matching the shared registry.
-    static var macSidebarOrder: [Self] { macSidebarSections.flatMap(\.items) }
+    /// The fixed macOS page order for the View menu and its shortcuts. It leaves out the conditional pages,
+    /// so a shortcut never moves when Activity shows.
+    static var macSidebarOrder: [Self] {
+        macSidebarSections(showsActivity: false).flatMap(\.items)
+    }
 
     /// Primary tabs rendered directly in the iPhone tab bar (plus a 4th More hub tab).
     static var compactPrimary: [Self] { primaryDestinations }
 
     /// Grouped sections rendered inside the iPhone More hub.
-    static var compactMoreSections: [(section: CargoNavigationSection, items: [Self])] {
+    static func compactMoreSections(showsActivity: Bool) -> [(section: CargoNavigationSection, items: [Self])] {
         [
-            (.secondary, secondaryDestinations),
+            (.secondary, secondaryDestinations.filter { $0.isShown(showsActivity: showsActivity) }),
             (.system, systemDestinations)
         ]
     }
 
-    /// Flat order of destinations reachable inside the iPhone More hub.
-    static var compactMore: [Self] { secondaryDestinations + systemDestinations }
-
-    /// All destinations reachable on iPhone, in canonical registry order.
-    static var compactAll: [Self] { primaryDestinations + secondaryDestinations + systemDestinations }
+    /// The destinations a person can pick to start in on iPhone. A conditional page is not one.
+    static var compactAll: [Self] {
+        (primaryDestinations + secondaryDestinations + systemDestinations).filter { !conditionalDestinations.contains($0) }
+    }
 
     /// Resolves persisted startup identifiers. Legacy `"titles"` and the removed `"chill"` page open `.discover`.
     static func fromStoredIdentifier(_ raw: String?) -> Self? {

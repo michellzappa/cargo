@@ -25,8 +25,13 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         case page(Page)
     }
 
-    private let sidebarRows: [SidebarRow] = Page.macSidebarSections.flatMap { group in
-        [.header(group.section)] + group.items.map(SidebarRow.page)
+    /// The sidebar rows. Activity joins them only while an extension has jobs (zero-extension rule).
+    private var sidebarRows: [SidebarRow] = CargoNavigationViewController.rows(showsActivity: false)
+
+    private static func rows(showsActivity: Bool) -> [SidebarRow] {
+        Page.macSidebarSections(showsActivity: showsActivity).flatMap { group in
+            [.header(group.section)] + group.items.map(SidebarRow.page)
+        }
     }
     private let coordinator: CargoCoordinator
     private let sidebarTableView = NSTableView()
@@ -70,6 +75,7 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        sidebarRows = Self.rows(showsActivity: coordinator.dashboardShowsActivity)
 
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: makeSidebarViewController())
         // Keep the navigation rail stable. Intrinsic widths from long media
@@ -184,6 +190,16 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
 
     @objc private func coordinatorDidChange() {
         updateToasts()
+        let rows = Self.rows(showsActivity: coordinator.dashboardShowsActivity)
+        if rows != sidebarRows {
+            sidebarRows = rows
+            sidebarTableView.reloadData()
+            if !rows.contains(.page(selectedPage)) {
+                select(.discover)
+            } else if let row = rows.firstIndex(of: .page(selectedPage)) {
+                sidebarTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
+        }
         sidebarTableView.reloadData(forRowIndexes: IndexSet(0..<sidebarRows.count), columnIndexes: IndexSet(integer: 0))
         updateFooter()
         if let controller = pages[selectedPage] {

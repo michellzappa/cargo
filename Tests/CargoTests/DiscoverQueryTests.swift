@@ -26,7 +26,8 @@ final class DiscoverQueryTests: XCTestCase {
             .genre(id: 35, name: "Comedy"),
             .company(CargoIMDbLiteCompany(id: 41077, name: "A24", logoURL: nil, originCountry: "US")),
             .person(id: 287, name: "Brad Pitt"),
-            .network(id: 4, name: "BBC One")
+            .network(id: 4, name: "BBC One"),
+            .extensionCatalog(extensionID: "org.example.folder", catalogID: "folder", name: "Folder")
         ]
         for source in sources {
             let query = CargoDiscoverQuery(
@@ -47,6 +48,16 @@ final class DiscoverQueryTests: XCTestCase {
         XCTAssertEqual(
             json,
             #"{"filters":{"hideInLibrary":false,"hideOnWatchlist":false},"kind":"tv","page":2,"searchText":"","source":{"id":8,"name":"Netflix","type":"streamer"}}"#
+        )
+    }
+
+    func testExtensionCatalogPlansAsALocalList() {
+        let source = CargoDiscoverQuerySource.extensionCatalog(
+            extensionID: "org.example.folder", catalogID: "folder", name: "Folder"
+        )
+        XCTAssertEqual(
+            CargoDiscoverPlan.plan(for: CargoDiscoverQuery(kind: .tv, source: source), region: "NL"),
+            .local(.extensionCatalog(extensionID: "org.example.folder", catalogID: "folder", kind: .tv))
         )
     }
 

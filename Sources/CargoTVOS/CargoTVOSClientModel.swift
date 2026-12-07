@@ -30,6 +30,8 @@ final class CargoTVOSClientModel {
     /// Library item the Top Shelf asked to open. The Library tab consumes it.
     var pendingTitleID: String?
     var actionError: String?
+    /// An extension title action the home view shows in a sheet (ADR 0004).
+    var extensionActionRequest: CargoExtensionActionRequest?
     /// An opened pairing link waits here until the person clicks Pair.
     var pairingLinkConfirmation: CargoPairingLinkConfirmation?
     /// True while a token is saved. The TV then reconnects and never shows pairing.
@@ -874,6 +876,48 @@ final class CargoTVOSClientModel {
 
     func discover(_ query: CargoDiscoverQuery) async throws -> CargoIMDbLiteSearchPage {
         try await connectedAPI().discover(query)
+    }
+
+    // MARK: Extensions (ADR 0004)
+
+    /// The transport of the shared extension action sheet: the resident's extension routes.
+    var extensionActionService: CargoExtensionActionService {
+        CargoExtensionActionService(
+            options: { [weak self] extensionID, actionID, title in
+                guard let self else { throw CancellationError() }
+                return try await self.connectedAPI().extensionActionOptions(
+                    extensionID: extensionID, actionID: actionID, title: title
+                )
+            },
+            run: { [weak self] extensionID, actionID, request in
+                guard let self else { throw CancellationError() }
+                let response = try await self.connectedAPI().runExtensionAction(
+                    extensionID: extensionID, actionID: actionID, request: request
+                )
+                _ = await self.refresh()
+                return response
+            }
+        )
+    }
+
+    /// Opens the extension action sheet for a title.
+    func presentExtensionAction(_ action: CargoTitleExtensionAction, title: CargoPersonalTitle) {
+        guard isConnected, let ref = title.ref else { return }
+        extensionActionRequest = CargoExtensionActionRequest(
+            action: action, ref: ref, titleName: title.title, year: title.year
+        )
+    }
+
+    /// Retry, Cancel or Remove on one extension job, then a fresh snapshot.
+    func performExternalJobAction(_ job: CargoRemoteExternalJob, _ action: CargoExtensionJobAction) async {
+        do {
+            _ = try await connectedAPI().performExtensionJobAction(
+                extensionID: job.extensionID, jobID: job.jobID, action: action
+            )
+            _ = await refresh()
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     func discoverStreamers(kind: CargoDiscoverKind) async throws -> [CargoDiscoverStreamer] {

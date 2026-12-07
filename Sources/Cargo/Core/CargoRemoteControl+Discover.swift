@@ -136,6 +136,10 @@ extension CargoRemoteController {
             }
         case .returning:
             return (returningEntries(), nil)
+        case .extensionCatalog(let extensionID, let catalogID, let kind):
+            return try await extensionCatalogEntries(
+                extensionID: extensionID, catalogID: catalogID, kind: kind, provider: provider
+            )
         case .personCredits(let id):
             do {
                 let person = try await provider.imdbLitePerson(id: id)
@@ -148,6 +152,69 @@ extension CargoRemoteController {
                 throw CargoRemoteAPIError.metadataUnavailable
             }
         }
+    }
+
+    /// The items of an extension catalog (ADR 0004), matched on TMDB in the extension's order. The resident
+    /// reads up to `extensionCatalogMaxItems` items and keeps the list 10 minutes, so the Discover filters and
+    /// pages work on it like on a chart. An item with no TMDB match drops out.
+    private func extensionCatalogEntries(
+        extensionID: String, catalogID: String, kind: CargoDiscoverKind, provider: TMDBClient
+    ) async throws -> (entries: [CargoDiscoverListEntry], cachedAt: Date?) {
+        let registry = coordinator.extensionRegistry
+        let pageLimit = 40
+        let maxPages = 5
+        do {
+            let (entries, cachedAt) = try await coordinator.extensionCatalogCache.value(
+                for: "\(extensionID)|\(catalogID)|\(kind.rawValue)"
+            ) {
+                var items: [CargoExtensionCatalogItem] = []
+                for page in 1...maxPages {
+                    let response = try await registry.fetchCatalog(
+                        extensionID: extensionID, catalogID: catalogID,
+                        request: CargoExtensionCatalogRequest(kind: kind.mediaType, page: page, limit: pageLimit)
+                    )
+                    items += response.items
+                    guard response.hasMore, !response.items.isEmpty else { break }
+                }
+                return await Self.mapExtensionCatalog(items, kind: kind, provider: provider)
+            }
+            return (entries, cachedAt)
+        } catch let error as CargoRemoteAPIError {
+            throw error
+        } catch {
+            let message = CargoExtensionRegistry.publicMessage(error)
+            discoverLogger.error("extension catalog \(catalogID, privacy: .public) failed: \(message, privacy: .public)")
+            throw CargoRemoteAPIError.commandFailed(message)
+        }
+    }
+
+    /// Matches each extension item on TMDB, six lookups at a time, and keeps the extension's order.
+    private nonisolated static func mapExtensionCatalog(
+        _ items: [CargoExtensionCatalogItem], kind: CargoDiscoverKind, provider: TMDBClient
+    ) async -> [CargoDiscoverListEntry] {
+        let wanted = items.filter { $0.mediaType == kind.mediaType }
+        let limit = 6
+        var matched: [Int: CargoDiscoverListEntry] = [:]
+        await withTaskGroup(of: (Int, CargoDiscoverListEntry?).self) { group in
+            var next = 0
+            func start() {
+                guard next < wanted.count else { return }
+                let index = next
+                let item = wanted[index]
+                next += 1
+                group.addTask {
+                    let hit = try? await provider.discoverHit(for: item)
+                    return (index, hit.map { CargoDiscoverListEntry(hit: $0, genreNames: nil) })
+                }
+            }
+            for _ in 0..<limit { start() }
+            while let (index, entry) = await group.next() {
+                if let entry { matched[index] = entry }
+                start()
+            }
+        }
+        var seen = Set<Int>()
+        return wanted.indices.compactMap { matched[$0] }.filter { seen.insert($0.hit.tmdbID).inserted }
     }
 
     /// The series in the Library that TMDB lists as returning, with a season the Library does not hold (#408).

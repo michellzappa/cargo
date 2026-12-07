@@ -75,6 +75,9 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     case person(id: Int, name: String)
     /// TV only. A TV network by its TMDB network ID. `CargoTVNetworks` lists the networks Cargo offers.
     case network(id: Int, name: String)
+    /// A Discover feed of a cargo.ext.v1 extension (ADR 0004). The catalog in the extension's manifest
+    /// names the kinds it offers. `CargoRemoteSnapshot.extensionCatalogSources(for:)` lists them.
+    case extensionCatalog(extensionID: String, catalogID: String, name: String)
 
     /// Which kinds offer this source in the Discover interface. The API still accepts older queries.
     public func isOffered(for kind: CargoDiscoverKind) -> Bool {
@@ -87,7 +90,7 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, chart, id, name, company
+        case type, chart, id, name, company, extensionID, catalogID
     }
 
     public init(from decoder: Decoder) throws {
@@ -110,6 +113,12 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
             self = .person(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
         case "network":
             self = .network(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
+        case "extensionCatalog":
+            self = .extensionCatalog(
+                extensionID: try c.decode(String.self, forKey: .extensionID),
+                catalogID: try c.decode(String.self, forKey: .catalogID),
+                name: try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+            )
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown Discover source \(type).")
         }
@@ -145,6 +154,11 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
         case .network(let id, let name):
             try c.encode("network", forKey: .type)
             try c.encode(id, forKey: .id)
+            try c.encode(name, forKey: .name)
+        case .extensionCatalog(let extensionID, let catalogID, let name):
+            try c.encode("extensionCatalog", forKey: .type)
+            try c.encode(extensionID, forKey: .extensionID)
+            try c.encode(catalogID, forKey: .catalogID)
             try c.encode(name, forKey: .name)
         }
     }
@@ -259,6 +273,9 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
         case .streamer(let id, _), .genre(let id, _), .person(let id, _): guard id > 0 else { return nil }
         case .company(let company): guard company.id > 0 else { return nil }
         case .network(let id, _): guard kind == .tv, id > 0 else { return nil }
+        case .extensionCatalog(let extensionID, let catalogID, _):
+            guard CargoExtensionProtocol.isValidIdentifier(extensionID),
+                  CargoExtensionProtocol.isValidIdentifier(catalogID) else { return nil }
         }
         var copy = self
         copy.searchText = text

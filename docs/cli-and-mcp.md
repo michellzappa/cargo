@@ -28,7 +28,7 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 
 ### Discover, metadata, trivia, connections, Watchlist, and Import from Link
 
-- `cargoctl discover`: run the same query as Discover (`--kind movie|tv`, `--source trending|new|top|premieres|ontheair|returning|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>`, `--genre`, `--from`, `--to`, `--min-rating`, `--hide-library`, `--hide-watchlist`, `--show-watched`, `--search`, `--page`)
+- `cargoctl discover`: run the same query as Discover (`--kind movie|tv`, `--source trending|new|top|premieres|ontheair|returning|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>|extension:<extension id>:<catalog id>`, `--genre`, `--from`, `--to`, `--min-rating`, `--hide-library`, `--hide-watchlist`, `--show-watched`, `--search`, `--page`)
 - `cargoctl discover streamers [--kind movie|tv]` and `cargoctl discover networks`: regional streaming services and UK/BR/US TV networks with their IDs
 - `cargoctl imdb-lite ...`: inspect TMDB title details, seasons, search, genres, companies, people, recent, trending, and Cargo watchlist bookmarks (`bookmarks`, `save`, `remove`)
 - `cargoctl title-state <key>` and `cargoctl trivia <imdb-id> [--refresh]`: inspect one title's full state or cached IMDb trivia

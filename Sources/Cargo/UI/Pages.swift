@@ -14,6 +14,7 @@ extension CargoNavigationDestination {
         case .library: coordinator.dashboardState.libraryItems.count
         case .subscriptions: coordinator.dashboardState.subscriptions.count
         case .transfers: coordinator.dashboardState.transfers.count
+        case .activity: coordinator.dashboardExternalJobs.filter { $0.state.isActive }.count
         case .inbox: coordinator.isRemoteClientMode
             ? coordinator.dashboardState.localJobs.filter { $0.status != .completed }.count
             : coordinator.inboxListing.count
@@ -37,6 +38,7 @@ extension CargoNavigationDestination {
         case .library: LibraryPageViewController(page: self, coordinator: coordinator)
         case .subscriptions: SubscriptionsPageViewController(page: self, coordinator: coordinator)
         case .transfers: TransfersPageViewController(page: self, coordinator: coordinator)
+        case .activity: ActivityPageViewController(page: self, coordinator: coordinator)
         case .inbox: InboxPageViewController(page: self, coordinator: coordinator)
         case .files: FilesPageViewController(page: self, coordinator: coordinator)
         case .theater: TheaterPageViewController(page: self, coordinator: coordinator)

@@ -15,6 +15,9 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case follow
     case keep
     case trash
+    /// A title action of a cargo.ext.v1 extension (ADR 0004). The menu item carries which one in
+    /// `CargoTitleMenuItem.extensionAction`. A platform lists them when `supported` has this case.
+    case extensionAction
     /// Page extras. `CargoTitleMenu.sections` never lists them. Only `pageActions` does.
     case findReleases
     case watchTrailer
@@ -29,8 +32,22 @@ public struct CargoTitleMenuItem: Equatable, Identifiable, Sendable {
     /// An SF Symbol name.
     public let symbolName: String
     public let isDestructive: Bool
+    /// The extension action this item runs. Nil for every built-in action.
+    public let extensionAction: CargoTitleExtensionAction?
 
-    public var id: CargoTitleAction { action }
+    init(
+        action: CargoTitleAction, title: String, symbolName: String, isDestructive: Bool,
+        extensionAction: CargoTitleExtensionAction? = nil
+    ) {
+        self.action = action
+        self.title = title
+        self.symbolName = symbolName
+        self.isDestructive = isDestructive
+        self.extensionAction = extensionAction
+    }
+
+    /// The action name, or `ext:<extension>:<action>` for an extension action, so two extension items differ.
+    public var id: String { extensionAction.map { "ext:\($0.id)" } ?? action.rawValue }
 }
 
 /// One group of the title menu. Every platform renders the sections in order, with a separator
@@ -45,6 +62,8 @@ public struct CargoTitleMenuSection: Equatable, Identifiable, Sendable {
         case watchStatus
         /// Page extras: Start Over, Find Releases, Watch Trailer. Only `pageActions` returns this section.
         case page
+        /// The title actions of the extensions, for a title outside the Library. Empty with no extension.
+        case extensions
         /// Share in Theater, Follow, Keep Forever, Trash.
         case more
     }
@@ -93,9 +112,12 @@ public enum CargoTitleMenu {
     /// - Watch Trailer: when `supported` has it. The page adds it only when a trailer exists.
     public static func pageActions(
         for state: CargoTitleState, supported: Set<CargoTitleAction>,
+        extensionActions: [CargoTitleExtensionAction] = [],
         cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> (primary: CargoTitleMenuItem?, more: [CargoTitleMenuSection]) {
-        var sections = sections(for: state, supported: supported, cleanup: cleanup())
+        var sections = sections(
+            for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup()
+        )
         var primary: CargoTitleMenuItem?
         if let first = sections.first, first.kind == .primary {
             primary = first.items.first
@@ -129,9 +151,12 @@ public enum CargoTitleMenu {
     /// - More: `pageActions(for:supported:cleanup:)` without the Watchlist button.
     public static func pageRow(
         for state: CargoTitleState, supported: Set<CargoTitleAction>, playTitle: String? = nil,
+        extensionActions: [CargoTitleExtensionAction] = [],
         cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> CargoTitlePageRow {
-        let page = pageActions(for: state, supported: supported, cleanup: cleanup())
+        let page = pageActions(
+            for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup()
+        )
         var primary = page.primary
         var isWorking = false
         var owned = state.isInLibrary
@@ -181,9 +206,12 @@ public enum CargoTitleMenu {
     /// - Log Another Watch: a watched movie.
     /// - Share in Theater and Trash: only for a title in the Library.
     /// - Follow: series only. Keep Forever: titles in Leaving Soon.
+    /// - Extension actions (`extensionActions`, from `snapshot.titleExtensionActions(for:)`): a title that is
+    ///   not in the Library and that no transfer or job moves yet. With no extension the list is empty.
     /// - `supported` removes actions a platform cannot run, such as Trash on Apple TV.
     public static func sections(
         for state: CargoTitleState, supported: Set<CargoTitleAction> = Set(CargoTitleAction.allCases),
+        extensionActions: [CargoTitleExtensionAction] = [],
         cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> [CargoTitleMenuSection] {
         func item(_ action: CargoTitleAction, _ title: String, _ symbol: String, destructive: Bool = false) -> CargoTitleMenuItem? {
@@ -216,6 +244,13 @@ public enum CargoTitleMenu {
             status.append(item(.logAnotherWatch, "Log Another Watch", "arrow.counterclockwise.circle"))
         }
 
+        var extensions: [CargoTitleMenuItem] = []
+        if supported.contains(.extensionAction), !state.isInLibrary, !state.stage.isInProgress {
+            if case .ready = state.stage {} else {
+                extensions = extensionActions.map(extensionItem)
+            }
+        }
+
         var more: [CargoTitleMenuItem?] = []
         if state.isInLibrary, supported.contains(.shareInTheater) { more.append(shareInTheater) }
         if state.ref.mediaType == .tv {
@@ -235,6 +270,7 @@ public enum CargoTitleMenu {
         let sections = [
             CargoTitleMenuSection(kind: .primary, title: nil, symbolName: nil, items: primary.compactMap { $0 }),
             CargoTitleMenuSection(kind: .open, title: nil, symbolName: nil, items: [item(.open, "Open", "info.circle")].compactMap { $0 }),
+            CargoTitleMenuSection(kind: .extensions, title: nil, symbolName: nil, items: extensions),
             CargoTitleMenuSection(kind: .watchStatus, title: "Watch Status", symbolName: "bookmark", items: status.compactMap { $0 }),
             CargoTitleMenuSection(kind: .more, title: nil, symbolName: nil, items: more.compactMap { $0 }),
         ]
@@ -244,9 +280,19 @@ public enum CargoTitleMenu {
     /// The same items as `sections(for:supported:)`, in one flat list.
     public static func items(
         for state: CargoTitleState, supported: Set<CargoTitleAction> = Set(CargoTitleAction.allCases),
+        extensionActions: [CargoTitleExtensionAction] = [],
         cleanup: @autoclosure () -> CargoCleanupReport? = nil
     ) -> [CargoTitleMenuItem] {
-        sections(for: state, supported: supported, cleanup: cleanup()).flatMap(\.items)
+        sections(for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup())
+            .flatMap(\.items)
+    }
+
+    /// The menu item of one extension action: its declared label and symbol.
+    public static func extensionItem(_ action: CargoTitleExtensionAction) -> CargoTitleMenuItem {
+        CargoTitleMenuItem(
+            action: .extensionAction, title: action.title, symbolName: action.symbolName, isDestructive: false,
+            extensionAction: action
+        )
     }
 }
 
