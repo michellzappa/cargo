@@ -25,6 +25,6 @@
  "theaterShares":[{"id":"11111111-1111-1111-1111-111111111111","token":"tok","shareURL":"https://t.test/tok","title":"T","subtitle":"S","posterURL":"https://p.test/t.jpg","status":"viewLimitReached","statusLabel":"Views used","createdAt":"2026-11-01T00:00:00Z","expiresAt":"2026-12-30T00:00:00Z","maxFullViews":3,"fullViews":3,"allowDownload":true,"downloads":1,"maxUniqueViewers":2,"uniqueViewerCount":2,"blockedViewerAttempts":1,"lastAccessedAt":"2026-12-01T03:00:00Z"}],
  "playbackProgress":[],"players":[],
  "qualityProfile":{"preferredResolution":"1080p","maxSizeBytes":4000000000,"preferredCodec":"x265","topSeedersPoolSize":3},
- "theaterSharingEnabled":true,"createdTheaterLink":{"title":"T","url":"https://t.test/tok"},
+ "theaterSharingEnabled":true,"commandResult":{"transferID":7,"jobID":"11111111-1111-1111-1111-111111111111","replayed":true},"createdTheaterLink":{"title":"T","url":"https://t.test/tok"},
  "libraryAvailable":true,"pendingLibraryTrash":[],"titleStates":{},
  "youtube":{"connected":false,"status":"No API key · Missing deno"}}

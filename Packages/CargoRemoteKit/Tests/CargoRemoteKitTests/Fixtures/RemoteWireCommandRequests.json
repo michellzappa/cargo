@@ -1,0 +1,6 @@
+{
+"addTransfer_key": {"idempotencyKey":"7f6c1c1e-0000-4000-8000-000000000001","type":"addTransfer","url":"magnet:?xt=urn:btih:abc"},
+"sendChillRelease_key": {"idempotencyKey":"k-1","title":"Show S02","type":"sendChillRelease","url":"magnet:?xt=urn:btih:abc"},
+"sendChillResult_key": {"id":"release-1","idempotencyKey":"k-2","type":"sendChillResult"},
+"addTransfer_nokey": {"type":"addTransfer","url":"magnet:?xt=urn:btih:abc"}
+}

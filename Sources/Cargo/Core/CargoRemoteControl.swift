@@ -797,6 +797,7 @@ final class CargoRemoteController: CargoRemoteControlling {
 
     func execute(_ command: CargoRemoteCommand, clientID: UUID? = nil) async throws -> CargoRemoteSnapshot {
         var createdTheaterLink: CargoRemoteTheaterLink?
+        var started = CargoRemoteCommandResult()
         switch command {
         case .prepareLibraryTrash(let id):
             let plan = try coordinator.prepareLocalLibraryTrash(itemID: id, clientID: clientID)
@@ -821,16 +822,17 @@ final class CargoRemoteController: CargoRemoteControlling {
             guard let result = coordinator.chillSearchResults.first(where: { $0.id == id }) else {
                 throw CargoRemoteControlError.targetNotFound("Chill release \(id)")
             }
-            try await coordinator.sendChillResult(result)
+            started.transferID = try await coordinator.sendChillResult(result)
         case .sendChillRelease(let url, let title):
-            try await coordinator.sendChillRelease(url: url, title: title)
+            started.transferID = try await coordinator.sendChillRelease(url: url, title: title)
         case .sendWatchlistRelease(let imdbID, let url, let title, let requestID):
             guard let item = coordinator.watchlistItems(for: clientID).first(where: { $0.id == imdbID }) else {
                 throw CargoRemoteControlError.targetNotFound("watchlist title \(imdbID)")
             }
             try await coordinator.sendWatchlistRelease(for: item, url: url, title: title, requestID: requestID)
+            started.transferID = coordinator.state.watchlistAcquisitions[requestID]?.transferID
         case .addTransfer(let url):
-            try await coordinator.addTransfer(url: url)
+            started.transferID = try await coordinator.addTransfer(url: url)
         case .cancelTransfer(let id):
             try await coordinator.cancelTransfer(id: id)
         case .retryTransfer(let id):
@@ -847,6 +849,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             try await coordinator.deleteRemoteFile(remoteFileID: remoteFileID)
         case .enqueueLocalSync(let remoteFileID):
             coordinator.enqueueLocalSync(remoteFileID: remoteFileID)
+            started.jobID = coordinator.state.localJobs.first { $0.remoteFileID == remoteFileID }?.id.uuidString
             // Queue the resident-side work and return immediately. Downloads
             // can outlive a phone request; progress is delivered by the
             // revisioned snapshot feed instead of holding an HTTP request open.
@@ -867,7 +870,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             try coordinator.moveLocalLibraryItem(itemID: libraryItemID, shelfID: shelfID)
             await coordinator.scanLibrary()
         case .youtubeGet(let videoID):
-            try coordinator.getYouTubeVideo(id: videoID)
+            started.jobID = try coordinator.getYouTubeVideo(id: videoID).id
         case .youtubeFollow(let channel):
             try await coordinator.followYouTubeChannel(channel)
         case .youtubeUnfollow(let channelID):
@@ -973,6 +976,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         }
         var response = snapshot(clientID: clientID)
         response.createdTheaterLink = createdTheaterLink
+        response.commandResult = started.isEmpty ? nil : started
         return response
     }
 }

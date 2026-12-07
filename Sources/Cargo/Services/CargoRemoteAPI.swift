@@ -115,6 +115,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case pairingNeedsDeviceToken
     case pairedDeviceNotFound
     case commandFailed(String)
+    /// The idempotency key of a command belongs to another command (#411).
+    case idempotencyKeyReused
     case metadataUnavailable
     case titleNotFound
     case personNotFound
@@ -163,6 +165,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "paired_device_not_found", "No paired device has that ID. Run cargoctl devices paired.")
         case .commandFailed(let message):
             (409, "command_failed", message)
+        case .idempotencyKeyReused:
+            (409, "idempotency_key_reused", "That idempotency key belongs to a different command. Use a new key for each command.")
         case .metadataUnavailable:
             (503, "metadata_unavailable", "Title metadata is unavailable on the resident.")
         case .titleNotFound:
@@ -207,6 +211,10 @@ final class CargoRemoteAPIRouter {
     }
 
     private let controller: CargoRemoteControlling
+    /// The result of each keyed command for 24 hours (#411). One place for every command.
+    private let commandMemory = CargoIdempotencyStore<CargoRemoteCommand, CargoRemoteSnapshot, CargoRemoteCommandResult>(
+        record: { $0.commandResult ?? CargoRemoteCommandResult() }
+    )
     /// The shared resident token. Old clients still use it until mz rotates it.
     private let token: String
     /// One token for each paired device. The store keeps only hashes.
@@ -1181,8 +1189,11 @@ final class CargoRemoteAPIRouter {
         }
 
         let command: CargoRemoteCommand
+        let idempotencyKey: String?
         do {
-            command = try decoder.decode(CargoRemoteCommand.self, from: request.body)
+            let envelope = try decoder.decode(CargoRemoteCommandRequest.self, from: request.body)
+            command = envelope.command
+            idempotencyKey = envelope.idempotencyKey
         } catch {
             throw CargoRemoteAPIError.badRequest("Expected a JSON remote command.")
         }
@@ -1192,9 +1203,35 @@ final class CargoRemoteAPIRouter {
             throw CargoRemoteAPIError.badRequest(TheaterError.filePathNotAllowedRemotely.errorDescription ?? "A paired client cannot share a file path.")
         }
 
+        if let idempotencyKey, !CargoRemoteCommandRequest.isValidKey(idempotencyKey) {
+            throw CargoRemoteAPIError.badRequest("The idempotency key must have 1 to 128 letters, digits, - _ . or :.")
+        }
+
         do {
-            let snapshot = try await controller.execute(command, clientID: clientID)
-            return success(snapshot, requestID: requestID)
+            guard let idempotencyKey else {
+                return success(try await controller.execute(command, clientID: clientID), requestID: requestID)
+            }
+            let controller = self.controller
+            let reply = try await commandMemory.perform(
+                scope: clientID?.uuidString ?? "local", key: idempotencyKey, request: command
+            ) {
+                try await controller.execute(command, clientID: clientID)
+            }
+            switch reply {
+            case .fresh(let snapshot):
+                return success(snapshot, requestID: requestID)
+            case .replayed(var first):
+                // Nothing ran again. Answer with the state now and the first result.
+                first.replayed = true
+                var snapshot = controller.snapshot(clientID: clientID)
+                snapshot.players = playerRegistry.players()
+                snapshot.commandResult = first
+                return success(snapshot, requestID: requestID)
+            }
+        } catch CargoIdempotencyError.keyReused {
+            throw CargoRemoteAPIError.idempotencyKeyReused
+        } catch CargoIdempotencyError.storeFull {
+            throw CargoRemoteAPIError.commandFailed("Cargo is busy with too many commands. Try again in a moment.")
         } catch let error as CargoRemoteControlError {
             switch error {
             case .targetNotFound(let target):

@@ -282,6 +282,9 @@ enum CargoCLI {
 
     List options: --grep <text> keeps entries that contain the text;
                   --limit <n> keeps the first n entries.
+    Command option: --key <text> sends an idempotency key with a command. Cargo runs a command with
+                  one key once for 24 hours, so a retry of transfer add, send-release or command
+                  starts no second transfer. The answer names the transfer or job it started.
     """
 
     private static let snapshotLists = [
@@ -300,6 +303,9 @@ enum CargoCLI {
     private struct Failure: Error {
         let message: String
     }
+
+    /// The idempotency key of this run (`--key`). The resident runs a command with a key once (#411).
+    @TaskLocal private static var idempotencyKey: String?
 
     private struct ListOptions {
         var grep: String?
@@ -321,12 +327,18 @@ enum CargoCLI {
     static func output(of arguments: [String]) async throws -> String {
         var positional: [String] = []
         var options = ListOptions()
+        var key: String?
         var remaining = arguments[...]
         while let argument = remaining.popFirst() {
             switch argument {
             case "--grep":
                 guard let value = remaining.popFirst() else { throw Failure(message: "--grep needs a value.") }
                 options.grep = value
+            case "--key":
+                guard let value = remaining.popFirst(), CargoRemoteCommandRequest.isValidKey(value) else {
+                    throw Failure(message: "--key needs 1 to 128 letters, digits, - _ . or :.")
+                }
+                key = value
             case "--limit":
                 guard let value = remaining.popFirst().flatMap(Int.init), value >= 0 else {
                     throw Failure(message: "--limit needs a number.")
@@ -336,7 +348,10 @@ enum CargoCLI {
                 positional.append(argument)
             }
         }
-        switch try await dispatch(positional, options: options) {
+        let result = try await $idempotencyKey.withValue(key) {
+            try await dispatch(positional, options: options)
+        }
+        switch result {
         case let text as String:
             return text
         case let value:
@@ -998,14 +1013,23 @@ enum CargoCLI {
         guard let data = body.data(using: .utf8), (try? JSONSerialization.jsonObject(with: data)) != nil else {
             throw Failure(message: "The command body is not valid JSON.")
         }
-        _ = try await residentData(path: "/v1/commands", method: "POST", body: data)
-        return ["ok": true]
+        guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw Failure(message: "The command body must be a JSON object.")
+        }
+        if let key = idempotencyKey { object["idempotencyKey"] = key }
+        return try await postCommand(JSONSerialization.data(withJSONObject: object))
     }
 
     private static func sendCommand(_ command: CargoRemoteCommand) async throws -> [String: Any] {
-        let data = try JSONEncoder().encode(command)
-        _ = try await residentData(path: "/v1/commands", method: "POST", body: data)
-        return ["ok": true]
+        try await postCommand(JSONEncoder().encode(CargoRemoteCommandRequest(command, idempotencyKey: idempotencyKey)))
+    }
+
+    /// Posts one command. The answer names the transfer or job that the command started, when it started one.
+    private static func postCommand(_ body: Data) async throws -> [String: Any] {
+        let snapshot = try await residentData(path: "/v1/commands", method: "POST", body: body) as? [String: Any]
+        var answer: [String: Any] = ["ok": true]
+        if let result = snapshot?["commandResult"] { answer["result"] = result }
+        return answer
     }
 
     // MARK: - Player commands
