@@ -730,7 +730,7 @@ final class TransfersPageViewController: PageViewController {
 // MARK: - Files
 
 final class FilesPageViewController: PageViewController {
-    private lazy var backButton = barButton("Back", action: #selector(goBack))
+    private lazy var backButton = barButton("Back", action: #selector(goUpFolder))
     private let folderLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
 
     override func leadingAccessoryView() -> NSView? {
@@ -744,7 +744,7 @@ final class FilesPageViewController: PageViewController {
         refreshHeaderLayout()
     }
 
-    @objc private func goBack() {
+    @objc private func goUpFolder() {
         run { [weak self] in try await self?.coordinator.goBackRemoteFolder() }
     }
 
