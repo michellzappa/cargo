@@ -716,6 +716,16 @@ extension CargoCoordinator {
         recordHistory(kind: .info, title: "Followed \(title)", detail: "New episodes only")
     }
 
+    /// Follows the series of a Discover hit with the default backfill, new episodes only (#27). A hit may carry
+    /// only the TMDB ID, so the resident resolves the IMDb ID, as for a paired client.
+    func followSeries(hit: CargoIMDbLiteSearchHit) async throws {
+        let command = CargoRemoteCommand.addSeriesSubscription(
+            imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year, backfill: nil
+        )
+        if try await executeRemoteIfNeeded(command) { return }
+        try await subscribeSeriesFromRemote(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)
+    }
+
     /// Looks the series up on TMDB, then subscribes. TMDB gives the IDs a subscription needs.
     func subscribeSeries(metadata: TMDBMetadata) async throws {
         guard let imdbID = metadata.imdbID, !imdbID.isEmpty else {

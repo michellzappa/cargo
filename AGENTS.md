@@ -471,6 +471,16 @@ missing aired episodes of one season through the same ledger and fetch, using
 `CargoEpisodeFetch.missingEpisodes`. Edit profile is `setSubscriptionQuality`
 (a nil profile clears `Subscription.quality`). Both are #424.
 
+Add Series (#27) is `CargoAddSeriesPicker` (CargoShared): a Discover TV query
+(`CargoDiscoverBrowser`, its own remembered source) with a debounced search and
+paging, drawn by `AddSeriesPickerViewController` (Mac, a title card of the
+Following page, `PosterGridViewController`) and `CargoAddSeriesPickerView`
+(iPhone). A text that is an IMDb ID or link finds that one title
+(`TMDBClient.discoverPage` calls `imdbLiteSearch`). Follow is
+`followSeries(hit:)` (Mac) and `subscribeSeries` (iPhone), both
+`addSeriesSubscription` with the default backfill. The picker shows
+`CargoTitleMark.following`.
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:

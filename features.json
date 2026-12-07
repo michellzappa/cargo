@@ -1125,12 +1125,14 @@
       "id": "subscriptions-picker",
       "name": "Poster-based Add Series picker",
       "area": "Subscriptions",
+      "owner": "CargoAddSeriesPicker (CargoShared), AddSeriesPickerViewController, CargoAddSeriesPickerView",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
         "cli": "no"
       },
+      "notes": "Add Series opens a poster grid of TV series before you type: Trending, On the air, Premieres, New and Top rated, the Discover TV sources, on the same /v1/discover/query route. The search takes a series name, an IMDb ID or an IMDb link (the resident finds the one title), waits for a pause in typing and drops a reply that a newer search replaced. A poster opens the title page. Marks show In Library and Following apart. Follow and Unfollow are in the poster menu and the title page; Follow sends addSeriesSubscription with the default backfill, new episodes only. The first page of each source is kept while the picker is open, and the resident cache label shows. Mac: the Add Series button on the Following page opens it as a card. iPhone: the plus button on the Following screen opens a sheet. Premieres and On the air leave out series you already follow. Apple TV has no Follow. CLI: cargoctl discover already takes these sources.",
       "refs": [
         "cargo#27"
       ]

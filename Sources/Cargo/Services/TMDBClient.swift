@@ -425,7 +425,7 @@ struct TMDBClient: Sendable {
         }
     }
 
-    private static func imdbLiteKey(fromSearch query: String) -> CargoIMDbLiteTitleKey? {
+    static func imdbLiteKey(fromSearch query: String) -> CargoIMDbLiteTitleKey? {
         if let key = CargoIMDbLiteTitleKey(query) { return key }
         guard let url = URLComponents(string: query), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
               ["imdb.com", "www.imdb.com", "m.imdb.com"].contains(url.host?.lowercased() ?? "") else { return nil }
