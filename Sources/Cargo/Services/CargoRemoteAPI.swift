@@ -98,6 +98,8 @@ struct CargoScreenWakeResult: Codable, Equatable, Sendable {
 
 enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case unauthorized
+    /// The Network setting is Off. Only the local CLI token gets an answer. This is not a failed sign-in.
+    case remoteAccessOff
     case badRequest(String)
     case notFound
     case commandTargetNotFound(String)
@@ -128,6 +130,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
         switch self {
         case .unauthorized:
             (401, "unauthorized", "A bearer token is required.")
+        case .remoteAccessOff:
+            (403, "remote_access_off", "Remote access to this Cargo is off. Turn it on in Settings > Devices on the Mac.")
         case .badRequest(let message):
             (400, "bad_request", message)
         case .notFound:
@@ -209,6 +213,9 @@ final class CargoRemoteAPIRouter {
     private let pairedDevices: CargoPairedDevices
     /// A second secret that only `cargoctl` on this Mac holds. Paired clients never get it.
     private let localCLIToken: String?
+    /// The Network setting. With `.off` the router answers only the local CLI token.
+    private let networkScope: CargoRemoteNetworkScope
+    private var remoteAccessOn: Bool { networkScope.acceptsRemoteClients }
     static let localTheaterSharePath = "/v1/local/theater-share"
     /// The YouTube key and tool check. The key travels in the body, so this route is local-only too.
     static let localYouTubePath = "/v1/local/youtube"
@@ -248,6 +255,7 @@ final class CargoRemoteAPIRouter {
         controller: CargoRemoteControlling,
         token: String,
         localCLIToken: String? = nil,
+        networkScope: CargoRemoteNetworkScope = .localNetwork,
         pairedDevices: CargoPairedDevices = CargoPairedDevices(),
         eventFeed: CargoRemoteEventFeed = CargoRemoteEventFeed(),
         presenceRegistry: CargoRemotePresenceRegistry = CargoRemotePresenceRegistry(),
@@ -281,6 +289,7 @@ final class CargoRemoteAPIRouter {
             }
         }
         self.localCLIToken = localCLIToken
+        self.networkScope = networkScope
         self.eventFeed = eventFeed
         self.presenceRegistry = presenceRegistry
         let players = playerRegistry ?? CargoRemotePlayerRegistry(presence: presenceRegistry)
@@ -323,6 +332,14 @@ final class CargoRemoteAPIRouter {
         let requestID = UUID().uuidString.lowercased()
         let response: CargoAPIResponse
         do {
+            // Fail closed: with remote access off, nothing but the local CLI token gets an answer.
+            if CargoRemoteAccessPolicy.verdict(
+                remoteAccessOn: remoteAccessOn,
+                isLocalCLI: isLocalCLIAuthorized(request),
+                isLocalPlaybackStream: isPlaybackStreamRequest(request)
+            ) == .refuseRemoteAccessOff {
+                throw CargoRemoteAPIError.remoteAccessOff
+            }
             if request.path == Self.localTheaterSharePath {
                 // A paired client's token never opens this route.
                 guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
@@ -370,7 +387,13 @@ final class CargoRemoteAPIRouter {
             }
         } catch let error as CargoRemoteAPIError {
             response = failure(error, requestID: requestID)
-            if error != .unauthorized {
+            if error == .unauthorized {
+                // The log line holds the peer and the route, never the token or the query.
+                pairedDevices.recordAuthFailure(address: request.remoteAddress, path: request.path)
+                logger.notice(
+                    "request \(requestID, privacy: .public) failed sign-in #\(self.pairedDevices.authFailures.count, privacy: .public) from \(request.remoteAddress ?? "unknown", privacy: .public) on \(CargoAuthFailureLog.cleanRoute(request.path), privacy: .public)"
+                )
+            } else {
                 let details = error.response
                 logger.notice(
                     "request \(requestID, privacy: .public) refused: \(details.code, privacy: .public): \(details.message, privacy: .public)"
@@ -1370,7 +1393,7 @@ final class CargoRemoteAPIRouter {
     private func localDevices(_ request: CargoAPIRequest, requestID: String) throws -> CargoAPIResponse {
         if request.path == Self.localDevicesPath {
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return success(pairedDevices.report(), requestID: requestID)
+            return success(pairedDevices.report(networkScope: networkScope), requestID: requestID)
         }
         guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
         guard request.body.count <= 1024,

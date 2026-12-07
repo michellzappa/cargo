@@ -60,6 +60,10 @@ struct CargoPairedDevicesReport: Codable, Equatable, Sendable {
     let devices: [CargoPairedDeviceSummary]
     /// Clients that still use the shared resident token.
     let sharedTokenUsers: [CargoSharedTokenUser]
+    /// Requests refused with 401 since Cargo started: the count and the latest few. No token is in it.
+    let authFailures: CargoAuthFailureLog
+    /// The Network setting the resident runs with: `localhost`, `localNetwork` or `off`. Nil when unknown.
+    let networkScope: String?
 }
 
 /// The body of `POST /v1/local/devices/revoke` (CLI token, loopback only).
@@ -78,6 +82,8 @@ final class CargoPairedDevices {
     static let sharedTokenUserLimit = 32
 
     private(set) var state: CargoPairedDevicesState
+    /// Failed sign-ins since Cargo started. Memory only: a restart starts the count again.
+    private(set) var authFailures = CargoAuthFailureLog()
     /// Runs after a device is revoked. The API router ends the device's playback sessions here.
     var onRevoke: ((UUID) -> Void)?
     var onChange: ((CargoPairedDevicesState) -> Void)?
@@ -191,6 +197,12 @@ final class CargoPairedDevices {
         changed()
     }
 
+    /// Records a request the resident refused with 401. It keeps the time, the peer address and the route, never a token.
+    func recordAuthFailure(address: String?, path: String) {
+        authFailures.record(at: now(), address: address, path: path)
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
     /// After a rotation no client holds the shared token, so the list starts again.
     func forgetSharedTokenUsers() {
         guard !state.sharedTokenUsers.isEmpty else { return }
@@ -200,10 +212,12 @@ final class CargoPairedDevices {
 
     // MARK: Lists
 
-    func report() -> CargoPairedDevicesReport {
+    func report(networkScope: CargoRemoteNetworkScope? = nil) -> CargoPairedDevicesReport {
         CargoPairedDevicesReport(
             devices: sortedDevices().map(Self.summary),
-            sharedTokenUsers: state.sharedTokenUsers.sorted { $0.lastSeenAt > $1.lastSeenAt }
+            sharedTokenUsers: state.sharedTokenUsers.sorted { $0.lastSeenAt > $1.lastSeenAt },
+            authFailures: authFailures,
+            networkScope: networkScope?.rawValue
         )
     }
 
