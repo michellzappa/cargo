@@ -2513,6 +2513,12 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/youtube/seeds", body: request)
     }
 
+    /// The year in review of the viewing diary (#106). Hours and genres need the SSD copy, so the resident computes it.
+    public func yearInReview(year: Int) async throws -> CargoYearInReview {
+        guard CargoViewingDiary.years.contains(year) else { throw ClientError.invalidRequest }
+        return try await post("v1/diary/year", body: CargoYearInReviewRequest(year: year))
+    }
+
     public func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         guard let normalizedKey = CargoIMDbLiteKey.normalized(key) else {
             throw ClientError.invalidRequest

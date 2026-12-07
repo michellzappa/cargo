@@ -2577,40 +2577,117 @@ final class LibraryPageViewController: PageViewController {
 // MARK: - History
 
 final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate {
-    private var showingViews = true
-    private lazy var mode = modernFilterSegments(labels: ["Viewing", "Activity"], action: #selector(changeMode(_:)))
+    /// Viewing is the plain log. Diary adds the Rewatch mark and the note. Year is the review (#405).
+    private enum Mode: Int { case viewing, diary, year, activity }
+
+    private var mode = Mode.viewing
+    private lazy var modeControl = modernFilterSegments(labels: ["Viewing", "Diary", "Year", "Activity"], action: #selector(changeMode(_:)))
     private lazy var search = NSSearchField()
+    private lazy var yearPopup: NSPopUpButton = {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.target = self
+        popup.action = #selector(yearChanged(_:))
+        return popup
+    }()
+    private lazy var exportButton = barButton("Export…", action: #selector(showExportMenu(_:)))
     private lazy var clearHistoryButton = barButton("Clear Activity", action: #selector(clearHistory))
+    /// The diary shows one year, or all of them when nil.
+    private var diaryYear: Int?
+    private var reviewYear = CargoViewingDiary.year(of: Date(), calendar: .current)
+    private var review: CargoYearInReview?
+    private var reviewFailure: String?
+    private var reviewTask: Task<Void, Never>?
 
     override var emptyState: EmptyState {
-        if showingViews {
+        switch mode {
+        case .viewing:
             return EmptyState(symbol: "clock", title: "No viewing history", detail: "Mark a title or episode as watched to log it here.")
+        case .diary:
+            return EmptyState(symbol: "book", title: "No diary entries", detail: "Mark a title or episode as watched to log it here.")
+        case .year:
+            if let reviewFailure { return EmptyState(symbol: "exclamationmark.triangle", title: "No review", detail: reviewFailure) }
+            if review == nil { return EmptyState(symbol: "chart.bar", title: "Loading the review") }
+            return EmptyState(symbol: "chart.bar", title: "No watches in \(reviewYear)")
+        case .activity:
+            return EmptyState(symbol: "clock", title: "No workflow activity yet")
         }
-        return EmptyState(symbol: "clock", title: "No workflow activity yet")
     }
 
     override func leadingAccessoryView() -> NSView? {
-        mode.selectedSegment = 0
-        return mode
+        modeControl.selectedSegment = mode.rawValue
+        return modeControl
     }
 
     override func accessoryView() -> NSView? {
         search.placeholderString = "Find a watched title"
         search.delegate = self
         search.widthAnchor.constraint(equalToConstant: 190).isActive = true
-        return NSStackView(views: [search, clearHistoryButton])
+        return NSStackView(views: [search, yearPopup, exportButton, clearHistoryButton])
     }
 
     override func refreshAccessories() {
-        search.isHidden = !showingViews
-        clearHistoryButton.isHidden = showingViews
+        list.emptyState = emptyState
+        search.isHidden = !(mode == .viewing || mode == .diary)
+        yearPopup.isHidden = !(mode == .diary || mode == .year)
+        exportButton.isHidden = !(mode == .diary || mode == .year)
+        clearHistoryButton.isHidden = mode != .activity
         clearHistoryButton.isEnabled = !coordinator.dashboardState.history.isEmpty
+        refreshYearPopup()
         refreshHeaderLayout()
     }
 
+    /// The Diary offers All Time and every year with a watch. The Year page offers the years only.
+    private func refreshYearPopup() {
+        guard mode == .diary || mode == .year else { return }
+        let years = CargoDiaryPresentation.years(in: coordinator.dashboardState.personalCatalog)
+        let tags = (mode == .diary ? [0] : []) + years
+        // A reload from the coordinator must not rebuild a menu the person has open.
+        if yearPopup.itemArray.map(\.tag) != tags {
+            yearPopup.removeAllItems()
+            for tag in tags {
+                yearPopup.addItem(withTitle: tag == 0 ? "All Time" : String(tag))
+                yearPopup.lastItem?.tag = tag
+            }
+        }
+        _ = yearPopup.selectItem(withTag: (mode == .diary ? diaryYear : reviewYear) ?? 0)
+    }
+
     @objc private func changeMode(_ sender: NSSegmentedControl) {
-        showingViews = sender.selectedSegment == 0
+        mode = Mode(rawValue: sender.selectedSegment) ?? .viewing
+        if mode == .year { loadReview() }
         reload()
+    }
+
+    @objc private func yearChanged(_ sender: NSPopUpButton) {
+        let tag = sender.selectedTag()
+        if mode == .diary {
+            diaryYear = tag == 0 ? nil : tag
+        } else {
+            reviewYear = tag
+            loadReview()
+        }
+        reload()
+    }
+
+    /// The review comes from the resident: runtimes and genres live on the SSD copy.
+    private func loadReview() {
+        let year = reviewYear
+        review = nil
+        reviewFailure = nil
+        reviewTask?.cancel()
+        reviewTask = Task { @MainActor [weak self] in
+            var result: CargoYearInReview?
+            var failure: String?
+            do {
+                result = try await self?.coordinator.yearInReview(year: year)
+            } catch {
+                failure = error.localizedDescription
+            }
+            guard let self, !Task.isCancelled, mode == .year, year == reviewYear else { return }
+            review = result
+            reviewFailure = failure
+            reload()
+        }
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -2622,9 +2699,45 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         coordinator.clearHistory()
     }
 
+    @objc private func showExportMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        for format in [CargoDiaryExportFormat.letterboxd, .json] {
+            let item = NSMenuItem(
+                title: "Save \(CargoDiaryPresentation.exportLabel(format))…", action: #selector(exportDiary(_:)), keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = format.rawValue
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    /// Saves the diary of the chosen year (the whole history under All Time) as one file.
+    @objc private func exportDiary(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let format = CargoDiaryExportFormat(rawValue: raw) else { return }
+        do {
+            let year = mode == .year ? reviewYear : diaryYear
+            let file = try CargoViewingDiary.export(coordinator.dashboardState.personalCatalog, format: format, year: year)
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = file.filename
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            try Data(file.content.utf8).write(to: url, options: .atomic)
+            if file.skipped > 0 {
+                let alert = NSAlert()
+                alert.messageText = "Diary saved"
+                alert.informativeText = CargoDiaryPresentation.exportSummary(file)
+                alert.runModal()
+            }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
     override func sections() -> [ListSection] {
         let state = coordinator.dashboardState
-        if showingViews {
+        switch mode {
+        case .viewing:
             let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let events = state.personalCatalog.viewingHistory.filter {
                 !coordinator.undoQueue.hides(.viewingEntry($0.id))
@@ -2636,27 +2749,93 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
                 CargoRemoteKit.CargoRemoteLibraryItem($0, metadata: state.metadata[$0.id])
             }
             return [ListSection(rows: events.map { viewingRow($0, library: library) })]
+        case .diary:
+            return [ListSection(rows: diaryRows(state.personalCatalog))]
+        case .year:
+            return reviewSections()
+        case .activity:
+            let rows = state.history.prefix(200).map { entry in
+                ListRow(
+                    id: entry.id.uuidString,
+                    title: entry.title,
+                    titleColor: Self.color(for: entry.kind),
+                    details: ["\(Formatters.dateTime.string(from: entry.date)) · \(entry.detail)"],
+                    badge: Self.badge(for: entry.kind),
+                    menuActions: [copyAction("Copy Entry", "\(entry.title) · \(entry.detail)")]
+                )
+            }
+            return [ListSection(rows: rows)]
         }
-        let rows = state.history.prefix(200).map { entry in
-            ListRow(
-                id: entry.id.uuidString,
-                title: entry.title,
-                titleColor: Self.color(for: entry.kind),
-                details: ["\(Formatters.dateTime.string(from: entry.date)) · \(entry.detail)"],
-                badge: Self.badge(for: entry.kind),
-                menuActions: [copyAction("Copy Entry", "\(entry.title) · \(entry.detail)")]
-            )
-        }
-        return [ListSection(rows: rows)]
     }
 
-    private func viewingRow(_ event: CargoViewingEvent, library: [CargoRemoteKit.CargoRemoteLibraryItem]) -> ListRow {
+    // MARK: Diary and Year in Review (#405)
+
+    private func diaryRows(_ catalog: CargoPersonalCatalog) -> [ListRow] {
+        let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let events = Dictionary(catalog.viewingHistory.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return CargoViewingDiary.entries(catalog, year: diaryYear).compactMap { entry in
+            guard let event = events[entry.id], !coordinator.undoQueue.hides(.viewingEntry(entry.id)) else { return nil }
+            guard query.isEmpty || entry.title.localizedCaseInsensitiveContains(query)
+                    || entry.note?.localizedCaseInsensitiveContains(query) == true
+                    || event.episode?.label.localizedCaseInsensitiveContains(query) == true else { return nil }
+            let open = openTitleAction(for: event)
+            let editNote = RowAction(
+                title: entry.note == nil ? "Add Note…" : "Edit Note…", isEnabled: event.title.validated() != nil
+            ) { [weak self] in self?.editNote(for: event, current: entry.note) }
+            let changeDate = RowAction(title: "Change Date…") { [weak self] in self?.changeViewingDate(event) }
+            return ListRow(
+                id: entry.id.uuidString,
+                title: entry.year.map { "\(entry.title) (\($0))" } ?? entry.title,
+                details: CargoDiaryPresentation.detailLines(entry),
+                summary: entry.note,
+                primaryAction: open, menuActions: [open, editNote, changeDate, removeAction(for: event)]
+            )
+        }
+    }
+
+    /// One line of note per title, written with `setViewingNote`. Empty text removes the note.
+    private func editNote(for event: CargoViewingEvent, current: String?) {
+        let alert = NSAlert()
+        alert.messageText = "Note on \(event.title.displayTitle)"
+        alert.informativeText = "One short line. It shows on every watch of this title."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = current ?? ""
+        field.placeholderString = "Your note"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let note = CargoViewingDiary.normalizedNote(field.stringValue)
+        run { [weak self] in
+            try await self?.coordinator.editPersonalCatalog(.setViewingNote(title: event.title, note: note))
+        }
+    }
+
+    private func reviewSections() -> [ListSection] {
+        guard let review, review.watches > 0 else { return [] }
+        let lines = CargoDiaryPresentation.lines(review).map { line in
+            ListRow(id: "line-\(line.title)", title: line.title, details: [line.value, line.detail].compactMap { $0 })
+        }
+        let months = review.byMonth.map { month in
+            ListRow(
+                id: "month-\(month.month)", title: CargoDiaryPresentation.monthName(month.month),
+                details: ["\(month.watches) watch\(month.watches == 1 ? "" : "es")"]
+            )
+        }
+        let top = review.topTitles.enumerated().map { index, title in
+            ListRow(id: "top-\(index)", title: CargoDiaryPresentation.topTitleLine(title))
+        }
+        return [
+            ListSection(title: "\(review.year)", rows: lines),
+            ListSection(title: "Watches per month", rows: months),
+            ListSection(title: "Most watched", rows: top)
+        ].filter { !$0.rows.isEmpty }
+    }
+
+    private func openTitleAction(for event: CargoViewingEvent) -> RowAction {
         let title = event.title
-        let online = coordinator.isRemoteClientMode
-            ? coordinator.remoteClientSession.snapshot?.libraryAvailable
-            : coordinator.watchlistLibraryAvailable
-        let available = event.isAvailable(in: library, libraryAvailable: online)
-        let open = RowAction(title: "View Title") { [weak self] in
+        return RowAction(title: "View Title") { [weak self] in
             guard let self else { return }
             openTitleCard(DiscoverTitle(
                 id: title.key ?? event.id.uuidString, title: title.title, year: title.year,
@@ -2665,11 +2844,22 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
                 searchQuery: title.year.map { "\(title.title) \($0)" } ?? title.title, imdbLiteKey: title.key
             ))
         }
-        let remove = RowAction(
-            title: "Remove Viewing Entry", isDestructive: true
-        ) { [weak self] in
+    }
+
+    private func removeAction(for event: CargoViewingEvent) -> RowAction {
+        RowAction(title: "Remove Viewing Entry", isDestructive: true) { [weak self] in
             self?.runWithUndo(.viewingEntry(event.id)) { try await $0.editPersonalCatalog(.removeViewingEvent(id: event.id)) }
         }
+    }
+
+    private func viewingRow(_ event: CargoViewingEvent, library: [CargoRemoteKit.CargoRemoteLibraryItem]) -> ListRow {
+        let title = event.title
+        let online = coordinator.isRemoteClientMode
+            ? coordinator.remoteClientSession.snapshot?.libraryAvailable
+            : coordinator.watchlistLibraryAvailable
+        let available = event.isAvailable(in: library, libraryAvailable: online)
+        let open = openTitleAction(for: event)
+        let remove = removeAction(for: event)
         let changeDate = RowAction(title: "Change Date…") { [weak self] in self?.changeViewingDate(event) }
         let details = [
             event.episode?.label,

@@ -556,6 +556,12 @@ final class CargoClientModel {
         ))
     }
 
+    /// The year in review of the viewing diary (#405). The resident computes it: hours need the SSD copy.
+    func yearInReview(year: Int) async throws -> CargoYearInReview {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.yearInReview(year: year)
+    }
+
     func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         let details = try await api.imdbLiteTitle(key: key)
