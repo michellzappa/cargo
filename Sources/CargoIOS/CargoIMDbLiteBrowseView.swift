@@ -44,11 +44,7 @@ struct CargoIMDbLiteBrowseView: View {
             text: $query, isPresented: $searchPresented,
             placement: .navigationBarDrawer(displayMode: .always), prompt: Text(scope.prompt)
         )
-        .searchScopes(Binding(get: { scope }, set: { changeScope($0) }), activation: .onSearchPresentation) {
-            ForEach(CargoDiscoverScope.available(youtubeReady: model.isYouTubeReady)) { choice in
-                Text(choice.label).tag(choice)
-            }
-        }
+        .modifier(CargoTitleSearchScopes(scope: Binding(get: { scope }, set: { changeScope($0) }), enabled: scope != .youtube))
         .searchFocused($searchFocused)
         .onSubmit(of: .search, submitSearch)
         .textInputAutocapitalization(.never)
@@ -138,21 +134,26 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var searchControls: some View {
-        if scope == .titles {
+        if scope == .titles || scope == .youtube {
             VStack(alignment: .leading, spacing: 8) {
-                Picker("Kind", selection: Binding(get: { browser.kind }, set: { changeKind($0) })) {
-                    ForEach(CargoDiscoverKind.allCases) { kind in
-                        Text(kind.title).tag(kind)
+                Picker("Kind", selection: Binding(
+                    get: { CargoDiscoverPill.selected(scope: scope, kind: browser.kind) },
+                    set: { changePill($0) }
+                )) {
+                    ForEach(CargoDiscoverPill.available(youtubeReady: model.isYouTubeReady)) { pill in
+                        Text(pill.title).tag(pill)
                     }
                 }
                 .pickerStyle(.segmented)
 
-                HStack(spacing: 8) {
-                    sourceMenu
-                    filtersMenu
-                    Spacer(minLength: 0)
+                if scope == .titles {
+                    HStack(spacing: 8) {
+                        sourceMenu
+                        filtersMenu
+                        Spacer(minLength: 0)
+                    }
+                    chipsRow
                 }
-                chipsRow
             }
             .padding(12)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
@@ -547,7 +548,7 @@ struct CargoIMDbLiteBrowseView: View {
     /// The scope bar shows only while search is open. Cancel goes back to Titles,
     /// so a People or Companies scope cannot hide the title list.
     private func leaveDismissedSearch() {
-        if !searchPresented, query.isEmpty, scope != .titles { changeScope(.titles) }
+        if !searchPresented, query.isEmpty, scope != .titles, scope != .youtube { changeScope(.titles) }
     }
 
     private func submitSearch() {
@@ -585,6 +586,23 @@ struct CargoIMDbLiteBrowseView: View {
         if let first = kinds.first, !kinds.contains(browser.kind) { browser.setKind(first) }
         browser.setGenre(id: genre.id, name: genre.name)
         restartTitleSearch()
+    }
+
+    /// Movies and TV set the title kind; YouTube opens the YouTube scope.
+    private func changePill(_ pill: CargoDiscoverPill) {
+        switch pill {
+        case .youtube:
+            changeScope(.youtube)
+        case .kind(let kind):
+            if scope == .youtube {
+                let kindChanged = kind != browser.kind
+                if kindChanged { browser.setKind(kind) }
+                changeScope(.titles)
+                if kindChanged { restartTitleSearch() }
+            } else {
+                changeKind(kind)
+            }
+        }
     }
 
     private func changeKind(_ kind: CargoDiscoverKind) {
@@ -712,5 +730,24 @@ struct CargoIMDbLiteBrowseView: View {
             imdbLiteKey: hit.id,
             bookmarkHit: hit
         )
+    }
+}
+
+/// The Titles, People and Companies scopes of the title search. The YouTube scope has its own pill and no
+/// search scopes, because its search field searches YouTube only.
+private struct CargoTitleSearchScopes: ViewModifier {
+    @Binding var scope: CargoDiscoverScope
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.searchScopes($scope, activation: .onSearchPresentation) {
+                ForEach(CargoDiscoverScope.searchScopes) { choice in
+                    Text(choice.label).tag(choice)
+                }
+            }
+        } else {
+            content
+        }
     }
 }

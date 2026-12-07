@@ -16,10 +16,9 @@ enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
         }
     }
 
-    /// The scopes a screen offers. YouTube shows only when the resident has the key and the tools.
-    static func available(youtubeReady: Bool) -> [CargoDiscoverScope] {
-        allCases.filter { $0 != .youtube || youtubeReady }
-    }
+    /// The search scopes of the title search: Titles, People, Companies. YouTube is not one of them:
+    /// it is a Discover pill next to Movies and TV (`CargoDiscoverPill`).
+    static let searchScopes: [CargoDiscoverScope] = [.titles, .people, .companies]
 
     var prompt: String {
         switch self {
@@ -46,6 +45,36 @@ enum CargoDiscoverScope: Int, CaseIterable, Identifiable {
         case .companies: "building.2"
         case .youtube: "play.rectangle"
         }
+    }
+}
+
+/// The pills at the top of Discover on Mac and iPhone: Movies, TV, then YouTube while the resident
+/// has the YouTube key and every tool. Movies and TV set the title kind; YouTube opens the YouTube scope.
+enum CargoDiscoverPill: Hashable, Identifiable {
+    case kind(CargoDiscoverKind)
+    case youtube
+
+    var id: String {
+        switch self {
+        case .kind(let kind): kind.rawValue
+        case .youtube: "youtube"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .kind(let kind): kind.title
+        case .youtube: CargoDiscoverScope.youtube.label
+        }
+    }
+
+    static func available(youtubeReady: Bool) -> [CargoDiscoverPill] {
+        CargoDiscoverKind.allCases.map(CargoDiscoverPill.kind) + (youtubeReady ? [.youtube] : [])
+    }
+
+    /// The selected pill: YouTube in the YouTube scope, else the title kind.
+    static func selected(scope: CargoDiscoverScope, kind: CargoDiscoverKind) -> CargoDiscoverPill {
+        scope == .youtube ? .youtube : .kind(kind)
     }
 }
 
