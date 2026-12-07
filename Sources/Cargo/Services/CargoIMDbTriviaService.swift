@@ -84,4 +84,4 @@ final class CargoIMDbTriviaService {
       return JSON.stringify({ ready: document.readyState, nextData: data ? data.textContent : null, text });
     })()
     """
-}}
+}
