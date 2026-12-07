@@ -15,7 +15,7 @@ Discover lets you browse Movies and TV without clutter:
 
 ## YouTube Discover, Search, pages, and Following
 
-When YouTube is configured in **Settings → Sources** (`API key` plus `yt-dlp`, `deno`, and `ffmpeg`), a **YouTube** scope appears on Mac Discover, iPhone Discover, and Apple TV Search:
+When YouTube is configured in **Settings → Sources** (`API key` plus `yt-dlp`, `deno`, and `ffmpeg`), a **YouTube** pill appears next to **Movies** and **TV** on Mac and iPhone Discover, and a **YouTube** scope appears in Apple TV Search. On Mac, YouTube has the **List** and **Posters** switch: wide thumbnails or 16:9 cards under each row heading:
 
 - **Private YouTube Discover mix:** When the YouTube search field is empty, Cargo builds five personal rows on the resident using only your API key and local play history (no Google account and no browser cookies): **For You** (also shown on Apple TV Home), **New from Following**, **Because you watched**, **Trending**, and **Picked for You**. Shorts are filtered out. Use **Not Interested**, **Fewer from This Channel**, or **More Like This** on any video to tune the mix (with an instant Undo toast).
 - **Discover seeds:** Inject a topic, `@channel`, or playlist URL into **Picked for You** from a channel page (**Add to Discover**), a search (**Add This Search to Discover**), Settings on Mac, iPhone, or Apple TV, or `cargoctl youtube seeds`. Topic seeds use 100 API quota units a day; channels and playlists use 8.

@@ -49,7 +49,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private lazy var scopePicker: NSPopUpButton = {
         let picker = NSPopUpButton(frame: .zero, pullsDown: false)
-        picker.addItems(withTitles: CargoDiscoverScope.available(youtubeReady: false).map(\.label))
+        picker.addItems(withTitles: CargoDiscoverScope.searchScopes.map(\.label))
         picker.target = self
         picker.action = #selector(changeScope(_:))
         picker.setAccessibilityLabel("Search scope")
@@ -57,7 +57,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }()
 
     private lazy var kindSegment: NSSegmentedControl = {
-        let control = modernFilterSegments(labels: CargoDiscoverKind.allCases.map(\.title), action: #selector(kindChanged(_:)))
+        let control = modernFilterSegments(labels: CargoDiscoverPill.available(youtubeReady: false).map(\.title), action: #selector(kindChanged(_:)))
         control.selectedSegment = CargoDiscoverKind.allCases.firstIndex(of: browser.kind) ?? 0
         return control
     }()
@@ -261,17 +261,20 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         updatePresentation()
     }
 
-    /// The scope list. YouTube shows only while the resident has the key and the tools. When it goes, the
-    /// page falls back to Titles.
+    /// The pills (Movies, TV, YouTube) and the search scope list (Titles, People, Companies). The YouTube
+    /// pill shows only while the resident has the key and the tools. When it goes, the page falls back to Titles.
     private func refreshScopePicker() {
-        let scopes = CargoDiscoverScope.available(youtubeReady: coordinator.dashboardYouTubeReady)
-        if scopePicker.numberOfItems != scopes.count {
-            scopePicker.removeAllItems()
-            scopePicker.addItems(withTitles: scopes.map(\.label))
+        let youtubeReady = coordinator.dashboardYouTubeReady
+        let pills = CargoDiscoverPill.available(youtubeReady: youtubeReady)
+        if kindSegment.segmentCount != pills.count {
+            kindSegment.segmentCount = pills.count
+            for (index, pill) in pills.enumerated() { kindSegment.setLabel(pill.title, forSegment: index) }
+            kindSegment.invalidateIntrinsicContentSize()
         }
-        if let index = scopes.firstIndex(of: scope) {
+        kindSegment.selectedSegment = pills.firstIndex(of: CargoDiscoverPill.selected(scope: scope, kind: browser.kind)) ?? 0
+        if let index = CargoDiscoverScope.searchScopes.firstIndex(of: scope) {
             scopePicker.selectItem(at: index)
-        } else {
+        } else if scope != .youtube || !youtubeReady {
             scope = .titles
             lookup.clear()
             scopePicker.selectItem(at: 0)
@@ -284,8 +287,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         refreshScopePicker()
         let isTitlesMode = scope == .titles
         let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
-        kindSegment.isHidden = !isTitlesMode
-        kindSegment.selectedSegment = CargoDiscoverKind.allCases.firstIndex(of: browser.kind) ?? 0
+        kindSegment.isHidden = !isTitlesMode && scope != .youtube
+        scopePicker.isHidden = scope == .youtube
         sourcePopup.isHidden = !isTitlesMode
         refreshSourceMenu()
         refreshChips()
@@ -748,7 +751,22 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     @objc private func kindChanged(_ sender: NSSegmentedControl) {
-        let kind = CargoDiscoverKind.allCases[min(max(sender.selectedSegment, 0), CargoDiscoverKind.allCases.count - 1)]
+        let pills = CargoDiscoverPill.available(youtubeReady: coordinator.dashboardYouTubeReady)
+        guard pills.indices.contains(sender.selectedSegment) else { return }
+        guard case .kind(let kind) = pills[sender.selectedSegment] else {
+            select(scope: .youtube)
+            return
+        }
+        if scope == .youtube {
+            let kindChanged = kind != browser.kind
+            if kindChanged { browser.setKind(kind) }
+            select(scope: .titles)
+            if kindChanged {
+                if browser.streamers[kind] == nil { loadStreamers(for: kind) }
+                reloadTitlesFromBrowser()
+            }
+            return
+        }
         guard kind != browser.kind else { return }
         browser.setKind(kind)
         if browser.streamers[kind] == nil { loadStreamers(for: kind) }
@@ -778,7 +796,13 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     @objc private func changeScope(_ sender: NSPopUpButton) {
-        guard let choice = CargoDiscoverScope(rawValue: sender.indexOfSelectedItem), choice != scope else { return }
+        let scopes = CargoDiscoverScope.searchScopes
+        guard scopes.indices.contains(sender.indexOfSelectedItem) else { return }
+        select(scope: scopes[sender.indexOfSelectedItem])
+    }
+
+    private func select(scope choice: CargoDiscoverScope) {
+        guard choice != scope else { return }
         if isLoading, scope == .titles, titleResults.isEmpty { hasRequestedTitles = false }
         activeTask?.cancel()
         isLoading = false
