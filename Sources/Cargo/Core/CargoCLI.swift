@@ -209,8 +209,9 @@ enum CargoCLI {
                                episode of a series. File names only, no folders.
       activity [--since <iso-date|12h|3d>] [--warnings]
                                the activity feed (downloads, organizes, failures), newest first. 24 hours by default.
-      playback check <library-id> [--season <n> --episode <n>]
-                               open a real playback session, decode its first media piece, report codecs, mode and errors
+      playback check <library-id> [--season <n> --episode <n>] [--legacy]
+                               open a real playback session as an iPhone or Apple TV, decode its first media piece,
+                               report codecs, mode and errors (--legacy: as an older client, H.264 copy only)
       playback errors          the last player failures the screens reported
       playback report [--since 7d]
                                finished sessions: start time, stalls per hour, errors
@@ -3003,7 +3004,14 @@ enum CargoCLI {
             guard let itemID = rest.popFirst() else { throw Failure(message: "Use cargoctl playback check <library-id>.") }
             var season: Int?
             var episode: Int?
+            // The check plays as a current iPhone or Apple TV. --legacy plays as an
+            // older client that sends no decoder list (H.264 copy only).
+            var capabilities: CargoPlaybackCapabilities? = .appleDevice
             while let flag = rest.popFirst() {
+                if flag == "--legacy" {
+                    capabilities = nil
+                    continue
+                }
                 guard let value = rest.popFirst().flatMap(Int.init) else { throw Failure(message: "\(flag) needs a number.") }
                 switch flag {
                 case "--season": season = value
@@ -3011,7 +3019,9 @@ enum CargoCLI {
                 default: throw Failure(message: "Unknown playback option \(flag).")
                 }
             }
-            let body = try encodedBody(CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode))
+            let body = try encodedBody(CargoRemotePlaybackSessionRequest(
+                libraryItemID: itemID, season: season, episode: episode, capabilities: capabilities
+            ))
             return try await residentData(path: "/v1/playback/check", method: "POST", body: body, timeout: 300)
         default:
             throw Failure(message: "Use cargoctl playback check <library-id>, playback errors or playback report.")

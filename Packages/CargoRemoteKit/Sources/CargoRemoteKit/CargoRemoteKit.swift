@@ -1005,11 +1005,20 @@ public struct CargoRemotePlaybackSessionRequest: Codable, Equatable, Sendable {
     /// Set with `episode` to play one TV episode from a show Library item.
     public let season: Int?
     public let episode: Int?
+    /// What the player decodes (cargo#433). Nil from older clients and the
+    /// resident's own calls: the resident then copies only H.264.
+    public let capabilities: CargoPlaybackCapabilities?
 
-    public init(libraryItemID: String, season: Int? = nil, episode: Int? = nil) {
+    public init(
+        libraryItemID: String,
+        season: Int? = nil,
+        episode: Int? = nil,
+        capabilities: CargoPlaybackCapabilities? = nil
+    ) {
         self.libraryItemID = libraryItemID
         self.season = season
         self.episode = episode
+        self.capabilities = capabilities
     }
 }
 
@@ -2680,11 +2689,14 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     public func createPlaybackSession(
         itemID: String,
         season: Int? = nil,
-        episode: Int? = nil
+        episode: Int? = nil,
+        capabilities: CargoPlaybackCapabilities? = nil
     ) async throws -> CargoRemotePlaybackSession {
         var playback: CargoRemotePlaybackSession = try await post(
             "v1/playback/sessions",
-            body: CargoRemotePlaybackSessionRequest(libraryItemID: itemID, season: season, episode: episode)
+            body: CargoRemotePlaybackSessionRequest(
+                libraryItemID: itemID, season: season, episode: episode, capabilities: capabilities
+            )
         )
 
         // The resident returns only a relative playback route. Resolve it on

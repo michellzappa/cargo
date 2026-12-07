@@ -26,6 +26,9 @@ struct CargoStreamInfo: Codable, Equatable, Sendable {
     var sourceHeight: Int?
     var videoCodec: String?
     var sourceBitsPerSecond: Double?
+    /// How the resident serves the file: mode, codecs and what the client
+    /// decodes (`CargoPlaybackSessionRecord.streamPlanText`). Nil for YouTube.
+    var plan: String? = nil
 }
 
 /// One active stream with its current delivery rate.

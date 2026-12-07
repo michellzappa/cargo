@@ -1127,13 +1127,14 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_playback",
-            description: "Diagnose playback. check opens a real playback session for a library title, makes its first media piece the way a screen gets it, decodes it with ffmpeg and returns the codecs, the stream mode (direct, vod-hls, hls, transcode), the decode problems and the recent player errors for that title. errors lists the last player failures the screens reported, with error domain and code. report sums the finished sessions since a time (default 7 days): start time median and p95, stalls per hour, errors, and the worst sessions.",
+            description: "Diagnose playback. check opens a real playback session for a library title, makes its first media piece the way a screen gets it, decodes it with ffmpeg and returns the codecs, the stream mode (direct, vod-hls for copied H.264, vod-hls-fmp4 for copied HEVC, hls, transcode) as a current iPhone or Apple TV gets it (legacy: as an older client that copies only H.264), the decode problems and the recent player errors for that title. errors lists the last player failures the screens reported, with error domain and code. report sums the finished sessions since a time (default 7 days): start time median and p95, stalls per hour, errors, and the worst sessions.",
             properties: listOptions.merging([
                 "action": ["type": "string", "enum": ["check", "errors", "report"]],
                 "id": ["type": "string", "description": "Library ID, for check."],
                 "since": ["type": "string", "description": "For report: an ISO date or an age such as 24h or 7d."],
                 "season": ["type": "integer", "minimum": 0],
-                "episode": ["type": "integer", "minimum": 1]
+                "episode": ["type": "integer", "minimum": 1],
+                "legacy": ["type": "boolean", "description": "For check: play as an older client that sends no decoder list."]
             ]) { $1 },
             required: ["action"],
             arguments: { input in
@@ -1148,6 +1149,7 @@ enum CargoMCP {
                     if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
                         args += ["--season", String(season), "--episode", String(episode)]
                     }
+                    if input["legacy"] as? Bool == true { args.append("--legacy") }
                     return args
                 default:
                     throw InvalidArguments(message: "action is check, errors or report.")

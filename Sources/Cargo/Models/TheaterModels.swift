@@ -305,6 +305,12 @@ struct TheaterMediaProbe: Equatable, Sendable {
     var containerTags = TheaterContainerTags()
     /// The stream index of an attached cover picture, if the container has one.
     var coverStreamIndex: Int?
+    /// The MP4 sample entry tag of the video (`hvc1`, `hev1`, `avc1`). Nil when the container has none.
+    var videoCodecTag: String?
+    /// Bits per sample of the video (8, 10, 12). Nil when ffprobe does not say.
+    var videoBitDepth: Int?
+    /// The Dolby Vision profile of the video, when it has a Dolby Vision record.
+    var dolbyVisionProfile: Int?
 
     /// Whether modern desktop and mobile browsers can play this file directly via HTTP Range.
     var isDirectPlayCompatible: Bool {

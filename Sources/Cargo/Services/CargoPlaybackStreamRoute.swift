@@ -121,11 +121,13 @@ struct CargoPlaybackStreamRoute: Sendable {
         }
 
         guard record.mode == .hls,
-              CargoHLSPlan.segmentIndex(fromName: resource) != nil,
+              CargoHLSPlan.isMediaName(resource),
               let fileURL = await sessions.hlsFileURL(for: record.id, name: resource) else {
             throw CargoRemoteAPIError.notFound
         }
-        return try fileResponse(request, requestID: requestID, fileURL: fileURL, contentType: "video/mp2t")
+        // Fragmented MP4 (init.mp4, .m4s) for copied HEVC, MPEG-TS otherwise.
+        let contentType = resource.hasSuffix(".ts") ? "video/mp2t" : "video/mp4"
+        return try fileResponse(request, requestID: requestID, fileURL: fileURL, contentType: contentType)
     }
 
     /// The media requests of a live YouTube session: the master playlist, the two media playlists and

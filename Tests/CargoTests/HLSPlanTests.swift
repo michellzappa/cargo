@@ -53,6 +53,35 @@ final class HLSPlanTests: XCTestCase {
         XCTAssertTrue(plan.playlist(url: url).contains("#EXT-X-TARGETDURATION:5\n"))
     }
 
+    func testFragmentedMP4PlaylistHasAnInitSegment() throws {
+        let segments = [
+            CargoHLSPlan.Segment(start: 0, length: 6, seekTime: 0, mediaLength: 6, packetCount: 144),
+            CargoHLSPlan.Segment(start: 6, length: 4, seekTime: 6, mediaLength: 4, packetCount: nil)
+        ]
+        let plan = try XCTUnwrap(CargoHLSPlan(duration: 10, keyframeSegments: segments, segmentFormat: .fmp4))
+        let lines = plan.playlist(url: url).components(separatedBy: "\n")
+        XCTAssertTrue(lines.contains("#EXT-X-VERSION:7"))
+        XCTAssertEqual(lines.filter { $0.hasPrefix("#EXT-X-MAP") }, [#"#EXT-X-MAP:URI="/s/init.mp4?session=x""#])
+        let mapLine = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("#EXT-X-MAP") })
+        let firstSegment = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("#EXTINF") })
+        XCTAssertLessThan(mapLine, firstSegment)
+        XCTAssertEqual(lines.filter { $0.hasPrefix("/s/seg") }, ["/s/seg_00000.m4s?session=x", "/s/seg_00001.m4s?session=x"])
+
+        XCTAssertEqual(plan.index(ofSegmentName: "seg_00001.m4s"), 1)
+        XCTAssertNil(plan.index(ofSegmentName: "seg_00001.ts"))
+        XCTAssertNil(plan.index(ofSegmentName: "seg_00001.m4s.part"))
+        XCTAssertTrue(CargoHLSPlan.isMediaName("init.mp4"))
+        XCTAssertTrue(CargoHLSPlan.isMediaName("seg_00001.m4s"))
+        XCTAssertTrue(CargoHLSPlan.isMediaName("seg_00001.ts"))
+        XCTAssertFalse(CargoHLSPlan.isMediaName("../init.mp4"))
+        XCTAssertFalse(CargoHLSPlan.isMediaName("playlist.m3u8"))
+
+        // MPEG-TS plans keep version 3 and no map.
+        let ts = try XCTUnwrap(CargoHLSPlan(duration: 10, keyframeSegments: segments))
+        XCTAssertFalse(ts.playlist(url: url).contains("EXT-X-MAP"))
+        XCTAssertTrue(ts.playlist(url: url).contains("#EXT-X-VERSION:3"))
+    }
+
     func testSegmentNames() {
         XCTAssertEqual(CargoHLSPlan.segmentName(42), "seg_00042.ts")
         XCTAssertEqual(CargoHLSPlan.segmentIndex(fromName: "seg_00042.ts"), 42)
