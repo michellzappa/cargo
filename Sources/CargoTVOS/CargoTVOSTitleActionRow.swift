@@ -72,7 +72,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
 
     /// Open has no place on a title page. Watchlist is in the Watch Status menu when the page can run it.
     private var supported: Set<CargoTitleAction> {
-        var supported: Set<CargoTitleAction> = [.play, .get, .dismiss, .watched, .notInterested, .keep]
+        var supported: Set<CargoTitleAction> = [.play, .get, .dismiss, .watched, .notInterested, .keep, .extensionAction]
         if watchlist != nil { supported.insert(.watchlist) }
         if startOver != nil { supported.insert(.startOver) }
         if trash != nil { supported.insert(.trash) }
@@ -109,7 +109,9 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     private var row: CargoTitlePageRow? {
         guard let state, personal != nil else { return nil }
         return CargoTitleMenu.pageRow(
-            for: state, supported: supported, playTitle: playTitle, cleanup: model.snapshot?.libraryCleanup
+            for: state, supported: supported, playTitle: playTitle,
+            extensionActions: model.snapshot?.titleExtensionActions(for: state) ?? [],
+            cleanup: model.snapshot?.libraryCleanup
         )
     }
 
@@ -153,6 +155,12 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                 case .trash:
                     if let trash {
                         CargoTVOSTrashButton(item: trash.item, entry: entry, onQueued: trash.onQueued)
+                    }
+                case .extensionAction:
+                    if let action = entry.extensionAction {
+                        Button(entry.title, systemImage: entry.symbolName) {
+                            model.presentExtensionAction(action, title: personal)
+                        }
                     }
                 default: EmptyView()
                 }

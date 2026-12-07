@@ -45,6 +45,10 @@ final class CargoCoordinator {
     let discoverChartCache = CargoIMDbLiteCache<CargoDiscoverChart, [CargoDiscoverListEntry]>(
         capacity: 8, lifetime: 3_600, fallbackLifetime: 86_400
     )
+    /// Extension catalogs (ADR 0004) matched to TMDB hits, one list per extension, catalog and kind.
+    let extensionCatalogCache = CargoIMDbLiteCache<String, [CargoDiscoverListEntry]>(
+        capacity: 16, lifetime: 600, fallbackLifetime: 86_400
+    )
     let imdbLiteGenreCache = CargoIMDbLiteCache<String, [CargoIMDbLiteGenre]>(
         capacity: 1, lifetime: 86_400, fallbackLifetime: 86_400
     )

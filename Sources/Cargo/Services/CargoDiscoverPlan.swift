@@ -23,6 +23,8 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case personCredits(Int)
         /// TV series in the Library that TMDB lists as returning, with a season the Library does not hold.
         case returning
+        /// A catalog of a cargo.ext.v1 extension (ADR 0004). The resident matches each item on TMDB.
+        case extensionCatalog(extensionID: String, catalogID: String, kind: CargoDiscoverKind)
     }
 
     case tmdb(CargoDiscoverTMDBRequest)
@@ -42,6 +44,8 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case .chart(let chart): return .local(.chart(chart))
         case .person(let id, _) where query.kind == .tv: return .local(.personCredits(id))
         case .returning: return .local(.returning)
+        case .extensionCatalog(let extensionID, let catalogID, _):
+            return .local(.extensionCatalog(extensionID: extensionID, catalogID: catalogID, kind: query.kind))
         default: break
         }
 
@@ -92,7 +96,7 @@ enum CargoDiscoverPlan: Equatable, Sendable {
             params["with_people"] = String(id)
         case .network(let id, _):
             params["with_networks"] = String(id)
-        case .trending, .genre, .chart, .onTheAir, .returning:
+        case .trending, .genre, .chart, .onTheAir, .returning, .extensionCatalog:
             break
         }
 

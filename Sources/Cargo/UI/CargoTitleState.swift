@@ -80,7 +80,9 @@ extension CargoCoordinator {
             return CargoTitleAction.allCases.flatMap { supplied[$0] ?? [] }
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
-        let sections = CargoTitleMenu.sections(for: state, cleanup: cleanup ?? dashboardLibraryCleanup)
+        let sections = CargoTitleMenu.sections(
+            for: state, extensionActions: titleExtensionActions(for: state), cleanup: cleanup ?? dashboardLibraryCleanup
+        )
         return rowActions(sections, title: title, state: state, hit: hit, supplied: supplied, named: named)
     }
 
@@ -107,7 +109,8 @@ extension CargoCoordinator {
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
         if state.stage == .none { state.stage = stage }
         let row = CargoTitleMenu.pageRow(
-            for: state, supported: supported, playTitle: playTitle, cleanup: dashboardLibraryCleanup
+            for: state, supported: supported, playTitle: playTitle,
+            extensionActions: titleExtensionActions(for: state), cleanup: dashboardLibraryCleanup
         )
         var supplied: [CargoTitleAction: [RowAction]] = [:]
         for item in row.more.flatMap(\.items) {
@@ -146,7 +149,9 @@ extension CargoCoordinator {
             transfers: state.transfers.map {
                 CargoRemoteKit.CargoRemoteTransfer($0, displayName: LibraryOrganizer.displayTitle(for: $0.name))
             },
-            watchlist: []
+            watchlist: [],
+            externalJobs: dashboardExternalJobs,
+            tmdbID: hit.tmdbID
         )
     }
 
@@ -224,6 +229,11 @@ extension CargoCoordinator {
                 self?.performTitleChange(leaving: nil) {
                     try await $0.editPersonalCatalog(.setKeepForever(title: title, keep: !state.isKept))
                 }
+            }
+        case .extensionAction:
+            guard let action = item.extensionAction else { return nil }
+            return RowAction(title: item.title) { [weak self] in
+                self?.presentExtensionAction(action, title: title)
             }
         default:
             return nil

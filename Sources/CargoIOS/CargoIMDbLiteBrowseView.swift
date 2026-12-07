@@ -92,6 +92,13 @@ struct CargoIMDbLiteBrowseView: View {
                 requestLookup(debounce: true)
             }
         }
+        .onChange(of: model.snapshot?.extensions, initial: true) { _, list in
+            // The source menu lists the extension catalogs. A catalog that left falls back to Trending.
+            guard model.snapshot != nil else { return }
+            let before = browser.source
+            browser.setExtensions(list ?? [])
+            if browser.source != before { restartTitleSearch() }
+        }
         .task(id: model.isConnected) {
             guard model.isConnected, browser.genres.isEmpty else { return }
             if let genres = try? await model.imdbLiteGenres(), !Task.isCancelled { browser.setGenres(genres) }

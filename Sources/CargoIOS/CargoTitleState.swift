@@ -92,9 +92,14 @@ struct CargoTitleMenuView: View {
     private func sections(for state: CargoTitleState, title: CargoPersonalTitle) -> [CargoTitleMenuSection] {
         let supported = supported(for: title)
         let cleanup = model.snapshot?.libraryCleanup
+        let extensionActions = model.snapshot?.titleExtensionActions(for: state) ?? []
         return isPage
-            ? CargoTitleMenu.pageRow(for: state, supported: supported, cleanup: cleanup).more
-            : CargoTitleMenu.sections(for: state, supported: supported, cleanup: cleanup)
+            ? CargoTitleMenu.pageRow(
+                for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup
+            ).more
+            : CargoTitleMenu.sections(
+                for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup
+            )
     }
 
     var body: some View {
@@ -112,7 +117,7 @@ struct CargoTitleMenuView: View {
     }
 
     private func supported(for title: CargoPersonalTitle) -> Set<CargoTitleAction> {
-        var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep]
+        var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep, .extensionAction]
         supported.formUnion(handlers.keys)
         supported.formUnion(custom.keys)
         if hit != nil || title.watchlistHit != nil { supported.insert(.watchlist) }
@@ -138,6 +143,13 @@ struct CargoTitleMenuView: View {
                 CargoLogAnotherWatchButton(title: title, episode: nil)
             case .follow:
                 CargoSeriesSubscriptionMenuAction(action: follow, item: item)
+            case .extensionAction:
+                if let action = item.extensionAction {
+                    Button(item.title, systemImage: item.symbolName) {
+                        model.presentExtensionAction(action, title: title)
+                    }
+                    .disabled(!model.isConnected)
+                }
             default:
                 if let handler = handlers[item.action] {
                     Button(item.title, systemImage: item.symbolName, role: item.isDestructive ? .destructive : nil, action: handler)

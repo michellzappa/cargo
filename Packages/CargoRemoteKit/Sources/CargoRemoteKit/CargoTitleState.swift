@@ -193,7 +193,8 @@ public struct CargoTitleStateIndex: Sendable {
         importedWatchlist: [CargoRemoteWatchlistItem] = [], library: [CargoRemoteLibraryItem] = [],
         subscriptions: [CargoRemoteSubscription] = [], playbackProgress: [CargoRemotePlaybackProgress] = [],
         syncJobs: [CargoRemoteSyncJob] = [], transfers: [CargoRemoteTransfer] = [],
-        pendingLibraryTrash: [CargoLibraryTrashRequest] = [], seriesMetadata: [CargoRemoteTitleMetadata] = []
+        pendingLibraryTrash: [CargoLibraryTrashRequest] = [], seriesMetadata: [CargoRemoteTitleMetadata] = [],
+        externalJobs: [CargoRemoteExternalJob] = []
     ) {
         pendingTrash = pendingLibraryTrash
         // The metadata the caller passes, then the metadata the lists carry.
@@ -210,7 +211,8 @@ public struct CargoTitleStateIndex: Sendable {
         self.syncJobs = syncJobs
         self.transfers = transfers
         stageLookup = CargoTitleStageLookup(
-            library: library, syncJobs: syncJobs, transfers: transfers, watchlist: importedWatchlist
+            library: library, syncJobs: syncJobs, transfers: transfers, watchlist: importedWatchlist,
+            externalJobs: externalJobs
         )
         self.personalCatalog = personalCatalog
         entries = personalCatalog.entries.compactMap { entry in entry.ref.map { ($0, entry) } }
@@ -353,7 +355,8 @@ extension CargoTitleStateIndex {
     private func stage(of known: CargoKnownTitle?, ref: CargoTitleRef) -> CargoTitleStage {
         guard let known else { return .none }
         return stageLookup.stage(
-            title: known.name, year: known.year, imdbID: known.ref.imdbID ?? ref.imdbID, mediaType: ref.mediaType
+            title: known.name, year: known.year, imdbID: known.ref.imdbID ?? ref.imdbID, mediaType: ref.mediaType,
+            tmdbID: known.ref.tmdbID ?? ref.tmdbID
         )
     }
 }
@@ -363,7 +366,8 @@ extension CargoRemoteSnapshot {
         CargoTitleStateIndex(
             personalCatalog: personalCatalog, saved: imdbLiteBookmarks, importedWatchlist: watchlist,
             library: library, subscriptions: subscriptions, playbackProgress: playbackProgress,
-            syncJobs: syncJobs, transfers: transfers, pendingLibraryTrash: pendingLibraryTrash
+            syncJobs: syncJobs, transfers: transfers, pendingLibraryTrash: pendingLibraryTrash,
+            externalJobs: externalJobs ?? []
         )
     }
 

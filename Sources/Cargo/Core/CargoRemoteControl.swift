@@ -158,7 +158,8 @@ extension CargoRemoteSnapshot {
             playbackProgress: playbackProgress,
             syncJobs: syncJobs,
             transfers: transfers,
-            seriesMetadata: seriesMetadata
+            seriesMetadata: seriesMetadata,
+            externalJobs: externalJobs ?? []
         ).allStates()
     }
 

@@ -13,6 +13,8 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
     case needsReview
     case failed(message: String?)
     case ready(libraryItemID: String)
+    /// A job of a cargo.ext.v1 extension moves the title (ADR 0004). `label` is the job's stage label.
+    case externalJob(label: String?, progress: Double?, state: CargoExtensionJobState)
 
     public var label: String? {
         switch self {
@@ -24,6 +26,14 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
         case .needsReview: "Needs review"
         case .failed: "Failed"
         case .ready: "Ready"
+        case .externalJob(let label, let progress, let state):
+            if let label, !label.isEmpty {
+                label
+            } else if state == .running, let progress {
+                "\(state.label) \(Int((min(max(progress, 0), 1) * 100).rounded()))%"
+            } else {
+                state.label
+            }
         }
     }
 
@@ -34,6 +44,7 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
         case .copying: "externaldrive.fill"
         case .failed: "exclamationmark.triangle"
         case .ready: "play.fill"
+        case .externalJob(_, _, let state): state.symbolName
         case .none, .unconfirmed, .sentToPutIO, .downloading: "arrow.down.circle"
         }
     }
@@ -42,6 +53,7 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
     public var isInProgress: Bool {
         switch self {
         case .unconfirmed, .sentToPutIO, .downloading, .copying, .needsReview: true
+        case .externalJob(_, _, let state): state.isActive
         case .none, .failed, .ready: false
         }
     }
@@ -50,11 +62,13 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
 extension CargoRemoteSnapshot {
     /// The stage of one title. Order: Library, Inbox and copy jobs, Put.io transfers, Watchlist progress.
     public func stage(
-        title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil
+        title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil,
+        tmdbID: Int? = nil
     ) -> CargoTitleStage {
         Self.stage(
             title: title, year: year, imdbID: imdbID, mediaType: mediaType, libraryItemID: libraryItemID,
-            library: library, syncJobs: syncJobs, transfers: transfers, watchlist: watchlist
+            library: library, syncJobs: syncJobs, transfers: transfers, watchlist: watchlist,
+            externalJobs: externalJobs ?? [], tmdbID: tmdbID
         )
     }
 
@@ -62,10 +76,14 @@ extension CargoRemoteSnapshot {
     public static func stage(
         title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil,
         library: [CargoRemoteLibraryItem], syncJobs: [CargoRemoteSyncJob], transfers: [CargoRemoteTransfer],
-        watchlist: [CargoRemoteWatchlistItem]
+        watchlist: [CargoRemoteWatchlistItem], externalJobs: [CargoRemoteExternalJob] = [], tmdbID: Int? = nil
     ) -> CargoTitleStage {
-        CargoTitleStageLookup(library: library, syncJobs: syncJobs, transfers: transfers, watchlist: watchlist)
-            .stage(title: title, year: year, imdbID: imdbID, mediaType: mediaType, libraryItemID: libraryItemID)
+        CargoTitleStageLookup(
+            library: library, syncJobs: syncJobs, transfers: transfers, watchlist: watchlist, externalJobs: externalJobs
+        )
+        .stage(
+            title: title, year: year, imdbID: imdbID, mediaType: mediaType, libraryItemID: libraryItemID, tmdbID: tmdbID
+        )
     }
 }
 
@@ -79,7 +97,8 @@ extension CargoRemoteSnapshot {
         var state = titleState(for: ref)
         if state.stage == .none {
             state.stage = stage(
-                title: title, year: year, imdbID: ref.imdbID, mediaType: ref.mediaType, libraryItemID: libraryItemID
+                title: title, year: year, imdbID: ref.imdbID, mediaType: ref.mediaType, libraryItemID: libraryItemID,
+                tmdbID: ref.tmdbID
             )
         }
         if state.libraryItemIDs.isEmpty, case .ready(let id) = state.stage { state.libraryItemIDs = [id] }
@@ -95,11 +114,14 @@ struct CargoTitleStageLookup: Sendable {
     private let jobs: [(job: CargoRemoteSyncJob, words: [String])]
     private let transfers: [(transfer: CargoRemoteTransfer, words: [String])]
     private let watchlist: [String: CargoWatchlistProgress]
+    private let externalJobs: [CargoRemoteExternalJob]
 
     init(
         library: [CargoRemoteLibraryItem], syncJobs: [CargoRemoteSyncJob], transfers: [CargoRemoteTransfer],
-        watchlist: [CargoRemoteWatchlistItem]
+        watchlist: [CargoRemoteWatchlistItem], externalJobs: [CargoRemoteExternalJob] = []
     ) {
+        // Active jobs come first, so a title with an old failed job and a new running job shows the running one.
+        self.externalJobs = externalJobs.sorted { $0.state.isActive && !$1.state.isActive }
         self.library = library.map { ($0, CargoTitleStageMatcher.words($0.title)) }
         libraryIDs = Set(library.map(\.id))
         jobs = syncJobs.sorted { $0.updatedAt > $1.updatedAt }
@@ -112,7 +134,8 @@ struct CargoTitleStageLookup: Sendable {
     }
 
     func stage(
-        title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil
+        title: String, year: Int?, imdbID: String?, mediaType: CargoIMDbLiteMediaType, libraryItemID: String? = nil,
+        tmdbID: Int? = nil
     ) -> CargoTitleStage {
         if let libraryItemID, libraryIDs.contains(libraryItemID) {
             return .ready(libraryItemID: libraryItemID)
@@ -135,6 +158,14 @@ struct CargoTitleStageLookup: Sendable {
             case .failed: return .failed(message: job.errorMessage)
             case .completed: break
             }
+        }
+        // ADR 0004: after the Library and the Inbox, a job of an extension. A completed job waits for the
+        // Library, so it does not show.
+        if let job = externalJobs.first(where: {
+            $0.state != .completed
+                && $0.isAbout(tmdbID: tmdbID, imdbID: imdbID, mediaType: mediaType, words: wanted, year: year)
+        }) {
+            return .externalJob(label: job.stageLabel, progress: job.progress, state: job.state)
         }
         if let transfer = transfers.first(where: { matches($0.words) })?.transfer {
             switch transfer.status {

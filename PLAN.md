@@ -185,9 +185,9 @@ it. This map decides; an agent does not choose surfaces case by case.
 | Surface | Job | Owns | Shows, read only | Does not get |
 |---|---|---|---|---|
 | `cargoctl` and cargo-mcp | Every capability | Every command, first | Every state | Nothing is left out |
-| Mac resident (and Mac client) | Run Cargo | Settings for the resident: Put.io, Chill, shelves, services and prices, clean-up, Theater, subscriptions, pairing. Inbox, History, Health, disk. | Everything | Nothing is left out |
+| Mac resident (and Mac client) | Run Cargo | Settings for the resident: Put.io, Chill, shelves, services and prices, clean-up, Theater, subscriptions, pairing, extensions. Inbox, History, Health, disk. | Everything | Nothing is left out |
 | iPhone | Remote and curate | Now Playing and the remote, Handoff, the watchlist, Import from Link and Share, Discover, title pages, Keep Forever | Library, services availability, Leaving Soon, disk summary, health badges | Resident settings that change automation (shelf rules, clean-up rules, service prices) move to the Mac when they are next touched |
-| Apple TV | Watch | Home rows (Continue Watching, Leaving Soon, shelves), Library, Search, Get, the Streaming sidebar section (My services, all services, TV networks), the player, the sleep timer, Keep on Leaving Soon titles | Provenance and availability lines on title pages, unreadable-file warnings | Settings beyond pairing, imports, Health lists, disk, Theater |
+| Apple TV | Watch | Home rows (Continue Watching, Leaving Soon, shelves), Library, Search, Get, the Streaming sidebar section (My services, all services, TV networks), the player, the sleep timer, Keep on Leaving Soon titles, extension catalogs, title actions and the Activity tab (ADR 0004, only while an extension is added) | Provenance and availability lines on title pages, unreadable-file warnings | Settings beyond pairing, imports, Health lists, disk, Theater |
 
 Rules:
 
@@ -209,7 +209,7 @@ list holds the reason.
 
 | Difference | Surfaces | Reason |
 |---|---|---|
-| Resident settings (Put.io, shelves, clean-up rules, services and prices, Theater, YouTube key, pairing tokens) change only on the Mac and through `cargoctl`. | Mac, cli; not iPhone, Apple TV | The settings change what the resident does on its own. The Mac runs the resident. |
+| Resident settings (Put.io, shelves, clean-up rules, services and prices, Theater, YouTube key, pairing tokens, extensions) change only on the Mac and through `cargoctl`. | Mac, cli; not iPhone, Apple TV | The settings change what the resident does on its own. The Mac runs the resident. |
 | The Apple TV title menu has no Follow, and the Apple TV has no Watchlist list, only the Watchlist menu action. | Apple TV | The Apple TV job is to watch. Curation is the iPhone job, and the Apple TV client model has no subscription command. |
 | Discover on the Apple TV has no genre, year or rating filters, no company or people pages, and only the IMDb Top 250 chart. | Apple TV | Forms and long chart lists are slow with a remote. Curation is the iPhone job. |
 | Recent searches show only on the Apple TV. | Apple TV | Typing with a remote is slow. On a keyboard the person types again. |

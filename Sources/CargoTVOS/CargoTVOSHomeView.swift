@@ -16,7 +16,7 @@ struct CargoTVOSHomeView: View {
     }
 
     private enum CargoTVOSTab: Hashable {
-        case home, discover, watchlist, search, service(Int), services, networks, movies, shows, shelf(String), settings
+        case home, discover, watchlist, search, activity, service(Int), services, networks, movies, shows, shelf(String), settings
     }
 
     var body: some View {
@@ -32,6 +32,15 @@ struct CargoTVOSHomeView: View {
             }
             Tab(value: .search, role: .search) {
                 CargoTVOSSearchView()
+            }
+            // Activity shows only while an extension has jobs (ADR 0004, zero-extension rule).
+            if model.snapshot?.showsActivity == true {
+                Tab(
+                    CargoNavigationDestination.activity.title, systemImage: CargoNavigationDestination.activity.symbolName,
+                    value: CargoTVOSTab.activity
+                ) {
+                    CargoTVOSActivityView()
+                }
             }
             TabSection("Streaming") {
                 ForEach(model.myServices) { service in
@@ -71,6 +80,17 @@ struct CargoTVOSHomeView: View {
         .onChange(of: model.pendingTitleID) { _, id in
             if id != nil { tab = .home }
         }
+        .onChange(of: model.snapshot?.showsActivity) { _, shows in
+            if shows != true, tab == .activity { tab = .home }
+        }
+        .sheet(item: Binding(
+            get: { model.extensionActionRequest },
+            set: { model.extensionActionRequest = $0 }
+        )) { request in
+            CargoExtensionActionView(request: request, service: model.extensionActionService) {
+                model.extensionActionRequest = nil
+            }
+        }
         .overlay(alignment: .bottom) {
             CargoTVOSToastHost()
                 .padding(.bottom, 8)
@@ -80,6 +100,23 @@ struct CargoTVOSHomeView: View {
             await model.refresh()
             await model.loadServices()
         }
+    }
+}
+
+/// The Activity tab (ADR 0004): the jobs of the extensions. A long press on a job offers its actions.
+private struct CargoTVOSActivityView: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+
+    var body: some View {
+        NavigationStack {
+            CargoExtensionActivityList(
+                jobs: model.snapshot?.activityJobs ?? [], canAct: model.isConnected
+            ) { job, action in
+                Task { await model.performExternalJobAction(job, action) }
+            }
+            .navigationTitle(CargoNavigationDestination.activity.title)
+        }
+        .cargoScreenBackground()
     }
 }
 

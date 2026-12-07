@@ -186,7 +186,8 @@ struct CargoDashboardView: View {
         let activeTransfers = snapshot.transfers.filter { $0.status != .completed }.count
             + (snapshot.downloadJobs?.filter(\.isInProgress).count ?? 0)
         let reviewJobs = snapshot.syncJobs.filter { $0.status == .needsReview }.count
-        return activeTransfers + reviewJobs
+        let attentionJobs = snapshot.activityJobs.filter { $0.state == .attention || $0.state == .failed }.count
+        return activeTransfers + reviewJobs + attentionJobs
     }
 
     var body: some View {
@@ -217,6 +218,15 @@ struct CargoDashboardView: View {
         ) { showRemote = true })
         .animation(.default, value: model.featuredPlayer?.screenID)
         .animation(.default, value: model.frontTargetScreen?.screenID)
+        .sheet(item: Binding(
+            get: { model.extensionActionRequest },
+            set: { model.extensionActionRequest = $0 }
+        )) { request in
+            CargoExtensionActionView(request: request, service: model.extensionActionService) {
+                model.extensionActionRequest = nil
+            }
+            .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showRemote) {
             if let id = model.featuredPlayer?.screenID ?? model.frontTargetScreen?.screenID {
                 CargoRemoteSheet(initialScreenID: id)
@@ -263,6 +273,7 @@ struct CargoDashboardView: View {
         switch destination {
         case .subscriptions: CargoSubscriptionsView()
         case .transfers: CargoTransfersView()
+        case .activity: CargoActivityView()
         case .inbox: CargoInboxView()
         case .files: CargoFilesView()
         case .theater: CargoTheaterView()
@@ -300,12 +311,31 @@ private struct CargoMiniPlayerAccessory: ViewModifier {
     }
 }
 
+/// The Activity page (ADR 0004): the jobs of the extensions. The More hub lists it only while
+/// `snapshot.showsActivity`.
+struct CargoActivityView: View {
+    @Environment(CargoClientModel.self) private var model
+
+    var body: some View {
+        CargoExtensionActivityList(
+            jobs: model.snapshot?.activityJobs ?? [], canAct: model.isConnected
+        ) { job, action in
+            Task { await model.performExternalJobAction(job, action) }
+        }
+        .refreshable { await model.refresh() }
+        .navigationTitle(CargoNavigationDestination.activity.title)
+    }
+}
+
 private struct CargoMoreHubView: View {
     @Environment(CargoClientModel.self) private var model
 
     var body: some View {
         List {
-            ForEach(CargoNavigationDestination.compactMoreSections, id: \.section) { group in
+            ForEach(
+                CargoNavigationDestination.compactMoreSections(showsActivity: model.snapshot?.showsActivity == true),
+                id: \.section
+            ) { group in
                 Section(group.section.title) {
                     ForEach(group.items) { destination in
                         NavigationLink(value: destination) {
@@ -336,6 +366,7 @@ private struct CargoMoreHubView: View {
         switch destination {
         case .subscriptions: return snapshot.subscriptions.count
         case .transfers: return snapshot.transfers.count + (snapshot.downloadJobs?.filter(\.isInProgress).count ?? 0)
+        case .activity: return snapshot.activeExternalJobCount
         case .inbox: return snapshot.syncJobs.filter { $0.status != .completed }.count
         case .files: return snapshot.mediaFiles.count
         case .theater: return snapshot.theaterShares.filter { $0.status == .active }.count
@@ -2085,8 +2116,14 @@ struct CargoInboxView: View {
         (model.snapshot?.syncJobs ?? []).filter { !model.undoQueue.hides(.inboxFile($0.id.uuidString)) }
     }
 
+    /// Files in the Inbox that no job covers, such as a file an extension put there (ADR 0004).
+    private var otherFiles: [CargoRemoteInboxItem] {
+        (model.snapshot?.inboxItems ?? []).filter { $0.jobID == nil }
+    }
+
     var body: some View {
-        List(sort.ordered(jobs, date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
+        List {
+            ForEach(sort.ordered(jobs, date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
                 VStack(alignment: .leading, spacing: 4) {
                     CargoMediaLine(
                         title: job.displayName ?? model.displayTitle(for: job.name),
@@ -2123,6 +2160,21 @@ struct CargoInboxView: View {
                     if job.status == .needsReview { skipButton(job) }
                 }
             }
+            if !otherFiles.isEmpty {
+                Section("Other Files") {
+                    ForEach(otherFiles) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title)
+                            Text(item.name)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .contextMenu { CargoCopyAction(title: "Copy Name", value: item.name) }
+                    }
+                }
+            }
+        }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Inbox")

@@ -22,6 +22,7 @@ extension SettingsWindowController {
             SettingsPage("Devices", symbol: "network", controller: devices),
             SettingsPage("Diagnostics", symbol: "waveform.path", controller: diagnostics),
             SettingsPage("Theater", symbol: "popcorn", controller: TheaterSettingsPage(coordinator: coordinator)),
+            SettingsPage("Extensions", symbol: "puzzlepiece.extension", controller: ExtensionsPage(coordinator: coordinator)),
             SettingsPage("General", symbol: "gearshape", controller: GeneralPage(
                 launchAtLogin: (
                     get: { coordinator.state.settings.launchAtLoginEnabled },
@@ -2245,6 +2246,182 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
             let value = max(0, Int(maxViewersField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 5)
             save { $0.theaterDefaultMaxUniqueViewers = value }
         }
+    }
+}
+
+/// Settings > Extensions (ADR 0004, #398): the cargo.ext.v1 extensions on this Mac. Add reads the manifest
+/// first and saves nothing when it fails. The URL stays on this Mac and the token goes to the Keychain.
+/// The page lists the same summaries that clients get, so it shows no URL and no token.
+final class ExtensionsPage: CargoPage {
+    private let urlField = SettingsForm.textField(placeholder: "http://127.0.0.1:41200", width: 260)
+    private let tokenField: NSSecureTextField = {
+        let field = NSSecureTextField()
+        field.controlSize = .small
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.placeholderString = "Optional"
+        field.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        return field
+    }()
+    private var allowRemoteCheckbox: NSButton?
+    private lazy var addButton = SettingsForm.button("Add", target: self, action: #selector(addExtension))
+    private lazy var refreshAllButton = SettingsForm.button("Check All", target: self, action: #selector(refreshAll))
+    private let listStack: NSStackView = {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        return stack
+    }()
+    private var listSignature = ""
+    private var allowRemote = false
+
+    override func build() {
+        useAvailableSettingsWidth()
+        section("Extensions")
+        row(nil, listStack)
+        row(nil, refreshAllButton)
+        note("An extension is a small service on this Mac that adds Discover catalogs, title actions and jobs. Cargo asks it for its manifest and hides all extension screens when there is none.")
+
+        section("Add an Extension")
+        row("Address", urlField)
+        row("Token", tokenField)
+        allowRemoteCheckbox = checkbox("Allow an address on another computer", isOn: false) { [weak self] value in
+            self?.allowRemote = value
+        }
+        row(nil, addButton)
+        note("The address stays on this Mac. The token goes to the Keychain. iPhone and Apple TV never see either. A Mac that connects to another Cargo only lists that Cargo's extensions.")
+        row(nil, statusLabel)
+    }
+
+    override func refresh() {
+        // A Mac client lists the resident's extensions and changes nothing: they are the resident's setting.
+        let isClient = coordinator.isRemoteClientMode
+        addButton.isEnabled = !isClient
+        urlField.isEnabled = !isClient
+        tokenField.isEnabled = !isClient
+        allowRemoteCheckbox?.isEnabled = !isClient
+        let summaries = coordinator.dashboardExtensions
+        let lines = summaries.map(Self.lines(for:))
+        let signature = "\(isClient)|" + zip(summaries, lines).map { "\($0.id)|\($1.joined(separator: "|"))" }.joined(separator: "\n")
+        guard signature != listSignature || listStack.arrangedSubviews.isEmpty else { return }
+        listSignature = signature
+        for view in listStack.arrangedSubviews {
+            listStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        refreshAllButton.isEnabled = !summaries.isEmpty && !isClient
+        if summaries.isEmpty {
+            listStack.addArrangedSubview(SettingsForm.caption("No extensions"))
+            return
+        }
+        for (summary, text) in zip(summaries, lines) {
+            let check = SettingsForm.button("Check", target: self, action: #selector(refreshOne(_:)))
+            check.identifier = NSUserInterfaceItemIdentifier(summary.id)
+            let remove = SettingsForm.button("Remove…", target: self, action: #selector(removeExtension(_:)))
+            remove.identifier = NSUserInterfaceItemIdentifier(summary.id)
+            let details = NSStackView(views: text.dropFirst().map { SettingsForm.caption($0) })
+            details.orientation = .vertical
+            details.alignment = .leading
+            details.spacing = 2
+            let name = SettingsForm.label(text[0])
+            let column = NSStackView(views: [name, details])
+            column.orientation = .vertical
+            column.alignment = .leading
+            column.spacing = 2
+            listStack.addArrangedSubview(NSStackView(views: isClient ? [column] : [column, check, remove]))
+        }
+    }
+
+    /// The name line, then the state line, then what the extension offers.
+    private static func lines(for summary: CargoRemoteExtensionSummary) -> [String] {
+        let name = [summary.name, summary.version].compactMap { $0 }.joined(separator: " ")
+        let state: String
+        if !summary.enabled {
+            state = "Off"
+        } else if summary.online {
+            state = "Online"
+        } else {
+            state = "Not answering" + (summary.lastError.map { ": \($0)" } ?? "")
+        }
+        var offers: [String] = []
+        if !summary.catalogs.isEmpty {
+            offers.append("Catalogs: " + summary.catalogs.map(\.name).joined(separator: ", "))
+        }
+        if !summary.titleActions.isEmpty {
+            offers.append("Title actions: " + summary.titleActions.map(\.label).joined(separator: ", "))
+        }
+        if summary.supportsJobs { offers.append("Jobs in Activity") }
+        return [name, state] + offers
+    }
+
+    @objc private func addExtension() {
+        let url = urlField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !url.isEmpty else {
+            statusLabel.stringValue = "Enter the address of the extension."
+            return
+        }
+        let token = tokenField.stringValue
+        let allowRemote = allowRemote
+        addButton.isEnabled = false
+        statusLabel.stringValue = "Reading the manifest…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { addButton.isEnabled = true }
+            do {
+                let summary = try await coordinator.extensionRegistry.register(
+                    urlString: url, token: token.isEmpty ? nil : token, allowNonLoopback: allowRemote
+                )
+                urlField.stringValue = ""
+                tokenField.stringValue = ""
+                statusLabel.stringValue = "Added \(summary.name)"
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+            refresh()
+        }
+    }
+
+    @objc private func refreshAll() {
+        refresh(id: nil)
+    }
+
+    @objc private func refreshOne(_ sender: NSButton) {
+        refresh(id: sender.identifier?.rawValue)
+    }
+
+    private func refresh(id: String?) {
+        statusLabel.stringValue = "Checking…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let summaries = try await coordinator.extensionRegistry.refresh(id: id)
+                let online = summaries.filter(\.online).count
+                statusLabel.stringValue = "\(online) of \(summaries.count) answering"
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+            refresh()
+        }
+    }
+
+    /// Remove keeps a dialog, like Revoke Device: the token leaves the Keychain and Undo cannot bring it back.
+    @objc private func removeExtension(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue,
+              let summary = coordinator.extensionRegistry.summaries().first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove \(summary.name)?"
+        alert.informativeText = "Its catalogs, title actions and jobs leave Cargo. Files it already put in the Inbox stay."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            _ = try coordinator.extensionRegistry.remove(id: id)
+            statusLabel.stringValue = "Removed \(summary.name)"
+        } catch {
+            statusLabel.stringValue = error.localizedDescription
+        }
+        refresh()
     }
 }
 

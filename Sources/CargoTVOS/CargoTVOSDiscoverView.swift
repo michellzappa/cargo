@@ -34,7 +34,11 @@ struct CargoTVOSDiscoverView: View {
             ("Trending", .trending), ("New", .new), ("Top Rated", .topRated), ("IMDb Top 250", .chart(.imdbTop250)),
             ("Returning from your library", .returning), ("Premieres", .premieres), ("On the air", .onTheAir)
         ]
-        return candidates.filter { $0.1.isOffered(for: kind) }
+        // Extension catalogs follow the built-in rows. With no extension there are none.
+        let catalogs = (model.snapshot?.extensionCatalogSources(for: kind) ?? []).map { source in
+            (CargoDiscoverBrowser.sourceTitle(source), source)
+        }
+        return candidates.filter { $0.1.isOffered(for: kind) } + catalogs
     }
 
     private var kindGenres: [CargoIMDbLiteGenre] {
@@ -433,12 +437,16 @@ struct CargoTVOSHitActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let hit: CargoIMDbLiteSearchHit
 
-    private static let supported: Set<CargoTitleAction> = [.watchlist, .dismiss, .watched, .notInterested]
+    private static let supported: Set<CargoTitleAction> = [.watchlist, .dismiss, .watched, .notInterested, .extensionAction]
 
     var body: some View {
         if let state = model.snapshot?.titleState(for: hit.personalTitle) {
             let personal = hit.personalTitle
-            CargoTVOSMenuSections(sections: CargoTitleMenu.sections(for: state, supported: Self.supported)) { entry in
+            let sections = CargoTitleMenu.sections(
+                for: state, supported: Self.supported,
+                extensionActions: model.snapshot?.titleExtensionActions(for: state) ?? []
+            )
+            CargoTVOSMenuSections(sections: sections) { entry in
                 switch entry.action {
                 case .watchlist:
                     Button(entry.title, systemImage: entry.symbolName) {
@@ -455,6 +463,12 @@ struct CargoTVOSHitActions: View {
                 case .notInterested:
                     Button(entry.title, systemImage: entry.symbolName) {
                         Task { await model.setNotInterested(personal, !state.isNotInterested) }
+                    }
+                case .extensionAction:
+                    if let action = entry.extensionAction {
+                        Button(entry.title, systemImage: entry.symbolName) {
+                            model.presentExtensionAction(action, title: personal)
+                        }
                     }
                 default: EmptyView()
                 }

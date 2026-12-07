@@ -239,6 +239,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     override func reload() {
+        syncExtensionCatalogs()
         guard let posterGridController else {
             super.reload()
             return
@@ -738,6 +739,14 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             chipsStack.addArrangedSubview(clear)
         }
         chipsStack.isHidden = chips.isEmpty
+    }
+
+    /// Passes the extensions to the browser, so the source menu lists their catalogs. A catalog that left
+    /// falls back to Trending and the list loads again.
+    private func syncExtensionCatalogs() {
+        let before = browser.source
+        browser.setExtensions(coordinator.dashboardExtensions)
+        if browser.source != before, hasRequestedTitles { loadTitles(page: 1, append: false) }
     }
 
     private func loadGenres() {
