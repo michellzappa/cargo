@@ -159,6 +159,8 @@ final class CargoCoordinator {
     let youtubeClient = YouTubeClient(keyProvider: { KeychainStore().readYouTubeKey() })
     /// YouTube Discover: the feeds, the signals and the mix. It uses `youtubeClient` and its key.
     lazy var youtubeDiscover: YouTubeDiscoverService = makeYouTubeDiscover()
+    /// The cargo.ext.v1 extensions of this resident. See `CargoCoordinator+Extensions.swift`.
+    lazy var extensionRegistry: CargoExtensionRegistry = makeExtensionRegistry()
     /// The video IDs that wait for the YouTube downloader. It runs one job at a time.
     var youtubeQueue: [String] = []
     var youtubeWorker: Task<Void, Never>?

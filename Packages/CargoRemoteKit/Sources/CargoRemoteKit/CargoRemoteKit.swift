@@ -1700,6 +1700,13 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// The resident's title states by TMDB key and IMDb ID. Older residents serve none.
     /// Read it through `titleState(for:)`.
     public var titleStates: [String: CargoTitleState]
+    /// The extensions registered on the resident (cargo.ext.v1), sanitized: never a URL or a token.
+    /// Nil on older residents. Empty means no extension, so the apps show no extension UI.
+    public var extensions: [CargoRemoteExtensionSummary]?
+    /// The jobs the extensions report, active first, each tagged with its extension. Nil on older residents.
+    public var externalJobs: [CargoRemoteExternalJob]?
+    /// The video files in `_Inbox`, with paths inside the Inbox only. Nil on older residents.
+    public var inboxItems: [CargoRemoteInboxItem]?
 
     public init(
         generatedAt: Date,
@@ -1777,6 +1784,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink
+        case extensions, externalJobs, inboxItems
     }
 
     public init(from decoder: Decoder) throws {
@@ -1824,6 +1832,9 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         theaterReach = try c.decodeIfPresent(CargoRemoteTheaterReach.self, forKey: .theaterReach)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
         titleStates = try c.decodeIfPresent([String: CargoTitleState].self, forKey: .titleStates) ?? [:]
+        extensions = try c.decodeIfPresent([CargoRemoteExtensionSummary].self, forKey: .extensions)
+        externalJobs = try c.decodeIfPresent([CargoRemoteExternalJob].self, forKey: .externalJobs)
+        inboxItems = try c.decodeIfPresent([CargoRemoteInboxItem].self, forKey: .inboxItems)
     }
 
     /// The state of one title. The resident's value when it serves one, else the same rules run here.
@@ -2694,6 +2705,55 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
 
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
         try await post("v1/commands", body: command)
+    }
+
+    // MARK: Extensions (cargo.ext.v1)
+
+    /// The registered extensions. Registration and removal are local to the resident Mac.
+    public func extensions() async throws -> [CargoRemoteExtensionSummary] {
+        try await get("v1/extensions")
+    }
+
+    public func extensionJobs() async throws -> [CargoRemoteExternalJob] {
+        try await get("v1/extensions/jobs")
+    }
+
+    public func extensionCatalog(
+        extensionID: String, catalogID: String, request: CargoExtensionCatalogRequest
+    ) async throws -> CargoExtensionCatalogResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(extensionID),
+              CargoExtensionProtocol.isValidIdentifier(catalogID) else { throw ClientError.invalidRequest }
+        return try await post("v1/extensions/\(extensionID)/catalogs/\(catalogID)", body: request, timeout: 20)
+    }
+
+    public func extensionActionOptions(
+        extensionID: String, actionID: String, title: CargoExtensionTitleRef
+    ) async throws -> CargoExtensionOptionsResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(extensionID),
+              CargoExtensionProtocol.isValidIdentifier(actionID) else { throw ClientError.invalidRequest }
+        return try await post(
+            "v1/extensions/\(extensionID)/actions/\(actionID)/options",
+            body: CargoExtensionOptionsRequest(title: title), timeout: 20
+        )
+    }
+
+    public func runExtensionAction(
+        extensionID: String, actionID: String, request: CargoExtensionRunRequest
+    ) async throws -> CargoExtensionRunResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(extensionID),
+              CargoExtensionProtocol.isValidIdentifier(actionID) else { throw ClientError.invalidRequest }
+        return try await post("v1/extensions/\(extensionID)/actions/\(actionID)/run", body: request, timeout: 20)
+    }
+
+    public func performExtensionJobAction(
+        extensionID: String, jobID: String, action: CargoExtensionJobAction
+    ) async throws -> CargoExtensionJobActionResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(extensionID),
+              CargoExtensionProtocol.isValidIdentifier(jobID) else { throw ClientError.invalidRequest }
+        return try await post(
+            "v1/extensions/\(extensionID)/jobs/\(jobID)/action",
+            body: CargoExtensionJobActionRequest(action: action), timeout: 20
+        )
     }
 
     // MARK: Player channel

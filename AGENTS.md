@@ -182,6 +182,16 @@ mz runs the release cut. Agents never run it, never tag and never change
   route. No device token opens the feed. `cargoctl calendar
   url|rotate|revoke` use `/v1/local/calendar` (CLI token, loopback only), and
   `cargo-mcp` never returns the feed URL. Never log the request URI of the feed.
+- cargo.ext.v1 extensions (ADR 0004, #396): the resident keeps each URL in
+  `state.registeredExtensions` and each token in the Keychain
+  (`extension-token-<id>`). A snapshot, a route answer and a log never carry
+  either: `CargoRemoteExtensionSummary` has no URL, and a client sees
+  `CargoExtensionClientError.publicDescription`, which names no host. Add,
+  remove and refresh go through `/v1/local/extensions` (CLI token, loopback).
+  `cargoctl extensions add --token` reads the token from stdin, never argv.
+  `cargo-mcp` adds only a loopback extension with no token and never removes
+  one. `CargoExtensionClient` blocks redirects, caps an answer at 2 MB and
+  allows a non-loopback host only with `--allow-remote`.
 - A paired client must never create a Theater link from a file path. `/v1/commands`
   refuses `filePath` in `createTheaterShare`. `cargoctl theater share <path>` uses
   `/v1/local/theater-share` (CLI token, loopback only), and
