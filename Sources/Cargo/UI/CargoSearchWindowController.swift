@@ -249,7 +249,7 @@ private final class CargoSearchViewController: NSViewController, NSSearchFieldDe
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let state = coordinator.dashboardState
         results = CargoSearchIndex.results(for: query, state: state) { item in
-            coordinator.dashboardWatchlistProgress(for: item, state: state).label
+            coordinator.dashboardWatchlistProgress(for: item, state: state).badge.text
         }
         tableView.reloadData()
         tableView.deselectAll(nil)
