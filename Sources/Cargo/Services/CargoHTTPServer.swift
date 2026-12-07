@@ -312,6 +312,8 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
         case 413: .payloadTooLarge
         case 416: .rangeNotSatisfiable
         case 503: .serviceUnavailable
+        // Every other code goes out as it is. A fixed fallback to 500 sent 202, 302, 403 and 429 as 500.
+        case 100...599: HTTPResponseStatus(statusCode: code)
         default: .internalServerError
         }
     }
