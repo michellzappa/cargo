@@ -38,7 +38,7 @@ final class AddSeriesPickerViewController: NSViewController, NSSearchFieldDelega
 
     private lazy var sourcePopup: NSPopUpButton = {
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)
-        popup.addItems(withTitles: CargoAddSeriesPicker.sources.map(CargoDiscoverBrowser.sourceTitle))
+        popup.addItems(withTitles: CargoAddSeriesPicker.sources.map { CargoDiscoverBrowser.sourceTitle($0) })
         popup.target = self
         popup.action = #selector(sourceChanged(_:))
         popup.setAccessibilityLabel("Source")
