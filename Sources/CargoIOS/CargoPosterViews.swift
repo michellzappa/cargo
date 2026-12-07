@@ -1149,7 +1149,7 @@ struct CargoTitleDetailView: View {
         } label: {
             artwork()
                 .overlay {
-                    Label("Watch Trailer", systemImage: "play.fill")
+                    Label(CargoTitleMenu.watchTrailer.title, systemImage: "play.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)

@@ -216,7 +216,7 @@ struct CargoTVOSPlayerView: View {
                             resumeAttempt += 1
                         }
                         .cargoPrimaryButtonStyle()
-                        Button("Start Over") {
+                        Button(CargoTitleMenu.startOver.title) {
                             resumeFailed = false
                             startOver = true
                             resumeAttempt += 1
