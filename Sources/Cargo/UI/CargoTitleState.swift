@@ -22,6 +22,8 @@ struct CargoTitleIndexStamp: Equatable {
     let trashed: Int
     let subscriptions: Int
     let playbackProgress: Int
+    /// A job changing stage changes the marks of its title, so the jobs are part of the stamp.
+    let externalJobs: [CargoRemoteExternalJob]
 }
 
 /// Title state for the Mac. The rules live in `CargoRemoteKit`; this feeds them the Mac's own state and runs
@@ -35,10 +37,13 @@ extension CargoCoordinator {
             saved: state.imdbLiteBookmarks.count, imported: state.imdbWatchlistItems.count,
             library: state.libraryItems.count, pendingTrash: dashboardPendingLibraryTrash.count,
             trashed: state.personalCatalog.entries.filter { $0.trashedAt != nil }.count,
-            subscriptions: state.subscriptions.count, playbackProgress: state.playbackProgress.count
+            subscriptions: state.subscriptions.count, playbackProgress: state.playbackProgress.count,
+            externalJobs: dashboardExternalJobs
         )
         if let cache = titleIndexCache, cache.stamp == stamp { return cache.index }
-        let index = state.titleStateIndex(pendingLibraryTrash: dashboardPendingLibraryTrash)
+        let index = state.titleStateIndex(
+            pendingLibraryTrash: dashboardPendingLibraryTrash, externalJobs: dashboardExternalJobs
+        )
         titleIndexCache = (stamp, index)
         return index
     }
@@ -257,7 +262,9 @@ extension CargoCoordinator {
 
 extension CargoState {
     /// The Mac's state in the Kit types the title rules read. Library items carry only what identity needs.
-    func titleStateIndex(pendingLibraryTrash: [CargoLibraryTrashRequest]) -> CargoTitleStateIndex {
+    func titleStateIndex(
+        pendingLibraryTrash: [CargoLibraryTrashRequest], externalJobs: [CargoRemoteExternalJob] = []
+    ) -> CargoTitleStateIndex {
         func kitMetadata(_ meta: TMDBMetadata) -> CargoRemoteKit.CargoRemoteTitleMetadata {
             CargoRemoteKit.CargoRemoteTitleMetadata(
                 tmdbID: meta.tmdbID, imdbID: meta.imdbID, mediaType: meta.mediaType.rawValue, posterURL: nil,
@@ -283,7 +290,7 @@ extension CargoState {
             // Follow and Resume read these. Without them the Mac menu says Follow for a followed series.
             subscriptions: subscriptions.map(CargoRemoteSubscription.init),
             playbackProgress: playbackProgress.values.sorted { $0.id < $1.id },
-            pendingLibraryTrash: pendingLibraryTrash, seriesMetadata: seriesStatusMetadata
+            pendingLibraryTrash: pendingLibraryTrash, seriesMetadata: seriesStatusMetadata, externalJobs: externalJobs
         )
     }
 

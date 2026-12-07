@@ -1,12 +1,12 @@
 import AppKit
 import CargoRemoteKit
 
-/// The Activity page (ADR 0004, #398): the jobs of the cargo.ext.v1 extensions, active first. The sidebar
+/// The Jobs page (ADR 0004, #398): the jobs of the cargo.ext.v1 extensions, active first. The sidebar
 /// shows it only while `dashboardShowsActivity`. Words and tones come from CargoRemoteKit.
 @MainActor
 final class ActivityPageViewController: PageViewController {
     override var emptyState: EmptyState {
-        EmptyState(symbol: page.symbolName, title: "No Activity", detail: "Jobs of your extensions show here.")
+        EmptyState(symbol: page.symbolName, title: "No Jobs", detail: "Jobs of your extensions show here.")
     }
 
     override func sections() -> [ListSection] {

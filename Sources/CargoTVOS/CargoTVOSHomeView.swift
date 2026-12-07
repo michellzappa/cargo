@@ -33,7 +33,7 @@ struct CargoTVOSHomeView: View {
             Tab(value: .search, role: .search) {
                 CargoTVOSSearchView()
             }
-            // Activity shows only while an extension has jobs (ADR 0004, zero-extension rule).
+            // Jobs shows only while an extension has jobs (ADR 0004, zero-extension rule).
             if model.snapshot?.showsActivity == true {
                 Tab(
                     CargoNavigationDestination.activity.title, systemImage: CargoNavigationDestination.activity.symbolName,
@@ -103,7 +103,7 @@ struct CargoTVOSHomeView: View {
     }
 }
 
-/// The Activity tab (ADR 0004): the jobs of the extensions. A long press on a job offers its actions.
+/// The Jobs tab (ADR 0004): the jobs of the extensions. A long press on a job offers its actions.
 private struct CargoTVOSActivityView: View {
     @Environment(CargoTVOSClientModel.self) private var model
 
