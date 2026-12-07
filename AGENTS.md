@@ -406,6 +406,19 @@ SSD counts as unknown, and the reply says how many. Top directors and together
 against solo are not supported and the reply lists them under `unsupported`: do
 not guess them. The apps have no diary page yet (cargo#405).
 
+## Followed series
+
+The background cycle fetches each aired episode of a followed series
+(`fetchFollowedEpisodes` in `CargoCoordinator+EpisodeFetch.swift`, #407). The
+rules are pure and live in `CargoEpisodeFetch` (CargoRemoteKit, unit tested):
+which episodes the backfill wants, the 6 h wait after the air day ends (UTC),
+the 6 h, 12 h, 24 h, then daily retries, `noRelease` after 7 days, and the
+release pick (quality profile, never a season pack). The ledger is the
+once-only guard: an episode is claimed with `claimEpisode` and sent only from
+`wanted`. Chill: one request per second, 30 per run; a Chill error goes to the
+series `lastError`. Check Now is the `checkSubscriptions` command. Feeds are
+stored but not read (#16). Get season and Edit profile are #424.
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:
