@@ -411,11 +411,13 @@
         "mac": "planned",
         "ios": "planned",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
-        "cargo#106"
-      ]
+        "cargo#405"
+      ],
+      "owner": "CargoViewingDiary (CargoRemoteKit), /v1/diary",
+      "notes": "cargoctl diary and cargo_diary: diary with notes, year in review, JSON and Letterboxd export. Top directors and together against solo have no data. Mac and iPhone pages are cargo#405."
     },
     {
       "id": "import-from-link",

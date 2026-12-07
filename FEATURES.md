@@ -61,7 +61,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Not Interested list with Undo | ✓ | ✓ | ✓ | ✓ |  |
 | History of activity and viewing | ✓ | ✓ | – | ✓ | cargoctl watched [--since] and cargo_history in MCP list the viewing history, newest first. cargo#301 |
 | Keep viewing history after the media leaves the SSD | ✓ | ✓ | – | ✓ | Entries match by IMDb or TMDB ID and episode, so a file added again reconnects. Change Date and Remove correct one entry. cargo#38 |
-| Viewing diary, year in review and export | ○ | ○ | – | ○ | cargo#106 |
+| Viewing diary, year in review and export | ○ | ○ | – | ✓ | cargoctl diary and cargo_diary: diary with notes, year in review, JSON and Letterboxd export. Top directors and together against solo have no data. Mac and iPhone pages are cargo#405. cargo#405 |
 
 ## Import from Link
 

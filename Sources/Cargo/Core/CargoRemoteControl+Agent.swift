@@ -105,11 +105,52 @@ extension CargoRemoteController {
     }
 }
 
+// The viewing diary, the year in review and the export (#106). The rules live in `CargoViewingDiary`
+// (CargoRemoteKit). The resident adds the facts it knows about a watched title: runtime and genres from the
+// SSD copy. A title that left the SSD has none, and the review counts it as unknown.
+extension CargoRemoteController {
+    func diaryFacts(for catalog: CargoPersonalCatalog) -> [UUID: CargoDiaryFacts] {
+        let state = coordinator.state
+        var result: [UUID: CargoDiaryFacts] = [:]
+        for event in catalog.viewingHistory {
+            guard let item = state.libraryItems.first(where: { item in
+                guard item.kind != .video, let title = item.personalTitle(metadata: state.metadata[item.id]),
+                      title.matches(event.title) else { return false }
+                guard let episode = event.episode else { return true }
+                return item.episodes[episode.season, default: []].contains(episode.episode)
+            }) else { continue }
+            var runtime = state.healthReferences[item.id]?.movieRuntimeMinutes
+            if let episode = event.episode {
+                runtime = state.healthReferences[item.id]?
+                    .episodeRuntimes[CargoFileHealth.episodeKey(season: episode.season, episode: episode.episode)]
+            }
+            result[event.id] = CargoDiaryFacts(runtimeMinutes: runtime, genreIDs: state.metadata[item.id]?.genreIDs)
+        }
+        return result
+    }
+
+    func diary(_ request: CargoDiaryRequest) -> CargoDiary {
+        CargoViewingDiary.diary(coordinator.state.personalCatalog, year: request.year, limit: request.limit)
+    }
+
+    func yearInReview(year: Int) -> CargoYearInReview {
+        let catalog = coordinator.state.personalCatalog
+        return CargoViewingDiary.yearInReview(catalog, year: year, facts: diaryFacts(for: catalog))
+    }
+
+    func diaryExport(_ request: CargoDiaryExportRequest) throws -> CargoDiaryExport {
+        try CargoViewingDiary.export(coordinator.state.personalCatalog, format: request.format, year: request.year)
+    }
+}
+
 /// Resident-only reads for agents that the HTTP API adds beyond `CargoRemoteControlling`.
 @MainActor
 protocol CargoRemoteAgentProviding: AnyObject {
     func tonight(_ request: CargoTonightRequest, now: Date) -> CargoTonightResult
     func digest(days: Int, now: Date) async -> CargoDigest
+    func diary(_ request: CargoDiaryRequest) -> CargoDiary
+    func yearInReview(year: Int) -> CargoYearInReview
+    func diaryExport(_ request: CargoDiaryExportRequest) throws -> CargoDiaryExport
 }
 
 extension CargoRemoteController: CargoRemoteAgentProviding {}

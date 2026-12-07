@@ -207,23 +207,29 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
     public var viewingHistory: [CargoViewingEvent]
     /// Title keys (`CargoPersonalTitle.keys`) that the person keeps forever. Clean-up never moves them.
     public var keepForever: [String]
+    /// One line of the person's own words per title, under every key of the title (`CargoPersonalTitle.keys`).
+    /// The diary shows it and the Letterboxd export sends it as the review (#106).
+    public var viewingNotes: [String: String]
 
     public init(
-        entries: [CargoPersonalMediaEntry] = [], viewingHistory: [CargoViewingEvent] = [], keepForever: [String] = []
+        entries: [CargoPersonalMediaEntry] = [], viewingHistory: [CargoViewingEvent] = [], keepForever: [String] = [],
+        viewingNotes: [String: String] = [:]
     ) {
         self.entries = entries
         self.viewingHistory = viewingHistory
         self.keepForever = keepForever
+        self.viewingNotes = viewingNotes
     }
 
     /// Keys that old builds wrote (`titleAudiences`, `people`) are ignored on decode and dropped on the next save.
-    private enum CodingKeys: String, CodingKey { case entries, viewingHistory, keepForever }
+    private enum CodingKeys: String, CodingKey { case entries, viewingHistory, keepForever, viewingNotes }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         entries = try c.decodeIfPresent([CargoPersonalMediaEntry].self, forKey: .entries) ?? []
         viewingHistory = try c.decodeIfPresent([CargoViewingEvent].self, forKey: .viewingHistory) ?? []
         keepForever = try c.decodeIfPresent([String].self, forKey: .keepForever) ?? []
+        viewingNotes = try c.decodeIfPresent([String: String].self, forKey: .viewingNotes) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -231,6 +237,25 @@ public struct CargoPersonalCatalog: Codable, Equatable, Sendable {
         try c.encode(entries, forKey: .entries)
         try c.encode(viewingHistory, forKey: .viewingHistory)
         if !keepForever.isEmpty { try c.encode(keepForever, forKey: .keepForever) }
+        if !viewingNotes.isEmpty { try c.encode(viewingNotes, forKey: .viewingNotes) }
+    }
+
+    /// The person's one-line note on the title, if there is one.
+    public func viewingNote(for title: CargoPersonalTitle) -> String? {
+        title.keys.lazy.compactMap { viewingNotes[$0] }.first
+    }
+
+    /// Sets the one-line note of a title, or clears it with nil or empty text. The note sits under every key of
+    /// the title. Returns false when nothing changed.
+    @discardableResult
+    public mutating func setViewingNote(_ title: CargoPersonalTitle, _ note: String?) -> Bool {
+        let before = viewingNotes
+        let keys = title.keys
+        for key in keys { viewingNotes[key] = nil }
+        if let text = CargoViewingDiary.normalizedNote(note) {
+            for key in keys { viewingNotes[key] = text }
+        }
+        return viewingNotes != before
     }
 
     /// True when the person keeps the title forever.
@@ -422,6 +447,8 @@ public enum CargoPersonalCatalogChange: Codable, Equatable, Sendable {
     /// Dismisses the imported IMDb Watchlist row of a title, or brings it back. The IMDb list and the
     /// Library do not change. A retry keeps the row hidden.
     case setDismissed(title: CargoPersonalTitle, dismissed: Bool)
+    /// Sets or clears the one-line diary note of a title. Applying it twice changes nothing.
+    case setViewingNote(title: CargoPersonalTitle, note: String?)
 }
 
 extension CargoIMDbLiteSearchHit {

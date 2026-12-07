@@ -381,6 +381,22 @@ newest first. `cargoctl history` is the activity feed, not the viewing history.
 (`CargoCLI.lookUpPlayTitle`). More than one match returns the candidates and
 sends nothing. Without S E, `CargoNextUp` picks the episode and the resume point.
 
+## Viewing diary
+
+`cargoctl diary` (MCP `cargo_diary`) reads `POST /v1/diary`, `/v1/diary/year` and
+`/v1/diary/export` (#106). The rules are pure and live in `CargoViewingDiary`
+in CargoRemoteKit, with unit tests and wire fixtures (`DiaryWire.json`). The
+diary has no store of its own: it is `personalCatalog.viewingHistory`. A rewatch
+is a watch of the same title and episode after an earlier one in the whole
+history, even when the earlier one is outside the requested year. The one new
+datum is the one-line note per title, `personalCatalog.viewingNotes` (under
+every key of the title), set with the catalog change `setViewingNote`. The
+Letterboxd CSV exports movies only. The year in review takes runtime and genres
+from the SSD copy (`CargoRemoteController.diaryFacts`), so a title that left the
+SSD counts as unknown, and the reply says how many. Top directors and together
+against solo are not supported and the reply lists them under `unsupported`: do
+not guess them. The apps have no diary page yet (cargo#405).
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:

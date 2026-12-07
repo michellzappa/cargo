@@ -15,6 +15,28 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_tonight", input: [:]))
     }
 
+    func testDiaryToolMapsToTheCLI() throws {
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_diary", input: ["action": "list"]), ["diary"])
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_diary", input: ["action": "list", "year": 2026, "limit": 5]),
+            ["diary", "--year", "2026", "--limit", "5"]
+        )
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_diary", input: ["action": "year", "year": 2025]), ["diary", "year", "2025"])
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_diary", input: ["action": "note", "key": "tmdb:movie:603", "text": "Still holds up."]),
+            ["diary", "note", "tmdb:movie:603", "Still holds up."]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_diary", input: ["action": "note", "key": "tmdb:movie:603", "clear": true]),
+            ["diary", "note", "tmdb:movie:603", "--clear"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_diary", input: ["action": "export", "format": "letterboxd"]),
+            ["diary", "export", "--format", "letterboxd"]
+        )
+        XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_diary", input: ["action": "note", "key": "tmdb:movie:603"]))
+    }
+
     func testHistoryToolMapsToWatched() throws {
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_history", input: [:]), ["watched"])
         XCTAssertEqual(
