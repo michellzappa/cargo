@@ -1008,7 +1008,7 @@ struct CargoTitleDetailView: View {
         let canFindReleases = model.isConnected || hasReleaseAction
         let state = pageState
         let target = playTarget
-        let theaterItem = model.snapshot?.theaterSharingEnabled == true ? resolvedLibraryItem : nil
+        let theaterItem = resolvedLibraryItem
         let hasLibraryTitle = resolvedLibraryItem != nil || state?.isInLibrary == true
         let watchlistHit = resolvedBookmarkHit ?? personalTitle?.watchlistHit
         let row = state.map { state -> CargoTitlePageRow in

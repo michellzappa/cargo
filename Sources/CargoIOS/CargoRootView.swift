@@ -1092,7 +1092,7 @@ struct CargoLibraryView: View {
                 imdbID: item.metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
                 tmdbID: item.metadata?.tmdbID, title: item.title, year: item.year
             ) : nil,
-            theaterItem: model.snapshot?.theaterSharingEnabled == true ? item : nil,
+            theaterItem: item,
             onShare: { theaterSelection = $0 }
         )
         CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
