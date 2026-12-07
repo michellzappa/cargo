@@ -34,7 +34,7 @@ final class SubtitleService {
         let directory = video.deletingLastPathComponent()
         let stem = base.lastPathComponent
         let siblings = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        return siblings.contains { $0.hasPrefix(stem + ".") && $0.lowercased().hasSuffix(".srt") }
+        return siblings.contains { $0.hasPrefix(stem + ".") && InboxSidecars.extensions.contains(($0 as NSString).pathExtension.lowercased()) }
     }
 
     /// Put.io subtitle for `remoteFileID`, kept in Application Support until `claimParked` runs.

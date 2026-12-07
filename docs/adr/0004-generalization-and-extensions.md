@@ -59,7 +59,7 @@ metadata in this order:
 1. User-entered overrides. Title, subtitle, and notes edited when creating or updating the share.
 2. Existing Library metadata. When sharing an item from an enriched Library, copy its existing poster URL, year, overview, and rating.
 3. File and sidecar metadata. Read container tags (title, comment or description, creation date, and embedded cover art via `AVAsset` or `ffprobe`) and local sidecar artwork (`poster.jpg`, `cover.jpg`, or `<stem>.jpg` beside the video).
-4. Extracted video frame. When no poster or sidecar image exists, extract a frame near 15% of duration (via `AVAssetImageGenerator`, `ffmpeg`, and `Sources/Cargo/Services/CargoLocalVideoArt.swift`) and serve fallback artwork through a bot-exempt `/watch/<token>/artwork` route for `Sources/Cargo/Services/TheaterOGImage.swift` and `Sources/Cargo/Services/TheaterWebPlayer.swift`.
+4. Extracted video frame. When no poster or sidecar image exists, extract a frame (via `ffmpeg` or `AVAssetImageGenerator`, in `Sources/Cargo/Services/CargoLocalVideoArt.swift`, at the frame time that local video art already uses: a quarter in, at most 90 seconds, so Theater and the Library share one thumbnail per file) and serve fallback artwork through a bot-exempt `/watch/<token>/artwork` route for `Sources/Cargo/Services/TheaterOGImage.swift` and `Sources/Cargo/Services/TheaterWebPlayer.swift`.
 5. No automatic TMDB guessing for non-library files. Remove blind background TMDB lookup for arbitrary files in `Sources/Cargo/Services/CargoCoordinator+Theater.swift`. Offer an explicit "Match on TMDB" action instead so personal clips and client renders never get misidentified.
 
 ## Transport, lifecycle, security, and _Inbox handoff

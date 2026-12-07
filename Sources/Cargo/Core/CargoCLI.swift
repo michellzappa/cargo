@@ -237,6 +237,7 @@ enum CargoCLI {
       inbox organize <id>      organize one waiting file into the library (its shelf, Movies or TV Shows)
       inbox skip <id>          move one waiting file to the macOS Trash and remove its entry
       inbox clear-failed       remove the failed entries
+      inbox scan               look at the Inbox now and organize what the settings allow
       settings                 every resident setting, and for each secret only "set" or "not set"
       settings keys            the setting and secret names, with the values each takes
       settings set <name> <value>
@@ -1465,8 +1466,12 @@ enum CargoCLI {
 
     /// `inbox` lists the files that wait for organization or that failed. `inbox organize <job-id>`
     /// organizes one into the library. `inbox skip <job-id>` moves its file to the macOS Trash.
-    /// `inbox clear-failed` drops the failed entries.
+    /// `inbox clear-failed` drops the failed entries. `inbox scan` looks at the Inbox now.
     private static func handleInbox(_ arguments: [String], options: ListOptions) async throws -> Any? {
+        if arguments == ["scan"] {
+            // A companion that wrote a file into _Inbox calls this after its atomic rename.
+            return try await residentData(path: "/v1/inbox/scan", method: "POST", body: Data("{}".utf8))
+        }
         let jobs = try await residentSnapshot()["syncJobs"] as? [[String: Any]] ?? []
         switch (arguments.first, arguments.count) {
         case (nil, _):
@@ -1490,7 +1495,7 @@ enum CargoCLI {
         case ("clear-failed", 1):
             return try await sendCommand(.clearFailedJobs)
         default:
-            throw Failure(message: "Use cargoctl inbox, inbox organize <id>, inbox skip <id> or inbox clear-failed.")
+            throw Failure(message: "Use cargoctl inbox, inbox scan, inbox organize <id>, inbox skip <id> or inbox clear-failed.")
         }
     }
 

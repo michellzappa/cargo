@@ -697,6 +697,8 @@ final class CargoCoordinator {
         didSet { scheduleChangeNotification() }
     }
     private var inboxScanRunning = false
+    /// True while `scanInboxNow()` organizes files. See `CargoCoordinator+Inbox.swift`.
+    var manualInboxScanRunning = false
     private static let inventoryWalkEvery = 10
 
     /// Pulls account, transfers and the activity feed. The recursive inventory

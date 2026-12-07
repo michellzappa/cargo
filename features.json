@@ -1015,7 +1015,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). cargoctl inbox lists, organizes, skips and clears failed entries."
+      "notes": "Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). cargoctl inbox lists, organizes, skips and clears failed entries. cargoctl inbox scan (and cargo_inbox scan, POST /v1/inbox/scan) looks at the Inbox now. Subtitle files beside a video (.srt, .vtt) move with it and take its new name."
     },
     {
       "id": "organize-auto",
@@ -1193,7 +1193,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "Creating a link from the title page is not easy to find on iPhone.",
+      "notes": "Creating a link from the title page is not easy to find on iPhone. A file outside the Library takes its title, description and picture from the file (tags, a picture beside it, a video frame) and gets no automatic TMDB guess. Match on TMDB is a Mac Theater page action only.",
       "refs": [
         "cargo#33"
       ]

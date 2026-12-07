@@ -83,8 +83,9 @@ extension CargoCoordinator: TheaterShareStore {
         recheckPendingLibraryTrash()
         recordHistory(kind: .info, title: "Created Theater link", detail: share.title)
 
-        // If this share did not already have TMDB metadata, look it up quietly in the background.
-        if resolvedMeta == nil, hasTMDBKey {
+        // Precedence (ADR 0004): your title and the Library come first, then the file's own tags. A file
+        // outside the Library is never guessed on TMDB. "Match on TMDB" is a choice you make.
+        if resolvedMeta == nil, libraryItemID != nil, hasTMDBKey {
             let shareID = share.id
             let lookupType: TMDBMetadata.MediaType = (isCollection || discovered.first?.season != nil) ? .tv : .movie
             let (parsedTitle, parsedYear) = LibraryIndex.titleAndYear(from: LibraryOrganizer.displayTitle(for: resolvedTitle))
@@ -95,6 +96,14 @@ extension CargoCoordinator: TheaterShareStore {
                     year: parsedYear,
                     type: lookupType
                 )
+            }
+        }
+        if !isCollection, let video = discovered.first?.fileURL {
+            let shareID = share.id
+            // The Share prompt hands back the file name when you leave the title alone.
+            let titleIsDefault = resolvedTitle == fallbackName && libraryItemID == nil
+            Task { @MainActor [weak self] in
+                await self?.applyContainerTags(shareID: shareID, video: video, titleIsDefault: titleIsDefault)
             }
         }
 
@@ -124,6 +133,58 @@ extension CargoCoordinator: TheaterShareStore {
         defer { if accessing { root.stopAccessingSecurityScopedResource() } }
         let real = try TheaterPathPolicy.authorize(scopedFileURL, allowedRoots: [root])
         return try createTheaterShare(fileURL: real, title: title, options: options)
+    }
+
+    /// Step 3 of the Theater precedence: fills what the share still lacks from the container tags of
+    /// its video (title only when you gave none, overview and year when empty).
+    func applyContainerTags(shareID: UUID, video: URL, titleIsDefault: Bool) async {
+        let probe = await TheaterMediaEngine.shared.probe(fileURL: video)
+        guard let index = state.theaterShares.firstIndex(where: { $0.id == shareID }) else { return }
+        let before = TheaterLocalMetadata.Fields(
+            title: state.theaterShares[index].title,
+            overview: state.theaterShares[index].overview,
+            year: state.theaterShares[index].year
+        )
+        let after = TheaterLocalMetadata.filled(before, with: probe.containerTags, titleIsDefault: titleIsDefault)
+        guard after != before else { return }
+        state.theaterShares[index].title = after.title
+        state.theaterShares[index].overview = after.overview
+        state.theaterShares[index].year = after.year
+        persistQuietly()
+    }
+
+    /// "Match on TMDB": the explicit choice for a file outside the Library. Searches TMDB for `title`
+    /// (the share title when nil) and `year`, then sets the poster, year, overview and rating of the share.
+    /// Your own title stays. Throws when TMDB has no key here or finds nothing.
+    @discardableResult
+    func matchTheaterShareOnTMDB(idOrToken: String, title: String? = nil, year: Int? = nil) async throws -> TheaterShare {
+        let trimmed = idOrToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let share = state.theaterShares.first(where: {
+            $0.id.uuidString.caseInsensitiveCompare(trimmed) == .orderedSame
+                || $0.token.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) else {
+            throw TheaterError.shareNotFound(trimmed)
+        }
+        guard let key = keychain.readTMDBKey(), !key.isEmpty else { throw TheaterError.tmdbKeyMissing }
+        let wanted = (title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+        let (parsedTitle, parsedYear) = LibraryIndex.titleAndYear(from: LibraryOrganizer.displayTitle(for: wanted ?? share.title))
+        let type: TMDBMetadata.MediaType = share.isCollection ? .tv : .movie
+        let meta: TMDBMetadata
+        do {
+            meta = try await TMDBClient(apiKey: key).search(title: parsedTitle, year: year ?? parsedYear, type: type)
+        } catch {
+            throw TheaterError.tmdbNoMatch(wanted ?? share.title)
+        }
+        guard let index = state.theaterShares.firstIndex(where: { $0.id == share.id }) else {
+            throw TheaterError.shareNotFound(trimmed)
+        }
+        state.theaterShares[index].posterURL = meta.largePosterURL?.absoluteString ?? meta.posterURL?.absoluteString
+        state.theaterShares[index].year = meta.year
+        state.theaterShares[index].overview = meta.overview
+        state.theaterShares[index].rating = meta.voteAverage
+        try persist()
+        recordHistory(kind: .info, title: "Matched Theater link on TMDB", detail: share.title)
+        return state.theaterShares[index]
     }
 
     /// Looks up TMDB poster, year, rating, and short overview for a Theater share

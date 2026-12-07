@@ -58,6 +58,12 @@ When Cargo downloads a completed video from Put.io:
    - **Container header** starts with valid magic bytes for the file extension (for example EBML for `.mkv`/`.webm`, ISO media box for `.mp4`/`.m4v`/`.mov`, RIFF/AVI for `.avi`).
    - **CRC32 checksum** matches Put.io's CRC32 when Put.io provides one.
 
+Any program can hand a video to Cargo through `_Inbox`:
+
+1. Write the file as `<name>.part` and rename it to its final name when it is complete. Cargo ignores `.part` files.
+2. Put subtitles beside the video: `<same-stem>.srt`, `<same-stem>.vtt`, `<same-stem>.<lang>.srt` or `<same-stem>.<lang>.vtt` (one or two short labels, such as `en`, `pt-BR` or `en.forced`). When Cargo organizes the video, the subtitles move with it and take its new name (`Movie (2001).en.srt`). A subtitle never overwrites a file that is already there.
+3. Run `cargoctl inbox scan` (or the `cargo_inbox` tool with `action: scan`, or `POST /v1/inbox/scan` with the resident token) to make Cargo look now instead of waiting for the next cycle. The answer lists the files that Cargo organized, the files that wait for review and the files that failed. With **Organize and rename Inbox media** off, the scan only reports.
+
 If a file waiting in `_Inbox` is unwanted or cannot be matched, you can **Skip** it in Mac, iPhone, or via `cargoctl inbox skip <id>`, which moves the waiting file to macOS Trash and removes its Inbox entry.
 
 ## The automation dial

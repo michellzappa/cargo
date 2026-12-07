@@ -72,7 +72,7 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 - `cargoctl get <title-key> [--season <n> [--episode <n>]] [--pick <n>] [--confirm] [--force]`: preview ranked Chill releases or send one to Put.io
 - `cargoctl search-releases <query>` and `cargoctl send-release <magnet or URL> [--title <text>] [--watchlist <imdb-id>]`: manual Chill search and release hand-off
 - `cargoctl transfer retry|cancel <transfer-id>`, `transfer add <magnet-or-url>`, `transfer clean`: manage Put.io transfers
-- `cargoctl inbox`, `inbox organize <id>`, `inbox skip <id>`, `inbox clear-failed`: manage `_Inbox` downloads
+- `cargoctl inbox`, `inbox scan`, `inbox organize <id>`, `inbox skip <id>`, `inbox clear-failed`: manage `_Inbox` downloads. `inbox scan` looks at `_Inbox` now, organizes what the settings allow, and lists what moved, what waits and what failed
 - `cargoctl subscriptions add-series|add-feed|pause|resume|remove` and `cargoctl ledger set <imdb-id> <season> <episode> <state>`: manage followed series/feeds and episode states
 - `cargoctl calendar [status|url|rotate|revoke|check]`: inspect or control the Apple Calendar feed and check Watchlist digital releases
 

@@ -366,7 +366,7 @@ final class CargoRemoteAPIRouter {
                 if let caller { noteUse(by: caller, request: request) }
                 response = try await route(request, requestID: requestID)
                 // A command answers before every change it starts has published.
-                if request.path == "/v1/commands" { snapshotCache.removeAll() }
+                if request.path == "/v1/commands" || request.path == "/v1/inbox/scan" { snapshotCache.removeAll() }
             }
         } catch let error as CargoRemoteAPIError {
             response = failure(error, requestID: requestID)
@@ -495,6 +495,11 @@ final class CargoRemoteAPIRouter {
         case "/v1/inbox":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(currentSnapshot(clientID: clientID).syncJobs, requestID: requestID)
+        case "/v1/inbox/scan":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            guard request.body.count <= 1024 else { throw CargoRemoteAPIError.requestTooLarge }
+            guard let provider = controller as? CargoRemoteInboxProviding else { throw CargoRemoteAPIError.notFound }
+            return success(await provider.scanInbox(), requestID: requestID)
         case "/v1/library":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(currentSnapshot(clientID: clientID).library, requestID: requestID)

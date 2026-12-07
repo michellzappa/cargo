@@ -371,8 +371,12 @@ final class TheaterPageViewController: PageViewController {
         let toggleDownload = RowAction(title: share.allowDownload ? "Disable Download" : "Allow Download") { [weak self] in
             self?.run { try self?.coordinator.setTheaterShareAllowDownload(id: share.id, allowDownload: !share.allowDownload) }
         }
+        // A file outside the Library gets no automatic TMDB guess. This is the explicit choice.
+        let matchOnTMDB = RowAction(title: "Match on TMDB", isEnabled: share.libraryItemID == nil) { [weak self] in
+            self?.run { _ = try await self?.coordinator.matchTheaterShareOnTMDB(idOrToken: share.id.uuidString) }
+        }
         let reveal = revealAction(fileURL?.path)
-        var actions = [copyLink, openInBrowser, extend, toggleDownload, reveal]
+        var actions = [copyLink, openInBrowser, extend, toggleDownload, matchOnTMDB, reveal]
         if status == .active {
             actions.append(RowAction(
                 title: "Revoke Link",

@@ -128,6 +128,7 @@ extension CargoCoordinator {
         } catch {
             throw SettingsError.unableToMoveFile
         }
+        moveInboxSubtitles(of: normalizedSourceURL, to: destinationURL)
         removeEmptyInboxFolders(afterMoving: normalizedSourceURL, rootURL: rootURL)
         recordHistory(
             kind: .success,
@@ -135,6 +136,67 @@ extension CargoCoordinator {
             detail: "\(normalizedSourceURL.lastPathComponent) → \(destinationURL.path)"
         )
         return destinationURL
+    }
+
+    /// Moves the `.srt` and `.vtt` files that sat beside an Inbox video to its new place, with the
+    /// video's new name. `oldVideoURL` is where the video was. Records one History line.
+    func moveInboxSubtitles(of oldVideoURL: URL, to newVideoURL: URL) {
+        let moved = InboxSidecars.move(sidecarsOf: oldVideoURL, to: newVideoURL)
+        guard !moved.isEmpty else { return }
+        recordHistory(
+            kind: .info,
+            title: "Subtitles moved",
+            detail: moved.map(\.lastPathComponent).joined(separator: ", ")
+        )
+    }
+
+    // MARK: - Scan
+
+    /// Looks at the Inbox now and organizes what "Organize and rename Inbox media" allows. A
+    /// companion that writes finished files into `_Inbox` calls this after its atomic rename
+    /// (`POST /v1/inbox/scan`, `cargoctl inbox scan`). A file that Cargo cannot name stays in the
+    /// Inbox for review. A scan that starts while another runs reports and organizes nothing.
+    func scanInboxNow() async -> CargoInboxScanResult {
+        let automatic = state.settings.automaticOrganizationEnabled
+        guard let rootURL = libraryRootURL() else {
+            return CargoInboxScanResult(found: 0, automaticOrganization: automatic)
+        }
+        let stagingDirectoryName = state.settings.stagingDirectoryName
+        let files = await Task.detached(priority: .utility) {
+            Self.scanInbox(root: rootURL, stagingDirectoryName: stagingDirectoryName)
+        }.value
+        guard !manualInboxScanRunning else {
+            return CargoInboxScanResult(found: files.count, waiting: files.map(\.lastPathComponent), automaticOrganization: automatic)
+        }
+        manualInboxScanRunning = true
+        defer { manualInboxScanRunning = false }
+
+        var result = CargoInboxScanResult(found: files.count, automaticOrganization: automatic)
+        for file in files {
+            guard automatic else {
+                result.waiting.append(file.lastPathComponent)
+                continue
+            }
+            do {
+                let filePath = TheaterPathPolicy.resolved(file).path
+                if let job = state.localJobs.first(where: {
+                    $0.status == .needsReview && $0.destination.map { TheaterPathPolicy.resolved(URL(fileURLWithPath: $0)).path } == filePath
+                }) {
+                    _ = try await organizeLocalJobRouted(jobID: job.id)
+                } else {
+                    _ = try await organizeInboxFileRouted(at: file)
+                }
+                result.organized.append(file.lastPathComponent)
+            } catch SettingsError.ambiguousMedia {
+                result.waiting.append(file.lastPathComponent)
+            } catch {
+                result.failed.append(.init(name: file.lastPathComponent, reason: error.localizedDescription))
+            }
+        }
+        if !result.organized.isEmpty { await scanLibrary() }
+        refreshInboxListing()
+        recordHistory(kind: .info, title: "Inbox scan", detail: result.summary)
+        return result
     }
 
     // MARK: - Skip

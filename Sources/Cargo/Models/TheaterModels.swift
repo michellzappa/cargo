@@ -301,6 +301,10 @@ struct TheaterMediaProbe: Equatable, Sendable {
     let width: Int?
     let height: Int?
     let embeddedSubtitles: [TheaterSubtitleTrack]
+    /// Title, description and year from the container tags.
+    var containerTags = TheaterContainerTags()
+    /// The stream index of an attached cover picture, if the container has one.
+    var coverStreamIndex: Int?
 
     /// Whether modern desktop and mobile browsers can play this file directly via HTTP Range.
     var isDirectPlayCompatible: Bool {
@@ -361,6 +365,8 @@ enum TheaterError: LocalizedError, Equatable, Sendable {
     case funnelUnavailable(String)
     case pathNotAllowed(String)
     case filePathNotAllowedRemotely
+    case tmdbKeyMissing
+    case tmdbNoMatch(String)
 
     var errorDescription: String? {
         switch self {
@@ -382,6 +388,10 @@ enum TheaterError: LocalizedError, Equatable, Sendable {
             "Cargo shares only files inside the library folder. \(path) is outside it."
         case .filePathNotAllowedRemotely:
             "A paired client can share only a library item. Send a libraryItemID, not a filePath."
+        case .tmdbKeyMissing:
+            "Add a TMDB key in Settings to match a Theater link on TMDB."
+        case .tmdbNoMatch(let title):
+            "TMDB has no match for \(title). Try the match again with another title."
         }
     }
 }
