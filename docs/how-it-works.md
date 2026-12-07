@@ -93,7 +93,7 @@ The resident reads the first video stream and the first audio stream with `ffpro
 | MKV, AVI, WebM, TS, MPEG or WMV with H.264 video | `vod-hls` |
 | MKV, AVI, WebM, TS, MPEG or WMV with any other video codec (HEVC, AV1, VP9, MPEG-2, VC-1) | `transcode` |
 
-Cargo does not copy HEVC, even though both screens decode it. HEVC always goes through `transcode`, so a 4K HEVC file is re-encoded to H.264 at 6 Mbit/s. If `ffprobe` is missing, the resident knows only the extension: MP4, M4V and MOV files play `direct`, and every other file goes to `transcode`.
+Cargo does not copy HEVC, even though both screens decode it. HEVC always goes through `transcode`, so a 4K HEVC file is re-encoded to H.264 (VideoToolbox at 6 Mbit/s, or `libx264` if that fails). If `ffprobe` is missing, the resident knows only the extension: MP4, M4V and MOV files play `direct`, and every other file goes to `transcode`.
 
 ### Audio
 
