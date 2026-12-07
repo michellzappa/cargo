@@ -2,8 +2,9 @@
 
 Status: deferred 2026-12-07 (long-term plan; personal Cargo stays the priority).
 Issues: #241 (RFC), #395 (step 1), #396 (step 2), #397 (step 3),
-#398 (step 4), #399 (step 5), #400 (step 6). Relates to ADR 0002
-(sources and YouTube) and ADR 0003 (YouTube Discover).
+#398 (step 4), #399 (step 5), #400 (step 6). Discover and video sources:
+#449, #450, #451. Relates to ADR 0002 (sources and YouTube) and ADR 0003
+(YouTube Discover).
 
 ## Problem
 
@@ -47,7 +48,10 @@ seam (`Sources/Cargo/Services/CargoSources.swift`) and gate on
 `snapshot.isYouTubeReady` (the user supplies their own Data API key plus
 `yt-dlp`, `ffmpeg`, and `deno` via Homebrew). Before completing Step 6 (#400),
 mz decides whether opt-in bring-your-own-tools YouTube stays in public Cargo
-or moves into an external extension alongside Put.io and Chill.
+or moves into an external extension alongside Put.io and Chill. If YouTube
+moves out of core in Step 6 (#400), it targets the additive `videoSources`
+capability specified below (#450), leaving only the generic Video Discover
+ranker, HLS streamer, and Video Shelf in core.
 
 ## Theater metadata precedence
 
@@ -470,6 +474,178 @@ What step 3 (#397) shipped:
   `Extensions/watch-folder/e2e.sh` drives every endpoint against the live resident with
   `cargoctl` only.
 
+## Extensible Discover and video sources (additive to cargo.ext.v1)
+
+### Design goal
+
+Cargo keeps broadcaster portals (PBS, ARTE, NHK, MediathekViewWeb,
+Internet Archive, Vimeo), external lists and charts (Letterboxd, Trakt TV,
+festivals, RSS feeds), and specialty TMDB feeds out of hardcoded Swift
+lists. Extensions stay backwards-compatible: `protocolVersion` remains `1`,
+and older extensions omit the new optional fields.
+
+### Rich `catalogs` for lists and documentary anthologies (#450)
+
+`CargoExtensionCatalog` adds two optional manifest fields:
+
+- `group`: Display section in Discover, such as `"Charts"`, `"Lists"`,
+  `"Documentaries"`, or `"Festivals"`.
+- `presentation`: `"poster"` (default) or `"episode"`.
+
+`CargoExtensionCatalogItem` adds optional episode fields so an extension can
+surface individual anthology documentary episodes (such as PBS NOVA,
+Frontline, Horizon, or Nature) alongside Movie and TV lists (Letterboxd,
+IMDb lists, Trakt TV charts, IDFA and Sundance selections, and RSS list feeds
+from #114 and #16):
+
+- `season` (integer), `episode` (integer), `episodeTitle` (string),
+  `stillURL` (string), `runtimeMinutes` (integer), and `airDate` (`YYYY-MM-DD`).
+
+```json
+{
+  "mediaType": "tv",
+  "tmdbID": 3562,
+  "imdbID": "tt0206501",
+  "title": "NOVA",
+  "year": 1974,
+  "season": 46,
+  "episode": 2,
+  "episodeTitle": "Einstein's Quantum Riddle",
+  "stillURL": "https://image.tmdb.org/t/p/w780/example-still.jpg",
+  "runtimeMinutes": 54,
+  "airDate": "2019-01-09",
+  "subtitle": "PBS NOVA"
+}
+```
+
+### Pluggable `videoSources` capability (#450)
+
+Extensions may declare `capabilities.videoSources` in `GET /manifest`:
+
+```json
+{
+  "videoSources": [
+    {
+      "id": "arte",
+      "name": "ARTE.tv Documentaries",
+      "supportsSearch": true,
+      "supportsChannels": true,
+      "supportsStream": true,
+      "supportsDownload": true,
+      "supportsLive": false,
+      "defaultMinDurationSeconds": 1200,
+      "allowBackCatalog": true
+    }
+  ]
+}
+```
+
+Endpoints for each declared `{sourceId}`:
+
+- `POST /video/{sourceId}/feed` (required): Returns paginated video
+  candidates for Video Discover (`id`, `title`, `channelID`, `channelName`,
+  `publishedAt`, `durationSeconds`, `thumbnailURL`, `description`, `viewCount`,
+  `isLive`, `sourceKind`, `evergreen`, `captionsLanguages`, `externalURL`).
+
+```json
+{
+  "items": [
+    {
+      "id": "arte-105579-003-A",
+      "title": "Does Quantum Physics Change Our Reality?",
+      "channelID": "science",
+      "channelName": "ARTE.tv Documentary",
+      "publishedAt": "2026-11-18T18:00:00Z",
+      "durationSeconds": 1800,
+      "thumbnailURL": "https://static-cdn.arte.tv/example-thumb.jpg",
+      "description": "How quantum mechanics challenges our view of reality.",
+      "viewCount": 42000,
+      "isLive": false,
+      "sourceKind": "feed",
+      "evergreen": true,
+      "captionsLanguages": ["en", "fr", "de"],
+      "externalURL": "https://www.arte.tv/en/videos/"
+    }
+  ],
+  "nextCursor": "page_2",
+  "hasMore": true,
+  "cacheSeconds": 3600
+}
+```
+
+- `POST /video/{sourceId}/search` (optional when `supportsSearch` is true):
+  Takes `query` and pagination cursor; returns the same item shape.
+- `POST /video/{sourceId}/channel` (optional when `supportsChannels` is
+  true): Takes `channelID` and cursor; returns channel details and uploads.
+- `POST /video/{sourceId}/resolve` (optional when `supportsStream` is true):
+  Resolves a playable media stream for Play now on the resident.
+
+```json
+{
+  "videoURL": "https://cdn.arte.tv/example/master.m3u8",
+  "audioURL": null,
+  "headers": {
+    "User-Agent": "Cargo/1.0",
+    "Referer": "https://www.arte.tv/"
+  },
+  "format": "hls",
+  "isLive": false,
+  "durationSeconds": 3180,
+  "captions": [
+    {
+      "language": "en",
+      "url": "https://cdn.arte.tv/example/en.vtt"
+    }
+  ],
+  "skipSegments": []
+}
+```
+
+Resident integration and security rules:
+
+- Cargo core owns the generic Video Discover ranker (`CargoDiscoverRanker`),
+  user signals (`Not Interested`, `Fewer from This Channel`, `More Like This`),
+  HLS Play now relay and segmenter (`CargoPlaybackService` and `CargoHLSPlan`),
+  and the Video Shelf.
+- Items marked `evergreen: true`, or items from a source or seed with
+  `allowBackCatalog: true`, bypass the 60-day `maxAgeDays` age limit.
+  Sources and seeds may set `minDurationSeconds` (such as `1200` seconds)
+  to drop trailers and short clips. A **Live Now** row surfaces `isLive`
+  streams from enabled video sources.
+- Clients never receive resolved `videoURL`, `audioURL`, caption URLs, or
+  upstream headers. The resident accepts only public `https://` URLs for
+  resolved streams and captions, blocks private, loopback, link-local,
+  credential-bearing URLs and HTTP redirects, allowlists headers (`User-Agent`
+  and `Referer` only), enforces request timeouts, and relays playback
+  through `CargoPlaybackService`.
+- Downloads run either through standard `jobs` (writing `.mp4`, caption
+  sidecars, and `.cargo-video.json` into the video shelf or `_Inbox`) or by
+  letting the resident fetch a resolved `videoURL` when `supportsDownload`
+  is true without `jobs`.
+
+### Data-driven TMDB Discover in core (#449)
+
+Core TMDB Discover drops hardcoded lists in favor of live TMDB metadata and
+resident-saved views:
+
+- Replace the hardcoded `streamerAliases` allowlist in
+  `Sources/Cargo/Services/CargoDiscoverPlan.swift` with the full regional
+  TMDB `watch/providers` catalog, pinning `My Services` first and exposing
+  combined **On My Services** and **Free to Watch** filters.
+- Bring TMDB TV Networks to Mac and iPhone Discover alongside Apple TV and
+  `cargoctl`, and let users search or add any TMDB network ID beyond the
+  defaults in `Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoTVNetworks.swift`.
+- Expose TMDB `with_keywords`, `with_origin_country`, `with_original_language`,
+  `with_runtime.lte` / `with_runtime.gte`, and Movie Collections in
+  `CargoDiscoverQuery` and `CargoDiscoverPlan`.
+- Add resident-stored **Saved Discover Views** (pinnable filtered queries
+  such as science documentaries or short features) so custom rows need no
+  hardcoded Swift code.
+- Build private on-resident Movie and TV recommendations (**Because you
+  watched**, **From directors and actors you watch**, **From studios you
+  like**) using local watch history and the TMDB `recommendations` payload
+  already read in `Sources/Cargo/Services/TMDBClient.swift`.
+
 ## Mapping existing features and reference extensions
 
 | Current Cargo code | Target home |
@@ -484,6 +660,7 @@ What step 3 (#397) shipped:
 
 1. Trakt or Letterboxd extension (`catalogs` plus `playback.completed` hook): adds curated lists to Discover and scrobbles watched movies and episodes from Cargo playback.
 2. Internet Archive or Rclone watch-folder extension (`titleActions` plus `jobs` into `_Inbox`): searches public-domain films or syncs a local folder into `_Inbox` and reports progress in `Activity`.
+3. Public-broadcaster documentary extension (`videoSources` plus `catalogs`, #451): serves ARTE.tv, NHK World-Japan, MediathekViewWeb, Internet Archive, Vimeo Staff Picks, and optional US-routed PBS.org (NOVA, Frontline, Nature) through the generic Video Discover mix and Play now HLS relay, with zero broadcaster code in Cargo core.
 
 ## Phased implementation plan
 
@@ -509,5 +686,5 @@ Dec 3 prototype commits implementing Steps 1 and 2 (`60151fc`, `fe635e3`, `4388a
 ## Consequences
 
 - Near-term development focuses on personal Cargo features and reliability rather than breaking apart existing integrations prematurely.
-- Every extension prerequisite (`#395` through `#400`) stays tracked in milestone `Later` without `ready-for-agent` or `needs-triage` labels so automation skips it until mz chooses to open it.
+- Every extension and extensible Discover prerequisite (`#395` through `#400`, plus `#449`, `#450`, and `#451`) stays tracked in milestone `Later` without `ready-for-agent` or `needs-triage` labels so automation skips it until mz chooses to open it.
 - Step 1 (`#395`) brings immediate standalone value to local Theater shares and `_Inbox` subtitle imports whenever needed.
