@@ -1,12 +1,10 @@
 import CargoRemoteKit
 import CryptoKit
-import Founda/// The Mac uses the wire enum. Its words come from the status registry (`CargoStatusRegistry.swift`).
-typealias TheaterShareStatus = CargoRemoteTheaterShareStatus
+import Foundation
+import Security
 
-g"
-        }
-    }
-}
+/// The Mac uses the wire enum. Its words come from the status registry (`CargoStatusRegistry.swift`).
+typealias TheaterShareStatus = CargoRemoteTheaterShareStatus
 
 /// Configuration options when creating a new Theater share link.
 struct TheaterCreateOptions: Codable, Equatable, Sendable {
