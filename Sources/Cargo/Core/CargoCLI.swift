@@ -958,7 +958,7 @@ enum CargoCLI {
         if let devices = try? await residentData(path: CargoRemoteAPIRouter.localDevicesPath, localOnly: true) as? [String: Any] {
             result["remoteAccess"] = [
                 "networkScope": devices["networkScope"] ?? "unknown",
-                "failedSignIns": devices["authFailures"] ?? [:]
+                "failedSignIns": devices["authFailures"] ?? [String: Any]()
             ] as [String: Any]
         }
         return result
