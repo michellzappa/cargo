@@ -236,7 +236,7 @@ final class CargoDiscoverBrowser {
         func item(_ source: CargoDiscoverQuerySource) -> CargoDiscoverSourceItem {
             .init(source: source, title: Self.sourceTitle(source), isSelected: source == self.source)
         }
-        let feeds: [CargoDiscoverQuerySource] = [.trending, .new, .topRated]
+        let feeds: [CargoDiscoverQuerySource] = [.trending, .new, .topRated, .premieres, .onTheAir, .returning]
         var groups = [CargoDiscoverSourceGroup(title: "Feeds", items: feeds.filter(fits).map(item))]
         if kind == .movie {
             groups.append(.init(title: "Charts", items: CargoDiscoverChart.allCases.map { item(.chart($0)) }))
@@ -252,6 +252,9 @@ final class CargoDiscoverBrowser {
         case .trending: "Trending"
         case .new: "New"
         case .topRated: "Top rated"
+        case .premieres: "Premieres"
+        case .onTheAir: "On the air"
+        case .returning: "Returning from your library"
         case .chart(let chart): chart.title
         case .streamer(_, let name): name
         case .genre(_, let name): name
@@ -270,6 +273,9 @@ final class CargoDiscoverBrowser {
         case .trending: return "Trending \(kind.title)"
         case .new: return "New \(kind.title)"
         case .topRated: return "Top rated \(kind.title)"
+        case .premieres: return "Premieres"
+        case .onTheAir: return "\(kind.title) on the air"
+        case .returning: return "Returning from your library"
         case .chart(let chart): return chart.title
         case .streamer(_, let name): return "\(kind.title) on \(name)"
         case .genre(_, let name): return "\(name) \(kind.title)"

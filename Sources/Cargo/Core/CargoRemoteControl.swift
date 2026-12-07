@@ -774,7 +774,8 @@ final class CargoRemoteController: CargoRemoteControlling {
                 tmdbID: hit.tmdbID, imdbID: imdbID, mediaType: hit.mediaType, title: hit.title, year: hit.year,
                 overview: hit.overview, posterURL: hit.posterURL, tmdbRating: hit.tmdbRating,
                 libraryItemID: libraryID,
-                isWatchlisted: watchlistID != nil || imdbID.map(watchlistIDs.contains) == true
+                isWatchlisted: watchlistID != nil || imdbID.map(watchlistIDs.contains) == true,
+                returningSeason: hit.returningSeason
             )
         }
     }

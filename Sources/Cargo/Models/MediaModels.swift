@@ -631,6 +631,9 @@ struct CargoState: Codable, Sendable {
     /// once: `transfer:ID` warned, `video:ID` transfer seen holding video,
     /// `leftover:ID` Put.io copy kept. Keys drop out when the ID is gone.
     var noticeKeys: [String]
+    /// The newest season Cargo has seen for each followed series (TMDB ID as text), so a new season gets
+    /// one notice (#408). In `CargoSeasonNotice`.
+    var seasonNoticeSeen: [String: Int] = [:]
     /// Followed series and RSS/Atom feeds owned by Cargo.
     var subscriptions: [Subscription]
     /// Shared episode ledger across all subscription sources.
@@ -753,6 +756,7 @@ struct CargoState: Codable, Sendable {
         metadata = try container.decodeIfPresent([String: TMDBMetadata].self, forKey: .metadata) ?? [:]
         metadataMisses = try container.decodeIfPresent([String: Date].self, forKey: .metadataMisses) ?? [:]
         noticeKeys = try container.decodeIfPresent([String].self, forKey: .noticeKeys) ?? []
+        seasonNoticeSeen = try container.decodeIfPresent([String: Int].self, forKey: .seasonNoticeSeen) ?? [:]
         subscriptions = try container.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? []
         episodeLedger = try container.decodeIfPresent([EpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try container.decodeIfPresent([TheaterShare].self, forKey: .theaterShares) ?? []
@@ -819,6 +823,7 @@ struct CargoState: Codable, Sendable {
         case metadata
         case metadataMisses
         case noticeKeys
+        case seasonNoticeSeen
         case subscriptions
         case episodeLedger
         case theaterShares

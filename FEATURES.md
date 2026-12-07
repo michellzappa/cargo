@@ -18,6 +18,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Discover rows: Trending, New and Top Rated | ✓ | ✓ | ✓ | ✓ |  |
+| TV sections: Returning from your library, Premieres and On the air | ✓ | ✓ | ✓ | ✓ |  |
 | Discover charts: IMDb MovieMeter and Top 250, Rotten Tomatoes, Trakt, YTS | ✓ | ✓ | – | ✓ | Apple TV has the IMDb Top 250 row only. |
 | Filter Discover by genre, year and rating | ✓ | ✓ | – | ✓ | Apple TV has the Show Watched toggle only. |
 | Discover hides watched and Not Interested titles, with Show Watched | ✓ | ✓ | ✓ | ✓ |  |
@@ -27,6 +28,12 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Browse people and their filmographies | ✓ | ✓ | – | ✓ |  |
 | Discover list view that compares titles | ○ | ✓ | – | – | cargo#46 |
 | Browse by genre | ✓ | ✓ | ✓ | ✓ |  |
+
+## Notifications
+
+| Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
+|---|:-:|:-:|:-:|:-:|---|
+| Notice when a followed series has a new season | ✓ | – | – | – |  |
 
 ## Search
 

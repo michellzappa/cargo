@@ -61,6 +61,12 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     /// Movies: released in the last 90 days. TV: first aired in the last 90 days.
     case new
     case topRated
+    /// TV only. Series that first aired in the last 45 days, most popular first.
+    case premieres
+    /// TV only. Series TMDB lists as on the air now.
+    case onTheAir
+    /// TV only. Series in the Library that TMDB lists as returning, with a season the Library does not hold.
+    case returning
     /// Movies only.
     case chart(CargoDiscoverChart)
     case streamer(providerID: Int, name: String)
@@ -73,7 +79,7 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     /// Which kinds offer this source in the Discover interface. The API still accepts older queries.
     public func isOffered(for kind: CargoDiscoverKind) -> Bool {
         switch self {
-        case .new: kind == .tv
+        case .new, .premieres, .onTheAir, .returning: kind == .tv
         case .chart: kind == .movie
         case .network: kind == .tv
         default: true
@@ -91,6 +97,9 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
         case "trending": self = .trending
         case "new": self = .new
         case "topRated": self = .topRated
+        case "premieres": self = .premieres
+        case "onTheAir": self = .onTheAir
+        case "returning": self = .returning
         case "chart": self = .chart(try c.decode(CargoDiscoverChart.self, forKey: .chart))
         case "streamer":
             self = .streamer(providerID: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
@@ -112,6 +121,9 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
         case .trending: try c.encode("trending", forKey: .type)
         case .new: try c.encode("new", forKey: .type)
         case .topRated: try c.encode("topRated", forKey: .type)
+        case .premieres: try c.encode("premieres", forKey: .type)
+        case .onTheAir: try c.encode("onTheAir", forKey: .type)
+        case .returning: try c.encode("returning", forKey: .type)
         case .chart(let chart):
             try c.encode("chart", forKey: .type)
             try c.encode(chart, forKey: .chart)
@@ -242,6 +254,7 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
         if let rating = filters.minRating, !(0...10).contains(rating) { return nil }
         switch source {
         case .trending, .new, .topRated: break
+        case .premieres, .onTheAir, .returning: guard kind == .tv else { return nil }
         case .chart: guard kind == .movie else { return nil }
         case .streamer(let id, _), .genre(let id, _), .person(let id, _): guard id > 0 else { return nil }
         case .company(let company): guard company.id > 0 else { return nil }

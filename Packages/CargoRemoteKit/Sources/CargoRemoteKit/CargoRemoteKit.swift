@@ -764,8 +764,14 @@ public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable
     public let tmdbRating: Double?
     public let libraryItemID: String?
     public let isWatchlisted: Bool
+    /// Set on a row of Returning from your library: the season that is newer than the Library holds.
+    /// Nil on every other row, and omitted from the wire then.
+    public let returningSeason: Int?
 
     public var id: String { "tmdb:\(mediaType.rawValue):\(tmdbID)" }
+
+    /// The caption of a Returning from your library row, such as "New season 3". Nil on every other row.
+    public var newSeasonLabel: String? { returningSeason.map { "New season \($0)" } }
 
     public init(
         tmdbID: Int,
@@ -777,7 +783,8 @@ public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable
         posterURL: String?,
         tmdbRating: Double?,
         libraryItemID: String?,
-        isWatchlisted: Bool
+        isWatchlisted: Bool,
+        returningSeason: Int? = nil
     ) {
         self.tmdbID = tmdbID
         self.imdbID = imdbID
@@ -789,6 +796,7 @@ public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable
         self.tmdbRating = tmdbRating
         self.libraryItemID = libraryItemID
         self.isWatchlisted = isWatchlisted
+        self.returningSeason = returningSeason
     }
 }
 

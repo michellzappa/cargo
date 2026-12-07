@@ -33,6 +33,7 @@ struct CargoDiscoverRowPresentation: Equatable, Sendable {
         if let rating = hit.tmdbRating, rating > 0 {
             metadataParts.append(String(format: "TMDB %.1f", locale: Locale(identifier: "en_US_POSIX"), rating))
         }
+        if let label = hit.newSeasonLabel { metadataParts.append(label) }
         metadata = metadataParts.joined(separator: " · ")
         synopsis = Self.shortSynopsis(hit.overview)
 

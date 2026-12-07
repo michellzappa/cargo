@@ -94,7 +94,7 @@ enum CargoCLI {
       not-interested add|remove <typed-tmdb-key>
                                hide a title from Discover, or bring it back. Never starts a download.
       pending-trash            library items waiting to move to Trash
-      discover [--kind movie|tv] [--source trending|new|top|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>]
+      discover [--kind movie|tv] [--source trending|new|top|premieres|ontheair|returning|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>]
                [--genre <id>] [--from <year>] [--to <year>] [--min-rating <x>] [--hide-library] [--hide-watchlist]
                [--show-watched] [--search <text>] [--page <n>]
                                one Discover list. It hides watched and Not Interested titles. --show-watched brings
@@ -628,6 +628,9 @@ enum CargoCLI {
         case "trending": return .trending
         case "new": return .new
         case "top": return .topRated
+        case "premieres": return .premieres
+        case "ontheair", "on-the-air": return .onTheAir
+        case "returning": return .returning
         case "chart":
             guard let chart = argument.flatMap(CargoDiscoverChart.init(name:)) else {
                 throw Failure(message: "Use chart:moviemeter, top250, rt, trakt, or yts.")
@@ -639,7 +642,7 @@ enum CargoCLI {
         case "person": return .person(id: try id(), name: "")
         case "network": return .network(id: try id(), name: "")
         default:
-            throw Failure(message: "--source needs trending, new, top, chart:<name>, streamer:<id>, genre:<id>, company:<id>, person:<id>, or network:<id> (TV only).")
+            throw Failure(message: "--source needs trending, new, top, premieres, ontheair, returning (TV only), chart:<name>, streamer:<id>, genre:<id>, company:<id>, person:<id>, or network:<id> (TV only).")
         }
     }
 

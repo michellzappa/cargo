@@ -81,6 +81,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.onLeavingSoonNotice = { [notificationService] title, body in
             notificationService.post(title: title, body: body)
         }
+        coordinator.onNewSeasonNotice = { [notificationService] title, body in
+            notificationService.post(title: title, body: body)
+        }
         coordinator.onDigitalReleaseNotice = { [notificationService] title, body in
             notificationService.post(title: title, body: body)
         }

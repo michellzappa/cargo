@@ -468,7 +468,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
-        let chillQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
+        let chillQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year, season: hit.returningSeason)
         let openDetails = RowAction(title: "Open") { [weak self] in
             self?.showDetail(for: hit)
         }
@@ -483,6 +483,12 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             for: personal, hit: hit, libraryItemID: libraryItem?.id,
             supplied: [.open: [openDetails], .get: [get], .play: coordinator.playRowActions(libraryItem)]
         )
+        if let season = hit.returningSeason {
+            // A series in the Library has no Get in its menu, so a Returning row names the season to get.
+            menu.append(RowAction(title: "Get Season \(season)") { [weak self] in
+                self?.coordinator.requestChillSearch(query: chillQuery)
+            })
+        }
         if let libraryID = hit.libraryItemID,
            let item = coordinator.dashboardState.libraryItems.first(where: { $0.id == libraryID }),
            let root = coordinator.libraryRootURL() {
@@ -504,7 +510,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let posterMetadata = [
             hit.mediaType == .movie ? "Movie" : "TV",
             hit.year.map(String.init),
-            hit.tmdbRating.map { String(format: "TMDB %.1f", $0) }
+            hit.tmdbRating.map { String(format: "TMDB %.1f", $0) },
+            hit.newSeasonLabel
         ].compactMap { $0 }.joined(separator: " · ")
         var details = [presentation?.metadata ?? posterMetadata]
         if let watchedNote { details[0] += " · " + watchedNote }
