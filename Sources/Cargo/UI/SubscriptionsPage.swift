@@ -96,28 +96,14 @@ final class SubscriptionsPageViewController: PageViewController {
             episode = "No upcoming episode · Ended"
         }
         let airDate = entry.airDate ?? "Air date not announced"
-        var details = [episode, "\(entry.status.label) · \(airDate)"]
+        var details = [episode, "\(entry.status.badge.text) · \(airDate)"]
         if let updatedAt = entry.scheduleUpdatedAt {
             let stale = Date().timeIntervalSince(updatedAt) > 6 * 60 * 60
             details.append("\(stale ? "Stale schedule" : "Updated") \(Formatters.dateTime.string(from: updatedAt))")
         } else {
             details.append("Schedule unavailable")
         }
-        let badge: StatusBadge = if entry.paused {
-            .neutral("Paused")
-        } else {
-            switch entry.status {
-            case .scheduled: .info("Scheduled")
-            case .waitingForRelease: .warning("Waiting")
-            case .queued: .success("Queued")
-            case .downloaded: .info("Downloaded")
-            case .inLibrary: .success("In Library")
-            case .skipped: .neutral("Skipped")
-            case .dateUnknown: .neutral("Date TBA")
-            case .ended: .neutral("Ended")
-            case .unavailable: .neutral("Unavailable")
-            }
-        }
+        let badge = entry.badge
         let posterURL = entry.posterURL.flatMap(URL.init(string:))
         let open = seriesAction(
             title: entry.title, year: entry.year, imdbID: entry.imdbID, tmdbID: entry.tmdbID,
@@ -170,13 +156,7 @@ final class SubscriptionsPageViewController: PageViewController {
             details.append(error)
         }
 
-        let badge: StatusBadge = if subscription.paused {
-            .neutral("Paused")
-        } else if subscription.lastError?.isEmpty == false {
-            .failure("Error")
-        } else {
-            .success("Active")
-        }
+        let badge = StatusBadge.following(paused: subscription.paused, lastError: subscription.lastError)
 
         return ListRow(
             id: subscription.id.uuidString,

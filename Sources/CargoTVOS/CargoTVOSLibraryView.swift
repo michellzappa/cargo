@@ -825,9 +825,9 @@ struct CargoTVOSPosterButton: View {
                         .font(.cargoCardTitle)
                         .cargoTitleLines()
                     if let leaving = model.leavingBadge(item) {
-                        Text(leaving)
+                        Text(leaving.text)
                             .font(.cargoMetadata)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(leaving.tone.color)
                     } else if let year = displayYear {
                         Text(String(year))
                             .font(.cargoMetadata)

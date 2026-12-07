@@ -179,8 +179,8 @@ final class CargoTVOSClientModel {
     }
 
     /// "Leaves 12 Dec 2026" for a title in the window. Nil for any other title.
-    func leavingBadge(_ item: CargoRemoteLibraryItem) -> String? {
-        snapshot?.libraryCleanup?.badge(forLibraryItem: item.id)
+    func leavingBadge(_ item: CargoRemoteLibraryItem) -> CargoStatusLabel? {
+        snapshot?.libraryCleanup?.badgeLabel(forLibraryItem: item.id)
     }
 
     /// The page line of a done title, and whether the page offers Keep.

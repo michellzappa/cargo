@@ -51,25 +51,16 @@ public enum CargoExternalJobTone: String, Equatable, Sendable {
 }
 
 extension CargoExtensionJobState {
-    /// The badge word of a job state. One list for Mac, iPhone, Apple TV and `cargoctl`.
-    public var label: String {
-        switch self {
-        case .queued: "Queued"
-        case .running: "Running"
-        case .waiting: "Waiting"
-        case .attention: "Needs attention"
-        case .completed: "Done"
-        case .failed: "Failed"
-        }
-    }
+    /// The badge word of a job state, from the status registry (`badge`).
+    public var label: String { badge.text }
 
     public var tone: CargoExternalJobTone {
-        switch self {
-        case .queued, .waiting: .neutral
-        case .running: .info
-        case .attention: .warning
-        case .completed: .success
-        case .failed: .failure
+        switch badge.tone {
+        case .neutral: .neutral
+        case .info: .info
+        case .success: .success
+        case .warning, .highlight: .warning
+        case .failure: .failure
         }
     }
 
@@ -138,7 +129,7 @@ extension CargoExtensionRunResponse {
 extension CargoRemoteExternalJob {
     /// The stage line under a job title: the extension's own stage label, else the state word with the percent.
     public var stageText: String {
-        CargoTitleStage.externalJob(label: stageLabel, progress: progress, state: state).label ?? state.label
+        state.badge(stageLabel: stageLabel, progress: progress).text
     }
 
     /// True when the job is about this title: by TMDB ID or IMDb ID, else by kind, words of the name and year.

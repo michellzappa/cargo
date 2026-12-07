@@ -38,21 +38,9 @@ public enum CargoYouTubeGetState: Equatable, Sendable {
         return false
     }
 
-    /// The button title and the text beside it. Get while the video can start.
-    public var label: String {
-        switch self {
-        case .available: "Get"
-        case .inProgress(let job):
-            if job.state == .queued {
-                "Queued"
-            } else if let percent {
-                "Getting \(percent)%"
-            } else {
-                "Getting"
-            }
-        case .inLibrary: "In Library"
-        }
-    }
+    /// The button title and the text beside it: Get while the video can start, else the pipeline word
+    /// (`CargoPipelineStep`), such as "Downloading 42%" or "In Library".
+    public var label: String { badge?.text ?? CargoTitleMenu.get.title }
 
     /// The share of a running download, 0 to 1. Nil while the job waits or the downloader gives no share.
     public var progress: Double? {

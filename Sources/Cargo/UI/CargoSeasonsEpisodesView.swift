@@ -729,7 +729,7 @@ private final class EpisodeRowView: NSView {
 
         let badgeView = StatusBadgeView()
         badgeView.translatesAutoresizingMaskIntoConstraints = false
-        badgeView.badge = Self.statusBadge(for: episode, isOwnedInLibrary: isOwnedInLibrary)
+        badgeView.badge = CargoEpisodeStatus(episode: episode, isOwnedInLibrary: isOwnedInLibrary).badge
         stack.addArrangedSubview(badgeView)
 
         if let watchedControl { stack.addArrangedSubview(watchedControl) }
@@ -757,22 +757,6 @@ private final class EpisodeRowView: NSView {
         }
 
         return stack
-    }
-
-    private static func statusBadge(
-        for episode: CargoIMDbLiteEpisode,
-        isOwnedInLibrary: Bool
-    ) -> StatusBadge {
-        if episode.libraryItemID != nil || isOwnedInLibrary {
-            return .success("In Library")
-        }
-        if !episode.isAired {
-            return .neutral("Upcoming")
-        }
-        if episode.ledgerState == EpisodeLedgerState.skipped.rawValue {
-            return .neutral("Skipped")
-        }
-        return .neutral("Missing")
     }
 }
 

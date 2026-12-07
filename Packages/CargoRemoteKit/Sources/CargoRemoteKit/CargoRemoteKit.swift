@@ -10,18 +10,6 @@ public enum CargoRemoteTransferStatus: String, Codable, Sendable {
     case failed
     case cancelled
     case unknown
-
-    public var displayName: String {
-        switch self {
-        case .waiting: "Waiting"
-        case .downloading: "Downloading"
-        case .seeding: "Seeding"
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .cancelled: "Cancelled"
-        case .unknown: "Unknown"
-        }
-    }
 }
 
 public enum CargoRemoteLocalSyncStatus: String, Codable, Sendable {
@@ -31,17 +19,6 @@ public enum CargoRemoteLocalSyncStatus: String, Codable, Sendable {
     case completed
     case needsReview
     case failed
-
-    public var displayName: String {
-        switch self {
-        case .queued: "Queued"
-        case .downloading: "Downloading"
-        case .importing: "Importing"
-        case .completed: "Completed"
-        case .needsReview: "In inbox · awaiting organization"
-        case .failed: "Failed"
-        }
-    }
 }
 
 public enum CargoRemoteFileType: String, Codable, Sendable {
@@ -1236,22 +1213,7 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
 }
 
 public enum CargoWatchlistProgress: String, Codable, Sendable {
-    case wanted, submissionUncertain, transferring, available, syncing, inInbox, inLibrary, libraryOffline, failed
-
-    public var label: String {
-        switch self {
-        case .wanted: "Wanted"
-        case .submissionUncertain: "Submission unconfirmed"
-        case .transferring: "Transferring"
-        case .available: "Available"
-        case .syncing: "Queued"
-        case .inInbox: "In Inbox"
-        case .inLibrary: "In Library"
-        case .libraryOffline: "Library offline"
-        case .failed: "Failed"
-        }
-    }
-}
+    case wanted, submissionUncertain, transferring, available, syncing, inInbox, inLibrary, libraryOffline, failed}
 
 public struct CargoRemoteWatchlistItem: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -1378,22 +1340,7 @@ public enum CargoRemoteScheduleStatus: String, Codable, Equatable, Sendable {
     case skipped
     case dateUnknown
     case ended
-    case unavailable
-
-    public var label: String {
-        switch self {
-        case .scheduled: "Scheduled"
-        case .waitingForRelease: "Waiting for release"
-        case .queued: "Queued"
-        case .downloaded: "Downloaded"
-        case .inLibrary: "In library"
-        case .skipped: "Skipped"
-        case .dateUnknown: "Air date not announced"
-        case .ended: "Ended"
-        case .unavailable: "Schedule unavailable"
-        }
-    }
-}
+    case unavailable}
 
 /// Read-only resident projection of a followed series' current TMDB episode.
 public struct CargoRemoteSubscriptionSchedule: Codable, Equatable, Identifiable, Sendable {
@@ -1872,18 +1819,7 @@ public enum CargoRemoteTheaterShareStatus: String, Codable, Equatable, Sendable 
     case expired
     case viewLimitReached
     case revoked
-    case fileMissing
-
-    public var displayName: String {
-        switch self {
-        case .active: "Active"
-        case .expired: "Expired"
-        case .viewLimitReached: "Views used"
-        case .revoked: "Revoked"
-        case .fileMissing: "File missing"
-        }
-    }
-}
+    case fileMissing}
 
 public struct CargoRemoteTheaterShare: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID

@@ -696,6 +696,6 @@ final class CargoRemoteKitTests: XCTestCase {
         decoder.dateDecodingStrategy = .iso8601
         let decoded = try decoder.decode(CargoRemoteSubscriptionSchedule.self, from: encoder.encode(schedule))
         XCTAssertEqual(decoded, schedule)
-        XCTAssertEqual(decoded.status.label, "Air date not announced")
+        XCTAssertEqual(decoded.status.badge.text, "Date Not Announced")
     }
 }

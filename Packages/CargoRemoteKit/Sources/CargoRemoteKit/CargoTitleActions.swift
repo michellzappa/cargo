@@ -155,7 +155,7 @@ public enum CargoTitleMenu {
     ///
     /// - Primary: Play or Resume for a title in the Library, with `playTitle` when the page knows
     ///   what plays ("Resume S2 E4"). Else the live transfer stage while Cargo moves the title
-    ///   ("Downloading 40%"), else Get. The page keeps the same button through the whole change.
+    ///   ("Transferring 40%"), else Get. The page keeps the same button through the whole change.
     /// - Watch Status: one bookmark button with a menu that holds every watch action of the title
     ///   (the Watch Status section of `sections(for:supported:)`). A title in the Library gets no
     ///   Add to Watchlist. A saved title in the Library keeps Remove from Watchlist.
@@ -179,7 +179,7 @@ public enum CargoTitleMenu {
             primary = CargoTitleMenuItem(action: .play, title: playTitle ?? "Play", symbolName: "play.fill", isDestructive: false)
         } else if !state.isInLibrary, state.stage.isInProgress, supported.contains(.get) {
             primary = CargoTitleMenuItem(
-                action: .get, title: state.stage.label ?? "Working", symbolName: state.stage.symbolName,
+                action: .get, title: state.stage.badge?.text ?? "Working", symbolName: state.stage.symbolName,
                 isDestructive: false
             )
             isWorking = true

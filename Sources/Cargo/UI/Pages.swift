@@ -547,26 +547,6 @@ class PageViewController: NSViewController {
         alert.buttons.first?.hasDestructiveAction = true
         return alert.runModal() == .alertFirstButtonReturn
     }
-
-    static func badge(for status: RemoteTransferStatus) -> StatusBadge {
-        switch status {
-        case .downloading: .info(status.displayName)
-        case .seeding: .init(text: status.displayName, color: .systemTeal)
-        case .completed: .success(status.displayName)
-        case .failed: .failure(status.displayName)
-        case .waiting, .cancelled, .unknown: .neutral(status.displayName)
-        }
-    }
-
-    static func badge(for status: LocalSyncStatus) -> StatusBadge {
-        switch status {
-        case .queued: .neutral(status.displayName)
-        case .downloading, .importing: .info(status.displayName)
-        case .completed: .success(status.displayName)
-        case .needsReview: .highlight("In Inbox")
-        case .failed: .failure(status.displayName)
-        }
-    }
 }
 
 /// Resize the detail from the dashboard pane. Keep its fitting size out of
@@ -668,7 +648,7 @@ final class TransfersPageViewController: PageViewController {
                         progress: transfer.progress, sizeText: Formatters.bytes(transfer.sizeBytes), isActive: isActive
                     ) + " · \(isActive ? "Started" : "Transferred") \(Formatters.dateTime.string(from: transfer.updatedAt))"
                 ] + [transfer.problem].compactMap { $0 },
-                badge: Self.badge(for: transfer.status),
+                badge: transfer.status.badge,
                 progress: isActive ? transfer.progress : nil,
                 thumbnail: posterURL,
                 primaryAction: open,
@@ -679,8 +659,8 @@ final class TransfersPageViewController: PageViewController {
     }
 
     /// The jobs of the download sources (YouTube), beside the Put.io transfers. They look like a Put.io row:
-    /// the same status words and colours, the source first in the detail line, and View Title. The text
-    /// comes from CargoRemoteKit (`transferStatus`, `transferLine`).
+    /// the status registry words and tones, the source first in the detail line, and View Title. The text
+    /// comes from CargoRemoteKit (`badge`, `transferLine`).
     private func downloadJobRows(state: CargoState) -> [ListRow] {
         state.youtubeJobs.map { job in
             let open = job.youtubeVideoID.map { videoID in
@@ -692,12 +672,11 @@ final class TransfersPageViewController: PageViewController {
                     self?.run { try await self?.coordinator.getYouTube(videoID: videoID, title: job.title) }
                 }, at: open == nil ? 0 : 1)
             }
-            let status = RemoteTransferStatus(rawValue: job.state.transferStatus.rawValue) ?? .unknown
             return ListRow(
                 id: "job-\(job.id)",
                 title: job.title,
                 details: [job.transferLine],
-                badge: Self.badge(for: status),
+                badge: job.badge,
                 progress: job.state == .running ? job.progress : nil,
                 thumbnail: job.youtubeVideoID.flatMap { URL(string: CargoVideoNaming.thumbnailURL(videoID: $0)) },
                 isWideThumbnail: job.youtubeVideoID != nil,
@@ -727,7 +706,7 @@ final class TransfersPageViewController: PageViewController {
             genres: [], networks: [], imdbID: metadata?.imdbID, externalURL: nil,
             searchQuery: reference.releaseQuery,
             imdbLiteKey: metadata.map { "tmdb:\($0.mediaType.rawValue):\($0.tmdbID)" },
-            libraryItemID: item?.id, releaseReference: reference, context: transfer.status.displayName
+            libraryItemID: item?.id, releaseReference: reference, context: transfer.status.badge.text
         ))
     }
 
@@ -800,21 +779,17 @@ final class FilesPageViewController: PageViewController {
             let deleted = state.deletedRemoteFileIDs.contains(file.id)
 
             let badge: StatusBadge? = if deleted {
-                .neutral("Deleted")
+                .deleted
             } else if let job {
-                Self.badge(for: job.status)
+                job.status.badge
             } else {
                 nil
             }
 
             let syncTitle: String = switch job?.status {
             case nil: "Sync"
-            case .queued: "Queued"
-            case .downloading: "Downloading…"
-            case .importing: "Importing…"
-            case .needsReview: "In Inbox"
-            case .completed: "Downloaded"
             case .failed: "Retry"
+            case let status?: status.badge.text
             }
             let canSync = !deleted && (job == nil || job?.status == .failed)
             let sync = RowAction(title: syncTitle, isEnabled: canSync) { [weak self] in
@@ -881,7 +856,7 @@ final class FilesPageViewController: PageViewController {
                 id: "archive-\(archive.id)",
                 title: archive.displayPath,
                 details: ["Archive · \(Formatters.bytes(archive.sizeBytes))"],
-                badge: requested ? .info("Extracting") : .warning("Archive"),
+                badge: requested ? .extracting : .archive,
                 primaryAction: extract,
                 menuActions: [extract, copyAction("Copy Name", archive.name), delete]
             )
@@ -993,7 +968,7 @@ final class InboxPageViewController: PageViewController {
                     id: job.id.uuidString,
                     title: displayName,
                     details: [job.destination ?? "Destination not chosen", job.errorMessage].compactMap { $0 },
-                    badge: Self.badge(for: job.status),
+                    badge: job.status.badge,
                     progress: job.status == .downloading ? job.progress : nil,
                     thumbnail: job.posterURL.flatMap(URL.init(string:))
                         ?? LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata),
@@ -1026,11 +1001,11 @@ final class InboxPageViewController: PageViewController {
                     self?.organize(entry: entry)
                 }
                 let badge: StatusBadge = if !exists {
-                    .failure("Missing")
+                    .fileMissing
                 } else if destination == nil {
-                    .warning("Review")
+                    .needsReview
                 } else {
-                    .highlight(preview.kind.displayName)
+                    CargoPipelineStep.inInbox.label
                 }
                 return ListRow(
                     id: entry.sourceURL.path,
@@ -1078,7 +1053,7 @@ final class InboxPageViewController: PageViewController {
                     id: "organized-\(job.id.uuidString)",
                     title: displayName,
                     details: [job.destination ?? "Destination unavailable"],
-                    badge: .success("Organized"),
+                    badge: CargoPipelineStep.completed.label,
                     thumbnail: job.posterURL.flatMap(URL.init(string:))
                         ?? LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata),
                     menuActions: [revealAction(job.destination), copyAction("Copy Name", displayName)]
@@ -1341,10 +1316,9 @@ final class WatchlistPageViewController: PageViewController {
         case .title:
             return items.sorted(by: byTitle)
         case .status:
-            let rank = ["Wanted": 0, "Transferring": 1, "Available": 2, "Queued": 3, "In Inbox": 4, "In Library": 5]
             return items.sorted {
-                let a = rank[status(for: $0, state: state).text] ?? 9
-                let b = rank[status(for: $1, state: state).text] ?? 9
+                let a = progress(for: $0, state: state).step.journeyOrder
+                let b = progress(for: $1, state: state).step.journeyOrder
                 return a == b ? byTitle($0, $1) : a < b
             }
         }
@@ -1362,12 +1336,12 @@ final class WatchlistPageViewController: PageViewController {
         if savedCount > 0 {
             parts.append("\(savedCount) saved in Cargo")
         }
-        let counts = shownImported.reduce(into: [String: Int]()) { counts, item in
-            counts[status(for: item, state: state).text, default: 0] += 1
+        let counts = shownImported.reduce(into: [CargoWatchlistProgress: Int]()) { counts, item in
+            counts[progress(for: item, state: state), default: 0] += 1
         }
-        parts.append(contentsOf: ["In Library", "In Inbox", "Queued", "Available", "Transferring", "Wanted", "Failed", "Submission unconfirmed", "Library offline"].compactMap { key -> String? in
+        parts.append(contentsOf: CargoWatchlistProgress.journey.reversed().compactMap { key -> String? in
             guard let count = counts[key], count > 0 else { return nil }
-            return "\(count) \(key.lowercased())"
+            return "\(count) \(key.badge.text.lowercased())"
         })
         return parts.joined(separator: " · ")
     }
@@ -1469,12 +1443,12 @@ final class WatchlistPageViewController: PageViewController {
             if !coordinator.isVisibleOnWatchlist(personal) { return false }
             if coordinator.undoQueue.hides(.leaveToWatch(personal.listKey)) { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
-            let status = status(for: item, state: state).text
+            let progress = progress(for: item, state: state)
             switch filter {
             case .all: return matchesSearch
-            case .wanted: return matchesSearch && status == "Wanted"
-            case .onPutIO: return matchesSearch && ["Transferring", "Available", "Queued", "In Inbox"].contains(status)
-            case .inLibrary: return matchesSearch && status == "In Library"
+            case .wanted: return matchesSearch && progress == .wanted
+            case .onPutIO: return matchesSearch && progress.isOnItsWay
+            case .inLibrary: return matchesSearch && progress == .inLibrary
             case .onMyServices, .notOnMyServices: return false
             }
         }
@@ -1501,7 +1475,7 @@ final class WatchlistPageViewController: PageViewController {
                 id: item.id,
                 title: item.year.map { "\(item.title) (\($0))" } ?? item.title,
                 details: [[item.titleType, added].compactMap { $0 }.joined(separator: " · ")],
-                badge: status(for: item, state: state).text == "In Library" ? nil : status(for: item, state: state),
+                badge: progress(for: item, state: state).rowBadge,
                 thumbnail: meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal, inLibrary: state.libraryItem(matching: item) != nil),
                 primaryAction: open,
@@ -1581,18 +1555,8 @@ final class WatchlistPageViewController: PageViewController {
         return normalize(query).split(separator: " ").allSatisfy { haystack.contains($0) }
     }
 
-    private func status(for item: IMDbWatchlistItem, state: CargoState) -> StatusBadge {
-        Self.badge(for: coordinator.dashboardWatchlistProgress(for: item, state: state))
-    }
-
-    static func badge(for progress: CargoWatchlistProgress) -> StatusBadge {
-        switch progress {
-        case .inLibrary: .success(progress.label)
-        case .inInbox: .highlight(progress.label)
-        case .transferring, .available, .syncing: .info(progress.label)
-        case .wanted, .submissionUncertain, .libraryOffline: .warning(progress.label)
-        case .failed: .failure(progress.label)
-        }
+    private func progress(for item: IMDbWatchlistItem, state: CargoState) -> CargoWatchlistProgress {
+        coordinator.dashboardWatchlistProgress(for: item, state: state)
     }
 
     private static func normalize(_ value: String) -> String {
@@ -2209,7 +2173,7 @@ final class LibraryPageViewController: PageViewController {
             var primary: RowAction?
             if meta == nil, coordinator.hasTMDBKey, item.kind != .video {
                 let missed = state.metadataMisses[item.id] != nil
-                badge = .neutral(missed ? "No TMDB match" : "Not looked up yet")
+                badge = missed ? .unmatched : .notLookedUp
             }
             switch item.kind {
             case .video:
@@ -2222,9 +2186,9 @@ final class LibraryPageViewController: PageViewController {
                 if let counts = meta?.episodeCounts, !counts.isEmpty {
                     // Completeness per season.
                     if missing.isEmpty {
-                        badge = .success("Complete")
+                        badge = .complete
                     } else {
-                        badge = .warning("Incomplete")
+                        badge = .incomplete
                         details.append(missing.keys.sorted().map { season in
                             "Season \(season) · \(item.episodes[season]?.count ?? 0) of \(counts[season] ?? 0)"
                         }.joined(separator: "  ·  "))
@@ -2277,12 +2241,12 @@ final class LibraryPageViewController: PageViewController {
             let healthParts = healthParts(for: item, report: health)
             details.append(contentsOf: healthParts.details)
             menu.insert(contentsOf: healthParts.actions, at: 0)
-            if let healthBadge = healthParts.badge { badge = .warning(healthBadge) }
-            if let leaving = cleanup?.badge(forLibraryItem: item.id, now: now) {
-                badge = .warning(leaving)
+            if let healthBadge = healthParts.badge { badge = healthBadge }
+            if let leaving = cleanup?.badgeLabel(forLibraryItem: item.id, now: now) {
+                badge = leaving
             }
             if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
-                badge = .warning(pending.status.label)
+                badge = pending.status.badge
             }
             return ListRow(
                 id: item.id,
@@ -2392,10 +2356,10 @@ final class LibraryPageViewController: PageViewController {
                 title: item.displayTitle,
                 details: [detail] + healthParts.details,
                 badge: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id }
-                    .map { .warning($0.status.label) }
-                    ?? cleanup?.badge(forLibraryItem: item.id, now: now).map({ .warning($0) })
-                    ?? healthParts.badge.map({ .warning($0) })
-                    ?? (item.kind == .show ? .neutral("Resident library") : nil),
+                    .map { $0.status.badge }
+                    ?? cleanup?.badgeLabel(forLibraryItem: item.id, now: now)
+                    ?? healthParts.badge
+                    ?? (item.kind == .show ? .residentLibrary : nil),
                 thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
                 isWideThumbnail: item.kind == .video,
                 marks: coordinator.titleMarks(for: personal),
@@ -2421,7 +2385,7 @@ final class LibraryPageViewController: PageViewController {
     }
 
     /// The file health badge, lines and actions of one library row (#104). The lines show on every row that has findings.
-    private func healthParts(for item: LibraryItem, report: CargoFileHealthReport?) -> (badge: String?, details: [String], actions: [RowAction]) {
+    private func healthParts(for item: LibraryItem, report: CargoFileHealthReport?) -> (badge: StatusBadge?, details: [String], actions: [RowAction]) {
         let findings = report?.findings(forLibraryItem: item.id) ?? []
         guard !findings.isEmpty else { return (nil, [], []) }
         var actions: [RowAction] = []
@@ -2436,7 +2400,7 @@ final class LibraryPageViewController: PageViewController {
             })
         }
         let lines = Array(findings.prefix(6)).map(\.line) + (findings.count > 6 ? ["\(findings.count - 6) more"] : [])
-        return (report?.badge(forLibraryItem: item.id), lines, actions)
+        return (report?.badgeLabel(forLibraryItem: item.id), lines, actions)
     }
 
     private static func matchesSearch(_ query: String, item: LibraryItem) -> Bool {
@@ -2906,7 +2870,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         ].compactMap { $0 }
         return ListRow(
             id: event.id.uuidString, title: title.displayTitle, details: details,
-            badge: available ? .success("In Library") : .neutral("Unavailable"),
+            badge: available ? CargoPipelineStep.inLibrary.label : .unavailable,
             primaryAction: open, menuActions: [open, changeDate, remove]
         )
     }
@@ -2942,9 +2906,9 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
     private static func badge(for kind: CargoHistoryKind) -> StatusBadge? {
         switch kind {
         case .info: nil
-        case .success: .success("OK")
-        case .warning: .warning("Warning")
-        case .failure: .failure("Failed")
+        case .success: .ok
+        case .warning: .warning
+        case .failure: CargoPipelineStep.failed.label
         }
     }
 }

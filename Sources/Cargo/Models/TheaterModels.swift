@@ -1,21 +1,9 @@
+import CargoRemoteKit
 import CryptoKit
-import Foundation
-import Security
+import Founda/// The Mac uses the wire enum. Its words come from the status registry (`CargoStatusRegistry.swift`).
+typealias TheaterShareStatus = CargoRemoteTheaterShareStatus
 
-enum TheaterShareStatus: String, Codable, Equatable, Sendable {
-    case active
-    case expired
-    case viewLimitReached
-    case revoked
-    case fileMissing
-
-    var displayName: String {
-        switch self {
-        case .active: "Active"
-        case .expired: "Expired"
-        case .viewLimitReached: "Views used"
-        case .revoked: "Revoked"
-        case .fileMissing: "File missing"
+g"
         }
     }
 }

@@ -642,7 +642,7 @@ final class CargoTitleStateTests: XCTestCase {
 
         state.stage = .downloading(progress: 0.4)
         let working = CargoTitleMenu.pageRow(for: state, supported: supported)
-        XCTAssertEqual(working.primary?.title, "Downloading 40%")
+        XCTAssertEqual(working.primary?.title, "Transferring 40%")
         XCTAssertTrue(working.isWorking)
 
         state.stage = .ready(libraryItemID: "a")

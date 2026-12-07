@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 
 @MainActor
 enum CargoMacAppearance: String, CaseIterable {
@@ -198,17 +199,18 @@ enum Formatters {
     }
 }
 
-/// Tinted capsule used for row status ("Wanted", "Seeding", "Organized").
-struct StatusBadge: Equatable {
-    let text: String
-    let color: NSColor
+/// A row status capsule. The word and the tone come from the status registry in CargoRemoteKit
+/// (`CargoPipelineStep`, `CargoStatusLabel`). A page never writes a status word or picks a colour.
+typealias StatusBadge = CargoStatusLabel
 
-    static func neutral(_ text: String) -> StatusBadge { .init(text: text, color: .secondaryLabelColor) }
-    static func info(_ text: String) -> StatusBadge { .init(text: text, color: Theme.accentColor) }
-    static func success(_ text: String) -> StatusBadge { .init(text: text, color: Theme.accentColor) }
-    static func warning(_ text: String) -> StatusBadge { .init(text: text, color: Theme.accentColor) }
-    static func failure(_ text: String) -> StatusBadge { .init(text: text, color: Theme.accentColor) }
-    static func highlight(_ text: String) -> StatusBadge { .init(text: text, color: Theme.accentColor) }
+extension CargoStatusTone {
+    /// The one tone to colour map of the Mac.
+    var color: NSColor {
+        switch self {
+        case .neutral: .secondaryLabelColor
+        case .info, .success, .warning, .failure, .highlight: Theme.accentColor
+        }
+    }
 }
 
 final class StatusBadgeView: NSView {
@@ -242,8 +244,9 @@ final class StatusBadgeView: NSView {
             }
             isHidden = false
             label.stringValue = badge.text.uppercased()
-            label.textColor = badge.color
-            layer?.backgroundColor = badge.color.withAlphaComponent(0.14).cgColor
+            let color = badge.tone.color
+            label.textColor = color
+            layer?.backgroundColor = color.withAlphaComponent(0.14).cgColor
         }
     }
 

@@ -25,13 +25,14 @@ enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
         }
     }
 
+    /// The words come from the status registry in CargoRemoteKit.
     var label: String {
         switch self {
-        case .watched: "Watched"
-        case .notInterested: "Not Interested"
-        case .watchlist: "On Watchlist"
-        case .inLibrary: "In Library"
-        case .following: "Following"
+        case .watched: CargoStatusLabel.watched.text
+        case .notInterested: CargoStatusLabel.notInterested.text
+        case .watchlist: CargoStatusLabel.onWatchlist.text
+        case .inLibrary: CargoPipelineStep.inLibrary.label.text
+        case .following: CargoStatusLabel.following.text
         }
     }
 

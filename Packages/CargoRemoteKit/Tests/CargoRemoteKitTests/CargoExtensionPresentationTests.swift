@@ -120,7 +120,7 @@ final class CargoExtensionPresentationTests: XCTestCase {
         )
         XCTAssertEqual(byID, .externalJob(label: "Importing 50%", progress: 0.5, state: .running))
         XCTAssertTrue(byID.isInProgress)
-        XCTAssertEqual(byID.label, "Importing 50%")
+        XCTAssertEqual(byID.badge?.text, "Importing 50%")
 
         let byName = CargoRemoteSnapshot.stage(
             title: "Arrival", year: 2016, imdbID: nil, mediaType: .movie,
@@ -154,7 +154,7 @@ final class CargoExtensionPresentationTests: XCTestCase {
             extensionID: "x", extensionName: "X", jobID: "j", title: "Arrival", state: .running, progress: 0.25
         )
         XCTAssertEqual(job.stageText, "Running 25%")
-        XCTAssertEqual(CargoExtensionJobState.attention.label, "Needs attention")
+        XCTAssertEqual(CargoExtensionJobState.attention.label, "Needs Attention")
         XCTAssertEqual(CargoExtensionJobState.failed.tone, .failure)
         XCTAssertEqual(CargoExtensionJobAction.cancel.label, "Cancel")
         XCTAssertFalse(CargoExtensionJobAction.retry.isDestructive)

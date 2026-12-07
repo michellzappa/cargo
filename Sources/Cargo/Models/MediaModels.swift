@@ -2,47 +2,9 @@
 import CargoRemoteKit
 import Foundation
 
-enum RemoteTransferStatus: String, Codable, Sendable {
-    case waiting
-    case downloading
-    case seeding
-    case completed
-    case failed
-    case cancelled
-    case unknown
-
-    var displayName: String {
-        switch self {
-        case .waiting: "Waiting"
-        case .downloading: "Downloading"
-        case .seeding: "Seeding"
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .cancelled: "Cancelled"
-        case .unknown: "Unknown"
-        }
-    }
-}
-
-enum LocalSyncStatus: String, Codable, Sendable {
-    case queued
-    case downloading
-    case importing
-    case completed
-    case needsReview
-    case failed
-
-    var displayName: String {
-        switch self {
-        case .queued: "Queued"
-        case .downloading: "Downloading"
-        case .importing: "Importing"
-        case .completed: "Completed"
-        case .needsReview: "In inbox · awaiting organization"
-        case .failed: "Failed"
-        }
-    }
-}
+/// The Mac uses the wire enums. Their words come from the status registry (`CargoStatusRegistry.swift`).
+typealias RemoteTransferStatus = CargoRemoteTransferStatus
+typealias LocalSyncStatus = CargoRemoteLocalSyncStatus
 
 enum RemoteFileType: String, Codable, Sendable {
     case folder

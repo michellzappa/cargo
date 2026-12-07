@@ -6,12 +6,15 @@ enum CargoDiscoverRowStatus: Equatable, Sendable {
     case savedInCargo
     case imdbWatchlist
 
-    var label: String {
+    /// The words come from the status registry in CargoRemoteKit.
+    var badge: CargoStatusLabel {
         switch self {
-        case .inLibrary: "In Library"
-        case .savedInCargo, .imdbWatchlist: "In Watchlist"
+        case .inLibrary: CargoPipelineStep.inLibrary.label
+        case .savedInCargo, .imdbWatchlist: .onWatchlist
         }
     }
+
+    var label: String { badge.text }
 }
 
 /// Shared copy and metadata for the compact Discover list on Mac and iPhone.
