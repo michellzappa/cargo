@@ -240,3 +240,9 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Seeds you inject into YouTube Discover: a topic, a channel or a playlist | ✓ | ✓ | ✓ | ✓ | Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Sources, iPhone Settings and Apple TV Settings list, add, edit and remove seeds. Apple TV has no date picker: its editor sets the end as a span from today. A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove. |
 | Captions with every YouTube download | ✓ | ✓ | ✓ | ✓ | yt-dlp fetches manual captions first and auto captions as the fallback, in the subtitle language of Settings, as <name>.<lang>.srt beside the video. The player lists them like movie subtitles. Play now has no captions: the HLS plan has no caption track yet. The Mac has no in-app player, so it shows them on the screen it plays to. |
 | Skip sponsor segments (SponsorBlock) | – | ✓ | ✓ | – | On by default, with a switch in Settings, Sources, YouTube. The resident asks sponsor.ajay.app with a 4 character hash prefix, caches per video, and serves the segments in the playback session (Play now and downloaded videos, with a sidecar). The player skips when playback enters a segment and shows a Skipped toast. iPhone has a Back button. Apple TV has no button: a rewind into the segment plays it. Downloads keep the whole file. The Mac has no in-app player, so it sends playback to a screen that skips. |
+
+## Feedback
+
+| Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
+|---|:-:|:-:|:-:|:-:|---|
+| Haptics | – | ✓ | – | – | iPhone plays the house vocabulary by name: tick, on, off and tap. Apple TV and the Mac have no haptics. The moments are in docs/haptics.md. |

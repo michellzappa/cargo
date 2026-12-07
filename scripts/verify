@@ -113,6 +113,7 @@ cheap_checks() {
   run "version file" "write MAJOR.MINOR.PATCH in VERSION" node Vendor/factory/version.mjs --check
   run "five Info.plist files read the generated version" "use \$(MARKETING_VERSION) and \$(CURRENT_PROJECT_VERSION)" check_plists
   run "changelog format" "see changelog/README.md" node Vendor/factory/changelog.mjs --check
+  run "haptics vocabulary" "play haptics by name from CargoHaptics.swift, see docs/haptics.md" node Vendor/factory/haptics.mjs --check
   run "feature map" "node Vendor/factory/features.mjs --write" node Vendor/factory/features.mjs --check
   run "reference extension contract" "see Extensions/watch-folder/selftest.py" python3 Extensions/watch-folder/selftest.py
   run "copy lint" "fix the copy, or add '// cargo-lint:allow <rule>' with the reason above (scripts/copy-lint.json)" node scripts/copy-lint.mjs

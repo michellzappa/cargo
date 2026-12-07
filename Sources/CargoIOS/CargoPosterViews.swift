@@ -256,7 +256,6 @@ struct CargoMediaViewModeMenu: View {
         .accessibilityLabel("View")
         .accessibilityValue(selection.title)
         .accessibilityHint("Choose List or Posters")
-        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -1260,7 +1259,7 @@ struct CargoTitleDetailView: View {
 /// it: `.card` on the title page, `.row` on an episode row.
 struct CargoWatchedControl: View {
     @Environment(CargoClientModel.self) private var model
-    @State private var watchedFeedback = 0
+    @State private var watchedFeedback = CargoHapticPulse()
 
     let title: CargoPersonalTitle
     let episode: CargoPersonalEpisode?
@@ -1291,7 +1290,7 @@ struct CargoWatchedControl: View {
         .buttonBorderShape(style == .card ? .roundedRectangle(radius: 12) : .automatic)
         .controlSize(style == .row ? .small : .regular)
         .disabled(!model.isConnected)
-        .sensoryFeedback(.success, trigger: watchedFeedback)
+        .cargoHaptics(watchedFeedback)
     }
 
     @ViewBuilder
@@ -1314,7 +1313,7 @@ struct CargoWatchedControl: View {
             )))
             if model.actionError == nil,
                model.snapshot?.personalCatalog.entry(for: title, episode: episode)?.isWatched == watched {
-                watchedFeedback += 1
+                watchedFeedback.play(watched ? .on : .off)
             }
         }
     }

@@ -22,7 +22,7 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var selectedDetail: CargoTitleDetail?
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var viewMode: CargoMediaViewMode = .posters
-    @State private var selectionFeedback = 0
+    @State private var selectionFeedback = CargoHapticPulse()
     @State private var releaseSearchQuery: String?
     @State private var seedNote: String?
 
@@ -59,14 +59,14 @@ struct CargoIMDbLiteBrowseView: View {
                     let nextMode: CargoMediaViewMode = viewMode == .posters ? .list : .posters
                     Button("Show \(nextMode.title)", systemImage: nextMode.symbolName) {
                         viewMode = nextMode
-                        selectionFeedback += 1
+                        selectionFeedback.play(.tick)
                     }
                     .labelStyle(.iconOnly)
                     .accessibilityValue(viewMode.title)
                 }
             }
         }
-        .sensoryFeedback(.selection, trigger: selectionFeedback)
+        .cargoHaptics(selectionFeedback)
         .onChange(of: requestedGenre, initial: true) { _, genre in
             guard let genre else { return }
             requestedGenre = nil
@@ -549,7 +549,7 @@ struct CargoIMDbLiteBrowseView: View {
 
     private func changeScope(_ choice: CargoDiscoverScope) {
         guard choice != scope else { return }
-        selectionFeedback += 1
+        selectionFeedback.play(.tick)
         lookup.clear()
         scope = choice
         query = choice == .titles ? browser.searchText : ""
@@ -618,20 +618,20 @@ struct CargoIMDbLiteBrowseView: View {
 
     private func changeKind(_ kind: CargoDiscoverKind) {
         guard kind != browser.kind else { return }
-        selectionFeedback += 1
+        selectionFeedback.play(.tick)
         browser.setKind(kind)
         restartTitleSearch()
     }
 
     private func selectSource(_ newSource: CargoDiscoverQuerySource) {
-        if browser.source != newSource { selectionFeedback += 1 }
+        if browser.source != newSource { selectionFeedback.play(.tick) }
         returnToTitles()
         browser.select(newSource)
         restartTitleSearch()
     }
 
     private func filtersChanged() {
-        selectionFeedback += 1
+        selectionFeedback.play(.tick)
         restartTitleSearch()
     }
 

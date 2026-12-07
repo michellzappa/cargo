@@ -837,7 +837,7 @@ outside the map explains why and updates the map in the same PR.
   sync tool writes `vendor/factory`, which is the same folder on a
   case-insensitive disk. Never edit the copy. Run `node
   ~/Dev/factory/tools/sync.mjs <this repo>` to update it. The sync copies
-  `changelog.mjs`, `features.mjs` and `version.mjs`. In CI and scripts call
+  `changelog.mjs`, `features.mjs`, `haptics.mjs`, `site-check.mjs` and `version.mjs`. In CI and scripts call
   them as `Vendor/factory/...`: Linux is case-sensitive.
 
 ## Factory
@@ -881,6 +881,7 @@ User guides live in [README.md](README.md) and `docs/`:
 - `docs/discover-and-watching.md` (Discover, YouTube, title pages, Import from Link, My services, playback, Theater, Diagnostics)
 - `docs/cli-and-mcp.md` (`cargoctl` and `cargo-mcp`)
 - `docs/privacy.md` (privacy policy and troubleshooting)
+- `docs/haptics.md` (haptic vocabulary and the moments table; only `CargoHaptics.swift` calls a haptic API)
 - `docs/building.md` (XcodeGen, build commands, Top Shelf, signed installs)
 
 A PR that changes `features.json`, `SettingsPages.swift`, `CargoCLI.swift` or `CargoMCP.swift` updates the matching guide in `docs/` in the same PR.
