@@ -1,0 +1,17 @@
+{"props":{"pageProps":{"tconst":"tt0080684","contentData":{"entityMetadata":{"id":"tt0080684"},"categories":[
+  {"id":"referenced_in","name":"Referenced in","section":{"items":[
+    {"id":"tt0100001","rowTitle":"<a href=\"/title/tt0100001/\">Spaceballs</a> (1987)","description":{"plaidHtml":"Mel Brooks &amp; co. quote it."}}
+  ]}},
+  {"id":"follows","name":"Follows","section":{"items":[
+    {"id":"tt0076759","rowTitle":"Star Wars","year":1977},
+    {"id":"tt0080684","rowTitle":"The same title"}
+  ]}},
+  {"id":"followed_by","name":"Followed by","section":{"items":[
+    {"htmlContent":"<a href=\"/title/tt0086190/?ref_=tt_cn\">Return of the Jedi</a> (1983)"},
+    {"id":"tt0086190","rowTitle":"Return of the Jedi"},
+    {"id":"not-a-title","rowTitle":"No ID"}
+  ]}},
+  {"id":"fan-edit","name":"Fan edit of","section":{"items":[
+    {"id":"tt0200002","rowTitle":"A Fan Edit (2010)"}
+  ]}}
+]},"similar":[{"id":"tt0999999","title":"Not a connection"}]}}}

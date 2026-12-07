@@ -133,4 +133,23 @@ final class CLICommandTests: XCTestCase {
         )
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_title_trivia", input: ["imdbID": "tt0111161"]), ["trivia", "tt0111161"])
     }
+
+    func testConnectionsCommandTakesOneIMDbIDAndRefresh() throws {
+        XCTAssertEqual(try CargoCLI.connectionsRequest(from: ["TT0080684"]), CargoTitleConnectionsRequest(imdbID: "tt0080684"))
+        XCTAssertEqual(
+            try CargoCLI.connectionsRequest(from: ["--refresh", "tt0080684"]),
+            CargoTitleConnectionsRequest(imdbID: "tt0080684", refresh: true)
+        )
+        XCTAssertThrowsError(try CargoCLI.connectionsRequest(from: []))
+        XCTAssertThrowsError(try CargoCLI.connectionsRequest(from: ["tmdb:movie:603"]))
+        XCTAssertThrowsError(try CargoCLI.connectionsRequest(from: ["tt1", "tt2"]))
+        XCTAssertTrue(CargoMCP.toolNames.contains("cargo_title_connections"))
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_title_connections", input: ["imdbID": "tt0080684", "refresh": true]),
+            ["connections", "tt0080684", "--refresh"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_title_connections", input: ["imdbID": "tt0080684"]), ["connections", "tt0080684"]
+        )
+    }
 }

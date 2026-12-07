@@ -103,6 +103,16 @@ extension CargoCoordinator {
         return await CargoIMDbTriviaService.shared.trivia(imdbID: imdbID)
     }
 
+    /// The IMDb movie connections of a title, from the resident (own or paired). Never throws on an IMDb
+    /// failure: the answer then has no groups and a reason.
+    func loadTitleConnections(imdbID: String) async throws -> CargoTitleConnections {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.titleConnections(imdbID: imdbID)
+        }
+        return await CargoIMDbConnectionsService.shared.connections(imdbID: imdbID)
+    }
+
     func imdbLiteTitle(key: String) async throws -> CargoIMDbLiteTitle {
         if isRemoteClientMode {
             guard let client = remoteClientSession.client else {

@@ -617,6 +617,9 @@ final class CargoRemoteAPIRouter {
         case CargoTitleTriviaRequest.path:
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await titleTrivia(request, requestID: requestID)
+        case CargoTitleConnectionsRequest.path:
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await titleConnections(request, requestID: requestID)
         case "/v1/youtube/channel":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await youtubeChannel(request, requestID: requestID)
@@ -1640,6 +1643,16 @@ final class CargoRemoteAPIRouter {
         }
         guard let provider = controller as? CargoTitleTriviaProviding else { throw CargoRemoteAPIError.notFound }
         return success(await provider.titleTrivia(imdbID: imdbID, refresh: payload.refresh == true), requestID: requestID)
+    }
+
+    private func titleConnections(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 1024,
+              let payload = try? decoder.decode(CargoTitleConnectionsRequest.self, from: request.body),
+              let imdbID = payload.validIMDbID else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON body with an IMDb ID such as tt0111161.")
+        }
+        guard let provider = controller as? CargoTitleConnectionsProviding else { throw CargoRemoteAPIError.notFound }
+        return success(await provider.titleConnections(imdbID: imdbID, refresh: payload.refresh == true), requestID: requestID)
     }
 
     private func youtubeChannel(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

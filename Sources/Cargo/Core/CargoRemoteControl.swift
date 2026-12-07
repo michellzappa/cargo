@@ -1078,6 +1078,18 @@ extension CargoRemoteController: CargoTitleTriviaProviding {
     }
 }
 
+/// Movie connections for paired clients. The resident reads IMDb in a hidden web view (`CargoIMDbConnectionsService`).
+@MainActor
+protocol CargoTitleConnectionsProviding: AnyObject {
+    func titleConnections(imdbID: String, refresh: Bool) async -> CargoTitleConnections
+}
+
+extension CargoRemoteController: CargoTitleConnectionsProviding {
+    func titleConnections(imdbID: String, refresh: Bool) async -> CargoTitleConnections {
+        await CargoIMDbConnectionsService.shared.connections(imdbID: imdbID, refresh: refresh)
+    }
+}
+
 /// YouTube Discover for paired clients: the rows and the feedback. The resident holds the signals.
 @MainActor
 protocol CargoYouTubeDiscovering: AnyObject {

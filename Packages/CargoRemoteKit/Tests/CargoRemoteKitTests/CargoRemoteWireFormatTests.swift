@@ -360,6 +360,32 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertEqual(try text(CargoTitleTriviaRequest(imdbID: "tt0111161", refresh: true)), fixtures["request"])
     }
 
+    func testTitleConnectionsKeepTheirWireFormat() throws {
+        let lines = try fixture("TitleConnectionsWire").split(separator: "\n").map { line -> (String, String) in
+            let text = String(line)
+            let split = try XCTUnwrap(text.range(of: "\": "))
+            return (String(text[text.index(after: text.startIndex)..<split.lowerBound]), String(text[split.upperBound...]))
+        }
+        let fixtures = Dictionary(uniqueKeysWithValues: lines)
+        XCTAssertEqual(fixtures.count, 3)
+        try assertRoundTrip(CargoTitleConnections.self, try XCTUnwrap(fixtures["connections"]), "connections")
+        try assertRoundTrip(CargoTitleConnections.self, try XCTUnwrap(fixtures["failed"]), "failed")
+        try assertRoundTrip(CargoTitleConnectionsRequest.self, try XCTUnwrap(fixtures["request"]), "request")
+        func text<T: Encodable>(_ value: T) throws -> String { String(decoding: try encoder.encode(value), as: UTF8.self) }
+        let fetched = Date(timeIntervalSince1970: 1_796_551_200)
+        let source = CargoTitleConnections.sourceURL(imdbID: "tt0080684")
+        XCTAssertEqual(try text(CargoTitleConnections(imdbID: "tt0080684", groups: [
+            CargoConnectionGroup(id: "follows", name: "Follows", items: [
+                CargoConnectionItem(imdbID: "tt0076759", title: "Star Wars", year: 1977, note: "The story continues."),
+                CargoConnectionItem(imdbID: "tt0086190", title: "Return of the Jedi")
+            ])
+        ], fetchedAt: fetched, sourceURL: source)), fixtures["connections"])
+        XCTAssertEqual(try text(CargoTitleConnections(
+            imdbID: "tt0080684", groups: [], fetchedAt: fetched, sourceURL: source, reason: "IMDb did not answer in 25 seconds."
+        )), fixtures["failed"])
+        XCTAssertEqual(try text(CargoTitleConnectionsRequest(imdbID: "tt0080684", refresh: true)), fixtures["request"])
+    }
+
     func testDiaryWireTypesKeepTheirWireFormat() throws {
         let lines = try fixture("DiaryWire").split(separator: "\n").map { line -> (String, String) in
             let text = String(line)

@@ -1,0 +1,4 @@
+{"props":{"pageProps":{"mainColumnData":{"movieConnections":{"edges":[
+  {"node":{"category":{"id":"spoofs","text":"Spoofs"},"associatedTitle":{"id":"tt0100001","titleText":{"text":"Spaceballs"},"releaseYear":{"year":1987}},"description":{"plainText":"Parody of the trilogy."}}},
+  {"node":{"category":{"id":"followedBy","text":"Followed by"},"associatedTitle":{"id":"tt0086190","titleText":{"text":"Return of the Jedi"},"releaseYear":{"year":1983}}}}
+]}}}}}

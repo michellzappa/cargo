@@ -1064,6 +1064,11 @@ final class CargoTVOSClientModel {
         CargoTrailerPlay.playID(forTrailer: title?.trailerURL, youTubeReady: isYouTubeReady)
     }
 
+    /// The IMDb movie connections of a title, read by the resident. A failed read has no groups and a reason.
+    func titleConnections(imdbID: String) async throws -> CargoTitleConnections {
+        try await connectedAPI().titleConnections(imdbID: imdbID)
+    }
+
     func titleDetail(key: String) async throws -> CargoIMDbLiteTitle {
         try await connectedAPI().imdbLiteTitle(key: key)
     }

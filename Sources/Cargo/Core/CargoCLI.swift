@@ -90,6 +90,10 @@ enum CargoCLI {
                                the IMDb trivia of one title: text, spoiler flag, category and interest votes.
                                The resident reads the IMDb page in a hidden web view and caches it 7 days
                                (1 hour after a failed read). --refresh reads IMDb again.
+      connections <imdb-id> [--refresh]
+                               the IMDb movie connections of one title (follows, followed by, references,
+                               spoofs, edited into, and so on), grouped by category, each with its IMDb ID.
+                               Read and cached like trivia.
       not-interested           titles marked Not Interested, newest first
       not-interested add|remove <typed-tmdb-key>
                                hide a title from Discover, or bring it back. Never starts a download.
@@ -478,6 +482,8 @@ enum CargoCLI {
             return try await wake(Array(arguments.dropFirst()))
         case "trivia":
             return try await trivia(Array(arguments.dropFirst()))
+        case "connections":
+            return try await connections(Array(arguments.dropFirst()))
         case "title-state":
             return try await titleState(Array(arguments.dropFirst()))
         case "not-interested":
@@ -537,15 +543,32 @@ enum CargoCLI {
 
     // MARK: - Resident API
 
-    /// `trivia <imdb-id> [--refresh]`. Parses the arguments without the resident, so tests can call it.
-    static func triviaRequest(from arguments: [String]) throws -> CargoTitleTriviaRequest {
-        let usage = "Use cargoctl trivia <IMDb ID such as tt0111161> [--refresh]."
+    /// The IMDb ID and the refresh flag of `trivia` and `connections`. Throws the usage line for any other input.
+    private static func imdbPageArguments(_ arguments: [String], command: String) throws -> (imdbID: String, refresh: Bool?) {
+        let usage = "Use cargoctl \(command) <IMDb ID such as tt0111161> [--refresh]."
         let refresh = arguments.contains("--refresh")
         let words = arguments.filter { $0 != "--refresh" }
-        guard words.count == 1, let imdbID = CargoTitleTriviaRequest(imdbID: words[0]).validIMDbID else {
+        guard words.count == 1, let imdbID = CargoIMDbTitleID.valid(words[0]) else {
             throw Failure(message: usage)
         }
-        return CargoTitleTriviaRequest(imdbID: imdbID, refresh: refresh ? true : nil)
+        return (imdbID, refresh ? true : nil)
+    }
+
+    /// `trivia <imdb-id> [--refresh]`. Parses the arguments without the resident, so tests can call it.
+    static func triviaRequest(from arguments: [String]) throws -> CargoTitleTriviaRequest {
+        let parsed = try imdbPageArguments(arguments, command: "trivia")
+        return CargoTitleTriviaRequest(imdbID: parsed.imdbID, refresh: parsed.refresh)
+    }
+
+    /// `connections <imdb-id> [--refresh]`. Parses the arguments without the resident, so tests can call it.
+    static func connectionsRequest(from arguments: [String]) throws -> CargoTitleConnectionsRequest {
+        let parsed = try imdbPageArguments(arguments, command: "connections")
+        return CargoTitleConnectionsRequest(imdbID: parsed.imdbID, refresh: parsed.refresh)
+    }
+
+    private static func connections(_ arguments: [String]) async throws -> Any {
+        let body = try JSONEncoder().encode(try connectionsRequest(from: arguments))
+        return try await residentData(path: CargoTitleConnectionsRequest.path, method: "POST", body: body)
     }
 
     private static func trivia(_ arguments: [String]) async throws -> Any {

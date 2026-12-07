@@ -26,12 +26,13 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 - `cargoctl digest [--days <n>]`: summary of recent days (7 by default): landed titles, followed episodes, Watchlist availability, and unwatched titles waiting on disk
 - `cargoctl tonight --minutes <n> [--mood <light|tense|thoughtful|romantic|epic|scary>] [--limit <n>]`: picks unwatched titles on disk that fit your available time
 
-### Discover, metadata, trivia, Watchlist, and Import from Link
+### Discover, metadata, trivia, connections, Watchlist, and Import from Link
 
 - `cargoctl discover`: run the same query as Discover (`--kind movie|tv`, `--source trending|new|top|premieres|ontheair|returning|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>`, `--genre`, `--from`, `--to`, `--min-rating`, `--hide-library`, `--hide-watchlist`, `--show-watched`, `--search`, `--page`)
 - `cargoctl discover streamers [--kind movie|tv]` and `cargoctl discover networks`: regional streaming services and UK/BR/US TV networks with their IDs
 - `cargoctl imdb-lite ...`: inspect TMDB title details, seasons, search, genres, companies, people, recent, trending, and Cargo watchlist bookmarks (`bookmarks`, `save`, `remove`)
 - `cargoctl title-state <key>` and `cargoctl trivia <imdb-id> [--refresh]`: inspect one title's full state or cached IMDb trivia
+- `cargoctl connections <imdb-id> [--refresh]`: the IMDb movie connections of one title (follows, followed by, references, spoofs, edited into, and so on), grouped by category, each item with its IMDb ID. The resident caches them 7 days, like trivia
 - `cargoctl not-interested [add|remove <typed-tmdb-key>]`: list, hide, or restore Discover titles
 - `cargoctl watched [--since <iso-date|12h|3d>]`: list viewing history newest first with event IDs, keys, episodes, source, and whether each title is on the SSD (`cargoctl history` stays the activity feed)
 - `cargoctl watched set <typed-tmdb-key> [S E] [--unwatched]`, `watched date <event-id> <iso-date>`, `watched remove <event-id>`: mark titles or episodes watched and edit viewing history dates
@@ -148,7 +149,7 @@ Configure your MCP client to run `~/.local/bin/cargo-mcp`:
 Available tools:
 
 - **Status, activity, and curation:** `cargo_status`, `cargo_list`, `cargo_state`, `cargo_activity`, `cargo_digest`, `cargo_tonight`
-- **Discover, metadata, and Watchlist:** `cargo_discover`, `cargo_discover_streamers`, `cargo_discover_networks`, `cargo_imdb_lite_title`, `cargo_imdb_lite_season`, `cargo_imdb_lite_search`, `cargo_imdb_lite_companies`, `cargo_imdb_lite_genres`, `cargo_imdb_lite_recent`, `cargo_imdb_lite_trending`, `cargo_imdb_lite_people`, `cargo_imdb_lite_bookmarks`, `cargo_title_state`, `cargo_title_trivia`, `cargo_not_interested`, `cargo_history`, `cargo_watched`, `cargo_viewing_entry`, `cargo_diary`, `cargo_list_import`
+- **Discover, metadata, and Watchlist:** `cargo_discover`, `cargo_discover_streamers`, `cargo_discover_networks`, `cargo_imdb_lite_title`, `cargo_imdb_lite_season`, `cargo_imdb_lite_search`, `cargo_imdb_lite_companies`, `cargo_imdb_lite_genres`, `cargo_imdb_lite_recent`, `cargo_imdb_lite_trending`, `cargo_imdb_lite_people`, `cargo_imdb_lite_bookmarks`, `cargo_title_state`, `cargo_title_trivia`, `cargo_title_connections`, `cargo_not_interested`, `cargo_history`, `cargo_watched`, `cargo_viewing_entry`, `cargo_diary`, `cargo_list_import`
 - **My services:** `cargo_services`, `cargo_availability`, `cargo_watchlist_services`
 - **YouTube:** `cargo_youtube_status`, `cargo_youtube_search`, `cargo_youtube_video`, `cargo_youtube_channel`, `cargo_youtube_discover`, `cargo_youtube_feedback`, `cargo_youtube_seeds`, `cargo_youtube_seed_add`, `cargo_youtube_seed_remove`, `cargo_youtube_play`, `cargo_youtube_get`, `cargo_youtube_jobs`, `cargo_youtube_follow`, `cargo_youtube_unfollow`, `cargo_youtube_following`
 - **Library and clean-up:** `cargo_library`, `cargo_shelves`, `cargo_disk`, `cargo_cleanup`, `cargo_health`, `cargo_trash`
