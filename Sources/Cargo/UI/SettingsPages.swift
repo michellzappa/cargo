@@ -2350,7 +2350,7 @@ final class ExtensionsPage: CargoPage {
         if !summary.titleActions.isEmpty {
             offers.append("Title actions: " + summary.titleActions.map(\.label).joined(separator: ", "))
         }
-        if summary.supportsJobs { offers.append("Jobs in Activity") }
+        if summary.supportsJobs { offers.append("Jobs") }
         return [name, state] + offers
     }
 

@@ -36,7 +36,7 @@ compatible.
 ### Zero-extension rule
 
 When the user registers no extensions on the resident, Cargo hides all
-extension UI. Cargo shows no `Activity` view, no external Discover catalogs,
+extension UI. Cargo shows no `Jobs` view, no external Discover catalogs,
 and no extension action buttons on titles outside the Library.
 
 ### YouTube (`yt-dlp`) boundary
@@ -412,7 +412,7 @@ fixtures in `Packages/CargoRemoteKit/Tests/CargoRemoteKitTests/CargoRemoteWireFo
 ### Navigation (`Sources/CargoShared/CargoNavigationDestination.swift`)
 
 - Catalog: `Discover`, `Watchlist`, `Library`.
-- Secondary: `Activity` (shown only when a registered extension declares `jobs` or `externalJobs` is non-empty), `Inbox`, optional `Theater`, `History`.
+- Secondary: `Jobs` (shown only when a registered extension declares `jobs` or `externalJobs` is non-empty), `Inbox`, optional `Theater`, `History`.
 - Remove in Step 6 (#400): `Transfers`, `Put.io Files`, `Subscriptions`.
 
 ### CLI and MCP (`Sources/Cargo/Core/CargoCLI.swift`, `Sources/Cargo/Core/CargoMCP.swift`)
@@ -836,7 +836,7 @@ selects an unwatched item matching active facets.
 ### Clean public reference extensions
 
 1. Trakt or Letterboxd extension (`catalogs` plus `playback.completed` hook): adds curated lists to Discover and scrobbles watched movies and episodes from Cargo playback.
-2. Internet Archive or Rclone watch-folder extension (`titleActions` plus `jobs` into `_Inbox`): searches public-domain films or syncs a local folder into `_Inbox` and reports progress in `Activity`.
+2. Internet Archive or Rclone watch-folder extension (`titleActions` plus `jobs` into `_Inbox`): searches public-domain films or syncs a local folder into `_Inbox` and reports progress in `Jobs`.
 3. Public-broadcaster documentary extension (`destinations`, `videoSources`, and `catalogs`, #451): serves ARTE.tv, NHK World-Japan, MediathekViewWeb, Internet Archive, Vimeo Staff Picks, and optional US-routed PBS.org (NOVA, Frontline, Nature) through topic portals, duration facets, anthology episode browsing, the generic Video Discover mix, and the Play now HLS relay, with zero broadcaster code in Cargo core.
 
 ## Phased implementation plan
@@ -847,7 +847,7 @@ working at every step.
 1. #395 (Step 1): `_Inbox` `.srt` and `.vtt` sidecar handoff (`CargoCoordinator+Inbox.swift`), `POST /v1/inbox/scan` (`CargoRemoteAPI.swift`, `CargoCLI.swift`, `CargoMCP.swift`), and the 5-step Theater metadata and artwork precedence (`CargoCoordinator+Theater.swift`, `TheaterMediaEngine.swift`, `TheaterOGImage.swift`, `TheaterRouter.swift`, `TheaterWebPlayer.swift`, reusing `CargoLocalVideoArt.swift` and `TheaterPathPolicy.swift`). Standalone prerequisite, safe to pull forward for personal use anytime.
 2. #396 (Step 2): `CargoExtension.swift` DTOs in `CargoRemoteKit`, `CargoExtensionClient.swift` and `CargoExtensionRegistry.swift` with Keychain tokens in `KeychainStore.swift`, snapshot fields mapped via `CargoRemoteWireMapping.swift` plus wire JSON fixtures, `/v1/extensions/*` routes, `cargoctl extensions`, `cargoctl jobs`, `cargo_extensions`, `cargo_jobs`, and local stub HTTP contract tests. Additive only, no UI changes.
 3. #397 (Step 3): Build one clean ~150-line Python reference extension and validate all `cargo.ext.v1` endpoints, hooks, and `_Inbox` handoff end-to-end against the resident and `cargoctl`.
-4. #398 (Step 4): Wire Settings > Extensions (`Sources/Cargo/UI/SettingsPages.swift`), `.extensionCatalog` in Discover (`CargoDiscoverQuery.swift`, `CargoDiscoverPlan.swift`, `CargoDiscoverBrowser.swift`), `titleActions` into shared `CargoTitleMenu` (`Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoTitleActions.swift`) plus option pickers and generalized `CargoTitleStage` across Mac (`DiscoverDetailViewController.swift`), iPhone (`CargoRootView.swift`, `CargoPosterViews.swift`), and Apple TV (replace `CargoTVOSGetView.swift`), and conditional `Activity` (`CargoNavigationDestination.swift`).
+4. #398 (Step 4): Wire Settings > Extensions (`Sources/Cargo/UI/SettingsPages.swift`), `.extensionCatalog` in Discover (`CargoDiscoverQuery.swift`, `CargoDiscoverPlan.swift`, `CargoDiscoverBrowser.swift`), `titleActions` into shared `CargoTitleMenu` (`Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoTitleActions.swift`) plus option pickers and generalized `CargoTitleStage` across Mac (`DiscoverDetailViewController.swift`), iPhone (`CargoRootView.swift`, `CargoPosterViews.swift`), and Apple TV (replace `CargoTVOSGetView.swift`), and conditional `Jobs` (`CargoNavigationDestination.swift`).
 5. #399 (Step 5): Extract `PutIOClient.swift`, `ChillClient.swift`, `CargoCoordinator+LocalSync.swift`, `CargoCoordinator+Subscriptions.swift`, and `CargoReleaseRanking.swift` into a private daemon speaking `cargo.ext.v1`, and run it live on `mz-mini` until Mac, iPhone, and Apple TV reach parity.
 6. #400 (Step 6): Delete legacy Put.io, Chill, Subscriptions, `ReleaseSearchWindowController.swift`, `ChillSearcher` and `PutIODownloader` in `CargoSources.swift`, legacy routes and snapshot fields; scrub release-group tokens in `CargoRemoteMediaTitle.clean` (`CargoRemoteKit.swift`) and magnet or torrent strings in `CargoCoordinator.swift`; resolve the YouTube (`yt-dlp`) boundary from ADR 0002; export the clean public repository from fresh git history.
 

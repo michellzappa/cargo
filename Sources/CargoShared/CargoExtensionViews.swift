@@ -237,7 +237,7 @@ struct CargoExtensionActivityList: View {
     var body: some View {
         if jobs.isEmpty {
             ContentUnavailableView(
-                "No Activity", systemImage: "puzzlepiece.extension",
+                "No Jobs", systemImage: "puzzlepiece.extension",
                 description: Text("Jobs of your extensions show here.")
             )
         } else {
