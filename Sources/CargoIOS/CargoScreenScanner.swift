@@ -173,6 +173,19 @@ struct CargoScreenPairingPresenter: ViewModifier {
                 Text("The code on the TV is \(item.code).")
             }
             .alert(
+                model.pairingLinkConfirmation?.title ?? "Pair with this Mac?",
+                isPresented: Binding(
+                    get: { model.pairingLinkConfirmation != nil },
+                    set: { if !$0 { model.pairingLinkConfirmation = nil } }
+                ),
+                presenting: model.pairingLinkConfirmation
+            ) { confirmation in
+                Button("Pair") { Task { await model.confirmPairingLink(confirmation) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { confirmation in
+                Text(confirmation.message)
+            }
+            .alert(
                 "Cargo",
                 isPresented: Binding(
                     get: { model.pairingNotice != nil },

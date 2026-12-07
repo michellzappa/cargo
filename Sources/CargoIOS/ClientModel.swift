@@ -58,6 +58,8 @@ final class CargoClientModel {
     var showScreenScanner = false
     /// A short result message for the pairing flow.
     var pairingNotice: String?
+    /// An opened pairing link waits here until the person taps Pair (cargo#381).
+    var pairingLinkConfirmation: CargoPairingLinkConfirmation?
     /// True while the remote sheet shows. The poll loop runs faster then.
     var remoteSheetOpen = false
     /// Set to start local playback from outside a title page, for Continue Here.
@@ -312,11 +314,6 @@ final class CargoClientModel {
     private func shareCredentialsWithExtension(address: String, token: String) {
         guard !address.isEmpty else { return }
         sharedCredentials.save(CargoSharedCredentials(address: address, clientID: clientID, token: token))
-    }
-
-    func connect(pairingURL: URL) async {
-        guard let link = CargoPairingLink(parsing: pairingURL) else { return }
-        await connect(address: link.serverURL, token: link.token)
     }
 
     func disconnectByUser() async {
@@ -1269,9 +1266,30 @@ extension CargoClientModel {
             requestedYouTubeVideoID = videoID
         } else if let link = CargoApproveScreenLink(parsing: url) {
             await prepareApproval(link)
-        } else {
-            await connect(pairingURL: url)
+        } else if let link = CargoPairingLink(parsing: url) {
+            askToPair(link)
         }
+    }
+
+    /// An opened link never changes the resident without a tap. The question
+    /// names the link's host, and the current resident when one is paired.
+    private func askToPair(_ link: CargoPairingLink) {
+        let paired = hasSavedResident
+        guard let confirmation = CargoPairingLinkConfirmation(
+            link: link,
+            device: UIDevice.current.model,
+            currentAddress: paired ? residentAddress : nil,
+            currentName: paired ? (presence?.residentName ?? UserDefaults.standard.string(forKey: "residentName")) : nil
+        ) else {
+            actionError = "This pairing link has no valid Mac address."
+            return
+        }
+        pairingLinkConfirmation = confirmation
+    }
+
+    func confirmPairingLink(_ confirmation: CargoPairingLinkConfirmation) async {
+        pairingLinkConfirmation = nil
+        await connect(address: confirmation.link.serverURL, token: confirmation.link.token)
     }
 
     /// Checks that the link names this iPhone's resident and a request that is still open.

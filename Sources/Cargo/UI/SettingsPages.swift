@@ -498,7 +498,27 @@ final class DevicesPage: CargoPage {
     }
 
     /// Fills the client fields from a pairing link and connects.
+    /// An opened link never changes the resident without a click (cargo#381).
+    /// The question names the link's host, and the current resident when this
+    /// Mac is already a client of one.
     func connect(with link: CargoPairingLink) {
+        let settings = coordinator.state.settings
+        let paired = settings.remoteClientEnabled && !settings.remoteServerURL.isEmpty
+        guard let confirmation = CargoPairingLinkConfirmation(
+            link: link,
+            device: "Mac",
+            currentAddress: paired ? settings.remoteServerURL : nil,
+            currentName: nil
+        ) else {
+            statusLabel.stringValue = "This pairing link has no valid Mac address."
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = confirmation.title
+        alert.informativeText = confirmation.message
+        alert.addButton(withTitle: "Pair")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         serverURLField.stringValue = link.serverURL
         remoteTokenField.stringValue = link.token
         connectClient()

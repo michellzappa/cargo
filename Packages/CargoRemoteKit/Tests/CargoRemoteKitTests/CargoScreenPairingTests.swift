@@ -81,4 +81,70 @@ final class CargoScreenPairingTests: XCTestCase {
         XCTAssertEqual(CargoBonjour.serviceType, "_cargo._tcp")
         XCTAssertEqual([CargoBonjour.idKey, CargoBonjour.nameKey, CargoBonjour.apiKey].sorted(), ["api", "id", "name"])
     }
+
+    // MARK: Opened pairing links (cargo#381)
+
+    private let mini = CargoPairingLink(serverURL: "http://mini.tailnet.ts.net:39817", token: "t")
+
+    func testPairingLinkConfirmationWhenNotPaired() throws {
+        let confirmation = try XCTUnwrap(CargoPairingLinkConfirmation(link: mini, device: "iPhone", currentAddress: nil, currentName: nil))
+        XCTAssertEqual(confirmation.host, "mini.tailnet.ts.net:39817")
+        XCTAssertNil(confirmation.currentResident)
+        XCTAssertFalse(confirmation.isSameHost)
+        XCTAssertEqual(confirmation.title, "Pair with mini.tailnet.ts.net:39817?")
+        XCTAssertTrue(confirmation.message.contains("This iPhone will connect to the Cargo resident at mini.tailnet.ts.net:39817."))
+        XCTAssertEqual(
+            CargoPairingLinkConfirmation(link: mini, device: "iPhone", currentAddress: "  ", currentName: "Old")?.currentResident,
+            nil
+        )
+    }
+
+    func testPairingLinkConfirmationNamesTheCurrentResident() throws {
+        let confirmation = try XCTUnwrap(CargoPairingLinkConfirmation(
+            link: mini, device: "Apple TV", currentAddress: "http://pro.tailnet.ts.net:39817/", currentName: "Pro"
+        ))
+        XCTAssertEqual(confirmation.currentResident, "Pro (pro.tailnet.ts.net:39817)")
+        XCTAssertFalse(confirmation.isSameHost)
+        XCTAssertEqual(confirmation.title, "Pair with mini.tailnet.ts.net:39817?")
+        XCTAssertTrue(confirmation.message.contains("This Apple TV is paired with Pro (pro.tailnet.ts.net:39817)."))
+        XCTAssertTrue(confirmation.message.contains("replaces it"))
+    }
+
+    func testPairingLinkConfirmationWithoutAName() throws {
+        let confirmation = try XCTUnwrap(CargoPairingLinkConfirmation(
+            link: mini, device: "iPhone", currentAddress: "https://pro.example", currentName: " "
+        ))
+        XCTAssertEqual(confirmation.currentResident, "pro.example")
+    }
+
+    func testPairingLinkConfirmationForTheSameHost() throws {
+        let confirmation = try XCTUnwrap(CargoPairingLinkConfirmation(
+            link: mini, device: "iPhone", currentAddress: "http://MINI.tailnet.ts.net:39817", currentName: "Mini"
+        ))
+        XCTAssertTrue(confirmation.isSameHost)
+        XCTAssertEqual(confirmation.title, "Pair with mini.tailnet.ts.net:39817 again?")
+        XCTAssertTrue(confirmation.message.contains("replaces the saved token"))
+    }
+
+    func testPairingLinkConfirmationRefusesALinkWithoutAWebAddress() {
+        for server in ["ftp://mini:21", "mini.local", "http://", "javascript:alert(1)"] {
+            XCTAssertNil(
+                CargoPairingLinkConfirmation(link: CargoPairingLink(serverURL: server, token: "t"), device: "iPhone", currentAddress: nil, currentName: nil),
+                server
+            )
+        }
+    }
+
+    func testPairingLinkConfirmationCopyHasNoEmDash() throws {
+        let cases = [
+            CargoPairingLinkConfirmation(link: mini, device: "iPhone", currentAddress: nil, currentName: nil),
+            CargoPairingLinkConfirmation(link: mini, device: "iPhone", currentAddress: "http://pro:1", currentName: "Pro"),
+            CargoPairingLinkConfirmation(link: mini, device: "iPhone", currentAddress: "http://mini.tailnet.ts.net:39817", currentName: nil)
+        ]
+        for confirmation in cases {
+            let item = try XCTUnwrap(confirmation)
+            XCTAssertFalse(item.title.contains("\u{2014}"))
+            XCTAssertFalse(item.message.contains("\u{2014}"))
+        }
+    }
 }

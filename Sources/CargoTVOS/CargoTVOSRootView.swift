@@ -42,6 +42,19 @@ struct CargoTVOSRootView: View {
         } message: {
             Text(model.playbackError ?? "")
         }
+        .alert(
+            model.pairingLinkConfirmation?.title ?? "Pair with this Mac?",
+            isPresented: Binding(
+                get: { model.pairingLinkConfirmation != nil },
+                set: { if !$0 { model.pairingLinkConfirmation = nil } }
+            ),
+            presenting: model.pairingLinkConfirmation
+        ) { confirmation in
+            Button("Pair") { Task { await model.confirmPairingLink(confirmation) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
         .alert("Can’t Save the Change", isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
