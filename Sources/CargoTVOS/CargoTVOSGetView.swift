@@ -63,6 +63,7 @@ struct CargoTVOSGetTitleView: View {
                     seasonsRow
                 }
                 CargoTVOSTriviaRow(imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID)
+                CargoTVOSConnectionsRow(imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID)
                 if let recommendations = detail?.recommendations, !recommendations.isEmpty {
                     recommendationsRow(recommendations)
                 }

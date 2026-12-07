@@ -100,6 +100,7 @@ struct CargoTVOSTitleDetailView: View {
                     seasonsSection
                 }
                 CargoTVOSTriviaRow(imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID)
+                CargoTVOSConnectionsRow(imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID)
             }
             .padding(.bottom, 60)
         }

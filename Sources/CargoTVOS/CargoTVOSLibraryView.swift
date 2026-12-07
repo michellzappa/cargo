@@ -766,9 +766,13 @@ struct CargoTVOSTitleRoute: Hashable {
 
 /// Picks the page of a route from the live snapshot. A title that reaches the Library while its Get page
 /// is open turns into the Library page, where Play is the main button.
-private struct CargoTVOSTitleRouteView: View {
+struct CargoTVOSTitleRouteView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let route: CargoTVOSTitleRoute
+
+    init(route: CargoTVOSTitleRoute) {
+        self.route = route
+    }
 
     private var libraryItem: CargoRemoteLibraryItem? {
         if let id = route.itemID, let item = model.libraryItem(id: id) { return item }

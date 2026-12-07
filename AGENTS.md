@@ -405,6 +405,21 @@ IMDb from a shell or spoof headers. The cache is one file per IMDb ID in
 and a `reason`, and the resident logs it under category `imdb-trivia` (`cargoctl logs`).
 `cargoctl trivia <imdb-id> [--refresh]` and MCP `cargo_title_trivia` read the same route.
 
+Movie connections (#370) use the same reader. `CargoIMDbPageReader` owns the one hidden
+`WKWebView` and the queue, so the resident loads one IMDb page at a time across kinds.
+`CargoIMDbPageService<Answer>` caches one file per IMDb ID and shares a load per title. A kind is a
+`CargoIMDbPageKind` value (page URL, read script, parser, failure answer): `CargoIMDbTriviaService`
+and `CargoIMDbConnectionsService` are those two. A new IMDb page kind adds a kind value, not a
+second web view. Connections read `POST /v1/titles/connections`
+(`CargoTitleConnectionsRequest`, answer `CargoTitleConnections`: groups by category, each item with
+its IMDb ID). `CargoIMDbConnectionsParser` (CargoRemoteKit, pure, unit tested) reads
+`__NEXT_DATA__`, else the rendered title links under a known category heading. The cache is
+`~/Library/Caches/Cargo/imdb-connections`, log category `imdb-connections`. A connected title opens by
+`imdbLiteTitle(key: <imdb-id>)` and `CargoIMDbLiteTitle.searchHit`. `cargoctl connections <imdb-id>
+[--refresh]` and MCP `cargo_title_connections` read the route. The page shapes in the parser are not
+checked against live IMDb: read `cargoctl connections tt0080684 --refresh` and `cargoctl logs` after a
+change to IMDb.
+
 ## Digest and tonight
 
 `cargoctl digest` and `cargoctl tonight` (MCP `cargo_digest`, `cargo_tonight`)

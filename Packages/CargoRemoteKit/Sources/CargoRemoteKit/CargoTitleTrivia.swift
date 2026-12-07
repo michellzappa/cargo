@@ -94,9 +94,36 @@ public struct CargoTitleTriviaRequest: Codable, Equatable, Sendable {
 
     /// The IMDb ID when it is valid (`tt` and digits), else nil.
     public var validIMDbID: String? {
-        CargoIMDbLiteKey.normalized(imdbID).flatMap { $0.hasPrefix("tt") ? $0 : nil }
+        CargoIMDbTitleID.valid(imdbID)
     }
 }
+
+/// An IMDb title ID, checked once for every IMDb page read (trivia, connections).
+public enum CargoIMDbTitleID {
+    /// The ID lowercased when it is valid (`tt` and digits), else nil.
+    public static func valid(_ raw: String) -> String? {
+        CargoIMDbLiteKey.normalized(raw).flatMap { $0.hasPrefix("tt") ? $0 : nil }
+    }
+}
+
+/// The answer of one IMDb page read: trivia and connections share it. A failed read has a reason.
+/// The resident caches an answer on disk per IMDb ID, for `CargoIMDbPageCache` lifetimes.
+public protocol CargoIMDbPageAnswer: Codable, Equatable, Sendable {
+    var imdbID: String { get }
+    var fetchedAt: Date { get }
+    /// Why the read has no result. Nil for a good read.
+    var reason: String? { get }
+}
+
+/// How long the resident keeps an IMDb page answer.
+public enum CargoIMDbPageCache {
+    /// A read with items.
+    public static let hitLifetime: TimeInterval = 7 * 24 * 3600
+    /// A failed or empty read.
+    public static let failureLifetime: TimeInterval = 3600
+}
+
+extension CargoTitleTrivia: CargoIMDbPageAnswer {}
 
 /// One trivia text that the web view read from the rendered page, used when `__NEXT_DATA__` has no trivia.
 public struct CargoTriviaPageText: Codable, Equatable, Sendable {

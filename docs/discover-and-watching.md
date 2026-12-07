@@ -34,6 +34,7 @@ Title pages also show:
 - **Rating chips:** Separate chips per source (IMDb, Rotten Tomatoes, Metacritic, TMDB).
 - **Streaming chips:** Regional provider logos (with check badges for your services) on titles not yet playable in your Library. Mac and iPhone link to the TMDB watch page; Apple TV is read-only.
 - **IMDb trivia:** Three trivia items plus **Show All**, with spoilers hidden until tapped (cached for 7 days on the resident).
+- **IMDb connections:** Movie connections (Follows, Followed by, References, Spoofs, and so on) as a few titles per category plus **Show All**. Select a connected title to open its page. The section stays out of the page when IMDb lists no connections (cached for 7 days on the resident).
 - **Series status and filenames:** Ended or returning series status, and exact media filenames on Library title pages (`cargoctl library files`).
 - **Trailers:** **Watch Trailer** in the More menu, or tap/play directly from the title artwork on iPhone and Apple TV (Apple TV streams trailers through the resident when YouTube is configured).
 

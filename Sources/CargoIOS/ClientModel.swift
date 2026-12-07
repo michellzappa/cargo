@@ -616,6 +616,12 @@ final class CargoClientModel {
         return try await api.titleTrivia(imdbID: imdbID)
     }
 
+    /// The IMDb movie connections of a title, read by the resident. A failed read has no groups and a reason.
+    func titleConnections(imdbID: String) async throws -> CargoTitleConnections {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.titleConnections(imdbID: imdbID)
+    }
+
     func availability(key: String) async throws -> CargoTitleAvailability {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         return try await api.availability(key: key)

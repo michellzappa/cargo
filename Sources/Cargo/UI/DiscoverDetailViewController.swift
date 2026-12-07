@@ -107,6 +107,11 @@ final class DiscoverDetailViewController: NSViewController {
     private let triviaView = CargoTriviaSectionView()
     private var triviaTask: Task<Void, Never>?
     private var triviaIMDbID: String?
+    /// The IMDb connections section. It loads after the page opens and never blocks it.
+    private let connectionsView = CargoConnectionsSectionView()
+    private var connectionsTask: Task<Void, Never>?
+    private var connectionsIMDbID: String?
+    private var openConnectionTask: Task<Void, Never>?
     private var omdbRatings: OMDBRatings?
     private var pendingDetailRequests = 0
 
@@ -144,6 +149,8 @@ final class DiscoverDetailViewController: NSViewController {
         ratingsTask?.cancel()
         enrichmentTask?.cancel()
         triviaTask?.cancel()
+        connectionsTask?.cancel()
+        openConnectionTask?.cancel()
     }
 
     override func loadView() {
@@ -566,6 +573,7 @@ final class DiscoverDetailViewController: NSViewController {
             }
 
             addTriviaSection()
+            addConnectionsSection()
 
             if let recs = imdbLiteTitle.recommendations, !recs.isEmpty {
                 let strip = RecommendationStripView(
@@ -578,6 +586,7 @@ final class DiscoverDetailViewController: NSViewController {
             }
         } else {
             addTriviaSection()
+            addConnectionsSection()
         }
     }
 
@@ -603,6 +612,43 @@ final class DiscoverDetailViewController: NSViewController {
             }
             guard !Task.isCancelled, triviaIMDbID == imdbID else { return }
             triviaView.state = .loaded(trivia)
+        }
+    }
+
+    /// Adds the Connections section for a title with an IMDb ID, and starts its load once per ID.
+    private func addConnectionsSection() {
+        guard let imdbID = personalTitle?.ref?.imdbID ?? resolvedIMDbID else { return }
+        sectionsStack.addArrangedSubview(connectionsView)
+        connectionsView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+        connectionsView.onOpen = onTitleSelected == nil ? nil : { [weak self] imdbID in self?.openConnection(imdbID: imdbID) }
+        guard connectionsIMDbID != imdbID else { return }
+        connectionsIMDbID = imdbID
+        connectionsView.state = .loading
+        connectionsTask?.cancel()
+        connectionsTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let connections: CargoTitleConnections
+            do {
+                connections = try await coordinator.loadTitleConnections(imdbID: imdbID)
+            } catch {
+                connections = CargoTitleConnections(
+                    imdbID: imdbID, groups: [], fetchedAt: Date(), sourceURL: CargoTitleConnections.sourceURL(imdbID: imdbID),
+                    reason: error.localizedDescription
+                )
+            }
+            guard !Task.isCancelled, connectionsIMDbID == imdbID else { return }
+            connectionsView.state = .loaded(connections)
+        }
+    }
+
+    /// Opens the title page of a connected title. A title that is not a movie or a show stays closed.
+    private func openConnection(imdbID: String) {
+        openConnectionTask?.cancel()
+        openConnectionTask = Task { @MainActor [weak self] in
+            guard let self,
+                  let title = try? await coordinator.imdbLiteTitle(key: imdbID),
+                  !Task.isCancelled, let hit = title.searchHit else { return }
+            onTitleSelected?(hit)
         }
     }
 

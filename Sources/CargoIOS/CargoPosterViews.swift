@@ -466,6 +466,8 @@ struct CargoTitleDetailView: View {
     @State private var availability: CargoTitleAvailability?
     @State private var finishedEnrichmentID: String?
     @State private var releaseSearchQuery: String?
+    /// The connected title that the Connections section opened.
+    @State private var connectedHit: CargoIMDbLiteSearchHit?
     @State private var showingTrailer = false
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var theaterSelection: CargoTheaterShareSelection?
@@ -900,6 +902,11 @@ struct CargoTitleDetailView: View {
 
                     CargoTitleTriviaSection(imdbID: personalTitle?.ref?.imdbID ?? enrichment?.imdbID)
 
+                    CargoTitleConnectionsSection(
+                        imdbID: personalTitle?.ref?.imdbID ?? enrichment?.imdbID,
+                        onOpen: { connectedHit = $0 }
+                    )
+
                     if let recommendations = enrichment?.recommendations, !recommendations.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("More Like This")
@@ -956,6 +963,19 @@ struct CargoTitleDetailView: View {
                                 }
                             }
                     }
+                }
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { connectedHit != nil },
+                set: { if !$0 { connectedHit = nil } }
+            )) {
+                if let hit = connectedHit {
+                    CargoTitleDetailView(
+                        detail: detail(for: hit),
+                        embedsNavigationStack: false,
+                        onCompanySelected: onCompanySelected,
+                        onAction: onAction
+                    )
                 }
             }
             .navigationDestination(item: $releaseSearchQuery) { query in

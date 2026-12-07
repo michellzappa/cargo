@@ -320,6 +320,19 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_title_connections",
+            description: "The IMDb movie connections of one title through the running resident, grouped by category (Follows, Followed by, Remake of, References, Referenced in, Spoofs, Edited into, and so on). Each item has the connected title's IMDb ID, title, year and IMDb's note when it gives one. The resident reads the IMDb connections page in a hidden web view, one page at a time (up to 25 seconds), and caches the answer 7 days (1 hour after a failed read or an empty page). A failed read has no groups and a reason.",
+            properties: [
+                "imdbID": ["type": "string", "description": "An IMDb title ID such as tt0080684."],
+                "refresh": ["type": "boolean", "description": "Read IMDb again instead of the cache. Optional."]
+            ],
+            required: ["imdbID"],
+            arguments: { input in
+                guard let imdbID = input["imdbID"] as? String, !imdbID.isEmpty else { throw InvalidArguments(message: "imdbID is required.") }
+                return ["connections", imdbID] + ((input["refresh"] as? Bool) == true ? ["--refresh"] : [])
+            }
+        ),
+        Tool(
             name: "cargo_list_import",
             description: "Import a list of movies and TV shows from a web page link. extract fetches the page, reads the titles with Apple's on-device model (JSON-LD first), matches them to TMDB and returns a review. It changes nothing. confirm adds the chosen typed TMDB keys from that review to Cargo's own watchlist with the source, date and blurb. Confirm within 30 minutes of extract.",
             properties: [

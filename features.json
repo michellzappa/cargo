@@ -346,9 +346,25 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "A Trivia section on the title page: three items, Show All, spoilers hidden until the person asks. The resident reads the IMDb trivia page in a hidden web view, one page at a time, and caches it 7 days (1 hour after a failed read). Apple TV shows focusable cards. No movie connections. cargoctl trivia <imdb-id> [--refresh], MCP cargo_title_trivia.",
+      "notes": "A Trivia section on the title page: three items, Show All, spoilers hidden until the person asks. The resident reads the IMDb trivia page in a hidden web view, one page at a time, and caches it 7 days (1 hour after a failed read). Apple TV shows focusable cards. cargoctl trivia <imdb-id> [--refresh], MCP cargo_title_trivia. Movie connections are the title-connections row.",
       "refs": [
         "cargo#25"
+      ]
+    },
+    {
+      "id": "title-connections",
+      "name": "Movie connections from IMDb",
+      "area": "Title page",
+      "owner": "CargoTitleConnections, CargoIMDbConnectionsParser, CargoIMDbConnectionsService, CargoIMDbPageReader, /v1/titles/connections",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "A Connections section on the title page: IMDb connections (Follows, Followed by, References, Spoofs, and so on) grouped by category, three titles per category, Show All. Select a connected title to open its page. The section stays out of the page when there are no connections. The resident reads the IMDb connections page with the same hidden web view as trivia and caches it 7 days (1 hour after a failed read). Apple TV shows focusable cards. cargoctl connections <imdb-id> [--refresh], MCP cargo_title_connections.",
+      "refs": [
+        "cargo#370"
       ]
     },
     {
