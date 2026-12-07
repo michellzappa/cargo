@@ -101,18 +101,12 @@ enum CargoListFetcher {
             if let address = entry.pointee.ai_addr {
                 if entry.pointee.ai_family == AF_INET {
                     let value = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
-                    let bytes = withUnsafeBytes(of: value) { Array($0) }
-                    if isPrivate(octets: bytes) { return false }
+                    if !isPublic(addressBytes: withUnsafeBytes(of: value) { Array($0) }) { return false }
                 } else if entry.pointee.ai_family == AF_INET6 {
                     let bytes = address.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) {
                         withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) }
                     }
-                    let isLoopbackOrUnspecified = bytes.dropLast().allSatisfy { $0 == 0 } && (bytes.last == 0 || bytes.last == 1)
-                    let isUniqueLocal = (bytes[0] & 0xfe) == 0xfc
-                    let isLinkLocal = bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80
-                    let mapped = bytes[0..<10].allSatisfy { $0 == 0 } && bytes[10] == 0xff && bytes[11] == 0xff
-                    if isLoopbackOrUnspecified || isUniqueLocal || isLinkLocal || bytes[0] == 0xff { return false }
-                    if mapped, isPrivate(octets: Array(bytes[12..<16])) { return false }
+                    if !isPublic(addressBytes: bytes) { return false }
                 }
             }
             cursor = entry.pointee.ai_next
@@ -120,7 +114,52 @@ enum CargoListFetcher {
         return true
     }
 
-    private final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    /// True when raw address bytes (4 for IPv4, 16 for IPv6) are a public address.
+    static func isPublic(addressBytes bytes: [UInt8]) -> Bool {
+        if bytes.count == 4 { return !isPrivate(octets: bytes) }
+        guard bytes.count == 16 else { return false }
+        let isLoopbackOrUnspecified = bytes.dropLast().allSatisfy { $0 == 0 } && (bytes.last == 0 || bytes.last == 1)
+        let isUniqueLocal = (bytes[0] & 0xfe) == 0xfc
+        let isLinkLocal = bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80
+        let mapped = bytes[0..<10].allSatisfy { $0 == 0 } && bytes[10] == 0xff && bytes[11] == 0xff
+        if isLoopbackOrUnspecified || isUniqueLocal || isLinkLocal || bytes[0] == 0xff { return false }
+        if mapped, isPrivate(octets: Array(bytes[12..<16])) { return false }
+        return true
+    }
+
+    /// True when a connection's remote address text (as URLSessionTaskTransactionMetrics reports it)
+    /// is a public address. Anything that does not parse counts as not public.
+    static func isPublic(remoteAddress text: String) -> Bool {
+        let literal = text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
+        var v4 = in_addr()
+        if inet_pton(AF_INET, literal, &v4) == 1 {
+            return isPublic(addressBytes: withUnsafeBytes(of: v4) { Array($0) })
+        }
+        var v6 = in6_addr()
+        if inet_pton(AF_INET6, literal, &v6) == 1 {
+            return isPublic(addressBytes: withUnsafeBytes(of: v6) { Array($0) })
+        }
+        return false
+    }
+
+    /// DNS rebinding guard: the name is resolved once for the check and again to connect, so
+    /// check the address each hop really connected to. A hop with no address (cache, proxy) fails closed.
+    static func connectedOnlyToPublicAddresses(_ metrics: URLSessionTaskMetrics) -> Bool {
+        let hops = metrics.transactionMetrics.filter { $0.resourceFetchType == .networkLoad }
+        guard !hops.isEmpty else { return false }
+        return hops.allSatisfy { $0.remoteAddress.map(isPublic(remoteAddress:)) ?? false }
+    }
+
+    private final class MetricsCollector: RedirectGuard, @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: URLSessionTaskMetrics?
+        var metrics: URLSessionTaskMetrics? { lock.withLock { stored } }
+        func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+            lock.withLock { stored = metrics }
+        }
+    }
+
+    private class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         func urlSession(
             _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
             newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
@@ -151,7 +190,8 @@ enum CargoListFetcher {
             forHTTPHeaderField: "User-Agent"
         )
         do {
-            let (bytes, response) = try await session.bytes(for: request, delegate: RedirectGuard())
+            let collector = MetricsCollector()
+            let (bytes, response) = try await session.bytes(for: request, delegate: collector)
             guard let http = response as? HTTPURLResponse else { throw CargoListImportError.fetchFailed("") }
             if (300..<400).contains(http.statusCode) { throw CargoListImportError.blockedHost }
             guard (200..<300).contains(http.statusCode) else { throw CargoListImportError.httpStatus(http.statusCode) }
@@ -164,6 +204,9 @@ enum CargoListFetcher {
                 data.append(byte)
                 if data.count > maxBytes { throw CargoListImportError.tooLarge }
             }
+            // Metrics arrive when the task completes. Drop the body if any hop connected to a private address.
+            for _ in 0..<20 where collector.metrics == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            guard let metrics = collector.metrics, connectedOnlyToPublicAddresses(metrics) else { throw CargoListImportError.blockedHost }
             return (http.url ?? url, decode(data, charset: http.textEncodingName))
         } catch let error as CargoListImportError {
             throw error
