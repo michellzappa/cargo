@@ -2330,6 +2330,62 @@ public struct CargoPairingLink: Equatable, Sendable {
     }
 }
 
+/// The question a client asks before an opened pairing link connects (cargo#381).
+/// A link from a message or a web page must never change the paired resident
+/// without a tap. The question names the host the link points to, and the
+/// current resident when the device is already paired.
+public struct CargoPairingLinkConfirmation: Equatable, Sendable, Identifiable {
+    public let link: CargoPairingLink
+    /// The host of the link, with its port when it has one.
+    public let host: String
+    /// The paired resident: its name and host. Nil when the device is not paired.
+    public let currentResident: String?
+    /// True when the link points to the host the device is paired with now.
+    public let isSameHost: Bool
+    public let title: String
+    public let message: String
+
+    public var id: String { link.urlString }
+
+    /// Nil when the link has no http or https address with a host.
+    /// - Parameters:
+    ///   - device: The word for this device in the message, for example "iPhone".
+    ///   - currentAddress: The saved resident address. Nil or empty when not paired.
+    ///   - currentName: The saved resident name, if the device knows it.
+    public init?(link: CargoPairingLink, device: String, currentAddress: String?, currentName: String?) {
+        guard let host = Self.hostLabel(link.serverURL) else { return nil }
+        self.link = link
+        self.host = host
+        let currentHost = currentAddress.flatMap(Self.hostLabel)
+        let name = currentName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let currentHost {
+            currentResident = name.isEmpty ? currentHost : "\(name) (\(currentHost))"
+        } else {
+            currentResident = nil
+        }
+        isSameHost = currentHost?.lowercased() == host.lowercased()
+        switch currentResident {
+        case nil:
+            title = "Pair with \(host)?"
+            message = "This \(device) will connect to the Cargo resident at \(host). Only pair with a Mac you own."
+        case let current? where isSameHost:
+            title = "Pair with \(host) again?"
+            message = "This \(device) is paired with \(current). The link replaces the saved token."
+        case let current?:
+            title = "Pair with \(host)?"
+            message = "This \(device) is paired with \(current). Pairing with \(host) replaces it. Only pair with a Mac you own."
+        }
+    }
+
+    /// "host" or "host:port" of an http or https address.
+    static func hostLabel(_ address: String) -> String? {
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty else { return nil }
+        return url.port.map { "\(host):\($0)" } ?? host
+    }
+}
+
 // MARK: - HTTP client
 
 public final class CargoRemoteAPIClient: @unchecked Sendable {

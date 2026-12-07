@@ -30,6 +30,8 @@ final class CargoTVOSClientModel {
     /// Library item the Top Shelf asked to open. The Library tab consumes it.
     var pendingTitleID: String?
     var actionError: String?
+    /// An opened pairing link waits here until the person clicks Pair.
+    var pairingLinkConfirmation: CargoPairingLinkConfirmation?
     /// True while a token is saved. The TV then reconnects and never shows pairing.
     private(set) var hasSavedResident: Bool
     private(set) var lastRefreshAt: Date?
@@ -428,9 +430,24 @@ final class CargoTVOSClientModel {
         }
     }
 
-    func connect(pairingURL: URL) async {
-        guard let link = CargoPairingLink(parsing: pairingURL) else { return }
-        await connect(address: link.serverURL, token: link.token)
+    /// An opened pairing link never changes the resident without a click
+    /// (cargo#381). The question names the link's host and the current resident.
+    private func askToPair(_ link: CargoPairingLink) {
+        guard let confirmation = CargoPairingLinkConfirmation(
+            link: link,
+            device: "Apple TV",
+            currentAddress: hasSavedResident ? residentAddress : nil,
+            currentName: hasSavedResident ? residentName : nil
+        ) else {
+            connectionError = "This pairing link has no valid Mac address."
+            return
+        }
+        pairingLinkConfirmation = confirmation
+    }
+
+    func confirmPairingLink(_ confirmation: CargoPairingLinkConfirmation) async {
+        pairingLinkConfirmation = nil
+        await connect(address: confirmation.link.serverURL, token: confirmation.link.token)
     }
 
     private func connect(address: String, token: String) async {
@@ -1082,13 +1099,13 @@ final class CargoTVOSClientModel {
 
     // MARK: Deep links and Top Shelf
 
-    /// Routes a `cargo://` URL: pairing links connect, Top Shelf links open or play a title.
+    /// Routes a `cargo://` URL: pairing links ask first, Top Shelf links open or play a title.
     func handle(url: URL) async {
         if let link = CargoDeepLink(parsing: url) {
             pendingLink = link
             consumePendingLink()
-        } else {
-            await connect(pairingURL: url)
+        } else if let link = CargoPairingLink(parsing: url) {
+            askToPair(link)
         }
     }
 

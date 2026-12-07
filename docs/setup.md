@@ -44,6 +44,7 @@ Your resident Control API listens on loopback (`127.0.0.1:39817`) by default. To
 
 1. On the resident Mac, open **Settings → Devices → Pair a device** and click **Copy pairing link**. (If Network is still set to Loopback, Cargo switches it to Local network automatically and builds the `cargo://pair` link using your Tailscale MagicDNS name when available, or your Mac's hostname otherwise.)
 2. Open that `cargo://pair` link on your iPhone (iOS 26) or second Mac, or paste the full link into the **Resident address** field in Cargo's connection screen.
+   An opened link always asks first. The question names the Mac the link points to, and the Mac you are paired with now. **Cancel** keeps the current pairing. An Apple TV that opens a pairing link asks the same question.
 3. On a second Mac, you can also click **Find servers** under **Connect to another Cargo** to discover reachable Cargo residents on your Tailscale network, then paste a token.
 
 > **Warning:** Each pairing link or token belongs to one new device. Share it only with a trusted device of your own.
