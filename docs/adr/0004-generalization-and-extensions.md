@@ -3,7 +3,7 @@
 Status: deferred 2026-12-07 (long-term plan; personal Cargo stays the priority).
 Issues: #241 (RFC), #395 (step 1), #396 (step 2), #397 (step 3),
 #398 (step 4), #399 (step 5), #400 (step 6). Discover and video sources:
-#449, #450, #451. Relates to ADR 0002 (sources and YouTube) and ADR 0003
+#449, #450, #451, #453. Relates to ADR 0002 (sources and YouTube) and ADR 0003
 (YouTube Discover).
 
 ## Problem
@@ -646,6 +646,183 @@ resident-saved views:
   like**) using local watch history and the TMDB `recommendations` payload
   already read in `Sources/Cargo/Services/TMDBClient.swift`.
 
+### Declarative destination navigation (`destinations`, #453)
+
+Every destination (broadcaster, documentary channel, archive, curator,
+streaming service, TV network, anthology, or Saved Discover View) gets a
+tailored, browsable native home instead of one flat grid. Cargo core keeps
+full control of native UI rendering.
+
+#### Manifest `capabilities.destinations`
+
+Extensions may declare `capabilities.destinations` in `GET /manifest`:
+
+```json
+{
+  "destinations": [
+    {
+      "id": "arte",
+      "name": "ARTE.tv",
+      "tagline": "European science, history, and cinema",
+      "symbol": "tv.and.mediabox",
+      "logoURL": "https://static-cdn.arte.tv/example-logo.png",
+      "kind": "broadcaster",
+      "supportsSearch": true,
+      "supportsSurprise": true,
+      "facets": [
+        {
+          "id": "topic",
+          "label": "Topic",
+          "options": [
+            { "id": "science", "label": "Science" },
+            { "id": "history", "label": "History" },
+            { "id": "cinema", "label": "Cinema" },
+            { "id": "society", "label": "Society" }
+          ]
+        },
+        {
+          "id": "duration",
+          "label": "Duration",
+          "options": [
+            { "id": "under-30", "label": "Under 30 min" },
+            { "id": "30-60", "label": "30 to 60 min" },
+            { "id": "feature", "label": "60+ min" }
+          ]
+        }
+      ],
+      "sorts": [
+        { "id": "featured", "label": "Featured" },
+        { "id": "newest", "label": "Newest" },
+        { "id": "shortest", "label": "Shortest" },
+        { "id": "longest", "label": "Longest" },
+        { "id": "random", "label": "Random" }
+      ]
+    }
+  ]
+}
+```
+
+`kind` is `"broadcaster"`, `"channel"`, `"curator"`, `"network"`,
+`"collection"`, or `"archive"`.
+
+#### `POST /destinations/{destId}`
+
+The resident requests a destination home or a nested collection view:
+
+```json
+{
+  "collectionID": null,
+  "facets": {
+    "topic": "science",
+    "duration": "feature"
+  },
+  "sort": "featured",
+  "query": "",
+  "cursor": null
+}
+```
+
+The extension returns structured, typed sections that Cargo maps onto native
+controls (`CargoDestinationPage`):
+
+```json
+{
+  "title": "ARTE.tv",
+  "subtitle": "European science, history, and cinema",
+  "breadcrumbs": [
+    { "collectionID": null, "title": "ARTE.tv" }
+  ],
+  "sections": [
+    {
+      "type": "hero",
+      "id": "spotlight",
+      "title": "42: The Answer to Almost Everything",
+      "subtitle": "Does Quantum Physics Change Our Reality?",
+      "backdropURL": "https://static-cdn.arte.tv/example-backdrop.jpg",
+      "target": { "kind": "video", "sourceID": "arte", "id": "arte-105579-003-A" }
+    },
+    {
+      "type": "tiles",
+      "id": "topics",
+      "title": "Explore by Topic",
+      "tiles": [
+        { "title": "Science", "subtitle": "Physics, space, and biology", "symbol": "atom", "collectionID": "topic-science" },
+        { "title": "History", "subtitle": "Civilizations and archives", "symbol": "clock.arrow.circlepath", "collectionID": "topic-history" },
+        { "title": "Cinema", "subtitle": "Essay films and classics", "symbol": "film", "collectionID": "topic-cinema" },
+        { "title": "Society", "subtitle": "Geopolitics and investigations", "symbol": "globe.europe.africa", "collectionID": "topic-society" }
+      ]
+    },
+    {
+      "type": "shelf",
+      "id": "science-features",
+      "title": "Feature Documentaries",
+      "layout": "landscape",
+      "seeAllCollectionID": "science-features-all",
+      "items": []
+    },
+    {
+      "type": "channels",
+      "id": "collections",
+      "title": "Series and Strands",
+      "channels": []
+    },
+    {
+      "type": "grid",
+      "id": "all-matching",
+      "title": "All Documentaries",
+      "items": [],
+      "nextCursor": "page_2",
+      "hasMore": true
+    }
+  ]
+}
+```
+
+Native section types:
+
+- `hero`: Spotlight backdrop, editorial deck, and primary action button.
+- `tiles`: Visual portal cards that drill into a nested `collectionID` with
+  back-navigation `breadcrumbs`.
+- `shelf`: Horizontal row with `layout` (`"poster"`, `"landscape"`, `"ranked"`,
+  `"live"`, or `"editorial"`) and an optional `seeAllCollectionID`.
+- `channels`: Sub-channel strip that opens channel pages.
+- `grid`: Paginated browse, search, and filter grid (`nextCursor`, `hasMore`).
+
+#### Shared renderer and default synthesis
+
+Built-in destinations (TMDB Streaming Services, TV Networks such as PBS and
+BBC Four, documentary anthologies such as PBS NOVA and Frontline, Saved
+Discover Views, and YouTube or Video) and external extensions render through
+one shared native `CargoDestinationPage`. Anthologies use this layout to
+offer theme portals, recent episodes, runtime buckets, and year browsing with
+16:9 episode stills rather than only raw season pickers.
+
+When an extension declares only `catalogs` or `videoSources` without
+`capabilities.destinations`, the resident synthesizes a default
+`CargoDestinationPage` (featured spotlight, shelves, and scoped filters) so
+every source gains rich navigation with zero extra boilerplate. When
+`supportsSurprise` is true, clients offer a Surprise or Pick One action that
+selects an unwatched item matching active facets.
+
+#### Tailored surface ergonomics
+
+| Surface | Navigation ergonomics |
+| --- | --- |
+| Apple TV | Hero spotlight, focusable facet and topic pill rail, horizontal shelves with focus memory and See All, and pinnable Destinations in the sidebar (`Sources/CargoTVOS/CargoTVOSHomeView.swift`). |
+| iPhone | Visual Destinations hub cards in Discover (artwork and tagline instead of a buried dropdown), compact spotlight card, horizontal facet chips, scoped search inside the open destination, and shelf or list toggle. |
+| Mac | Destinations index and keyboard-first browsing (`Cmd-F` searches inside the open destination), facet pills, sort picker, and shelf, grid, or list switching. |
+| `cargoctl` and `cargo-mcp` | `cargoctl discover destinations` and `cargoctl discover destination <id> [--collection ...] [--facet k=v] [--sort ...] [--query ...]`. |
+
+#### Protocol bounds and safety
+
+- Caps: `maxDestinations = 12`, `maxSections = 12`, `maxFacets = 4`,
+  `maxFacetOptions = 24`, and `maxSectionItems = 40`.
+- All text fields (`title`, `subtitle`, `tagline`, `label`) are trimmed and
+  length-capped on the resident.
+- Image URLs (`logoURL`, `backdropURL`, `stillURL`, `thumbnailURL`) accept
+  public `https://` URLs only.
+- Extensions never supply HTML, JavaScript, CSS, or SwiftUI payloads.
+
 ## Mapping existing features and reference extensions
 
 | Current Cargo code | Target home |
@@ -660,7 +837,7 @@ resident-saved views:
 
 1. Trakt or Letterboxd extension (`catalogs` plus `playback.completed` hook): adds curated lists to Discover and scrobbles watched movies and episodes from Cargo playback.
 2. Internet Archive or Rclone watch-folder extension (`titleActions` plus `jobs` into `_Inbox`): searches public-domain films or syncs a local folder into `_Inbox` and reports progress in `Activity`.
-3. Public-broadcaster documentary extension (`videoSources` plus `catalogs`, #451): serves ARTE.tv, NHK World-Japan, MediathekViewWeb, Internet Archive, Vimeo Staff Picks, and optional US-routed PBS.org (NOVA, Frontline, Nature) through the generic Video Discover mix and Play now HLS relay, with zero broadcaster code in Cargo core.
+3. Public-broadcaster documentary extension (`destinations`, `videoSources`, and `catalogs`, #451): serves ARTE.tv, NHK World-Japan, MediathekViewWeb, Internet Archive, Vimeo Staff Picks, and optional US-routed PBS.org (NOVA, Frontline, Nature) through topic portals, duration facets, anthology episode browsing, the generic Video Discover mix, and the Play now HLS relay, with zero broadcaster code in Cargo core.
 
 ## Phased implementation plan
 
@@ -678,7 +855,7 @@ Dec 3 prototype commits implementing Steps 1 and 2 (`60151fc`, `fe635e3`, `4388a
 
 ## Non-goals
 
-- Custom UI rendering, HTML views, or extension-supplied SwiftUI screens.
+- Custom UI rendering, HTML views, or extension-supplied SwiftUI screens (extensions supply only declarative JSON sections and facets rendered natively by Cargo).
 - A generic remote filesystem browser in Cargo core.
 - In-process dynamic library or Swift `.bundle` loading.
 - Exposing local SSD paths, security-scoped bookmarks, or resident credentials to extensions.
@@ -686,5 +863,5 @@ Dec 3 prototype commits implementing Steps 1 and 2 (`60151fc`, `fe635e3`, `4388a
 ## Consequences
 
 - Near-term development focuses on personal Cargo features and reliability rather than breaking apart existing integrations prematurely.
-- Every extension and extensible Discover prerequisite (`#395` through `#400`, plus `#449`, `#450`, and `#451`) stays tracked in milestone `Later` without `ready-for-agent` or `needs-triage` labels so automation skips it until mz chooses to open it.
+- Every extension and extensible Discover prerequisite (`#395` through `#400`, plus `#449`, `#450`, `#451`, and `#453`) stays tracked in milestone `Later` without `ready-for-agent` or `needs-triage` labels so automation skips it until mz chooses to open it.
 - Step 1 (`#395`) brings immediate standalone value to local Theater shares and `_Inbox` subtitle imports whenever needed.
