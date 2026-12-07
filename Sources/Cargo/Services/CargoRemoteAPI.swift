@@ -226,6 +226,7 @@ final class CargoRemoteAPIRouter {
     private let presenceRegistry: CargoRemotePresenceRegistry
     private let playerRegistry: CargoRemotePlayerRegistry
     private let playbackSessions: CargoPlaybackSessionStore
+    private let streamRoute: CargoPlaybackStreamRoute
     private let knownScreens: CargoKnownScreens
     private let screenPairings: CargoScreenPairingStore
     private let waker: CargoScreenWaking?
@@ -287,6 +288,7 @@ final class CargoRemoteAPIRouter {
         players.onChange = { [eventFeed] in eventFeed.publish() }
         players.keepsQueue = { [knownScreens] in knownScreens.contains($0) }
         self.playbackSessions = playbackSessions
+        self.streamRoute = CargoPlaybackStreamRoute(sessions: playbackSessions)
         self.encoder = JSONEncoder()
         self.encoder.dateEncodingStrategy = .iso8601
         self.encoder.outputFormatting = [.sortedKeys]
@@ -546,7 +548,7 @@ final class CargoRemoteAPIRouter {
             )
         case let path where path.hasPrefix("/v1/playback/stream/"):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return try await playbackStream(request, requestID: requestID)
+            return try await streamRoute.serve(request, requestID: requestID)
         case "/v1/discover/search":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await search(request, requestID: requestID)
@@ -992,184 +994,6 @@ final class CargoRemoteAPIRouter {
             playbackWriters[session.progressID] = writer
         }
         return success(result, requestID: requestID)
-    }
-
-    private func playbackStream(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
-        guard let sessionID = request.queryValue(named: "session"),
-              let record = await playbackSessions.record(for: sessionID) else {
-            throw CargoRemoteAPIError.playbackSessionGone
-        }
-        let resource = String(request.path.dropFirst("/v1/playback/stream/".count))
-
-        if record.youtube?.isLive == true {
-            return try await liveStream(resource: resource, record: record, requestID: requestID)
-        }
-
-        if resource == "master.m3u8" {
-            guard record.mode == .hls else { throw CargoRemoteAPIError.notFound }
-            return dataResponse(
-                statusCode: 200,
-                requestID: requestID,
-                data: Data(masterPlaylist(for: record).utf8),
-                contentType: "application/vnd.apple.mpegurl"
-            )
-        }
-
-        if resource == "playlist.m3u8" {
-            guard record.mode == .hls,
-                  let playlist = await playbackSessions.hlsPlaylist(for: record.id) else {
-                throw CargoRemoteAPIError.playbackUnavailable("The resident could not load the HLS playlist.")
-            }
-            return dataResponse(
-                statusCode: 200,
-                requestID: requestID,
-                data: Data(playlist.utf8),
-                contentType: "application/vnd.apple.mpegurl"
-            )
-        }
-
-        if resource.hasPrefix("subtitles/"), resource.hasSuffix(".m3u8") {
-            let trackID = String(resource.dropFirst("subtitles/".count).dropLast(".m3u8".count))
-            guard let playlist = await playbackSessions.subtitlePlaylist(for: record.id, trackID: trackID) else {
-                throw CargoRemoteAPIError.notFound
-            }
-            return dataResponse(statusCode: 200, requestID: requestID, data: Data(playlist.utf8), contentType: "application/vnd.apple.mpegurl")
-        }
-
-        if resource.hasPrefix("subtitles/"), resource.hasSuffix(".vtt") {
-            let trackID = String(resource.dropFirst("subtitles/".count).dropLast(".vtt".count))
-            guard let data = await playbackSessions.webVTTData(for: record.id, trackID: trackID) else {
-                throw CargoRemoteAPIError.notFound
-            }
-            return dataResponse(statusCode: 200, requestID: requestID, data: data, contentType: "text/vtt; charset=utf-8")
-        }
-
-        if resource.hasPrefix("media."), record.mode == .direct,
-           resource == "media.\(record.fileURL.pathExtension.lowercased())" {
-            return try fileResponse(
-                request,
-                requestID: requestID,
-                fileURL: record.fileURL,
-                contentType: Self.mediaContentType(for: record.fileURL)
-            )
-        }
-
-        guard record.mode == .hls,
-              CargoHLSPlan.segmentIndex(fromName: resource) != nil,
-              let fileURL = await playbackSessions.hlsFileURL(for: record.id, name: resource) else {
-            throw CargoRemoteAPIError.notFound
-        }
-        return try fileResponse(request, requestID: requestID, fileURL: fileURL, contentType: "video/mp2t")
-    }
-
-    /// The media requests of a live YouTube session: the master playlist, the two media playlists and
-    /// each segment. The resident fetches every one of them from YouTube at the request.
-    private func liveStream(
-        resource: String, record: CargoPlaybackSessionRecord, requestID: String
-    ) async throws -> CargoAPIResponse {
-        let playlistType = "application/vnd.apple.mpegurl"
-        if resource == "master.m3u8" {
-            guard let text = await playbackSessions.liveMasterPlaylist(for: record.id) else { throw CargoRemoteAPIError.notFound }
-            return dataResponse(statusCode: 200, requestID: requestID, data: Data(text.utf8), contentType: playlistType)
-        }
-        if let track = CargoYouTubeLive.track(ofPlaylistName: resource) {
-            guard let text = await playbackSessions.livePlaylist(for: record.id, track: track) else {
-                throw CargoRemoteAPIError.playbackUnavailable("The resident could not load the live playlist from YouTube.")
-            }
-            return dataResponse(statusCode: 200, requestID: requestID, data: Data(text.utf8), contentType: playlistType)
-        }
-        guard CargoYouTubeLive.track(ofSegmentName: resource) != nil else { throw CargoRemoteAPIError.notFound }
-        guard let segment = await playbackSessions.liveSegment(for: record.id, name: resource) else {
-            throw CargoRemoteAPIError.notFound
-        }
-        return dataResponse(statusCode: 200, requestID: requestID, data: segment.data, contentType: segment.contentType)
-    }
-
-    private func masterPlaylist(for record: CargoPlaybackSessionRecord) -> String {
-        var lines = ["#EXTM3U", "#EXT-X-VERSION:3"]
-        if !record.subtitleTracks.isEmpty {
-            for track in record.subtitleTracks {
-                let name = track.label
-                    .replacingOccurrences(of: "\\", with: "\\\\")
-                    .replacingOccurrences(of: "\"", with: "\\\"")
-                let language = track.language.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
-                lines.append(
-                    "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",NAME=\"\(name)\",LANGUAGE=\"\(language)\",DEFAULT=NO,AUTOSELECT=YES,URI=\"/v1/playback/stream/subtitles/\(track.id).m3u8?session=\(record.id)\""
-                )
-            }
-            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000,SUBTITLES=\"captions\"")
-        } else {
-            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000")
-        }
-        lines.append("/v1/playback/stream/playlist.m3u8?session=\(record.id)")
-        return lines.joined(separator: "\n") + "\n"
-    }
-
-    private func fileResponse(
-        _ request: CargoAPIRequest,
-        requestID: String,
-        fileURL: URL,
-        contentType: String
-    ) throws -> CargoAPIResponse {
-        let size = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        guard size > 0 else {
-            throw CargoRemoteAPIError.playbackUnavailable("This media file is empty or unavailable.")
-        }
-        var headers = playbackHeaders
-        headers["Accept-Ranges"] = "bytes"
-
-        switch TheaterByteRange.parse(header: request.headers["range"], fileSize: size) {
-        case .unsatisfiable:
-            headers["Content-Range"] = "bytes */\(size)"
-            return CargoAPIResponse(statusCode: 416, requestID: requestID, body: Data(), contentType: contentType, headers: headers)
-        case .full(let offset, let length):
-            headers["Content-Length"] = String(length)
-            let slice = TheaterFileSlice(fileURL: fileURL, offset: offset, length: length, totalSize: size)
-            return CargoAPIResponse(
-                statusCode: 200,
-                requestID: requestID,
-                body: Data(),
-                contentType: contentType,
-                headers: headers,
-                fileSlice: request.method == "HEAD" ? nil : slice
-            )
-        case .partial(let offset, let length):
-            headers["Content-Range"] = "bytes \(offset)-\(offset + length - 1)/\(size)"
-            headers["Content-Length"] = String(length)
-            let slice = TheaterFileSlice(fileURL: fileURL, offset: offset, length: length, totalSize: size)
-            return CargoAPIResponse(
-                statusCode: 206,
-                requestID: requestID,
-                body: Data(),
-                contentType: contentType,
-                headers: headers,
-                fileSlice: request.method == "HEAD" ? nil : slice
-            )
-        }
-    }
-
-    private func dataResponse(statusCode: Int, requestID: String, data: Data, contentType: String) -> CargoAPIResponse {
-        var headers = playbackHeaders
-        headers["Content-Length"] = String(data.count)
-        return CargoAPIResponse(statusCode: statusCode, requestID: requestID, body: data, contentType: contentType, headers: headers)
-    }
-
-    private var playbackHeaders: [String: String] {
-        [
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-            "X-Robots-Tag": "noindex, nofollow, noarchive"
-        ]
-    }
-
-    private static func mediaContentType(for fileURL: URL) -> String {
-        switch fileURL.pathExtension.lowercased() {
-        case "m4v": "video/x-m4v"
-        case "mov": "video/quicktime"
-        case "mp4": "video/mp4"
-        default: "application/octet-stream"
-        }
     }
 
     private func search(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

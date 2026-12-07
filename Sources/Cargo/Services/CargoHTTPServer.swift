@@ -33,7 +33,8 @@ final class CargoHTTPServer: @unchecked Sendable {
         self.configuration = configuration
         self.streamMetrics = streamMetrics
         self.responder = responder
-        self.group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        // Two loops, so a slow answer on one connection cannot hold a media write on another.
+        self.group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
     }
 
     var localAddress: SocketAddress? {
