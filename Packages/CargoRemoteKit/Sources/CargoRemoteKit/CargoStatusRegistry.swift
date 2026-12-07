@@ -186,7 +186,7 @@ extension CargoStatusLabel {
     ]
 
     /// The seeders of a release row: "12 seeders", or No Seeders.
-    public static func seeders(_ count: Int) -> CargoStatusLabel {
+    public static func seeders(_ count: Int64) -> CargoStatusLabel {
         count > 0 ? CargoStatusLabel("\(count) seeders", .success) : CargoStatusLabel("No Seeders", .neutral)
     }
 
