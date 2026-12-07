@@ -218,8 +218,7 @@ struct CargoTVOSGetTitleView: View {
                 personal: hit.personalTitle,
                 state: model.pageState(for: hit),
                 watchlist: { saved in Task { await model.setOnWatchlist(hit, saved: saved) } },
-                fallbackPrimary: CargoTitleMenu.get,
-                trailer: playTrailer
+                fallbackPrimary: CargoTitleMenu.get
             ) { item in
                 primaryButton(item)
                     .focused($focus, equals: .primary)

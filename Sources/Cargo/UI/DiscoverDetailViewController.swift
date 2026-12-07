@@ -79,15 +79,17 @@ final class DiscoverDetailViewController: NSViewController {
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let provenanceLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    /// The action row of the page: the primary button, the Watchlist button and one More menu, as on
+    /// The action row of the page: the primary button, the Watch Status button and one More menu, as on
     /// iPhone and Apple TV (`CargoTitleMenu.pageRow`).
-    private lazy var primaryActions = CargoWrappingView(views: [primaryButton, watchlistButton, moreButton])
+    private lazy var primaryActions = CargoWrappingView(views: [primaryButton, watchStatusButton, moreButton])
     private lazy var actionStack = CargoWrappingView(views: [sendButton, shareEpisodeTheaterButton])
     private let primaryButton = NSButton(title: "Get", target: nil, action: nil)
     private let moreButton = NSButton(title: "", target: nil, action: nil)
-    private let watchlistButton = NSButton(title: "", target: nil, action: nil)
-    /// What the Watchlist button runs. Nil hides the button.
-    private var watchlistAction: RowAction?
+    /// The bookmark button. Its menu holds every watch action of the title.
+    private let watchStatusButton = NSButton(title: "", target: nil, action: nil)
+    /// The capsule on the artwork that plays the trailer. A click anywhere on the artwork plays it too.
+    private let trailerButton = NSButton(title: CargoTrailerPlay.item.title, target: nil, action: nil)
+    private lazy var trailerClick = NSClickGestureRecognizer(target: self, action: #selector(openTrailer))
     /// What the primary button does, from `CargoTitleMenu.pageRow`.
     private var primaryAction: CargoTitleAction = .get
     private let sectionsStack = NSStackView()
@@ -254,6 +256,24 @@ final class DiscoverDetailViewController: NSViewController {
         backdropView.translatesAutoresizingMaskIntoConstraints = false
         backdropView.isHidden = true
 
+        // The artwork plays the trailer, as on iPhone and Apple TV.
+        trailerButton.bezelStyle = .push
+        trailerButton.controlSize = .large
+        trailerButton.image = Theme.symbol("play.fill", pointSize: 12, weight: .semibold)
+        trailerButton.imagePosition = .imageLeading
+        trailerButton.setAccessibilityLabel(CargoTrailerPlay.accessibilityLabel)
+        trailerButton.target = self
+        trailerButton.action = #selector(openTrailer)
+        trailerButton.isHidden = true
+        trailerButton.translatesAutoresizingMaskIntoConstraints = false
+        backdropView.addSubview(trailerButton)
+        NSLayoutConstraint.activate([
+            trailerButton.centerXAnchor.constraint(equalTo: backdropView.centerXAnchor),
+            trailerButton.centerYAnchor.constraint(equalTo: backdropView.centerYAnchor),
+        ])
+        trailerClick.isEnabled = false
+        backdropView.addGestureRecognizer(trailerClick)
+
         titleLabel.font = .systemFont(ofSize: 26, weight: .bold)
         originalTitleLabel.isHidden = true
         originalTitleLabel.preferredMaxLayoutWidth = 520
@@ -325,12 +345,16 @@ final class DiscoverDetailViewController: NSViewController {
         primaryButton.target = self
         primaryButton.action = #selector(runPrimaryAction(_:))
 
-        watchlistButton.bezelStyle = .push
-        watchlistButton.controlSize = .regular
-        watchlistButton.imagePosition = .imageLeading
-        watchlistButton.isHidden = true
-        watchlistButton.target = self
-        watchlistButton.action = #selector(runWatchlistAction)
+        watchStatusButton.bezelStyle = .push
+        watchStatusButton.controlSize = .regular
+        watchStatusButton.title = ""
+        watchStatusButton.image = Theme.symbol("bookmark", pointSize: 13, weight: .medium)
+        watchStatusButton.imagePosition = .imageOnly
+        watchStatusButton.isHidden = true
+        watchStatusButton.setAccessibilityLabel(CargoTitleMenu.watchStatusTitle)
+        watchStatusButton.toolTip = CargoTitleMenu.watchStatusTitle
+        watchStatusButton.target = self
+        watchStatusButton.action = #selector(showWatchStatusMenu(_:))
 
         moreButton.bezelStyle = .push
         moreButton.controlSize = .regular
@@ -702,7 +726,7 @@ final class DiscoverDetailViewController: NSViewController {
         let isLoading = pendingDetailRequests > 0 && imdbLiteTitle == nil
         let synopsis = tmdbMetadata?.overview ?? seed.overview
         let hasSynopsis = synopsis?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        backdropView.isHidden = !isLoading && imdbLiteTitle?.backdropURL.flatMap(URL.init(string:)) == nil
+        backdropView.isHidden = !isLoading && imdbLiteTitle?.backdropURL.flatMap(URL.init(string:)) == nil && !hasTrailer
         factsSkeleton.isHidden = !isLoading
         synopsisSkeleton.isHidden = !isLoading || hasSynopsis
         overviewLabel.isHidden = isLoading && !hasSynopsis
@@ -721,7 +745,13 @@ final class DiscoverDetailViewController: NSViewController {
         if let url = loaded.backdropURL.flatMap(URL.init(string:)) {
             loadPoster(url, into: backdropView)
             backdropView.isHidden = false
+        } else if loaded.trailerURL != nil {
+            // No backdrop: the poster carries the trailer button, as on iPhone.
+            loadPoster(loaded.posterURL.flatMap(URL.init(string:)) ?? seed.posterURL, into: backdropView)
+            backdropView.isHidden = false
         }
+        trailerButton.isHidden = loaded.trailerURL == nil
+        trailerClick.isEnabled = loaded.trailerURL != nil
 
         if let originalTitle = presentation.displayOriginalTitle {
             originalTitleLabel.stringValue = originalTitle
@@ -809,7 +839,6 @@ final class DiscoverDetailViewController: NSViewController {
         var handlers: [CargoTitleAction: @MainActor () -> Void] = [
             .findReleases: { [weak self] in self?.searchReleases() }
         ]
-        if hasTrailer { handlers[.watchTrailer] = { [weak self] in self?.openTrailer() } }
         if onShareInTheater != nil { handlers[.shareInTheater] = { [weak self] in self?.shareInTheater() } }
         if isSeries, subscriptionIsAvailable {
             handlers[.follow] = { [weak self] in self?.toggleSubscription() }
@@ -837,13 +866,11 @@ final class DiscoverDetailViewController: NSViewController {
         } else {
             primaryButton.isHidden = true
         }
-        watchlistAction = actions.watchlist?.action
-        if let item = actions.watchlist?.item {
-            watchlistButton.isHidden = false
-            watchlistButton.title = item.title
-            watchlistButton.image = Theme.symbol(item.symbolName, pointSize: 12, weight: .medium)
+        if let watchStatus = actions.watchStatus {
+            watchStatusButton.isHidden = false
+            watchStatusButton.image = Theme.symbol(watchStatus.symbolName, pointSize: 13, weight: .medium)
         } else {
-            watchlistButton.isHidden = true
+            watchStatusButton.isHidden = true
         }
     }
 
@@ -864,8 +891,10 @@ final class DiscoverDetailViewController: NSViewController {
         }
     }
 
-    @objc private func runWatchlistAction() {
-        watchlistAction?.handler()
+    @objc private func showWatchStatusMenu(_ sender: NSButton) {
+        guard let actions = pageActions.watchStatus?.actions else { return }
+        let menu = NSMenu(rowActions: actions)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
     }
 
     @objc private func showMoreMenu(_ sender: NSButton) {

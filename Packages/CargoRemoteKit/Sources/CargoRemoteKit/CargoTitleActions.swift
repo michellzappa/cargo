@@ -20,6 +20,8 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case extensionAction
     /// Page extras. `CargoTitleMenu.sections` never lists them. Only `pageActions` does.
     case findReleases
+    /// The trailer. No menu lists it: the title artwork plays it on every platform
+    /// (`CargoTrailerPlay`). The case names the artwork button.
     case watchTrailer
     case startOver
 }
@@ -60,7 +62,7 @@ public struct CargoTitleMenuSection: Equatable, Identifiable, Sendable {
         case open
         /// The "Watch Status" submenu: Watchlist or Dismiss, Watched, Not Interested, Log Another Watch.
         case watchStatus
-        /// Page extras: Start Over, Find Releases, Watch Trailer. Only `pageActions` returns this section.
+        /// Page extras: Start Over, Find Releases. Only `pageActions` returns this section.
         case page
         /// The title actions of the extensions, for a title outside the Library. Empty with no extension.
         case extensions
@@ -109,7 +111,7 @@ public enum CargoTitleMenu {
     ///
     /// - Start Over: when `supported` has it and the title has progress.
     /// - Find Releases: when `supported` has it and the title is in the Library.
-    /// - Watch Trailer: when `supported` has it. The page adds it only when a trailer exists.
+    /// - Watch Trailer is never listed. The title artwork plays the trailer.
     public static func pageActions(
         for state: CargoTitleState, supported: Set<CargoTitleAction>,
         extensionActions: [CargoTitleExtensionAction] = [],
@@ -132,23 +134,32 @@ public enum CargoTitleMenu {
         var extras: [CargoTitleMenuItem] = []
         if supported.contains(.startOver), state.canResume { extras.append(startOver) }
         if supported.contains(.findReleases), state.isInLibrary { extras.append(findReleases) }
-        if supported.contains(.watchTrailer) { extras.append(watchTrailer) }
         if !extras.isEmpty {
             sections.insert(CargoTitleMenuSection(kind: .page, title: nil, symbolName: nil, items: extras), at: 0)
         }
         return (primary, sections)
     }
 
+    /// The name and accessibility label of the Watch Status button and submenu.
+    public static let watchStatusTitle = "Watch Status"
+
+    /// The symbol of the Watch Status button: `bookmark.fill` when the title is on the Watchlist,
+    /// watched or Not Interested, else `bookmark`.
+    public static func watchStatusSymbol(for state: CargoTitleState) -> String {
+        let isSet = state.onWatchlist || state.savedInCargo || state.isWatched || state.isNotInterested
+        return isSet ? "bookmark.fill" : "bookmark"
+    }
+
     /// The action row of a title page on every platform, in this order: the primary button, the
-    /// Watchlist button, and one More menu. One route per `CargoTitleRef` shows this row.
+    /// Watch Status button, and one More menu. One route per `CargoTitleRef` shows this row.
     ///
     /// - Primary: Play or Resume for a title in the Library, with `playTitle` when the page knows
     ///   what plays ("Resume S2 E4"). Else the live transfer stage while Cargo moves the title
     ///   ("Downloading 40%"), else Get. The page keeps the same button through the whole change.
-    /// - Watchlist: a button for a title that is not in the Library, when Cargo can change it.
-    ///   A title in the Library gets no Add to Watchlist. A saved title in the Library keeps
-    ///   Remove from Watchlist in the More menu.
-    /// - More: `pageActions(for:supported:cleanup:)` without the Watchlist button.
+    /// - Watch Status: one bookmark button with a menu that holds every watch action of the title
+    ///   (the Watch Status section of `sections(for:supported:)`). A title in the Library gets no
+    ///   Add to Watchlist. A saved title in the Library keeps Remove from Watchlist.
+    /// - More: `pageActions(for:supported:cleanup:)` without the Watch Status section.
     public static func pageRow(
         for state: CargoTitleState, supported: Set<CargoTitleAction>, playTitle: String? = nil,
         extensionActions: [CargoTitleExtensionAction] = [],
@@ -174,27 +185,21 @@ public enum CargoTitleMenu {
             isWorking = true
         }
 
-        var watchlist: CargoTitleMenuItem?
+        var watchStatus: CargoTitleMenuSection?
         var more: [CargoTitleMenuSection] = []
         for section in page.more {
-            var items = section.items
-            if let index = items.firstIndex(where: { $0.action == .watchlist }) {
-                if !owned {
-                    let item = items.remove(at: index)
-                    watchlist = CargoTitleMenuItem(
-                        action: .watchlist, title: item.title,
-                        symbolName: state.savedInCargo ? "checkmark" : "plus", isDestructive: false
-                    )
-                } else if !state.savedInCargo {
-                    items.remove(at: index)
-                }
+            guard section.kind == .watchStatus else {
+                more.append(section)
+                continue
             }
+            // A title in the Library gets no Add to Watchlist.
+            let items = section.items.filter { $0.action != .watchlist || !owned || state.savedInCargo }
             guard !items.isEmpty else { continue }
-            more.append(CargoTitleMenuSection(
-                kind: section.kind, title: section.title, symbolName: section.symbolName, items: items
-            ))
+            watchStatus = CargoTitleMenuSection(
+                kind: .watchStatus, title: watchStatusTitle, symbolName: watchStatusSymbol(for: state), items: items
+            )
         }
-        return CargoTitlePageRow(primary: primary, isWorking: isWorking, watchlist: watchlist, more: more)
+        return CargoTitlePageRow(primary: primary, isWorking: isWorking, watchStatus: watchStatus, more: more)
     }
 
     /// The sections for a title, in menu order: primary (Play, Resume or Get), open, Watch Status
@@ -271,7 +276,7 @@ public enum CargoTitleMenu {
             CargoTitleMenuSection(kind: .primary, title: nil, symbolName: nil, items: primary.compactMap { $0 }),
             CargoTitleMenuSection(kind: .open, title: nil, symbolName: nil, items: [item(.open, "Open", "info.circle")].compactMap { $0 }),
             CargoTitleMenuSection(kind: .extensions, title: nil, symbolName: nil, items: extensions),
-            CargoTitleMenuSection(kind: .watchStatus, title: "Watch Status", symbolName: "bookmark", items: status.compactMap { $0 }),
+            CargoTitleMenuSection(kind: .watchStatus, title: watchStatusTitle, symbolName: "bookmark", items: status.compactMap { $0 }),
             CargoTitleMenuSection(kind: .more, title: nil, symbolName: nil, items: more.compactMap { $0 }),
         ]
         return sections.filter { !$0.items.isEmpty }
@@ -296,24 +301,25 @@ public enum CargoTitleMenu {
     }
 }
 
-/// The action row of a title page: primary, Watchlist, More. `CargoTitleMenu.pageRow` builds it.
+/// The action row of a title page: primary, Watch Status, More. `CargoTitleMenu.pageRow` builds it.
 public struct CargoTitlePageRow: Equatable, Sendable {
     /// Play, Resume, Get, or the transfer stage. Nil when the page can run none of them.
     public let primary: CargoTitleMenuItem?
     /// True while the primary button shows the transfer stage. The button then runs no Get.
     public let isWorking: Bool
-    /// The Watchlist button: "Add to Watchlist" or "Remove from Watchlist". Nil hides it.
-    public let watchlist: CargoTitleMenuItem?
+    /// The Watch Status button: a bookmark (`symbolName`, filled when the title has a watch state)
+    /// with a menu of every watch action (`items`). Nil hides it.
+    public let watchStatus: CargoTitleMenuSection?
     /// The More menu.
     public let more: [CargoTitleMenuSection]
 
     public init(
-        primary: CargoTitleMenuItem?, isWorking: Bool = false, watchlist: CargoTitleMenuItem? = nil,
+        primary: CargoTitleMenuItem?, isWorking: Bool = false, watchStatus: CargoTitleMenuSection? = nil,
         more: [CargoTitleMenuSection] = []
     ) {
         self.primary = primary
         self.isWorking = isWorking
-        self.watchlist = watchlist
+        self.watchStatus = watchStatus
         self.more = more
     }
 }

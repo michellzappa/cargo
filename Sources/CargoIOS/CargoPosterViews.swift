@@ -1022,7 +1022,7 @@ struct CargoTitleDetailView: View {
         return (item, next)
     }
 
-    /// Primary, Watchlist, More: the same row and order as on Mac and Apple TV (`CargoTitleMenu.pageRow`).
+    /// Primary, Watch Status, More: the same row and order as on Mac and Apple TV (`CargoTitleMenu.pageRow`).
     @ViewBuilder
     private var titleActions: some View {
         let canFindReleases = model.isConnected || hasReleaseAction
@@ -1032,7 +1032,7 @@ struct CargoTitleDetailView: View {
         let hasLibraryTitle = resolvedLibraryItem != nil || state?.isInLibrary == true
         let watchlistHit = resolvedBookmarkHit ?? personalTitle?.watchlistHit
         let row = state.map { state -> CargoTitlePageRow in
-            var supported: Set<CargoTitleAction> = [.play, .watched, .notInterested]
+            var supported: Set<CargoTitleAction> = [.play, .dismiss, .watched, .notInterested, .logAnotherWatch]
             if canFindReleases { supported.insert(.get) }
             if watchlistHit != nil { supported.insert(.watchlist) }
             let playTitle = target.map { $0.next.playTitle(isSeries: $0.item.kind == .show) }
@@ -1041,7 +1041,7 @@ struct CargoTitleDetailView: View {
         let showGet = canFindReleases && !hasLibraryTitle
         let showMore = state != nil || (hasLibraryTitle && canFindReleases)
 
-        if target != nil || showGet || row?.watchlist != nil || showMore {
+        if target != nil || showGet || row?.watchStatus != nil || showMore {
             HStack(spacing: 8) {
                 if let target {
                     CargoPlayButton(
@@ -1072,17 +1072,19 @@ struct CargoTitleDetailView: View {
                     .accessibilityHint("Finds releases for this title")
                 }
 
-                if let item = row?.watchlist, let watchlistHit, let personalTitle {
-                    Button {
-                        model.toggleWatchlist(watchlistHit, title: personalTitle, saved: state?.savedInCargo == true)
+                if let watchStatus = row?.watchStatus {
+                    Menu {
+                        CargoTitleMenuView(
+                            title: personalTitle, hit: resolvedBookmarkHit,
+                            showsRewatch: true, isWatchStatus: true, pageState: state
+                        )
                     } label: {
-                        Image(systemName: item.symbolName)
+                        Image(systemName: watchStatus.symbolName ?? "bookmark")
                             .frame(minWidth: 34, minHeight: 34)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.roundedRectangle(radius: 12))
-                    .accessibilityLabel(item.title)
-                    .disabled(!model.isConnected)
+                    .accessibilityLabel(CargoTitleMenu.watchStatusTitle)
                 }
 
                 if showMore {
@@ -1110,8 +1112,7 @@ struct CargoTitleDetailView: View {
     private func pageHandlers(canFindReleases: Bool) -> [CargoTitleAction: () -> Void] {
         var handlers: [CargoTitleAction: () -> Void] = [:]
         if canFindReleases { handlers[.findReleases] = findReleases }
-        // The artwork button plays the same trailer. `CargoTitleMenu.pageActions` lists it in More.
-        if trailerRequest != nil { handlers[.watchTrailer] = { showingTrailer = true } }
+        // The artwork button plays the trailer. No menu lists it.
         return handlers
     }
 
@@ -1169,7 +1170,7 @@ struct CargoTitleDetailView: View {
         } label: {
             artwork()
                 .overlay {
-                    Label(CargoTitleMenu.watchTrailer.title, systemImage: "play.fill")
+                    Label(CargoTrailerPlay.item.title, systemImage: "play.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -1180,7 +1181,7 @@ struct CargoTitleDetailView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Play trailer")
+        .accessibilityLabel(CargoTrailerPlay.accessibilityLabel)
     }
 
     private func capsuleChip(_ text: String) -> some View {

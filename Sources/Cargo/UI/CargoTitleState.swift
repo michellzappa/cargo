@@ -1,12 +1,13 @@
 import AppKit
 import CargoRemoteKit
 
-/// The action row of a Mac title page: primary, Watchlist, More.
+/// The action row of a Mac title page: primary, Watch Status, More.
 struct CargoMacTitlePageActions {
     let primary: CargoTitleMenuItem?
     /// The primary button shows the transfer stage and runs nothing.
     let isWorking: Bool
-    let watchlist: (item: CargoTitleMenuItem, action: RowAction)?
+    /// The Watch Status button: its bookmark symbol and its menu. Nil hides the button.
+    let watchStatus: (symbolName: String, actions: [RowAction])?
     let more: [RowAction]
 }
 
@@ -87,7 +88,7 @@ extension CargoCoordinator {
     }
 
     /// The action row of a title page on the Mac, from `CargoTitleMenu.pageRow`: the primary item for the
-    /// page's main button, the Watchlist button, and the More menu as row actions. `handlers` are the actions
+    /// page's main button, the Watch Status button and its menu, and the More menu as row actions. `handlers` are the actions
     /// only the page can run. An action with no handler is not offered. The menu item names come from the
     /// package. `stage` is the transfer stage the page found, and `playTitle` names what Play starts.
     func titlePageActions(
@@ -95,16 +96,12 @@ extension CargoCoordinator {
         stage: CargoTitleStage = .none, playTitle: String? = nil,
         handlers: [CargoTitleAction: @MainActor () -> Void]
     ) -> CargoMacTitlePageActions {
-        // Open and Trash have no place on the page: the page is the open title.
+        // Open and Trash have no place on the page: the page is the open title. The artwork plays the trailer.
         var supported = Set(CargoTitleAction.allCases)
-        supported.subtract([.open, .trash, .startOver])
-        if handlers[.watchTrailer] == nil { supported.remove(.watchTrailer) }
+        supported.subtract([.open, .trash, .startOver, .watchTrailer])
         guard let title, var state = titleState(for: title) else {
-            // No identity yet: the page can still offer Get and the trailer.
-            let trailer = handlers[.watchTrailer].map {
-                [RowAction(title: CargoTitleMenu.watchTrailer.title, handler: $0)]
-            }
-            return CargoMacTitlePageActions(primary: CargoTitleMenu.get, isWorking: false, watchlist: nil, more: trailer ?? [])
+            // No identity yet: the page can still offer Get.
+            return CargoMacTitlePageActions(primary: CargoTitleMenu.get, isWorking: false, watchStatus: nil, more: [])
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
         if state.stage == .none { state.stage = stage }
@@ -118,11 +115,12 @@ extension CargoCoordinator {
                 supplied[item.action] = [RowAction(title: item.title, handler: handler)]
             }
         }
-        let watchlist = row.watchlist.flatMap { item in
-            stateAction(item, title: title, state: state, hit: hit).map { (item: item, action: $0) }
+        let watchStatus = row.watchStatus.flatMap { section -> (symbolName: String, actions: [RowAction])? in
+            let actions = rowActions([section], title: title, state: state, hit: hit, supplied: supplied, flat: true)
+            return actions.isEmpty ? nil : (section.symbolName ?? "bookmark", actions)
         }
         return CargoMacTitlePageActions(
-            primary: row.primary, isWorking: row.isWorking, watchlist: watchlist,
+            primary: row.primary, isWorking: row.isWorking, watchStatus: watchStatus,
             more: rowActions(row.more, title: title, state: state, hit: hit, supplied: supplied)
         )
     }
@@ -158,7 +156,7 @@ extension CargoCoordinator {
     private func rowActions(
         _ sections: [CargoTitleMenuSection], title: CargoPersonalTitle, state: CargoTitleState,
         hit: CargoIMDbLiteSearchHit?, supplied: [CargoTitleAction: [RowAction]],
-        named: [CargoTitleAction: (CargoTitleMenuItem) -> RowAction] = [:]
+        named: [CargoTitleAction: (CargoTitleMenuItem) -> RowAction] = [:], flat: Bool = false
     ) -> [RowAction] {
         var actions: [RowAction] = []
         for section in sections {
@@ -173,7 +171,8 @@ extension CargoCoordinator {
                 }
             }
             guard !rows.isEmpty else { continue }
-            if let name = section.title {
+            // `flat` lists a submenu's items in place, for the menu of the Watch Status button.
+            if let name = section.title, !flat {
                 rows = [RowAction(title: name, children: rows) {}]
             }
             // One separator between sections, as on every platform.

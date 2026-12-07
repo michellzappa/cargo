@@ -327,8 +327,7 @@ struct CargoTVOSTitleDetailView: View {
             fallbackPrimary: CargoTitleMenu.play,
             startOver: startOver,
             // The title hides in every list at once, so its page closes too.
-            trash: (item: item, onQueued: { dismiss() }),
-            trailer: playTrailer
+            trash: (item: item, onQueued: { dismiss() })
         ) { primary in
             Button {
                 Task { await model.play(item, episode: next.episode) }

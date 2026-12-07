@@ -217,7 +217,7 @@ list holds the reason.
 | Theater links, the Inbox, History, Health, disk and logs are not on the Apple TV. | Apple TV | They manage the library. The Apple TV job is to watch. |
 | Clients never transcode, organize or verify files. | iPhone, Apple TV | The resident does the work. Clients only play. |
 | The Top Shelf exists only on the Apple TV. | Apple TV | It is a tvOS system feature. |
-| The Apple TV plays a trailer only while YouTube is set up on the Mac, because the resident streams it like Play now. The iPhone plays it in a web view with no setup. Both play it from the artwork and list Watch Trailer in More. | Apple TV, iPhone | tvOS has no web view, so the resident streams the trailer. A focusable artwork is easy to miss, so the More menu names it too. |
+| The Apple TV plays a trailer only while YouTube is set up on the Mac, because the resident streams it like Play now. The iPhone and the Mac play it in a web view with no setup. Every platform plays it from the artwork, which carries a Watch Trailer capsule. | Apple TV, iPhone, Mac | tvOS has no web view, so the resident streams the trailer. |
 | The Mac poster view of a video shelf shows one sorted grid. The Mac list view shows the rows of the video shelf layout. | Mac | The Mac poster grid has no section headers. The list view and the channel pop-up give the rows and the channels. |
 | `cargo-mcp` tools and `cargoctl logs` exist only in the command line. | cli | They serve scripts and AI clients. Each MCP tool runs one `cargoctl` command. |
 

@@ -531,7 +531,7 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   (`RowAction.children` is the submenu), iPhone with `CargoTitleMenuView`,
   Apple TV with `CargoTVOSMenuSections` in `CargoTVOSTitleActions`,
   `CargoTVOSHitActions` and the title page More menu. The Apple TV title pages name their
-  main button, the Watchlist button and Start Over from `CargoTitleMenu.pageRow`
+  main button, the Watch Status button and Start Over from `CargoTitleMenu.pageRow`
   (`CargoTVOSTitleActionRow`). Series subscriptions match through `CargoTitleRef`
   (`series(matching:)`), on Mac and iPhone, so the Follow name and the tap agree.
   A Mac row names Follow through `titleMenu(named:)`. Apple TV has no Follow,
@@ -548,18 +548,22 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   (`CargoYouTubeChannelPage`). These pages use `videos.list`, `channels.list` and
   `playlistItems.list` only, never `search.list`, and the resident caches them 24 hours.
 - A title page shows one action row from `CargoTitleMenu.pageRow` on every platform: the
-  primary button, the Watchlist button, then one More menu. The primary button is Play or
+  primary button, the Watch Status button, then one More menu. The primary button is Play or
   Resume for a title in the Library, named with what plays (`CargoNextUp.playTitle`, such as
   "Resume S2 E4"). Else it is Get, and after a send it shows the transfer stage until Play
   replaces it, while the page stays open (`snapshot.pageState(for:title:year:)` adds the
-  stage). The Watchlist button shows only for a title that is not in the Library. The More
-  menu lists the page extras (Start Over, Find Releases, Watch Trailer) first. Never add a
-  flat button for a title action to a page. The one exception is the Keep button on the
+  stage). The Watch Status button is a bookmark (`bookmark.fill` when the title is on the
+  Watchlist, watched or Not Interested, `CargoTitleMenu.watchStatusSymbol`) whose menu holds
+  every watch action (`CargoTitlePageRow.watchStatus`). The More menu holds no watch action and
+  lists the page extras (Start Over, Find Releases) first. Never add a flat button or a "+" for
+  a title action to a page. The one exception is the Keep button on the
   Leaving Soon line (see Watched clean-up).
-- The title artwork is a second entry point for the trailer on iPhone and Apple TV. Apple TV
-  has no web view: it streams the trailer through the resident like Play now
-  (`CargoTrailerPlay`, only while `isYouTubeReady`), and focus returns to the artwork when
-  the player closes. Play or Get keeps the default focus.
+- The title artwork is the one trailer entry point on Mac, iPhone and Apple TV: a button with
+  the Watch Trailer capsule (`CargoTrailerPlay.item`) and the label "Play trailer"
+  (`CargoTrailerPlay.accessibilityLabel`). No menu lists the trailer. Apple TV has no web view:
+  it streams the trailer through the resident like Play now (`CargoTrailerPlay`, only while
+  `isYouTubeReady`), and focus returns to the artwork when the player closes. Play or Get keeps
+  the default focus.
 - Each platform has one title page per `CargoTitleRef`. Apple TV routes every poster through
   `CargoTVOSTitleRoute`, which shows the Library page while the Library has the title and the
   Get page otherwise. Mac and iPhone use one page view for every title
