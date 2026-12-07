@@ -18,6 +18,8 @@ final class CargoPersonCardView: NSView {
         self.onSelect = onSelect
         self.portraitView = PersonPortraitView(cornerRadius: 10, symbolPointSize: 28)
         super.init(frame: .zero)
+        // No hover tooltip (mz): the card shows the name and role. VoiceOver reads them.
+        let accessibilityText: String
         translatesAutoresizingMaskIntoConstraints = false
 
         portraitView.load(member.profileURL)
@@ -61,10 +63,10 @@ final class CargoPersonCardView: NSView {
                 roleLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
                 roleLabel.bottomAnchor.constraint(equalTo: bottomAnchor)
             ])
-            toolTip = "\(member.name) · \(role)"
+            accessibilityText = "\(member.name) · \(role)"
         } else {
             constraints.append(nameLabel.bottomAnchor.constraint(equalTo: bottomAnchor))
-            toolTip = member.name
+            accessibilityText = member.name
         }
 
         NSLayoutConstraint.activate(constraints)
@@ -73,7 +75,7 @@ final class CargoPersonCardView: NSView {
             let click = NSClickGestureRecognizer(target: self, action: #selector(handleClick))
             addGestureRecognizer(click)
             setAccessibilityRole(.button)
-            setAccessibilityLabel(toolTip)
+            setAccessibilityLabel(accessibilityText)
         }
     }
 

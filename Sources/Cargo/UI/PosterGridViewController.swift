@@ -362,7 +362,7 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
         titleLabel.stringValue = ""
         detailLabel.stringValue = ""
         detailLabel.isHidden = true
-        view.toolTip = nil
+        view.setAccessibilityLabel(nil)
         installMenu()
     }
 
@@ -377,7 +377,7 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
         titleLabel.stringValue = row.title
         detailLabel.stringValue = row.details.first ?? ""
         detailLabel.isHidden = row.details.first == nil
-        view.toolTip = row.title
+        view.setAccessibilityLabel(row.title)
         installMenu()
 
     }
