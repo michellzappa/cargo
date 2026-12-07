@@ -807,6 +807,27 @@ final class CargoClientModel {
         return try await api.youtubeSeeds(request)
     }
 
+    func discoverDestinations() async throws -> [CargoDestinationSummary] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discoverDestinations().destinations
+    }
+
+    func discoverDestination(_ request: CargoDestinationPageRequest) async throws -> CargoDestinationPage {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discoverDestination(request)
+    }
+
+    func extensionVideoChannel(
+        extensionID: String, sourceID: String, channelID: String, cursor: String? = nil
+    ) async throws -> CargoExtensionVideoChannelResponse {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.extensionVideoChannel(
+            extensionID: extensionID,
+            sourceID: sourceID,
+            request: CargoExtensionVideoChannelRequest(channelID: channelID, cursor: cursor)
+        )
+    }
+
     /// Removes a seed after the undo delay. The list hides it at once.
     func removeSeedWithUndo(_ seed: CargoYouTubeSeed, completion: @escaping @MainActor (CargoYouTubeSeedList?) -> Void) {
         enqueueWithUndo(.discoverSeed(seed.id)) { model in

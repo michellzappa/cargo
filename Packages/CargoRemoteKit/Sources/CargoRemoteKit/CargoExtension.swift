@@ -21,6 +21,11 @@ public enum CargoExtensionProtocol {
     public static let maxPollIntervalSeconds = 300
     public static let maxCatalogs = 24
     public static let maxVideoSources = 16
+    public static let maxDestinations = 12
+    public static let maxSections = 12
+    public static let maxFacets = 4
+    public static let maxFacetOptions = 24
+    public static let maxSectionItems = 40
     public static let maxTitleActions = 16
     public static let maxBadges = 6
     public static let maxOptions = 200
@@ -418,6 +423,7 @@ public enum CargoExtensionHookEvent: String, Codable, CaseIterable, Equatable, S
 public struct CargoExtensionCapabilities: Codable, Equatable, Sendable {
     public let catalogs: [CargoExtensionCatalog]
     public let videoSources: [CargoExtensionVideoSource]
+    public let destinations: [CargoExtensionDestination]
     public let titleActions: [CargoExtensionTitleAction]
     public let jobs: CargoExtensionJobsCapability?
     public let hooks: [CargoExtensionHookEvent]
@@ -425,12 +431,14 @@ public struct CargoExtensionCapabilities: Codable, Equatable, Sendable {
     public init(
         catalogs: [CargoExtensionCatalog] = [],
         videoSources: [CargoExtensionVideoSource] = [],
+        destinations: [CargoExtensionDestination] = [],
         titleActions: [CargoExtensionTitleAction] = [],
         jobs: CargoExtensionJobsCapability? = nil,
         hooks: [CargoExtensionHookEvent] = []
     ) {
         self.catalogs = catalogs
         self.videoSources = videoSources
+        self.destinations = destinations
         self.titleActions = titleActions
         self.jobs = jobs
         var uniqueHooks: [CargoExtensionHookEvent] = []
@@ -441,19 +449,21 @@ public struct CargoExtensionCapabilities: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case catalogs, videoSources, titleActions, jobs, hooks
+        case catalogs, videoSources, destinations, titleActions, jobs, hooks
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let catalogs = try c.decodeLossyArray(CargoExtensionCatalog.self, forKey: .catalogs)
         let videoSources = try c.decodeLossyArray(CargoExtensionVideoSource.self, forKey: .videoSources)
+        let destinations = try c.decodeLossyArray(CargoExtensionDestination.self, forKey: .destinations)
         let titleActions = try c.decodeLossyArray(CargoExtensionTitleAction.self, forKey: .titleActions)
         let jobs = try c.decodeIfPresent(CargoExtensionJobsCapability.self, forKey: .jobs)
         let rawHooks = try c.decodeIfPresent([String].self, forKey: .hooks) ?? []
         let hooks = rawHooks.compactMap(CargoExtensionHookEvent.init(rawValue:))
         self.init(
-            catalogs: catalogs, videoSources: videoSources, titleActions: titleActions, jobs: jobs, hooks: hooks
+            catalogs: catalogs, videoSources: videoSources, destinations: destinations,
+            titleActions: titleActions, jobs: jobs, hooks: hooks
         )
     }
 
@@ -461,6 +471,7 @@ public struct CargoExtensionCapabilities: Codable, Equatable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(catalogs, forKey: .catalogs)
         if !videoSources.isEmpty { try c.encode(videoSources, forKey: .videoSources) }
+        if !destinations.isEmpty { try c.encode(destinations, forKey: .destinations) }
         try c.encode(titleActions, forKey: .titleActions)
         try c.encodeIfPresent(jobs, forKey: .jobs)
         try c.encode(hooks, forKey: .hooks)
@@ -557,6 +568,15 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
             if validVideoSources.count == CargoExtensionProtocol.maxVideoSources { break }
         }
 
+        var seenDestinationIDs = Set<String>()
+        var validDestinations: [CargoExtensionDestination] = []
+        for destination in capabilities.destinations {
+            guard let clean = destination.sanitized(),
+                  seenDestinationIDs.insert(clean.id).inserted else { continue }
+            validDestinations.append(clean)
+            if validDestinations.count == CargoExtensionProtocol.maxDestinations { break }
+        }
+
         var seenActionIDs = Set<String>()
         var validActions: [CargoExtensionTitleAction] = []
         for action in capabilities.titleActions {
@@ -592,6 +612,7 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
             capabilities: CargoExtensionCapabilities(
                 catalogs: validCatalogs,
                 videoSources: validVideoSources,
+                destinations: validDestinations,
                 titleActions: validActions,
                 jobs: validJobs,
                 hooks: capabilities.hooks
@@ -1128,6 +1149,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
     public let lastError: String?
     public let catalogs: [CargoExtensionCatalog]
     public let videoSources: [CargoExtensionVideoSource]
+    public let destinations: [CargoExtensionDestination]
     public let titleActions: [CargoExtensionTitleAction]
     public let supportsJobs: Bool
     public let hooks: [CargoExtensionHookEvent]
@@ -1143,6 +1165,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         lastError: String? = nil,
         catalogs: [CargoExtensionCatalog] = [],
         videoSources: [CargoExtensionVideoSource] = [],
+        destinations: [CargoExtensionDestination] = [],
         titleActions: [CargoExtensionTitleAction] = [],
         supportsJobs: Bool = false,
         hooks: [CargoExtensionHookEvent] = []
@@ -1157,6 +1180,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         self.lastError = lastError
         self.catalogs = catalogs
         self.videoSources = videoSources
+        self.destinations = destinations
         self.titleActions = titleActions
         self.supportsJobs = supportsJobs
         self.hooks = hooks
@@ -1164,7 +1188,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
 
     private enum CodingKeys: String, CodingKey {
         case id, name, version, description, enabled, online, lastCheckedAt, lastError
-        case catalogs, videoSources, titleActions, supportsJobs, hooks
+        case catalogs, videoSources, destinations, titleActions, supportsJobs, hooks
     }
 
     public init(from decoder: Decoder) throws {
@@ -1179,6 +1203,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
         catalogs = try c.decodeIfPresent([CargoExtensionCatalog].self, forKey: .catalogs) ?? []
         videoSources = try c.decodeIfPresent([CargoExtensionVideoSource].self, forKey: .videoSources) ?? []
+        destinations = try c.decodeIfPresent([CargoExtensionDestination].self, forKey: .destinations) ?? []
         titleActions = try c.decodeIfPresent([CargoExtensionTitleAction].self, forKey: .titleActions) ?? []
         supportsJobs = try c.decodeIfPresent(Bool.self, forKey: .supportsJobs) ?? false
         hooks = try c.decodeIfPresent([CargoExtensionHookEvent].self, forKey: .hooks) ?? []
@@ -1196,6 +1221,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         try c.encodeIfPresent(lastError, forKey: .lastError)
         try c.encode(catalogs, forKey: .catalogs)
         if !videoSources.isEmpty { try c.encode(videoSources, forKey: .videoSources) }
+        if !destinations.isEmpty { try c.encode(destinations, forKey: .destinations) }
         try c.encode(titleActions, forKey: .titleActions)
         try c.encode(supportsJobs, forKey: .supportsJobs)
         try c.encode(hooks, forKey: .hooks)

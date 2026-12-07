@@ -99,6 +99,44 @@ struct CargoTVOSDiscoverView: View {
                     }
                     .focusSection()
 
+                    if !model.destinations.isEmpty {
+                        CargoTVOSShelf(title: "Destinations") {
+                            ForEach(model.destinations) { destination in
+                                NavigationLink(value: CargoTVOSDestinationRoute(id: destination.id, summary: destination)) {
+                                    VStack(spacing: 12) {
+                                        if let logo = destination.logoURL.flatMap(URL.init(string:)) {
+                                            AsyncImage(url: logo) { phase in
+                                                if case .success(let image) = phase {
+                                                    image.resizable().scaledToFit().frame(width: 64, height: 64)
+                                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                } else {
+                                                    Image(systemName: destination.symbol).font(.title.weight(.light))
+                                                }
+                                            }
+                                        } else {
+                                            Image(systemName: destination.symbol).font(.title.weight(.light))
+                                        }
+                                        Text(destination.name)
+                                            .font(.cargoCardTitle)
+                                            .multilineTextAlignment(.center)
+                                            .lineLimit(2)
+                                        if let source = destination.sourceLabel {
+                                            Text(source)
+                                                .font(.cargoMetadata)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    .padding(16)
+                                    .cargoColumnWidth(.poster)
+                                    .frame(minHeight: 156)
+                                    .cargoFocusGlow(CargoTVOSTheme.artworkShape)
+                                }
+                                .buttonStyle(.card)
+                            }
+                        }
+                    }
+
                     ForEach(rows, id: \.title) { row in
                         CargoTVOSDiscoverRow(
                             title: row.title, kind: kind, source: row.source,

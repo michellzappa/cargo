@@ -38,7 +38,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     private var chipSignature: [CargoDiscoverChip] = []
     private var genreTask: Task<Void, Never>?
     private var servicesTask: Task<Void, Never>?
+    private var destinationsTask: Task<Void, Never>?
     private var streamerTasks: [CargoDiscoverKind: Task<Void, Never>] = [:]
+    private var availableDestinations: [CargoDestinationSummary] = []
 
     private var selectedPerson: CargoIMDbLitePerson?
     private var selectedPersonName: String?
@@ -85,6 +87,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }()
 
     private lazy var filterButton = barButton("Filters", action: #selector(showFilters(_:)))
+    private lazy var destinationsButton = barButton("Destinations", action: #selector(showDestinationsMenu(_:)))
     private let freshnessLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let paginationLabel = Theme.label("Loading more titles…", style: .caption, color: .secondaryLabelColor)
     private lazy var retryTitlesButton = barButton("Retry Titles", action: #selector(retryTitles))
@@ -123,6 +126,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         activeTask?.cancel()
         genreTask?.cancel()
         servicesTask?.cancel()
+        destinationsTask?.cancel()
         streamerTasks.values.forEach { $0.cancel() }
     }
 
@@ -139,7 +143,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     override func headerAccessories() -> [NSView]? {
         [
-            kindSegment, scopePicker, searchField, sourcePopup, filterButton, viewModeSegment, resetFilterButton,
+            destinationsButton, kindSegment, scopePicker, searchField, sourcePopup, filterButton, viewModeSegment, resetFilterButton,
             browsePersonButton, chipsStack, freshnessLabel, paginationLabel, retryTitlesButton
         ]
     }
@@ -166,6 +170,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         loadInitialTitlesIfAvailable()
         loadGenres()
         loadServices()
+        loadDestinations()
         loadStreamers(for: browser.kind)
     }
 
@@ -310,6 +315,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         refreshScopePicker()
         let isTitlesMode = scope == .titles
         let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
+        destinationsButton.isHidden = availableDestinations.isEmpty && coordinator.dashboardDestinations.isEmpty
         kindSegment.isHidden = !isTitlesMode && scope != .youtube
         scopePicker.isHidden = scope == .youtube
         sourcePopup.isHidden = !isTitlesMode
@@ -896,6 +902,41 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             }
             servicesTask = nil
         }
+    }
+
+    private func loadDestinations() {
+        destinationsTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let list = try? await coordinator.loadDiscoverDestinations(), !Task.isCancelled {
+                availableDestinations = list
+                refreshAccessories()
+            }
+            destinationsTask = nil
+        }
+    }
+
+    @objc private func showDestinationsMenu(_ sender: NSButton) {
+        let destinations = availableDestinations.isEmpty ? coordinator.dashboardDestinations : availableDestinations
+        guard !destinations.isEmpty else { return }
+        let menu = NSMenu()
+        for destination in destinations {
+            let label = destination.sourceLabel.map { "\(destination.name) · \($0)" } ?? destination.name
+            let item = NSMenuItem(title: label, action: #selector(openDestination(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = destination
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func openDestination(_ sender: NSMenuItem) {
+        guard let destination = sender.representedObject as? CargoDestinationSummary else { return }
+        let controller = CargoDestinationViewController(
+            summary: destination,
+            coordinator: coordinator,
+            onBack: { [weak self] in self?.closeTitleCard() }
+        )
+        presentTitleCard(controller)
     }
 
     private func loadStreamers(for kind: CargoDiscoverKind) {

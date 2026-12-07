@@ -118,7 +118,7 @@ extension CargoRemoteController: CargoRemoteExtensionsProviding {
 
     /// Turns registry and client errors into API errors. Unless `detailed` (the local CLI route),
     /// the message is `publicDescription`, which names no host or URL.
-    private func translatingExtensionErrors<T>(
+    func translatingExtensionErrors<T>(
         detailed: Bool = false, _ work: () async throws -> T
     ) async throws -> T {
         do {
@@ -130,6 +130,7 @@ extension CargoRemoteController: CargoRemoteExtensionsProviding {
             case .extensionNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the extension \(id)")
             case .catalogNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the catalog \(id)")
             case .videoSourceNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the video source \(id)")
+            case .destinationNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the destination \(id)")
             case .actionNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the title action \(id)")
             case .capabilityUnsupported, .invalidRequest:
                 throw CargoRemoteAPIError.badRequest(error.errorDescription ?? "The extension cannot do that.")

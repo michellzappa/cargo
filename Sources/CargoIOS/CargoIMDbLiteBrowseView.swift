@@ -10,6 +10,7 @@ struct CargoIMDbLiteBrowseView: View {
     @FocusState private var searchFocused: Bool
     @State private var searchPresented = false
     @State private var browser = CargoDiscoverBrowser()
+    @State private var destinations: [CargoDestinationSummary] = []
     @Binding var requestedGenre: CargoIMDbLiteGenre?
     @State private var cachedAt: Date?
     @State private var hits: [CargoIMDbLiteSearchHit] = []
@@ -43,6 +44,9 @@ struct CargoIMDbLiteBrowseView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
+                if scope == .titles, !destinations.isEmpty {
+                    CargoIOSDestinationHubStrip(destinations: destinations)
+                }
                 searchControls
                 if scope == .titles {
                     titleResults
@@ -93,6 +97,9 @@ struct CargoIMDbLiteBrowseView: View {
             selectedDetail = nil
             selectSource(requested)
         }
+        .navigationDestination(for: CargoDestinationSummary.self) { summary in
+            CargoIOSDestinationPageView(summary: summary)
+        }
         .navigationDestination(item: $releaseSearchQuery) { query in
             ScrollView {
                 CargoIMDbLiteChillSearchResultsView(query: query, returnTitle: nil) { releaseSearchQuery = nil }
@@ -112,10 +119,16 @@ struct CargoIMDbLiteBrowseView: View {
             let before = browser.source
             browser.setExtensions(list ?? [])
             if browser.source != before { restartTitleSearch() }
+            if model.isConnected {
+                Task { if let updated = try? await model.discoverDestinations() { destinations = updated } }
+            }
         }
         .onChange(of: model.snapshot?.savedDiscoverViews, initial: true) { _, list in
             guard model.snapshot != nil else { return }
             browser.setSavedViews(list ?? [])
+            if model.isConnected {
+                Task { if let updated = try? await model.discoverDestinations() { destinations = updated } }
+            }
         }
         .onChange(of: model.snapshot?.customTVNetworks, initial: true) { _, list in
             guard model.snapshot != nil else { return }
@@ -125,6 +138,9 @@ struct CargoIMDbLiteBrowseView: View {
             guard model.isConnected else { return }
             if browser.genres.isEmpty, let genres = try? await model.imdbLiteGenres(), !Task.isCancelled {
                 browser.setGenres(genres)
+            }
+            if let list = try? await model.discoverDestinations(), !Task.isCancelled {
+                destinations = list
             }
             if let config = try? await model.servicesConfig(), !Task.isCancelled {
                 let before = browser.source

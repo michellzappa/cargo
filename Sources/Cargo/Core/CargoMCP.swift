@@ -320,6 +320,45 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_discover_destinations",
+            description: "List built-in and extension Discover destinations with their IDs, facets, sorts, search support and Surprise support.",
+            properties: [:],
+            required: [],
+            arguments: { _ in ["discover", "destinations"] }
+        ),
+        Tool(
+            name: "cargo_discover_destination",
+            description: "Open one Discover destination page by ID (ext:<ext>:<dest>, video, view:<id>, streamer:<id>, network:<id>), drill into a collection, apply facets or sorts, search within it, paginate grid results, or pick one Surprise item.",
+            properties: [
+                "destination_id": ["type": "string", "description": "Destination ID from cargo_discover_destinations."],
+                "collection_id": ["type": "string", "description": "Optional topic tile or See All collection ID to drill into."],
+                "facets": ["type": "object", "additionalProperties": ["type": "string"], "description": "Optional facet filter map (facet ID to option ID)."],
+                "sort": ["type": "string", "description": "Optional sort ID supported by the destination."],
+                "query": ["type": "string", "description": "Optional scoped search query within the destination."],
+                "cursor": ["type": "string", "description": "Optional pagination cursor from the previous grid section."],
+                "surprise": ["type": "boolean", "description": "When true, pick and return one unwatched item from the destination instead of the full page."]
+            ],
+            required: ["destination_id"],
+            arguments: { input in
+                guard let id = (input["destination_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !id.isEmpty else {
+                    throw InvalidArguments(message: "destination_id is required.")
+                }
+                var args = ["discover", "destination", id]
+                if let cid = input["collection_id"] as? String, !cid.isEmpty { args += ["--collection", cid] }
+                if let facets = input["facets"] as? [String: Any] {
+                    for (k, v) in facets.sorted(by: { $0.key < $1.key }) {
+                        if let text = v as? String, !text.isEmpty { args += ["--facet", "\(k)=\(text)"] }
+                    }
+                }
+                if let sort = input["sort"] as? String, !sort.isEmpty { args += ["--sort", sort] }
+                if let query = input["query"] as? String, !query.isEmpty { args += ["--query", query] }
+                if let cursor = input["cursor"] as? String, !cursor.isEmpty { args += ["--cursor", cursor] }
+                if input["surprise"] as? Bool == true { args.append("--surprise") }
+                return args
+            }
+        ),
+        Tool(
             name: "cargo_discover_lookup",
             description: "Search TMDB keywords (for cargo_discover keyword filter) or TMDB movie collections (for cargo_discover source collection:<id>).",
             properties: [
@@ -1504,16 +1543,20 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_extensions",
-            description: "The cargo.ext.v1 extensions on the resident: local HTTP services that add Discover catalogs, video sources, title actions, jobs and hooks. list returns each extension with its online state and capabilities, never a URL or a token. refresh reads manifests and jobs again. add registers a local extension without a token. catalog reads one page of an extension catalog. video_feed, video_search, and video_channel read a declared video source. options and run inspect or invoke a title action.",
+            description: "The cargo.ext.v1 extensions on the resident: local HTTP services that add Discover destinations, catalogs, video sources, title actions, jobs and hooks. list returns each extension with its online state and capabilities, never a URL or a token. refresh reads manifests and jobs again. add registers a local extension without a token. destination opens an extension destination page. catalog reads one page of an extension catalog. video_feed, video_search, and video_channel read a declared video source. options and run inspect or invoke a title action.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "refresh", "add", "catalog", "video_feed", "video_search", "video_channel", "options", "run"]],
+                "action": ["type": "string", "enum": ["list", "refresh", "add", "destination", "catalog", "video_feed", "video_search", "video_channel", "options", "run"]],
                 "id": ["type": "string", "description": "Extension ID. Optional for refresh."],
                 "url": ["type": "string", "description": "Extension base URL. Required for add."],
-                "target": ["type": "string", "description": "<extID>:<catalogID> for catalog, <extID>:<sourceID> for video actions, <extID>:<actionID> for options and run."],
+                "target": ["type": "string", "description": "<extID>:<destID> for destination, <extID>:<catalogID> for catalog, <extID>:<sourceID> for video actions, <extID>:<actionID> for options and run."],
+                "collection_id": ["type": "string", "description": "Optional collection ID for destination."],
+                "facets": ["type": "object", "additionalProperties": ["type": "string"], "description": "Optional facet filter map for destination."],
+                "sort": ["type": "string", "description": "Optional sort ID for destination."],
+                "surprise": ["type": "boolean", "description": "When true on destination, return one Surprise item."],
                 "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Media type. Default movie for catalog; required for options and run."],
                 "page": ["type": "integer", "description": "Catalog page, from 1."],
-                "cursor": ["type": "string", "description": "Pagination cursor for video_feed, video_search, or video_channel."],
-                "query": ["type": "string", "description": "Search query for video_search."],
+                "cursor": ["type": "string", "description": "Pagination cursor for destination, video_feed, video_search, or video_channel."],
+                "query": ["type": "string", "description": "Search query for destination or video_search."],
                 "channel_id": ["type": "string", "description": "Channel ID for video_channel."],
                 "tmdb_id": ["type": "integer"],
                 "imdb_id": ["type": "string", "description": "IMDb ID such as tt0063350."],
@@ -1534,6 +1577,22 @@ enum CargoMCP {
                 case "add":
                     guard let url = input["url"] as? String, !url.isEmpty else { throw InvalidArguments(message: "add requires url.") }
                     return ["extensions", "add", url]
+                case "destination":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "destination requires target.")
+                    }
+                    var args = ["extensions", "destination", target]
+                    if let cid = input["collection_id"] as? String, !cid.isEmpty { args += ["--collection", cid] }
+                    if let facets = input["facets"] as? [String: Any] {
+                        for (k, v) in facets.sorted(by: { $0.key < $1.key }) {
+                            if let text = v as? String, !text.isEmpty { args += ["--facet", "\(k)=\(text)"] }
+                        }
+                    }
+                    if let sort = input["sort"] as? String, !sort.isEmpty { args += ["--sort", sort] }
+                    if let query = input["query"] as? String, !query.isEmpty { args += ["--query", query] }
+                    if let cursor = input["cursor"] as? String, !cursor.isEmpty { args += ["--cursor", cursor] }
+                    if input["surprise"] as? Bool == true { args.append("--surprise") }
+                    return args
                 case "video_feed":
                     guard let target = input["target"] as? String, !target.isEmpty else {
                         throw InvalidArguments(message: "video_feed requires target.")

@@ -697,6 +697,19 @@ final class CargoRemoteAPIRouter {
                 ),
                 requestID: requestID
             )
+        case "/v1/discover/destinations":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(try destinationsProvider().discoverDestinations(), requestID: requestID)
+        case "/v1/discover/destination":
+            let payload = try imdbLiteRequest(CargoDestinationPageRequest.self, from: request, maxBytes: 4096)
+            let clean = payload.sanitized()
+            guard let id = clean.destinationID, !id.isEmpty else {
+                throw CargoRemoteAPIError.badRequest("Give a destinationID.")
+            }
+            return success(
+                try await destinationsProvider().discoverDestination(clean, clientID: clientID),
+                requestID: requestID
+            )
         case "/v1/services":
             _ = try imdbLiteRequest([String: String].self, from: request)
             return success(try await servicesProvider().servicesConfig(), requestID: requestID)
@@ -807,7 +820,7 @@ final class CargoRemoteAPIRouter {
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(try extensionsProvider().extensionJobs(), requestID: requestID)
         case let path where path.hasPrefix("/v1/extensions/"):
-            return try await extensionSubroute(request, requestID: requestID)
+            return try await extensionSubroute(request, requestID: requestID, clientID: clientID)
         case "/v1/commands":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await command(request, requestID: requestID, clientID: clientID)
@@ -832,10 +845,12 @@ final class CargoRemoteAPIRouter {
         return payload
     }
 
-    /// `POST /v1/extensions/{extID}/catalogs/{catalogID}`, `.../actions/{actionID}/options`,
-    /// `.../actions/{actionID}/run` and `.../jobs/{jobID}/action`. Each ID must pass
-    /// `CargoExtensionProtocol.isValidIdentifier`, so no segment can escape the extension.
-    private func extensionSubroute(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+    /// `POST /v1/extensions/{extID}/catalogs/{catalogID}`, `.../destinations/{destID}`,
+    /// `.../actions/{actionID}/options`, `.../actions/{actionID}/run` and `.../jobs/{jobID}/action`.
+    /// Each ID must pass `CargoExtensionProtocol.isValidIdentifier`, so no segment can escape the extension.
+    private func extensionSubroute(
+        _ request: CargoAPIRequest, requestID: String, clientID: UUID?
+    ) async throws -> CargoAPIResponse {
         let suffix = String(request.path.dropFirst("/v1/extensions/".count))
         let segments = suffix.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard segments.count == 3 || segments.count == 4 else { throw CargoRemoteAPIError.notFound }
@@ -902,9 +917,23 @@ final class CargoRemoteAPIRouter {
                 try await videoProvider.extensionVideoChannel(extensionID: extensionID, sourceID: targetID, request: payload),
                 requestID: requestID
             )
+        case ("destinations", nil):
+            let provider = try destinationsProvider()
+            let payload = try extensionBody(CargoDestinationPageRequest.self, from: request, maxBytes: 4096)
+            return success(
+                try await provider.extensionDestination(
+                    extensionID: extensionID, destinationID: targetID, request: payload.sanitized(), clientID: clientID
+                ),
+                requestID: requestID
+            )
         default:
             throw CargoRemoteAPIError.notFound
         }
+    }
+
+    private func destinationsProvider() throws -> CargoRemoteDestinationsProviding {
+        guard let provider = controller as? CargoRemoteDestinationsProviding else { throw CargoRemoteAPIError.notFound }
+        return provider
     }
 
     private func extensionVideoProvider() throws -> CargoRemoteExtensionVideoProviding {

@@ -206,6 +206,19 @@ final class CargoExtensionClient: Sendable {
         return response.sanitized()
     }
 
+    func fetchDestination(
+        baseURL: URL, token: String?, destinationID: String, request: CargoDestinationPageRequest
+    ) async throws -> CargoDestinationPage {
+        guard CargoExtensionProtocol.isValidIdentifier(destinationID) else {
+            throw CargoExtensionClientError.invalidIdentifier(destinationID)
+        }
+        let response: CargoDestinationPage = try await send(
+            baseURL: baseURL, path: ["destinations", destinationID], method: "POST", token: token,
+            body: try Self.encoder().encode(request.sanitized()), timeout: CargoExtensionProtocol.actionTimeoutSeconds
+        )
+        return response.sanitized()
+    }
+
     func resolveVideo(
         baseURL: URL, token: String?, sourceID: String, videoID: String
     ) async throws -> CargoExtensionVideoResolveResponse {

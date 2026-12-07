@@ -32,6 +32,7 @@ enum CargoExtensionRegistryError: LocalizedError, Equatable, Sendable {
     case extensionDisabled(String)
     case catalogNotFound(String)
     case videoSourceNotFound(String)
+    case destinationNotFound(String)
     case actionNotFound(String)
     case capabilityUnsupported(String)
     case invalidRequest(String)
@@ -43,6 +44,7 @@ enum CargoExtensionRegistryError: LocalizedError, Equatable, Sendable {
         case .extensionDisabled(let id): "The extension \(id) is off."
         case .catalogNotFound(let id): "The extension has no catalog \(id)."
         case .videoSourceNotFound(let id): "The extension has no video source \(id)."
+        case .destinationNotFound(let id): "The extension has no destination \(id)."
         case .actionNotFound(let id): "The extension has no title action \(id)."
         case .capabilityUnsupported(let detail), .invalidRequest(let detail): detail
         case .persistenceFailed(let detail): "Cargo could not save the extensions: \(detail)"
@@ -322,6 +324,27 @@ final class CargoExtensionRegistry {
         return (context, source)
     }
 
+    func fetchDestination(
+        extensionID: String, destinationID: String, request: CargoDestinationPageRequest
+    ) async throws -> CargoDestinationPage {
+        let context = try await readyExtension(id: extensionID)
+        guard CargoExtensionProtocol.isValidIdentifier(destinationID) else {
+            throw CargoExtensionRegistryError.invalidRequest("\(destinationID) is not a valid destination ID.")
+        }
+        guard let destination = context.manifest.capabilities.destinations.first(where: { $0.id == destinationID }) else {
+            throw CargoExtensionRegistryError.destinationNotFound(destinationID)
+        }
+        var page = try await client.fetchDestination(
+            baseURL: context.baseURL, token: context.token, destinationID: destination.id, request: request
+        )
+        page.destination = CargoDestinationSummary(
+            extensionID: context.registered.id,
+            extensionName: context.manifest.name,
+            destination: destination
+        )
+        return page
+    }
+
     func fetchCatalog(
         extensionID: String, catalogID: String, request: CargoExtensionCatalogRequest
     ) async throws -> CargoExtensionCatalogResponse {
@@ -557,6 +580,7 @@ final class CargoExtensionRegistry {
             lastError: state?.lastError,
             catalogs: manifest?.capabilities.catalogs ?? [],
             videoSources: manifest?.capabilities.videoSources ?? [],
+            destinations: manifest?.capabilities.destinations ?? [],
             titleActions: manifest?.capabilities.titleActions ?? [],
             supportsJobs: manifest?.capabilities.jobs?.enabled ?? false,
             hooks: manifest?.capabilities.hooks ?? []
