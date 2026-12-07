@@ -278,8 +278,8 @@ struct TMDBClient: Sendable {
         let genres: [Genre]
     }
 
-    /// The Recent window: the last 90 days up to `now`, as UTC `yyyy-MM-dd` dates.
-    static func recentWindow(now: Date = Date()) -> (start: String, end: String) {
+    /// The Recent window: the last 90 days (or `days`) up to `now`, as UTC `yyyy-MM-dd` dates.
+    static func recentWindow(now: Date = Date(), days: Int = 90) -> (start: String, end: String) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let formatter = DateFormatter()
@@ -287,7 +287,7 @@ struct TMDBClient: Sendable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        return (formatter.string(from: calendar.date(byAdding: .day, value: -90, to: now) ?? now), formatter.string(from: now))
+        return (formatter.string(from: calendar.date(byAdding: .day, value: -days, to: now) ?? now), formatter.string(from: now))
     }
 
     /// The TMDB watch region: the resident's region, else US.

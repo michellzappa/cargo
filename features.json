@@ -55,6 +55,30 @@
       }
     },
     {
+      "id": "discover-tv-sections",
+      "name": "TV sections: Returning from your library, Premieres and On the air",
+      "area": "Discover",
+      "owner": "CargoReturningSeries (CargoRemoteKit), resident /v1/discover/query",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      }
+    },
+    {
+      "id": "new-season-notice",
+      "name": "Notice when a followed series has a new season",
+      "area": "Notifications",
+      "owner": "CargoSeasonNotice (CargoRemoteKit), resident notification",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "no",
+        "tv": "no",
+        "cli": "no"
+      }
+    },
+    {
       "id": "discover-charts",
       "name": "Discover charts: IMDb MovieMeter and Top 250, Rotten Tomatoes, Trakt, YTS",
       "area": "Discover",

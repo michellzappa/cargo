@@ -164,10 +164,10 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_discover",
-            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, a Chill chart for movies, a streamer, genre, company or person), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
+            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, TV premieres, on the air, returning from your library, a Chill chart for movies, a streamer, genre, company or person), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
             properties: [
                 "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
-                "source": ["type": "string", "description": "trending, new, top, chart:<moviemeter|top250|rt|trakt|yts> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, person:<id>, or network:<TMDB network id> (TV only; IDs from cargo_discover_networks). Defaults to trending."],
+                "source": ["type": "string", "description": "trending, new, top, premieres, ontheair, returning (the last three TV only: premieres from the last 45 days, series on the air, and series in the Library with a season the Library does not hold; each row has returningSeason), chart:<moviemeter|top250|rt|trakt|yts> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, person:<id>, or network:<TMDB network id> (TV only; IDs from cargo_discover_networks). Defaults to trending."],
                 "genre": ["type": "integer", "minimum": 1, "description": "Genre filter (TMDB genre ID)."],
                 "from": ["type": "integer", "description": "First year."],
                 "to": ["type": "integer", "description": "Last year."],

@@ -19,8 +19,23 @@ extension CargoRemoteController {
         // Discover hides watched and Not Interested titles. Text search shows everything.
         let context: CargoTitleVisibility.Context = query.searchText.isEmpty ? .discover : .search
         let index = titleStateIndex(clientID: clientID)
+        // Premieres and On the air leave out the series that Cargo already follows.
+        let followedTMDBIDs: Set<Int> = {
+            switch query.source {
+            case .premieres, .onTheAir: Set(coordinator.state.subscriptions.compactMap(\.tmdbID))
+            default: []
+            }
+        }()
+        // The TV sections keep their list for 12 hours. Every other list keeps it for 5 minutes.
+        let pageCache: CargoIMDbLiteCache<CargoIMDbLiteProviderPageKey, CargoIMDbLiteSearchPage> = {
+            switch query.source {
+            case .premieres, .onTheAir: coordinator.discoverSectionCache
+            default: coordinator.imdbLitePageCache
+            }
+        }()
         func visible(_ hits: [CargoIMDbLiteSearchHit]) -> [CargoIMDbLiteSearchHit] {
-            titleVisibility(
+            let hits = followedTMDBIDs.isEmpty ? hits : hits.filter { !followedTMDBIDs.contains($0.tmdbID) }
+            return titleVisibility(
                 CargoDiscoverPlan.hiding(
                     imdbLiteLibraryStatus(hits, clientID: clientID), filters: query.filters, savedKeys: savedKeys
                 ),
@@ -45,7 +60,7 @@ extension CargoRemoteController {
                         return copy
                     }()
                     guard case .tmdb(let tmdbRequest) = CargoDiscoverPlan.plan(for: providerQuery, region: TMDBClient.watchRegion) else { break }
-                    let (page, pageCachedAt) = try await coordinator.imdbLitePageCache.value(
+                    let (page, pageCachedAt) = try await pageCache.value(
                         for: CargoIMDbLiteProviderPageKey(apiKey: provider.apiKey, page: .discover(providerQuery))
                     ) {
                         try await provider.discoverPage(tmdbRequest, query: providerQuery)
@@ -119,6 +134,8 @@ extension CargoRemoteController {
                 discoverLogger.error("chart \(chart.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 throw CargoRemoteAPIError.commandFailed("Chill could not load \(chart.title): \(error.localizedDescription)")
             }
+        case .returning:
+            return (returningEntries(), nil)
         case .personCredits(let id):
             do {
                 let person = try await provider.imdbLitePerson(id: id)
@@ -131,6 +148,29 @@ extension CargoRemoteController {
                 throw CargoRemoteAPIError.metadataUnavailable
             }
         }
+    }
+
+    /// The series in the Library that TMDB lists as returning, with a season the Library does not hold (#408).
+    /// It reads the metadata cache and the scanned Library, so it needs no TMDB call and no cache of its own.
+    /// Each hit carries the season in `returningSeason`.
+    private func returningEntries() -> [CargoDiscoverListEntry] {
+        let state = coordinator.state
+        let hits: [CargoIMDbLiteSearchHit] = state.libraryItems.compactMap { item in
+            guard item.kind == .show, let metadata = state.metadata[item.id], metadata.mediaType == .tv,
+                  let season = CargoReturningSeries.newSeasonBeyondLibrary(
+                      CargoCoordinator.returningFacts(metadata), librarySeasons: item.episodes.filter { !$0.value.isEmpty }.keys
+                  ) else { return nil }
+            return CargoIMDbLiteSearchHit(
+                tmdbID: metadata.tmdbID, imdbID: metadata.imdbID, mediaType: .tv, title: metadata.title,
+                year: metadata.year, overview: metadata.overview, posterURL: metadata.largePosterURL?.absoluteString,
+                tmdbRating: metadata.voteAverage, libraryItemID: item.id, isWatchlisted: false, returningSeason: season
+            )
+        }
+        var seen = Set<Int>()
+        return hits
+            .filter { seen.insert($0.tmdbID).inserted }
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            .map { CargoDiscoverListEntry(hit: $0, genreNames: nil) }
     }
 
     /// Maps each Chill movie to a TMDB hit, six lookups at a time, and keeps the Chill order.

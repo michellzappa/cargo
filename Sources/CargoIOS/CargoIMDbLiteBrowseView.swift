@@ -525,6 +525,10 @@ struct CargoIMDbLiteBrowseView: View {
                 [.play: AnyView(CargoPlayMenuItem(item: item, busy: openingPlayback != nil) { openingPlayback = $0 })]
             } ?? [:]
         )
+        // A series in the Library has no Get in its menu, so a Returning row names the season to get.
+        if let season = hit.returningSeason {
+            Button("Get Season \(season)", systemImage: "arrow.down.circle") { startReleaseSearch(for: hit) }
+        }
     }
 
     private func marks(for hit: CargoIMDbLiteSearchHit) -> [CargoTitleMark] {
@@ -532,7 +536,7 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func startReleaseSearch(for hit: CargoIMDbLiteSearchHit) {
-        let query = CargoReleaseRanking.query(title: hit.title, year: hit.year)
+        let query = CargoReleaseRanking.query(title: hit.title, year: hit.year, season: hit.returningSeason)
         releaseSearchQuery = query
     }
 
@@ -703,6 +707,7 @@ struct CargoIMDbLiteBrowseView: View {
             hit.mediaType == .movie ? "Movie" : "TV",
             hit.year.map { String($0) },
             hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" },
+            hit.newSeasonLabel,
             watched
         ]
         return parts.compactMap { $0 }.joined(separator: " · ")

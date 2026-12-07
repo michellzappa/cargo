@@ -29,6 +29,11 @@ final class CargoCoordinator {
     let imdbLitePageCache = CargoIMDbLiteCache<CargoIMDbLiteProviderPageKey, CargoIMDbLiteSearchPage>(
         capacity: 64, lifetime: 300, fallbackLifetime: 86_400
     )
+    /// The TV sections Premieres and On the air (#408): fresh for 12 hours. When TMDB fails after that, the
+    /// last list stays for 7 days and the page says when it was fetched.
+    let discoverSectionCache = CargoIMDbLiteCache<CargoIMDbLiteProviderPageKey, CargoIMDbLiteSearchPage>(
+        capacity: 16, lifetime: 43_200, fallbackLifetime: 604_800
+    )
     let discoverStreamerCache = CargoIMDbLiteCache<String, [CargoDiscoverStreamer]>(
         capacity: 4, lifetime: 86_400, fallbackLifetime: 604_800
     )
@@ -189,6 +194,8 @@ final class CargoCoordinator {
     var onDiskWarning: (@MainActor (String, String) -> Void)?
     /// The app sets this to post the Leaving Soon notice. It gets a title and a body.
     var onLeavingSoonNotice: (@MainActor (String, String) -> Void)?
+    /// The app sets this to post the new-season notice of followed series. It gets a title and a body.
+    var onNewSeasonNotice: (@MainActor (String, String) -> Void)?
     /// The app sets this to post the digital release notice of a Watchlist movie. It gets a title and a body.
     var onDigitalReleaseNotice: (@MainActor (String, String) -> Void)?
     private var changeNotificationScheduled = false
@@ -936,6 +943,7 @@ final class CargoCoordinator {
         await checkYouTubeFollows()
         await checkWatchlistReleasesIfNeeded()
         await fetchFollowedEpisodes()
+        noticeNewSeasons()
 
         let previousRemoteMediaFileIDs = Set(state.seenRemoteMediaFileIDs)
         let isFirstObservation = !state.remoteMediaBaselineEstablished

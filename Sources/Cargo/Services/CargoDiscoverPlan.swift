@@ -21,6 +21,8 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case chart(CargoDiscoverChart)
         /// TMDB `discover/tv` has no people filter. TV by person reads the person's credits.
         case personCredits(Int)
+        /// TV series in the Library that TMDB lists as returning, with a season the Library does not hold.
+        case returning
     }
 
     case tmdb(CargoDiscoverTMDBRequest)
@@ -30,12 +32,16 @@ enum CargoDiscoverPlan: Equatable, Sendable {
     /// Vote floors keep Top rated and the minimum rating filter from listing titles with a handful of votes.
     static let topRatedVoteFloor: [CargoDiscoverKind: Int] = [.movie: 300, .tv: 200]
     static let ratingVoteFloor = 50
+    /// Premieres: series that first aired in the last 45 days. New series have few votes, so the floor is low.
+    static let premiereDays = 45
+    static let premiereVoteFloor = 10
 
     static func plan(for query: CargoDiscoverQuery, region: String) -> CargoDiscoverPlan {
         let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         switch query.source {
         case .chart(let chart): return .local(.chart(chart))
         case .person(let id, _) where query.kind == .tv: return .local(.personCredits(id))
+        case .returning: return .local(.returning)
         default: break
         }
 
@@ -48,6 +54,10 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         }
 
         let filters = query.filters
+        if case .onTheAir = query.source {
+            // `tv/on_the_air` takes no filters. The resident applies them to the results.
+            return .tmdb(.init(path: "tv/on_the_air", params: ["page": String(query.page)], filtersResults: true))
+        }
         if case .trending = query.source, filters.providerFilters.isEmpty {
             return .tmdb(.init(path: "trending/\(kind)/week", params: ["page": String(query.page)], filtersResults: false))
         }
@@ -67,6 +77,11 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case .topRated:
             sort = "vote_average.desc"
             voteFloor = topRatedVoteFloor[query.kind]
+        case .premieres:
+            let window = TMDBClient.recentWindow(days: premiereDays)
+            from = max(from ?? window.start, window.start)
+            to = min(to ?? window.end, window.end)
+            voteFloor = premiereVoteFloor
         case .streamer(let id, _):
             params["with_watch_providers"] = String(id)
             params["watch_region"] = region
@@ -77,7 +92,7 @@ enum CargoDiscoverPlan: Equatable, Sendable {
             params["with_people"] = String(id)
         case .network(let id, _):
             params["with_networks"] = String(id)
-        case .trending, .genre, .chart:
+        case .trending, .genre, .chart, .onTheAir, .returning:
             break
         }
 

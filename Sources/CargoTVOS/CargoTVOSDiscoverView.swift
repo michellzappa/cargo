@@ -31,7 +31,8 @@ struct CargoTVOSDiscoverView: View {
 
     private var rows: [(title: String, source: CargoDiscoverQuerySource)] {
         let candidates: [(String, CargoDiscoverQuerySource)] = [
-            ("Trending", .trending), ("New", .new), ("Top Rated", .topRated), ("IMDb Top 250", .chart(.imdbTop250))
+            ("Trending", .trending), ("New", .new), ("Top Rated", .topRated), ("IMDb Top 250", .chart(.imdbTop250)),
+            ("Returning from your library", .returning), ("Premieres", .premieres), ("On the air", .onTheAir)
         ]
         return candidates.filter { $0.1.isOffered(for: kind) }
     }
@@ -60,7 +61,10 @@ struct CargoTVOSDiscoverView: View {
                     .focusSection()
 
                     ForEach(rows, id: \.title) { row in
-                        CargoTVOSDiscoverRow(title: row.title, kind: kind, source: row.source)
+                        CargoTVOSDiscoverRow(
+                            title: row.title, kind: kind, source: row.source,
+                            seeAllTitle: [.returning, .premieres, .onTheAir].contains(row.source) ? row.title : nil
+                        )
                             .id("\(kind.rawValue)|\(row.title)")
                     }
                     if !kindGenres.isEmpty {
@@ -250,6 +254,8 @@ struct CargoTVOSBrowseView: View {
     @State private var nextPage: Int? = 1
     @State private var isLoading = false
     @State private var error: String?
+    /// Set when TMDB failed and the resident answered with a list it fetched earlier.
+    @State private var cachedAt: Date?
 
     private var hits: [CargoIMDbLiteSearchHit] {
         loaded.filter { model.isVisibleInDiscover($0, showWatched: showWatched) }
@@ -259,6 +265,11 @@ struct CargoTVOSBrowseView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 Text(route.title).font(.cargoHero)
+                if let cachedAt {
+                    Text("Cached results from \(cachedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
                 // The first page shows poster placeholders in the grid (#269). The page holds focus, so Back works.
                 if hits.isEmpty, loaded.isEmpty, nextPage == 1, error == nil {
                     CargoTVOSPosterPlaceholderGrid()
@@ -302,6 +313,7 @@ struct CargoTVOSBrowseView: View {
             let result = try await model.discover(
                 CargoDiscoverQuery(kind: route.kind, source: route.source, page: page, showWatched: showWatched)
             )
+            cachedAt = [cachedAt, result.cachedAt].compactMap { $0 }.min()
             var seen = Set(loaded.map(\.id))
             loaded.append(contentsOf: result.results.filter { seen.insert($0.id).inserted })
             nextPage = result.nextPage.flatMap { $0 > page ? $0 : nil }
@@ -375,8 +387,9 @@ struct CargoTVOSHitPoster: View {
                 Text(hit.title)
                     .font(.cargoCardTitle)
                     .cargoTitleLines()
-                if let year = hit.year {
-                    Text(String(year))
+                let caption = [hit.year.map(String.init), hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
+                if !caption.isEmpty {
+                    Text(caption)
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                 }
@@ -409,6 +422,7 @@ struct CargoTVOSHitPoster: View {
         var parts = [hit.title]
         if let year = hit.year { parts.append(String(year)) }
         parts.append(hit.mediaType == .movie ? "Movie" : "Series")
+        if let label = hit.newSeasonLabel { parts.append(label) }
         if let badgeText { parts.append(badgeText) }
         return parts.joined(separator: ", ")
     }
