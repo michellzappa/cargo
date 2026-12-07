@@ -923,6 +923,8 @@ final class CargoRemoteController: CargoRemoteControlling {
             try coordinator.revokeTheaterShare(idOrToken: idOrToken)
         case .deleteTheaterShare(let idOrToken):
             try coordinator.deleteTheaterShare(idOrToken: idOrToken)
+        case .matchTheaterShare(let idOrToken, let title, let year):
+            _ = try await coordinator.matchTheaterShareOnTMDB(idOrToken: idOrToken, title: title, year: year)
         case .refreshTheaterExposure:
             await coordinator.refreshTheaterExposureStatus()
         }

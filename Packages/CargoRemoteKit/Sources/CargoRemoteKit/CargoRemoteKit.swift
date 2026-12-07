@@ -2026,6 +2026,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case updateTheaterShare(idOrToken: String, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
     case revokeTheaterShare(idOrToken: String)
     case deleteTheaterShare(idOrToken: String)
+    /// Sets the poster, year, overview and rating of a Theater link from TMDB. `title` and `year` narrow the search; the link keeps its own title.
+    case matchTheaterShare(idOrToken: String, title: String?, year: Int?)
     case refreshTheaterExposure
     case addSeriesSubscription(imdbID: String?, tmdbID: Int?, title: String, year: Int?, backfill: CargoRemoteSubscriptionBackfillPolicy?)
     case refreshSubscriptionSchedule(onlyIfMissing: Bool = false)
@@ -2053,7 +2055,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, skipInboxJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
-        case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, refreshTheaterExposure
+        case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, matchTheaterShare, refreshTheaterExposure
         case saveShelf, removeShelf, moveToShelf
         case youtubeGet, youtubeFollow, youtubeUnfollow
     }
@@ -2136,6 +2138,12 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             self = .revokeTheaterShare(idOrToken: try values.decode(String.self, forKey: .idOrToken))
         case .deleteTheaterShare:
             self = .deleteTheaterShare(idOrToken: try values.decode(String.self, forKey: .idOrToken))
+        case .matchTheaterShare:
+            self = .matchTheaterShare(
+                idOrToken: try values.decode(String.self, forKey: .idOrToken),
+                title: try values.decodeIfPresent(String.self, forKey: .title),
+                year: try values.decodeIfPresent(Int.self, forKey: .year)
+            )
         case .refreshTheaterExposure:
             self = .refreshTheaterExposure
         case .addSeriesSubscription:
@@ -2259,6 +2267,11 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .deleteTheaterShare(let idOrToken):
             try type(.deleteTheaterShare)
             try values.encode(idOrToken, forKey: .idOrToken)
+        case .matchTheaterShare(let idOrToken, let title, let year):
+            try type(.matchTheaterShare)
+            try values.encode(idOrToken, forKey: .idOrToken)
+            try values.encodeIfPresent(title, forKey: .title)
+            try values.encodeIfPresent(year, forKey: .year)
         case .refreshTheaterExposure:
             try type(.refreshTheaterExposure)
         case .addSeriesSubscription(let imdbID, let tmdbID, let title, let year, let backfill):

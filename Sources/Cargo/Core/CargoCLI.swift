@@ -31,6 +31,8 @@ enum CargoCLI {
                                update expiry, view limit, viewer cap, or download setting on an existing link
       theater revoke | remove <id-or-token>
                                revoke or delete a Theater link
+      theater match <id-or-token> [--title <text>] [--year <n>]
+                               set poster, year, overview and rating on a link from TMDB (the link keeps its title)
       theater funnel status | enable | disable
                                inspect or control Tailscale Funnel for Theater
       subscriptions add-series <imdb-id> <tmdb-id> <title> [--year <n>] [--backfill newOnly|currentSeason|all]
@@ -2233,7 +2235,7 @@ enum CargoCLI {
 
     private static func handleTheater(_ arguments: [String]) async throws -> Any {
         guard let action = arguments.first else {
-            throw Failure(message: "theater needs share, revoke, remove, or funnel.")
+            throw Failure(message: "theater needs share, update, revoke, remove, match, or funnel.")
         }
         let rest = Array(arguments.dropFirst())
         if action == "funnel" {
@@ -2285,7 +2287,7 @@ enum CargoCLI {
            let newest = shares.first {
             return newest
         }
-        if action == "update",
+        if action == "update" || action == "match",
            let target = rest.first,
            let snapshot = snapshotData as? [String: Any],
            let shares = snapshot["theaterShares"] as? [[String: Any]],
@@ -2317,7 +2319,7 @@ enum CargoCLI {
 
     static func parseTheaterCommand(_ arguments: [String]) throws -> CargoRemoteCommand {
         guard let action = arguments.first else {
-            throw Failure(message: "theater needs share, revoke, or remove.")
+            throw Failure(message: "theater needs share, update, revoke, remove, or match.")
         }
         let rest = Array(arguments.dropFirst())
         switch action {
@@ -2436,8 +2438,31 @@ enum CargoCLI {
                 throw Failure(message: "theater remove needs a share UUID or token.")
             }
             return .deleteTheaterShare(idOrToken: target)
+        case "match":
+            var positional: [String] = []
+            var title: String?
+            var year: Int?
+            var remaining = rest[...]
+            while let token = remaining.popFirst() {
+                switch token {
+                case "--title":
+                    guard let value = remaining.popFirst(), !value.isEmpty else { throw Failure(message: "--title needs a value.") }
+                    title = value
+                case "--year":
+                    guard let raw = remaining.popFirst(), let parsed = Int(raw), parsed > 0 else {
+                        throw Failure(message: "--year needs a positive integer.")
+                    }
+                    year = parsed
+                default:
+                    positional.append(token)
+                }
+            }
+            guard let target = positional.first, !target.isEmpty else {
+                throw Failure(message: "theater match needs a share UUID or token.")
+            }
+            return .matchTheaterShare(idOrToken: target, title: title, year: year)
         default:
-            throw Failure(message: "Unknown theater action \(action). Use share, revoke, remove, or funnel.")
+            throw Failure(message: "Unknown theater action \(action). Use share, update, revoke, remove, match, or funnel.")
         }
     }
 

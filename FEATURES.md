@@ -174,7 +174,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Share an expiring Theater link to one title | ✓ | ◐ | – | ✓ | Creating a link from the title page is not easy to find on iPhone. A file outside the Library takes its title, description and picture from the file (tags, a picture beside it, a video frame) and gets no automatic TMDB guess. Match on TMDB is a Mac Theater page action only. cargo#33 |
+| Share an expiring Theater link to one title | ✓ | ◐ | – | ✓ | Creating a link from the title page is not easy to find on iPhone. A file outside the Library takes its title, description and picture from the file (tags, a picture beside it, a video frame) and gets no automatic TMDB guess. Match on TMDB works from the Mac Theater page, the iPhone Theater page, cargoctl and cargo-mcp. The Apple TV has no Theater links. cargo#33 |
 | Update, revoke and delete Theater links | ✓ | ✓ | – | ✓ |  |
 | Theater server, public links and defaults | ✓ | – | – | ✓ |  |
 | Defer SSD Trash while Theater links need the file | ✓ | ✓ | ✓ | ✓ | cargo#39 |

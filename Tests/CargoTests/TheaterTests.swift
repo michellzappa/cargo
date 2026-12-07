@@ -313,6 +313,14 @@ final class TheaterTests: XCTestCase {
         )
         XCTAssertEqual(try CargoCLI.parseTheaterCommand(["revoke", "ABC123"]), .revokeTheaterShare(idOrToken: "ABC123"))
         XCTAssertEqual(try CargoCLI.parseTheaterCommand(["remove", "ABC123"]), .deleteTheaterShare(idOrToken: "ABC123"))
+        XCTAssertEqual(
+            try CargoCLI.parseTheaterCommand(["match", "ABC123", "--title", "Heat", "--year", "1995"]),
+            .matchTheaterShare(idOrToken: "ABC123", title: "Heat", year: 1995)
+        )
+        XCTAssertEqual(
+            try CargoCLI.parseTheaterCommand(["match", "ABC123"]),
+            .matchTheaterShare(idOrToken: "ABC123", title: nil, year: nil)
+        )
     }
 
     @MainActor

@@ -543,11 +543,12 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_theater",
-            description: "List, create, revoke, or remove private expiring Theater screening links, or check/toggle Tailscale Funnel.",
+            description: "List, create, update, revoke, or remove private expiring Theater screening links, match a link on TMDB, or check/toggle Tailscale Funnel.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "share", "update", "revoke", "remove", "funnel_status", "funnel_enable", "funnel_disable"]],
-                "target": ["type": "string", "description": "Local file path or library item id (movie:... / show:...) for share, or share UUID/token for revoke/remove."],
-                "title": ["type": "string", "description": "Optional display title for share."],
+                "action": ["type": "string", "enum": ["list", "share", "update", "revoke", "remove", "match", "funnel_status", "funnel_enable", "funnel_disable"]],
+                "target": ["type": "string", "description": "Local file path or library item id (movie:... / show:...) for share, or share UUID/token for update/revoke/remove/match."],
+                "title": ["type": "string", "description": "Optional display title for share. For match: the title to search on TMDB (the link keeps its own title)."],
+                "year": ["type": "integer", "minimum": 1, "description": "Release year to narrow the TMDB search for match."],
                 "days": ["type": "integer", "minimum": 0, "description": "Days until link expires (0 for no expiry)."],
                 "views": ["type": "integer", "minimum": 0, "description": "Maximum full views allowed (0 for unlimited)."],
                 "viewers": ["type": "integer", "minimum": 0, "description": "Maximum unique viewers allowed (0 for unlimited)."],
@@ -595,6 +596,14 @@ enum CargoMCP {
                         throw InvalidArguments(message: "\(action) requires target.")
                     }
                     return ["theater", action, target]
+                case "match":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "match requires target.")
+                    }
+                    var args = ["theater", "match", target]
+                    if let title = input["title"] as? String, !title.isEmpty { args += ["--title", title] }
+                    if let year = input["year"] as? Int { args += ["--year", String(year)] }
+                    return args
                 case "funnel_status":
                     return ["theater", "funnel", "status"]
                 case "funnel_enable":
