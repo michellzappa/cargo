@@ -240,6 +240,8 @@ extension CargoRemoteSnapshot {
         state.settings.shelves = shelves
         state.youtubeJobs = downloadJobs ?? []
         state.youtubeFollows = youtubeFollows ?? []
+        state.savedDiscoverViews = savedDiscoverViews ?? []
+        state.customTVNetworks = customTVNetworks ?? []
         state.imdbWatchlistItems = watchlist.map {
             IMDbWatchlistItem(id: $0.id, title: $0.title, year: $0.year, titleType: $0.titleType, addedAt: $0.addedAt)
         }
@@ -466,6 +468,8 @@ final class CargoRemoteController: CargoRemoteControlling {
         snapshot.extensions = coordinator.extensionRegistry.summaries()
         snapshot.externalJobs = coordinator.extensionRegistry.externalJobs()
         snapshot.inboxItems = coordinator.remoteInboxItems()
+        snapshot.savedDiscoverViews = state.savedDiscoverViews.isEmpty ? nil : state.savedDiscoverViews
+        snapshot.customTVNetworks = state.customTVNetworks.isEmpty ? nil : state.customTVNetworks
         snapshot.titleStates = snapshot.makeTitleStates(seriesMetadata: state.seriesStatusMetadata)
         return snapshot
     }

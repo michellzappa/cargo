@@ -44,7 +44,7 @@
   "features": [
     {
       "id": "discover-rows",
-      "name": "Discover rows: Trending, New and Top Rated",
+      "name": "Discover rows: Trending, For You, On My Services, Free, New and Top Rated",
       "area": "Discover",
       "owner": "CargoDiscoverQuery (CargoRemoteKit), resident /v1/discover/query",
       "surfaces": {
@@ -92,7 +92,7 @@
     },
     {
       "id": "discover-filters",
-      "name": "Filter Discover by genre, year and rating",
+      "name": "Filter Discover by genre, keyword, year, runtime, rating, language, country, Free to watch, and sort",
       "area": "Discover",
       "surfaces": {
         "mac": "ships",
@@ -124,20 +124,59 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Apple TV lists My services first in the Streaming sidebar section, then every service of the region."
+      "notes": "Full regional TMDB streaming catalog ordered by regional priority with My Services pinned first."
     },
     {
       "id": "discover-network",
-      "name": "Browse TV networks by country",
+      "name": "Browse TV networks by country plus custom TMDB networks",
       "area": "Discover",
       "owner": "CargoTVNetworks (CargoRemoteKit)",
       "surfaces": {
-        "mac": "no",
-        "ios": "no",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "United Kingdom, Brazil and United States networks. The resident's region comes first."
+      "notes": "United Kingdom, Brazil and United States curated networks (resident region first) plus custom networks added by TMDB network ID."
+    },
+    {
+      "id": "discover-saved-views",
+      "name": "Saved Discover views and Apple TV Home pins",
+      "area": "Discover",
+      "owner": "CargoSavedDiscoverView (CargoRemoteKit), resident /v1/discover/views",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Mac, iPhone, cargoctl and MCP save, browse and remove views; Apple TV shows views per kind on Discover and pinned views on Home."
+    },
+    {
+      "id": "discover-recommendations",
+      "name": "Private on-resident Movie and TV recommendations",
+      "area": "Discover",
+      "owner": "CargoPersonalRecommendations (CargoRemoteKit), resident /v1/discover/recommendations",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Builds For You feeds and Because you watched, person, and studio shelves from viewing history on the resident."
+    },
+    {
+      "id": "discover-collections",
+      "name": "Browse TMDB movie collections and franchises",
+      "area": "Discover",
+      "owner": "CargoDiscoverCollection (CargoRemoteKit), resident /v1/discover/collections",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "Movies only; Apple TV opens collections through Saved Discover Views."
     },
     {
       "id": "discover-company",

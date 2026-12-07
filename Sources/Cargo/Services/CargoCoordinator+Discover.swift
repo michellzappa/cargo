@@ -23,4 +23,79 @@ extension CargoCoordinator {
         }
         return try await CargoRemoteController(coordinator: self).discoverStreamers(kind: kind)
     }
+
+    var dashboardMyServices: [CargoMyService] {
+        state.myServices
+    }
+
+    var dashboardSavedDiscoverViews: [CargoSavedDiscoverView] {
+        if isRemoteClientMode { return remoteClientSession.snapshot?.savedDiscoverViews ?? [] }
+        return state.savedDiscoverViews
+    }
+
+    var dashboardCustomTVNetworks: [CargoTVNetwork] {
+        if isRemoteClientMode { return remoteClientSession.snapshot?.customTVNetworks ?? [] }
+        return state.customTVNetworks
+    }
+
+    func discoverKeywords(query: String) async throws -> [CargoDiscoverKeyword] {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.discoverKeywords(query: query)
+        }
+        return try await CargoRemoteController(coordinator: self).discoverKeywords(query: query)
+    }
+
+    func discoverCollections(query: String) async throws -> [CargoDiscoverCollection] {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.discoverCollections(query: query)
+        }
+        return try await CargoRemoteController(coordinator: self).discoverCollections(query: query)
+    }
+
+    func discoverNetworks(query: String? = nil) async throws -> CargoDiscoverNetworksResponse {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.discoverNetworks(query: query)
+        }
+        return try await CargoRemoteController(coordinator: self).discoverNetworks(query: query)
+    }
+
+    @discardableResult
+    func discoverSavedViews(_ request: CargoSavedDiscoverViewRequest) async throws -> [CargoSavedDiscoverView] {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            let updated = try await client.discoverSavedViews(request)
+            await refreshRemoteStateAfterChange()
+            return updated
+        }
+        return try await CargoRemoteController(coordinator: self).discoverSavedViews(request)
+    }
+
+    @discardableResult
+    func discoverCustomNetworks(_ request: CargoCustomNetworkRequest) async throws -> [CargoTVNetwork] {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            let updated = try await client.discoverCustomNetworks(request)
+            await refreshRemoteStateAfterChange()
+            return updated
+        }
+        return try await CargoRemoteController(coordinator: self).discoverCustomNetworks(request)
+    }
+
+    func discoverRecommendations(kind: CargoDiscoverKind, showWatched: Bool = false) async throws -> CargoDiscoverRecommendationsResponse {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.discoverRecommendations(kind: kind, showWatched: showWatched)
+        }
+        return try await CargoRemoteController(coordinator: self).discoverRecommendations(
+            kind: kind, showWatched: showWatched, clientID: nil
+        )
+    }
+
+    private func refreshRemoteStateAfterChange() async {
+        guard isRemoteClientMode else { return }
+        await remoteClientSession.refresh()
+    }
 }

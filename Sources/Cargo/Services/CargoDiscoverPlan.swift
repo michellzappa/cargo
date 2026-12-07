@@ -18,11 +18,16 @@ struct CargoDiscoverListEntry: Equatable, Sendable {
 /// Maps a `CargoDiscoverQuery` to a TMDB request or a local list. Pure: no network, no state.
 enum CargoDiscoverPlan: Equatable, Sendable {
     enum LocalList: Equatable, Sendable {
+        case empty
         case chart(CargoDiscoverChart)
         /// TMDB `discover/tv` has no people filter. TV by person reads the person's credits.
         case personCredits(Int)
         /// TV series in the Library that TMDB lists as returning, with a season the Library does not hold.
         case returning
+        /// A TMDB movie collection or franchise.
+        case collection(Int)
+        /// Personal recommendations built on the resident from watch history.
+        case forYou(CargoDiscoverKind)
         /// A catalog of a cargo.ext.v1 extension (ADR 0004). The resident matches each item on TMDB.
         case extensionCatalog(extensionID: String, catalogID: String, kind: CargoDiscoverKind)
     }
@@ -38,12 +43,15 @@ enum CargoDiscoverPlan: Equatable, Sendable {
     static let premiereDays = 45
     static let premiereVoteFloor = 10
 
-    static func plan(for query: CargoDiscoverQuery, region: String) -> CargoDiscoverPlan {
+    static func plan(for query: CargoDiscoverQuery, region: String, myServiceIDs: [Int] = []) -> CargoDiscoverPlan {
         let text = query.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         switch query.source {
         case .chart(let chart): return .local(.chart(chart))
         case .person(let id, _) where query.kind == .tv: return .local(.personCredits(id))
         case .returning: return .local(.returning)
+        case .collection(let id, _): return .local(.collection(id))
+        case .forYou: return .local(.forYou(query.kind))
+        case .myServices where text.isEmpty && myServiceIDs.isEmpty: return .local(.empty)
         case .extensionCatalog(let extensionID, let catalogID, _):
             return .local(.extensionCatalog(extensionID: extensionID, catalogID: catalogID, kind: query.kind))
         default: break
@@ -71,6 +79,7 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         var to = filters.yearTo.map { "\($0)-12-31" }
         var sort = "popularity.desc"
         var voteFloor: Int?
+        var setsMonetization = false
 
         switch query.source {
         case .new:
@@ -81,6 +90,15 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case .topRated:
             sort = "vote_average.desc"
             voteFloor = topRatedVoteFloor[query.kind]
+        case .myServices:
+            params["with_watch_providers"] = myServiceIDs.map(String.init).joined(separator: "|")
+            params["watch_region"] = region
+            params["with_watch_monetization_types"] = filters.freeOnly ? "flatrate|free" : "flatrate"
+            setsMonetization = true
+        case .free:
+            params["watch_region"] = region
+            params["with_watch_monetization_types"] = "free"
+            setsMonetization = true
         case .premieres:
             let window = TMDBClient.recentWindow(days: premiereDays)
             from = max(from ?? window.start, window.start)
@@ -89,24 +107,44 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case .streamer(let id, _):
             params["with_watch_providers"] = String(id)
             params["watch_region"] = region
-            params["with_watch_monetization_types"] = "flatrate"
+            params["with_watch_monetization_types"] = filters.freeOnly ? "flatrate|free" : "flatrate"
+            setsMonetization = true
         case .company(let company):
             params["with_companies"] = String(company.id)
         case .person(let id, _):
             params["with_people"] = String(id)
         case .network(let id, _):
             params["with_networks"] = String(id)
-        case .trending, .genre, .chart, .onTheAir, .returning, .extensionCatalog:
+        case .trending, .genre, .chart, .onTheAir, .returning, .collection, .forYou, .extensionCatalog:
             break
         }
 
         let genres = requiredGenreIDs(query)
         if !genres.isEmpty { params["with_genres"] = genres.map(String.init).joined(separator: ",") }
+        if let keywordID = filters.keywordID { params["with_keywords"] = String(keywordID) }
+        if let country = filters.originCountry, !country.isEmpty { params["with_origin_country"] = country }
+        if let language = filters.originalLanguage, !language.isEmpty { params["with_original_language"] = language }
+        if let minRuntime = filters.minRuntime { params["with_runtime.gte"] = String(minRuntime) }
+        if let maxRuntime = filters.maxRuntime { params["with_runtime.lte"] = String(maxRuntime) }
+        if filters.freeOnly, !setsMonetization {
+            params["watch_region"] = region
+            params["with_watch_monetization_types"] = "free"
+        }
         if let from { params["\(dateField).gte"] = from }
         if let to { params["\(dateField).lte"] = to }
         if let rating = filters.minRating, rating > 0 {
             params["vote_average.gte"] = String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), rating)
             voteFloor = max(voteFloor ?? 0, ratingVoteFloor)
+        }
+        if let sortBy = filters.sortBy {
+            switch sortBy {
+            case .popularity: sort = "popularity.desc"
+            case .rating:
+                sort = "vote_average.desc"
+                voteFloor = max(voteFloor ?? 0, topRatedVoteFloor[query.kind] ?? ratingVoteFloor)
+            case .newest: sort = "\(dateField).desc"
+            case .oldest: sort = "\(dateField).asc"
+            }
         }
         if let voteFloor { params["vote_count.gte"] = String(voteFloor) }
         params["sort_by"] = sort
@@ -210,32 +248,32 @@ enum CargoDiscoverPlan: Equatable, Sendable {
 
     // MARK: Streamers
 
-    /// The services Discover offers, in display order, with the TMDB names each one goes by.
-    static let streamerAliases: [(name: String, aliases: [String])] = [
-        ("Netflix", ["netflix"]),
-        ("Apple TV+", ["apple tv plus", "apple tv"]),
-        ("Disney+", ["disney plus"]),
-        ("HBO Max", ["hbo max", "max"]),
-        ("Prime Video", ["amazon prime video", "prime video"]),
-        ("Hulu", ["hulu"]),
-        ("Paramount+", ["paramount plus", "paramount"]),
-        ("Peacock", ["peacock", "peacock premium"]),
-        ("AMC+", ["amc plus"])
-    ]
-
-    /// Picks the services we list out of TMDB's provider list. A service TMDB does not list for the region drops out.
-    static func streamers(from providers: [CargoDiscoverProviderRecord]) -> [CargoDiscoverStreamer] {
-        let byName = Dictionary(
-            providers.map { (TMDBClient.normalize($0.providerName.replacingOccurrences(of: "+", with: " plus")), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        return streamerAliases.compactMap { service in
-            guard let provider = service.aliases.lazy.compactMap({ byName[$0] }).first else { return nil }
-            return CargoDiscoverStreamer(
-                providerID: provider.providerID, name: service.name,
+    /// Returns every regional TMDB streaming provider with a valid ID and name, ordered by regional priority.
+    static func streamers(
+        from providers: [CargoDiscoverProviderRecord],
+        region: String = TMDBClient.watchRegion
+    ) -> [CargoDiscoverStreamer] {
+        let code = region.uppercased()
+        var seen = Set<Int>()
+        let unique = providers.compactMap { provider -> (priority: Int, streamer: CargoDiscoverStreamer)? in
+            guard provider.providerID > 0, seen.insert(provider.providerID).inserted else { return nil }
+            let trimmed = provider.providerName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let priority = provider.displayPriorities?[code] ?? provider.displayPriority ?? Int.max
+            let streamer = CargoDiscoverStreamer(
+                providerID: provider.providerID,
+                name: trimmed,
                 logoURL: provider.logoPath.map { "https://image.tmdb.org/t/p/w92\($0)" }
             )
+            return (priority, streamer)
         }
+        return unique.sorted { lhs, rhs in
+            if lhs.priority != rhs.priority { return lhs.priority < rhs.priority }
+            let order = lhs.streamer.name.localizedCaseInsensitiveCompare(rhs.streamer.name)
+            if order != .orderedSame { return order == .orderedAscending }
+            return lhs.streamer.providerID < rhs.streamer.providerID
+        }
+        .map(\.streamer)
     }
 }
 
@@ -255,10 +293,14 @@ struct CargoDiscoverProviderRecord: Decodable, Equatable, Sendable {
     let providerID: Int
     let providerName: String
     let logoPath: String?
+    let displayPriority: Int?
+    let displayPriorities: [String: Int]?
 
     enum CodingKeys: String, CodingKey {
         case providerID = "provider_id"
         case providerName = "provider_name"
         case logoPath = "logo_path"
+        case displayPriority = "display_priority"
+        case displayPriorities = "display_priorities"
     }
 }

@@ -26,6 +26,20 @@ struct CargoIMDbLiteBrowseView: View {
     @State private var releaseSearchQuery: String?
     @State private var seedNote: String?
 
+    @State private var showSaveViewPrompt = false
+    @State private var saveViewName = ""
+    @State private var showAddNetworkPrompt = false
+    @State private var addNetworkIDInput = ""
+    @State private var showKeywordPrompt = false
+    @State private var keywordInput = ""
+    @State private var keywordChoices: [CargoDiscoverKeyword] = []
+    @State private var showKeywordPicker = false
+    @State private var showCollectionPrompt = false
+    @State private var collectionInput = ""
+    @State private var collectionChoices: [CargoDiscoverCollection] = []
+    @State private var showCollectionPicker = false
+    @State private var promptErrorMessage: String?
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
@@ -99,9 +113,91 @@ struct CargoIMDbLiteBrowseView: View {
             browser.setExtensions(list ?? [])
             if browser.source != before { restartTitleSearch() }
         }
+        .onChange(of: model.snapshot?.savedDiscoverViews, initial: true) { _, list in
+            guard model.snapshot != nil else { return }
+            browser.setSavedViews(list ?? [])
+        }
+        .onChange(of: model.snapshot?.customTVNetworks, initial: true) { _, list in
+            guard model.snapshot != nil else { return }
+            browser.setCustomNetworks(list ?? [])
+        }
         .task(id: model.isConnected) {
-            guard model.isConnected, browser.genres.isEmpty else { return }
-            if let genres = try? await model.imdbLiteGenres(), !Task.isCancelled { browser.setGenres(genres) }
+            guard model.isConnected else { return }
+            if browser.genres.isEmpty, let genres = try? await model.imdbLiteGenres(), !Task.isCancelled {
+                browser.setGenres(genres)
+            }
+            if let config = try? await model.servicesConfig(), !Task.isCancelled {
+                let before = browser.source
+                browser.setRegion(config.region)
+                browser.setMyServices(config.services)
+                if browser.source != before { restartTitleSearch() }
+            }
+        }
+        .onAppear {
+            guard model.isConnected else { return }
+            Task {
+                if let config = try? await model.servicesConfig() {
+                    let before = browser.source
+                    browser.setRegion(config.region)
+                    browser.setMyServices(config.services)
+                    if browser.source != before { restartTitleSearch() }
+                }
+            }
+        }
+        .alert("Save Discover View", isPresented: $showSaveViewPrompt) {
+            TextField("View name", text: $saveViewName)
+            Button("Save") { saveCurrentView(pinOnHome: false) }
+            Button("Save & Pin on Apple TV") { saveCurrentView(pinOnHome: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Saves this source, filters, and search so you can reopen it anytime.")
+        }
+        .alert("Add TV Network", isPresented: $showAddNetworkPrompt) {
+            TextField("TMDB network ID", text: $addNetworkIDInput)
+                .keyboardType(.numberPad)
+            Button("Add") { submitAddNetwork() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter a positive TMDB network ID (for example 14 for PBS).")
+        }
+        .alert("Filter by Keyword", isPresented: $showKeywordPrompt) {
+            TextField("Keyword", text: $keywordInput)
+            Button("Search") { searchKeywords() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Search TMDB keywords such as time travel or heist.")
+        }
+        .confirmationDialog("Choose Keyword", isPresented: $showKeywordPicker, titleVisibility: .visible) {
+            ForEach(keywordChoices) { keyword in
+                Button(keyword.name) {
+                    browser.setKeyword(id: keyword.id, name: keyword.name)
+                    filtersChanged()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Browse Collection", isPresented: $showCollectionPrompt) {
+            TextField("Collection name", text: $collectionInput)
+            Button("Search") { searchCollections() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Search TMDB movie collections and franchises.")
+        }
+        .confirmationDialog("Choose Collection", isPresented: $showCollectionPicker, titleVisibility: .visible) {
+            ForEach(collectionChoices) { collection in
+                Button(collection.name) {
+                    selectSource(.collection(id: collection.id, name: collection.name))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Couldn't Update Discover", isPresented: Binding(
+            get: { promptErrorMessage != nil },
+            set: { if !$0 { promptErrorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promptErrorMessage ?? "")
         }
         .task(id: "\(browser.kind.rawValue)|\(model.isConnected)") {
             let kind = browser.kind
@@ -174,15 +270,98 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private var sourceMenu: some View {
-        Menu {
-            ForEach(browser.sourceGroups) { group in
-                Section(group.title) {
-                    ForEach(group.items) { item in
-                        Button { selectSource(item.source) } label: {
-                            if item.isSelected {
-                                Label(item.title, systemImage: "checkmark")
+        let myServiceIDs = Set(browser.myServices.map(\.providerID))
+        return Menu {
+            if !browser.savedViews.isEmpty {
+                Section("Saved Views") {
+                    ForEach(browser.savedViews) { view in
+                        Button {
+                            selectSavedView(view)
+                        } label: {
+                            if view.pinnedOnHome {
+                                Label(view.name, systemImage: "pin")
                             } else {
-                                Text(item.title)
+                                Text(view.name)
+                            }
+                        }
+                    }
+                }
+            }
+
+            ForEach(browser.sourceGroups) { group in
+                if group.title == "Streamers" {
+                    let primary = group.items.filter { item in
+                        if item.isSelected { return true }
+                        if case .streamer(let id, _) = item.source, myServiceIDs.contains(id) { return true }
+                        return false
+                    }
+                    let remaining = group.items.filter { item in
+                        !primary.contains(where: { $0.id == item.id })
+                    }
+                    let featured = primary + remaining.prefix(12)
+                    let overflow = Array(remaining.dropFirst(12))
+                    Section("Streamers") {
+                        ForEach(featured) { entry in
+                            sourceButton(entry)
+                        }
+                        if !overflow.isEmpty {
+                            Menu("More Services") {
+                                ForEach(overflow) { entry in
+                                    sourceButton(entry)
+                                }
+                            }
+                        }
+                    }
+                } else if group.title == "Charts" {
+                    Section(group.title) {
+                        ForEach(group.items) { entry in
+                            sourceButton(entry)
+                        }
+                        Button {
+                            collectionInput = ""
+                            showCollectionPrompt = true
+                        } label: {
+                            Label("Find Collection…", systemImage: "rectangle.stack")
+                        }
+                    }
+                } else {
+                    Section(group.title) {
+                        ForEach(group.items) { entry in
+                            sourceButton(entry)
+                        }
+                    }
+                }
+            }
+
+            if browser.kind == .tv {
+                Section("TV Networks") {
+                    Menu("Browse TV Networks") {
+                        ForEach(browser.networkCountries) { country in
+                            Section(country.name) {
+                                ForEach(country.networks) { network in
+                                    Button {
+                                        selectSource(network.source)
+                                    } label: {
+                                        if browser.source == network.source {
+                                            Label(network.name, systemImage: "checkmark")
+                                        } else {
+                                            Text(network.name)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Button("Add Network by TMDB ID…", systemImage: "plus") {
+                        addNetworkIDInput = ""
+                        showAddNetworkPrompt = true
+                    }
+                    if !browser.customNetworks.isEmpty {
+                        Menu("Remove Custom Network") {
+                            ForEach(browser.customNetworks) { network in
+                                Button(network.name, role: .destructive) {
+                                    removeCustomNetwork(id: network.id)
+                                }
                             }
                         }
                     }
@@ -197,6 +376,17 @@ struct CargoIMDbLiteBrowseView: View {
         .disabled(!model.isConnected)
         .accessibilityLabel("Source")
         .accessibilityValue(CargoDiscoverBrowser.sourceTitle(browser.source))
+    }
+
+    @ViewBuilder
+    private func sourceButton(_ item: CargoDiscoverSourceItem) -> some View {
+        Button { selectSource(item.source) } label: {
+            if item.isSelected {
+                Label(item.title, systemImage: "checkmark")
+            } else {
+                Text(item.title)
+            }
+        }
     }
 
     private var filtersMenu: some View {
@@ -214,6 +404,21 @@ struct CargoIMDbLiteBrowseView: View {
                     Text(genre.name).tag(Int?.some(genre.id))
                 }
             }
+            Menu("Keyword") {
+                if let keywordID = browser.filters.keywordID {
+                    Text(browser.keywordName ?? "Keyword #\(keywordID)")
+                }
+                Button("Search Keyword…") {
+                    keywordInput = browser.keywordName ?? ""
+                    showKeywordPrompt = true
+                }
+                if browser.filters.keywordID != nil {
+                    Button("Clear Keyword", role: .destructive) {
+                        browser.setKeyword(id: nil, name: nil)
+                        filtersChanged()
+                    }
+                }
+            }
             Picker("Year", selection: Binding(
                 get: { browser.yearPreset },
                 set: { preset in
@@ -224,6 +429,18 @@ struct CargoIMDbLiteBrowseView: View {
             )) {
                 ForEach(CargoDiscoverYearPreset.allCases, id: \.self) { preset in
                     Text(preset.title).tag(CargoDiscoverYearPreset?.some(preset))
+                }
+            }
+            Picker("Runtime", selection: Binding(
+                get: { browser.runtimePreset },
+                set: { preset in
+                    guard let preset else { return }
+                    browser.setRuntime(preset)
+                    filtersChanged()
+                }
+            )) {
+                ForEach(CargoDiscoverRuntimePreset.allCases, id: \.self) { preset in
+                    Text(preset.title).tag(CargoDiscoverRuntimePreset?.some(preset))
                 }
             }
             Picker("Minimum rating", selection: Binding(
@@ -237,6 +454,46 @@ struct CargoIMDbLiteBrowseView: View {
                     Text(rating.map { "\(Int($0))+" } ?? "Any rating").tag(rating)
                 }
             }
+            Picker("Language", selection: Binding(
+                get: { browser.filters.originalLanguage },
+                set: { code in
+                    browser.setOriginalLanguage(code)
+                    filtersChanged()
+                }
+            )) {
+                Text("Any language").tag(String?.none)
+                ForEach(CargoDiscoverBrowser.languageChoices) { option in
+                    Text(option.name).tag(String?.some(option.code))
+                }
+            }
+            Picker("Country", selection: Binding(
+                get: { browser.filters.originCountry },
+                set: { code in
+                    browser.setOriginCountry(code)
+                    filtersChanged()
+                }
+            )) {
+                Text("Any country").tag(String?.none)
+                ForEach(CargoDiscoverBrowser.countryChoices) { option in
+                    Text(option.name).tag(String?.some(option.code))
+                }
+            }
+            Picker("Sort", selection: Binding(
+                get: { browser.filters.sortBy },
+                set: { sortBy in
+                    browser.setSortBy(sortBy)
+                    filtersChanged()
+                }
+            )) {
+                Text("Default").tag(CargoDiscoverSort?.none)
+                ForEach(CargoDiscoverSort.allCases) { option in
+                    Text(option.title).tag(CargoDiscoverSort?.some(option))
+                }
+            }
+            Toggle("Free to watch", isOn: Binding(
+                get: { browser.filters.freeOnly },
+                set: { browser.setFreeOnly($0); filtersChanged() }
+            ))
             Toggle("Hide titles in Library", isOn: Binding(
                 get: { browser.filters.hideInLibrary },
                 set: { browser.setHideInLibrary($0); filtersChanged() }
@@ -249,6 +506,21 @@ struct CargoIMDbLiteBrowseView: View {
                 get: { browser.showWatched },
                 set: { browser.setShowWatched($0); filtersChanged() }
             ))
+            Section {
+                Button("Save Current View…", systemImage: "bookmark") {
+                    saveViewName = browser.heading
+                    showSaveViewPrompt = true
+                }
+                if !browser.savedViews.isEmpty {
+                    Menu("Remove Saved View") {
+                        ForEach(browser.savedViews) { view in
+                            Button(view.name, role: .destructive) {
+                                removeSavedView(id: view.id)
+                            }
+                        }
+                    }
+                }
+            }
             if browser.hasActiveState {
                 Button("Clear", systemImage: "xmark.circle", role: .destructive) {
                     browser.clear()
@@ -629,6 +901,116 @@ struct CargoIMDbLiteBrowseView: View {
         returnToTitles()
         browser.select(newSource)
         restartTitleSearch()
+    }
+
+    private func selectSavedView(_ view: CargoSavedDiscoverView) {
+        selectionFeedback += 1
+        returnToTitles()
+        browser.applySavedView(view)
+        query = browser.searchText
+        restartTitleSearch()
+    }
+
+    private func saveCurrentView(pinOnHome: Bool) {
+        let name = saveViewName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let view = CargoSavedDiscoverView(name: name, query: browser.query(page: 1), pinnedOnHome: pinOnHome)
+        Task {
+            do {
+                let updated = try await model.discoverSavedViews(.init(action: .save, view: view))
+                browser.setSavedViews(updated)
+            } catch {
+                promptErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func removeSavedView(id: String) {
+        Task {
+            do {
+                let updated = try await model.discoverSavedViews(.init(action: .remove, id: id))
+                browser.setSavedViews(updated)
+            } catch {
+                promptErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func submitAddNetwork() {
+        let trimmed = addNetworkIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = Int(trimmed), id > 0 else {
+            promptErrorMessage = "Enter a positive TMDB network ID."
+            return
+        }
+        Task {
+            do {
+                let updated = try await model.discoverCustomNetworks(
+                    .init(action: .add, network: CargoTVNetwork(id: id, name: ""))
+                )
+                browser.setCustomNetworks(updated)
+                if let added = updated.first(where: { $0.id == id }) {
+                    selectSource(.network(id: added.id, name: added.name))
+                }
+            } catch {
+                promptErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func removeCustomNetwork(id: Int) {
+        Task {
+            do {
+                let updated = try await model.discoverCustomNetworks(.init(action: .remove, id: id))
+                browser.setCustomNetworks(updated)
+            } catch {
+                promptErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func searchKeywords() {
+        let trimmed = keywordInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task {
+            do {
+                let matches = try await model.discoverKeywords(query: trimmed)
+                guard !matches.isEmpty else {
+                    promptErrorMessage = "No TMDB keywords matched \"\(trimmed)\"."
+                    return
+                }
+                if matches.count == 1, let first = matches.first {
+                    browser.setKeyword(id: first.id, name: first.name)
+                    filtersChanged()
+                } else {
+                    keywordChoices = Array(matches.prefix(12))
+                    showKeywordPicker = true
+                }
+            } catch {
+                promptErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func searchCollections() {
+        let trimmed = collectionInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task {
+            do {
+                let matches = try await model.discoverCollections(query: trimmed)
+                guard !matches.isEmpty else {
+                    promptErrorMessage = "No TMDB collections matched \"\(trimmed)\"."
+                    return
+                }
+                if matches.count == 1, let first = matches.first {
+                    selectSource(.collection(id: first.id, name: first.name))
+                } else {
+                    collectionChoices = Array(matches.prefix(12))
+                    showCollectionPicker = true
+                }
+            } catch {
+                promptErrorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func filtersChanged() {

@@ -22,11 +22,94 @@ extension TMDBClient {
         )
     }
 
-    /// The services TMDB lists with flat-rate streaming in the region, limited to the ones Discover offers.
+    /// All streaming services TMDB lists for the region, ordered by regional display priority.
     func discoverStreamers(kind: CargoDiscoverKind, region: String) async throws -> [CargoDiscoverStreamer] {
         struct Envelope: Decodable { let results: [CargoDiscoverProviderRecord] }
         let envelope: Envelope = try await get("watch/providers/\(kind.rawValue)", ["watch_region": region])
-        return CargoDiscoverPlan.streamers(from: envelope.results)
+        return CargoDiscoverPlan.streamers(from: envelope.results, region: region)
+    }
+
+    func searchKeywords(query: String) async throws -> [CargoDiscoverKeyword] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        struct Record: Decodable { let id: Int; let name: String }
+        struct Envelope: Decodable { let results: [Record] }
+        let envelope: Envelope = try await get("search/keyword", ["query": trimmed, "page": "1"])
+        return envelope.results.compactMap { record in
+            let name = record.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard record.id > 0, !name.isEmpty else { return nil }
+            return CargoDiscoverKeyword(id: record.id, name: name)
+        }
+    }
+
+    func searchCollections(query: String) async throws -> [CargoDiscoverCollection] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        struct Record: Decodable {
+            let id: Int
+            let name: String
+            let posterPath: String?
+            let backdropPath: String?
+            enum CodingKeys: String, CodingKey {
+                case id, name
+                case posterPath = "poster_path"
+                case backdropPath = "backdrop_path"
+            }
+        }
+        struct Envelope: Decodable { let results: [Record] }
+        let envelope: Envelope = try await get("search/collection", ["query": trimmed, "page": "1", "include_adult": "false"])
+        return envelope.results.compactMap { record in
+            let name = record.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard record.id > 0, !name.isEmpty else { return nil }
+            return CargoDiscoverCollection(
+                id: record.id,
+                name: name,
+                posterURL: record.posterPath.map { "https://image.tmdb.org/t/p/w500\($0)" },
+                backdropURL: record.backdropPath.map { "https://image.tmdb.org/t/p/w1280\($0)" }
+            )
+        }
+    }
+
+    func collectionParts(id: Int) async throws -> [CargoIMDbLiteSearchHit] {
+        struct Envelope: Decodable { let parts: [Result]? }
+        let envelope: Envelope = try await get("collection/\(id)", [:])
+        let sorted = (envelope.parts ?? []).sorted { lhs, rhs in
+            let ld = lhs.releaseDate ?? "9999-12-31"
+            let rd = rhs.releaseDate ?? "9999-12-31"
+            if ld != rd { return ld < rd }
+            return lhs.id < rhs.id
+        }
+        return sorted.compactMap { $0.searchHit(as: .movie) }
+    }
+
+    func networkDetail(id: Int) async throws -> CargoTVNetwork {
+        struct Record: Decodable { let id: Int; let name: String? }
+        let record: Record = try await get("network/\(id)", [:])
+        let name = record.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard record.id > 0, !name.isEmpty else { throw ClientError.notFound }
+        return CargoTVNetwork(id: record.id, name: name)
+    }
+
+    /// Finds TMDB TV networks by inspecting top matching shows when a text query misses static lists.
+    func searchTVNetworks(query: String) async throws -> [CargoTVNetwork] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let shows: IMDbLiteSearchEnvelope = try await get("search/tv", ["query": trimmed, "page": "1", "include_adult": "false"])
+        struct ShowNetworks: Decodable {
+            struct Network: Decodable { let id: Int; let name: String? }
+            let networks: [Network]?
+        }
+        var seen = Set<Int>()
+        var found: [CargoTVNetwork] = []
+        for show in shows.results.prefix(5) {
+            guard let detail: ShowNetworks = try? await get("tv/\(show.id)", [:]) else { continue }
+            for network in detail.networks ?? [] {
+                let name = network.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard network.id > 0, !name.isEmpty, seen.insert(network.id).inserted else { continue }
+                found.append(CargoTVNetwork(id: network.id, name: name))
+            }
+        }
+        return found
     }
 
     /// Maps an extension catalog item to a TMDB hit: by TMDB ID, else IMDb ID, else title and year.

@@ -22,6 +22,25 @@ public enum CargoDiscoverKind: String, Codable, CaseIterable, Hashable, Sendable
     }
 }
 
+/// How Discover sorts TMDB results.
+public enum CargoDiscoverSort: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case popularity
+    case rating
+    case newest
+    case oldest
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .popularity: "Popular"
+        case .rating: "Highest rated"
+        case .newest: "Newest"
+        case .oldest: "Oldest"
+        }
+    }
+}
+
 /// The Chill movie charts. The raw value is the stable wire name.
 public enum CargoDiscoverChart: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
     case imdbMovieMeter
@@ -61,6 +80,12 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     /// Movies: released in the last 90 days. TV: first aired in the last 90 days.
     case new
     case topRated
+    /// Streaming on any of the user's selected services (`My Services`).
+    case myServices
+    /// Free to watch in the resident's region.
+    case free
+    /// Personal recommendations built on the resident from watch history.
+    case forYou
     /// TV only. Series that first aired in the last 45 days, most popular first.
     case premieres
     /// TV only. Series TMDB lists as on the air now.
@@ -69,6 +94,8 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     case returning
     /// Movies only.
     case chart(CargoDiscoverChart)
+    /// Movies only. A TMDB movie collection or franchise.
+    case collection(id: Int, name: String)
     case streamer(providerID: Int, name: String)
     case genre(id: Int, name: String)
     case company(CargoIMDbLiteCompany)
@@ -83,7 +110,7 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     public func isOffered(for kind: CargoDiscoverKind) -> Bool {
         switch self {
         case .new, .premieres, .onTheAir, .returning: kind == .tv
-        case .chart: kind == .movie
+        case .chart, .collection: kind == .movie
         case .network: kind == .tv
         default: true
         }
@@ -100,10 +127,15 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
         case "trending": self = .trending
         case "new": self = .new
         case "topRated": self = .topRated
+        case "myServices": self = .myServices
+        case "free": self = .free
+        case "forYou": self = .forYou
         case "premieres": self = .premieres
         case "onTheAir": self = .onTheAir
         case "returning": self = .returning
         case "chart": self = .chart(try c.decode(CargoDiscoverChart.self, forKey: .chart))
+        case "collection":
+            self = .collection(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
         case "streamer":
             self = .streamer(providerID: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
         case "genre":
@@ -130,12 +162,19 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
         case .trending: try c.encode("trending", forKey: .type)
         case .new: try c.encode("new", forKey: .type)
         case .topRated: try c.encode("topRated", forKey: .type)
+        case .myServices: try c.encode("myServices", forKey: .type)
+        case .free: try c.encode("free", forKey: .type)
+        case .forYou: try c.encode("forYou", forKey: .type)
         case .premieres: try c.encode("premieres", forKey: .type)
         case .onTheAir: try c.encode("onTheAir", forKey: .type)
         case .returning: try c.encode("returning", forKey: .type)
         case .chart(let chart):
             try c.encode("chart", forKey: .type)
             try c.encode(chart, forKey: .chart)
+        case .collection(let id, let name):
+            try c.encode("collection", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(name, forKey: .name)
         case .streamer(let id, let name):
             try c.encode("streamer", forKey: .type)
             try c.encode(id, forKey: .id)
@@ -171,10 +210,19 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
     public var minRating: Double?
     public var hideInLibrary: Bool
     public var hideOnWatchlist: Bool
+    public var keywordID: Int?
+    public var originCountry: String?
+    public var originalLanguage: String?
+    public var minRuntime: Int?
+    public var maxRuntime: Int?
+    public var freeOnly: Bool
+    public var sortBy: CargoDiscoverSort?
 
     public init(
         genreID: Int? = nil, yearFrom: Int? = nil, yearTo: Int? = nil, minRating: Double? = nil,
-        hideInLibrary: Bool = false, hideOnWatchlist: Bool = false
+        hideInLibrary: Bool = false, hideOnWatchlist: Bool = false,
+        keywordID: Int? = nil, originCountry: String? = nil, originalLanguage: String? = nil,
+        minRuntime: Int? = nil, maxRuntime: Int? = nil, freeOnly: Bool = false, sortBy: CargoDiscoverSort? = nil
     ) {
         self.genreID = genreID
         self.yearFrom = yearFrom
@@ -182,6 +230,18 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
         self.minRating = minRating
         self.hideInLibrary = hideInLibrary
         self.hideOnWatchlist = hideOnWatchlist
+        self.keywordID = keywordID
+        self.originCountry = originCountry
+        self.originalLanguage = originalLanguage
+        self.minRuntime = minRuntime
+        self.maxRuntime = maxRuntime
+        self.freeOnly = freeOnly
+        self.sortBy = sortBy
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case genreID, yearFrom, yearTo, minRating, hideInLibrary, hideOnWatchlist
+        case keywordID, originCountry, originalLanguage, minRuntime, maxRuntime, freeOnly, sortBy
     }
 
     public init(from decoder: Decoder) throws {
@@ -192,6 +252,31 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
         minRating = try c.decodeIfPresent(Double.self, forKey: .minRating)
         hideInLibrary = try c.decodeIfPresent(Bool.self, forKey: .hideInLibrary) ?? false
         hideOnWatchlist = try c.decodeIfPresent(Bool.self, forKey: .hideOnWatchlist) ?? false
+        keywordID = try c.decodeIfPresent(Int.self, forKey: .keywordID)
+        originCountry = try c.decodeIfPresent(String.self, forKey: .originCountry)
+        originalLanguage = try c.decodeIfPresent(String.self, forKey: .originalLanguage)
+        minRuntime = try c.decodeIfPresent(Int.self, forKey: .minRuntime)
+        maxRuntime = try c.decodeIfPresent(Int.self, forKey: .maxRuntime)
+        freeOnly = try c.decodeIfPresent(Bool.self, forKey: .freeOnly) ?? false
+        sortBy = try c.decodeIfPresent(CargoDiscoverSort.self, forKey: .sortBy)
+    }
+
+    /// Leaves out new optional fields when nil or false, keeping older wire JSON identical.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(genreID, forKey: .genreID)
+        try c.encodeIfPresent(yearFrom, forKey: .yearFrom)
+        try c.encodeIfPresent(yearTo, forKey: .yearTo)
+        try c.encodeIfPresent(minRating, forKey: .minRating)
+        try c.encode(hideInLibrary, forKey: .hideInLibrary)
+        try c.encode(hideOnWatchlist, forKey: .hideOnWatchlist)
+        try c.encodeIfPresent(keywordID, forKey: .keywordID)
+        try c.encodeIfPresent(originCountry, forKey: .originCountry)
+        try c.encodeIfPresent(originalLanguage, forKey: .originalLanguage)
+        try c.encodeIfPresent(minRuntime, forKey: .minRuntime)
+        try c.encodeIfPresent(maxRuntime, forKey: .maxRuntime)
+        if freeOnly { try c.encode(true, forKey: .freeOnly) }
+        try c.encodeIfPresent(sortBy, forKey: .sortBy)
     }
 
     public var isEmpty: Bool { self == CargoDiscoverFilters() }
@@ -266,10 +351,30 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
         if let to = filters.yearTo, !(1870...2200).contains(to) { return nil }
         if let from = filters.yearFrom, let to = filters.yearTo, from > to { return nil }
         if let rating = filters.minRating, !(0...10).contains(rating) { return nil }
+        if let keywordID = filters.keywordID, keywordID <= 0 { return nil }
+        if let minRuntime = filters.minRuntime, !(1...600).contains(minRuntime) { return nil }
+        if let maxRuntime = filters.maxRuntime, !(1...600).contains(maxRuntime) { return nil }
+        if let minRuntime = filters.minRuntime, let maxRuntime = filters.maxRuntime, minRuntime > maxRuntime { return nil }
+
+        var copy = self
+        if let rawCountry = filters.originCountry?.trimmingCharacters(in: .whitespacesAndNewlines), !rawCountry.isEmpty {
+            guard Self.isTwoASCIILetters(rawCountry) else { return nil }
+            copy.filters.originCountry = rawCountry.uppercased()
+        } else {
+            copy.filters.originCountry = nil
+        }
+        if let rawLanguage = filters.originalLanguage?.trimmingCharacters(in: .whitespacesAndNewlines), !rawLanguage.isEmpty {
+            guard Self.isTwoASCIILetters(rawLanguage) else { return nil }
+            copy.filters.originalLanguage = rawLanguage.lowercased()
+        } else {
+            copy.filters.originalLanguage = nil
+        }
+
         switch source {
-        case .trending, .new, .topRated: break
+        case .trending, .new, .topRated, .myServices, .free, .forYou: break
         case .premieres, .onTheAir, .returning: guard kind == .tv else { return nil }
         case .chart: guard kind == .movie else { return nil }
+        case .collection(let id, _): guard kind == .movie, id > 0 else { return nil }
         case .streamer(let id, _), .genre(let id, _), .person(let id, _): guard id > 0 else { return nil }
         case .company(let company): guard company.id > 0 else { return nil }
         case .network(let id, _): guard kind == .tv, id > 0 else { return nil }
@@ -277,9 +382,14 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
             guard CargoExtensionProtocol.isValidIdentifier(extensionID),
                   CargoExtensionProtocol.isValidIdentifier(catalogID) else { return nil }
         }
-        var copy = self
         copy.searchText = text
         return copy
+    }
+
+    private static func isTwoASCIILetters(_ value: String) -> Bool {
+        value.unicodeScalars.count == 2 && value.unicodeScalars.allSatisfy {
+            ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122)
+        }
     }
 }
 

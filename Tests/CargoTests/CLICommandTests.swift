@@ -152,4 +152,58 @@ final class CLICommandTests: XCTestCase {
             try CargoMCP.cliArguments(forTool: "cargo_title_connections", input: ["imdbID": "tt0080684"]), ["connections", "tt0080684"]
         )
     }
+
+    func testDiscoverMCPToolsMapToCLICommands() throws {
+        for name in [
+            "cargo_discover", "cargo_discover_networks", "cargo_discover_views",
+            "cargo_discover_recommendations", "cargo_discover_lookup"
+        ] {
+            XCTAssertTrue(CargoMCP.toolNames.contains(name), name)
+        }
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover", input: [
+                "kind": "movie", "source": "my-services", "keyword": 42, "country": "fr",
+                "language": "fr", "min_runtime": 80, "max_runtime": 120, "free": true, "sort": "rating"
+            ]),
+            [
+                "discover", "--kind", "movie", "--source", "my-services", "--country", "fr",
+                "--language", "fr", "--sort", "rating", "--keyword", "42",
+                "--min-runtime", "80", "--max-runtime", "120", "--free"
+            ]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_networks", input: ["search": "PBS"]),
+            ["discover", "networks", "--search", "PBS"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_networks", input: ["action": "add", "id": 14, "name": "PBS"]),
+            ["discover", "network", "add", "14", "--name", "PBS"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_networks", input: ["action": "remove", "id": 14]),
+            ["discover", "network", "remove", "14"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_views", input: [:]),
+            ["discover", "views"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_views", input: [
+                "action": "save", "name": "Night", "id": "night", "pin": true, "source": "free"
+            ]),
+            ["discover", "view", "save", "Night", "--id", "night", "--pin", "--source", "free"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_views", input: ["action": "remove", "id": "night"]),
+            ["discover", "view", "remove", "night"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_recommendations", input: ["kind": "tv", "show_watched": true]),
+            ["discover", "recommendations", "--kind", "tv", "--show-watched"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_discover_lookup", input: ["kind": "collections", "query": "Alien"]),
+            ["discover", "collections", "Alien"]
+        )
+    }
 }

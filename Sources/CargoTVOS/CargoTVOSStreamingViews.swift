@@ -129,7 +129,7 @@ struct CargoTVOSServicesView: View {
     }
 }
 
-/// TV networks by country, from `CargoTVNetworks`. The resident's region comes first.
+/// TV networks by country, from `CargoTVNetworks`. The resident's region and custom networks come first.
 struct CargoTVOSNetworksView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @State private var path = NavigationPath()
@@ -139,7 +139,7 @@ struct CargoTVOSNetworksView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 64) {
                     Text("TV Networks").font(.cargoHero)
-                    ForEach(CargoTVNetworks.countries(region: model.servicesRegion)) { country in
+                    ForEach(CargoTVNetworks.withCustom(model.customTVNetworks, region: model.servicesRegion)) { country in
                         CargoTVOSShelf(title: country.name) {
                             ForEach(country.networks) { network in
                                 CargoTVOSTile(

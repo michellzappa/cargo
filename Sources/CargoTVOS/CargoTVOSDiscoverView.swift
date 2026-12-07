@@ -16,6 +16,8 @@ struct CargoTVOSBrowseRoute: Hashable {
     let title: String
     let kind: CargoDiscoverKind
     let source: CargoDiscoverQuerySource
+    var filters: CargoDiscoverFilters = .init()
+    var searchText: String = ""
 }
 
 // MARK: Discover tab
@@ -27,12 +29,25 @@ struct CargoTVOSDiscoverView: View {
     @AppStorage("discoverShowWatched") private var showWatched = false
     @State private var genres: [CargoIMDbLiteGenre] = []
     @State private var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
+    @State private var recommendations: [CargoDiscoverKind: CargoDiscoverRecommendationsResponse] = [:]
     @State private var path = NavigationPath()
 
     private var rows: [(title: String, source: CargoDiscoverQuerySource)] {
-        let candidates: [(String, CargoDiscoverQuerySource)] = [
-            ("Trending", .trending), ("New", .new), ("Top Rated", .topRated), ("IMDb Top 250", .chart(.imdbTop250)),
-            ("Returning from your library", .returning), ("Premieres", .premieres), ("On the air", .onTheAir)
+        var candidates: [(String, CargoDiscoverQuerySource)] = [
+            ("Trending", .trending),
+            ("For You", .forYou)
+        ]
+        if !model.myServices.isEmpty {
+            candidates.append(("On My Services", .myServices))
+        }
+        candidates += [
+            ("Free to Watch", .free),
+            ("New", .new),
+            ("Top Rated", .topRated),
+            ("IMDb Top 250", .chart(.imdbTop250)),
+            ("Returning from your library", .returning),
+            ("Premieres", .premieres),
+            ("On the air", .onTheAir)
         ]
         // Extension catalogs follow the built-in rows. With no extension there are none.
         let catalogs = (model.snapshot?.extensionCatalogSources(for: kind) ?? []).map { source in
@@ -43,6 +58,26 @@ struct CargoTVOSDiscoverView: View {
 
     private var kindGenres: [CargoIMDbLiteGenre] {
         genres.filter { $0.mediaTypes.isEmpty || $0.mediaTypes.contains(kind.mediaType) }
+    }
+
+    private var recommendationSections: [CargoPersonalRecommendationSection] {
+        (recommendations[kind]?.sections ?? []).compactMap { section in
+            let visible = section.items.filter { model.isVisibleInDiscover($0, showWatched: showWatched) }
+            guard !visible.isEmpty else { return nil }
+            return CargoPersonalRecommendationSection(
+                id: section.id, title: section.title, reason: section.reason, items: visible
+            )
+        }
+    }
+
+    private var savedViewsForKind: [CargoSavedDiscoverView] {
+        model.savedDiscoverViews.filter { $0.query.kind == kind }
+    }
+
+    private var orderedStreamers: [CargoDiscoverStreamer] {
+        guard let list = streamers[kind] else { return [] }
+        let split = CargoServicesConfig.split(list, mine: model.myServices)
+        return split.mine + split.others.prefix(24)
     }
 
     var body: some View {
@@ -67,9 +102,29 @@ struct CargoTVOSDiscoverView: View {
                     ForEach(rows, id: \.title) { row in
                         CargoTVOSDiscoverRow(
                             title: row.title, kind: kind, source: row.source,
-                            seeAllTitle: [.returning, .premieres, .onTheAir].contains(row.source) ? row.title : nil
+                            seeAllTitle: [
+                                .forYou, .myServices, .free, .returning, .premieres, .onTheAir
+                            ].contains(row.source) ? row.title : nil
                         )
                             .id("\(kind.rawValue)|\(row.title)")
+                    }
+                    ForEach(recommendationSections) { section in
+                        CargoTVOSShelf(title: section.title, firstID: section.items.first?.id) {
+                            ForEach(section.items.prefix(20)) { hit in
+                                CargoTVOSHitPoster(hit: hit)
+                            }
+                        }
+                    }
+                    ForEach(savedViewsForKind) { view in
+                        CargoTVOSDiscoverRow(
+                            title: view.name,
+                            kind: view.query.kind,
+                            source: view.query.source,
+                            filters: view.query.filters,
+                            searchText: view.query.searchText,
+                            seeAllTitle: view.name
+                        )
+                        .id("\(kind.rawValue)|saved|\(view.id)|\(view.query)")
                     }
                     if !kindGenres.isEmpty {
                         CargoTVOSShelf(title: "Genres") {
@@ -84,9 +139,10 @@ struct CargoTVOSDiscoverView: View {
                             }
                         }
                     }
-                    if let list = streamers[kind], !list.isEmpty {
+                    let displayedStreamers = orderedStreamers
+                    if !displayedStreamers.isEmpty {
                         CargoTVOSShelf(title: "Streaming Services") {
-                            ForEach(list) { service in
+                            ForEach(displayedStreamers) { service in
                                 CargoTVOSTile(
                                     title: service.name,
                                     logoURL: service.logoURL.flatMap { URL(string: $0) },
@@ -115,6 +171,12 @@ struct CargoTVOSDiscoverView: View {
                     streamers[kind] = list
                 }
             }
+            .task(id: "\(kind.rawValue)-\(showWatched)-\(model.isConnected)") {
+                guard model.isConnected else { return }
+                if let response = try? await model.discoverRecommendations(kind: kind, showWatched: showWatched) {
+                    recommendations[kind] = response
+                }
+            }
         }
     }
 }
@@ -125,6 +187,8 @@ struct CargoTVOSDiscoverRow: View {
     let title: String
     let kind: CargoDiscoverKind
     let source: CargoDiscoverQuerySource
+    var filters: CargoDiscoverFilters = .init()
+    var searchText: String = ""
     /// The heading of the See All grid. Nil means the row title and the kind, for example "Trending Movies".
     var seeAllTitle: String?
 
@@ -177,7 +241,13 @@ struct CargoTVOSDiscoverRow: View {
                     }
                     CargoTVOSTile(
                         title: "See All", symbol: "square.grid.2x2.fill",
-                        route: CargoTVOSBrowseRoute(title: seeAllTitle ?? "\(title) \(kind.title)", kind: kind, source: source),
+                        route: CargoTVOSBrowseRoute(
+                            title: seeAllTitle ?? "\(title) \(kind.title)",
+                            kind: kind,
+                            source: source,
+                            filters: filters,
+                            searchText: searchText
+                        ),
                         matchesPoster: true
                     )
                 }
@@ -197,7 +267,9 @@ struct CargoTVOSDiscoverRow: View {
         error = nil
         do {
             loaded = try await model.discover(
-                CargoDiscoverQuery(kind: kind, source: source, showWatched: showWatched)
+                CargoDiscoverQuery(
+                    kind: kind, source: source, filters: filters, searchText: searchText, showWatched: showWatched
+                )
             ).results
             hasLoaded = true
             loadedWatched = showWatched
@@ -315,7 +387,10 @@ struct CargoTVOSBrowseView: View {
         defer { isLoading = false }
         do {
             let result = try await model.discover(
-                CargoDiscoverQuery(kind: route.kind, source: route.source, page: page, showWatched: showWatched)
+                CargoDiscoverQuery(
+                    kind: route.kind, source: route.source, filters: route.filters,
+                    searchText: route.searchText, page: page, showWatched: showWatched
+                )
             )
             cachedAt = [cachedAt, result.cachedAt].compactMap { $0 }.min()
             var seen = Set(loaded.map(\.id))

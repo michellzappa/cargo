@@ -48,6 +48,55 @@ enum CargoMCP {
         ]
     }
 
+    private static func discoverQueryProperties(includePage: Bool) -> [String: Any] {
+        var props: [String: Any] = [
+            "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
+            "source": ["type": "string", "description": "trending, new, top, my-services, free, for-you, premieres, ontheair, returning (TV only), chart:<moviemeter|top250|rt|trakt|yts> (movies only), collection:<id> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, person:<id>, network:<TMDB network id> (TV only; IDs from cargo_discover_networks), or extension:<extension id>:<catalog id> (an extension catalog from cargo_extensions). Defaults to trending."],
+            "genre": ["type": "integer", "minimum": 1, "description": "Genre filter (TMDB genre ID)."],
+            "keyword": ["type": "integer", "minimum": 1, "description": "Keyword filter (TMDB keyword ID from cargo_discover_lookup)."],
+            "country": ["type": "string", "description": "Two-letter ISO 3166-1 origin country code (for example US, GB, FR)."],
+            "language": ["type": "string", "description": "Two-letter ISO 639-1 original language code (for example en, fr, ja)."],
+            "from": ["type": "integer", "description": "First year."],
+            "to": ["type": "integer", "description": "Last year."],
+            "min_runtime": ["type": "integer", "minimum": 1, "description": "Minimum runtime in minutes."],
+            "max_runtime": ["type": "integer", "minimum": 1, "description": "Maximum runtime in minutes."],
+            "min_rating": ["type": "number", "minimum": 0, "maximum": 10, "description": "Minimum TMDB rating."],
+            "free": ["type": "boolean", "description": "Limit to titles available free to watch in the resident's region."],
+            "sort": ["type": "string", "enum": ["popularity", "rating", "newest", "oldest"], "description": "Result sort order."],
+            "hide_library": ["type": "boolean", "description": "Hide titles already in the Library."],
+            "hide_watchlist": ["type": "boolean", "description": "Hide titles on the Watchlist."],
+            "show_watched": ["type": "boolean", "description": "Bring watched titles back. Not Interested titles stay hidden."],
+            "search": ["type": "string", "description": "Narrow the list by title."]
+        ]
+        if includePage {
+            props["page"] = ["type": "integer", "minimum": 1, "maximum": 500]
+        }
+        return props
+    }
+
+    private static func discoverQueryArguments(from input: [String: Any]) -> [String] {
+        var args: [String] = []
+        for (key, flag) in [
+            ("kind", "--kind"), ("source", "--source"), ("country", "--country"),
+            ("language", "--language"), ("sort", "--sort"), ("search", "--search")
+        ] {
+            if let value = input[key] as? String { args += [flag, value] }
+        }
+        for (key, flag) in [
+            ("genre", "--genre"), ("keyword", "--keyword"), ("from", "--from"), ("to", "--to"),
+            ("min_runtime", "--min-runtime"), ("max_runtime", "--max-runtime"), ("page", "--page")
+        ] {
+            if let value = input[key] as? Int { args += [flag, String(value)] }
+        }
+        if let rating = input["min_rating"] as? Double { args += ["--min-rating", String(rating)] }
+        else if let rating = input["min_rating"] as? Int { args += ["--min-rating", String(rating)] }
+        if input["free"] as? Bool == true { args.append("--free") }
+        if input["hide_library"] as? Bool == true { args.append("--hide-library") }
+        if input["hide_watchlist"] as? Bool == true { args.append("--hide-watchlist") }
+        if input["show_watched"] as? Bool == true { args.append("--show-watched") }
+        return args
+    }
+
     private static var tools: [Tool] { [
         Tool(
             name: "cargo_status",
@@ -164,40 +213,14 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_discover",
-            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, TV premieres, on the air, returning from your library, a Chill chart for movies, a streamer, genre, company or person), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
-            properties: [
-                "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
-                "source": ["type": "string", "description": "trending, new, top, premieres, ontheair, returning (the last three TV only: premieres from the last 45 days, series on the air, and series in the Library with a season the Library does not hold; each row has returningSeason), chart:<moviemeter|top250|rt|trakt|yts> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, person:<id>, network:<TMDB network id> (TV only; IDs from cargo_discover_networks), or extension:<extension id>:<catalog id> (an extension catalog from cargo_extensions). Defaults to trending."],
-                "genre": ["type": "integer", "minimum": 1, "description": "Genre filter (TMDB genre ID)."],
-                "from": ["type": "integer", "description": "First year."],
-                "to": ["type": "integer", "description": "Last year."],
-                "min_rating": ["type": "number", "minimum": 0, "maximum": 10, "description": "Minimum TMDB rating."],
-                "hide_library": ["type": "boolean", "description": "Hide titles already in the Library."],
-                "hide_watchlist": ["type": "boolean", "description": "Hide titles on the Watchlist."],
-                "show_watched": ["type": "boolean", "description": "Bring watched titles back. Not Interested titles stay hidden."],
-                "search": ["type": "string", "description": "Narrow the list by title."],
-                "page": ["type": "integer", "minimum": 1, "maximum": 500]
-            ],
+            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, on my services, free to watch, personal For You mix, TV premieres, on the air, returning from your library, a Chill chart or TMDB collection for movies, a streamer, genre, company, person, TV network, or extension catalog), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
+            properties: discoverQueryProperties(includePage: true),
             required: [],
-            arguments: { input in
-                var args = ["discover"]
-                for (key, flag) in [("kind", "--kind"), ("source", "--source"), ("search", "--search")] {
-                    if let value = input[key] as? String { args += [flag, value] }
-                }
-                for (key, flag) in [("genre", "--genre"), ("from", "--from"), ("to", "--to"), ("page", "--page")] {
-                    if let value = input[key] as? Int { args += [flag, String(value)] }
-                }
-                if let rating = input["min_rating"] as? Double { args += ["--min-rating", String(rating)] }
-                else if let rating = input["min_rating"] as? Int { args += ["--min-rating", String(rating)] }
-                if input["hide_library"] as? Bool == true { args.append("--hide-library") }
-                if input["hide_watchlist"] as? Bool == true { args.append("--hide-watchlist") }
-                if input["show_watched"] as? Bool == true { args.append("--show-watched") }
-                return args
-            }
+            arguments: { input in ["discover"] + discoverQueryArguments(from: input) }
         ),
         Tool(
             name: "cargo_discover_streamers",
-            description: "List the streaming services Discover offers for the resident's region (Netflix, Apple TV+, Disney+ and others), with the provider IDs that cargo_discover takes as streamer:<id>.",
+            description: "List the streaming services Discover offers for the resident's region, ordered by regional priority, with the provider IDs that cargo_discover takes as streamer:<id>.",
             properties: ["kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."]],
             required: [],
             arguments: { input in
@@ -208,10 +231,112 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_discover_networks",
-            description: "List the TV networks Discover offers (BBC One, TV Globo, HBO and others), grouped by country, with the TMDB network IDs that cargo_discover takes as network:<id> with kind tv.",
-            properties: [:],
+            description: "List TV networks by country (including custom networks added by TMDB network ID), search TMDB for networks, or add/remove custom TV networks.",
+            properties: [
+                "action": ["type": "string", "enum": ["list", "add", "remove"], "description": "Defaults to list."],
+                "search": ["type": "string", "description": "Optional network name or TMDB ID to search when listing."],
+                "id": ["type": "integer", "minimum": 1, "description": "TMDB network ID for add or remove."],
+                "name": ["type": "string", "description": "Optional display name for add. Omit to read the name from TMDB."]
+            ],
             required: [],
-            arguments: { _ in ["discover", "networks"] }
+            arguments: { input in
+                let action = input["action"] as? String ?? "list"
+                switch action {
+                case "list":
+                    if let search = (input["search"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !search.isEmpty {
+                        return ["discover", "networks", "--search", search]
+                    }
+                    return ["discover", "networks"]
+                case "add":
+                    guard let id = input["id"] as? Int, id > 0 else {
+                        throw InvalidArguments(message: "add needs a positive id.")
+                    }
+                    var args = ["discover", "network", "add", String(id)]
+                    if let name = (input["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !name.isEmpty {
+                        args += ["--name", name]
+                    }
+                    return args
+                case "remove":
+                    guard let id = input["id"] as? Int, id > 0 else {
+                        throw InvalidArguments(message: "remove needs a positive id.")
+                    }
+                    return ["discover", "network", "remove", String(id)]
+                default:
+                    throw InvalidArguments(message: "action must be list, add, or remove.")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_discover_views",
+            description: "List, save, or remove Saved Discover views on the resident (optionally pinned to Apple TV Home).",
+            properties: discoverQueryProperties(includePage: false).merging([
+                "action": ["type": "string", "enum": ["list", "save", "remove"], "description": "Defaults to list."],
+                "name": ["type": "string", "description": "View name. Required for save."],
+                "id": ["type": "string", "description": "Saved view ID. Optional for save to overwrite; required for remove."],
+                "pin": ["type": "boolean", "description": "Pin this view as a row on Apple TV Home when saving."]
+            ]) { $1 },
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "list"
+                switch action {
+                case "list":
+                    return ["discover", "views"]
+                case "save":
+                    guard let name = (input["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !name.isEmpty else {
+                        throw InvalidArguments(message: "save needs a non-empty name.")
+                    }
+                    var args = ["discover", "view", "save", name]
+                    if let id = (input["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
+                        args += ["--id", id]
+                    }
+                    if input["pin"] as? Bool == true { args.append("--pin") }
+                    return args + discoverQueryArguments(from: input)
+                case "remove":
+                    guard let id = (input["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+                        throw InvalidArguments(message: "remove needs an id.")
+                    }
+                    return ["discover", "view", "remove", id]
+                default:
+                    throw InvalidArguments(message: "action must be list, save, or remove.")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_discover_recommendations",
+            description: "Fetch personal Movie or TV recommendation rows built privately on the resident from viewing history (Because you watched, top director or creator, and top studio).",
+            properties: [
+                "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
+                "show_watched": ["type": "boolean", "description": "Bring watched titles back. Not Interested titles stay hidden."]
+            ],
+            required: [],
+            arguments: { input in
+                var args = ["discover", "recommendations"]
+                if let kind = input["kind"] as? String { args += ["--kind", kind] }
+                if input["show_watched"] as? Bool == true { args.append("--show-watched") }
+                return args
+            }
+        ),
+        Tool(
+            name: "cargo_discover_lookup",
+            description: "Search TMDB keywords (for cargo_discover keyword filter) or TMDB movie collections (for cargo_discover source collection:<id>).",
+            properties: [
+                "kind": ["type": "string", "enum": ["keywords", "collections"]],
+                "query": ["type": "string", "description": "Search text."]
+            ],
+            required: ["kind", "query"],
+            arguments: { input in
+                guard let kind = input["kind"] as? String, kind == "keywords" || kind == "collections" else {
+                    throw InvalidArguments(message: "kind must be keywords or collections.")
+                }
+                guard let query = (input["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !query.isEmpty else {
+                    throw InvalidArguments(message: "query is required.")
+                }
+                return ["discover", kind, query]
+            }
         ),
         Tool(
             name: "cargo_services",

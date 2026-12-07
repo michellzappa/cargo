@@ -98,14 +98,25 @@ enum CargoCLI {
       not-interested add|remove <typed-tmdb-key>
                                hide a title from Discover, or bring it back. Never starts a download.
       pending-trash            library items waiting to move to Trash
-      discover [--kind movie|tv] [--source trending|new|top|premieres|ontheair|returning|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>]
-               [--genre <id>] [--from <year>] [--to <year>] [--min-rating <x>] [--hide-library] [--hide-watchlist]
+      discover [--kind movie|tv] [--source trending|new|top|my-services|free|for-you|premieres|ontheair|returning|chart:<name>|collection:<id>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>|extension:<extension id>:<catalog id>]
+               [--genre <id>] [--keyword <id>] [--country <ISO>] [--language <ISO>] [--from <year>] [--to <year>] [--min-runtime <min>] [--max-runtime <min>] [--min-rating <x>] [--free] [--sort popularity|rating|newest|oldest] [--hide-library] [--hide-watchlist]
                [--show-watched] [--search <text>] [--page <n>]
                                one Discover list. It hides watched and Not Interested titles. --show-watched brings
                                watched ones back. A --search list shows everything. Charts (movies only): moviemeter, top250, rt, trakt, yts
       discover streamers [--kind movie|tv]
                                streaming services for the resident's region, with their IDs
-      discover networks        the TV networks Discover offers, by country, with the IDs that network:<id> takes
+      discover networks [--search <text-or-id>]
+                               TV networks by country plus custom networks; --search queries TMDB
+      discover network add <id> [--name <name>] | remove <id>
+                               add or remove a custom TV network by TMDB network ID
+      discover keywords <query>
+                               search TMDB keywords for --keyword
+      discover collections <query>
+                               search TMDB movie collections for --source collection:<id>
+      discover views | view save <name> [--id <id>] [--pin] [discover flags...] | view remove <id>
+                               list, save, or remove saved Discover views
+      discover recommendations [--kind movie|tv] [--show-watched]
+                               personal recommendations built on the resident from viewing history
       services                 the streaming services mz has, and the choices for the resident's region
       services set <provider-id>
                                add a service. Use IDs from cargoctl services.
@@ -598,9 +609,20 @@ enum CargoCLI {
                 query.kind = kind
             case "--source": query.source = try discoverSource(try value(flag))
             case "--genre": query.filters.genreID = try number(flag, as: Int.self)
+            case "--keyword": query.filters.keywordID = try number(flag, as: Int.self)
+            case "--country": query.filters.originCountry = try value(flag).uppercased()
+            case "--language": query.filters.originalLanguage = try value(flag).lowercased()
             case "--from": query.filters.yearFrom = try number(flag, as: Int.self)
             case "--to": query.filters.yearTo = try number(flag, as: Int.self)
+            case "--min-runtime": query.filters.minRuntime = try number(flag, as: Int.self)
+            case "--max-runtime": query.filters.maxRuntime = try number(flag, as: Int.self)
             case "--min-rating": query.filters.minRating = try number(flag, as: Double.self)
+            case "--free": query.filters.freeOnly = true
+            case "--sort":
+                guard let sort = CargoDiscoverSort(rawValue: try value(flag)) else {
+                    throw Failure(message: "--sort needs popularity, rating, newest, or oldest.")
+                }
+                query.filters.sortBy = sort
             case "--hide-library": query.filters.hideInLibrary = true
             case "--hide-watchlist": query.filters.hideOnWatchlist = true
             case "--show-watched": query.showWatched = true
@@ -610,7 +632,7 @@ enum CargoCLI {
             }
         }
         guard let valid = query.validated() else {
-            throw Failure(message: "Use a valid page, year range and rating. Charts need --kind movie. Networks need --kind tv.")
+            throw Failure(message: "Use a valid page, year range, runtime range, rating, country, and language. Charts and collections need --kind movie. New, premieres, ontheair, returning, and networks need --kind tv.")
         }
         return valid
     }
@@ -659,6 +681,9 @@ enum CargoCLI {
         case "trending": return .trending
         case "new": return .new
         case "top": return .topRated
+        case "my-services", "myservices": return .myServices
+        case "free": return .free
+        case "for-you", "foryou": return .forYou
         case "premieres": return .premieres
         case "ontheair", "on-the-air": return .onTheAir
         case "returning": return .returning
@@ -667,6 +692,7 @@ enum CargoCLI {
                 throw Failure(message: "Use chart:moviemeter, top250, rt, trakt, or yts.")
             }
             return .chart(chart)
+        case "collection": return .collection(id: try id(), name: "")
         case "streamer": return .streamer(providerID: try id(), name: "")
         case "genre": return .genre(id: try id(), name: "")
         case "company": return .company(CargoIMDbLiteCompany(id: try id(), name: "", logoURL: nil, originCountry: nil))
@@ -677,23 +703,46 @@ enum CargoCLI {
             guard ids.count == 2 else { throw Failure(message: "Use extension:<extension id>:<catalog id>.") }
             return .extensionCatalog(extensionID: ids[0], catalogID: ids[1], name: "")
         default:
-            throw Failure(message: "--source needs trending, new, top, premieres, ontheair, returning (TV only), chart:<name>, streamer:<id>, genre:<id>, company:<id>, person:<id>, network:<id> (TV only), or extension:<extension id>:<catalog id>.")
+            throw Failure(message: "--source needs trending, new, top, my-services, free, for-you, premieres, ontheair, returning (TV only), chart:<name>, collection:<id>, streamer:<id>, genre:<id>, company:<id>, person:<id>, network:<id> (TV only), or extension:<extension id>:<catalog id>.")
         }
     }
 
     private static func discover(_ arguments: [String]) async throws -> Any {
         let encoder = JSONEncoder()
-        if arguments.first == "networks" {
-            guard arguments.count == 1 else { throw Failure(message: "Use cargoctl discover networks.") }
-            return CargoTVNetworks.countries.map { country in
-                [
-                    "country": country.code,
-                    "name": country.name,
-                    "networks": country.networks.map { ["id": $0.id, "name": $0.name] as [String: Any] }
-                ] as [String: Any]
+        encoder.dateEncodingStrategy = .iso8601
+        switch arguments.first {
+        case "keywords":
+            let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { throw Failure(message: "Use cargoctl discover keywords <query>.") }
+            let body = try encoder.encode(CargoDiscoverLookupRequest(query: query))
+            return try await residentData(path: "/v1/discover/keywords", method: "POST", body: body)
+        case "collections":
+            let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { throw Failure(message: "Use cargoctl discover collections <query>.") }
+            let body = try encoder.encode(CargoDiscoverLookupRequest(query: query))
+            return try await residentData(path: "/v1/discover/collections", method: "POST", body: body)
+        case "networks":
+            var query: String?
+            if arguments.count > 1 {
+                guard arguments.count == 3, arguments[1] == "--search",
+                      !arguments[2].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw Failure(message: "Use cargoctl discover networks [--search <text-or-id>].")
+                }
+                query = arguments[2]
             }
-        }
-        if arguments.first == "streamers" {
+            let body = try encoder.encode(CargoDiscoverNetworksRequest(query: query))
+            return try await residentData(path: "/v1/discover/networks", method: "POST", body: body)
+        case "network":
+            return try await discoverCustomNetwork(Array(arguments.dropFirst()), encoder: encoder)
+        case "views":
+            guard arguments.count == 1 else { throw Failure(message: "Use cargoctl discover views.") }
+            let body = try encoder.encode(CargoSavedDiscoverViewRequest(action: .list))
+            return try await residentData(path: "/v1/discover/views", method: "POST", body: body)
+        case "view":
+            return try await discoverSavedView(Array(arguments.dropFirst()), encoder: encoder)
+        case "recommendations":
+            return try await discoverRecommendations(Array(arguments.dropFirst()), encoder: encoder)
+        case "streamers":
             var kind = CargoDiscoverKind.movie
             var rest = arguments.dropFirst()
             while let flag = rest.popFirst() {
@@ -704,9 +753,102 @@ enum CargoCLI {
             }
             let body = try encoder.encode(CargoDiscoverStreamersRequest(kind: kind))
             return try await residentData(path: "/v1/discover/streamers", method: "POST", body: body)
+        default:
+            let body = try encoder.encode(try discoverQuery(from: arguments))
+            return try await residentData(path: "/v1/discover/query", method: "POST", body: body)
         }
-        let body = try encoder.encode(try discoverQuery(from: arguments))
-        return try await residentData(path: "/v1/discover/query", method: "POST", body: body)
+    }
+
+    private static func discoverCustomNetwork(_ arguments: [String], encoder: JSONEncoder) async throws -> Any {
+        let usage = "Use cargoctl discover network add <id> [--name <name>] or discover network remove <id>."
+        var rest = arguments[...]
+        guard let action = rest.popFirst() else { throw Failure(message: usage) }
+        switch action {
+        case "add":
+            guard let rawID = rest.popFirst(), let id = Int(rawID), id > 0 else { throw Failure(message: usage) }
+            var name = ""
+            while let flag = rest.popFirst() {
+                guard flag == "--name", let value = rest.popFirst() else { throw Failure(message: usage) }
+                name = value
+            }
+            let request = CargoCustomNetworkRequest(action: .add, network: CargoTVNetwork(id: id, name: name))
+            return try await residentData(path: "/v1/discover/custom-networks", method: "POST", body: encoder.encode(request))
+        case "remove":
+            guard rest.count == 1, let rawID = rest.popFirst(), let id = Int(rawID), id > 0 else {
+                throw Failure(message: usage)
+            }
+            let request = CargoCustomNetworkRequest(action: .remove, id: id)
+            return try await residentData(path: "/v1/discover/custom-networks", method: "POST", body: encoder.encode(request))
+        default:
+            throw Failure(message: usage)
+        }
+    }
+
+    private static func discoverSavedView(_ arguments: [String], encoder: JSONEncoder) async throws -> Any {
+        let usage = "Use cargoctl discover view save <name> [--id <id>] [--pin] [discover flags...] or discover view remove <id>."
+        var rest = arguments[...]
+        guard let action = rest.popFirst() else { throw Failure(message: usage) }
+        switch action {
+        case "save":
+            guard let name = rest.popFirst(), !name.hasPrefix("--"),
+                  !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw Failure(message: usage)
+            }
+            var customID: String?
+            var pinned = false
+            var queryArguments: [String] = []
+            while let token = rest.popFirst() {
+                switch token {
+                case "--id":
+                    guard let id = rest.popFirst(), !id.isEmpty else { throw Failure(message: usage) }
+                    customID = id
+                case "--pin":
+                    pinned = true
+                default:
+                    queryArguments.append(token)
+                }
+            }
+            let query = try discoverQuery(from: queryArguments)
+            let draft = CargoSavedDiscoverView(
+                id: customID ?? UUID().uuidString.lowercased(),
+                name: name,
+                query: query,
+                pinnedOnHome: pinned
+            )
+            guard let valid = draft.sanitized() else { throw Failure(message: usage) }
+            let request = CargoSavedDiscoverViewRequest(action: .save, view: valid)
+            return try await residentData(path: "/v1/discover/views", method: "POST", body: encoder.encode(request))
+        case "remove":
+            guard rest.count == 1, let id = rest.popFirst(),
+                  !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw Failure(message: usage)
+            }
+            let request = CargoSavedDiscoverViewRequest(action: .remove, id: id)
+            return try await residentData(path: "/v1/discover/views", method: "POST", body: encoder.encode(request))
+        default:
+            throw Failure(message: usage)
+        }
+    }
+
+    private static func discoverRecommendations(_ arguments: [String], encoder: JSONEncoder) async throws -> Any {
+        var kind = CargoDiscoverKind.movie
+        var showWatched = false
+        var rest = arguments[...]
+        while let flag = rest.popFirst() {
+            switch flag {
+            case "--kind":
+                guard let raw = rest.popFirst(), let parsed = CargoDiscoverKind(rawValue: raw) else {
+                    throw Failure(message: "Use cargoctl discover recommendations [--kind movie|tv] [--show-watched].")
+                }
+                kind = parsed
+            case "--show-watched":
+                showWatched = true
+            default:
+                throw Failure(message: "Use cargoctl discover recommendations [--kind movie|tv] [--show-watched].")
+            }
+        }
+        let body = try encoder.encode(CargoDiscoverRecommendationsRequest(kind: kind, showWatched: showWatched))
+        return try await residentData(path: "/v1/discover/recommendations", method: "POST", body: body)
     }
 
     private static func listImport(_ arguments: [String]) async throws -> Any {

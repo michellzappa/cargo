@@ -30,6 +30,17 @@ struct CargoTVOSShelvesView: View {
                     shelf("On Your Watchlist", items: model.watchlistLibraryItems.filter { model.showsInHome($0) })
                     shelf("Leaving Soon", items: model.leavingSoon)
                     shelf("Recently Added", items: model.recentlyAddedForHome(), showsSeriesYear: true)
+                    ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
+                        CargoTVOSDiscoverRow(
+                            title: view.name,
+                            kind: view.query.kind,
+                            source: view.query.source,
+                            filters: view.query.filters,
+                            searchText: view.query.searchText,
+                            seeAllTitle: view.name
+                        )
+                        .id("home-saved|\(view.id)|\(view.query)")
+                    }
                     let videos = model.recentVideos()
                     if !videos.isEmpty {
                         let describe = model.snapshot?.videoShelfDescriber()

@@ -49,6 +49,18 @@ final class CargoCoordinator {
     let extensionCatalogCache = CargoIMDbLiteCache<String, [CargoDiscoverListEntry]>(
         capacity: 16, lifetime: 600, fallbackLifetime: 86_400
     )
+    /// TMDB movie collections cached for 12 hours.
+    let discoverCollectionCache = CargoIMDbLiteCache<Int, [CargoDiscoverListEntry]>(
+        capacity: 16, lifetime: 43_200, fallbackLifetime: 604_800
+    )
+    /// Personal Movie and TV recommendation sections cached per kind and watched-history stamp.
+    let discoverRecommendationsCache = CargoIMDbLiteCache<String, CargoDiscoverRecommendationBundle>(
+        capacity: 4, lifetime: 43_200, fallbackLifetime: 604_800
+    )
+    /// Cached full TMDB title details used to assemble personal recommendations.
+    let discoverTitleDetailCache = CargoIMDbLiteCache<String, CargoIMDbLiteTitle>(
+        capacity: 64, lifetime: 86_400, fallbackLifetime: 604_800
+    )
     let imdbLiteGenreCache = CargoIMDbLiteCache<String, [CargoIMDbLiteGenre]>(
         capacity: 1, lifetime: 86_400, fallbackLifetime: 86_400
     )
