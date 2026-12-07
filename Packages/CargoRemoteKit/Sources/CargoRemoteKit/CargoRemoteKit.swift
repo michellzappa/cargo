@@ -2076,6 +2076,12 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     /// Check now: reads the schedule and the aired episodes of one followed series, or of every series with a nil
     /// ID, and sends the episodes that are due. A paused series is skipped.
     case checkSubscriptions(id: UUID?)
+    /// Get season: adds each aired episode of the season that Cargo does not know to the ledger as `wanted`, due
+    /// now, and sends them through the same fetch as the automatic one (single episodes, never a season pack).
+    case getSeason(subscriptionID: UUID, season: Int)
+    /// Sets the quality profile of one followed series, or clears it with a nil profile so the series uses the
+    /// global profile.
+    case setSubscriptionQuality(id: UUID, profile: CargoRemoteQualityProfile?)
     case setEpisodeLedgerState(imdbID: String, season: Int, episode: Int, state: CargoRemoteEpisodeLedgerState)
     /// Downloads one YouTube video to the YouTube shelf. The resident runs one job at a time.
     case youtubeGet(videoID: String)
@@ -2088,6 +2094,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case change
         case type, query, id, url, title, remoteFileID, season, episode, requestID
         case imdbID, tmdbID, year, keywords, unwantedKeywords, backfill, paused, state, onlyIfMissing
+        case subscriptionID, profile
         case libraryItemID, idOrToken, expiresAfterDays, maxFullViews, maxUniqueViewers, allowDownload
         case filePath, shelf, shelfID, videoID, channel, channelID
     }
@@ -2097,7 +2104,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, skipInboxJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
-        case checkSubscriptions
+        case checkSubscriptions, getSeason, setSubscriptionQuality
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, matchTheaterShare, refreshTheaterExposure
         case saveShelf, removeShelf, moveToShelf
         case youtubeGet, youtubeFollow, youtubeUnfollow
@@ -2216,6 +2223,16 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             )
         case .checkSubscriptions:
             self = .checkSubscriptions(id: try values.decodeIfPresent(UUID.self, forKey: .id))
+        case .getSeason:
+            self = .getSeason(
+                subscriptionID: try values.decode(UUID.self, forKey: .subscriptionID),
+                season: try values.decode(Int.self, forKey: .season)
+            )
+        case .setSubscriptionQuality:
+            self = .setSubscriptionQuality(
+                id: try values.decode(UUID.self, forKey: .id),
+                profile: try values.decodeIfPresent(CargoRemoteQualityProfile.self, forKey: .profile)
+            )
         case .setEpisodeLedgerState:
             self = .setEpisodeLedgerState(
                 imdbID: try values.decode(String.self, forKey: .imdbID),
@@ -2346,6 +2363,14 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .checkSubscriptions(let id):
             try type(.checkSubscriptions)
             try values.encodeIfPresent(id, forKey: .id)
+        case .getSeason(let subscriptionID, let season):
+            try type(.getSeason)
+            try values.encode(subscriptionID, forKey: .subscriptionID)
+            try values.encode(season, forKey: .season)
+        case .setSubscriptionQuality(let id, let profile):
+            try type(.setSubscriptionQuality)
+            try values.encode(id, forKey: .id)
+            try values.encodeIfPresent(profile, forKey: .profile)
         case .setEpisodeLedgerState(let imdbID, let season, let episode, let state):
             try type(.setEpisodeLedgerState)
             try values.encode(imdbID, forKey: .imdbID)

@@ -2319,6 +2319,8 @@ struct CargoSubscriptionsView: View {
     // UserDefaults key, not rendered. Renaming it would reset the saved sort.
     @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest // cargo-lint:allow retired-term
     @State private var refreshingSchedule = false
+    @State private var seasonTarget: CargoRemoteSubscription?
+    @State private var seasonText = ""
     @State private var selectedSeries: CargoTitleDetail?
     @State private var seriesReleaseQuery: String?
 
@@ -2356,6 +2358,22 @@ struct CargoSubscriptionsView: View {
             .refreshable { await refreshSchedule() }
             .task(id: model.isConnected) { await model.fillMissingSubscriptionSchedules() }
             .navigationTitle("Following")
+            .alert(
+                "Get Season",
+                isPresented: Binding(get: { seasonTarget != nil }, set: { if !$0 { seasonTarget = nil } }),
+                presenting: seasonTarget
+            ) { subscription in
+                TextField("Season number", text: $seasonText)
+                    .keyboardType(.numberPad)
+                Button("Get Season") {
+                    if let season = Int(seasonText.trimmingCharacters(in: .whitespaces)), season > 0 {
+                        Task { await model.execute(.getSeason(subscriptionID: subscription.id, season: season)) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Cargo sends each aired episode of this season that it does not have. It picks one release per episode.")
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     CargoSortMenu(selection: $sort)
@@ -2463,6 +2481,11 @@ struct CargoSubscriptionsView: View {
             if !subscription.paused {
                 Button("Check Now", systemImage: "arrow.clockwise") { Task { await checkNow(subscription.id) } }
                     .disabled(!model.isConnected || refreshingSchedule)
+                Button("Get Season", systemImage: "square.stack") {
+                    seasonText = ""
+                    seasonTarget = subscription
+                }
+                .disabled(!model.isConnected)
             }
         case .feed(let url, _, _, _):
             CargoCopyAction(title: "Copy Feed URL", value: url)

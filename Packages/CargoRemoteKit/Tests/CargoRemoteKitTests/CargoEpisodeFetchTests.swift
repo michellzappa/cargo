@@ -31,6 +31,22 @@ final class CargoEpisodeFetchTests: XCTestCase {
 
     // MARK: - Air time and wanted episodes
 
+    func testMissingEpisodesOfSeasonSkipsKnownUnairedAndOtherSeasons() {
+        let episodes = [
+            Fetch.Episode(season: 2, episode: 1, airDate: "2026-02-01"),
+            Fetch.Episode(season: 2, episode: 2, airDate: "2026-02-08"),
+            Fetch.Episode(season: 2, episode: 3, airDate: "2026-02-15"),
+            Fetch.Episode(season: 2, episode: 4, airDate: "2027-01-01"),
+            Fetch.Episode(season: 2, episode: 5, airDate: nil),
+            Fetch.Episode(season: 1, episode: 1, airDate: "2025-02-01")
+        ]
+        let missing = Fetch.missingEpisodes(ofSeason: 2, in: episodes, now: day("2026-06-01T00:00:00Z")) { _, episode in
+            episode == 2
+        }
+        XCTAssertEqual(missing.map(\.episode), [1, 3])
+        XCTAssertTrue(Fetch.missingEpisodes(ofSeason: 0, in: episodes, now: day("2026-06-01T00:00:00Z")) { _, _ in false }.isEmpty)
+    }
+
     func testAiredAtIsTheEndOfTheAirDayInUTC() {
         XCTAssertEqual(Fetch.airedAt(airDate: "2026-03-01"), day("2026-03-02T00:00:00Z"))
         XCTAssertNil(Fetch.airedAt(airDate: nil))

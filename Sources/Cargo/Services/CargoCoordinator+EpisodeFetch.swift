@@ -42,6 +42,57 @@ extension CargoCoordinator {
         try await checkSubscriptionsNow(id: id)
     }
 
+    /// Get season: queues each aired episode of the season that Cargo does not know,
+    /// due now, then runs the fetch for that series. A `wanted` or `noRelease`
+    /// entry of the season becomes due now too. The fetch rules do not change:
+    /// one release per episode, never a season pack. Returns how many episodes it sent.
+    @discardableResult
+    func getSeasonNow(subscriptionID: UUID, season: Int, now: Date = Date()) async throws -> Int {
+        guard let subscription = state.subscriptions.first(where: { $0.id == subscriptionID }) else {
+            throw SubscriptionError.subscriptionNotFound
+        }
+        guard case .series(let imdbID, let tmdbID, _, _) = subscription.kind else { throw SubscriptionError.notASeries }
+        guard season > 0 else { throw SubscriptionError.invalidEpisodeNumber }
+        guard !subscription.paused else { throw SubscriptionError.seriesPaused }
+        guard let key = keychain.readTMDBKey(), !key.isEmpty else { throw SubscriptionError.missingTMDBKey }
+
+        let listing = try await TMDBClient(apiKey: key).imdbLiteSeason(tmdbID: tmdbID, season: season)
+        let episodes = listing.episodes.map {
+            CargoEpisodeFetch.Episode(season: $0.seasonNumber, episode: $0.episodeNumber, airDate: $0.airDate)
+        }
+        let missing = CargoEpisodeFetch.missingEpisodes(ofSeason: season, in: episodes, now: now) { season, episode in
+            isEpisodeKnown(imdbID: imdbID, season: season, episode: episode)
+        }
+        for episode in missing {
+            if let entry = claimEpisode(
+                imdbID: imdbID, season: episode.season, episode: episode.episode,
+                subscriptionID: subscription.id, state: .wanted,
+                airedAt: CargoEpisodeFetch.airedAt(airDate: episode.airDate), now: now
+            ) {
+                updateLedgerEntry(id: entry.id, now: now) { $0.nextAttemptAt = now }
+            }
+        }
+        // Entries that wait for a retry, or that gave up, are due now: the user asked for the season.
+        let normalizedIMDbID = EpisodeLedgerEntry.normalizeIMDbID(imdbID)
+        for entry in state.episodeLedger where entry.season == season
+            && EpisodeLedgerEntry.normalizeIMDbID(entry.imdbID) == normalizedIMDbID
+            && (entry.state == .wanted || entry.state == .noRelease) {
+            updateLedgerEntry(id: entry.id, now: now) {
+                $0.state = .wanted
+                $0.nextAttemptAt = now
+            }
+        }
+        persistQuietly()
+        let sent = await fetchFollowedEpisodes(only: subscriptionID, force: false, now: now)
+        markDownloadedEpisodes()
+        return sent
+    }
+
+    func getSeasonFromDashboard(subscriptionID: UUID, season: Int) async throws {
+        if try await executeRemoteIfNeeded(.getSeason(subscriptionID: subscriptionID, season: season)) { return }
+        try await getSeasonNow(subscriptionID: subscriptionID, season: season)
+    }
+
     /// Adds a `wanted` ledger entry for each aired episode the series wants and
     /// Cargo does not know. The ledger keeps the entry across restarts, so an
     /// episode is claimed once. Returns the new entries.

@@ -225,6 +225,9 @@ final class CargoRemoteKitTests: XCTestCase {
             .setSubscriptionPaused(id: UUID(), paused: true),
             .checkSubscriptions(id: UUID()),
             .checkSubscriptions(id: nil),
+            .getSeason(subscriptionID: UUID(), season: 2),
+            .setSubscriptionQuality(id: UUID(), profile: CargoRemoteQualityProfile(preferredResolution: "720p")),
+            .setSubscriptionQuality(id: UUID(), profile: nil),
             .setEpisodeLedgerState(imdbID: "tt11280740", season: 2, episode: 3, state: .skipped)
         ]
 

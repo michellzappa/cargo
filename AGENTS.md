@@ -427,7 +427,10 @@ release pick (quality profile, never a season pack). The ledger is the
 once-only guard: an episode is claimed with `claimEpisode` and sent only from
 `wanted`. Chill: one request per second, 30 per run; a Chill error goes to the
 series `lastError`. Check Now is the `checkSubscriptions` command. Feeds are
-stored but not read (#16). Get season and Edit profile are #424.
+stored but not read (#16). Get season (`getSeason`, `getSeasonNow`) queues the
+missing aired episodes of one season through the same ledger and fetch, using
+`CargoEpisodeFetch.missingEpisodes`. Edit profile is `setSubscriptionQuality`
+(a nil profile clears `Subscription.quality`). Both are #424.
 
 ## Title logic
 

@@ -11,6 +11,9 @@ enum SubscriptionError: LocalizedError, Equatable, Sendable {
     case subscriptionNotFound
     case invalidEpisodeNumber
     case invalidQualityProfile
+    case notASeries
+    case seriesPaused
+    case missingTMDBKey
 
     var errorDescription: String? {
         switch self {
@@ -30,6 +33,12 @@ enum SubscriptionError: LocalizedError, Equatable, Sendable {
             "Season and episode numbers must be positive."
         case .invalidQualityProfile:
             "Quality profile requires a resolution, a non-negative size cap, and a positive seeder pool."
+        case .notASeries:
+            "Only a followed series has seasons."
+        case .seriesPaused:
+            "Resume this series first. Cargo skips a paused series."
+        case .missingTMDBKey:
+            "Add a TMDB key in Settings, Library, so Cargo can read the episode list."
         }
     }
 }
@@ -423,6 +432,20 @@ extension CargoCoordinator {
         return state.subscriptions[index]
     }
 
+    /// Sets the quality profile of one followed series. A nil profile clears it, so the series uses the global profile.
+    @discardableResult
+    func setSubscriptionQuality(id: UUID, profile: QualityProfile?) throws -> Subscription {
+        guard let index = state.subscriptions.firstIndex(where: { $0.id == id }) else {
+            throw SubscriptionError.subscriptionNotFound
+        }
+        if let profile {
+            try Self.validateQualityProfile(profile)
+        }
+        state.subscriptions[index].quality = profile
+        try persist()
+        return state.subscriptions[index]
+    }
+
     func updateQualityProfile(_ profile: QualityProfile) throws {
         try Self.validateQualityProfile(profile)
         state.settings.qualityProfile = profile
@@ -713,6 +736,11 @@ extension CargoCoordinator {
     func setSubscriptionPausedFromDashboard(id: UUID, paused: Bool) async throws {
         if try await executeRemoteIfNeeded(.setSubscriptionPaused(id: id, paused: paused)) { return }
         try setSubscriptionPaused(id: id, paused: paused)
+    }
+
+    func setSubscriptionQualityFromDashboard(id: UUID, profile: QualityProfile?) async throws {
+        if try await executeRemoteIfNeeded(.setSubscriptionQuality(id: id, profile: profile.map(CargoRemoteQualityProfile.init))) { return }
+        try setSubscriptionQuality(id: id, profile: profile)
     }
 
     func unsubscribe(id: UUID) async throws {

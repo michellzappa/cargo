@@ -148,7 +148,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Follow series and feeds | ✓ | ✓ | – | ✓ | A followed series gets each aired episode with no step by mz: the background cycle adds it to the episode ledger, searches Chill 6 hours after it airs, picks a single-episode release with the quality profile (never a season pack) and sends it to Put.io once. No release: retry after 6 h, 12 h, 24 h, then daily, and stop after 7 days with a History warning. A paused series is skipped. Check Now runs the same fetch at once: Mac Following page (button and row menu), iPhone Following (toolbar and row menu), cargoctl subscriptions check, MCP cargo_subscriptions action check. Feeds are stored but not read yet (cargo#16). |
-| Get season N and Edit profile for a followed series | ○ | ○ | – | ○ | cargo#424 |
+| Get season N and Edit profile for a followed series | ✓ | ◐ | – | ✓ | Get season sends each aired episode of one season that Cargo does not have, one release per episode through the same fetch as the automatic one (never a season pack). Mac: row menu, Get Season and Edit Profile (a sheet with resolution, size cap, codec, seeder pool, or use the default profile). iPhone: Get Season in the row menu; Edit Profile is not on iPhone. cargoctl subscriptions get-season and subscriptions profile (--clear), MCP cargo_subscriptions actions get_season and profile. cargo#424 |
 | Upcoming episodes and the episode ledger | ✓ | ✓ | – | ✓ |  |
 | Poster-based Add Series picker | ○ | ○ | – | – | cargo#27 |
 | Calendar feed for episodes and digital releases | ✓ | – | – | ✓ | cargo#108 |

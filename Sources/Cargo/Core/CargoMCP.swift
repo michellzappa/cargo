@@ -398,10 +398,10 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_subscriptions",
-            description: "List, add, pause, resume, remove, or check series and feed subscriptions on the running resident. check is Check now: it sends each aired, missing episode that is due.",
+            description: "List, add, pause, resume, remove, or check series and feed subscriptions on the running resident. check is Check now: it sends each aired, missing episode that is due. get_season sends the missing aired episodes of one season (one release per episode, never a season pack). profile sets the quality profile of one series, or clears it with clear.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "add_series", "add_feed", "pause", "resume", "remove", "check"]],
-                "id": ["type": "string", "description": "Subscription UUID for pause, resume, or remove. Optional for check: without it every series is checked."],
+                "action": ["type": "string", "enum": ["list", "add_series", "add_feed", "pause", "resume", "remove", "check", "get_season", "profile"]],
+                "id": ["type": "string", "description": "Subscription UUID for pause, resume, remove, get_season, or profile. Optional for check: without it every series is checked."],
                 "imdb_id": ["type": "string", "description": "IMDb ID for add_series, such as tt11280740."],
                 "tmdb_id": ["type": "integer", "minimum": 1, "description": "TMDB TV ID for add_series."],
                 "title": ["type": "string", "description": "Series or feed title."],
@@ -409,7 +409,13 @@ enum CargoMCP {
                 "url": ["type": "string", "description": "RSS or Atom URL for add_feed."],
                 "keywords": ["type": "array", "items": ["type": "string"], "description": "Required keywords for add_feed."],
                 "unwanted_keywords": ["type": "array", "items": ["type": "string"], "description": "Excluded keywords for add_feed."],
-                "backfill": ["type": "string", "enum": ["newOnly", "currentSeason", "all"], "description": "Backfill policy. Defaults to newOnly."]
+                "backfill": ["type": "string", "enum": ["newOnly", "currentSeason", "all"], "description": "Backfill policy. Defaults to newOnly."],
+                "season": ["type": "integer", "minimum": 1, "description": "Season number for get_season."],
+                "resolution": ["type": "string", "description": "Preferred resolution for profile, such as 1080p. Defaults to 1080p."],
+                "max_gb": ["type": "number", "minimum": 0, "description": "Size cap per episode in GB for profile. 0 removes the cap. Defaults to 4."],
+                "codec": ["type": "string", "description": "Preferred codec for profile, such as x265. Defaults to any."],
+                "pool": ["type": "integer", "minimum": 1, "description": "Seeder pool size for profile. Defaults to 3."],
+                "clear": ["type": "boolean", "description": "For profile: clear the profile so the series uses the global one."]
             ]) { $1 },
             required: ["action"],
             arguments: { input in
@@ -451,6 +457,23 @@ enum CargoMCP {
                 case "check":
                     if let id = input["id"] as? String { return ["subscriptions", "check", id] }
                     return ["subscriptions", "check"]
+                case "get_season":
+                    guard let id = input["id"] as? String, let season = input["season"] as? Int else {
+                        throw InvalidArguments(message: "get_season requires id and season.")
+                    }
+                    return ["subscriptions", "get-season", id, String(season)]
+                case "profile":
+                    guard let id = input["id"] as? String else {
+                        throw InvalidArguments(message: "profile requires id.")
+                    }
+                    var args = ["subscriptions", "profile", id]
+                    if input["clear"] as? Bool == true { return args + ["--clear"] }
+                    if let resolution = input["resolution"] as? String { args += ["--resolution", resolution] }
+                    if let maxGB = input["max_gb"] as? Double { args += ["--max-gb", String(maxGB)] }
+                    else if let maxGB = input["max_gb"] as? Int { args += ["--max-gb", String(maxGB)] }
+                    if let codec = input["codec"] as? String { args += ["--codec", codec] }
+                    if let pool = input["pool"] as? Int { args += ["--pool", String(pool)] }
+                    return args
                 default:
                     throw InvalidArguments(message: "Unknown subscriptions action \(action).")
                 }
@@ -1011,6 +1034,8 @@ enum CargoMCP {
             addSeriesSubscription {imdbID?, tmdbID?, title, year?, backfill?} (at least one title ID),
             addFeedSubscription {url, title, keywords?, unwantedKeywords?, backfill?}, removeSubscription {id: uuid},
             setSubscriptionPaused {id: uuid, paused}, checkSubscriptions {id?: uuid} (Check now),
+            getSeason {subscriptionID: uuid, season} (send the missing aired episodes of a season),
+            setSubscriptionQuality {id: uuid, profile?: {preferredResolution, maxSizeBytes, preferredCodec?, topSeedersPoolSize}} (no profile clears it),
             setEpisodeLedgerState {imdbID, season, episode, state}.
             Read the outcome with cargo_list or cargo_state.
             """,

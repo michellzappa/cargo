@@ -44,6 +44,13 @@ enum CargoCLI {
       subscriptions check [<id>]
                                Check now: read the schedule and the aired episodes of one followed series, or of all,
                                and send each episode that is due through Chill to Put.io. Paused series are skipped.
+      subscriptions get-season <id> <season>
+                               Get season: send every aired episode of the season that Cargo does not have,
+                               one release per episode (never a season pack)
+      subscriptions profile <id> [--resolution <r>] [--max-gb <n>] [--codec <c>] [--pool <n>] | --clear
+                               set the quality profile of one series (options left out take the defaults:
+                               1080p, 4 GB, any codec, pool 3; --max-gb 0 removes the cap), or clear it to
+                               use the global profile
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
       shelves                  the library shelves beside Movies and TV Shows, with title counts
@@ -1330,7 +1337,7 @@ enum CargoCLI {
 
     static func parseSubscriptionCommand(_ arguments: [String]) throws -> CargoRemoteCommand {
         guard let action = arguments.first else {
-            throw Failure(message: "subscriptions needs add-series, add-feed, pause, resume, remove, or check.")
+            throw Failure(message: "subscriptions needs add-series, add-feed, pause, resume, remove, check, get-season, or profile.")
         }
         let rest = Array(arguments.dropFirst())
         switch action {
@@ -1424,9 +1431,75 @@ enum CargoCLI {
                 throw Failure(message: "check takes a subscription UUID, or nothing to check every series.")
             }
             return .checkSubscriptions(id: id)
+        case "get-season":
+            guard rest.count == 2, let id = UUID(uuidString: rest[0]) else {
+                throw Failure(message: "get-season needs <subscription UUID> <season>.")
+            }
+            guard let season = Int(rest[1]), season > 0 else {
+                throw Failure(message: "season must be a positive integer.")
+            }
+            return .getSeason(subscriptionID: id, season: season)
+        case "profile":
+            return try parseSubscriptionProfile(Array(rest))
         default:
-            throw Failure(message: "Unknown subscriptions action \(action). Use add-series, add-feed, pause, resume, remove, or check.")
+            throw Failure(message: "Unknown subscriptions action \(action). Use add-series, add-feed, pause, resume, remove, check, get-season, or profile.")
         }
+    }
+
+    /// `profile <id> [--resolution <r>] [--max-gb <n>] [--codec <c>] [--pool <n>]` or `profile <id> --clear`.
+    /// An option left out takes the profile default: 1080p, 4 GB, any codec, pool of 3. `--max-gb 0` removes the cap.
+    static func parseSubscriptionProfile(_ rest: [String]) throws -> CargoRemoteCommand {
+        guard let raw = rest.first, let id = UUID(uuidString: raw) else {
+            throw Failure(message: "profile needs a subscription UUID.")
+        }
+        var remaining = rest.dropFirst()[...]
+        var clear = false
+        var resolution: String?
+        var maxGB: Double?
+        var codec: String?
+        var pool: Int?
+        while let token = remaining.popFirst() {
+            switch token {
+            case "--clear":
+                clear = true
+            case "--resolution":
+                guard let value = remaining.popFirst(), !value.trimmingCharacters(in: .whitespaces).isEmpty else {
+                    throw Failure(message: "--resolution needs a value such as 1080p.")
+                }
+                resolution = value
+            case "--max-gb":
+                guard let value = remaining.popFirst(), let parsed = Double(value), parsed >= 0, parsed.isFinite else {
+                    throw Failure(message: "--max-gb needs a number of 0 or more. 0 removes the cap.")
+                }
+                maxGB = parsed
+            case "--codec":
+                guard let value = remaining.popFirst(), !value.isEmpty else {
+                    throw Failure(message: "--codec needs a value such as x265.")
+                }
+                codec = value
+            case "--pool":
+                guard let value = remaining.popFirst(), let parsed = Int(value), parsed >= 1 else {
+                    throw Failure(message: "--pool needs a whole number of 1 or more.")
+                }
+                pool = parsed
+            default:
+                throw Failure(message: "Unknown profile option \(token). Use --resolution, --max-gb, --codec, --pool, or --clear.")
+            }
+        }
+        let hasOption = resolution != nil || maxGB != nil || codec != nil || pool != nil
+        if clear {
+            guard !hasOption else { throw Failure(message: "--clear cannot go with other profile options.") }
+            return .setSubscriptionQuality(id: id, profile: nil)
+        }
+        guard hasOption else {
+            throw Failure(message: "profile needs --resolution, --max-gb, --codec, --pool, or --clear.")
+        }
+        return .setSubscriptionQuality(id: id, profile: CargoRemoteQualityProfile(
+            preferredResolution: resolution ?? "1080p",
+            maxSizeBytes: maxGB.map { Int64(($0 * 1_000_000_000).rounded()) } ?? CargoRemoteQualityProfile.defaultMaxSizeBytes,
+            preferredCodec: codec,
+            topSeedersPoolSize: pool ?? CargoRemoteQualityProfile.defaultTopSeedersPoolSize
+        ))
     }
 
     static func parseLedgerCommand(_ arguments: [String]) throws -> CargoRemoteCommand {
