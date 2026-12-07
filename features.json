@@ -1060,11 +1060,11 @@
       "owner": "CargoEpisodeFetch.missingEpisodes (CargoRemoteKit), CargoCoordinator+EpisodeFetch getSeasonNow, getSeason and setSubscriptionQuality commands",
       "surfaces": {
         "mac": "ships",
-        "ios": "partial",
+        "ios": "ships",
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "Get season sends each aired episode of one season that Cargo does not have, one release per episode through the same fetch as the automatic one (never a season pack). Mac: row menu, Get Season and Edit Profile (a sheet with resolution, size cap, codec, seeder pool, or use the default profile). iPhone: Get Season in the row menu; Edit Profile is not on iPhone. cargoctl subscriptions get-season and subscriptions profile (--clear), MCP cargo_subscriptions actions get_season and profile.",
+      "notes": "Get season sends each aired episode of one season that Cargo does not have, one release per episode through the same fetch as the automatic one (never a season pack). Mac: row menu, Get Season and Edit Profile (a sheet with resolution, size cap, codec, seeder pool, or use the default profile). iPhone: Get Season and Edit Profile in the row menu (a sheet with the same fields). cargoctl subscriptions get-season and subscriptions profile (--clear), MCP cargo_subscriptions actions get_season and profile.",
       "refs": [
         "cargo#424"
       ]
