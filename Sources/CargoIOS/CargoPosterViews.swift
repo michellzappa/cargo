@@ -259,6 +259,8 @@ struct CargoMediaViewModeMenu: View {
     }
 }
 
+/// The one poster grid on iPhone and iPad. Cells align to the top of their row, so a poster
+/// starts at the same height whether its title has one line or two (#290).
 struct CargoPosterGrid<Content: View>: View {
     let content: () -> Content
 
@@ -268,7 +270,7 @@ struct CargoPosterGrid<Content: View>: View {
 
     var body: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 128), spacing: 16)],
+            columns: [GridItem(.adaptive(minimum: 128), spacing: 16, alignment: .top)],
             alignment: .leading,
             spacing: 20,
             content: content
