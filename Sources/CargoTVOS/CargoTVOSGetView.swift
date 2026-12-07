@@ -212,46 +212,38 @@ struct CargoTVOSGetTitleView: View {
     // MARK: Actions
 
     private var actions: some View {
-        let saved = model.snapshot?.isBookmarked(hit) == true
-        let toggle: () -> Void = { Task { await model.setBookmark(hit, saved: !saved) } }
         return Group {
             CargoTVOSTitleActionRow(
                 personal: hit.personalTitle,
-                state: model.snapshot?.titleState(for: hit.personalTitle),
-                watchlist: (saved: saved, toggle: toggle),
+                state: model.pageState(for: hit),
+                watchlist: { saved in Task { await model.setOnWatchlist(hit, saved: saved) } },
+                fallbackPrimary: CargoTitleMenu.get,
                 trailer: playTrailer
-            ) {
-                primaryButton
+            ) { item in
+                primaryButton(item)
                     .focused($focus, equals: .primary)
             }
         }
     }
 
+    /// What the button does follows the item `CargoTitleMenu.pageRow` names, so the label and the tap agree.
     @ViewBuilder
-    private var primaryButton: some View {
-        switch stage {
-        case .ready(let id):
-            Button {
-                if let item = model.libraryItem(id: id) { Task { await model.playNextUp(item) } }
-            } label: {
-                Label("Play", systemImage: "play.fill")
-            }
-            .cargoPrimaryButtonStyle()
-        case .none, .failed:
-            Button {
-                releaseRequest = CargoTVOSReleaseRequest(query: CargoReleaseRanking.query(title: hit.title, year: hit.year))
-            } label: {
-                Label("Get", systemImage: "arrow.down.circle.fill")
-            }
-            .cargoPrimaryButtonStyle()
-        case .unconfirmed, .sentToPutIO, .downloading, .copying, .needsReview:
-            Button {
+    private func primaryButton(_ primary: CargoTitleMenuItem) -> some View {
+        let state = model.pageState(for: hit)
+        Button {
+            if primary.action == .play {
+                var id = state?.libraryItemIDs.first
+                if id == nil, case .ready(let readyID) = stage { id = readyID }
+                if let id, let item = model.libraryItem(id: id) { Task { await model.playNextUp(item) } }
+            } else if state?.stage.isInProgress ?? stage.isInProgress {
                 Task { await model.refresh() }
-            } label: {
-                Label(stage.label ?? "Working", systemImage: stage.symbolName)
+            } else {
+                releaseRequest = CargoTVOSReleaseRequest(query: CargoReleaseRanking.query(title: hit.title, year: hit.year))
             }
-            .cargoPrimaryButtonStyle()
+        } label: {
+            Label(primary.title, systemImage: primary.symbolName)
         }
+        .cargoPrimaryButtonStyle()
     }
 
     /// One line under the buttons that says what happens next.

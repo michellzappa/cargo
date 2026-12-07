@@ -300,34 +300,42 @@ struct CargoTVOSTitleDetailView: View {
         return parts.joined(separator: "  ·  ")
     }
 
+    /// The title is in the Library, so the row offers Play even before the served state lists the file.
+    private var libraryState: CargoTitleState? {
+        guard var state = model.titleState(for: item) else { return nil }
+        if state.libraryItemIDs.isEmpty { state.libraryItemIDs = [item.id] }
+        return state
+    }
+
     private var actions: some View {
         let next = model.nextUp(for: item)
         let key = CargoTVOSClientModel.playbackKey(itemID: item.id, episode: next.episode)
         let canPlay = item.kind != .show || next.episode != nil
-        var watchlist: (saved: Bool, toggle: () -> Void)?
-        if let action = model.watchlistAction(for: item) {
-            let toggle: () -> Void = { Task { await model.setOnWatchlist(item, saved: !action.saved) } }
-            watchlist = (saved: action.saved, toggle: toggle)
+        // `CargoTitleMenu.pageRow` decides when the Watchlist button and menu item show.
+        let watchlist: ((Bool) -> Void)? = item.personalTitle?.watchlistHit == nil ? nil : { saved in
+            Task { await model.setOnWatchlist(item, saved: saved) }
         }
         let startOver: (() -> Void)? = next.progress == nil ? nil : {
             Task { await model.play(item, episode: next.episode, startAt: 0) }
         }
         return CargoTVOSTitleActionRow(
             personal: item.personalTitle,
-            state: model.titleState(for: item),
+            state: libraryState,
             watchlist: watchlist,
+            playTitle: primaryLabel(next),
+            fallbackPrimary: CargoTitleMenu.play,
             startOver: startOver,
             // The title hides in every list at once, so its page closes too.
             trash: (item: item, onQueued: { dismiss() }),
             trailer: playTrailer
-        ) {
+        ) { primary in
             Button {
                 Task { await model.play(item, episode: next.episode) }
             } label: {
                 if model.pendingPlaybackKey == key {
                     ProgressView()
                 } else {
-                    Label(primaryLabel(next), systemImage: "play.fill")
+                    Label(primary.title, systemImage: primary.symbolName)
                 }
             }
             .cargoPrimaryButtonStyle()

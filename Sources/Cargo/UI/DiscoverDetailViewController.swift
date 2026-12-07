@@ -1026,9 +1026,15 @@ final class DiscoverDetailViewController: NSViewController {
         provenanceLabel.isHidden = false
     }
 
+    /// The subscription that follows this title, matched through the merged `CargoTitleRef` of its state.
+    private var seriesSubscription: Subscription? {
+        guard let title = personalTitle, let ref = coordinator.titleState(for: title)?.ref ?? title.ref else { return nil }
+        return coordinator.dashboardSeriesSubscription(matching: ref)
+    }
+
     /// A subscription needs TMDB's ID, so Follow waits for the TMDB lookup.
     private var subscriptionIsAvailable: Bool {
-        coordinator.dashboardSeriesSubscription(imdbID: resolvedIMDbID) != nil
+        seriesSubscription != nil
             || ((tmdbMetadata != nil || imdbLiteTitle != nil) && resolvedIMDbID != nil)
     }
 
@@ -1036,7 +1042,7 @@ final class DiscoverDetailViewController: NSViewController {
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                if let existing = coordinator.dashboardSeriesSubscription(imdbID: resolvedIMDbID) {
+                if let existing = seriesSubscription {
                     try await coordinator.unsubscribe(id: existing.id)
                 } else if let tmdbID = imdbLiteTitle?.tmdbID ?? tmdbMetadata?.tmdbID, let imdbID = resolvedIMDbID {
                     try await coordinator.subscribeSeries(

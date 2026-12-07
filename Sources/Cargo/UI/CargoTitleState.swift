@@ -67,19 +67,21 @@ extension CargoCoordinator {
     }
 
     /// The one title menu as row actions. Names, order and eligibility come from `CargoTitleMenu`. The page
-    /// supplies the actions only it can run (Open, Play, Get, Share, Follow, Trash). Watchlist, Dismiss,
+    /// supplies the actions only it can run (Open, Play, Get, Share, Follow, Trash). `named` builds an action
+    /// from the menu item, so the page never writes the name (Follow or Unfollow). Watchlist, Dismiss,
     /// Watched, Not Interested, Log Another Watch and Keep Forever run here. Watch Status is a submenu. `libraryItemID` tells the menu about a file the state does not know.
     func titleMenu(
         for title: CargoPersonalTitle?, hit: CargoIMDbLiteSearchHit? = nil, libraryItemID: String? = nil,
         cleanup: CargoCleanupReport? = nil,
-        supplied: [CargoTitleAction: [RowAction]] = [:]
+        supplied: [CargoTitleAction: [RowAction]] = [:],
+        named: [CargoTitleAction: (CargoTitleMenuItem) -> RowAction] = [:]
     ) -> [RowAction] {
         guard let title, var state = titleState(for: title) else {
             return CargoTitleAction.allCases.flatMap { supplied[$0] ?? [] }
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
         let sections = CargoTitleMenu.sections(for: state, cleanup: cleanup ?? dashboardLibraryCleanup)
-        return rowActions(sections, title: title, state: state, hit: hit, supplied: supplied)
+        return rowActions(sections, title: title, state: state, hit: hit, supplied: supplied, named: named)
     }
 
     /// The action row of a title page on the Mac, from `CargoTitleMenu.pageRow`: the primary item for the
@@ -150,7 +152,8 @@ extension CargoCoordinator {
 
     private func rowActions(
         _ sections: [CargoTitleMenuSection], title: CargoPersonalTitle, state: CargoTitleState,
-        hit: CargoIMDbLiteSearchHit?, supplied: [CargoTitleAction: [RowAction]]
+        hit: CargoIMDbLiteSearchHit?, supplied: [CargoTitleAction: [RowAction]],
+        named: [CargoTitleAction: (CargoTitleMenuItem) -> RowAction] = [:]
     ) -> [RowAction] {
         var actions: [RowAction] = []
         for section in sections {
@@ -158,6 +161,8 @@ extension CargoCoordinator {
             for item in section.items {
                 if let supplied = supplied[item.action] {
                     rows += supplied
+                } else if let make = named[item.action] {
+                    rows.append(make(item))
                 } else if let row = stateAction(item, title: title, state: state, hit: hit) {
                     rows.append(row)
                 }

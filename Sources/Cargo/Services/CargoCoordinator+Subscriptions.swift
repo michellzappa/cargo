@@ -653,6 +653,14 @@ extension CargoCoordinator {
         }
     }
 
+    /// The series subscription that follows a title. It matches through `CargoTitleRef`, the rule behind
+    /// the Follow or Unfollow name in `CargoTitleMenu`, so the menu name and the tap agree.
+    func dashboardSeriesSubscription(matching ref: CargoRemoteKit.CargoTitleRef) -> Subscription? {
+        dashboardState.subscriptions.first {
+            CargoRemoteKit.CargoTitleRef(mediaType: .tv, tmdbID: $0.tmdbID, imdbID: $0.imdbID)?.matches(ref.title) == true
+        }
+    }
+
     /// Poster for a series subscription, from the library or Discover metadata cache.
     func posterURL(for subscription: Subscription) -> URL? {
         guard let imdbID = subscription.imdbID, let tmdbID = subscription.tmdbID else { return nil }

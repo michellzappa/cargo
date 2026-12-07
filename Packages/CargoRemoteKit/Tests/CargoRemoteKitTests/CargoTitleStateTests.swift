@@ -98,6 +98,21 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(event.ref?.title.key, "tmdb:tv:95396")
     }
 
+    func testSubscriptionMatchesThroughTheRef() throws {
+        let sub = CargoRemoteSubscription(
+            id: UUID(), kind: .series(imdbID: "tt11280740", tmdbID: 95396, title: "Severance", year: 2022), createdAt: now
+        )
+        let feed = CargoRemoteSubscription(
+            id: UUID(), kind: .feed(url: "https://x", title: "x", keywords: [], unwantedKeywords: []), createdAt: now
+        )
+        let subscriptions = [feed, sub]
+        // Either ID finds it. A movie ref never does.
+        XCTAssertEqual(subscriptions.series(matching: try XCTUnwrap(CargoTitleRef(mediaType: .tv, tmdbID: 95396, imdbID: nil)))?.id, sub.id)
+        XCTAssertEqual(subscriptions.series(matching: try XCTUnwrap(CargoTitleRef(mediaType: .tv, tmdbID: nil, imdbID: " TT11280740 ")))?.id, sub.id)
+        XCTAssertNil(subscriptions.series(matching: try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: 95396, imdbID: nil))))
+        XCTAssertNil(subscriptions.series(matching: try XCTUnwrap(CargoTitleRef(mediaType: .tv, tmdbID: 1, imdbID: nil))))
+    }
+
     // MARK: State
 
     func testStateReconcilesAcrossSources() throws {

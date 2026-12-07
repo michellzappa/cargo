@@ -1019,7 +1019,7 @@ struct CargoTitleDetailView: View {
             return CargoTitleMenu.pageRow(for: state, supported: supported, playTitle: playTitle)
         }
         let showGet = canFindReleases && !hasLibraryTitle
-        let showMore = state != nil || theaterItem != nil || (hasLibraryTitle && canFindReleases)
+        let showMore = state != nil || (hasLibraryTitle && canFindReleases)
 
         if target != nil || showGet || row?.watchlist != nil || showMore {
             HStack(spacing: 8) {
@@ -1074,11 +1074,6 @@ struct CargoTitleDetailView: View {
                             theaterItem: theaterItem, onShare: { theaterSelection = $0 },
                             showsRewatch: true, isPage: true, pageState: state
                         )
-                        if let theaterItem, state?.isInLibrary != true {
-                            CargoTheaterShareMenuAction(item: theaterItem, action: CargoTitleMenu.shareInTheater) {
-                                theaterSelection = $0
-                            }
-                        }
                     } label: {
                         Image(systemName: "ellipsis")
                             .frame(minWidth: 34, minHeight: 34)
@@ -1095,6 +1090,8 @@ struct CargoTitleDetailView: View {
     private func pageHandlers(canFindReleases: Bool) -> [CargoTitleAction: () -> Void] {
         var handlers: [CargoTitleAction: () -> Void] = [:]
         if canFindReleases { handlers[.findReleases] = findReleases }
+        // The artwork button plays the same trailer. `CargoTitleMenu.pageActions` lists it in More.
+        if trailerRequest != nil { handlers[.watchTrailer] = { showingTrailer = true } }
         return handlers
     }
 

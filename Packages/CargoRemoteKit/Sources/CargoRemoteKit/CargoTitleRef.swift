@@ -119,6 +119,14 @@ extension CargoRemoteSubscription {
     }
 }
 
+extension Collection where Element == CargoRemoteSubscription {
+    /// The series subscription that follows `ref`. It matches through `CargoTitleRef`, the same rule as
+    /// `CargoSeriesProgress.isFollowed`, so the menu label and the tap always agree.
+    public func series(matching ref: CargoTitleRef) -> CargoRemoteSubscription? {
+        first { $0.ref?.matches(ref.title) == true }
+    }
+}
+
 extension CargoRemoteSubscriptionSchedule {
     public var ref: CargoTitleRef? { CargoTitleRef(mediaType: .tv, tmdbID: tmdbID, imdbID: imdbID) }
 }

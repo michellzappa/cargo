@@ -875,9 +875,9 @@ struct CargoTVOSTitleActions: View {
                 switch entry.action {
                 case .play: playButtons
                 case .watchlist:
-                    if let action = model.watchlistAction(for: item) {
+                    if item.personalTitle?.watchlistHit != nil {
                         Button(entry.title, systemImage: entry.symbolName) {
-                            Task { await model.setOnWatchlist(item, saved: !action.saved) }
+                            Task { await model.setOnWatchlist(item, saved: !state.savedInCargo) }
                         }
                     }
                 case .dismiss:
@@ -912,7 +912,7 @@ struct CargoTVOSTitleActions: View {
             Task { await model.playNextUp(item) }
         }
         if next.progress != nil {
-            Button("Start Over", systemImage: "arrow.counterclockwise") {
+            Button(CargoTitleMenu.startOver.title, systemImage: CargoTitleMenu.startOver.symbolName) {
                 Task { await model.play(item, episode: next.episode, startAt: 0) }
             }
         }
