@@ -893,6 +893,60 @@ final class SubscriptionTests: XCTestCase {
         }
     }
 
+    // MARK: - Episode fetch (cargo#407)
+
+    func testCheckNowParsesFromCLIAndMCP() throws {
+        let id = UUID()
+        XCTAssertEqual(try CargoCLI.parseSubscriptionCommand(["check"]), .checkSubscriptions(id: nil))
+        XCTAssertEqual(try CargoCLI.parseSubscriptionCommand(["check", id.uuidString]), .checkSubscriptions(id: id))
+        XCTAssertThrowsError(try CargoCLI.parseSubscriptionCommand(["check", "not-a-uuid"]))
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_subscriptions", input: ["action": "check"]),
+            ["subscriptions", "check"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_subscriptions", input: ["action": "check", "id": id.uuidString]),
+            ["subscriptions", "check", id.uuidString]
+        )
+    }
+
+    @MainActor
+    func testQueueWantedEpisodesClaimsEachAiredMissingEpisodeOnce() async throws {
+        let (coordinator, cleanup) = try makeCoordinator()
+        defer { cleanup() }
+        let dates = ISO8601DateFormatter()
+        let followedAt = try XCTUnwrap(dates.date(from: "2026-03-01T00:00:00Z"))
+        let subscription = try coordinator.addSeriesSubscription(
+            imdbID: "tt11280740", tmdbID: 95396, title: "Severance", now: followedAt
+        )
+        let episodes = [
+            CargoEpisodeFetch.Episode(season: 2, episode: 1, airDate: "2026-02-20"),
+            CargoEpisodeFetch.Episode(season: 2, episode: 2, airDate: "2026-03-05"),
+            CargoEpisodeFetch.Episode(season: 2, episode: 3, airDate: "2026-03-12"),
+            CargoEpisodeFetch.Episode(season: 2, episode: 4, airDate: "2099-01-01")
+        ]
+        let now = try XCTUnwrap(dates.date(from: "2026-03-10T00:00:00Z"))
+
+        // E1 aired before the follow, E3 and E4 have not aired yet.
+        let first = coordinator.queueWantedEpisodes(episodes, for: subscription, now: now)
+        XCTAssertEqual(first.map(\.episode), [2])
+        XCTAssertEqual(first.first?.state, .wanted)
+        XCTAssertEqual(first.first?.subscriptionID, subscription.id)
+        XCTAssertEqual(first.first?.airedAt, dates.date(from: "2026-03-06T00:00:00Z"))
+
+        // A second run claims nothing new.
+        XCTAssertTrue(coordinator.queueWantedEpisodes(episodes, for: subscription, now: now).isEmpty)
+
+        let later = try XCTUnwrap(dates.date(from: "2026-03-14T00:00:00Z"))
+        XCTAssertEqual(coordinator.queueWantedEpisodes(episodes, for: subscription, now: later).map(\.episode), [3])
+        XCTAssertEqual(coordinator.state.episodeLedger.filter { $0.subscriptionID == subscription.id }.count, 2)
+
+        // A paused series sends nothing.
+        try coordinator.setSubscriptionPaused(id: subscription.id, paused: true)
+        let sent = await coordinator.fetchFollowedEpisodes(force: true, now: later)
+        XCTAssertEqual(sent, 0)
+    }
+
     // MARK: - Helpers
 
     @MainActor

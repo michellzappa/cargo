@@ -49,6 +49,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var residentListenerStatus: String {
         guard remoteAPIServer != nil, let scope = remoteAPIScope else { return "Stopped" }
+        if scope == .off { return "Off · this Mac only, Port \(CargoHTTPServer.Configuration.defaultPort)" }
         return "\(scope.displayName) · Port \(CargoHTTPServer.Configuration.defaultPort)"
     }
 
@@ -258,6 +259,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 controller: remoteAPIController,
                 token: token,
                 localCLIToken: localCLIToken,
+                networkScope: scope,
                 pairedDevices: coordinator.pairedDevices,
                 eventFeed: remoteAPIEventFeed,
                 presenceRegistry: coordinator.remotePresenceRegistry,

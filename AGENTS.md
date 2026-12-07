@@ -229,6 +229,15 @@ mz runs the release cut. Agents never run it, never tag and never change
   revokes one. Revoke also ends every playback session the
   device opened (`CargoPlaybackSessionStore.revoke(ownedBy:)`, through
   `CargoPairedDevices.onRevoke`), so its stream URLs answer 410 at once.
+- Network scope Off (`CargoRemoteNetworkScope.off`, #410): the resident still
+  binds loopback, because `cargoctl`, `cargo-mcp` and the Mac's own YouTube
+  player call it there with the local CLI token. The router
+  (`CargoRemoteAccessPolicy`) answers 403 `remote_access_off` to every other
+  caller, public routes included, and Bonjour stays off. A 401 is a failed
+  sign-in: `CargoPairedDevices.authFailures` (`CargoAuthFailureLog`) keeps the
+  count and the latest 20 (time, peer address, route; never a token or query)
+  in memory. Settings > Devices, `cargoctl status` and `cargoctl devices
+  paired` show them. A new scope needs an answer in `acceptsRemoteClients`.
 - Apple TV launch: a paired TV opens Home at once from the last snapshot
   (`CargoTVOSSavedSnapshot`, app Caches, Theater links removed). Home shows the
   saved data in full colour: no dimming, because the usual connect takes under a
@@ -396,6 +405,19 @@ from the SSD copy (`CargoRemoteController.diaryFacts`), so a title that left the
 SSD counts as unknown, and the reply says how many. Top directors and together
 against solo are not supported and the reply lists them under `unsupported`: do
 not guess them. The apps have no diary page yet (cargo#405).
+
+## Followed series
+
+The background cycle fetches each aired episode of a followed series
+(`fetchFollowedEpisodes` in `CargoCoordinator+EpisodeFetch.swift`, #407). The
+rules are pure and live in `CargoEpisodeFetch` (CargoRemoteKit, unit tested):
+which episodes the backfill wants, the 6 h wait after the air day ends (UTC),
+the 6 h, 12 h, 24 h, then daily retries, `noRelease` after 7 days, and the
+release pick (quality profile, never a season pack). The ledger is the
+once-only guard: an episode is claimed with `claimEpisode` and sent only from
+`wanted`. Chill: one request per second, 30 per run; a Chill error goes to the
+series `lastError`. Check Now is the `checkSubscriptions` command. Feeds are
+stored but not read (#16). Get season and Edit profile are #424.
 
 ## Title logic
 

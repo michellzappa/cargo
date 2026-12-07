@@ -2360,12 +2360,12 @@ struct CargoSubscriptionsView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     CargoSortMenu(selection: $sort)
                     Button {
-                        Task { await refreshSchedule() }
+                        Task { await checkNow(nil) }
                     } label: {
                         if refreshingSchedule { ProgressView() } else { Image(systemName: "arrow.clockwise") }
                     }
                     .disabled(!model.isConnected || refreshingSchedule)
-                    .accessibilityLabel("Refresh upcoming schedule")
+                    .accessibilityLabel("Check now")
                 }
             }
             .sheet(item: $selectedSeries) { detail in
@@ -2399,6 +2399,15 @@ struct CargoSubscriptionsView: View {
         refreshingSchedule = true
         defer { refreshingSchedule = false }
         await model.execute(.refreshSubscriptionSchedule())
+    }
+
+    /// Check Now: the resident reads the schedule and sends each aired episode that is due.
+    /// A nil ID checks every followed series.
+    private func checkNow(_ id: UUID?) async {
+        guard model.isConnected, !refreshingSchedule else { return }
+        refreshingSchedule = true
+        defer { refreshingSchedule = false }
+        await model.execute(.checkSubscriptions(id: id))
     }
 
     private func managedSubscriptionRow(_ subscription: CargoRemoteSubscription, schedule: CargoRemoteSubscriptionSchedule?) -> some View {
@@ -2451,6 +2460,10 @@ struct CargoSubscriptionsView: View {
         switch subscription.kind {
         case .series:
             Button("View Title", systemImage: "info.circle") { openSeries(subscription) }
+            if !subscription.paused {
+                Button("Check Now", systemImage: "arrow.clockwise") { Task { await checkNow(subscription.id) } }
+                    .disabled(!model.isConnected || refreshingSchedule)
+            }
         case .feed(let url, _, _, _):
             CargoCopyAction(title: "Copy Feed URL", value: url)
         }

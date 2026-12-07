@@ -1252,6 +1252,8 @@ private final class RecommendationCardView: NSView, CargoStripCard {
         self.hit = hit
         self.onSelect = onSelect
         super.init(frame: .zero)
+        // No hover tooltip (mz): the card shows the title and year. VoiceOver reads them.
+        let accessibilityText: String
         translatesAutoresizingMaskIntoConstraints = false
 
         posterView.load(hit.posterURL.flatMap(URL.init(string:)))
@@ -1288,10 +1290,10 @@ private final class RecommendationCardView: NSView, CargoStripCard {
                 yearLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
                 yearLabel.bottomAnchor.constraint(equalTo: bottomAnchor)
             ])
-            toolTip = "\(hit.title) (\(year))"
+            accessibilityText = "\(hit.title) (\(year))"
         } else {
             constraints.append(titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor))
-            toolTip = hit.title
+            accessibilityText = hit.title
         }
 
         NSLayoutConstraint.activate(constraints)
@@ -1300,7 +1302,7 @@ private final class RecommendationCardView: NSView, CargoStripCard {
             let click = NSClickGestureRecognizer(target: self, action: #selector(handleClick))
             addGestureRecognizer(click)
             setAccessibilityRole(.button)
-            setAccessibilityLabel(toolTip)
+            setAccessibilityLabel(accessibilityText)
         }
     }
 

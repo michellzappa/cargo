@@ -254,6 +254,9 @@ struct CargoHistoryEntry: Codable, Identifiable, Sendable {
 enum CargoRemoteNetworkScope: String, Codable, CaseIterable, Equatable, Sendable {
     case localhost
     case localNetwork
+    /// No remote client gets an answer. The resident still listens on loopback for `cargoctl` and
+    /// this Mac's own player, and answers only the local CLI token there.
+    case off
 
     var displayName: String {
         switch self {
@@ -261,6 +264,8 @@ enum CargoRemoteNetworkScope: String, Codable, CaseIterable, Equatable, Sendable
             "This Mac only"
         case .localNetwork:
             "Local network"
+        case .off:
+            "Off"
         }
     }
 
@@ -270,12 +275,17 @@ enum CargoRemoteNetworkScope: String, Codable, CaseIterable, Equatable, Sendable
             "Loopback only"
         case .localNetwork:
             "All local IPv4 interfaces"
+        case .off:
+            "No remote device. This Mac only"
         }
     }
 
+    /// False when paired devices, the shared token and the public routes get no answer.
+    var acceptsRemoteClients: Bool { self != .off }
+
     var bindHost: String {
         switch self {
-        case .localhost:
+        case .localhost, .off:
             "127.0.0.1"
         case .localNetwork:
             "0.0.0.0"

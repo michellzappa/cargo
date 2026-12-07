@@ -2034,6 +2034,9 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case addFeedSubscription(url: String, title: String, keywords: [String], unwantedKeywords: [String], backfill: CargoRemoteSubscriptionBackfillPolicy?)
     case removeSubscription(id: UUID)
     case setSubscriptionPaused(id: UUID, paused: Bool)
+    /// Check now: reads the schedule and the aired episodes of one followed series, or of every series with a nil
+    /// ID, and sends the episodes that are due. A paused series is skipped.
+    case checkSubscriptions(id: UUID?)
     case setEpisodeLedgerState(imdbID: String, season: Int, episode: Int, state: CargoRemoteEpisodeLedgerState)
     /// Downloads one YouTube video to the YouTube shelf. The resident runs one job at a time.
     case youtubeGet(videoID: String)
@@ -2055,6 +2058,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, skipInboxJob, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
+        case checkSubscriptions
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, matchTheaterShare, refreshTheaterExposure
         case saveShelf, removeShelf, moveToShelf
         case youtubeGet, youtubeFollow, youtubeUnfollow
@@ -2171,6 +2175,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
                 id: try values.decode(UUID.self, forKey: .id),
                 paused: try values.decode(Bool.self, forKey: .paused)
             )
+        case .checkSubscriptions:
+            self = .checkSubscriptions(id: try values.decodeIfPresent(UUID.self, forKey: .id))
         case .setEpisodeLedgerState:
             self = .setEpisodeLedgerState(
                 imdbID: try values.decode(String.self, forKey: .imdbID),
@@ -2298,6 +2304,9 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try type(.setSubscriptionPaused)
             try values.encode(id, forKey: .id)
             try values.encode(paused, forKey: .paused)
+        case .checkSubscriptions(let id):
+            try type(.checkSubscriptions)
+            try values.encodeIfPresent(id, forKey: .id)
         case .setEpisodeLedgerState(let imdbID, let season, let episode, let state):
             try type(.setEpisodeLedgerState)
             try values.encode(imdbID, forKey: .imdbID)

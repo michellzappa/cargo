@@ -74,11 +74,12 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 - `cargoctl transfer retry|cancel <transfer-id>`, `transfer add <magnet-or-url>`, `transfer clean`: manage Put.io transfers
 - `cargoctl inbox`, `inbox scan`, `inbox organize <id>`, `inbox skip <id>`, `inbox clear-failed`: manage `_Inbox` downloads. `inbox scan` looks at `_Inbox` now, organizes what the settings allow, and lists what moved, what waits and what failed
 - `cargoctl subscriptions add-series|add-feed|pause|resume|remove` and `cargoctl ledger set <imdb-id> <season> <episode> <state>`: manage followed series/feeds and episode states
+- `cargoctl subscriptions check [<id>]`: Check now. The resident reads the schedule and the aired episodes of one followed series, or of all, and sends each episode that is due through Chill to Put.io. MCP: `cargo_subscriptions` with action `check`, or `cargo_command` with `checkSubscriptions {id?}`
 - `cargoctl calendar [status|url|rotate|revoke|check]`: inspect or control the Apple Calendar feed and check Watchlist digital releases
 
 ### Playback, screens, pairing, devices, and Theater
 
-- `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens
+- `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens (`devices paired` also shows the failed sign-ins)
 - `cargoctl streams`, `playback check <library-id> [--season <n> --episode <n>]`, `playback errors`, `playback report [--since 7d]`: inspect live delivery, decode health, and session stall reports
 - `cargoctl markers <library-id> [--season <n> --episode <n>] [--fresh]`: inspect Skip Intro and Skip Credits segments
 - `cargoctl players`, `players commands`, `player <screen-name-or-id> <action>`, `handoff <from> <to>`, `wake <screen-name-or-id>`: inspect screens, control playback (`play ITEM [S E] [AT]` using a Library ID, IMDb ID, typed TMDB key, or title name, defaulting to next unwatched episode or resume point and returning candidates when multiple match; plus `pause`, `resume`, `seek`, `skip`, `subtitle`, `off`, `audio`, `next`, `stop`, `sleep`), view command receipts, and wake Apple TVs

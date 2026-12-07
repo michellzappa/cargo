@@ -22,7 +22,7 @@ enum CargoCLI {
     private static let usage = """
     cargoctl: inspect and drive the running Cargo resident. Output is JSON.
 
-      status                   build, Put.io state, disk, counts, key-frame pre-scan progress
+      status                   build, Put.io state, disk, counts, key-frame pre-scan progress, Network setting and failed sign-ins
       transfers | files | media | jobs | history | library | watchlist | subscriptions | ledger | theater
                                one list from the resident's snapshot
       theater share <path-or-library-id> [--title <text>] [--days <n>] [--views <n>] [--viewers <n>] [--no-download] [--season <n> --episode <n>]
@@ -41,6 +41,9 @@ enum CargoCLI {
                                add a feed subscription
       subscriptions pause | resume | remove <id>
                                pause, resume, or remove a subscription
+      subscriptions check [<id>]
+                               Check now: read the schedule and the aired episodes of one followed series, or of all,
+                               and send each episode that is due through Chill to Put.io. Paused series are skipped.
       ledger set <imdb-id> <season> <episode> <state>
                                set one episode's state in the ledger
       shelves                  the library shelves beside Movies and TV Shows, with title counts
@@ -956,6 +959,13 @@ enum CargoCLI {
         if let keyframes = try? await residentData(path: "/v1/diagnostics/keyframes") {
             result["keyframeScan"] = keyframes
         }
+        // The Network setting and the failed sign-ins (count, time, address, route; no token). An older resident has no such route.
+        if let devices = try? await residentData(path: CargoRemoteAPIRouter.localDevicesPath, localOnly: true) as? [String: Any] {
+            result["remoteAccess"] = [
+                "networkScope": devices["networkScope"] ?? "unknown",
+                "failedSignIns": devices["authFailures"] ?? [String: Any]()
+            ] as [String: Any]
+        }
         return result
     }
 
@@ -1303,7 +1313,7 @@ enum CargoCLI {
 
     static func parseSubscriptionCommand(_ arguments: [String]) throws -> CargoRemoteCommand {
         guard let action = arguments.first else {
-            throw Failure(message: "subscriptions needs add-series, add-feed, pause, resume, or remove.")
+            throw Failure(message: "subscriptions needs add-series, add-feed, pause, resume, remove, or check.")
         }
         let rest = Array(arguments.dropFirst())
         switch action {
@@ -1391,8 +1401,14 @@ enum CargoCLI {
                 throw Failure(message: "remove needs a subscription UUID.")
             }
             return .removeSubscription(id: id)
+        case "check":
+            guard let raw = rest.first else { return .checkSubscriptions(id: nil) }
+            guard let id = UUID(uuidString: raw) else {
+                throw Failure(message: "check takes a subscription UUID, or nothing to check every series.")
+            }
+            return .checkSubscriptions(id: id)
         default:
-            throw Failure(message: "Unknown subscriptions action \(action). Use add-series, add-feed, pause, resume, or remove.")
+            throw Failure(message: "Unknown subscriptions action \(action). Use add-series, add-feed, pause, resume, remove, or check.")
         }
     }
 

@@ -105,6 +105,10 @@ final class CargoCoordinator {
     let listImportReviews = CargoListImportReviewCache()
     let listImportProgressStore = CargoListImportProgressStore()
     var subscriptionScheduleAttempts: [Int: Date] = [:]
+    /// When the episode fetch last read the TMDB episode list of each followed series. Memory only.
+    var episodeListReadAt: [UUID: Date] = [:]
+    /// True while the episode fetch runs, so the cycle and Check now never send at the same time.
+    var episodeFetchRunning = false
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
     var libraryTrashTask: Task<Void, Never>?
     let remotePresenceRegistry = CargoRemotePresenceRegistry()
@@ -929,6 +933,7 @@ final class CargoCoordinator {
         await enrichMetadata()
         await checkYouTubeFollows()
         await checkWatchlistReleasesIfNeeded()
+        await fetchFollowedEpisodes()
 
         let previousRemoteMediaFileIDs = Set(state.seenRemoteMediaFileIDs)
         let isFirstObservation = !state.remoteMediaBaselineEstablished
@@ -1016,6 +1021,7 @@ final class CargoCoordinator {
         }
 
         await scanLibrary()
+        markDownloadedEpisodes()
         refreshInboxListing()
         if state.settings.automaticTransferCleanEnabled,
            state.transfers.contains(where: { [.completed, .seeding].contains($0.status) }) {
