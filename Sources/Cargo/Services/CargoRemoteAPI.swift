@@ -887,7 +887,7 @@ final class CargoRemoteAPIRouter {
                 season: payload.season,
                 episode: payload.episode
             )
-            let session = try await playbackSessions.create(from: target)
+            let session = try await playbackSessions.create(from: target, capabilities: payload.capabilities)
             await registerStream(session: session, request: request, clientID: try clientID(from: request))
             await noteOwner(of: session, request: request)
             let now = Date()
@@ -955,7 +955,8 @@ final class CargoRemoteAPIRouter {
         let probe = record.probe
         let bitrate = probe.durationSeconds.flatMap { $0 > 0 ? Double(probe.fileSizeBytes) * 8 / $0 : nil }
         let mode: CargoStreamMode = record.mode == .direct ? .direct
-            : (record.youtube?.isLive == true || (probe.canCopyVideoIntoHLS && record.youtube == nil) ? .remux : .transcode)
+            : (record.youtube?.isLive == true || (record.copiesVideo && record.youtube == nil) ? .remux : .transcode)
+        let plan = record.youtube == nil ? record.streamPlanText : nil
         streamMetrics.register(
             session: session.id,
             info: CargoStreamInfo(
@@ -965,9 +966,13 @@ final class CargoRemoteAPIRouter {
                 sourceWidth: probe.width,
                 sourceHeight: probe.height,
                 videoCodec: probe.videoCodec,
-                sourceBitsPerSecond: bitrate
+                sourceBitsPerSecond: bitrate,
+                plan: plan
             )
         )
+        if let plan {
+            healthLogger.info("stream opened: \(client, privacy: .public) \(record.title, privacy: .public) | \(plan, privacy: .public)")
+        }
     }
 
     /// Writes a screen's player failure to the resident log, with the file
@@ -983,8 +988,7 @@ final class CargoRemoteAPIRouter {
         let record = await playbackSessions.record(for: report.playbackSessionID)
         let source = record.map { record in
             let probe = record.probe
-            let stream = record.mode == .direct ? "direct"
-                : record.hlsPlan?.isKeyframeLayout == true ? "vod-hls" : "hls"
+            let stream = record.streamMode
             return "\(record.fileURL.lastPathComponent) [\(stream), \(probe.containerFormat) \(probe.videoCodec ?? "?")/\(probe.audioCodec ?? "?") \(probe.audioChannels ?? 0)ch]"
         } ?? "session not found"
         let episode = report.season.map { "S\($0)E\(report.episode ?? 0)" } ?? ""
@@ -1027,7 +1031,11 @@ final class CargoRemoteAPIRouter {
             sourceBitsPerSecond: stream?.info.sourceBitsPerSecond,
             buildsThrottled: buildThrottle?.throttledCount ?? 0
         )
-        let title = stream.map { "\($0.info.client) \($0.info.title)" } ?? "unknown stream"
+        // The stream mode (direct, vod-hls, vod-hls-fmp4, hls, transcode) goes with every line.
+        let title = stream.map { stream in
+            let mode = stream.info.plan?.split(separator: " ").first.map(String.init) ?? stream.info.mode.rawValue
+            return "\(stream.info.client) \(stream.info.title) [\(mode)]"
+        } ?? "unknown stream"
         let player = CargoStallContext.playerText(report)
         switch report.event {
         case .stallStart:
@@ -1059,7 +1067,7 @@ final class CargoRemoteAPIRouter {
             let target = try provider.playbackTarget(
                 itemID: payload.libraryItemID, season: payload.season, episode: payload.episode
             )
-            session = try await playbackSessions.create(from: target)
+            session = try await playbackSessions.create(from: target, capabilities: payload.capabilities)
         } catch let error as CargoPlaybackError {
             return success(CargoPlaybackCheck.failed(payload, reason: error.localizedDescription), requestID: requestID)
         }

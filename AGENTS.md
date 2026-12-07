@@ -363,6 +363,23 @@ H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
 
+HEVC copy (cargo#433): iPhone and Apple TV send `CargoPlaybackCapabilities`
+(HEVC, Main 10, Dolby Digital) on the playback session request. The rule is
+pure: `CargoStreamPlan.decide` in CargoRemoteKit, with the matrix in
+`CargoStreamPlanTests`. A request with no capabilities (older clients,
+`cargoctl playback check --legacy`) keeps the old rules: only H.264 is copied.
+AVPlayer does not play HEVC from MPEG-TS, so copied HEVC goes into fragmented
+MP4 segments (`seg_NNNNN.m4s`, `init.mp4`, playlist version 7 with
+`EXT-X-MAP`). Each segment is its own ffmpeg run with `-tag:v hvc1` and
+`CargoVODPlanner.fmp4MovFlags`. `frag_discont` with `negative_cts_offsets`
+keeps the source time in `tfdt` (ffprobe shows a shifted pts for these files:
+read `tfdt` and the `trun` offsets, not ffprobe). `-use_editlist 0` and
+`-fflags +bitexact` make every run write the same `moov`, so `CargoFMP4.split`
+keeps the first one as the init segment. H.264 stays in MPEG-TS. A failed
+key-frame scan for HEVC falls back to the transcode. The resident logs the
+mode of each new stream under `playback-health` ("stream opened"), and every
+stall line names it.
+
 Play now (`CargoYouTubeSegmenter`) makes each HLS segment in its own ffmpeg run.
 The audio is copied AAC (`-c:a copy`), never encoded per segment: a new AAC
 encoder per segment adds a priming frame, and 4 s is not a whole number of AAC

@@ -132,10 +132,13 @@ final class CargoVODHLSTests: XCTestCase {
     }
     // MARK: - Key-frame pre-scan
 
-    private func probe(video: String?, audio: String?, container: String) -> TheaterMediaProbe {
+    private func probe(
+        video: String?, audio: String?, container: String, tag: String? = nil, dolbyVision: Int? = nil
+    ) -> TheaterMediaProbe {
         TheaterMediaProbe(
             durationSeconds: 100, fileSizeBytes: 1, containerFormat: container, videoCodec: video,
-            audioCodec: audio, audioChannels: 2, width: 1920, height: 1080, embeddedSubtitles: []
+            audioCodec: audio, audioChannels: 2, width: 1920, height: 1080, embeddedSubtitles: [],
+            videoCodecTag: tag, videoBitDepth: video == "hevc" ? 10 : 8, dolbyVisionProfile: dolbyVision
         )
     }
 
@@ -146,8 +149,83 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mp4", probe: probe(video: "h264", audio: "aac", container: "mp4")))
         // MP4 with H.264 and AC-3: HLS with copied video.
         XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mp4", probe: probe(video: "h264", audio: "ac3", container: "mp4")))
-        // HEVC in MKV: transcoded, no index.
-        XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mkv", probe: probe(video: "hevc", audio: "aac", container: "mkv")))
+        // HEVC in MKV: copied into fragmented MP4 for a current iPhone or Apple TV.
+        XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mkv", probe: probe(video: "hevc", audio: "aac", container: "mkv")))
+        // HEVC tagged hev1 in MP4: remuxed to hvc1, so it needs the index.
+        XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(
+            pathExtension: "mp4", probe: probe(video: "hevc", audio: "aac", container: "mp4", tag: "hev1")
+        ))
+        // HEVC tagged hvc1 in MP4: direct play.
+        XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(
+            pathExtension: "mp4", probe: probe(video: "hevc", audio: "aac", container: "mp4", tag: "hvc1")
+        ))
+        // Dolby Vision profile 5 and AV1: transcoded, no index.
+        XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(
+            pathExtension: "mkv", probe: probe(video: "hevc", audio: "aac", container: "mkv", dolbyVision: 5)
+        ))
+        XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mkv", probe: probe(video: "av1", audio: "aac", container: "mkv")))
+    }
+
+    // MARK: - HEVC in fragmented MP4 (cargo#433)
+
+    func testFfmpegArgumentsForFragmentedMP4() throws {
+        let segments = CargoVODPlanner.segments(keyframes: keyframes([0, 6.5, 13]), totalDuration: 20)
+        let args = CargoVODPlanner.ffmpegArguments(
+            source: "/m/a.mkv", output: "/o/seg_00001.m4s.part", segment: segments[1],
+            copyAudio: true, audioFrame: 0.032, format: .fmp4
+        )
+        XCTAssertEqual(args[args.firstIndex(of: "-tag:v")! + 1], "hvc1")
+        XCTAssertFalse(args.contains("-bsf:v"))
+        XCTAssertFalse(args.contains("-muxdelay"))
+        XCTAssertEqual(args[args.firstIndex(of: "-f")! + 1], "mp4")
+        XCTAssertEqual(args[args.firstIndex(of: "-movflags")! + 1], CargoVODPlanner.fmp4MovFlags)
+        XCTAssertEqual(args[args.firstIndex(of: "-use_editlist")! + 1], "0")
+        XCTAssertEqual(args[args.firstIndex(of: "-output_ts_offset")! + 1], "7.484000")
+        XCTAssertEqual(args.last, "/o/seg_00001.m4s.part")
+        for flag in ["frag_discont", "negative_cts_offsets", "delay_moov", "empty_moov"] {
+            XCTAssertTrue(CargoVODPlanner.fmp4MovFlags.contains(flag), flag)
+        }
+    }
+
+    func testFragmentedMP4SplitsAtTheFirstMovieFragment() throws {
+        func box(_ type: String, _ payload: Int) -> Data {
+            var data = Data()
+            let size = UInt32(8 + payload)
+            data.append(contentsOf: withUnsafeBytes(of: size.bigEndian, Array.init))
+            data.append(contentsOf: Array(type.utf8))
+            data.append(Data(repeating: 7, count: payload))
+            return data
+        }
+        let file = box("ftyp", 20) + box("moov", 100) + box("moof", 30) + box("mdat", 500) + box("moof", 30) + box("mdat", 10)
+        XCTAssertEqual(CargoFMP4.firstFragmentOffset(in: file), 28 + 108)
+        // A moof with no moov before it is not an fMP4 run.
+        XCTAssertNil(CargoFMP4.firstFragmentOffset(in: box("ftyp", 20) + box("moof", 30)))
+        // A box that claims more bytes than the file has.
+        XCTAssertNil(CargoFMP4.firstFragmentOffset(in: box("ftyp", 20) + box("moov", 100).prefix(50)))
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let run = folder.appendingPathComponent("seg_00000.m4s.part")
+        try file.write(to: run)
+        let media = folder.appendingPathComponent("seg_00000.m4s")
+        let initSegment = folder.appendingPathComponent("init.mp4")
+        XCTAssertTrue(CargoFMP4.split(run: run, media: media, initSegment: initSegment))
+        XCTAssertEqual(try Data(contentsOf: initSegment), file.prefix(136))
+        XCTAssertEqual(try Data(contentsOf: media), file.dropFirst(136))
+    }
+
+    func testProbeReadsBitDepthAndTag() {
+        XCTAssertEqual(TheaterMediaEngine.bitDepth(pixelFormat: "yuv420p10le", profile: "Main 10", bitsPerRawSample: nil), 10)
+        XCTAssertEqual(TheaterMediaEngine.bitDepth(pixelFormat: "p010le", profile: nil, bitsPerRawSample: nil), 10)
+        XCTAssertEqual(TheaterMediaEngine.bitDepth(pixelFormat: nil, profile: "Main 10", bitsPerRawSample: nil), 10)
+        XCTAssertEqual(TheaterMediaEngine.bitDepth(pixelFormat: "yuv420p", profile: "Main", bitsPerRawSample: nil), 8)
+        XCTAssertEqual(TheaterMediaEngine.bitDepth(pixelFormat: nil, profile: "Main", bitsPerRawSample: "8"), 8)
+        XCTAssertNil(TheaterMediaEngine.bitDepth(pixelFormat: nil, profile: nil, bitsPerRawSample: nil))
+        XCTAssertEqual(TheaterMediaEngine.codecTag("hev1"), "hev1")
+        XCTAssertEqual(TheaterMediaEngine.codecTag("HVC1"), "hvc1")
+        XCTAssertNil(TheaterMediaEngine.codecTag("[0][0][0][0]"))
+        XCTAssertNil(TheaterMediaEngine.codecTag(nil))
     }
 
     func testPrescanFilesComeInItemOrder() throws {

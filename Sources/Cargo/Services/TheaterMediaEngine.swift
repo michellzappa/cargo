@@ -381,6 +381,31 @@ actor TheaterMediaEngine {
         return probed
     }
 
+    /// The sample entry tag from ffprobe `codec_tag_string`. A container
+    /// without tags (MKV) reports `[0][0][0][0]`, which is nil here.
+    nonisolated static func codecTag(_ raw: String?) -> String? {
+        guard let raw = raw?.lowercased(), raw.count == 4,
+              raw.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        return raw
+    }
+
+    /// Bits per sample from the pixel format (`yuv420p10le`, `p010le`), the
+    /// profile (`Main 10`) or `bits_per_raw_sample`, in that order.
+    nonisolated static func bitDepth(pixelFormat: String?, profile: String?, bitsPerRawSample: String?) -> Int? {
+        if let format = pixelFormat?.lowercased() {
+            if format.contains("12") { return 12 }
+            if format.contains("10") { return 10 }
+        }
+        if let profile = profile?.lowercased() {
+            if profile.contains("12") { return 12 }
+            if profile.contains("10") { return 10 }
+        }
+        if let raw = bitsPerRawSample.flatMap(Int.init), raw > 0 { return raw }
+        if let format = pixelFormat?.lowercased(),
+           ["yuv420p", "yuvj420p", "nv12", "yuv422p", "yuv444p"].contains(format) { return 8 }
+        return nil
+    }
+
     private nonisolated static func runFFProbe(
         executable: String,
         fileURL: URL,
@@ -412,6 +437,9 @@ actor TheaterMediaEngine {
             let streams = root["streams"] as? [[String: Any]] ?? []
 
             var videoCodec: String?
+            var videoCodecTag: String?
+            var videoBitDepth: Int?
+            var dolbyVisionProfile: Int?
             var width: Int?
             var height: Int?
             var audioCodec: String?
@@ -436,6 +464,14 @@ actor TheaterMediaEngine {
                         videoCodec = codecName
                         width = stream["width"] as? Int
                         height = stream["height"] as? Int
+                        videoCodecTag = Self.codecTag(stream["codec_tag_string"] as? String)
+                        videoBitDepth = Self.bitDepth(
+                            pixelFormat: stream["pix_fmt"] as? String,
+                            profile: stream["profile"] as? String,
+                            bitsPerRawSample: stream["bits_per_raw_sample"] as? String
+                        )
+                        let sideData = stream["side_data_list"] as? [[String: Any]] ?? []
+                        dolbyVisionProfile = sideData.lazy.compactMap { $0["dv_profile"] as? Int }.first
                     }
                 case "audio":
                     if audioCodec == nil {
@@ -474,7 +510,10 @@ actor TheaterMediaEngine {
                 height: height,
                 embeddedSubtitles: embeddedSubs,
                 containerTags: TheaterContainerTags(formatTags: format?["tags"] as? [String: Any]),
-                coverStreamIndex: coverStreamIndex
+                coverStreamIndex: coverStreamIndex,
+                videoCodecTag: videoCodecTag,
+                videoBitDepth: videoBitDepth,
+                dolbyVisionProfile: dolbyVisionProfile
             )
         } catch {
             return nil

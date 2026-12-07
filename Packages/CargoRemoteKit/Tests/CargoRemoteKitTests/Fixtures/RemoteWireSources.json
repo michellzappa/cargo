@@ -10,6 +10,7 @@
 "youtube_request": {"action":"setKey","key":"k"},
 "playaction_youtube": {"libraryItemID":"youtube:dQw4w9WgXcQ","startAt":30,"type":"play"},
 "playsession_youtube": {"libraryItemID":"youtube:dQw4w9WgXcQ"},
+"playsession_capabilities": {"capabilities":{"dolbyDigital":true,"hevc":true,"hevcMain10":false},"episode":2,"libraryItemID":"show:Show (2020)","season":1},
 "ytpage_video": {"channelID":"UCuAXFkgsw1L7xaCfnd5JJOw","channelTitle":"A channel","description":"Line one\nLine two","durationSeconds":212,"publishedAt":"2009-10-25T06:57:33Z","thumbnailURL":"https:\/\/i.ytimg.com\/vi\/dQw4w9WgXcQ\/hqdefault.jpg","title":"A video","videoID":"dQw4w9WgXcQ","viewCount":1234567},
 "ytpage_channel": {"avatarURL":"https:\/\/yt3.ggpht.com\/avatar","channelID":"UCuAXFkgsw1L7xaCfnd5JJOw","handle":"@achannel","nextPageToken":"EAAaBlBUOkNBVQ","subscriberCount":4200,"title":"A channel","uploads":[{"artworkURL":"https:\/\/i.ytimg.com\/vi\/dQw4w9WgXcQ\/mqdefault.jpg","channel":"A channel","durationSeconds":212,"publishedAt":"2009-10-25T06:57:33Z","ref":{"id":"dQw4w9WgXcQ","type":"youtubeVideo"},"sourceID":"youtube","title":"A video"}]},
 "ytpage_videorequest": {"videoID":"dQw4w9WgXcQ"},

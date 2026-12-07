@@ -750,7 +750,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "cargoctl playback check, errors and report, cargo_playback in MCP. The screens report every player failure and stall to the resident."
+      "notes": "cargoctl playback check, errors and report, cargo_playback in MCP. The check plays as a current iPhone or Apple TV; --legacy plays as an older client. The screens report every player failure and stall to the resident."
     },
     {
       "id": "play-seekable",
@@ -775,7 +775,8 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "The resident does the work. Clients only play."
+      "owner": "CargoStreamPlan (CargoRemoteKit), CargoVODHLS (resident)",
+      "notes": "The resident does the work. Clients only play. iPhone and Apple TV send what they decode with the playback request: the resident then copies HEVC into fragmented MP4 HLS and lets AC3 and EAC3 in MP4 play direct. An older client gets H.264 copy only."
     },
     {
       "id": "play-live-activity",

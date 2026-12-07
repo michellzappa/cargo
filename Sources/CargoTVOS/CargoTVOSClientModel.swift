@@ -647,7 +647,9 @@ final class CargoTVOSClientModel {
             return
         }
         do {
-            let session = try await api.createPlaybackSession(itemID: itemID, season: season, episode: episode)
+            let session = try await api.createPlaybackSession(
+                itemID: itemID, season: season, episode: episode, capabilities: .thisDevice
+            )
             guard self.api === api, isConnected else {
                 try? await api.revokePlaybackSession(id: session.id)
                 return
@@ -714,7 +716,8 @@ final class CargoTVOSClientModel {
         guard let api, let connection = playbackConnections[old.session.id],
               playerController === old else { return false }
         guard let session = try? await api.createPlaybackSession(
-            itemID: connection.itemID, season: connection.season, episode: connection.episode
+            itemID: connection.itemID, season: connection.season, episode: connection.episode,
+            capabilities: .thisDevice
         ), self.api === api, playerController === old else { return false }
         playbackConnections.removeValue(forKey: old.session.id)
         playbackConnections[session.id] = PlaybackConnection(

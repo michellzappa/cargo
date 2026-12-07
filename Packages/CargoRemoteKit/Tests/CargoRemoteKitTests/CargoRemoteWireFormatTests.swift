@@ -176,7 +176,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testSourceWireTypesKeepTheirWireFormat() throws {
         let fixtures = try sourceFixtures()
-        XCTAssertEqual(fixtures.count, 22)
+        XCTAssertEqual(fixtures.count, 23)
         for (name, json) in fixtures {
             switch name.split(separator: "_").first {
             case "youtube":
@@ -278,6 +278,10 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             fixtures["playaction_youtube"]
         )
         XCTAssertEqual(try text(CargoRemotePlaybackSessionRequest(libraryItemID: playID)), fixtures["playsession_youtube"])
+        XCTAssertEqual(try text(CargoRemotePlaybackSessionRequest(
+            libraryItemID: "show:Show (2020)", season: 1, episode: 2,
+            capabilities: CargoPlaybackCapabilities(hevc: true, dolbyDigital: true)
+        )), fixtures["playsession_capabilities"])
         XCTAssertEqual(try text(CargoYouTubeVideoDetail(
             videoID: "dQw4w9WgXcQ", title: "A video", channelID: "UCuAXFkgsw1L7xaCfnd5JJOw", channelTitle: "A channel",
             publishedAt: "2009-10-25T06:57:33Z", durationSeconds: 212, viewCount: 1_234_567,

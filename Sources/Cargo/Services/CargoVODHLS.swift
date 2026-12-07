@@ -1,13 +1,14 @@
+import CargoRemoteKit
 import CryptoKit
 import Foundation
 import OSLog
 
-// On-demand VOD HLS for files whose H.264 video is copied (MKV and other
-// containers that AVPlayer cannot open).
+// On-demand VOD HLS for files whose video is copied: H.264 into MPEG-TS, and
+// HEVC into fragmented MP4 for a client that decodes HEVC (cargo#433).
 //
 // The resident scans the video keyframes once. The scan gives the segment
 // layout for `CargoHLSPlan`, so the stream has one finished playlist like
-// the transcoded streams. Each MPEG-TS segment is made with ffmpeg when the
+// the transcoded streams. Each segment is made with ffmpeg when the
 // player asks for it. AVPlayer sees a finite stream with an exact duration
 // and can seek.
 
@@ -97,22 +98,29 @@ enum CargoVODPlanner {
         return result
     }
 
-    /// Containers AVPlayer opens itself. A file in one plays directly when
-    /// its codecs allow it.
-    static let nativeContainers: Set<String> = ["mp4", "m4v", "mov"]
-
-    /// True when AVPlayer can play the file as it is, with no HLS.
-    static func playsDirectly(pathExtension: String, probe: TheaterMediaProbe) -> Bool {
-        nativeContainers.contains(pathExtension.lowercased()) && probe.isDirectPlayCompatible
-    }
-
     /// True when the first play of the file uses the key-frame index: Cargo
-    /// copies its video into HLS. A native file with sidecar subtitles also
-    /// goes through HLS. The pre-scan does not look for sidecars, so it
-    /// leaves that case to the first play.
+    /// copies its video into HLS for an older client (H.264) or for a current
+    /// iPhone or Apple TV (H.264 and HEVC). A native file with sidecar
+    /// subtitles also goes through HLS. The pre-scan does not look for
+    /// sidecars, so it leaves that case to the first play.
     static func needsKeyframeIndex(pathExtension: String, probe: TheaterMediaProbe) -> Bool {
-        probe.canCopyVideoIntoHLS && !playsDirectly(pathExtension: pathExtension, probe: probe)
+        let facts = probe.mediaFacts(pathExtension: pathExtension)
+        let clients: [CargoPlaybackCapabilities?] = [nil, .appleDevice]
+        return clients.contains { capabilities in
+            let video = CargoStreamPlan.decide(facts, capabilities: capabilities)?.video
+            return video == .copyTS || video == .copyFMP4
+        }
     }
+
+    /// The `-movflags` of a fragmented MP4 segment. Each run writes the same
+    /// `ftyp` and `moov`, so one init segment serves every segment.
+    /// - `frag_discont` with `negative_cts_offsets` keeps the source time in
+    ///   `tfdt`: the first key frame of segment N starts at its source time
+    ///   plus `timestampOffsetSeconds`, like the MPEG-TS segments.
+    /// - `delay_moov` lets the muxer read the first AC3 or EAC3 frame first.
+    /// - `skip_trailer` drops the `mfra` box at the end.
+    static let fmp4MovFlags =
+        "frag_keyframe+empty_moov+default_base_moof+delay_moov+skip_trailer+frag_discont+negative_cts_offsets"
 
     /// Cache key from the path, size and modification time.
     static func cacheKey(path: String, size: Int64, mtime: Double) -> String {
@@ -166,7 +174,8 @@ enum CargoVODPlanner {
         output: String,
         segment: CargoHLSPlan.Segment,
         copyAudio: Bool,
-        audioFrame: Double = 0
+        audioFrame: Double = 0,
+        format: CargoHLSPlan.SegmentFormat = .mpegTS
     ) -> [String] {
         let seek = max(0, segment.seekTime - audioFrame / 2)
         // `-t` counts from `-ss`. The end edge lies half a packet after the next keyframe.
@@ -177,14 +186,21 @@ enum CargoVODPlanner {
             "-i", source,
             "-t", String(format: "%.6f", length),
             "-map", "0:v:0", "-map", "0:a:0?",
-            "-c:v", "copy",
+            "-c:v", "copy"
+        ]
+        switch format {
+        case .mpegTS:
             // Force the Annex B conversion. The TS muxer adds it only when the
             // first packet does not look like Annex B, and an MP4 sample that
             // opens with a 1-byte NAL (length 00 00 00 01) looks like it. Then
             // the segment has raw length prefixes and no SPS/PPS, and AVPlayer
             // fails with CoreMediaErrorDomain -12971.
-            "-bsf:v", "h264_mp4toannexb"
-        ]
+            args += ["-bsf:v", "h264_mp4toannexb"]
+        case .fmp4:
+            // AVPlayer plays HEVC only with the hvc1 sample entry. This also
+            // turns an hev1 source into hvc1.
+            args += ["-tag:v", "hvc1"]
+        }
         if let packets = segment.packetCount {
             args += ["-frames:v", String(packets)]
         }
@@ -196,12 +212,84 @@ enum CargoVODPlanner {
         args += [
             "-copypriorss", "0",
             "-sn", "-dn",
-            "-output_ts_offset", String(format: "%.6f", seek + timestampOffsetSeconds),
-            "-muxdelay", "0", "-muxpreload", "0",
-            "-f", "mpegts",
-            output
+            "-output_ts_offset", String(format: "%.6f", seek + timestampOffsetSeconds)
         ]
+        switch format {
+        case .mpegTS:
+            args += ["-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts"]
+        case .fmp4:
+            args += [
+                "-video_track_timescale", "90000",
+                "-use_editlist", "0",
+                "-avoid_negative_ts", "disabled",
+                "-fflags", "+bitexact",
+                "-movflags", fmp4MovFlags,
+                "-f", "mp4"
+            ]
+        }
+        args.append(output)
         return args
+    }
+}
+
+/// Splits the output of one fragmented MP4 run into the init segment
+/// (`ftyp` and `moov`) and the media segment (every box from the first `moof`).
+enum CargoFMP4 {
+    /// The byte offset of the first top-level `moof`. Nil when the file has
+    /// no `moov` before it or a box header is broken.
+    static func firstFragmentOffset(in data: Data) -> Int? {
+        var offset = 0
+        var sawMovie = false
+        let base = data.startIndex
+        while offset + 8 <= data.count {
+            let header = data[(base + offset)..<(base + offset + 8)]
+            let size32 = header.prefix(4).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            let type = String(decoding: header.suffix(4), as: UTF8.self)
+            var size = size32
+            if size32 == 1 {
+                guard offset + 16 <= data.count else { return nil }
+                size = data[(base + offset + 8)..<(base + offset + 16)].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            } else if size32 == 0 {
+                size = UInt64(data.count - offset)
+            }
+            if type == "moof" { return sawMovie ? offset : nil }
+            if type == "moov" { sawMovie = true }
+            guard size >= 8, size <= UInt64(data.count - offset) else { return nil }
+            offset += Int(size)
+        }
+        return nil
+    }
+
+    /// Writes the media part of `run` to `media`, and the init part to
+    /// `initSegment` when that file is not there yet. Returns false when the
+    /// run is not a fragmented MP4.
+    static func split(run: URL, media: URL, initSegment: URL) -> Bool {
+        guard let data = try? Data(contentsOf: run, options: .alwaysMapped),
+              let offset = firstFragmentOffset(in: data) else { return false }
+        do {
+            if !FileManager.default.fileExists(atPath: initSegment.path) {
+                try data.prefix(offset).write(to: initSegment, options: .atomic)
+            }
+            try data.dropFirst(offset).write(to: media, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
+extension TheaterMediaProbe {
+    /// The codec facts `CargoStreamPlan` decides on.
+    func mediaFacts(pathExtension: String) -> CargoMediaFacts {
+        CargoMediaFacts(
+            container: pathExtension,
+            videoCodec: videoCodec,
+            videoCodecTag: videoCodecTag,
+            videoBitDepth: videoBitDepth,
+            dolbyVisionProfile: dolbyVisionProfile,
+            audioCodec: audioCodec,
+            audioChannels: audioChannels
+        )
     }
 }
 
@@ -218,6 +306,7 @@ actor CargoVODHLS {
         let directory: URL
         let source: URL
         let segments: [CargoHLSPlan.Segment]
+        let format: CargoHLSPlan.SegmentFormat
         let copyAudio: Bool
         let audioFrame: Double
         let ffmpeg: String
@@ -300,13 +389,17 @@ actor CargoVODHLS {
 
     func owns(token: String) -> Bool { sessions[token] != nil }
 
-    /// Build the plan and make segment 0.
-    /// Returns `nil` when the caller must use the EVENT HLS path.
+    /// Build the plan and make segment 0 (and the init segment of a
+    /// fragmented MP4 stream). `copyAudio` nil uses the MPEG-TS rule
+    /// (`canCopyAudio`). Returns `nil` when the caller must use the EVENT
+    /// HLS path.
     func prepare(
         token: String,
         source: URL,
         durationSeconds: Double?,
         audioCodec: String?,
+        format: CargoHLSPlan.SegmentFormat = .mpegTS,
+        copyAudio: Bool? = nil,
         cacheRoot: URL
     ) async -> Prepared? {
         pruneIdle()
@@ -319,7 +412,7 @@ actor CargoVODHLS {
             keyframes: index.keyframes,
             totalDuration: duration
         )
-        guard let plan = CargoHLSPlan(duration: duration, keyframeSegments: segments) else { return nil }
+        guard let plan = CargoHLSPlan(duration: duration, keyframeSegments: segments, segmentFormat: format) else { return nil }
 
         let directory = cacheRoot
             .appendingPathComponent(token, isDirectory: true)
@@ -329,24 +422,26 @@ actor CargoVODHLS {
         } catch {
             return nil
         }
+        let copiesAudio = copyAudio ?? CargoVODPlanner.canCopyAudio(codec: audioCodec)
         sessions[token] = Session(
             directory: directory,
             source: source,
             segments: segments,
-            copyAudio: CargoVODPlanner.canCopyAudio(codec: audioCodec),
-            audioFrame: CargoVODPlanner.audioFrameSeconds(
-                codec: audioCodec,
-                copyAudio: CargoVODPlanner.canCopyAudio(codec: audioCodec)
-            ),
+            format: format,
+            copyAudio: copiesAudio,
+            audioFrame: CargoVODPlanner.audioFrameSeconds(codec: audioCodec, copyAudio: copiesAudio),
             ffmpeg: ffmpeg,
             lastTouched: Date(),
             lastDemand: 0
         )
-        guard await segmentURL(token: token, index: 0) != nil else {
+        guard await segmentURL(token: token, index: 0) != nil,
+              format == .mpegTS || FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent(CargoHLSPlan.initSegmentName).path
+              ) else {
             release(token: token)
             return nil
         }
-        logger.info("VOD HLS ready: \(segments.count, privacy: .public) segments")
+        logger.info("VOD HLS ready: \(segments.count, privacy: .public) \(format.rawValue, privacy: .public) segments")
         return Prepared(plan: plan, timestampPTS: CargoVODPlanner.timestampOffsetPTS)
     }
 
@@ -362,12 +457,21 @@ actor CargoVODHLS {
 
     // MARK: - Files
 
+    /// The init segment of a fragmented MP4 session. Segment 0 writes it.
+    func initSegmentURL(token: String) async -> URL? {
+        guard let session = sessions[token], session.format == .fmp4 else { return nil }
+        let url = session.directory.appendingPathComponent(CargoHLSPlan.initSegmentName)
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        _ = await segmentURL(token: token, index: 0)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     /// The segment file. Makes the segment when it is missing.
     func segmentURL(token: String, index: Int) async -> URL? {
         guard var session = sessions[token], index >= 0, index < session.segments.count else { return nil }
         session.lastTouched = Date()
         sessions[token] = session
-        let url = session.directory.appendingPathComponent(CargoHLSPlan.segmentName(index))
+        let url = session.directory.appendingPathComponent(CargoHLSPlan.segmentName(index, format: session.format))
         let alreadyThere = FileManager.default.fileExists(atPath: url.path)
         noteDemand(token: token, index: index, startPrefetch: alreadyThere)
         if alreadyThere { return url }
@@ -390,7 +494,7 @@ actor CargoVODHLS {
     }
 
     private func isDone(_ session: Session, _ index: Int) -> Bool {
-        let name = CargoHLSPlan.segmentName(index)
+        let name = CargoHLSPlan.segmentName(index, format: session.format)
         return FileManager.default.fileExists(atPath: session.directory.appendingPathComponent(name).path)
     }
 
@@ -438,22 +542,30 @@ actor CargoVODHLS {
             let segment = updated.segments[index]
             let process = Process()
             process.executableURL = URL(fileURLWithPath: updated.ffmpeg)
-            let name = CargoHLSPlan.segmentName(index)
+            let format = updated.format
+            let name = CargoHLSPlan.segmentName(index, format: format)
             let finalURL = updated.directory.appendingPathComponent(name)
             let tempURL = updated.directory.appendingPathComponent(name + ".part")
+            let initURL = updated.directory.appendingPathComponent(CargoHLSPlan.initSegmentName)
             process.arguments = CargoVODPlanner.ffmpegArguments(
                 source: updated.source.path,
                 output: tempURL.path,
                 segment: segment,
                 copyAudio: updated.copyAudio,
-                audioFrame: updated.audioFrame
+                audioFrame: updated.audioFrame,
+                format: format
             )
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { [weak self] finished in
-                let ok = finished.terminationStatus == 0
+                var ok = finished.terminationStatus == 0
                     && ((try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int) ?? 0) > 0
-                if ok {
+                if ok, format == .fmp4 {
+                    // One run gives ftyp+moov+moof+mdat: keep the moov once as the init segment.
+                    try? FileManager.default.removeItem(at: finalURL)
+                    ok = CargoFMP4.split(run: tempURL, media: finalURL, initSegment: initURL)
+                    try? FileManager.default.removeItem(at: tempURL)
+                } else if ok {
                     try? FileManager.default.removeItem(at: finalURL)
                     try? FileManager.default.moveItem(at: tempURL, to: finalURL)
                 } else {

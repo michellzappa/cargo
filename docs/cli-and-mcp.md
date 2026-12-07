@@ -94,7 +94,7 @@ Extensions are local HTTP services that add Discover catalogs, title actions, jo
 ### Playback, screens, pairing, devices, and Theater
 
 - `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens (`devices paired` also shows the failed sign-ins)
-- `cargoctl streams`, `playback check <library-id> [--season <n> --episode <n>]`, `playback errors`, `playback report [--since 7d]`: inspect live delivery, decode health, and session stall reports
+- `cargoctl streams`, `playback check <library-id> [--season <n> --episode <n>] [--legacy]`, `playback errors`, `playback report [--since 7d]`: inspect live delivery, decode health, and session stall reports. `playback check` plays as a current iPhone or Apple TV, which decodes HEVC and Dolby Digital. `--legacy` plays as an older client that copies only H.264.
 - `cargoctl markers <library-id> [--season <n> --episode <n>] [--fresh]`: inspect Skip Intro and Skip Credits segments
 - `cargoctl players`, `players commands`, `player <screen-name-or-id> <action>`, `handoff <from> <to>`, `wake <screen-name-or-id>`: inspect screens, control playback (`play ITEM [S E] [AT]` using a Library ID, IMDb ID, typed TMDB key, or title name, defaulting to next unwatched episode or resume point and returning candidates when multiple match; plus `pause`, `resume`, `seek`, `skip`, `subtitle`, `off`, `audio`, `next`, `stop`, `sleep`), view command receipts, and wake Apple TVs
 - `cargoctl pairing`, `pairing approve <code>`, `pairing deny <code>`, `screens`: manage Apple TV pairing requests and wake links

@@ -438,7 +438,9 @@ final class CargoClientModel {
 
     func startPlayback(_ target: CargoPlaybackRequest) async throws -> CargoRemotePlaybackSession {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
-        let session = try await api.createPlaybackSession(itemID: target.itemID, season: target.season, episode: target.episode)
+        let session = try await api.createPlaybackSession(
+            itemID: target.itemID, season: target.season, episode: target.episode, capabilities: .thisDevice
+        )
         guard self.api === api, isConnected else {
             try? await api.revokePlaybackSession(id: session.id)
             throw WatchlistConnectionError.offline
@@ -454,7 +456,7 @@ final class CargoClientModel {
         let api = self.api ?? connection.api
         let target = connection.target
         guard let session = try? await api.createPlaybackSession(
-            itemID: target.itemID, season: target.season, episode: target.episode
+            itemID: target.itemID, season: target.season, episode: target.episode, capabilities: .thisDevice
         ) else { return nil }
         guard playbackConnections.removeValue(forKey: old.id) != nil else {
             // The player closed while the new session opened.
