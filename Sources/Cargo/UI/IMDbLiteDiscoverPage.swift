@@ -177,7 +177,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     override var emptyState: EmptyState {
         if showsDiscoverRows {
             if let discoverError {
-                return EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load Discover", detail: discoverError)
+                return EmptyState(symbol: "exclamationmark.triangle", title: CargoErrorCopy.couldntLoad("Discover"), detail: discoverError)
             }
             if discoverLoading {
                 return EmptyState(symbol: scope.symbol, title: "Loading…", detail: "Building your YouTube mix.")
@@ -185,7 +185,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return EmptyState(symbol: scope.symbol, title: scope.emptyPrompt, detail: discoverState?.note)
         }
         if let loadError = loadError ?? lookup.error {
-            return EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t load Discover", detail: loadError)
+            return EmptyState(symbol: "exclamationmark.triangle", title: CargoErrorCopy.couldntLoad("Discover"), detail: loadError)
         }
         if isLoading || lookup.isLoading {
             return EmptyState(
@@ -206,12 +206,12 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         if scope != .titles {
             return EmptyState(
                 symbol: scope.symbol,
-                title: lookup.query.isEmpty ? scope.emptyPrompt : "No results for “\(lookup.query)”"
+                title: lookup.query.isEmpty ? scope.emptyPrompt : CargoEmptyState.make(.search, CargoEmptyContext(query: lookup.query)).title
             )
         }
         return EmptyState(
             symbol: "sparkles",
-            title: "No titles found",
+            title: CargoEmptyState.make(.discover).title,
             detail: browser.emptyDetail
         )
     }
@@ -388,7 +388,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             self?.run { try await self?.coordinator.getYouTube(videoID: row.videoID, title: row.title) }
         }
         let playNow = coordinator.playNowRowAction(row)
-        let open = RowAction(title: "Open") { [weak self] in self?.openYouTubePage(.video(row.videoID)) }
+        let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.openYouTubePage(.video(row.videoID)) }
         var details = [row.detailLine].filter { !$0.isEmpty }
         var badge: StatusBadge?
         var progress: Double?
@@ -470,7 +470,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
         let chillQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year, season: hit.returningSeason)
-        let openDetails = RowAction(title: "Open") { [weak self] in
+        let openDetails = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
             self?.showDetail(for: hit)
         }
         let get = RowAction(title: "Get") { [weak self] in
@@ -499,23 +499,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
 
         let isListMode = !shouldShowPosterGrid
-        let presentation: CargoDiscoverRowPresentation? = isListMode
-            ? CargoDiscoverRowPresentation(hit: hit, isSaved: isSaved)
-            : nil
         let state = coordinator.titleState(for: personal)
+        let presentation = CargoDiscoverRowPresentation(hit: hit, isSaved: isSaved, state: state)
         let marks = CargoTitleMark.marks(for: state, inLibrary: hit.libraryItemID != nil)
-        let watchedNote = state.flatMap { state in
-            state.isWatched
-                ? "Watched" + (state.watchedAt.map { " " + Formatters.date.string(from: $0) } ?? "") : nil
-        }
-        let posterMetadata = [
-            hit.mediaType == .movie ? "Movie" : "TV",
-            hit.year.map(String.init),
-            hit.tmdbRating.map { String(format: "TMDB %.1f", $0) },
-            hit.newSeasonLabel
-        ].compactMap { $0 }.joined(separator: " · ")
-        var details = [presentation?.metadata ?? posterMetadata]
-        if let watchedNote { details[0] += " · " + watchedNote }
+        var details = [presentation.metadata]
         if let extraDetail, !extraDetail.isEmpty {
             if isListMode {
                 details.append(extraDetail)
@@ -528,7 +515,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             id: "\(hit.id)-\(extraDetail ?? "")",
             title: isListMode ? hit.title : (hit.year.map { "\(hit.title) (\($0))" } ?? hit.title),
             details: details,
-            summary: presentation?.synopsis,
+            summary: isListMode ? presentation.synopsis : nil,
             thumbnail: hit.posterURL.flatMap(URL.init(string:)),
             reservesPosterSlot: isListMode,
             marks: marks,

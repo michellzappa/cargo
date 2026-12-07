@@ -101,7 +101,7 @@ struct CargoIMDbLitePersonView: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .cargoPlayback($openingPlayback)
-        .navigationTitle(releaseSearchQuery == nil ? (person?.name ?? name) : "Find Releases")
+        .navigationTitle(releaseSearchQuery == nil ? (person?.name ?? name) : CargoTitleMenu.findReleases.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(id)|\(model.isConnected)") {
             if person == nil { await loadPerson() }
@@ -113,11 +113,11 @@ struct CargoIMDbLitePersonView: View {
         VStack(alignment: .leading, spacing: 18) {
             if let loadError {
                 ContentUnavailableView {
-                    Label("Couldn’t load person", systemImage: "person.crop.circle.badge.exclamationmark")
+                    Label(CargoErrorCopy.couldntLoad("person"), systemImage: "person.crop.circle.badge.exclamationmark")
                 } description: {
                     Text(loadError)
                 } actions: {
-                    Button("Retry") { Task { await loadPerson() } }
+                    Button(CargoErrorCopy.retry) { Task { await loadPerson() } }
                         .disabled(!model.isConnected)
                 }
             } else if let person {
@@ -270,9 +270,7 @@ struct CargoIMDbLitePersonView: View {
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
         let releaseQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
-        let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
-            .compactMap { $0 }
-            .joined(separator: " · ")
+        let subtitle = CargoTitleLine.metadata(noun: hit.mediaType.noun, year: hit.year)
         return CargoTitleDetail(
             id: hit.id,
             title: hit.title,
@@ -306,13 +304,7 @@ struct CargoIMDbLitePersonView: View {
     }
 
     private func titleSubtitle(_ hit: CargoIMDbLiteSearchHit) -> String {
-        [
-            hit.mediaType == .movie ? "Movie" : "TV",
-            hit.year.map { String($0) },
-            hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" }
-        ]
-        .compactMap { $0 }
-        .joined(separator: " · ")
+        CargoTitleLine.metadata(noun: hit.mediaType.noun, year: hit.year, extras: [CargoTitleLine.rating(hit.tmdbRating)])
     }
 
     private func roleDescription(for credit: CargoIMDbLitePersonCredit) -> String? {
@@ -366,11 +358,11 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Retry") { Task { await load() } }
+                        Button(CargoErrorCopy.retry) { Task { await load() } }
                     }
                 } else if let results {
                     if results.results.isEmpty {
-                        ContentUnavailableView("No releases found", systemImage: "magnifyingglass", description: Text(query))
+                        ContentUnavailableView(CargoEmptyState.make(.releases).title, systemImage: CargoEmptyState.make(.releases).symbol, description: Text(query))
                     } else {
                         Text(([results.status, CargoReleaseDisplay.topPickReason(results.results)].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · "))
                             .font(.subheadline)
@@ -387,7 +379,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                 }
         }
         .padding()
-        .navigationTitle("Find Releases")
+        .navigationTitle(CargoTitleMenu.findReleases.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let returnTitle {

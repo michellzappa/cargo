@@ -343,7 +343,7 @@ struct CargoIMDbLiteBrowseView: View {
             Label(error, systemImage: "exclamationmark.triangle")
                 .font(.caption)
                 .foregroundStyle(.red)
-            Button("Retry") { lookup.retry() }
+            Button(CargoErrorCopy.retry) { lookup.retry() }
                 .buttonStyle(.bordered)
                 .disabled(!model.isConnected)
         } else if lookup.isLoading {
@@ -360,7 +360,7 @@ struct CargoIMDbLiteBrowseView: View {
                 companyRow(CargoDiscoverLookupPage.featuredCompany)
             } else {
                 ContentUnavailableView(
-                    lookup.query.isEmpty ? scope.emptyPrompt : "No results for “\(lookup.query)”",
+                    lookup.query.isEmpty ? scope.emptyPrompt : CargoEmptyState.make(.search, CargoEmptyContext(query: lookup.query)).title,
                     systemImage: scope.symbol
                 )
             }
@@ -392,11 +392,11 @@ struct CargoIMDbLiteBrowseView: View {
 
         if let searchError, hits.isEmpty {
             ContentUnavailableView {
-                Label("Couldn’t load titles", systemImage: "exclamationmark.magnifyingglass")
+                Label(CargoErrorCopy.couldntLoad("titles"), systemImage: "exclamationmark.magnifyingglass")
             } description: {
                 Text(searchError)
             } actions: {
-                Button("Retry") { requestTitlePage(nextPage ?? 1) }
+                Button(CargoErrorCopy.retry) { requestTitlePage(nextPage ?? 1) }
                     .disabled(!model.isConnected)
             }
         } else if hits.isEmpty, isSearching || (!hasSearched && model.isConnected) {
@@ -409,8 +409,8 @@ struct CargoIMDbLiteBrowseView: View {
             }
         } else if hits.isEmpty, hasSearched, nextPage == nil {
             ContentUnavailableView(
-                "No titles found",
-                systemImage: "film",
+                CargoEmptyState.make(.discover).title,
+                systemImage: CargoEmptyState.make(.discover).symbol,
                 description: Text(browser.emptyDetail)
             )
             .frame(maxWidth: .infinity, minHeight: 170)
@@ -431,7 +431,7 @@ struct CargoIMDbLiteBrowseView: View {
                 Label(searchError, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.red)
-                Button("Retry") { requestTitlePage(nextPage ?? 1) }
+                Button(CargoErrorCopy.retry) { requestTitlePage(nextPage ?? 1) }
                     .buttonStyle(.bordered)
             }
         }
@@ -454,7 +454,8 @@ struct CargoIMDbLiteBrowseView: View {
     private func titleRow(_ hit: CargoIMDbLiteSearchHit) -> some View {
         let presentation = CargoDiscoverRowPresentation(
             hit: hit,
-            isSaved: model.isIMDbLiteBookmarked(hit)
+            isSaved: model.isIMDbLiteBookmarked(hit),
+            state: model.titleState(for: hit.personalTitle)
         )
         return VStack(alignment: .leading, spacing: 10) {
             Button { selectedDetail = detail(for: hit) } label: {
@@ -706,18 +707,9 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func subtitle(for hit: CargoIMDbLiteSearchHit) -> String {
-        let watched: String? = model.titleState(for: hit.personalTitle).flatMap { state in
-            guard state.isWatched else { return nil }
-            return "Watched" + (state.watchedAt.map { " " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
-        }
-        let parts: [String?] = [
-            hit.mediaType == .movie ? "Movie" : "TV",
-            hit.year.map { String($0) },
-            hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" },
-            hit.newSeasonLabel,
-            watched
-        ]
-        return parts.compactMap { $0 }.joined(separator: " · ")
+        CargoDiscoverRowPresentation(
+            hit: hit, isSaved: model.isIMDbLiteBookmarked(hit), state: model.titleState(for: hit.personalTitle)
+        ).metadata
     }
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {

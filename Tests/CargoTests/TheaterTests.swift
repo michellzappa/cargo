@@ -381,7 +381,7 @@ final class TheaterTests: XCTestCase {
             XCTAssertTrue(html.contains(#"<meta name="color-scheme" content="dark">"#))
             XCTAssertTrue(html.contains("Season 1"))
             XCTAssertTrue(html.contains("Season 2"))
-            XCTAssertTrue(html.contains("S01E02"))
+            XCTAssertTrue(html.contains("S1 E2"))
             XCTAssertTrue(html.contains("https://image.tmdb.org/t/p/w500/severance.jpg"))
             XCTAssertTrue(html.contains("surgically divided"))
             XCTAssertTrue(html.contains("8.4"))

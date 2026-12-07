@@ -58,9 +58,9 @@ public struct CargoSeriesProgress: Codable, Equatable, Sendable {
         isWatchedToEnd = try c.decodeIfPresent(Bool.self, forKey: .isWatchedToEnd) ?? false
     }
 
-    /// "S3E4", or nil when no episode has a watch.
+    /// "S3 E4", or nil when no episode has a watch.
     public var upToLabel: String? {
-        upTo.map { String(format: "S%02dE%02d", $0.season, $0.episode) }
+        upTo.map { CargoEpisodeCode.text(season: $0.season, episode: $0.episode) }
     }
 }
 

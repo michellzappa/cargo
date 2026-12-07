@@ -51,7 +51,7 @@ final class CargoCalendarFeedTests: XCTestCase {
             showTMDBID: 95396, show: "Severance (2022)", season: 2, episode: 3, name: "New name", airDate: "2026-12-19"
         ))
         XCTAssertEqual(first.uid, renamed.uid)
-        XCTAssertEqual(first.summary, "Severance S02E03")
+        XCTAssertEqual(first.summary, "Severance S2 E3")
     }
 
     func testEventsNeedARealDay() {

@@ -90,8 +90,8 @@ private struct CargoResidentLaunchView: View {
                 .accessibilityHidden(true)
             Text("Cargo").font(.largeTitle.bold())
             if case .failed = model.connectionState {
-                Text("Can’t reach your Mac").foregroundStyle(.secondary)
-                Button("Try Again") { Task { await model.retrySavedConnection() } }
+                Text(CargoErrorCopy.cantReach(nil)).foregroundStyle(.secondary)
+                Button(CargoErrorCopy.retry) { Task { await model.retrySavedConnection() } }
                     .buttonStyle(.borderedProminent)
             } else {
                 Text("Connecting to your Mac…").foregroundStyle(.secondary)
@@ -393,7 +393,7 @@ struct CargoTransfersView: View {
     var body: some View {
         List {
             if model.snapshot != nil, transfers.isEmpty, downloadJobs.isEmpty {
-                ContentUnavailableView("No transfers", systemImage: "arrow.down.circle", description: Text("Add a link or magnet from the resident.") )
+                CargoEmptyStateView(.transfers)
             }
                 ForEach(downloadJobs) { job in
                     downloadJobRow(job)
@@ -481,7 +481,7 @@ struct CargoTransfersView: View {
     }
 
     @ViewBuilder private func transferMenu(_ transfer: CargoRemoteTransfer, libraryItem: CargoRemoteLibraryItem?) -> some View {
-        Button("View Title", systemImage: "info.circle") {
+        Button(CargoTitleMenu.open.title, systemImage: CargoTitleMenu.open.symbolName) {
             selectedTitle = titleCard(for: transfer, libraryItem: libraryItem)
         }
         CargoPlayMenuItem(item: libraryItem, busy: openingPlayback != nil) { openingPlayback = $0 }
@@ -915,7 +915,7 @@ struct CargoLibraryView: View {
     private var libraryLoadingState: some View {
         if case .failed(let message) = libraryPhase {
             ContentUnavailableView(
-                "Cannot Load the Library",
+                CargoErrorCopy.couldntLoad("the Library"),
                 systemImage: "wifi.exclamationmark",
                 description: Text(message)
             )
@@ -1135,17 +1135,15 @@ struct CargoLibraryView: View {
     }
 
     private var libraryEmptyState: some View {
-        ContentUnavailableView(
-            "No library titles",
-            systemImage: "film.stack",
-            description: Text(scope == .all && check == nil && !hideWatched
-                              ? "The resident library is empty." : "No titles match this filter.")
-        )
+        CargoEmptyStateView(.library, CargoEmptyContext(
+            isFiltered: !(scope == .all && check == nil && !hideWatched), isRemote: true,
+            residentName: model.residentDisplayName
+        ))
         .frame(maxWidth: .infinity, minHeight: 220)
     }
 
     private func detail(for item: CargoRemoteLibraryItem) -> String {
-        var result = item.kind == .video ? "Video" : item.kind == .movie ? "Movie" : "TV Show"
+        var result = item.kind.noun
         if let year = item.year { result += " · \(year)" }
         if item.kind == .show {
             let episodeLabel = item.episodeCount == 1 ? "episode" : "episodes"
@@ -1285,7 +1283,7 @@ struct CargoFilesView: View {
                     }
                 }
                 if files.isEmpty {
-                    ContentUnavailableView("No files", systemImage: "folder", description: Text("The resident has no files in this Put.io folder."))
+                    CargoEmptyStateView(.putioFolder)
                 }
                 ForEach(files) { file in
                     fileRow(file)
@@ -1456,11 +1454,11 @@ private struct CargoDiskStatusView: View {
             HStack {
                 Label("Put.io", systemImage: "externaldrive.fill")
                 Spacer()
-                Text("\(ByteCountFormatter.string(fromByteCount: disk.availableBytes, countStyle: .file)) free")
+                Text(disk.freeShort)
                     .foregroundStyle(.secondary)
             }
             ProgressView(value: disk.fraction)
-            Text("\(ByteCountFormatter.string(fromByteCount: disk.usedBytes, countStyle: .file)) used of \(ByteCountFormatter.string(fromByteCount: disk.totalBytes, countStyle: .file))")
+            Text(disk.usedLine)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -1696,26 +1694,23 @@ struct CargoWatchlistView: View {
     @ViewBuilder
     private var watchedContent: some View {
         titleListContent(
-            watchedEntries, mark: .watched, emptyTitle: "Nothing watched yet", emptySymbol: "checkmark.circle",
-            emptyText: "Mark a title watched to list it here.", note: "Watched"
+            watchedEntries, mark: .watched, empty: .watched, note: "Watched"
         )
     }
 
     @ViewBuilder
     private var notInterestedContent: some View {
         titleListContent(
-            notInterestedEntries, mark: .notInterested, emptyTitle: "No titles marked", emptySymbol: "eye.slash",
-            emptyText: "Titles you mark Not Interested stay out of Discover. Undo one here.", note: "Not Interested"
+            notInterestedEntries, mark: .notInterested, empty: .notInterested, note: "Not Interested"
         )
     }
 
     @ViewBuilder
     private func titleListContent(
-        _ entries: [CargoPersonalMediaEntry], mark: CargoTitleMark, emptyTitle: String, emptySymbol: String,
-        emptyText: String, note: String
+        _ entries: [CargoPersonalMediaEntry], mark: CargoTitleMark, empty: CargoEmptyList, note: String
     ) -> some View {
         if entries.isEmpty {
-            ContentUnavailableView(emptyTitle, systemImage: emptySymbol, description: Text(emptyText))
+            CargoEmptyStateView(empty)
         } else if viewMode == .posters {
             ScrollView {
                 CargoPosterGrid {
@@ -1765,9 +1760,7 @@ struct CargoWatchlistView: View {
         CargoTitleDetail(
             id: "watched-\(title.key ?? title.title)",
             title: title.title,
-            subtitle: [title.year.map(String.init), title.mediaType == .tv ? "TV" : "Movie"]
-                .compactMap { $0 }
-                .joined(separator: " · "),
+            subtitle: CargoTitleLine.metadata(noun: title.mediaType.noun, year: title.year),
             posterURL: title.posterURL,
             rating: nil,
             ratingSource: nil,
@@ -1885,11 +1878,7 @@ struct CargoWatchlistView: View {
     }
 
     private var watchlistEmptyState: some View {
-        ContentUnavailableView(
-            "No watchlist titles",
-            systemImage: "star",
-            description: Text(filter == .all ? "The imported IMDb watchlist is empty." : "No imported titles match this filter.")
-        )
+        CargoEmptyStateView(.watchlist, CargoEmptyContext(isFiltered: filter != .all))
         .frame(maxWidth: .infinity, minHeight: 220)
     }
 
@@ -1900,14 +1889,10 @@ struct CargoWatchlistView: View {
     }
 
     private func subtitle(for hit: CargoIMDbLiteSearchHit) -> String {
-        [
-            hit.year.map { String($0) },
-            hit.mediaType == .movie ? "Movie" : "TV",
-            hit.tmdbRating.map { "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" },
-            model.watchlistServiceReport?.statuses[hit.id].map(\.badge)
-        ]
-        .compactMap { $0 }
-        .joined(separator: " · ")
+        CargoTitleLine.metadata(
+            noun: hit.mediaType.noun, year: hit.year,
+            extras: [CargoTitleLine.rating(hit.tmdbRating), model.watchlistServiceReport?.statuses[hit.id].map(\.badge)]
+        )
     }
 
     /// The served progress, else a name match against the snapshot for an older resident.
@@ -2039,14 +2024,14 @@ private struct CargoWatchlistReleaseView: View {
                 if let error { Text(error).foregroundStyle(.secondary) }
                 if let results {
                     if results.isEmpty && error == nil {
-                        ContentUnavailableView("No releases found", systemImage: "magnifyingglass")
+                        CargoEmptyStateView(.releases)
                     }
                     ForEach(results) { release in
                         CargoReleaseRowView(release: release, canSend: canSend(release)) { confirmSend(release) }
                         .padding(.vertical, 4)
                         .contextMenu {
                             Button("View Details", systemImage: "info.circle") { selectedDetail = releaseDetails(release) }
-                            Button("Send to Put.io", systemImage: "arrow.up.to.line") { confirmSend(release) }
+                            Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) { confirmSend(release) }
                                 .disabled(!canSend(release))
                             CargoCopyAction(title: "Copy Link", value: release.link)
                         }
@@ -2349,8 +2334,7 @@ struct CargoDevicesView: View {
         List {
             let items = model.deviceList
             if items.isEmpty {
-                ContentUnavailableView("No devices", systemImage: "network",
-                                       description: Text("Connect to the resident to see its devices."))
+                CargoEmptyStateView(.devices, CargoEmptyContext(isRemote: true, residentName: model.residentDisplayName))
             }
             ForEach(items) { item in
                 CargoDeviceRow(item: item)
@@ -2406,8 +2390,7 @@ struct CargoSubscriptionsView: View {
                 }
             }
             if model.snapshot != nil, subscriptions.isEmpty {
-                ContentUnavailableView("Not Following Anything", systemImage: "calendar",
-                                       description: Text("Follow a series and Cargo gets each new episode when it airs. Upcoming episodes show here."))
+                CargoEmptyStateView(.following)
             }
         }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
@@ -2537,7 +2520,7 @@ struct CargoSubscriptionsView: View {
         let query = CargoReleaseRanking.query(title: title, year: year)
         selectedSeries = CargoTitleDetail(
             id: id.uuidString, title: title,
-            subtitle: [year.map(String.init), "TV"].compactMap { $0 }.joined(separator: " · "),
+            subtitle: CargoTitleLine.metadata(noun: CargoIMDbLiteMediaType.tv.noun, year: year),
             posterURL: posterURL, rating: nil, overview: nil, metadataLine: nil,
             action: model.isConnected ? .searchReleases(query: query) : nil,
             subscribeSeries: nil, episodes: [], imdbLiteKey: key
@@ -2548,7 +2531,7 @@ struct CargoSubscriptionsView: View {
         pauseOrResume(subscription)
         switch subscription.kind {
         case .series:
-            Button("View Title", systemImage: "info.circle") { openSeries(subscription) }
+            Button(CargoTitleMenu.open.title, systemImage: CargoTitleMenu.open.symbolName) { openSeries(subscription) }
             if !subscription.paused {
                 Button("Check Now", systemImage: "arrow.clockwise") { Task { await checkNow(subscription.id) } }
                     .disabled(!model.isConnected || refreshingSchedule)
@@ -2656,7 +2639,7 @@ private struct CargoSubscriptionScheduleRow: View {
 
     private var episodeLabel: String? {
         guard let season = entry.season, let episode = entry.episode else { return nil }
-        return String(format: "S%02dE%02d", season, episode)
+        return CargoEpisodeCode.text(season: season, episode: episode)
     }
 
     private var freshness: String {
@@ -2832,8 +2815,7 @@ struct CargoHistoryView: View {
             switch mode {
             case .viewing:
                 if views.isEmpty {
-                    ContentUnavailableView("No viewing history", systemImage: "clock",
-                                           description: Text("Mark a title or episode as watched to log it here."))
+                    CargoEmptyStateView(.history)
                 }
                 ForEach(views) { event in viewingRow(event) }
             case .diary:
@@ -2899,8 +2881,7 @@ struct CargoHistoryView: View {
         .pickerStyle(.menu)
         let rows = diaryRows
         if rows.isEmpty {
-            ContentUnavailableView("No diary entries", systemImage: "book",
-                                   description: Text("Mark a title or episode as watched to log it here."))
+            CargoEmptyStateView(.diary)
         }
         ForEach(rows) { row in diaryRow(row.entry, row.event) }
     }

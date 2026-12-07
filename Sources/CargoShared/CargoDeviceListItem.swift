@@ -103,10 +103,10 @@ struct CargoDeviceListItem: Equatable, Identifiable, Sendable {
         return formatter.localizedString(for: date, relativeTo: now)
     }
 
-    /// "The Bear S02E03" for an episode, the plain title otherwise.
+    /// "The Bear S2 E3" for an episode, the plain title otherwise.
     static func playingTitle(title: String, season: Int?, episode: Int?) -> String {
         guard let season, let episode else { return title }
-        return "\(title) S\(String(format: "%02d", season))E\(String(format: "%02d", episode))"
+        return "\(title) \(CargoEpisodeCode.text(season: season, episode: episode))"
     }
 }
 

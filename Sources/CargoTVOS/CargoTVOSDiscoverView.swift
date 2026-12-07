@@ -6,7 +6,7 @@ enum CargoTVOSDiscoverError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .offline(let name): "Cannot reach \(name). Wake the Mac, open Cargo and try again."
+        case .offline(let name): CargoErrorCopy.cantReachWithHint(name)
         }
     }
 }
@@ -157,7 +157,7 @@ struct CargoTVOSDiscoverRow: View {
                     Text(title).font(.cargoSection)
                     HStack(spacing: 32) {
                         Text(message).font(.cargoMetadata).foregroundStyle(.secondary)
-                        Button("Try Again") { Task { await load() } }
+                        Button(CargoErrorCopy.retry) { Task { await load() } }
                             .cargoSecondaryButtonStyle()
                     }
                 }
@@ -280,14 +280,14 @@ struct CargoTVOSBrowseView: View {
                         .cargoHoldsFocus()
                 } else if hits.isEmpty, let error {
                     ContentUnavailableView {
-                        Label("Cannot Load Titles", systemImage: "exclamationmark.triangle")
+                        Label(CargoErrorCopy.couldntLoad("titles"), systemImage: "exclamationmark.triangle")
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Try Again") { Task { await loadNext() } }
+                        Button(CargoErrorCopy.retry) { Task { await loadNext() } }
                     }
                 } else if hits.isEmpty, !isLoading, nextPage == nil {
-                    ContentUnavailableView("No Titles Found", systemImage: "film")
+                    CargoEmptyStateView(.discover)
                         .cargoHoldsFocus()
                 } else {
                     CargoTVOSHitGrid(hits: hits, onLastAppear: { Task { await loadNext() } })
@@ -295,7 +295,7 @@ struct CargoTVOSBrowseView: View {
                         CargoTVOSLoadingState(title: "Loading titles…", minHeight: hits.isEmpty ? 300 : 96, holdsFocus: hits.isEmpty)
                     }
                     if error != nil, !hits.isEmpty {
-                        Button("Could not load more. Try Again") { Task { await loadNext() } }
+                        Button("\(CargoErrorCopy.couldntLoadMore). \(CargoErrorCopy.retry)") { Task { await loadNext() } }
                             .cargoSecondaryButtonStyle()
                     }
                 }
@@ -420,7 +420,7 @@ struct CargoTVOSHitPoster: View {
     private var accessibilityText: String {
         var parts = [hit.title]
         if let year = hit.year { parts.append(String(year)) }
-        parts.append(hit.mediaType == .movie ? "Movie" : "Series")
+        parts.append(hit.mediaType.noun)
         if let label = hit.newSeasonLabel { parts.append(label) }
         if let badge = stage.badge { parts.append(badge.text) }
         return parts.joined(separator: ", ")

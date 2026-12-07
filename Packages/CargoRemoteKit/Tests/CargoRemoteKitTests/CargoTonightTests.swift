@@ -49,7 +49,7 @@ final class CargoTonightTests: XCTestCase {
         let result = CargoTonight.pick([series("Show", runtime: 25, unwatched: 6)], minutes: 60, mood: nil, now: now)
         let pick = try XCTUnwrap(result.picks.first)
         XCTAssertEqual(pick.episodesThatFit, 2)
-        XCTAssertEqual(pick.episode, "S01E03")
+        XCTAssertEqual(pick.episode, "S1 E3")
         XCTAssertTrue(pick.reasons.contains("2 episodes of 25 min fit"))
         let few = CargoTonight.pick([series("Show", runtime: 25, unwatched: 1)], minutes: 120, mood: nil, now: now)
         XCTAssertEqual(few.picks.first?.episodesThatFit, 1)

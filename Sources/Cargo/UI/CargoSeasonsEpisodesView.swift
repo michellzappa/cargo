@@ -357,12 +357,12 @@ final class CargoSeasonsEpisodesView: NSView {
         let container = SeasonCardView()
 
         let messageLabel = Theme.label(
-            "Could not load Season \(seasonNumber): \(message)",
+            "\(CargoErrorCopy.couldntLoad("Season \(seasonNumber)")): \(message)",
             style: .detail,
             color: .secondaryLabelColor,
             wraps: true
         )
-        let retryButton = EpisodeActionButton(title: "Retry") { [weak self] in
+        let retryButton = EpisodeActionButton(title: CargoErrorCopy.retry) { [weak self] in
             self?.loadSeason(seasonNumber)
         }
         retryButton.bezelStyle = .rounded
@@ -445,7 +445,7 @@ private final class NextEpisodeBannerView: NSView {
 
         var parts: [String] = [
             "Next Episode",
-            CargoTitlePresentation.formatEpisodeCode(season: episode.seasonNumber, episode: episode.episodeNumber)
+            CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber)
         ]
         if let name = episode.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             parts.append(name)
@@ -645,7 +645,7 @@ private final class EpisodeRowView: NSView {
         stack.setHuggingPriority(.required, for: .vertical)
         stack.setContentCompressionResistancePriority(.required, for: .vertical)
 
-        let epPrefix = String(format: "E%02d", locale: Locale(identifier: "en_US_POSIX"), max(0, episode.episodeNumber))
+        let epPrefix = CargoEpisodeCode.episode(episode.episodeNumber)
         let titleLabel = Theme.label("\(epPrefix) · \(episode.title)", style: .rowTitle, lineBreak: .byTruncatingTail, wraps: false)
         titleLabel.font = .systemFont(ofSize: 13, weight: .bold)
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -658,7 +658,7 @@ private final class EpisodeRowView: NSView {
             metaParts.append(airDate)
         }
         if let runtime = episode.runtimeMinutes, runtime > 0 {
-            metaParts.append(CargoTitlePresentation.formatRuntime(runtime))
+            metaParts.append(CargoTitleFacts.runtime(minutes: runtime))
         }
         if let rating = episode.tmdbRating, rating > 0 {
             metaParts.append(String(format: "TMDB %.1f", locale: Locale(identifier: "en_US_POSIX"), rating))
@@ -744,11 +744,11 @@ private final class EpisodeRowView: NSView {
             playButton.controlSize = .small
             stack.addArrangedSubview(playButton)
         } else if episode.isAired {
-            let code = CargoTitlePresentation.formatEpisodeCode(
+            let code = CargoEpisodeCode.text(
                 season: episode.seasonNumber,
                 episode: episode.episodeNumber
             )
-            let searchButton = EpisodeActionButton(title: "Search Release") {
+            let searchButton = EpisodeActionButton(title: CargoTitleMenu.findReleases.title) {
                 onSearchEpisode("\(showTitle) \(code)")
             }
             searchButton.bezelStyle = .rounded

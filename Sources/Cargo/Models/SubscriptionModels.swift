@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 /// Default timings from RFC #13 ("Decisions" table).
@@ -271,7 +272,7 @@ struct EpisodeLedgerEntry: Codable, Identifiable, Equatable, Sendable {
     }
 
     var episodeCode: String {
-        String(format: "S%02dE%02d", season, episode)
+        CargoEpisodeCode.text(season: season, episode: episode)
     }
 
     static func normalizeIMDbID(_ value: String) -> String {

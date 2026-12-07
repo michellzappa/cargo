@@ -24,7 +24,7 @@ import Testing
         rule.update(input(.connecting), now: at(50))
         rule.update(input(.connected), now: at(51))
         rule.update(input(.down), now: at(60))
-        #expect(rule.toast(now: at(63))?.message == "Can't reach Studio")
+        #expect(rule.toast(now: at(63))?.message == "Can\u{2019}t reach Studio")
     }
 
     @Test func blipShowsNothing() {
@@ -42,9 +42,9 @@ import Testing
         var rule = CargoConnectionToastRule()
         rule.update(input(.down), now: at(0))
         let toast = try #require(rule.toast(now: at(3)))
-        #expect(toast.message == "Can't reach Studio")
+        #expect(toast.message == "Can\u{2019}t reach Studio")
         #expect(toast.detail == "Showing saved data")
-        #expect(toast.actionLabel == "Retry")
+        #expect(toast.actionLabel == "Try Again")
         #expect(toast.dismissal == .sticky)
     }
 
@@ -69,7 +69,7 @@ import Testing
         rule.update(input(.connecting), now: at(5))
         #expect(try #require(rule.toast(now: at(5))).message == "Reconnecting to Studio…")
         rule.update(input(.down), now: at(6))
-        #expect(try #require(rule.toast(now: at(6))).message == "Can't reach Studio")
+        #expect(try #require(rule.toast(now: at(6))).message == "Can\u{2019}t reach Studio")
         #expect(rule.nextChange(now: at(6)) == at(10))
         #expect(rule.toast(now: at(10)) == nil)
         rule.update(input(.connecting), now: at(15))
@@ -138,7 +138,7 @@ import Testing
     @Test func unknownNameReadsYourMac() throws {
         var rule = CargoConnectionToastRule()
         rule.update(.init(phase: .down, residentName: nil, hasSnapshot: false, isFirstConnect: false), now: at(0))
-        #expect(try #require(rule.toast(now: at(3))).message == "Can't reach your Mac")
+        #expect(try #require(rule.toast(now: at(3))).message == "Can\u{2019}t reach your Mac")
     }
 
     @Test func orderIsConnectionUndoError() {

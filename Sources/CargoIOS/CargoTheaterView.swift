@@ -46,15 +46,7 @@ struct CargoTheaterView: View {
             }
 
             if shares.isEmpty {
-                ContentUnavailableView(
-                    filter == .active ? "No active links" : "No Theater links",
-                    systemImage: "popcorn",
-                    description: Text(
-                        filter == .active
-                            ? "Active screening links appear here."
-                            : "Create a Theater link from any movie or series in Library."
-                    )
-                )
+                CargoEmptyStateView(.theater, CargoEmptyContext(activeOnly: filter == .active))
             } else {
                 ForEach(shares) { share in
                     shareRow(share)

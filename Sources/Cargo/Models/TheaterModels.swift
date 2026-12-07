@@ -35,7 +35,7 @@ struct TheaterPlayableItem: Equatable, Identifiable, Sendable {
 
     var episodeCode: String? {
         guard let season, let episode else { return nil }
-        return String(format: "S%02dE%02d", season, episode)
+        return CargoEpisodeCode.text(season: season, episode: episode)
     }
 }
 

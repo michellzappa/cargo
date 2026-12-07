@@ -521,7 +521,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var items: [NSMenuItem] = [.separator(), StatusMenu.sectionHeader("Now Playing")]
         var title = screen.title ?? "Now Playing"
         if let season = screen.season, let episode = screen.episode {
-            title += " · " + CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode)
+            title += " · " + CargoEpisodeCode.text(season: season, episode: episode)
         }
         let line = NSMenuItem(
             title: "\(title) · \(screen.screenName) · \(CargoNowPlayingFormat.progress(of: screen))",

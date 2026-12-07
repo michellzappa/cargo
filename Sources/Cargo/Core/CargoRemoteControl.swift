@@ -1206,11 +1206,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             libraryItemID: item.id,
             season: season,
             episode: episode,
-            title: season.flatMap { season in
-                episode.map { episode in
-                    "\(item.displayTitle) · \(String(format: "S%02dE%02d", season, episode))"
-                }
-            } ?? item.displayTitle,
+            title: CargoEpisodeCode.title(item.displayTitle, season: season, episode: episode),
             fileURL: fileURL,
             scopeRoot: root,
             didStartSecurityScope: startedScope

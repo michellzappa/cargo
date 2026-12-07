@@ -76,7 +76,7 @@ final class DeviceListTests: XCTestCase {
     func testNowPlayingTextAndProgress() {
         let items = build(thisDevice: phone, players: [player(tv)])
         let living = items.first { $0.name == "Living Room" }
-        XCTAssertEqual(living?.nowPlayingText, "Playing The Bear S02E03")
+        XCTAssertEqual(living?.nowPlayingText, "Playing The Bear S2 E3")
         XCTAssertEqual(living?.progress ?? 0, 0.25, accuracy: 0.0001)
         let paused = build(thisDevice: phone, players: [player(tv, status: .paused, season: nil, episode: nil)])
         XCTAssertEqual(paused.first { $0.name == "Living Room" }?.nowPlayingText, "Paused The Bear")

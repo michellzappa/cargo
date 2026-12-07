@@ -26,8 +26,8 @@ struct CargoTVOSYouTubeVideoPage: View {
                 if let detail {
                     content(detail)
                 } else if let error {
-                    ContentUnavailableView("Video Not Available", systemImage: "exclamationmark.triangle", description: Text(error))
-                    Button("Retry") { Task { await load() } }
+                    ContentUnavailableView(CargoErrorCopy.couldntLoad("video"), systemImage: "exclamationmark.triangle", description: Text(error))
+                    Button(CargoErrorCopy.retry) { Task { await load() } }
                         .cargoSecondaryButtonStyle()
                 } else {
                     CargoTVOSLoadingState(title: "Loading video…", holdsFocus: true)
@@ -185,8 +185,8 @@ struct CargoTVOSYouTubeChannelPage: View {
                             .foregroundStyle(.red)
                     }
                 } else if let error {
-                    ContentUnavailableView("Channel Not Available", systemImage: "exclamationmark.triangle", description: Text(error))
-                    Button("Retry") { Task { await load() } }
+                    ContentUnavailableView(CargoErrorCopy.couldntLoad("channel"), systemImage: "exclamationmark.triangle", description: Text(error))
+                    Button(CargoErrorCopy.retry) { Task { await load() } }
                         .cargoSecondaryButtonStyle()
                 } else {
                     CargoTVOSLoadingState(title: "Loading channel…", holdsFocus: true)

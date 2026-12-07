@@ -6,7 +6,7 @@ import CargoRemoteKit
 @MainActor
 final class ActivityPageViewController: PageViewController {
     override var emptyState: EmptyState {
-        EmptyState(symbol: page.symbolName, title: "No Jobs", detail: "Jobs of your extensions show here.")
+        EmptyState(.jobs)
     }
 
     override func sections() -> [ListSection] {

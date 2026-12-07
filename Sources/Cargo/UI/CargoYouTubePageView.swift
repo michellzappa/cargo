@@ -457,7 +457,7 @@ private struct ErrorBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-            Button("Retry") { Task { await retry() } }
+            Button(CargoErrorCopy.retry) { Task { await retry() } }
         }
     }
 }

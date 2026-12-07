@@ -45,16 +45,16 @@ public enum CargoReleaseDisplay {
         return chips
     }
 
-    /// "S02", "S02E05" or "S02E05-E07". Nil for a movie.
+    /// "S2", "S2 E5" or "S2 E5-E7" (`CargoEpisodeCode`). Nil for a movie.
     public static func episodeLabel(_ info: CargoRemoteReleaseInfo) -> String? {
         guard let season = info.season, season > 0 else {
-            if let episode = info.episode, episode > 0 { return String(format: "E%02d", episode) }
+            if let episode = info.episode, episode > 0 { return CargoEpisodeCode.episode(episode) }
             return nil
         }
-        var label = String(format: "S%02d", season)
+        var label = CargoEpisodeCode.season(season)
         if let episode = info.episode, episode > 0 {
-            label += String(format: "E%02d", episode)
-            if let end = info.episodeEnd, end > episode { label += String(format: "-E%02d", end) }
+            label = CargoEpisodeCode.text(season: season, episode: episode)
+            if let end = info.episodeEnd, end > episode { label += "-" + CargoEpisodeCode.episode(end) }
         }
         return label
     }
@@ -162,7 +162,7 @@ public enum CargoTitleFacts {
     /// "S2 E4  First Day, 1 Mar 2024". Nil without an episode.
     public static func episodeText(_ stub: CargoIMDbLiteEpisodeStub?) -> String? {
         guard let stub else { return nil }
-        var text = "S\(stub.seasonNumber) E\(stub.episodeNumber)"
+        var text = CargoEpisodeCode.text(season: stub.seasonNumber, episode: stub.episodeNumber)
         if let name = stub.name, !name.isEmpty { text += "  " + name }
         if let date = dateText(stub.airDate) { text += ", " + date }
         return text

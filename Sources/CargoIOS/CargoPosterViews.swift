@@ -398,7 +398,7 @@ struct CargoTitleDetailEpisode: Identifiable, Equatable {
     let episode: Int
 
     var id: String { "\(libraryItemID)-S\(season)E\(episode)" }
-    var label: String { String(format: "S%02dE%02d", season, episode) }
+    var label: String { CargoEpisodeCode.text(season: season, episode: episode) }
 }
 
 struct CargoTitleDetail: Identifiable {
@@ -940,9 +940,7 @@ struct CargoTitleDetailView: View {
                                         } label: {
                                             CargoPosterCard(
                                                 title: hit.title,
-                                                subtitle: [hit.year.map(String.init), hit.mediaType == .movie ? "Movie" : "TV"]
-                                                    .compactMap { $0 }
-                                                    .joined(separator: " · "),
+                                                subtitle: CargoTitleLine.metadata(noun: hit.mediaType.noun, year: hit.year),
                                                 posterURL: hit.posterURL,
                                                 badge: hit.tmdbRating.flatMap {
                                                     $0 > 0 ? $0.formatted(.number.precision(.fractionLength(1))) : nil
@@ -1002,7 +1000,7 @@ struct CargoTitleDetailView: View {
                         onSent: { releaseSearchQuery = nil }
                     )
                 }
-                .navigationTitle("Find Releases")
+                .navigationTitle(CargoTitleMenu.findReleases.title)
             }
             .toolbar {
                 if embedsNavigationStack {
@@ -1226,9 +1224,7 @@ struct CargoTitleDetailView: View {
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
         let titleQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
-        let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
-            .compactMap { $0 }
-            .joined(separator: " · ")
+        let subtitle = CargoTitleLine.metadata(noun: hit.mediaType.noun, year: hit.year)
         return CargoTitleDetail(
             id: hit.id,
             title: hit.title,

@@ -22,7 +22,7 @@ enum CargoNowPlayingFormat {
     static func title(of screen: CargoRemotePlayerState) -> String {
         var title = screen.title ?? "Now Playing"
         if let season = screen.season, let episode = screen.episode {
-            title += " · " + CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode)
+            title += " · " + CargoEpisodeCode.text(season: season, episode: episode)
         }
         return title
     }

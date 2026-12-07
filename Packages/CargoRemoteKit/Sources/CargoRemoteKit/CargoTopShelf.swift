@@ -18,7 +18,7 @@ public struct CargoEpisodeKey: Hashable, Comparable, Sendable {
     }
 
     /// "S2 E4".
-    public var label: String { "S\(season) E\(episode)" }
+    public var label: String { CargoEpisodeCode.text(season: season, episode: episode) }
     public var personalEpisode: CargoPersonalEpisode { .init(season: season, episode: episode) }
 }
 

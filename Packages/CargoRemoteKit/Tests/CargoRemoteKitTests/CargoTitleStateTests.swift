@@ -160,9 +160,9 @@ final class CargoTitleStateTests: XCTestCase {
         let ref = try XCTUnwrap(show.ref).withEpisode(season: 2, episode: 4)
         let state = index(catalog).state(for: ref)
         XCTAssertEqual(state.series?.episodesWatched, 2)
-        XCTAssertEqual(state.series?.upToLabel, "S02E04")
+        XCTAssertEqual(state.series?.upToLabel, "S2 E4")
         XCTAssertFalse(state.isWatched)
-        XCTAssertEqual(state.badges, [.upTo("S02E04")])
+        XCTAssertEqual(state.badges, [.upTo("S2 E4")])
         XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .discover))
     }
 
@@ -865,7 +865,7 @@ final class CargoTitleStateTests: XCTestCase {
         let library = seriesLibraryItem(episodes: [1: [2]], metadataCounts: [:])
         XCTAssertTrue(episodeWatch.isAvailable(in: [library], libraryAvailable: nil))
         XCTAssertFalse(episodeWatch.isAvailable(in: [seriesLibraryItem(episodes: [1: [3]], metadataCounts: [:])], libraryAvailable: nil))
-        XCTAssertEqual(episodeWatch.episode?.label, "S01E02 · Half Loop", "the label stays without metadata")
+        XCTAssertEqual(episodeWatch.episode?.label, "S1 E2 · Half Loop", "the label stays without metadata")
     }
 
     func testCorrectingOneWatchKeepsTheRewatch() {
@@ -915,7 +915,7 @@ final class CargoTitleStateTests: XCTestCase {
         decoder.dateDecodingStrategy = .iso8601
         let catalog = try decoder.decode(CargoPersonalCatalog.self, from: Data(json.utf8))
         XCTAssertEqual(catalog.viewingHistory.count, 2)
-        XCTAssertEqual(catalog.viewingHistory.last?.episode?.label, "S01E02")
+        XCTAssertEqual(catalog.viewingHistory.last?.episode?.label, "S1 E2")
         XCTAssertEqual(catalog.viewingHistory.first?.source, .playback)
         XCTAssertTrue(catalog.isWatched(movie(nil, "tt0113277")))
         XCTAssertTrue(catalog.keepForever.isEmpty)

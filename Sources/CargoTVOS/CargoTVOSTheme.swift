@@ -343,19 +343,11 @@ enum CargoTVOSFormat {
             : String(format: "%d:%02d", minutes, seconds % 60)
     }
 
-    /// "1 hr 52 min" or "48 min".
-    static func runtime(minutes: Int) -> String {
-        let hours = minutes / 60
-        let rest = minutes % 60
-        if hours == 0 { return "\(rest) min" }
-        return rest == 0 ? "\(hours) hr" : "\(hours) hr \(rest) min"
-    }
-
     /// "23 min left", from a saved position.
     static func remaining(_ progress: CargoRemotePlaybackProgress) -> String? {
         guard let duration = progress.durationSeconds, duration > 0 else { return nil }
         let minutes = max(Int(((duration - progress.positionSeconds) / 60).rounded()), 1)
-        return "\(runtime(minutes: minutes)) left"
+        return "\(CargoTitleFacts.runtime(minutes: minutes)) left"
     }
 
     static func fraction(_ progress: CargoRemotePlaybackProgress?) -> Double? {
@@ -363,6 +355,4 @@ enum CargoTVOSFormat {
         return progress.positionSeconds / duration
     }
 
-    /// "S2 E4".
-    static func episode(season: Int, episode: Int) -> String { "S\(season) E\(episode)" }
 }

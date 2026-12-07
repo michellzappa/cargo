@@ -198,11 +198,13 @@ public struct CargoLibraryDiskSummary: Codable, Equatable, Sendable {
     }
 
     /// "412 GB free of 2 TB".
-    public var freeLine: String {
-        let style = ByteCountFormatter.CountStyle.file
-        return "\(ByteCountFormatter.string(fromByteCount: freeBytes, countStyle: style)) free of "
-            + ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: style)
-    }
+    public var freeLine: String { CargoDiskText.freeLine(free: freeBytes, total: totalBytes) }
+
+    /// "1.6 TB used of 2 TB".
+    public var usedLine: String { CargoDiskText.usedLine(used: usedBytes, total: totalBytes) }
+
+    /// "400 GB free", short.
+    public var freeShort: String { CargoDiskText.freeShort(freeBytes) }
 }
 
 /// When Cargo warns about disk space.

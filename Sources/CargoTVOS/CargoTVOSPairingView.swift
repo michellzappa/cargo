@@ -110,7 +110,7 @@ struct CargoTVOSPairingView: View {
                 Label("This request was denied.", systemImage: "xmark.circle")
                     .font(.cargoMetadata)
                     .foregroundStyle(.red)
-                Button("Try Again") { pairing.retry() }
+                Button(CargoErrorCopy.retry) { pairing.retry() }
                     .cargoSecondaryButtonStyle()
             }
         case .failed(let message):
@@ -119,7 +119,7 @@ struct CargoTVOSPairingView: View {
                     .font(.cargoMetadata)
                     .foregroundStyle(.red)
                     .frame(maxWidth: 640, alignment: .leading)
-                Button("Try Again") { pairing.retry() }
+                Button(CargoErrorCopy.retry) { pairing.retry() }
                     .cargoSecondaryButtonStyle()
             }
         case .idle:

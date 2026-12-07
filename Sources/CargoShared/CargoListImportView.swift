@@ -95,7 +95,7 @@ struct CargoListImportView: View {
     @ViewBuilder private var content: some View {
         switch phase {
         case .idle where initialLink != nil:
-            Button("Try Again", action: read)
+            Button(CargoErrorCopy.retry, action: read)
             Spacer(minLength: 0)
         case .idle:
             Text("Cargo reads the page on your Mac and finds the movies and TV shows it lists. You review them before anything is added.")
@@ -245,7 +245,7 @@ struct CargoListImportView: View {
     }
 
     private func detail(_ match: CargoListImportMatch) -> String {
-        var parts = [match.hit.mediaType == .tv ? "TV" : "Movie", "\(Int((match.confidence * 100).rounded()))% match"]
+        var parts = [match.hit.mediaType.noun, "\(Int((match.confidence * 100).rounded()))% match"]
         if let flag = match.flagText { parts.append(flag) }
         return parts.joined(separator: " · ")
     }

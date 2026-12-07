@@ -237,9 +237,9 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(CargoTitlePresentation.formatVoteCount(14_200), "14.2K")
         XCTAssertEqual(CargoTitlePresentation.formatVoteCount(1_300_000), "1.3M")
 
-        XCTAssertEqual(CargoTitlePresentation.formatRuntime(45), "45m")
-        XCTAssertEqual(CargoTitlePresentation.formatRuntime(120), "2h")
-        XCTAssertEqual(CargoTitlePresentation.formatRuntime(136), "2h 16m")
+        XCTAssertEqual(CargoTitleFacts.runtime(minutes: 45), "45 min")
+        XCTAssertEqual(CargoTitleFacts.runtime(minutes: 120), "2 hr")
+        XCTAssertEqual(CargoTitleFacts.runtime(minutes: 136), "2 hr 16 min")
 
         let cast = [CargoIMDbLiteCastMember(id: 1, name: "Song Kang-ho", role: "Ki-taek", profileURL: nil)]
         let directors = [CargoIMDbLiteCastMember(id: 2, name: "Bong Joon-ho", role: "Director", profileURL: nil)]
@@ -564,7 +564,7 @@ final class CargoTests: XCTestCase {
         XCTAssertTrue(restarted.libraryItems.isEmpty)
         XCTAssertTrue(restarted.transfers.isEmpty)
         XCTAssertEqual(restarted.personalCatalog.viewingHistory.count, 2)
-        XCTAssertEqual(restarted.personalCatalog.viewingHistory.first?.episode?.label, "S01E02 · Second")
+        XCTAssertEqual(restarted.personalCatalog.viewingHistory.first?.episode?.label, "S1 E2 · Second")
         XCTAssertTrue(restarted.personalCatalog.viewingHistory.contains { $0.id == second && $0.watchedAt == date })
         XCTAssertEqual(restarted.personalCatalog.entry(for: imdb)?.isWatched, true)
         XCTAssertEqual(restarted.personalCatalog.entry(for: show, episode: episode)?.isWatched, true)

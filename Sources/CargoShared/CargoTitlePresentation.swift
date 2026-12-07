@@ -58,31 +58,9 @@ struct CargoTitlePresentation: Equatable, Sendable {
         CargoTitleRatings.compactCount(count)
     }
 
-    static func formatRuntime(_ minutes: Int) -> String {
-        let clamped = max(0, minutes)
-        let hours = clamped / 60
-        let remainder = clamped % 60
-        if hours == 0 {
-            return "\(remainder)m"
-        }
-        if remainder == 0 {
-            return "\(hours)h"
-        }
-        return "\(hours)h \(remainder)m"
-    }
-
     static func formatSeasons(_ count: Int) -> String {
         let clamped = max(0, count)
         return clamped == 1 ? "1 season" : "\(clamped) seasons"
-    }
-
-    static func formatEpisodeCode(season: Int, episode: Int) -> String {
-        String(
-            format: "S%02dE%02d",
-            locale: Locale(identifier: "en_US_POSIX"),
-            max(0, season),
-            max(0, episode)
-        )
     }
 
     // MARK: - Helpers
@@ -110,11 +88,11 @@ struct CargoTitlePresentation: Equatable, Sendable {
             if let seasons = title.seasons, seasons > 0 {
                 pills.append(formatSeasons(seasons))
             } else if let runtime = title.runtimeMinutes, runtime > 0 {
-                pills.append(formatRuntime(runtime))
+                pills.append(CargoTitleFacts.runtime(minutes: max(0, runtime)))
             }
         } else {
             if let runtime = title.runtimeMinutes, runtime > 0 {
-                pills.append(formatRuntime(runtime))
+                pills.append(CargoTitleFacts.runtime(minutes: max(0, runtime)))
             } else if let seasons = title.seasons, seasons > 0 {
                 pills.append(formatSeasons(seasons))
             }

@@ -95,6 +95,23 @@ public enum CargoTitleMenu {
         action: .shareInTheater, title: "Share in Theater", symbolName: "person.2.wave.2", isDestructive: false
     )
 
+    /// Opens the title page. Every row that opens a title uses this name.
+    public static let open = CargoTitleMenuItem(
+        action: .open, title: "Open", symbolName: "info.circle", isDestructive: false
+    )
+    public static let follow = CargoTitleMenuItem(
+        action: .follow, title: "Follow", symbolName: "bell", isDestructive: false
+    )
+    public static let unfollow = CargoTitleMenuItem(
+        action: .follow, title: "Unfollow", symbolName: "bell.slash", isDestructive: false
+    )
+    public static let trash = CargoTitleMenuItem(
+        action: .trash, title: "Trash", symbolName: "trash", isDestructive: true
+    )
+
+    /// Follow or Unfollow: a series, or a YouTube channel.
+    public static func follow(isFollowed: Bool) -> CargoTitleMenuItem { isFollowed ? unfollow : follow }
+
     public static let findReleases = CargoTitleMenuItem(
         action: .findReleases, title: "Find Releases", symbolName: "magnifyingglass", isDestructive: false
     )
@@ -260,7 +277,8 @@ public enum CargoTitleMenu {
         if state.isInLibrary, supported.contains(.shareInTheater) { more.append(shareInTheater) }
         if state.ref.mediaType == .tv {
             let followed = state.series?.isFollowed == true
-            more.append(item(.follow, followed ? "Unfollow" : "Follow", followed ? "bell.slash" : "bell"))
+            let named = follow(isFollowed: followed)
+            more.append(item(.follow, named.title, named.symbolName))
         }
         if state.isInLibrary {
             if supported.contains(.keep),
@@ -269,12 +287,12 @@ public enum CargoTitleMenu {
                }) == true {
                 more.append(item(.keep, state.isKept ? "Allow Clean-up" : "Keep Forever", state.isKept ? "pin.slash" : "pin"))
             }
-            more.append(item(.trash, "Trash", "trash", destructive: true))
+            more.append(item(.trash, trash.title, trash.symbolName, destructive: true))
         }
 
         let sections = [
             CargoTitleMenuSection(kind: .primary, title: nil, symbolName: nil, items: primary.compactMap { $0 }),
-            CargoTitleMenuSection(kind: .open, title: nil, symbolName: nil, items: [item(.open, "Open", "info.circle")].compactMap { $0 }),
+            CargoTitleMenuSection(kind: .open, title: nil, symbolName: nil, items: [item(.open, open.title, open.symbolName)].compactMap { $0 }),
             CargoTitleMenuSection(kind: .extensions, title: nil, symbolName: nil, items: extensions),
             CargoTitleMenuSection(kind: .watchStatus, title: watchStatusTitle, symbolName: "bookmark", items: status.compactMap { $0 }),
             CargoTitleMenuSection(kind: .more, title: nil, symbolName: nil, items: more.compactMap { $0 }),

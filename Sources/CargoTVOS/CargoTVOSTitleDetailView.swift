@@ -147,7 +147,7 @@ struct CargoTVOSTitleDetailView: View {
             isPresented: Binding(get: { notInLibrary != nil }, set: { if !$0 { notInLibrary = nil } })
         ) {
             if let episode = notInLibrary, releaseHit != nil {
-                Button("Get \(CargoTVOSFormat.episode(season: episode.seasonNumber, episode: episode.episodeNumber))") {
+                Button("Get \(CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber))") {
                     releaseRequest = getRequest(season: episode.seasonNumber, episode: episode.episodeNumber)
                     notInLibrary = nil
                 }
@@ -161,7 +161,7 @@ struct CargoTVOSTitleDetailView: View {
             }
         } message: {
             if let episode = notInLibrary {
-                Text("\(CargoTVOSFormat.episode(season: episode.seasonNumber, episode: episode.episodeNumber)) is not on \(model.residentName ?? "your Mac"). Cargo plays only episodes that are in your Library.")
+                Text("\(CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber)) is not on \(model.residentName ?? "your Mac"). Cargo plays only episodes that are in your Library.")
             }
         }
     }
@@ -288,7 +288,7 @@ struct CargoTVOSTitleDetailView: View {
         var parts: [String] = []
         if let year = item.year { parts.append(String(year)) }
         if item.kind != .show {
-            if let minutes = details?.runtimeMinutes, minutes > 0 { parts.append(CargoTVOSFormat.runtime(minutes: minutes)) }
+            if let minutes = details?.runtimeMinutes, minutes > 0 { parts.append(CargoTitleFacts.runtime(minutes: minutes)) }
         } else {
             let seasons = seasonNumbers.filter { $0 > 0 }.count
             if seasons > 1 { parts.append("\(seasons) seasons") }
@@ -507,7 +507,7 @@ struct CargoTVOSTitleDetailView: View {
             if let progress, let left = CargoTVOSFormat.remaining(progress) {
                 parts.append(left)
             } else if let minutes = episode.runtimeMinutes, minutes > 0 {
-                parts.append(CargoTVOSFormat.runtime(minutes: minutes))
+                parts.append(CargoTitleFacts.runtime(minutes: minutes))
             }
             return parts.joined(separator: " · ")
         }()
@@ -574,7 +574,7 @@ struct CargoTVOSTitleDetailView: View {
             }
             if !available, releaseHit != nil {
                 Button(
-                    "Get \(CargoTVOSFormat.episode(season: episode.seasonNumber, episode: episode.episodeNumber))",
+                    "Get \(CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber))",
                     systemImage: "arrow.down.circle"
                 ) {
                     releaseRequest = getRequest(season: episode.seasonNumber, episode: episode.episodeNumber)

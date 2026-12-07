@@ -23,11 +23,7 @@ final class SubscriptionsPageViewController: PageViewController {
     private lazy var checkNowButton = barButton("Check Now", action: #selector(checkAllNow))
 
     override var emptyState: EmptyState {
-        EmptyState(
-            symbol: page.symbolName,
-            title: "Not following anything yet",
-            detail: "Add a series from the Add Series picker, or use Follow on a show in Library or Discover. Cargo gets each new episode when it airs."
-        )
+        EmptyState(.following)
     }
 
     override func leadingAccessoryView() -> NSView? { filterControl }
@@ -90,7 +86,7 @@ final class SubscriptionsPageViewController: PageViewController {
         if let year = entry.year { title += " (\(year))" }
         var episode = "No upcoming episode reported"
         if let season = entry.season, let number = entry.episode {
-            episode = String(format: "S%02dE%02d", season, number)
+            episode = CargoEpisodeCode.text(season: season, episode: number)
             if let episodeTitle = entry.episodeTitle, !episodeTitle.isEmpty { episode += " · \(episodeTitle)" }
         } else if entry.showStatus?.localizedCaseInsensitiveContains("ended") == true {
             episode = "No upcoming episode · Ended"
@@ -171,7 +167,7 @@ final class SubscriptionsPageViewController: PageViewController {
     }
 
     private func seriesAction(title: String, year: Int?, imdbID: String, tmdbID: Int, posterURL: URL?) -> RowAction {
-        RowAction(title: "View Title") { [weak self] in
+        RowAction(title: CargoTitleMenu.open.title) { [weak self] in
             let key = tmdbID > 0 ? "tmdb:tv:\(tmdbID)" : imdbID
             self?.openTitleCard(DiscoverTitle(
                 id: key, title: title, year: year, kind: .series,

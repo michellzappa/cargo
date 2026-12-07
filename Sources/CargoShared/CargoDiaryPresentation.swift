@@ -22,7 +22,7 @@ enum CargoDiaryPresentation {
     static func detailLines(_ entry: CargoDiaryEntry) -> [String] {
         var lines: [String] = []
         if let season = entry.season, let episode = entry.episode {
-            let code = String(format: "S%02dE%02d", season, episode)
+            let code = CargoEpisodeCode.text(season: season, episode: episode)
             lines.append([code, entry.episodeName].compactMap { $0 }.joined(separator: " · "))
         }
         var when = entry.watchedAt.formatted(date: .abbreviated, time: .omitted)

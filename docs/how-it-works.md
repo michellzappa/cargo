@@ -7,7 +7,7 @@ owns:
   - Sources/Cargo/Models/TheaterModels.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
-verified: 2026-12-07
+verified: 2026-12-08
 ---
 
 # How Cargo works
@@ -196,6 +196,7 @@ A few deliberate rules shape how lists and files behave:
 | **Seed** | A topic, YouTube channel, or playlist you inject into the private YouTube Discover mix. |
 | **Not Interested** | A mark that hides a title from Discover (or a video from YouTube Discover) and clears Watchlist and Watched state for movies and series. |
 | **Episode ledger** | Per-episode tracking state for series you follow. |
+| **Episode code** | How every screen names an episode: `S2 E4` is season 2, episode 4. File names, release names and the calendar feed UID keep `S02E04`. |
 
 ## Next steps
 
