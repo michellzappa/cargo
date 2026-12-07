@@ -454,6 +454,9 @@ struct CargoIMDbLiteBrowseView: View {
                     CargoPosterImage(urlString: hit.posterURL, cornerRadius: 6)
                         .frame(width: 44, height: 66)
                         .clipped()
+                        .overlay(alignment: .topTrailing) {
+                            CargoTitleMarks(marks: marks(for: hit), size: 16).padding(2)
+                        }
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(hit.title)
