@@ -3170,7 +3170,8 @@ enum CargoCLI {
             guard let itemID = rest.popFirst() else { throw Failure(message: "Use cargoctl playback check <library-id>.") }
             var season: Int?
             var episode: Int?
-            // The check plays as a current iPhone or Apple TV. --legacy plays as an
+            // The check plays as a current iPhone or Apple TV (HEVC, Dolby Vision,
+            // Dolby Digital). --legacy plays as an
             // older client that sends no decoder list (H.264 copy only).
             var capabilities: CargoPlaybackCapabilities? = .appleDevice
             while let flag = rest.popFirst() {

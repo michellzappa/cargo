@@ -1,11 +1,13 @@
 ---
-verified: 2026-12-07
 owns:
   - Sources/Cargo/Services/CargoHLSPlan.swift
   - Sources/Cargo/Services/CargoVODHLS.swift
   - Sources/Cargo/Services/TheaterMediaEngine.swift
   - Sources/Cargo/Services/CargoPlaybackService.swift
   - Sources/Cargo/Models/TheaterModels.swift
+  - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
+  - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
+verified: 2026-12-07
 ---
 
 # How Cargo works
@@ -73,17 +75,18 @@ Why `_Inbox` and `Leaving Soon` exist:
 
 ## How library files play on iPhone and Apple TV
 
-iPhone and Apple TV play a Library movie or episode with AVPlayer. The resident decides how to serve the file. Each screen sends the formats its player decodes with the playback request: HEVC, HEVC Main 10 (10-bit) and Dolby Digital (AC3 and EAC3). A current iPhone and an Apple TV 4K send all three. Apple TV HD has no HEVC decoder and sends only Dolby Digital. An older Cargo app sends nothing, and the resident then uses the rules for an older client in the tables below. This section comes from reading the resident code on 2026-12-07. It is not a table of device tests. The `cargoctl playback check` command shows the real mode, codecs and decode problems for one title, as a current iPhone or Apple TV gets it. `--legacy` shows it for an older client.
+iPhone and Apple TV play a Library movie or episode with AVPlayer. The resident decides how to serve the file. Each screen sends the formats its player decodes with the playback request: HEVC, HEVC Main 10 (10-bit), Dolby Vision and Dolby Digital (AC3 and EAC3). A current iPhone and an Apple TV 4K send all four, if VideoToolbox reports a Dolby Vision decoder. Apple TV HD has no HEVC decoder and sends only Dolby Digital. An older Cargo app sends nothing, and the resident then uses the rules for an older client in the tables below. This section comes from reading the resident code on 2026-12-07. It is not a table of device tests. The `cargoctl playback check` command shows the real mode, codecs and decode problems for one title, as a current iPhone or Apple TV gets it. `--legacy` shows it for an older client.
 
-The resident reads the first video stream and the first audio stream with `ffprobe`. It picks one of five modes:
+The resident reads the first video stream and the first audio stream with `ffprobe`. It picks one of six modes:
 
 | Mode | What the resident does |
 |---|---|
 | `direct` | Sends the file as it is, with byte ranges. No `ffmpeg`. |
 | `vod-hls` | Copies the H.264 video into MPEG-TS HLS segments. Cargo scans the key frames once, then publishes one finished playlist, so the scrub bar and seeking work. |
 | `vod-hls-fmp4` | Copies the HEVC video into fragmented MP4 HLS segments, tagged `hvc1`, with one init segment. Same key frame scan and finished playlist as `vod-hls`. AVPlayer does not play HEVC from MPEG-TS. |
+| `vod-hls-dovi` | Copies HEVC with its Dolby Vision record into fragmented MP4 HLS segments. Profile 5 is tagged `dvh1`. Profile 8 stays `hvc1`, so a screen that shows only HDR10, SDR or HLG still plays the base layer. Same key frame scan and finished playlist as `vod-hls`. |
 | `hls` | Copies H.264, but `ffmpeg` writes its own playlist. This is the fallback for H.264 when the key frame scan fails or takes more than 40 seconds. |
-| `transcode` | Re-encodes the video to H.264 in 4-second HLS segments, using VideoToolbox and falling back to `libx264`. HEVC falls back to it when the key frame scan fails. |
+| `transcode` | Re-encodes the video to H.264 in 4-second HLS segments, using VideoToolbox and falling back to `libx264`. HEVC and Dolby Vision fall back to it when the key frame scan fails. |
 
 ### Video and container
 
@@ -94,29 +97,46 @@ The resident reads the first video stream and the first audio stream with `ffpro
 | MP4, M4V or MOV with HEVC tagged `hev1` | `vod-hls-fmp4` (retagged `hvc1`) | `transcode` |
 | MKV, AVI, WebM, TS, MPEG or WMV with H.264 video | `vod-hls` | `vod-hls` |
 | MKV, AVI, WebM, TS, MPEG or WMV with HEVC video | `vod-hls-fmp4` | `transcode` |
-| HEVC with Dolby Vision profile 5 | `transcode` | `transcode` |
+| MP4, M4V or MOV with Dolby Vision tagged `dvh1` (profile 5 or 8) | `direct` | `transcode`, or `vod-hls-fmp4` (retagged `hvc1`) for profile 8 on a screen with HEVC but without Dolby Vision |
+| HEVC with Dolby Vision profile 5 | `vod-hls-dovi` (tagged `dvh1`) | `transcode` |
+| HEVC with Dolby Vision profile 8.1, 8.2 or 8.4 | `vod-hls-dovi` (stays `hvc1`) | `transcode`, or `vod-hls-fmp4` on a screen with HEVC but without Dolby Vision |
+| HEVC with Dolby Vision profile 7 | `vod-hls-fmp4` (base layer only) | `transcode` |
 | Any other video codec (AV1, VP9, MPEG-2, MPEG-4, VC-1) | `transcode` | `transcode` |
 
-10-bit HEVC needs the Main 10 decoder, and HEVC with an unknown bit depth counts as 10-bit. Dolby Vision profile 5 has no HDR10 or SDR base layer, so a copy would show wrong colors. Profile 8 has an HDR10 base layer and copies. A transcode of a 4K HEVC file re-encodes it to H.264 (VideoToolbox at 6 Mbit/s, or `libx264` if that fails). If `ffprobe` is missing, the resident knows only the extension: MP4, M4V and MOV files play `direct`, and every other file goes to `transcode`.
+10-bit HEVC needs the Main 10 decoder, and HEVC with an unknown bit depth counts as 10-bit. Dolby Vision needs HEVC, Main 10 and Dolby Vision on the screen. Dolby Vision profile 5 has no HDR10 or SDR base layer, so a screen without Dolby Vision gets the transcode (a plain copy would show wrong colors). Profile 8 has an HDR10, SDR or HLG base layer: a screen without Dolby Vision gets that layer as plain HEVC. The Dolby Vision record goes into the init segment only with `ffmpeg -strict unofficial`. A transcode of a 4K HEVC file re-encodes it to H.264 (VideoToolbox at 6 Mbit/s, or `libx264` if that fails). If `ffprobe` is missing, the resident knows only the extension: MP4, M4V and MOV files play `direct`, and every other file goes to `transcode`.
 
 ### Audio
 
 Audio decides the mode only for `direct`. Elsewhere it changes how the audio is made.
 
-| Audio codec | MP4, M4V, MOV with `direct` video | `vod-hls` | `vod-hls-fmp4` | `hls` and `transcode` |
+| Audio codec | MP4, M4V, MOV with `direct` video | `vod-hls` | `vod-hls-fmp4` and `vod-hls-dovi` | `hls` and `transcode` |
 |---|---|---|---|---|
 | AAC | `direct` | Copied | Copied when stereo or mono, otherwise AAC stereo | Copied when stereo or mono, otherwise AAC stereo |
 | MP3 | `direct` | Copied | AAC stereo | AAC stereo |
 | AC3 and EAC3 | `direct` for a client that takes Dolby Digital, otherwise `vod-hls` with the audio copied | Copied | Copied for a client that takes Dolby Digital, otherwise AAC stereo | AAC stereo |
 | DTS, TrueHD, FLAC, Opus, Vorbis, other | `vod-hls`, audio AAC stereo | AAC stereo | AAC stereo | AAC stereo |
 
-"AAC stereo" is AAC at 192 kbit/s with two channels. Apple TV passes AC3 and EAC3 to the receiver. Only the first audio track is mapped in `vod-hls`, `vod-hls-fmp4`, `hls` and `transcode`.
+"AAC stereo" is AAC at 192 kbit/s with two channels. Apple TV passes AC3 and EAC3 to the receiver. Only the first audio track is mapped in `vod-hls`, `vod-hls-fmp4`, `vod-hls-dovi`, `hls` and `transcode`.
+
+### Master playlist
+
+Every HLS mode serves a master playlist with one variant. The variant names its codecs (`CODECS`) and its dynamic range (`VIDEO-RANGE`), so AVPlayer picks the decoder and the HDR or Dolby Vision path before it loads a segment. `CargoHLSVariant` in CargoRemoteKit makes the names from the `ffprobe` profile, level, color transfer and Dolby Vision record. `direct` has no playlist. A YouTube stream has no `CODECS`.
+
+| Mode | `CODECS` video | `CODECS` audio | `VIDEO-RANGE` |
+|---|---|---|---|
+| `vod-hls`, `hls` | `avc1` from the source profile and level, like `avc1.640029` | The copied codec (`mp4a.40.2`, `ac-3`, `ec-3`, `mp4a.40.34`) or `mp4a.40.2` for AAC stereo | From the source transfer: `PQ`, `HLG` or `SDR` |
+| `vod-hls-fmp4` | `hvc1` from the source profile and level, like `hvc1.2.4.L153.B0` | Same | Same |
+| `vod-hls-dovi`, profile 5 | `dvh1.05.LL` (`LL` is the Dolby Vision level) | Same | `PQ` |
+| `vod-hls-dovi`, profile 8 | The `hvc1` base layer, plus `SUPPLEMENTAL-CODECS="dvh1.08.LL/db1p"` (`db2g` for 8.2, `db4h` for 8.4) | Same | `PQ`, `SDR` for 8.2, `HLG` for 8.4 |
+| `transcode` | `avc1.64001F` to 720p, `avc1.64002A` to 1080p, `avc1.640034` above | Same | From the source transfer: `ffmpeg` keeps the color tags |
+
+When the resident cannot name one of the codecs (an unknown profile or level, or a codec like TrueHD that is copied nowhere), it leaves `CODECS` out: a wrong `CODECS` stops playback, a missing one does not. `VIDEO-RANGE` is always there.
 
 ### Subtitles
 
 | Subtitle | Behavior |
 |---|---|
-| Sidecar `.srt` or `.vtt` next to the video, named like it | Cargo converts SRT to WebVTT and serves it as an HLS track. Any sidecar forces HLS, even for a file that could play `direct`: an MP4 with H.264 and AAC and a sidecar goes to `vod-hls`, and an MP4 with HEVC tagged `hvc1` and a sidecar goes to `vod-hls-fmp4`. |
+| Sidecar `.srt` or `.vtt` next to the video, named like it | Cargo converts SRT to WebVTT and serves it as an HLS track. Any sidecar forces HLS, even for a file that could play `direct`: an MP4 with H.264 and AAC and a sidecar goes to `vod-hls`, and an MP4 with HEVC tagged `hvc1` and a sidecar goes to `vod-hls-fmp4`. A Dolby Vision MP4 with a sidecar goes to `vod-hls-dovi`. |
 | Embedded text track (SubRip, ASS, SSA, WebVTT, `mov_text`) | In HLS, `ffmpeg` extracts it to WebVTT on first request. In `direct`, AVPlayer reads the tracks the MP4 holds. ASS and SSA lose their styling. |
 | Embedded picture track (PGS, VobSub, DVB) | Not offered. Cargo does not burn subtitles into the video. |
 | Sidecar `.ass`, `.ssa` or `.sub` | Not found. Cargo looks only for `.srt` and `.vtt`. |
@@ -127,7 +147,7 @@ If the resident cannot read the first segment time of an `hls` stream, it drops 
 
 Only `direct` files play. Any other file fails with "Cargo cannot play this file on iPhone. Install FFmpeg on the resident Mac to remux or transcode it." A sidecar subtitle next to a `direct` file is ignored.
 
-The resident counts `vod-hls`, `vod-hls-fmp4` and `hls` as "Remux to HLS" and `transcode` as "Transcode to HLS" in the active stream list. The `playback-health` log names the mode of each new stream ("stream opened"), with the codecs and the formats the screen decodes, and every stall line names it too. Mac plays library files in the default player, so none of this applies there.
+The resident counts `vod-hls`, `vod-hls-fmp4`, `vod-hls-dovi` and `hls` as "Remux to HLS" and `transcode` as "Transcode to HLS" in the active stream list. The `playback-health` log names the mode of each new stream ("stream opened"), with the codecs and the formats the screen decodes, and every stall line names it too. Mac plays library files in the default player, so none of this applies there.
 
 ## Which screen does what
 

@@ -100,7 +100,7 @@ enum CargoVODPlanner {
 
     /// True when the first play of the file uses the key-frame index: Cargo
     /// copies its video into HLS for an older client (H.264) or for a current
-    /// iPhone or Apple TV (H.264 and HEVC). A native file with sidecar
+    /// iPhone or Apple TV (H.264, HEVC and Dolby Vision). A native file with sidecar
     /// subtitles also goes through HLS. The pre-scan does not look for
     /// sidecars, so it leaves that case to the first play.
     static func needsKeyframeIndex(pathExtension: String, probe: TheaterMediaProbe) -> Bool {
@@ -108,7 +108,7 @@ enum CargoVODPlanner {
         let clients: [CargoPlaybackCapabilities?] = [nil, .appleDevice]
         return clients.contains { capabilities in
             let video = CargoStreamPlan.decide(facts, capabilities: capabilities)?.video
-            return video == .copyTS || video == .copyFMP4
+            return video == .copyTS || video == .copyFMP4 || video == .copyDolbyVision
         }
     }
 
@@ -175,7 +175,9 @@ enum CargoVODPlanner {
         segment: CargoHLSPlan.Segment,
         copyAudio: Bool,
         audioFrame: Double = 0,
-        format: CargoHLSPlan.SegmentFormat = .mpegTS
+        format: CargoHLSPlan.SegmentFormat = .mpegTS,
+        videoTag: String = "hvc1",
+        keepsDolbyVision: Bool = false
     ) -> [String] {
         let seek = max(0, segment.seekTime - audioFrame / 2)
         // `-t` counts from `-ss`. The end edge lies half a packet after the next keyframe.
@@ -197,9 +199,14 @@ enum CargoVODPlanner {
             // fails with CoreMediaErrorDomain -12971.
             args += ["-bsf:v", "h264_mp4toannexb"]
         case .fmp4:
-            // AVPlayer plays HEVC only with the hvc1 sample entry. This also
-            // turns an hev1 source into hvc1.
-            args += ["-tag:v", "hvc1"]
+            // AVPlayer plays HEVC only with the hvc1 sample entry (dvh1 for
+            // Dolby Vision profile 5). This also retags an hev1 or dvhe source.
+            args += ["-tag:v", videoTag]
+            // The mp4 muxer writes the Dolby Vision record (dvcC, dvvC) only
+            // with -strict unofficial. Without it the copy is plain HEVC.
+            if keepsDolbyVision {
+                args += ["-strict", "unofficial"]
+            }
         }
         if let packets = segment.packetCount {
             args += ["-frames:v", String(packets)]
@@ -288,7 +295,13 @@ extension TheaterMediaProbe {
             videoBitDepth: videoBitDepth,
             dolbyVisionProfile: dolbyVisionProfile,
             audioCodec: audioCodec,
-            audioChannels: audioChannels
+            audioChannels: audioChannels,
+            videoProfile: videoProfile,
+            videoLevel: videoLevel,
+            videoTransfer: videoTransfer,
+            dolbyVisionLevel: dolbyVisionLevel,
+            dolbyVisionCompatibility: dolbyVisionCompatibility,
+            audioProfile: audioProfile
         )
     }
 }
@@ -307,6 +320,10 @@ actor CargoVODHLS {
         let source: URL
         let segments: [CargoHLSPlan.Segment]
         let format: CargoHLSPlan.SegmentFormat
+        /// The fragmented MP4 sample entry: `hvc1`, or `dvh1` for Dolby Vision profile 5.
+        let videoTag: String
+        /// True when the fragmented MP4 keeps the Dolby Vision record.
+        let keepsDolbyVision: Bool
         let copyAudio: Bool
         let audioFrame: Double
         let ffmpeg: String
@@ -400,6 +417,8 @@ actor CargoVODHLS {
         audioCodec: String?,
         format: CargoHLSPlan.SegmentFormat = .mpegTS,
         copyAudio: Bool? = nil,
+        videoTag: String = "hvc1",
+        keepsDolbyVision: Bool = false,
         cacheRoot: URL
     ) async -> Prepared? {
         pruneIdle()
@@ -428,6 +447,8 @@ actor CargoVODHLS {
             source: source,
             segments: segments,
             format: format,
+            videoTag: videoTag,
+            keepsDolbyVision: keepsDolbyVision,
             copyAudio: copiesAudio,
             audioFrame: CargoVODPlanner.audioFrameSeconds(codec: audioCodec, copyAudio: copiesAudio),
             ffmpeg: ffmpeg,
@@ -553,7 +574,9 @@ actor CargoVODHLS {
                 segment: segment,
                 copyAudio: updated.copyAudio,
                 audioFrame: updated.audioFrame,
-                format: format
+                format: format,
+                videoTag: updated.videoTag,
+                keepsDolbyVision: updated.keepsDolbyVision
             )
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice

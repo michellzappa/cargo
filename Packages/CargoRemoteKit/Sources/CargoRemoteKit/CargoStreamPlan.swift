@@ -11,11 +11,15 @@ public struct CargoPlaybackCapabilities: Codable, Equatable, Sendable {
     public var hevcMain10: Bool
     /// AC3 and EAC3 audio: decoded by the player or passed to the receiver.
     public var dolbyDigital: Bool
+    /// Dolby Vision HEVC (profiles 5 and 8). Counts only together with
+    /// `hevc` and `hevcMain10` (cargo#441).
+    public var dolbyVision: Bool
 
-    public init(hevc: Bool = false, hevcMain10: Bool = false, dolbyDigital: Bool = false) {
+    public init(hevc: Bool = false, hevcMain10: Bool = false, dolbyDigital: Bool = false, dolbyVision: Bool = false) {
         self.hevc = hevc
         self.hevcMain10 = hevcMain10
         self.dolbyDigital = dolbyDigital
+        self.dolbyVision = dolbyVision
     }
 
     /// A key that a newer client does not send reads as false.
@@ -24,11 +28,14 @@ public struct CargoPlaybackCapabilities: Codable, Equatable, Sendable {
         hevc = try container.decodeIfPresent(Bool.self, forKey: .hevc) ?? false
         hevcMain10 = try container.decodeIfPresent(Bool.self, forKey: .hevcMain10) ?? false
         dolbyDigital = try container.decodeIfPresent(Bool.self, forKey: .dolbyDigital) ?? false
+        dolbyVision = try container.decodeIfPresent(Bool.self, forKey: .dolbyVision) ?? false
     }
 
     /// A current iPhone or Apple TV 4K. `cargoctl playback check` uses it, so the
     /// check shows the mode a screen gets.
-    public static let appleDevice = CargoPlaybackCapabilities(hevc: true, hevcMain10: true, dolbyDigital: true)
+    public static let appleDevice = CargoPlaybackCapabilities(
+        hevc: true, hevcMain10: true, dolbyDigital: true, dolbyVision: true
+    )
 }
 
 /// The codec facts of one file that decide how the resident serves it.
@@ -46,6 +53,20 @@ public struct CargoMediaFacts: Equatable, Sendable {
     public var dolbyVisionProfile: Int?
     public var audioCodec: String?
     public var audioChannels: Int?
+    /// ffprobe `profile` of the video, like `High` or `Main 10`.
+    public var videoProfile: String?
+    /// ffprobe `level` of the video: `41` for H.264 level 4.1,
+    /// `153` (general_level_idc) for HEVC level 5.1.
+    public var videoLevel: Int?
+    /// ffprobe `color_transfer`, like `smpte2084` (PQ) or `arib-std-b67` (HLG).
+    public var videoTransfer: String?
+    /// The Dolby Vision level (`dv_level`).
+    public var dolbyVisionLevel: Int?
+    /// The base layer of a Dolby Vision stream (`dv_bl_signal_compatibility_id`):
+    /// 0 none (profile 5), 1 HDR10, 2 SDR, 4 HLG.
+    public var dolbyVisionCompatibility: Int?
+    /// ffprobe `profile` of the audio, like `LC` or `HE-AAC`.
+    public var audioProfile: String?
 
     public init(
         container: String,
@@ -54,7 +75,13 @@ public struct CargoMediaFacts: Equatable, Sendable {
         videoBitDepth: Int? = nil,
         dolbyVisionProfile: Int? = nil,
         audioCodec: String? = nil,
-        audioChannels: Int? = nil
+        audioChannels: Int? = nil,
+        videoProfile: String? = nil,
+        videoLevel: Int? = nil,
+        videoTransfer: String? = nil,
+        dolbyVisionLevel: Int? = nil,
+        dolbyVisionCompatibility: Int? = nil,
+        audioProfile: String? = nil
     ) {
         self.container = container.lowercased()
         self.videoCodec = videoCodec?.lowercased()
@@ -63,6 +90,12 @@ public struct CargoMediaFacts: Equatable, Sendable {
         self.dolbyVisionProfile = dolbyVisionProfile
         self.audioCodec = audioCodec?.lowercased()
         self.audioChannels = audioChannels
+        self.videoProfile = videoProfile
+        self.videoLevel = videoLevel
+        self.videoTransfer = videoTransfer?.lowercased()
+        self.dolbyVisionLevel = dolbyVisionLevel
+        self.dolbyVisionCompatibility = dolbyVisionCompatibility
+        self.audioProfile = audioProfile
     }
 }
 
@@ -75,6 +108,10 @@ public enum CargoStreamVideoPlan: String, Codable, Equatable, Sendable {
     /// HEVC copied into fragmented MP4 HLS segments, tagged `hvc1`.
     /// AVPlayer does not play HEVC from MPEG-TS.
     case copyFMP4 = "copy-fmp4"
+    /// HEVC with its Dolby Vision record copied into fragmented MP4 HLS
+    /// segments (cargo#441). Profile 5 is tagged `dvh1`. Profile 8 stays
+    /// `hvc1`, so its HDR10, SDR or HLG base layer still plays.
+    case copyDolbyVision = "copy-dovi"
     /// Re-encoded to H.264.
     case transcode
 }
@@ -90,7 +127,7 @@ public enum CargoStreamAudioPlan: String, Codable, Equatable, Sendable {
 /// The decision for one file and one client.
 public struct CargoStreamPlan: Equatable, Sendable {
     public var video: CargoStreamVideoPlan
-    /// Set for `direct` and `copyFMP4`.
+    /// Set for `direct`, `copyFMP4` and `copyDolbyVision`.
     public var audio: CargoStreamAudioPlan?
 
     public init(video: CargoStreamVideoPlan, audio: CargoStreamAudioPlan? = nil) {
@@ -120,6 +157,9 @@ public struct CargoStreamPlan: Equatable, Sendable {
         }
         guard ffmpegAvailable else { return nil }
         if facts.videoCodec == "h264" { return CargoStreamPlan(video: .copyTS) }
+        if canCopyDolbyVision(facts, capabilities: caps) {
+            return CargoStreamPlan(video: .copyDolbyVision, audio: fmp4Audio(facts, capabilities: caps))
+        }
         if canCopyHEVC(facts, capabilities: caps) {
             return CargoStreamPlan(video: .copyFMP4, audio: fmp4Audio(facts, capabilities: caps))
         }
@@ -133,7 +173,12 @@ public struct CargoStreamPlan: Equatable, Sendable {
         switch facts.videoCodec {
         case nil, "h264": videoOK = true
         // AVPlayer plays HEVC from MP4 only with the `hvc1` tag.
-        case "hevc": videoOK = facts.videoCodecTag == "hvc1" && canCopyHEVC(facts, capabilities: capabilities)
+        case "hevc":
+            switch facts.videoCodecTag {
+            case "hvc1": videoOK = canCopyHEVC(facts, capabilities: capabilities)
+            case "dvh1": videoOK = canCopyDolbyVision(facts, capabilities: capabilities)
+            default: videoOK = false
+            }
         default: videoOK = false
         }
         let audioOK: Bool
@@ -152,6 +197,22 @@ public struct CargoStreamPlan: Equatable, Sendable {
         guard facts.videoCodec == "hevc", capabilities.hevc, facts.dolbyVisionProfile != 5 else { return false }
         if let depth = facts.videoBitDepth, depth <= 8 { return true }
         return capabilities.hevcMain10
+    }
+
+    /// True when the client decodes the Dolby Vision stream of the file as it
+    /// is: profile 5, or profile 8 with an HDR10 (8.1), SDR (8.2) or HLG (8.4)
+    /// base layer. Profile 7 has an enhancement layer and stays `hvc1`.
+    public static func canCopyDolbyVision(_ facts: CargoMediaFacts, capabilities: CargoPlaybackCapabilities) -> Bool {
+        guard facts.videoCodec == "hevc", capabilities.hevc, capabilities.hevcMain10, capabilities.dolbyVision else {
+            return false
+        }
+        return CargoHLSVariant.dolbyVision(facts) != nil
+    }
+
+    /// The sample entry tag of the fragmented MP4 copy: `dvh1` for Dolby
+    /// Vision profile 5, `hvc1` for everything else.
+    public static func fmp4VideoTag(_ facts: CargoMediaFacts, video: CargoStreamVideoPlan) -> String {
+        video == .copyDolbyVision && facts.dolbyVisionProfile == 5 ? "dvh1" : "hvc1"
     }
 
     /// The audio of a fragmented MP4 copy. AAC is copied when it is stereo or

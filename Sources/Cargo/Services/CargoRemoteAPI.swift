@@ -1060,7 +1060,7 @@ final class CargoRemoteAPIRouter {
             sourceBitsPerSecond: stream?.info.sourceBitsPerSecond,
             buildsThrottled: buildThrottle?.throttledCount ?? 0
         )
-        // The stream mode (direct, vod-hls, vod-hls-fmp4, hls, transcode) goes with every line.
+        // The stream mode (direct, vod-hls, vod-hls-fmp4, vod-hls-dovi, hls, transcode) goes with every line.
         let title = stream.map { stream in
             let mode = stream.info.plan?.split(separator: " ").first.map(String.init) ?? stream.info.mode.rawValue
             return "\(stream.info.client) \(stream.info.title) [\(mode)]"

@@ -82,15 +82,22 @@ struct CargoPlaybackSessionRecord: Sendable {
     var youtube: CargoYouTubeStream?
     /// What the client said it decodes. Nil for an older client.
     var capabilities: CargoPlaybackCapabilities? = nil
+    /// The CODECS and VIDEO-RANGE of the master playlist (cargo#441). Nil
+    /// for a direct or YouTube session.
+    var hlsVariant: CargoHLSVariant? = nil
+    /// True when the fragmented MP4 keeps the Dolby Vision record.
+    var keepsDolbyVision = false
 
     /// How the resident serves this session, for `cargoctl playback check`,
     /// the stream list and the logs: `direct`, `vod-hls` (H.264 copied into
-    /// MPEG-TS), `vod-hls-fmp4` (HEVC copied into fragmented MP4), `hls`
-    /// (H.264 copied, ffmpeg's playlist) or `transcode`.
+    /// MPEG-TS), `vod-hls-fmp4` (HEVC copied into fragmented MP4),
+    /// `vod-hls-dovi` (HEVC with its Dolby Vision record copied into
+    /// fragmented MP4), `hls` (H.264 copied, ffmpeg's playlist) or `transcode`.
     var streamMode: String {
         if mode == .direct { return "direct" }
         if let plan = hlsPlan, plan.isKeyframeLayout {
-            return plan.segmentFormat == .fmp4 ? "vod-hls-fmp4" : "vod-hls"
+            guard plan.segmentFormat == .fmp4 else { return "vod-hls" }
+            return keepsDolbyVision ? "vod-hls-dovi" : "vod-hls-fmp4"
         }
         return probe.canCopyVideoIntoHLS ? "hls" : "transcode"
     }
@@ -110,6 +117,7 @@ struct CargoPlaybackSessionRecord: Sendable {
             if capabilities.hevc { names.append("hevc") }
             if capabilities.hevcMain10 { names.append("main10") }
             if capabilities.dolbyDigital { names.append("dolby-digital") }
+            if capabilities.dolbyVision { names.append("dolby-vision") }
             client = names.isEmpty ? "none" : names.joined(separator: "+")
         } else {
             client = "not sent"
@@ -328,8 +336,9 @@ actor CargoPlaybackSessionStore {
         // The pure rule lives in CargoStreamPlan (CargoRemoteKit). Theater's
         // browser-oriented WebM check is intentionally broader.
         let hasSidecarTracks = safeTracks.contains { $0.source == .sidecar }
+        let facts = probe.mediaFacts(pathExtension: target.fileURL.pathExtension)
         guard let plan = CargoStreamPlan.decide(
-            probe.mediaFacts(pathExtension: target.fileURL.pathExtension),
+            facts,
             capabilities: capabilities,
             hasSidecarSubtitles: hasSidecarTracks,
             ffmpegAvailable: TheaterMediaEngine.ffmpegPath() != nil
@@ -358,9 +367,11 @@ actor CargoPlaybackSessionStore {
             let format: CargoHLSPlan.SegmentFormat?
             switch plan.video {
             case .copyTS: format = CargoHLSPlan.SegmentFormat.mpegTS
-            case .copyFMP4: format = CargoHLSPlan.SegmentFormat.fmp4
+            case .copyFMP4, .copyDolbyVision: format = CargoHLSPlan.SegmentFormat.fmp4
             case .direct, .transcode: format = nil
             }
+            let keepsDolbyVision = plan.video == .copyDolbyVision
+            let videoTag = CargoStreamPlan.fmp4VideoTag(facts, video: plan.video)
             if let format,
                let cacheRoot = await mediaEngine.currentCacheRoot(),
                let vod = await vodHLS.prepare(
@@ -370,8 +381,24 @@ actor CargoPlaybackSessionStore {
                    audioCodec: probe.audioCodec,
                    format: format,
                    copyAudio: format == .fmp4 ? plan.audio == .copy : nil,
+                   videoTag: videoTag,
+                   keepsDolbyVision: keepsDolbyVision,
                    cacheRoot: cacheRoot
                ) {
+                let variant: CargoHLSVariant
+                if format == .fmp4 {
+                    variant = CargoHLSVariant.make(
+                        facts,
+                        video: .copyHEVC(tag: videoTag, dolbyVision: keepsDolbyVision),
+                        audio: plan.audio == .copy ? .copy : .aacStereo
+                    )
+                } else {
+                    variant = CargoHLSVariant.make(
+                        facts,
+                        video: .copyH264,
+                        audio: CargoVODPlanner.canCopyAudio(codec: probe.audioCodec) ? .copy : .aacStereo
+                    )
+                }
                 return makeSession(
                     target: target,
                     engineToken: hlsToken,
@@ -381,7 +408,9 @@ actor CargoPlaybackSessionStore {
                     hlsTimestampPTS: vod.timestampPTS,
                     hlsPlan: vod.plan,
                     skipSegments: skipSegments,
-                    capabilities: capabilities
+                    capabilities: capabilities,
+                    hlsVariant: variant,
+                    keepsDolbyVision: keepsDolbyVision
                 )
             }
             guard await mediaEngine.ensureHLSSession(token: hlsToken, videoURL: target.fileURL) != nil else {
@@ -392,6 +421,12 @@ actor CargoPlaybackSessionStore {
             }
             let timestampPTS = availableTracks.isEmpty ? nil : await mediaEngine.firstHLSPacketPTS(token: hlsToken)
             let sessionTracks = timestampPTS == nil ? [] : availableTracks
+            // ffmpeg's own HLS path: the rules of `ensureHLSSession`.
+            let variant = CargoHLSVariant.make(
+                facts,
+                video: probe.canCopyVideoIntoHLS ? .copyH264 : .transcodeH264(height: probe.height),
+                audio: probe.canCopyAudioIntoHLS ? .copy : .aacStereo
+            )
             return makeSession(
                 target: target,
                 engineToken: hlsToken,
@@ -400,7 +435,8 @@ actor CargoPlaybackSessionStore {
                 tracks: sessionTracks,
                 hlsTimestampPTS: timestampPTS,
                 skipSegments: skipSegments,
-                capabilities: capabilities
+                capabilities: capabilities,
+                hlsVariant: variant
             )
         }
 
@@ -557,7 +593,9 @@ actor CargoPlaybackSessionStore {
         hlsPlan: CargoHLSPlan? = nil,
         youtube: CargoYouTubeStream? = nil,
         skipSegments: [CargoSkipSegment] = [],
-        capabilities: CargoPlaybackCapabilities? = nil
+        capabilities: CargoPlaybackCapabilities? = nil,
+        hlsVariant: CargoHLSVariant? = nil,
+        keepsDolbyVision: Bool = false
     ) -> CargoRemotePlaybackSession {
         let id = TheaterToken.generate()
         let expiresAt = now().addingTimeInterval(Self.sessionLifetime)
@@ -579,7 +617,9 @@ actor CargoPlaybackSessionStore {
             hlsTimestampPTS: hlsTimestampPTS,
             hlsPlan: hlsPlan ?? (mode == .hls && !probe.canCopyVideoIntoHLS ? CargoHLSPlan(duration: probe.durationSeconds) : nil),
             youtube: youtube,
-            capabilities: capabilities
+            capabilities: capabilities,
+            hlsVariant: hlsVariant,
+            keepsDolbyVision: keepsDolbyVision
         )
         let resource = mode == .hls ? "master.m3u8" : "media.\(target.fileURL.pathExtension.lowercased())"
         let playbackURL = "/v1/playback/stream/\(resource)?session=\(id)"
@@ -692,7 +732,8 @@ struct CargoPlaybackCheck: Codable, Sendable {
     let width: Int?
     let height: Int?
     /// direct, vod-hls (copied H.264 with a keyframe plan), vod-hls-fmp4
-    /// (copied HEVC in fragmented MP4), hls or transcode.
+    /// (copied HEVC in fragmented MP4), vod-hls-dovi (copied Dolby Vision in
+    /// fragmented MP4), hls or transcode.
     let mode: String?
     /// The piece the check decoded: the file start or the first segment.
     let sample: String?

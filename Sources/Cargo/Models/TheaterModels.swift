@@ -311,6 +311,16 @@ struct TheaterMediaProbe: Equatable, Sendable {
     var videoBitDepth: Int?
     /// The Dolby Vision profile of the video, when it has a Dolby Vision record.
     var dolbyVisionProfile: Int?
+    /// ffprobe `profile` and `level` of the video, for the HLS `CODECS` (cargo#441).
+    var videoProfile: String?
+    var videoLevel: Int?
+    /// ffprobe `color_transfer` of the video (`smpte2084` is PQ, `arib-std-b67` is HLG).
+    var videoTransfer: String?
+    /// `dv_level` and `dv_bl_signal_compatibility_id` of the Dolby Vision record.
+    var dolbyVisionLevel: Int?
+    var dolbyVisionCompatibility: Int?
+    /// ffprobe `profile` of the audio, like `LC` or `HE-AAC`.
+    var audioProfile: String?
 
     /// Whether modern desktop and mobile browsers can play this file directly via HTTP Range.
     var isDirectPlayCompatible: Bool {

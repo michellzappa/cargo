@@ -153,8 +153,12 @@ struct CargoPlaybackStreamRoute: Sendable {
         return dataResponse(statusCode: 200, requestID: requestID, data: segment.data, contentType: segment.contentType)
     }
 
+    /// The one variant names its codecs and dynamic range (cargo#441), so
+    /// AVPlayer picks the decoder and the HDR or Dolby Vision path before it
+    /// loads a segment.
     private func masterPlaylist(for record: CargoPlaybackSessionRecord) -> String {
         var lines = ["#EXTM3U", "#EXT-X-VERSION:3"]
+        let variant = record.hlsVariant?.streamInfAttributes ?? ""
         if !record.subtitleTracks.isEmpty {
             for track in record.subtitleTracks {
                 let name = track.label
@@ -165,9 +169,9 @@ struct CargoPlaybackStreamRoute: Sendable {
                     "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",NAME=\"\(name)\",LANGUAGE=\"\(language)\",DEFAULT=NO,AUTOSELECT=YES,URI=\"/v1/playback/stream/subtitles/\(track.id).m3u8?session=\(record.id)\""
                 )
             }
-            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000,SUBTITLES=\"captions\"")
+            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000\(variant),SUBTITLES=\"captions\"")
         } else {
-            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000")
+            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000\(variant)")
         }
         lines.append("/v1/playback/stream/playlist.m3u8?session=\(record.id)")
         return lines.joined(separator: "\n") + "\n"

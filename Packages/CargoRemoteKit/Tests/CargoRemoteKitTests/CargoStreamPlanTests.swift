@@ -7,13 +7,16 @@ final class CargoStreamPlanTests: XCTestCase {
 
     private func facts(
         _ container: String, _ video: String?, tag: String? = nil, depth: Int? = 8, dv: Int? = nil,
-        audio: String? = "aac", channels: Int? = 2
+        dvCompat: Int? = nil, audio: String? = "aac", channels: Int? = 2
     ) -> CargoMediaFacts {
         CargoMediaFacts(
             container: container, videoCodec: video, videoCodecTag: tag, videoBitDepth: depth,
-            dolbyVisionProfile: dv, audioCodec: audio, audioChannels: channels
+            dolbyVisionProfile: dv, audioCodec: audio, audioChannels: channels,
+            dolbyVisionLevel: dv == nil ? nil : 6, dolbyVisionCompatibility: dvCompat ?? (dv == 5 ? 0 : dv == nil ? nil : 1)
         )
     }
+
+    private let noDolbyVision = CargoPlaybackCapabilities(hevc: true, hevcMain10: true, dolbyDigital: true)
 
     private func plan(_ facts: CargoMediaFacts, _ caps: CargoPlaybackCapabilities?, sidecar: Bool = false, ffmpeg: Bool = true) -> CargoStreamPlan? {
         CargoStreamPlan.decide(facts, capabilities: caps, hasSidecarSubtitles: sidecar, ffmpegAvailable: ffmpeg)
@@ -70,11 +73,55 @@ final class CargoStreamPlanTests: XCTestCase {
         XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10), main10Only)?.video, .transcode)
     }
 
-    func testDolbyVisionProfileFiveIsNotCopied() {
-        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 5), apple)?.video, .transcode)
-        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "hvc1", depth: 10, dv: 5), apple)?.video, .transcode)
-        // Profile 8 has an HDR10 base layer.
-        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 8), apple)?.video, .copyFMP4)
+    // MARK: - Dolby Vision (cargo#441)
+
+    func testDolbyVisionProfileFiveCopiesOnlyForADolbyVisionClient() {
+        XCTAssertEqual(
+            plan(facts("mkv", "hevc", depth: 10, dv: 5, audio: "eac3", channels: 6), apple),
+            CargoStreamPlan(video: .copyDolbyVision, audio: .copy)
+        )
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "hvc1", depth: 10, dv: 5), apple)?.video, .copyDolbyVision)
+        // A client without Dolby Vision: profile 5 has no HDR10 or SDR base layer.
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 5), noDolbyVision)?.video, .transcode)
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "hvc1", depth: 10, dv: 5), noDolbyVision)?.video, .transcode)
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 5), nil)?.video, .transcode)
+        // Dolby Vision needs HEVC and Main 10 too.
+        let dolbyVisionOnly = CargoPlaybackCapabilities(dolbyVision: true)
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 5), dolbyVisionOnly)?.video, .transcode)
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 5), eightBitOnly)?.video, .transcode)
+    }
+
+    func testDolbyVisionProfileEightKeepsItsRecordForADolbyVisionClient() {
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 8, dvCompat: 1), apple)?.video, .copyDolbyVision)
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 8, dvCompat: 4), apple)?.video, .copyDolbyVision)
+        // Without Dolby Vision the HDR10 base layer copies as plain HEVC.
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 8, dvCompat: 1), noDolbyVision)?.video, .copyFMP4)
+        // Profile 7 (enhancement layer) and an unknown base layer copy as plain HEVC.
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 7, dvCompat: 6), apple)?.video, .copyFMP4)
+        XCTAssertEqual(plan(facts("mkv", "hevc", depth: 10, dv: 8, dvCompat: 0), apple)?.video, .copyFMP4)
+        // An unknown Dolby Vision level gives no codec name: plain HEVC.
+        var noLevel = facts("mkv", "hevc", depth: 10, dv: 8)
+        noLevel.dolbyVisionLevel = nil
+        XCTAssertEqual(plan(noLevel, apple)?.video, .copyFMP4)
+    }
+
+    func testDolbyVisionInMP4PlaysDirectWithTheDvh1Tag() {
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "dvh1", depth: 10, dv: 5), apple)?.video, .direct)
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "dvh1", depth: 10, dv: 8), apple)?.video, .direct)
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "hvc1", depth: 10, dv: 8), apple)?.video, .direct)
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "dvhe", depth: 10, dv: 5), apple)?.video, .copyDolbyVision)
+        // A client without Dolby Vision: profile 8 is retagged hvc1, profile 5 transcodes.
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "dvh1", depth: 10, dv: 8), noDolbyVision)?.video, .copyFMP4)
+        XCTAssertEqual(plan(facts("mp4", "hevc", tag: "dvh1", depth: 10, dv: 5), noDolbyVision)?.video, .transcode)
+    }
+
+    func testFragmentedMP4VideoTag() {
+        let five = facts("mkv", "hevc", depth: 10, dv: 5)
+        let eight = facts("mkv", "hevc", depth: 10, dv: 8)
+        XCTAssertEqual(CargoStreamPlan.fmp4VideoTag(five, video: .copyDolbyVision), "dvh1")
+        XCTAssertEqual(CargoStreamPlan.fmp4VideoTag(eight, video: .copyDolbyVision), "hvc1")
+        XCTAssertEqual(CargoStreamPlan.fmp4VideoTag(eight, video: .copyFMP4), "hvc1")
+        XCTAssertEqual(CargoStreamPlan.fmp4VideoTag(facts("mkv", "hevc"), video: .copyFMP4), "hvc1")
     }
 
     // MARK: - Audio
@@ -116,6 +163,7 @@ final class CargoStreamPlanTests: XCTestCase {
     func testCapabilitiesDecodeMissingKeysAsFalse() throws {
         let decoded = try JSONDecoder().decode(CargoPlaybackCapabilities.self, from: Data(#"{"hevc":true}"#.utf8))
         XCTAssertEqual(decoded, CargoPlaybackCapabilities(hevc: true))
+        XCTAssertFalse(decoded.dolbyVision)
         let request = try JSONDecoder().decode(
             CargoRemotePlaybackSessionRequest.self, from: Data(#"{"libraryItemID":"movie:x"}"#.utf8)
         )
