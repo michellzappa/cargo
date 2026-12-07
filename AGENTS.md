@@ -802,7 +802,7 @@ A change ships on every surface in one pass.
 
 User guides live in [README.md](README.md) and `docs/`:
 
-- `docs/how-it-works.md` (resident topology, pipeline, surface jobs, glossary)
+- `docs/how-it-works.md` (resident topology, pipeline, surface jobs, which files play direct, remux or transcode, glossary)
 - `docs/setup.md` (Mac setup, pairing, optional integrations)
 - `docs/library-and-automation.md` (naming, shelves, `_Inbox`, automation, clean-up, File Health, disk)
 - `docs/discover-and-watching.md` (Discover, YouTube, title pages, Import from Link, My services, playback, Theater, Diagnostics)

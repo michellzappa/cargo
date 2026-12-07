@@ -1,3 +1,13 @@
+---
+verified: 2026-12-07
+owns:
+  - Sources/Cargo/Services/CargoHLSPlan.swift
+  - Sources/Cargo/Services/CargoVODHLS.swift
+  - Sources/Cargo/Services/TheaterMediaEngine.swift
+  - Sources/Cargo/Services/CargoPlaybackService.swift
+  - Sources/Cargo/Models/TheaterModels.swift
+---
+
 # How Cargo works
 
 Cargo is a local-first movie, TV, and YouTube library for Mac, iPhone, and Apple TV. Instead of running a cloud backend or asking you to sign in to a Cargo account, one Mac runs Cargo as the home base and your other Apple devices connect to it.
@@ -60,6 +70,60 @@ Why `_Inbox` and `Leaving Soon` exist:
 
 - **`_Inbox` keeps unfinished or unclear files out of your Library.** Downloads write to `.part` files first and are verified before Cargo removes the remote copy. Unrecognized filenames stay in `_Inbox` with an explanation so you can organize or skip them.
 - **`Leaving Soon` keeps clean-up predictable.** When watched clean-up is enabled, finished titles wait a set number of days, appear in Leaving Soon for 7 days, and can be protected with **Keep Forever** (or shelf-level **Keep Titles**).
+
+## How library files play on iPhone and Apple TV
+
+iPhone and Apple TV play a Library movie or episode with AVPlayer. The resident decides how to serve the file, and the decision does not depend on the screen. An iPhone and an Apple TV get the same mode for the same file. This section comes from reading the resident code on 2026-12-07. It is not a table of device tests. The `cargoctl playback check` command shows the real mode, codecs and decode problems for one title.
+
+The resident reads the first video stream and the first audio stream with `ffprobe`. It picks one of four modes:
+
+| Mode | What the resident does |
+|---|---|
+| `direct` | Sends the file as it is, with byte ranges. No `ffmpeg`. |
+| `vod-hls` | Copies the H.264 video into HLS segments. Cargo scans the key frames once, then publishes one finished playlist, so the scrub bar and seeking work. |
+| `hls` | Same copy, but `ffmpeg` writes its own playlist. This is the fallback when the key frame scan fails or takes more than 40 seconds. |
+| `transcode` | Re-encodes the video to H.264 in 4-second HLS segments, using VideoToolbox and falling back to `libx264`. |
+
+### Video and container
+
+| Source | Mode |
+|---|---|
+| MP4, M4V or MOV with H.264 video | `direct` |
+| MP4, M4V or MOV with any other video codec (HEVC, AV1, VP9, MPEG-4) | `transcode` |
+| MKV, AVI, WebM, TS, MPEG or WMV with H.264 video | `vod-hls` |
+| MKV, AVI, WebM, TS, MPEG or WMV with any other video codec (HEVC, AV1, VP9, MPEG-2, VC-1) | `transcode` |
+
+Cargo does not copy HEVC, even though both screens decode it. HEVC always goes through `transcode`, so a 4K HEVC file is re-encoded to H.264 (VideoToolbox at 6 Mbit/s, or `libx264` if that fails). If `ffprobe` is missing, the resident knows only the extension: MP4, M4V and MOV files play `direct`, and every other file goes to `transcode`.
+
+### Audio
+
+Audio decides the mode only for `direct`. Elsewhere it changes how the audio is made.
+
+| Audio codec | MP4, M4V, MOV with H.264 | `vod-hls` | `hls` and `transcode` |
+|---|---|---|---|
+| AAC | `direct` | Copied | Copied when stereo or mono, otherwise AAC stereo |
+| MP3 | `direct` | Copied | AAC stereo |
+| AC3 and EAC3 | `vod-hls`, audio copied | Copied | AAC stereo |
+| DTS, TrueHD, FLAC, Opus, Vorbis, other | `vod-hls`, audio AAC stereo | AAC stereo | AAC stereo |
+
+"AAC stereo" is AAC at 192 kbit/s with two channels. A file with AC3 or EAC3 audio in an MP4 does not play `direct`: it goes through `vod-hls` so the audio can sit in MPEG-TS. Only the first audio track is mapped in `vod-hls`, `hls` and `transcode`.
+
+### Subtitles
+
+| Subtitle | Behavior |
+|---|---|
+| Sidecar `.srt` or `.vtt` next to the video, named like it | Cargo converts SRT to WebVTT and serves it as an HLS track. Any sidecar forces HLS, even for a file that could play `direct`: an MP4 with H.264 and AAC and a sidecar goes to `vod-hls`. |
+| Embedded text track (SubRip, ASS, SSA, WebVTT, `mov_text`) | In HLS, `ffmpeg` extracts it to WebVTT on first request. In `direct`, AVPlayer reads the tracks the MP4 holds. ASS and SSA lose their styling. |
+| Embedded picture track (PGS, VobSub, DVB) | Not offered. Cargo does not burn subtitles into the video. |
+| Sidecar `.ass`, `.ssa` or `.sub` | Not found. Cargo looks only for `.srt` and `.vtt`. |
+
+If the resident cannot read the first segment time of an `hls` stream, it drops the subtitle tracks of that session.
+
+### When `ffmpeg` is missing
+
+Only `direct` files play. Any other file fails with "Cargo cannot play this file on iPhone. Install FFmpeg on the resident Mac to remux or transcode it." A sidecar subtitle next to a `direct` file is ignored.
+
+The resident counts `vod-hls` and `hls` as "Remux to HLS" and `transcode` as "Transcode to HLS" in the active stream list. Mac plays library files in the default player, so none of this applies there.
 
 ## Which screen does what
 
