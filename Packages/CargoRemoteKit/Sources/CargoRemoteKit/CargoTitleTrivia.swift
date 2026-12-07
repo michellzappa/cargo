@@ -127,11 +127,14 @@ extension CargoTitleTrivia: CargoIMDbPageAnswer {}
 
 /// One trivia text that the web view read from the rendered page, used when `__NEXT_DATA__` has no trivia.
 public struct CargoTriviaPageText: Codable, Equatable, Sendable {
+    /// The IMDb trivia ID of the row (`tr` and digits), when the page gives it.
+    public let id: String?
     public let text: String
     /// The heading of the page section the text sits in, such as "Spoilers".
     public let section: String?
 
-    public init(text: String, section: String? = nil) {
+    public init(text: String, section: String? = nil, id: String? = nil) {
+        self.id = id
         self.text = text
         self.section = section
     }
@@ -156,11 +159,16 @@ public enum CargoIMDbTriviaParser {
         public let reason: String?
     }
 
-    /// The items from `__NEXT_DATA__`, else from the page text.
+    /// The items of the page. IMDb puts only the first items of each category in `__NEXT_DATA__`; the
+    /// reader clicks the see-more buttons, so the page text holds all of them. When the text holds more
+    /// items than the data, the result is the text items in page order, and an item the data also
+    /// holds (same ID, else same text) takes the data's ID, category, spoiler flag and votes.
     public static func parse(nextData: String?, pageText: [CargoTriviaPageText]) -> Result {
         let fromData = nextData.map(items(nextData:)) ?? []
-        if !fromData.isEmpty { return Result(items: fromData, reason: nil) }
         let fromText = items(pageText: pageText)
+        if !fromData.isEmpty {
+            return Result(items: fromText.count > fromData.count ? merged(text: fromText, data: fromData) : fromData, reason: nil)
+        }
         if !fromText.isEmpty { return Result(items: fromText, reason: nil) }
         let reason: String
         if nextData == nil {
@@ -182,6 +190,29 @@ public enum CargoIMDbTriviaParser {
         return found
     }
 
+    /// The text items, with the data item in place of each one the data also holds. Data items the text
+    /// lacks follow at the end.
+    static func merged(text: [CargoTriviaItem], data: [CargoTriviaItem]) -> [CargoTriviaItem] {
+        var byID: [String: CargoTriviaItem] = [:]
+        var byText: [String: CargoTriviaItem] = [:]
+        for item in data {
+            byID[item.id] = item
+            byText[item.text] = item
+        }
+        var used = Set<String>()
+        var result: [CargoTriviaItem] = []
+        for item in text {
+            let match = byID[item.id] ?? byText[item.text]
+            if let match {
+                guard used.insert(match.id).inserted else { continue }
+                result.append(match)
+            } else {
+                result.append(item)
+            }
+        }
+        return result + data.filter { !used.contains($0.id) }
+    }
+
     /// Items from the page text. Blank texts and repeated texts are skipped.
     public static func items(pageText: [CargoTriviaPageText]) -> [CargoTriviaItem] {
         var seen = Set<String>()
@@ -191,8 +222,9 @@ public enum CargoIMDbTriviaParser {
             guard !text.isEmpty, seen.insert(text).inserted else { continue }
             let section = entry.section.map(plainText(fromHTML:)).flatMap { $0.isEmpty ? nil : $0 }
             let spoiler = section.map(isSpoilerName) ?? false
+            let pageID = entry.id.flatMap { $0.hasPrefix("tr") && $0.dropFirst(2).allSatisfy(\.isNumber) ? $0 : nil }
             result.append(CargoTriviaItem(
-                id: "text-\(result.count + 1)", text: text, isSpoiler: spoiler,
+                id: pageID ?? "text-\(result.count + 1)", text: text, isSpoiler: spoiler,
                 category: spoiler ? nil : section.flatMap(categoryLabel)
             ))
         }

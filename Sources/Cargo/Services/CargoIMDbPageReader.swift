@@ -14,6 +14,9 @@ final class CargoIMDbPageReader {
 
     static let timeout: TimeInterval = 25
 
+    /// The most items the reader loads by clicking see-more buttons. A page with more stops here.
+    static let itemCap = 500
+
     /// What a page script returns. A script fills the fields its parser needs.
     struct Page: Decodable {
         let ready: String
@@ -51,9 +54,11 @@ final class CargoIMDbPageReader {
     private init() {}
 
     /// Loads `url` and reads it with `script` until `parse` gives a value. Requests wait in order.
-    /// `category` names the log category.
+    /// `category` names the log category. `itemSelector` counts the items of the page. IMDb renders only the
+    /// first items of a list, and loads the rest when the page's "N more" button is clicked. The reader
+    /// clicks those buttons, as a person would, until none remain (see `expand`), then reads the page.
     func read<Value>(
-        url source: String, imdbID: String, category: String, script: String,
+        url source: String, imdbID: String, category: String, script: String, itemSelector: String,
         parse: (Page) -> Parsed<Value>
     ) async -> Outcome<Value> {
         let logger = Logger(subsystem: "app.cargo.Cargo", category: category)
@@ -65,6 +70,7 @@ final class CargoIMDbPageReader {
         webView.load(URLRequest(url: url, timeoutInterval: Self.timeout))
         let started = Date()
         var lastReason: String?
+        var expanded = false
         // The challenge page reloads itself into the real page, so read until the page holds
         // the data, or the time is up.
         while Date().timeIntervalSince(started) < Self.timeout {
@@ -75,8 +81,15 @@ final class CargoIMDbPageReader {
                 logger.error("\(imdbID, privacy: .public): \(reason, privacy: .public)")
                 return .failed(reason)
             }
-            guard navigation.finished, let page = await read(webView, script: script) else { continue }
+            guard navigation.finished, var page = await read(webView, script: script) else { continue }
             guard page.ready == "complete" else { continue }
+            if page.nextData != nil, !expanded {
+                // The real page, not a challenge. Load the rest of its items, then read it again.
+                expanded = true
+                let count = await expand(webView, itemSelector: itemSelector, deadline: started.addingTimeInterval(Self.timeout))
+                logger.info("\(imdbID, privacy: .public): \(count) items on the page")
+                if let again = await read(webView, script: script), again.ready == "complete" { page = again }
+            }
             let parsed = parse(page)
             lastReason = parsed.reason
             if let value = parsed.value {
@@ -95,6 +108,44 @@ final class CargoIMDbPageReader {
         let status = navigation.statusCode.map(String.init) ?? "none"
         logger.error("\(imdbID, privacy: .public): \(reason, privacy: .public) (HTTP \(status, privacy: .public))")
         return .failed(reason)
+    }
+
+    // MARK: See more
+
+    /// Clicks the see-more buttons of the page until none remain, the page holds `itemCap` items, the
+    /// items stop growing, or `deadline` passes. Returns the item count at the end.
+    private func expand(_ webView: WKWebView, itemSelector: String, deadline: Date) async -> Int {
+        let script = Self.expandScript(itemSelector: itemSelector)
+        var items = 0
+        var stalled = 0
+        while Date() < deadline {
+            guard let value = try? await webView.evaluateJavaScript(script), let json = value as? String,
+                  let state = try? JSONDecoder().decode(ExpandState.self, from: Data(json.utf8)) else { break }
+            stalled = state.items > items ? 0 : stalled + 1
+            items = state.items
+            // No button left: every item is on the page. A button that stays while the items do not
+            // grow is stuck: stop after a few tries.
+            if state.buttons == 0 || items >= Self.itemCap || stalled >= 5 { break }
+            try? await Task.sleep(for: .milliseconds(800))
+        }
+        return items
+    }
+
+    private struct ExpandState: Decodable {
+        let buttons: Int
+        let items: Int
+    }
+
+    /// Clicks every enabled see-more button on the page. Returns how many buttons the page has
+    /// (loading ones too) and how many items it shows.
+    private static func expandScript(itemSelector: String) -> String {
+        """
+        (() => {
+          const buttons = Array.from(document.querySelectorAll('button.ipc-see-more__button, .ipc-see-more button'));
+          buttons.forEach((button) => { if (!button.disabled) { button.click(); } });
+          return JSON.stringify({ buttons: buttons.length, items: document.querySelectorAll('\(itemSelector)').length });
+        })()
+        """
     }
 
     // MARK: Queue

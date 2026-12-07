@@ -45,7 +45,7 @@ struct CargoTitleTriviaSection: View {
     }
 
     private func content(_ trivia: CargoTitleTrivia) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             Text("Trivia").font(.headline)
             ForEach(trivia.shownItems(showAll: showAll)) { item in
                 row(item)

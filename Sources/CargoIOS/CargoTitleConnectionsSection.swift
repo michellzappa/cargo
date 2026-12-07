@@ -46,7 +46,7 @@ struct CargoTitleConnectionsSection: View {
     }
 
     private func content(_ connections: CargoTitleConnections) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             Text("Connections").font(.headline)
             ForEach(connections.shownGroups(showAll: showAll)) { group in
                 VStack(alignment: .leading, spacing: 6) {

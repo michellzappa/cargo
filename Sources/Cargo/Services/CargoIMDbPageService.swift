@@ -9,6 +9,11 @@ struct CargoIMDbPageKind<Answer: CargoIMDbPageAnswer> {
     let name: String
     /// The script that reads the page. It returns JSON for `CargoIMDbPageReader.Page`.
     let script: String
+    /// A CSS selector for one item of the page. The reader counts them while it clicks see-more buttons.
+    let itemSelector: String
+    /// Raise it when a parser change makes cached answers wrong: the cache folder name carries it,
+    /// so older answers are read again.
+    let cacheVersion: Int
     let sourceURL: (String) -> String
     /// The answer for a page, or the reason there is none. `imdbID` is the title of the page.
     let parse: (CargoIMDbPageReader.Page, _ imdbID: String, _ source: String) -> CargoIMDbPageReader.Parsed<Answer>
@@ -31,7 +36,7 @@ final class CargoIMDbPageService<Answer: CargoIMDbPageAnswer> {
     init(kind: CargoIMDbPageKind<Answer>) {
         self.kind = kind
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        directory = caches.appendingPathComponent("Cargo/\(kind.name)", isDirectory: true)
+        directory = caches.appendingPathComponent("Cargo/\(kind.name)-v\(kind.cacheVersion)", isDirectory: true)
         logger = Logger(subsystem: "app.cargo.Cargo", category: kind.name)
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
@@ -46,7 +51,8 @@ final class CargoIMDbPageService<Answer: CargoIMDbPageAnswer> {
             let kind = self.kind
             let source = kind.sourceURL(imdbID)
             let outcome = await CargoIMDbPageReader.shared.read(
-                url: source, imdbID: imdbID, category: kind.name, script: kind.script
+                url: source, imdbID: imdbID, category: kind.name, script: kind.script,
+                itemSelector: kind.itemSelector
             ) { page in kind.parse(page, imdbID, source) }
             let result: Answer
             switch outcome {

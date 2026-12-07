@@ -76,6 +76,34 @@ final class CargoTitleTriviaTests: XCTestCase {
         XCTAssertEqual(result.items.count, 2)
     }
 
+    func testPageTextWithMoreItemsMergesWithPageData() throws {
+        // The data holds the first items. The text holds all of them, after the see-more clicks.
+        let data = try fixture("IMDbTriviaNextData")
+        let first = CargoIMDbTriviaParser.items(nextData: data)
+        let text = first.map { CargoTriviaPageText(text: $0.text, section: "Uncategorized") }
+            + [CargoTriviaPageText(text: "A late item.", section: "Cameo", id: "tr0000099"),
+               CargoTriviaPageText(text: "A late spoiler.", section: "Spoilers")]
+        let result = CargoIMDbTriviaParser.parse(nextData: data, pageText: text)
+        XCTAssertEqual(result.items.count, first.count + 2)
+        XCTAssertEqual(Array(result.items.prefix(first.count)), first)
+        XCTAssertEqual(result.items[first.count].id, "tr0000099")
+        XCTAssertEqual(result.items[first.count].category, "Cameo")
+        XCTAssertEqual(result.items[first.count + 1].isSpoiler, true)
+        XCTAssertNil(result.items[first.count + 1].category)
+    }
+
+    func testMergeMatchesByIDThenByText() {
+        let data = [CargoTriviaItem(id: "tr0000001", text: "One.", isSpoiler: false, category: "Cameo", interested: 3, votes: 4)]
+        let text = [
+            CargoTriviaItem(id: "tr0000001", text: "One changed.", category: nil),
+            CargoTriviaItem(id: "text-2", text: "Two."),
+            CargoTriviaItem(id: "text-3", text: "One.")
+        ]
+        let merged = CargoIMDbTriviaParser.merged(text: text, data: data)
+        XCTAssertEqual(merged.map(\.id), ["tr0000001", "text-2"])
+        XCTAssertEqual(merged[0].votes, 4)
+    }
+
     func testPlainTextFromHTML() {
         XCTAssertEqual(CargoIMDbTriviaParser.plainText(fromHTML: "a<br>b<i>c</i> &lt;d&gt; &#x41;&nbsp;e"), "a bc <d> A e")
         XCTAssertEqual(CargoIMDbTriviaParser.plainText(fromHTML: "5 < 6 & 7 &unknown; x"), "5 < 6 & 7 &unknown; x")

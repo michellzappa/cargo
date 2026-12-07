@@ -401,10 +401,15 @@ The title page Trivia section (Mac, iPhone, Apple TV) reads `POST /v1/titles/tri
 (`CargoTitleTriviaRequest`, answer `CargoTitleTrivia`). A plain HTTP GET of the IMDb
 trivia page gets a JavaScript challenge (202, empty body), so `CargoIMDbTriviaService`
 loads the page in one hidden `WKWebView` with the default user agent, one title at a
-time, 25 s per title. It reads `__NEXT_DATA__`, else the rendered trivia text, and
-`CargoIMDbTriviaParser` (CargoRemoteKit, pure, unit tested) makes the items. Never fetch
+time, 25 s per title. IMDb renders only the first items of each category, so before it
+reads, the reader clicks the page's "N more" buttons (`expand`, up to `itemCap` 500 items or the
+timeout), for trivia and connections alike. It then reads the rendered trivia text and
+`__NEXT_DATA__`; `CargoIMDbTriviaParser` (CargoRemoteKit, pure, unit tested) merges them: page order
+from the text, ID, category, spoiler flag and votes from the data. The button selector
+(`button.ipc-see-more__button`) is not checked against live IMDb: read `cargoctl trivia tt0111161
+--refresh` after a change to IMDb. Never fetch
 IMDb from a shell or spoof headers. The cache is one file per IMDb ID in
-`~/Library/Caches/Cargo/imdb-trivia` (Cargo has no sandbox): 7 days for a read with items, 1 hour for a failure. A failure has no items
+`~/Library/Caches/Cargo/imdb-trivia-v2` (Cargo has no sandbox): 7 days for a read with items, 1 hour for a failure. A failure has no items
 and a `reason`, and the resident logs it under category `imdb-trivia` (`cargoctl logs`).
 `cargoctl trivia <imdb-id> [--refresh]` and MCP `cargo_title_trivia` read the same route.
 
@@ -416,8 +421,10 @@ and `CargoIMDbConnectionsService` are those two. A new IMDb page kind adds a kin
 second web view. Connections read `POST /v1/titles/connections`
 (`CargoTitleConnectionsRequest`, answer `CargoTitleConnections`: groups by category, each item with
 its IMDb ID). `CargoIMDbConnectionsParser` (CargoRemoteKit, pure, unit tested) reads
-`__NEXT_DATA__`, else the rendered title links under a known category heading. The cache is
-`~/Library/Caches/Cargo/imdb-connections`, log category `imdb-connections`. A connected title opens by
+`__NEXT_DATA__` and the rendered title links under a known category heading; the links win when they
+hold more titles, with the data's notes. A kind sets `cacheVersion`; the cache folder name carries
+it (`imdb-trivia-v2`), so a parser change that needs a new read raises it. The cache is
+`~/Library/Caches/Cargo/imdb-connections-v2`, log category `imdb-connections`. A connected title opens by
 `imdbLiteTitle(key: <imdb-id>)` and `CargoIMDbLiteTitle.searchHit`. `cargoctl connections <imdb-id>
 [--refresh]` and MCP `cargo_title_connections` read the route. The page shapes in the parser are not
 checked against live IMDb: read `cargoctl connections tt0080684 --refresh` and `cargoctl logs` after a

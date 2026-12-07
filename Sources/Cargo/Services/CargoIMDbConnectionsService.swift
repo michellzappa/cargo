@@ -14,6 +14,8 @@ final class CargoIMDbConnectionsService {
     private let service = CargoIMDbPageService(kind: CargoIMDbPageKind<CargoTitleConnections>(
         name: "imdb-connections",
         script: CargoIMDbConnectionsService.readScript,
+        itemSelector: "a[href*=\"/title/tt\"]",
+        cacheVersion: 2,
         sourceURL: { CargoTitleConnections.sourceURL(imdbID: $0) },
         parse: { page, imdbID, source in
             let result = CargoIMDbConnectionsParser.parse(nextData: page.nextData, links: page.links, imdbID: imdbID)
