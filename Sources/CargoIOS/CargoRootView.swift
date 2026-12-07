@@ -1,5 +1,6 @@
 import CargoRemoteKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CargoRootView: View {
     @Environment(CargoClientModel.self) private var model
@@ -2581,13 +2582,40 @@ private struct CargoSubscriptionRow: View {
     }
 }
 
+/// Viewing is the plain log. Diary adds the Rewatch mark and the note. Year is the review (#405).
+private enum CargoHistoryMode: String, CaseIterable, Identifiable {
+    case viewing = "Viewing"
+    case diary = "Diary"
+    case year = "Year"
+    case activity = "Activity"
+
+    var id: Self { self }
+}
+
+private struct CargoDiaryRow: Identifiable {
+    let entry: CargoDiaryEntry
+    let event: CargoViewingEvent
+    var id: UUID { entry.id }
+}
+
 struct CargoHistoryView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.history") private var sort: CargoListSort = .newest
-    @State private var showingViews = true
+    @State private var mode = CargoHistoryMode.viewing
     @State private var query = ""
     @State private var selectedTitle: CargoTitleDetail?
     @State private var datingEvent: CargoViewingEvent?
+    /// The diary shows one year, or all of them when nil.
+    @State private var diaryYear: Int?
+    @State private var reviewYear = CargoViewingDiary.year(of: Date(), calendar: .current)
+    @State private var review: CargoYearInReview?
+    @State private var reviewFailure: String?
+    @State private var noteTarget: CargoViewingEvent?
+    @State private var noteText = ""
+    @State private var showNote = false
+
+    private var catalog: CargoPersonalCatalog { model.snapshot?.personalCatalog ?? CargoPersonalCatalog() }
+    private var years: [Int] { CargoDiaryPresentation.years(in: catalog) }
 
     private var views: [CargoViewingEvent] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2599,21 +2627,38 @@ struct CargoHistoryView: View {
         }, date: { $0.watchedAt }, title: { $0.title.title })
     }
 
+    /// The diary rules give the rows newest first. The search and the undo queue only hide rows.
+    private var diaryRows: [CargoDiaryRow] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let events = Dictionary(catalog.viewingHistory.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return CargoViewingDiary.entries(catalog, year: diaryYear).compactMap { entry in
+            guard let event = events[entry.id], !model.undoQueue.hides(.viewingEntry(entry.id)) else { return nil }
+            guard text.isEmpty || entry.title.localizedCaseInsensitiveContains(text)
+                    || entry.note?.localizedCaseInsensitiveContains(text) == true
+                    || event.episode?.label.localizedCaseInsensitiveContains(text) == true else { return nil }
+            return CargoDiaryRow(entry: entry, event: event)
+        }
+    }
+
     var body: some View {
         List {
-            Picker("History Type", selection: $showingViews) {
-                Text("Viewing").tag(true)
-                Text("Activity").tag(false)
+            Picker("History Type", selection: $mode) {
+                ForEach(CargoHistoryMode.allCases) { kind in Text(kind.rawValue).tag(kind) }
             }
             .pickerStyle(.segmented)
 
-            if showingViews {
+            switch mode {
+            case .viewing:
                 if views.isEmpty {
                     ContentUnavailableView("No viewing history", systemImage: "clock",
                                            description: Text("Mark a title or episode as watched to log it here."))
                 }
                 ForEach(views) { event in viewingRow(event) }
-            } else {
+            case .diary:
+                diarySection
+            case .year:
+                yearSection
+            case .activity:
                 ForEach(sort.ordered(model.snapshot?.history ?? [], date: { $0.date }, title: { $0.title })) { entry in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -2629,16 +2674,166 @@ struct CargoHistoryView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
-        .modifier(CargoHistorySearch(isActive: showingViews, query: $query))
+        .modifier(CargoHistorySearch(isActive: mode == .viewing || mode == .diary, query: $query))
         .refreshable { await model.refresh() }
         .navigationTitle("History")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if mode == .viewing || mode == .activity {
+                    CargoSortMenu(selection: $sort)
+                } else if mode == .diary || mode == .year {
+                    exportMenu
+                }
+            }
+        }
         .sheet(item: $selectedTitle) { title in
             CargoTitleDetailView(detail: title) { _ in }
         }
         .sheet(item: $datingEvent) { event in
             CargoViewingDateSheet(event: event)
         }
+        .alert("Note", isPresented: $showNote) {
+            TextField("Your note", text: $noteText)
+            Button("Save") {
+                guard let event = noteTarget else { return }
+                let note = CargoViewingDiary.normalizedNote(noteText)
+                Task { await model.execute(.editPersonalCatalog(.setViewingNote(title: event.title, note: note))) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("One short line. It shows on every watch of \(noteTarget?.title.displayTitle ?? "this title").")
+        }
+        .task(id: reviewKey) { await loadReview() }
+    }
+
+    // MARK: Diary and Year in Review (#405)
+
+    @ViewBuilder
+    private var diarySection: some View {
+        Picker("Year", selection: $diaryYear) {
+            Text("All Time").tag(Int?.none)
+            ForEach(years, id: \.self) { year in Text(String(year)).tag(Int?.some(year)) }
+        }
+        .pickerStyle(.menu)
+        let rows = diaryRows
+        if rows.isEmpty {
+            ContentUnavailableView("No diary entries", systemImage: "book",
+                                   description: Text("Mark a title or episode as watched to log it here."))
+        }
+        ForEach(rows) { row in diaryRow(row.entry, row.event) }
+    }
+
+    private func diaryRow(_ entry: CargoDiaryEntry, _ event: CargoViewingEvent) -> some View {
+        Button {
+            selectedTitle = CargoTitleDetail(
+                id: event.id.uuidString, title: event.title.title, subtitle: event.title.year.map(String.init) ?? "",
+                posterURL: nil, rating: nil, overview: nil, metadataLine: nil, action: nil, subscribeSeries: nil,
+                episodes: [], imdbLiteKey: event.title.key
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.year.map { "\(entry.title) (\($0))" } ?? entry.title).font(.headline)
+                ForEach(CargoDiaryPresentation.detailLines(entry), id: \.self) { line in
+                    Text(line).font(.caption).foregroundStyle(.secondary)
+                }
+                if let note = entry.note {
+                    Text(note).font(.subheadline)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(entry.note == nil ? "Add Note…" : "Edit Note…", systemImage: "square.and.pencil") {
+                noteTarget = event
+                noteText = entry.note ?? ""
+                showNote = true
+            }
+            .disabled(!model.isConnected || event.title.validated() == nil)
+            Button("Change Date…", systemImage: "calendar") { datingEvent = event }
+                .disabled(!model.isConnected)
+            Button("Remove Viewing Entry", systemImage: "trash", role: .destructive) {
+                model.executeWithUndo(.viewingEntry(event.id), command: .editPersonalCatalog(.removeViewingEvent(id: event.id)))
+            }
+            .disabled(!model.isConnected)
+        }
+    }
+
+    /// The Year page loads again when the year changes or the person opens it.
+    private var reviewKey: String { "\(mode == .year)-\(reviewYear)" }
+
+    private func loadReview() async {
+        guard mode == .year else { return }
+        let year = reviewYear
+        review = nil
+        reviewFailure = nil
+        do {
+            let result = try await model.yearInReview(year: year)
+            guard !Task.isCancelled, year == reviewYear else { return }
+            review = result
+        } catch {
+            guard !Task.isCancelled, year == reviewYear else { return }
+            reviewFailure = error.localizedDescription
+        }
+    }
+
+    @ViewBuilder
+    private var yearSection: some View {
+        Picker("Year", selection: $reviewYear) {
+            ForEach(years, id: \.self) { year in Text(String(year)).tag(year) }
+        }
+        .pickerStyle(.menu)
+        if let reviewFailure {
+            ContentUnavailableView("No review", systemImage: "exclamationmark.triangle", description: Text(reviewFailure))
+        } else if let review {
+            if review.watches == 0 {
+                ContentUnavailableView("No watches in \(String(review.year))", systemImage: "chart.bar")
+            } else {
+                Section(String(review.year)) {
+                    ForEach(CargoDiaryPresentation.lines(review), id: \.title) { line in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(line.title).font(.caption).foregroundStyle(.secondary)
+                            Text(line.value).font(.headline)
+                            if let detail = line.detail {
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                Section("Watches per month") {
+                    ForEach(review.byMonth, id: \.month) { month in
+                        LabeledContent(CargoDiaryPresentation.monthName(month.month), value: String(month.watches))
+                    }
+                }
+                if !review.topTitles.isEmpty {
+                    Section("Most watched") {
+                        ForEach(Array(review.topTitles.enumerated()), id: \.offset) { _, title in
+                            Text(CargoDiaryPresentation.topTitleLine(title))
+                        }
+                    }
+                }
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Both files come from the diary on the phone. The share sheet saves them to Files or sends them on.
+    private var exportMenu: some View {
+        let year = mode == .year ? reviewYear : diaryYear
+        return Menu {
+            ForEach([CargoDiaryExportFormat.letterboxd, .json], id: \.self) { format in
+                ShareLink(
+                    item: CargoDiaryFile(catalog: catalog, format: format, year: year),
+                    preview: SharePreview(CargoDiaryPresentation.exportLabel(format))
+                ) {
+                    Text("Save \(CargoDiaryPresentation.exportLabel(format))")
+                }
+            }
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+        }
+        .accessibilityLabel("Export")
     }
 
     private func viewingRow(_ event: CargoViewingEvent) -> some View {
@@ -2668,6 +2863,24 @@ struct CargoHistoryView: View {
                 model.executeWithUndo(.viewingEntry(event.id), command: .editPersonalCatalog(.removeViewingEvent(id: event.id)))
             }
             .disabled(!model.isConnected)
+        }
+    }
+}
+
+/// A diary export for the share sheet. The file is built when the person picks it, not on every redraw.
+private struct CargoDiaryFile: Transferable {
+    let catalog: CargoPersonalCatalog
+    let format: CargoDiaryExportFormat
+    let year: Int?
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .data) { item in
+            let file = try CargoViewingDiary.export(item.catalog, format: item.format, year: item.year)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(file.filename)
+            try Data(file.content.utf8).write(to: url, options: .atomic)
+            return SentTransferredFile(url)
         }
     }
 }

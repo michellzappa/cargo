@@ -408,8 +408,8 @@
       "name": "Viewing diary, year in review and export",
       "area": "Watchlist",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
         "cli": "ships"
       },
@@ -417,7 +417,7 @@
         "cargo#405"
       ],
       "owner": "CargoViewingDiary (CargoRemoteKit), /v1/diary",
-      "notes": "cargoctl diary and cargo_diary: diary with notes, year in review, JSON and Letterboxd export. Top directors and together against solo have no data. Mac and iPhone pages are cargo#405."
+      "notes": "cargoctl diary and cargo_diary: diary with notes, year in review, JSON and Letterboxd export. Top directors and together against solo have no data. The Mac and iPhone History page has Diary and Year tabs: notes, year in review, and a Letterboxd CSV and JSON save. Apple TV has none."
     },
     {
       "id": "import-from-link",
