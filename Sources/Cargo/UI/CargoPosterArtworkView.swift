@@ -61,7 +61,7 @@ final class CargoPosterArtworkView: NSView {
             guard marks != oldValue else { return }
             markStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
             marks.forEach { markStack.addArrangedSubview(markView($0)) }
-            toolTip = marks.isEmpty ? nil : marks.map(\.label).joined(separator: ", ")
+            setAccessibilityHelp(marks.isEmpty ? nil : marks.map(\.label).joined(separator: ", "))
         }
     }
 
