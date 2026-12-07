@@ -291,10 +291,14 @@ struct CargoMediaLine: View {
     let marks: [CargoTitleMark]
     /// A video thumbnail is 16:9. Poster rows keep 2:3.
     let isVideo: Bool
+    /// Extra lines in the text column, under the subtitle (for example a person's role and a
+    /// short synopsis), so they sit beside the poster and not under it.
+    let details: [String]
 
     init(
         title: String,
         subtitle: String? = nil,
+        details: [String] = [],
         posterURL: String? = nil,
         badge: String? = nil,
         progress: Double? = nil,
@@ -305,6 +309,7 @@ struct CargoMediaLine: View {
         self.isVideo = isVideo
         self.title = title
         self.subtitle = subtitle
+        self.details = details.filter { !$0.isEmpty }
         self.posterURL = posterURL
         self.badge = badge
         self.progress = progress
@@ -334,6 +339,14 @@ struct CargoMediaLine: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                }
+
+                ForEach(Array(details.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let badge, !badge.isEmpty {
