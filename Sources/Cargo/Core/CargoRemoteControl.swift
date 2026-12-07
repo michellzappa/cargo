@@ -448,6 +448,15 @@ final class CargoRemoteController: CargoRemoteControlling {
             theaterSharingEnabled: state.settings.theaterEnabled
         )
         snapshot.youtube = coordinator.youtubeQuickStatus().connection
+        let theaterDefaults = state.settings.defaultTheaterOptions
+        snapshot.theaterDefaults = CargoRemoteTheaterDefaults(
+            expiresAfterDays: theaterDefaults.expiresAfterDays, maxFullViews: theaterDefaults.maxFullViews,
+            maxUniqueViewers: theaterDefaults.maxUniqueViewers, allowDownload: theaterDefaults.allowDownload
+        )
+        if let exposure = coordinator.theaterExposureStatus {
+            let isPublic = exposure.mode == .customDomain || exposure.funnelActive
+            snapshot.theaterReach = isPublic ? CargoRemoteTheaterReach.publicInternet : CargoRemoteTheaterReach.privateNetwork
+        }
         snapshot.downloadJobs = state.youtubeJobs
         snapshot.youtubeFollows = state.youtubeFollows
         snapshot.libraryDisk = coordinator.libraryDiskSummary

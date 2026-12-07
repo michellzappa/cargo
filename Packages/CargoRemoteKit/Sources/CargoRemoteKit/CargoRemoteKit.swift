@@ -1692,6 +1692,10 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var players: [CargoRemotePlayerState]
     public let qualityProfile: CargoRemoteQualityProfile?
     public var theaterSharingEnabled: Bool?
+    /// The limits a new Theater link gets when the request names none. Older residents serve none.
+    public var theaterDefaults: CargoRemoteTheaterDefaults?
+    /// Who can open a new Theater link. Nil while the resident has not checked its exposure.
+    public var theaterReach: CargoRemoteTheaterReach?
     public var createdTheaterLink: CargoRemoteTheaterLink?
     /// The resident's title states by TMDB key and IMDb ID. Older residents serve none.
     /// Read it through `titleState(for:)`.
@@ -1772,7 +1776,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
-        case theaterSharingEnabled, createdTheaterLink
+        case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink
     }
 
     public init(from decoder: Decoder) throws {
@@ -1816,6 +1820,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         players = try c.decodeIfPresent([CargoRemotePlayerState].self, forKey: .players) ?? []
         qualityProfile = try c.decodeIfPresent(CargoRemoteQualityProfile.self, forKey: .qualityProfile)
         theaterSharingEnabled = try c.decodeIfPresent(Bool.self, forKey: .theaterSharingEnabled)
+        theaterDefaults = try c.decodeIfPresent(CargoRemoteTheaterDefaults.self, forKey: .theaterDefaults)
+        theaterReach = try c.decodeIfPresent(CargoRemoteTheaterReach.self, forKey: .theaterReach)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
         titleStates = try c.decodeIfPresent([String: CargoTitleState].self, forKey: .titleStates) ?? [:]
     }
@@ -1905,6 +1911,28 @@ public struct CargoRemoteTheaterShare: Codable, Equatable, Identifiable, Sendabl
         self.uniqueViewerCount = uniqueViewerCount
         self.blockedViewerAttempts = blockedViewerAttempts
         self.lastAccessedAt = lastAccessedAt
+    }
+}
+
+/// Who can open a new Theater link. `publicInternet`: anyone with the link. `privateNetwork`: only
+/// devices on the resident's private network or Tailscale.
+public enum CargoRemoteTheaterReach: String, Codable, Equatable, Sendable {
+    case publicInternet = "public"
+    case privateNetwork = "private"
+}
+
+/// The resident's default limits for a new link. A nil limit means unlimited.
+public struct CargoRemoteTheaterDefaults: Codable, Equatable, Sendable {
+    public let expiresAfterDays: Int?
+    public let maxFullViews: Int?
+    public let maxUniqueViewers: Int?
+    public let allowDownload: Bool
+
+    public init(expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool) {
+        self.expiresAfterDays = expiresAfterDays
+        self.maxFullViews = maxFullViews
+        self.maxUniqueViewers = maxUniqueViewers
+        self.allowDownload = allowDownload
     }
 }
 

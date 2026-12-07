@@ -10,7 +10,6 @@ struct CargoTheaterShareSelection: Identifiable {
 }
 
 struct CargoTheaterShareMenuAction: View {
-    @Environment(CargoClientModel.self) private var model
     let item: CargoRemoteLibraryItem
     let action: CargoTitleMenuItem
     let onShare: (CargoTheaterShareSelection) -> Void
@@ -26,7 +25,6 @@ struct CargoTheaterShareMenuAction: View {
                 Button(action.title, systemImage: action.symbolName) { share(singleEpisode: false) }
             }
         }
-        .disabled(!model.isConnected)
     }
 
     private func share(singleEpisode: Bool) {
@@ -46,7 +44,11 @@ struct CargoTheaterShareSheet: View {
     @State private var submitting = false
     @State private var createdLink: CargoRemoteTheaterLink?
     @State private var error: String?
+    @State private var notice: String?
     @State private var showingPreview = false
+    /// The tokens that existed when a request with an unclear outcome started. While set, the next
+    /// Create Link looks in the resident for the link that request made before it sends a new one.
+    @State private var unconfirmedKnownTokens: Set<String>?
 
     let selection: CargoTheaterShareSelection
 
@@ -54,11 +56,24 @@ struct CargoTheaterShareSheet: View {
         NavigationStack {
             Form {
                 if let link = createdLink {
-                    Section(link.title) {
+                    Section {
                         ShareLink(item: link.url)
                         CargoCopyAction(title: "Copy Link", value: link.url.absoluteString)
                         Button("Preview in Cargo", systemImage: "play.rectangle") { showingPreview = true }
+                    } header: {
+                        Text(link.title)
+                    } footer: {
+                        if let reach = reachText { Text(reach) }
                     }
+                    if let share = createdShare {
+                        Section("Limits") {
+                            LabeledContent("Expires", value: share.expiresAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Never")
+                            LabeledContent("Full Views", value: share.maxFullViews.map(String.init) ?? "Unlimited")
+                            LabeledContent("Unique Viewers", value: share.maxUniqueViewers.map(String.init) ?? "Unlimited")
+                            LabeledContent("Downloads", value: share.allowDownload ? "Allowed" : "Off")
+                        }
+                    }
+                    if let notice { Section { Text(notice).foregroundStyle(.secondary) } }
                 } else {
                     Section {
                         TextField("Screening title", text: $title, prompt: Text(selection.item.title))
@@ -68,19 +83,31 @@ struct CargoTheaterShareSheet: View {
                                 ForEach(episodes, id: \.self) { episode in Text(episode.label).tag(Optional(episode)) }
                             }
                         }
-                        limitPicker("Expires After", unit: "days", zero: "Never", options: [1, 3, 7, 14, 30], selection: $days)
-                        limitPicker("Full Views", unit: "", zero: "Unlimited", options: [1, 2, 3, 5, 10, 20], selection: $fullViews)
-                        limitPicker("Unique Viewers", unit: "", zero: "Unlimited", options: [2, 5, 10, 20], selection: $viewers)
+                        limitPicker("Expires After", unit: "days", zero: "Never", options: [1, 3, 7, 14, 30], selection: $days,
+                                    defaultText: defaults?.expiryText)
+                        limitPicker("Full Views", unit: "", zero: "Unlimited", options: [1, 2, 3, 5, 10, 20], selection: $fullViews,
+                                    defaultText: defaults?.fullViewsText)
+                        limitPicker("Unique Viewers", unit: "", zero: "Unlimited", options: [2, 5, 10, 20], selection: $viewers,
+                                    defaultText: defaults?.viewersText)
                         Picker("Downloads", selection: $download) {
-                            Text("Resident Default").tag(-1)
+                            Text(defaults.map { "Resident Default (\($0.downloadText))" } ?? "Resident Default").tag(-1)
                             Text("Allow").tag(1)
                             Text("Disable").tag(0)
                         }
+                    } footer: {
+                        Text("Resident Default uses the limits set in Cargo Settings on your Mac.")
                     }
                     .disabled(submitting)
-                    if let error { Text(error).foregroundStyle(.secondary) }
-                    Button(submitting ? "Creating Link…" : "Create Link") { Task { await create() } }
-                        .disabled(submitting || (selection.singleEpisode && episode == nil) || !model.isConnected)
+                    if let blocker {
+                        Section { Label(blocker, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+                    }
+                    if let error { Section { Text(error).foregroundStyle(.secondary) } }
+                    Section {
+                        Button(submitting ? "Creating Link…" : "Create Link") { Task { await create() } }
+                            .disabled(submitting || blocker != nil || (selection.singleEpisode && episode == nil))
+                    } footer: {
+                        if blocker == nil, let reach = reachText { Text(reach) }
+                    }
                 }
             }
             .navigationTitle("Share in Theater")
@@ -101,9 +128,36 @@ struct CargoTheaterShareSheet: View {
         }
     }
 
-    private func limitPicker(_ title: String, unit: String, zero: String, options: [Int], selection: Binding<Int>) -> some View {
+    private var defaults: CargoRemoteTheaterDefaults? { model.snapshot?.theaterDefaults }
+
+    private var reachText: String? {
+        switch model.snapshot?.theaterReach {
+        case .publicInternet: "Public link: anyone who has it can open it."
+        case .privateNetwork: "Private link: it opens only on your private network or Tailscale."
+        case nil: nil
+        }
+    }
+
+    /// Why a link cannot be made now. Nil when the resident can make it.
+    private var blocker: String? {
+        if !model.isConnected { return "Your phone cannot reach the Cargo resident. Connect, then try again." }
+        if model.snapshot?.theaterSharingEnabled == false {
+            return "Theater is off. Turn it on in Cargo Settings on your Mac."
+        }
+        if !(model.snapshot?.library.contains { $0.id == selection.item.id } ?? true) {
+            return "This file is no longer in your Library."
+        }
+        return nil
+    }
+
+    private var createdShare: CargoRemoteTheaterShare? {
+        guard let createdLink else { return nil }
+        return model.snapshot?.theaterShares.first { $0.shareURL == createdLink.url.absoluteString }
+    }
+
+    private func limitPicker(_ title: String, unit: String, zero: String, options: [Int], selection: Binding<Int>, defaultText: String?) -> some View {
         Picker(title, selection: selection) {
-            Text("Resident Default").tag(-1)
+            Text(defaultText.map { "Resident Default (\($0))" } ?? "Resident Default").tag(-1)
             ForEach(options, id: \.self) { value in
                 Text(unit.isEmpty ? "\(value)" : "\(value) \(value == 1 ? "day" : unit)").tag(value)
             }
@@ -115,6 +169,23 @@ struct CargoTheaterShareSheet: View {
         guard !submitting else { return }
         submitting = true
         defer { submitting = false }
+        error = nil
+        notice = nil
+        if let earlier = unconfirmedKnownTokens {
+            // An earlier request had an unclear outcome. Look for its link before a new request.
+            await model.refresh()
+            if let found = newLink(excluding: earlier) {
+                unconfirmedKnownTokens = nil
+                createdLink = found
+                notice = "The first request went through. This is the link it made."
+                return
+            }
+            guard model.isConnected else {
+                error = "Cargo still cannot reach the resident, so it cannot check the earlier request. Connect, then try again."
+                return
+            }
+        }
+        let known = unconfirmedKnownTokens ?? Set(model.snapshot?.theaterShares.map(\.token) ?? [])
         let customTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             createdLink = try await model.createTheaterLink(.createTheaterShare(filePath: nil,
@@ -123,9 +194,51 @@ struct CargoTheaterShareSheet: View {
                 maxFullViews: fullViews < 0 ? nil : fullViews, maxUniqueViewers: viewers < 0 ? nil : viewers,
                 allowDownload: download < 0 ? nil : download == 1
             ))
-        } catch {
-            self.error = error.localizedDescription
+            unconfirmedKnownTokens = nil
+            await model.refresh()
+        } catch let failure {
+            if isUnclear(failure) {
+                unconfirmedKnownTokens = known
+                await model.refresh()
+                if let found = newLink(excluding: known) {
+                    unconfirmedKnownTokens = nil
+                    createdLink = found
+                    notice = "The reply was lost, but the link was made. This is that link."
+                } else {
+                    error = "Cargo could not confirm the link. Tap Create Link to check again. Cargo looks for the earlier link first, so you do not get two."
+                }
+            } else {
+                unconfirmedKnownTokens = nil
+                error = message(for: failure)
+            }
         }
+    }
+
+    /// A lost connection, a timeout or an unreadable reply: the resident may have made the link.
+    private func isUnclear(_ failure: Error) -> Bool {
+        if failure is URLError { return true }
+        if let client = failure as? CargoRemoteAPIClient.ClientError {
+            return client == .malformedResponse || client == .invalidResponse
+        }
+        return false
+    }
+
+    private func message(for failure: Error) -> String {
+        if let client = failure as? CargoRemoteAPIClient.ClientError, case .api(let api) = client {
+            return api.code == "command_target_not_found" ? "This file is no longer in your Library. Refresh and try again." : api.message
+        }
+        return failure.localizedDescription
+    }
+
+    /// The one link the resident made since the request started, matched by title.
+    private func newLink(excluding known: Set<String>) -> CargoRemoteTheaterLink? {
+        let custom = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let made = (model.snapshot?.theaterShares ?? []).filter { share in
+            !known.contains(share.token)
+                && (custom.isEmpty ? share.title.localizedCaseInsensitiveContains(selection.item.title) : share.title == custom)
+        }
+        guard made.count == 1, let share = made.first, let url = URL(string: share.shareURL) else { return nil }
+        return CargoRemoteTheaterLink(title: share.title, url: url)
     }
 
     private struct Episode: Hashable {
@@ -211,4 +324,11 @@ private struct CargoTheaterWebView: UIViewRepresentable {
             self.error = error.localizedDescription
         }
     }
+}
+
+private extension CargoRemoteTheaterDefaults {
+    var expiryText: String { expiresAfterDays.map { "\($0) \($0 == 1 ? "day" : "days")" } ?? "Never" }
+    var fullViewsText: String { maxFullViews.map(String.init) ?? "Unlimited" }
+    var viewersText: String { maxUniqueViewers.map(String.init) ?? "Unlimited" }
+    var downloadText: String { allowDownload ? "Allowed" : "Off" }
 }
