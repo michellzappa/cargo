@@ -115,6 +115,45 @@ extension CargoDownloadJob {
     }
 }
 
+extension CargoDownloadJobState {
+    /// The status of a transfer row. A download job uses the same words and colours as a Put.io
+    /// transfer, so every row in Transfers looks the same whatever its source.
+    public var transferStatus: CargoRemoteTransferStatus {
+        switch self {
+        case .queued: .waiting
+        case .running: .downloading
+        case .done: .completed
+        case .failed: .failed
+        }
+    }
+}
+
+extension CargoDownloadJob {
+    /// The detail line of a Transfers row: the source first, then the progress or the reason it failed.
+    /// The status word is the badge, so the line does not repeat it.
+    public var transferLine: String {
+        var parts = [sourceName]
+        switch state {
+        case .running:
+            if let progress { parts.append("\(Int((min(max(progress, 0), 1) * 100).rounded()))%") }
+        case .failed:
+            if let error { parts.append(error) }
+        case .queued, .done:
+            break
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// The detail line of a Put.io row in Transfers: `Put.io · 42% · 2.1 GB` while it runs, `Put.io · 2.1 GB`
+/// after. The same shape as `CargoDownloadJob.transferLine`. Each app formats the size and adds its date.
+public enum CargoTransferLine {
+    public static func putio(progress: Double, sizeText: String, isActive: Bool) -> String {
+        let percent = "\(Int((min(max(progress, 0), 1) * 100).rounded()))%"
+        return (["Put.io"] + (isActive ? [percent] : []) + [sizeText]).joined(separator: " · ")
+    }
+}
+
 /// The display names of the sources, by source ID. One list for every screen.
 public enum CargoSourceNames {
     public static func name(forSourceID id: String) -> String {

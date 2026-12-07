@@ -97,7 +97,7 @@ enum CargoVideoNaming {
 
     /// The public thumbnail link of a video. The resident has no route for local artwork, so the apps load this one.
     static func thumbnailURL(videoID: String) -> String {
-        "https://i.ytimg.com/vi/\(videoID)/hqdefault.jpg"
+        CargoYouTubeLink.thumbnailURL(videoID: videoID)
     }
 
     /// `20091025` to `2009-10-25`. Nil for anything else.

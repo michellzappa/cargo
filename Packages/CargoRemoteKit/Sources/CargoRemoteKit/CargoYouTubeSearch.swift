@@ -2,6 +2,11 @@ import Foundation
 
 /// Reads the video ID from a YouTube link. It makes no network call.
 public enum CargoYouTubeLink {
+    /// The public thumbnail link of a video, for every app.
+    public static func thumbnailURL(videoID: String) -> String {
+        "https://i.ytimg.com/vi/\(videoID)/hqdefault.jpg"
+    }
+
     /// A video ID is 11 characters of letters, digits, `_` and `-`.
     public static func isValidID(_ text: String) -> Bool {
         text.utf8.count == 11 && text.utf8.allSatisfy { byte in
