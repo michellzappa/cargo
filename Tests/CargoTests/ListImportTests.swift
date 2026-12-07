@@ -250,6 +250,12 @@ final class ListImportTests: XCTestCase {
                     "http://2130706433/", "notaurl", "http://intranet/"] {
             XCTAssertThrowsError(try CargoListFetcher.validated(bad), bad)
         }
+        XCTAssertTrue(CargoListFetcher.isPublic(remoteAddress: "8.8.8.8"))
+        XCTAssertTrue(CargoListFetcher.isPublic(remoteAddress: "2606:4700:4700::1111"))
+        for bad in ["127.0.0.1", "10.0.0.5", "192.168.1.9", "169.254.1.1", "::1", "::", "fe80::1%en0",
+                    "fd00::1", "::ffff:127.0.0.1", "::ffff:192.168.0.1", "ff02::1", "not an address", ""] {
+            XCTAssertFalse(CargoListFetcher.isPublic(remoteAddress: bad), bad)
+        }
         XCTAssertTrue(CargoListFetcher.isAllowedHost("8.8.8.8"))
         XCTAssertFalse(CargoListFetcher.isAllowedHost("172.20.0.1"))
     }
