@@ -135,6 +135,15 @@ extension CargoCoordinator {
                 throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")
             }
             catalog.setDismissed(title, at: dismissed ? now : nil)
+
+        case .setViewingNote(let target, let note):
+            guard let title = target.validated() else {
+                throw CargoRemoteAPIError.badRequest("Choose a movie or a series with an IMDb or TMDB ID.")
+            }
+            if let note, note.count > CargoViewingDiary.maxNoteLength * 4 {
+                throw CargoRemoteAPIError.badRequest("Keep the note to one short line.")
+            }
+            catalog.setViewingNote(title, note)
         }
         state.personalCatalog = catalog
     }

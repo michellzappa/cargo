@@ -1179,6 +1179,43 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_diary",
+            description: "The viewing diary, built from the viewing history. list returns watches newest first with the watch date, a rewatch flag and the person's one-line note (optional year and limit). year returns the year in review: watches, titles, rewatches, hours (only watches with a known runtime), watches per month, most watched titles and documentary against other (genres come from titles on the SSD). It lists the stats the data cannot support (top directors, together against solo). note sets or clears the one-line note of a title (give text, or clear true). export returns the whole file as plain JSON or as a Letterboxd import CSV (movies only) in the content field.",
+            properties: [
+                "action": ["type": "string", "enum": ["list", "year", "note", "export"]],
+                "year": ["type": "integer", "description": "list and export: only this calendar year. year: the year, default this year."],
+                "limit": ["type": "integer", "minimum": 1, "description": "list: at most this many watches."],
+                "key": ["type": "string", "description": "note: typed TMDB key, such as tmdb:movie:603."],
+                "text": ["type": "string", "description": "note: one line, up to 280 characters."],
+                "clear": ["type": "boolean", "description": "note: remove the note."],
+                "format": ["type": "string", "enum": ["json", "letterboxd"], "description": "export: default json."]
+            ],
+            required: ["action"],
+            arguments: { input in
+                let year = (input["year"] as? Int).map { String($0) }
+                switch input["action"] as? String {
+                case "list":
+                    var args = ["diary"]
+                    if let year { args += ["--year", year] }
+                    if let limit = input["limit"] as? Int { args += ["--limit", String(limit)] }
+                    return args
+                case "year":
+                    return ["diary", "year"] + (year.map { [$0] } ?? [])
+                case "note":
+                    guard let key = input["key"] as? String else { throw InvalidArguments(message: "note needs a key.") }
+                    if input["clear"] as? Bool == true { return ["diary", "note", key, "--clear"] }
+                    guard let text = input["text"] as? String else { throw InvalidArguments(message: "note needs text or clear.") }
+                    return ["diary", "note", key, text]
+                case "export":
+                    var args = ["diary", "export", "--format", (input["format"] as? String) ?? "json"]
+                    if let year { args += ["--year", year] }
+                    return args
+                default:
+                    throw InvalidArguments(message: "action is list, year, note or export.")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_trash",
             description: "Move a library title to the Trash in two steps. prepare returns a plan (title, series or movie, Theater links that protect it) and moves nothing. confirm moves the planned title through the trash queue, with Cargo's undo wait. cancel stops a pending request (IDs from cargo_list pending-trash or cargo_cleanup).",
             properties: [

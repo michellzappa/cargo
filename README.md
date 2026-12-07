@@ -31,7 +31,7 @@ See [michellzappa.com/cargo](https://www.michellzappa.com/cargo) (hosted at [cen
 | [Setup](docs/setup.md) | Core Mac setup, per-device pairing, Apple TV wake, Calendar feed, YouTube, Skip Intro, and optional services |
 | [Library and automation](docs/library-and-automation.md) | Naming rules, shelves, local video shelves, `_Inbox` verification, automation toggles, clean-up, File Health, and disk forecast |
 | [Discover, watching and Theater](docs/discover-and-watching.md) | Discover, YouTube Discover, title pages, Import from Link, My services, Skip Intro, SponsorBlock, Handoff, Top Shelf, Theater, and Diagnostics |
-| [CLI and MCP](docs/cli-and-mcp.md) | `cargoctl` command reference and configuring `cargo-mcp` (75 MCP tools) |
+| [CLI and MCP](docs/cli-and-mcp.md) | `cargoctl` command reference and configuring `cargo-mcp` (76 MCP tools) |
 | [Privacy and troubleshooting](docs/privacy.md) | Network connections, Keychain boundaries, revoking devices, and common fixes |
 | [Features by surface](FEATURES.md) | Every feature and its state on Mac, iPhone, Apple TV, `cargoctl`, and `cargo-mcp` |
 | [Build from source](docs/building.md) | XcodeGen, EasySubsKit, `scripts/verify`, Top Shelf App Groups, and signed device installs |

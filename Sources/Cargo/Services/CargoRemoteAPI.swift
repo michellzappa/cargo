@@ -647,6 +647,27 @@ final class CargoRemoteAPIRouter {
                 throw CargoRemoteAPIError.badRequest("Give days from 1 to \(CargoDigestBuilder.days.upperBound).")
             }
             return success(try await agentProvider().digest(days: payload.days, now: Date()), requestID: requestID)
+        case "/v1/diary":
+            let payload = try imdbLiteRequest(CargoDiaryRequest.self, from: request)
+            guard payload.year.map(CargoViewingDiary.years.contains) ?? true,
+                  payload.limit.map(CargoViewingDiary.limits.contains) ?? true else {
+                throw CargoRemoteAPIError.badRequest(
+                    "Give a year from \(CargoViewingDiary.years.lowerBound) and a limit from 1 to \(CargoViewingDiary.limits.upperBound)."
+                )
+            }
+            return success(try agentProvider().diary(payload), requestID: requestID)
+        case "/v1/diary/year":
+            let payload = try imdbLiteRequest(CargoYearInReviewRequest.self, from: request)
+            guard CargoViewingDiary.years.contains(payload.year) else {
+                throw CargoRemoteAPIError.badRequest("Give a year such as 2026.")
+            }
+            return success(try agentProvider().yearInReview(year: payload.year), requestID: requestID)
+        case "/v1/diary/export":
+            let payload = try imdbLiteRequest(CargoDiaryExportRequest.self, from: request)
+            guard payload.year.map(CargoViewingDiary.years.contains) ?? true else {
+                throw CargoRemoteAPIError.badRequest("Give a year such as 2026.")
+            }
+            return success(try agentProvider().diaryExport(payload), requestID: requestID)
         case "/v1/imdb-lite/companies":
             let payload = try imdbLiteRequest(CargoAPISearchRequest.self, from: request)
             let query = payload.query.trimmingCharacters(in: .whitespacesAndNewlines)

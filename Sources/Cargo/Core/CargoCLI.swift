@@ -213,6 +213,14 @@ enum CargoCLI {
                                correct the date of one viewing history entry (IDs from personal-catalog)
       watched remove <event-id>
                                remove one viewing history entry. Other watches of the title stay.
+      diary [--year <yyyy>] [--limit <n>]
+                               the viewing diary, newest first: watch dates, rewatches and your one-line notes
+      diary year [<yyyy>]      year in review: watches, hours (titles with a known runtime), watches per month, most
+                               watched, documentary against other. Stats the data cannot support are listed.
+      diary note <typed-tmdb-key> <text> | --clear
+                               set or clear your one-line note on a title (280 characters)
+      diary export [--format json|letterboxd] [--year <yyyy>] [--out <file>]
+                               the diary as plain JSON or as a Letterboxd import CSV (movies only)
       trash <library-id>       prepare moving a library title to the Trash. It returns a plan and moves nothing.
       trash confirm <plan-id>  move the title of a prepared plan to the Trash (through the trash queue)
       trash cancel <request-id>
@@ -331,6 +339,9 @@ enum CargoCLI {
         }
         if command == "watched" {
             return try await handleWatched(Array(arguments.dropFirst()), options: options)
+        }
+        if command == "diary" {
+            return try await handleDiary(Array(arguments.dropFirst()), options: options)
         }
         if command == "library", arguments.count > 1 {
             return try await handleLibrary(Array(arguments.dropFirst()), options: options)
@@ -1615,6 +1626,81 @@ enum CargoCLI {
         return try await sendCommand(.editPersonalCatalog(
             .setWatched(title: title, episode: episode, watched: watched, requestID: UUID())
         ))
+    }
+
+    // MARK: - Diary (#106)
+
+    private static func parseYear(_ text: String) throws -> Int {
+        guard let year = Int(text), CargoViewingDiary.years.contains(year) else {
+            throw Failure(message: "Give a year such as 2026.")
+        }
+        return year
+    }
+
+    private static func handleDiary(_ arguments: [String], options: ListOptions) async throws -> Any {
+        func post<Body: Encodable>(_ path: String, _ body: Body) async throws -> Any {
+            try await residentData(path: path, method: "POST", body: try JSONEncoder().encode(body))
+        }
+        var rest = arguments
+        switch rest.first {
+        case "year":
+            rest.removeFirst()
+            guard rest.count <= 1 else { throw Failure(message: "Use cargoctl diary year [<yyyy>].") }
+            let year = try rest.first.map(parseYear) ?? Calendar.current.component(.year, from: Date())
+            return try await post("/v1/diary/year", CargoYearInReviewRequest(year: year))
+        case "note":
+            rest.removeFirst()
+            let usage = "Use cargoctl diary note <typed-tmdb-key> <text>, or cargoctl diary note <typed-tmdb-key> --clear."
+            guard rest.count >= 2 else { throw Failure(message: usage) }
+            let key = rest.removeFirst()
+            let note: String? = rest == ["--clear"] ? nil : rest.joined(separator: " ")
+            if let note, note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw Failure(message: usage) }
+            let title = try await personalTitle(typedKey: key)
+            return try await sendCommand(.editPersonalCatalog(.setViewingNote(title: title, note: note)))
+        case "export":
+            rest.removeFirst()
+            var format = CargoDiaryExportFormat.json
+            var year: Int?
+            var out: String?
+            while !rest.isEmpty {
+                let flag = rest.removeFirst()
+                guard !rest.isEmpty else { throw Failure(message: "\(flag) needs a value.") }
+                let value = rest.removeFirst()
+                switch flag {
+                case "--format":
+                    guard let parsed = CargoDiaryExportFormat(rawValue: value) else {
+                        throw Failure(message: "--format is json or letterboxd.")
+                    }
+                    format = parsed
+                case "--year": year = try parseYear(value)
+                case "--out": out = value
+                default: throw Failure(message: "Use cargoctl diary export [--format json|letterboxd] [--year <yyyy>] [--out <file>].")
+                }
+            }
+            let reply = try await post("/v1/diary/export", CargoDiaryExportRequest(format: format, year: year))
+            guard let out else { return reply }
+            guard var object = reply as? [String: Any], let content = object["content"] as? String else {
+                throw Failure(message: "The resident sent no export.")
+            }
+            let url = URL(fileURLWithPath: (out as NSString).expandingTildeInPath)
+            guard !FileManager.default.fileExists(atPath: url.path) else {
+                throw Failure(message: "\(url.path) exists. Choose a new file name.")
+            }
+            try Data(content.utf8).write(to: url, options: .atomic)
+            object["content"] = nil
+            object["path"] = url.path
+            return object
+        default:
+            var year: Int?
+            while !rest.isEmpty {
+                let flag = rest.removeFirst()
+                guard flag == "--year", !rest.isEmpty else {
+                    throw Failure(message: "Use cargoctl diary [--year <yyyy>] [--limit <n>].")
+                }
+                year = try parseYear(rest.removeFirst())
+            }
+            return try await post("/v1/diary", CargoDiaryRequest(year: year, limit: options.limit))
+        }
     }
 
     /// The viewing history, newest first: one row per watch, with the event ID that

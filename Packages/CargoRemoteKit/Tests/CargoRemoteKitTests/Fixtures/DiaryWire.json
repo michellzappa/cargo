@@ -1,0 +1,6 @@
+"request": {"limit":50,"year":2026}
+"diary": {"entries":[{"id":"11111111-1111-1111-1111-111111111111","imdbID":"tt0113277","key":"tmdb:movie:949","mediaType":"movie","note":"Pacino.","rewatch":true,"source":"playback","title":"Heat","tmdbID":949,"watchedAt":"2026-12-06T10:00:00Z","year":1995}],"total":1,"year":2026}
+"yearRequest": {"year":2026}
+"year": {"byMonth":[{"month":1,"watches":2},{"month":2,"watches":0}],"documentaryVsOther":{"documentary":1,"other":3,"unknown":1},"episodes":3,"hoursWatched":4.2,"movies":2,"rewatches":2,"summary":"5 watches in 2026.","titles":3,"topTitles":[{"title":"Show","watches":3,"year":2020}],"unsupported":[{"reason":"Cargo has no solo or together mode, so a watch records no audience.","stat":"togetherVsSolo"}],"watches":5,"watchesWithRuntime":4,"watchesWithoutRuntime":1,"year":2026}
+"exportRequest": {"format":"letterboxd","year":2026}
+"export": {"content":"Title,Year,imdbID,tmdbID,WatchedDate,Rewatch,Review\nHeat,1995,tt0113277,949,2026-12-06,true,Pacino.\n","count":1,"filename":"cargo-letterboxd-2026.csv","format":"letterboxd","skipped":0}

@@ -37,7 +37,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testEveryCommandKeepsItsWireFormat() throws {
         let fixtures = try commandFixtures()
-        XCTAssertEqual(fixtures.count, 51)
+        XCTAssertEqual(fixtures.count, 52)
         for (name, json) in fixtures {
             let command = try decoder.decode(CargoRemoteCommand.self, from: Data(json.utf8))
             let encoded = String(decoding: try encoder.encode(command), as: UTF8.self)
@@ -61,6 +61,10 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             ("editPersonalCatalog_dismiss", .editPersonalCatalog(.setDismissed(
                 title: CargoPersonalTitle(mediaType: .movie, tmdbID: nil, imdbID: "tt1", title: "W", year: 1999),
                 dismissed: true
+            ))),
+            ("editPersonalCatalog_note", .editPersonalCatalog(.setViewingNote(
+                title: CargoPersonalTitle(mediaType: .movie, tmdbID: nil, imdbID: "tt1", title: "W", year: 1999),
+                note: "Pacino and De Niro."
             ))),
             ("editPersonalCatalog_date", .editPersonalCatalog(.setViewingEventDate(
                 id: id, watchedAt: ISO8601DateFormatter().date(from: "2026-11-30T20:00:00Z")!
@@ -341,6 +345,30 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             imdbID: "tt0111161", items: [], fetchedAt: fetched, sourceURL: source, reason: "IMDb did not answer in 25 seconds."
         )), fixtures["failed"])
         XCTAssertEqual(try text(CargoTitleTriviaRequest(imdbID: "tt0111161", refresh: true)), fixtures["request"])
+    }
+
+    func testDiaryWireTypesKeepTheirWireFormat() throws {
+        let lines = try fixture("DiaryWire").split(separator: "\n").map { line -> (String, String) in
+            let text = String(line)
+            let split = try XCTUnwrap(text.range(of: "\": "))
+            return (String(text[text.index(after: text.startIndex)..<split.lowerBound]), String(text[split.upperBound...]))
+        }
+        let fixtures = Dictionary(uniqueKeysWithValues: lines)
+        XCTAssertEqual(fixtures.count, 6)
+        try assertRoundTrip(CargoDiaryRequest.self, try XCTUnwrap(fixtures["request"]), "request")
+        try assertRoundTrip(CargoDiary.self, try XCTUnwrap(fixtures["diary"]), "diary")
+        try assertRoundTrip(CargoYearInReviewRequest.self, try XCTUnwrap(fixtures["yearRequest"]), "yearRequest")
+        try assertRoundTrip(CargoYearInReview.self, try XCTUnwrap(fixtures["year"]), "year")
+        try assertRoundTrip(CargoDiaryExportRequest.self, try XCTUnwrap(fixtures["exportRequest"]), "exportRequest")
+        try assertRoundTrip(CargoDiaryExport.self, try XCTUnwrap(fixtures["export"]), "export")
+        func text<T: Encodable>(_ value: T) throws -> String { String(decoding: try encoder.encode(value), as: UTF8.self) }
+        XCTAssertEqual(try text(CargoDiaryExportRequest(format: .letterboxd, year: 2026)), fixtures["exportRequest"])
+        let entry = CargoDiaryEntry(
+            id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, title: "Heat", year: 1995, mediaType: "movie",
+            key: "tmdb:movie:949", imdbID: "tt0113277", tmdbID: 949, watchedAt: Date(timeIntervalSince1970: 1_796_551_200),
+            source: "playback", rewatch: true, note: "Pacino."
+        )
+        XCTAssertEqual(try text(CargoDiary(year: 2026, total: 1, entries: [entry])), fixtures["diary"])
     }
 
     func testEventKeepsItsWireFormat() throws {
