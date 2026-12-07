@@ -30,6 +30,27 @@ extension CargoCoordinator {
         extensionRegistry.dispatchHook(event: event, title: title, episode: episode, libraryItemID: libraryItemID)
     }
 
+    /// A playback hook (`playback.started`, `paused`, `stopped`, `completed`) for a Library title.
+    /// A video has no movie or TV identity, so it sends nothing.
+    func emitPlaybackHook(_ event: CargoExtensionHookEvent, libraryItemID: String, season: Int?, episode: Int?) {
+        guard !isRemoteClientMode, !state.registeredExtensions.isEmpty,
+              let item = state.libraryItems.first(where: { $0.id == libraryItemID }),
+              item.kind != .video else { return }
+        let meta = state.metadata[item.id]
+        let hookEpisode = season.flatMap { season in
+            episode.map { CargoExtensionHookEpisode(season: season, episode: $0) }
+        }
+        emitExtensionHook(
+            event,
+            title: CargoExtensionTitleRef(
+                mediaType: item.kind == .show ? .tv : .movie, tmdbID: meta?.tmdbID, imdbID: meta?.imdbID,
+                title: item.title, year: item.year, season: season, episode: episode
+            ),
+            episode: hookEpisode,
+            libraryItemID: item.id
+        )
+    }
+
     /// `library.imported` for each title and episode that a library scan found new.
     func emitLibraryImportedHooks(previous: [LibraryItem], current: [LibraryItem]) {
         guard !isRemoteClientMode, !state.registeredExtensions.isEmpty else { return }

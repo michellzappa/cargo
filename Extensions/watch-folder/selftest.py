@@ -160,11 +160,26 @@ def main():
         check(slow["jobID"] not in [j["id"] for j in call(base, "GET", "/jobs")[1]["jobs"]], "remove drops the job")
         check_error(*call(base, "POST", "/jobs/job_99/action", {"action": "remove"}), 404)
 
-        # POST /hooks
-        hook = {"eventID": str(uuid.uuid4()).upper(), "event": "playback.completed", "occurredAt": "2026-12-03T13:30:00Z",
-                "title": TITLE, "episode": None, "libraryItemID": "movie:Night-of-the-Living-Dead-1968"}
-        check(call(base, "POST", "/hooks", hook) == (200, {"ok": True}), "hook accepted")
-        check(json.loads(open(hook_log).read().splitlines()[-1]) == hook, "hook logged")
+        # POST /hooks: the playback hooks (#428) and the older ones, each logged as sent. The
+        # last one is an episode, the way the resident sends it for a series.
+        episode_title = dict(TITLE, mediaType="tv", season=1, episode=2)
+        sent = []
+        for event, title, episode, item in [
+            ("playback.started", TITLE, None, "movie:Night-of-the-Living-Dead-1968"),
+            ("playback.paused", TITLE, None, "movie:Night-of-the-Living-Dead-1968"),
+            ("playback.stopped", TITLE, None, "movie:Night-of-the-Living-Dead-1968"),
+            ("playback.completed", TITLE, None, "movie:Night-of-the-Living-Dead-1968"),
+            ("playback.started", episode_title, {"season": 1, "episode": 2}, "show:Night-Show-1968"),
+        ]:
+            hook = {"eventID": str(uuid.uuid4()).upper(), "event": event, "occurredAt": "2026-12-03T13:30:00Z",
+                    "title": title, "episode": episode, "libraryItemID": item}
+            check(call(base, "POST", "/hooks", hook) == (200, {"ok": True}), f"{event} accepted")
+            sent.append(hook)
+        logged = [json.loads(line) for line in open(hook_log).read().splitlines()]
+        check(logged == sent, "every hook logged in order")
+        check({h["event"] for h in logged} >= {"playback.started", "playback.paused", "playback.stopped"},
+              "the three playback hooks are logged")
+        fixture["hooks"] = sent
     finally:
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)

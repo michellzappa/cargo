@@ -194,7 +194,10 @@ mz runs the release cut. Agents never run it, never tag and never change
   allows a non-loopback host only with `--allow-remote`.
   `Extensions/watch-folder` is the reference extension (#397). A change to the
   cargo.ext.v1 types keeps `python3 Extensions/watch-folder/selftest.py` green;
-  refresh `WatchFolderExtensionWire.json` with its `--write-fixture`. An
+  refresh `WatchFolderExtensionWire.json` with its `--write-fixture` (run it with
+  `PYTHONDONTWRITEBYTECODE=1`). The playback hooks (#428) live in
+  `CargoPlaybackHooks.swift`: `started` from `registerStream`, `paused` and `stopped` from
+  `/v1/players/state`, with a 3 s debounce. An
   extension date has no fractional seconds: the `.iso8601` decoder drops it.
 - A paired client must never create a Theater link from a file path. `/v1/commands`
   refuses `filePath` in `createTheaterShare`. `cargoctl theater share <path>` uses

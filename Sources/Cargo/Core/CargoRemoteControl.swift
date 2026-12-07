@@ -1154,6 +1154,12 @@ extension CargoRemoteController: CargoRemoteMarkersProviding {
     }
 }
 
+extension CargoRemoteController: CargoRemotePlaybackHookEmitting {
+    func emitPlaybackHook(_ event: CargoExtensionHookEvent, libraryItemID: String, season: Int?, episode: Int?) {
+        coordinator.emitPlaybackHook(event, libraryItemID: libraryItemID, season: season, episode: episode)
+    }
+}
+
 extension CargoRemoteController: CargoRemotePlaybackProviding {
     func playbackTarget(itemID: String, season: Int?, episode: Int?) throws -> CargoRemotePlaybackTarget {
         guard let item = coordinator.state.libraryItems.first(where: { $0.id == itemID }) else {
@@ -1273,19 +1279,9 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             throw CargoRemoteAPIError.commandFailed("Cargo could not save the playback position. Try again.")
         }
         coordinator.state = nextState
-        if completesNow, item.kind != .video {
-            let meta = nextState.metadata[item.id]
-            let episode = session.season.flatMap { season in
-                session.episode.map { CargoExtensionHookEpisode(season: season, episode: $0) }
-            }
-            coordinator.emitExtensionHook(
-                .playbackCompleted,
-                title: CargoExtensionTitleRef(
-                    mediaType: item.kind == .show ? .tv : .movie, tmdbID: meta?.tmdbID, imdbID: meta?.imdbID,
-                    title: item.title, year: item.year, season: session.season, episode: session.episode
-                ),
-                episode: episode,
-                libraryItemID: item.id
+        if completesNow {
+            coordinator.emitPlaybackHook(
+                .playbackCompleted, libraryItemID: item.id, season: session.season, episode: session.episode
             )
         }
         return CargoRemotePlaybackProgressUpdateResult(accepted: true, progress: progress)

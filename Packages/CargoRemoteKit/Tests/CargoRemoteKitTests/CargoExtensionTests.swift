@@ -398,5 +398,15 @@ final class CargoExtensionTests: XCTestCase {
         XCTAssertEqual(job.titleRef?.imdbID, "tt0063350")
 
         XCTAssertEqual(try part("jobAction", as: CargoExtensionJobActionResponse.self).ok, true)
+
+        let hooks = try part("hooks", as: [CargoExtensionHookPayload].self)
+        XCTAssertEqual(hooks.count, 5)
+        XCTAssertEqual(hooks.map(\.event), [
+            .playbackStarted, .playbackPaused, .playbackStopped, .playbackCompleted, .playbackStarted
+        ])
+        XCTAssertNil(hooks[0].episode)
+        XCTAssertEqual(hooks[4].episode, CargoExtensionHookEpisode(season: 1, episode: 2))
+        XCTAssertEqual(hooks[4].title?.mediaType, .tv)
+        XCTAssertEqual(hooks[4].libraryItemID, "show:Night-Show-1968")
     }
 }
