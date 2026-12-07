@@ -11,8 +11,8 @@ struct CargoTVOSYouTubeChannelRoute: Hashable {
 }
 
 /// The video page on Apple TV. `CargoYouTubeVideoDetail` in CargoRemoteKit owns the text. One primary
-/// action (Play or Play now), Get beside it, and a More menu when the video has more actions. Apple TV
-/// has no browser, so it has no Open in YouTube.
+/// action (Play or Play now), Get beside it, and a More menu with Keep Forever and Trash for a
+/// downloaded video. Apple TV has no browser, so it has no Open in YouTube.
 struct CargoTVOSYouTubeVideoPage: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let videoID: String
@@ -119,7 +119,8 @@ struct CargoTVOSYouTubeVideoPage: View {
 
     @ViewBuilder
     private func actions(_ detail: CargoYouTubeVideoDetail) -> some View {
-        let item = model.libraryVideo(videoID: videoID)
+        // A video in the undo queue for Trash counts as not downloaded, so Trash cannot queue twice.
+        let item = model.libraryVideo(videoID: videoID).flatMap { model.isTrashQueued($0.id) ? nil : $0 }
         let state = item.flatMap { model.snapshot?.videoMenuState(for: $0) }
         HStack(spacing: 24) {
             if let item, let state {
@@ -135,9 +136,9 @@ struct CargoTVOSYouTubeVideoPage: View {
                 .cargoPrimaryButtonStyle()
             }
             if detail.isLive != true { CargoTVOSYouTubeGetButton(videoID: videoID) }
-            if let item, let state, !CargoTitleMenu.videoSections(for: state, supported: [.watched, .keep]).isEmpty {
+            if let item, let state, !CargoTitleMenu.videoSections(for: state, supported: [.watched, .keep, .trash]).isEmpty {
                 Menu {
-                    CargoTVOSVideoActions(item: item, supported: [.watched, .keep])
+                    CargoTVOSVideoActions(item: item, supported: [.watched, .keep, .trash])
                 } label: {
                     Label("More", systemImage: "ellipsis")
                 }
