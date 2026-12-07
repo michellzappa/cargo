@@ -31,6 +31,16 @@ enum CargoMCP {
         let message: String
     }
 
+    private static var idempotencyKeyProperty: [String: Any] {
+        ["type": "string", "description": "Optional. Cargo runs a command with one key once for 24 hours. Send the same key when you retry, so a lost answer never starts a second transfer. 1 to 128 letters, digits, - _ . or :."]
+    }
+
+    /// The `--key` option of cargoctl, when the tool call has a key.
+    private static func idempotencyArguments(_ input: [String: Any]) -> [String] {
+        guard let key = input["idempotency_key"] as? String, !key.isEmpty else { return [] }
+        return ["--key", key]
+    }
+
     private static var listOptions: [String: Any] {
         [
             "grep": ["type": "string", "description": "Keep only entries whose JSON contains this text, ignoring case."],
@@ -1037,16 +1047,21 @@ enum CargoMCP {
             getSeason {subscriptionID: uuid, season} (send the missing aired episodes of a season),
             setSubscriptionQuality {id: uuid, profile?: {preferredResolution, maxSizeBytes, preferredCodec?, topSeedersPoolSize}} (no profile clears it),
             setEpisodeLedgerState {imdbID, season, episode, state}.
-            Read the outcome with cargo_list or cargo_state.
+            Read the outcome with cargo_list or cargo_state. For addTransfer, sendChillResult and sendChillRelease,
+            pass idempotency_key and send the same key on a retry: Cargo then starts the work once.
+            The answer holds the transfer or job ID that the command started.
             """,
-            properties: ["command": ["type": "object", "properties": ["type": ["type": "string"]], "required": ["type"]]],
+            properties: [
+                "command": ["type": "object", "properties": ["type": ["type": "string"]], "required": ["type"]],
+                "idempotency_key": idempotencyKeyProperty
+            ],
             required: ["command"],
             arguments: { input in
                 guard let command = input["command"] as? [String: Any], command["type"] is String,
                       let data = try? JSONSerialization.data(withJSONObject: command) else {
                     throw InvalidArguments(message: "command must be an object with a type.")
                 }
-                return ["command", String(decoding: data, as: UTF8.self)]
+                return ["command", String(decoding: data, as: UTF8.self)] + idempotencyArguments(input)
             }
         ),
         Tool(
@@ -1280,7 +1295,8 @@ enum CargoMCP {
             properties: [
                 "action": ["type": "string", "enum": ["retry", "cancel", "add", "clean"]],
                 "id": ["type": "integer", "description": "For retry and cancel."],
-                "url": ["type": "string", "description": "Magnet link or torrent URL, for add."]
+                "url": ["type": "string", "description": "Magnet link or torrent URL, for add."],
+                "idempotency_key": idempotencyKeyProperty
             ],
             required: ["action"],
             arguments: { input in
@@ -1288,7 +1304,7 @@ enum CargoMCP {
                 if action == "clean" { return ["transfer", "clean"] }
                 if action == "add" {
                     guard let url = input["url"] as? String else { throw InvalidArguments(message: "add needs a url.") }
-                    return ["transfer", "add", url]
+                    return ["transfer", "add", url] + idempotencyArguments(input)
                 }
                 guard let action, let id = input["id"] as? Int else {
                     throw InvalidArguments(message: "retry and cancel need an id.")
@@ -1302,7 +1318,8 @@ enum CargoMCP {
             properties: [
                 "link": ["type": "string", "description": "Magnet link or http(s) URL of the release."],
                 "title": ["type": "string", "description": "Release name for History."],
-                "watchlist_imdb_id": ["type": "string", "description": "IMDb ID of a Watchlist title, such as tt0133093."]
+                "watchlist_imdb_id": ["type": "string", "description": "IMDb ID of a Watchlist title, such as tt0133093."],
+                "idempotency_key": idempotencyKeyProperty
             ],
             required: ["link"],
             arguments: { input in
@@ -1310,7 +1327,7 @@ enum CargoMCP {
                 var args = ["send-release", link]
                 if let title = input["title"] as? String { args += ["--title", title] }
                 if let imdbID = input["watchlist_imdb_id"] as? String { args += ["--watchlist", imdbID] }
-                return args
+                return args + idempotencyArguments(input)
             }
         ),
         Tool(

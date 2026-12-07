@@ -6,8 +6,10 @@ import Foundation
 extension CargoCoordinator {
     // MARK: - Transfers
 
-    func addTransfer(url: String) async throws {
-        if try await executeRemoteIfNeeded(.addTransfer(url: url)) { return }
+    /// Returns the Put.io transfer ID, or nil when this Mac sent the command to its resident.
+    @discardableResult
+    func addTransfer(url: String) async throws -> Int? {
+        if try await executeRemoteIfNeeded(.addTransfer(url: url)) { return nil }
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw SettingsError.invalidTransferURL }
         let transfer = try await putIOClient.addTransfer(url: trimmed)
@@ -16,6 +18,7 @@ extension CargoCoordinator {
         }
         try persist()
         recordHistory(kind: .info, title: "Added transfer", detail: transfer.name)
+        return transfer.id
     }
 
     func cancelTransfer(id: Int) async throws {

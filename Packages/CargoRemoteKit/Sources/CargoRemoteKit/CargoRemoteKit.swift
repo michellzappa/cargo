@@ -1706,6 +1706,9 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     /// Who can open a new Theater link. Nil while the resident has not checked its exposure.
     public var theaterReach: CargoRemoteTheaterReach?
     public var createdTheaterLink: CargoRemoteTheaterLink?
+    /// What the command of this reply started (a transfer or job ID), and whether the resident
+    /// answered from its idempotency memory (#411). Nil on older residents and for a command that starts no work.
+    public var commandResult: CargoRemoteCommandResult?
     /// The resident's title states by TMDB key and IMDb ID. Older residents serve none.
     /// Read it through `titleState(for:)`.
     public var titleStates: [String: CargoTitleState]
@@ -1792,7 +1795,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
-        case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink
+        case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink, commandResult
         case extensions, externalJobs, inboxItems
     }
 
@@ -1840,6 +1843,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         theaterDefaults = try c.decodeIfPresent(CargoRemoteTheaterDefaults.self, forKey: .theaterDefaults)
         theaterReach = try c.decodeIfPresent(CargoRemoteTheaterReach.self, forKey: .theaterReach)
         createdTheaterLink = try c.decodeIfPresent(CargoRemoteTheaterLink.self, forKey: .createdTheaterLink)
+        commandResult = try c.decodeIfPresent(CargoRemoteCommandResult.self, forKey: .commandResult)
         titleStates = try c.decodeIfPresent([String: CargoTitleState].self, forKey: .titleStates) ?? [:]
         extensions = try c.decodeIfPresent([CargoRemoteExtensionSummary].self, forKey: .extensions)
         externalJobs = try c.decodeIfPresent([CargoRemoteExternalJob].self, forKey: .externalJobs)
@@ -2740,8 +2744,24 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         try await post("v1/playback/progress", body: update)
     }
 
+    /// Keys of commands whose outcome is unknown, shared by every client in this process (#411).
+    private static let retryKeys = CargoRetryKeys()
+
+    /// Sends one command. A command that adds work (`needsIdempotencyKey`) carries an idempotency key.
+    /// After a timeout or a lost connection the same command sent again reuses the key, so the
+    /// resident starts the work once. An old resident ignores the key.
     public func execute(_ command: CargoRemoteCommand) async throws -> CargoRemoteSnapshot {
-        try await post("v1/commands", body: command)
+        let key = Self.retryKeys.key(for: command)
+        do {
+            let snapshot: CargoRemoteSnapshot = try await post(
+                "v1/commands", body: CargoRemoteCommandRequest(command, idempotencyKey: key)
+            )
+            Self.retryKeys.finish(command)
+            return snapshot
+        } catch let error as ClientError {
+            if case .api = error { Self.retryKeys.finish(command) }
+            throw error
+        }
     }
 
     // MARK: Extensions (cargo.ext.v1)

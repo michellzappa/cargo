@@ -93,16 +93,20 @@ extension CargoCoordinator {
         NotificationCenter.default.post(name: Self.didRequestChillSearch, object: self)
     }
 
-    func sendChillResult(_ result: ChillSearchResult) async throws {
-        if try await executeRemoteIfNeeded(.sendChillRelease(url: result.link, title: result.releaseTitle)) { return }
-        try await sources.start(.release(url: result.link), title: result.releaseTitle)
+    @discardableResult
+    func sendChillResult(_ result: ChillSearchResult) async throws -> Int? {
+        if try await executeRemoteIfNeeded(.sendChillRelease(url: result.link, title: result.releaseTitle)) { return nil }
+        return try await sendChillRelease(url: result.link, title: result.releaseTitle)
     }
 
     /// The sources of this Mac. One registry serves every command.
     var sources: CargoSources { CargoSources(coordinator: self) }
 
-    func sendChillRelease(url: String, title: String?) async throws {
-        try await sources.start(.release(url: url), title: title)
+    /// Sends a release to Put.io. Returns the transfer ID that Chill reports, when it reports one.
+    @discardableResult
+    func sendChillRelease(url: String, title: String?) async throws -> Int? {
+        let response = try await sendChillTransfer(url: url, title: title)
+        return response.transfer.flatMap { Int(exactly: $0.id) }.flatMap { $0 > 0 ? $0 : nil }
     }
 
     func sendChillEpisode(imdbID: String, season: Int, episode: Int) async throws {
