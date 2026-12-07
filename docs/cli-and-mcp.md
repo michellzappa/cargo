@@ -1,0 +1,135 @@
+# CLI and MCP
+
+`cargoctl` and `cargo-mcp` are Cargo's terminal and AI client interfaces. New capabilities land here first before or alongside the Mac, iPhone, and Apple TV apps.
+
+## How they run
+
+Installing Cargo with `./scripts/build-app.sh` places two thin wrapper scripts in `~/.local/bin`:
+
+- `cargoctl` runs `Cargo --cli`
+- `cargo-mcp` runs `Cargo --mcp`
+
+Because both invoke the signed `Cargo.app` binary on your Mac, they inherit the app's macOS Keychain grants without storing tokens in plaintext files and never print credentials.
+
+The Cargo Mac app must be running for resident commands. Only `local`, `putio`, and `logs` run without the resident open.
+
+## `cargoctl`
+
+All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). List commands (`transfers`, `files`, `media`, `jobs`, `history`, `library`, `watchlist`, `subscriptions`, `ledger`, `theater`, `watched`, `devices`, `players`, `screens`, `disk`, `pairing`, `local`, `putio`) support `--grep <text>` and `--limit <n>`.
+
+### Status, snapshots, activity, digest, and tonight
+
+- `cargoctl status`: build version, Put.io and Chill status, disk space, item counts, and key-frame pre-scan progress
+- `cargoctl state`: complete resident snapshot (large; prefer a specific list)
+- `cargoctl library`, `watchlist`, `subscriptions`, `ledger`, `theater`, `transfers`, `files`, `media`, `jobs`, `history`, `pending-trash` (including Theater hold summaries), `personal-catalog`: inspect individual snapshot lists
+- `cargoctl activity [--since <iso-date|12h|3d>] [--warnings]`: recent downloads, organizations, failures, and clean-up moves newest first (24 hours by default)
+- `cargoctl digest [--days <n>]`: summary of recent days (7 by default): landed titles, followed episodes, Watchlist availability, and unwatched titles waiting on disk
+- `cargoctl tonight --minutes <n> [--mood <light|tense|thoughtful|romantic|epic|scary>] [--limit <n>]`: picks unwatched titles on disk that fit your available time
+
+### Discover, metadata, trivia, Watchlist, and Import from Link
+
+- `cargoctl discover`: run the same query as Discover (`--kind movie|tv`, `--source trending|new|top|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>`, `--genre`, `--from`, `--to`, `--min-rating`, `--hide-library`, `--hide-watchlist`, `--show-watched`, `--search`, `--page`)
+- `cargoctl discover streamers [--kind movie|tv]` and `cargoctl discover networks`: regional streaming services and UK/BR/US TV networks with their IDs
+- `cargoctl imdb-lite ...`: inspect TMDB title details, seasons, search, genres, companies, people, recent, trending, and Cargo watchlist bookmarks (`bookmarks`, `save`, `remove`)
+- `cargoctl title-state <key>` and `cargoctl trivia <imdb-id> [--refresh]`: inspect one title's full state or cached IMDb trivia
+- `cargoctl not-interested [add|remove <typed-tmdb-key>]`: list, hide, or restore Discover titles
+- `cargoctl watched [--since <iso-date|12h|3d>]`: list viewing history newest first with event IDs, keys, episodes, source, and whether each title is on the SSD (`cargoctl history` stays the activity feed)
+- `cargoctl watched set <typed-tmdb-key> [S E] [--unwatched]`, `watched date <event-id> <iso-date>`, `watched remove <event-id>`: mark titles or episodes watched and edit viewing history dates
+- `cargoctl list-import extract <url>` and `cargoctl list-import confirm <url> <typed-tmdb-key>...`: extract titles from a public list URL and confirm selections within 30 minutes
+
+### My services
+
+- `cargoctl services`, `services set <provider-id>`, `services remove <provider-id>`: manage the streaming services you have in your resident's region
+- `cargoctl availability <typed-tmdb-key>`: check where one title streams in your region
+- `cargoctl watchlist-services`: group Watchlist titles by whether they stream on your services, on other services, or nowhere in your region
+
+### YouTube
+
+- `cargoctl youtube status`: check API key status plus `yt-dlp` (with version), `deno`, and `ffmpeg` availability
+- `cargoctl youtube key set` and `youtube key clear`: save (from stdin, such as `pbpaste | cargoctl youtube key set`) or clear your YouTube Data API v3 key in Keychain
+- `cargoctl youtube search <query>`, `youtube video <link or id>`, `youtube channel <id or @handle> [--page <token>]`: search YouTube, open video pages, or list 25 channel uploads per page
+- `cargoctl youtube discover [--row <id>] [--refresh]` and `youtube feedback <video id> <not-interested|fewer-channel|more>`: read and tune Cargo's private YouTube Discover mix
+- `cargoctl youtube seeds`, `youtube seed add <topic|@channel|playlist URL> [--boost] [--until <YYYY-MM-DD>]`, `youtube seed remove <id>`: manage Discover seeds
+- `cargoctl youtube play <link or id> [--screen <name or id>]`: stream a video or live stream through the resident without downloading
+- `cargoctl youtube get <link or id>` and `youtube jobs`: download a video to the `YouTube` shelf and monitor download progress
+- `cargoctl youtube follow <id or @handle>`, `youtube unfollow <id or @handle>`, `youtube following`: follow channels for automatic new-upload downloads
+
+### Library, shelves, health, and clean-up
+
+- `cargoctl library find <text>`, `library show <library-id>`, `library files <library-id>`: search library titles, inspect details, or list exact media filenames
+- `cargoctl disk`: volume free/total space, shelf sizes, growth forecast, largest titles, and `theaterCache` (`<libraryRoot>/.cargo-cache/theater` path and size)
+- `cargoctl shelves`, `shelves add`, `shelves set` (`--symbol`, `--home on|off`, `--keep on|off`, `--sort added|oldest|title|year|default`), `shelves remove`, `shelves move <library-id> <shelf-id|default> [--yes]`: inspect and manage shelves (moves movies, shows, or downloaded YouTube videos to another video shelf; `default` is refused for videos)
+- `cargoctl cleanup [status]`, `cleanup run [--dry-run]`, `cleanup keep <library-id>`, `cleanup unkeep <library-id>`: inspect or run watched clean-up and Keep Forever flags
+- `cargoctl trash <library-id>`, `trash confirm <plan-id>`, `trash cancel <request-id>`: two-step library Trash plan and cancelation
+- `cargoctl health [--title <id>]`, `health subtitles <library-id>`: inspect File Health findings and fetch missing subtitles
+
+### Acquisition, Following, and Calendar feed
+
+- `cargoctl get <title-key> [--season <n> [--episode <n>]] [--pick <n>] [--confirm] [--force]`: preview ranked Chill releases or send one to Put.io
+- `cargoctl search-releases <query>` and `cargoctl send-release <magnet or URL> [--title <text>] [--watchlist <imdb-id>]`: manual Chill search and release hand-off
+- `cargoctl transfer retry|cancel <transfer-id>`, `transfer add <magnet-or-url>`, `transfer clean`: manage Put.io transfers
+- `cargoctl inbox`, `inbox organize <id>`, `inbox skip <id>`, `inbox clear-failed`: manage `_Inbox` downloads
+- `cargoctl subscriptions add-series|add-feed|pause|resume|remove` and `cargoctl ledger set <imdb-id> <season> <episode> <state>`: manage followed series/feeds and episode states
+- `cargoctl calendar [status|url|rotate|revoke|check]`: inspect or control the Apple Calendar feed and check Watchlist digital releases
+
+### Playback, screens, pairing, devices, and Theater
+
+- `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens
+- `cargoctl streams`, `playback check <library-id> [--season <n> --episode <n>]`, `playback errors`, `playback report [--since 7d]`: inspect live delivery, decode health, and session stall reports
+- `cargoctl markers <library-id> [--season <n> --episode <n>] [--fresh]`: inspect Skip Intro and Skip Credits segments
+- `cargoctl players`, `players commands`, `player <screen-name-or-id> <action>`, `handoff <from> <to>`, `wake <screen-name-or-id>`: inspect screens, control playback (`play ITEM [S E] [AT]` using a Library ID, IMDb ID, typed TMDB key, or title name, defaulting to next unwatched episode or resume point and returning candidates when multiple match; plus `pause`, `resume`, `seek`, `skip`, `subtitle`, `off`, `audio`, `next`, `stop`, `sleep`), view command receipts, and wake Apple TVs
+- `cargoctl pairing`, `pairing approve <code>`, `pairing deny <code>`, `screens`: manage Apple TV pairing requests and wake links
+- `cargoctl theater share|update|revoke|remove` and `theater funnel status|enable|disable`: manage expiring Theater links and Tailscale Funnel
+
+### Settings, direct commands, and logs
+
+- `cargoctl settings`, `settings keys`, `settings set <name> <value>`, `settings secret set|clear <name>`: inspect and change resident settings and Keychain secrets (secrets read from prompt or stdin only)
+- `cargoctl refresh`, `command '<json>'`, `local [key]`, `putio files|transfers|events|trash`, `logs [minutes]`
+
+### Examples
+
+```sh
+cargoctl status
+cargoctl library find "Arrival"
+cargoctl watched --since 30d
+cargoctl tonight --minutes 110 --mood thoughtful
+cargoctl discover --kind movie --source chart:top250 --min-rating 8
+cargoctl get tmdb:movie:1064213 --confirm
+cargoctl youtube search "Blender Open Movie"
+cargoctl player "Living Room" play "Severance"
+cargoctl handoff "Living Room" "iPhone"
+cargoctl settings set cleanup.wait-days 14
+pbpaste | cargoctl youtube key set
+```
+
+## MCP server (`cargo-mcp`)
+
+`cargo-mcp` exposes all 75 tools to local MCP clients (such as Claude Desktop, Claude Code, or other stdio MCP hosts) over newline-delimited JSON-RPC. Each tool maps directly to `cargoctl` through the same shared implementation.
+
+For safety, `cargo_settings` cannot read or change Keychain secrets (use `cargoctl settings secret` in a terminal), and `cargo_paired_devices` lists paired devices without revoking them (use `cargoctl devices revoke`).
+
+Configure your MCP client to run `~/.local/bin/cargo-mcp`:
+
+```json
+{
+  "mcpServers": {
+    "cargo": {
+      "command": "/Users/you/.local/bin/cargo-mcp"
+    }
+  }
+}
+```
+
+Available tools:
+
+- **Status, activity, and curation:** `cargo_status`, `cargo_list`, `cargo_state`, `cargo_activity`, `cargo_digest`, `cargo_tonight`
+- **Discover, metadata, and Watchlist:** `cargo_discover`, `cargo_discover_streamers`, `cargo_discover_networks`, `cargo_imdb_lite_title`, `cargo_imdb_lite_season`, `cargo_imdb_lite_search`, `cargo_imdb_lite_companies`, `cargo_imdb_lite_genres`, `cargo_imdb_lite_recent`, `cargo_imdb_lite_trending`, `cargo_imdb_lite_people`, `cargo_imdb_lite_bookmarks`, `cargo_title_state`, `cargo_title_trivia`, `cargo_not_interested`, `cargo_history`, `cargo_watched`, `cargo_viewing_entry`, `cargo_list_import`
+- **My services:** `cargo_services`, `cargo_availability`, `cargo_watchlist_services`
+- **YouTube:** `cargo_youtube_status`, `cargo_youtube_search`, `cargo_youtube_video`, `cargo_youtube_channel`, `cargo_youtube_discover`, `cargo_youtube_feedback`, `cargo_youtube_seeds`, `cargo_youtube_seed_add`, `cargo_youtube_seed_remove`, `cargo_youtube_play`, `cargo_youtube_get`, `cargo_youtube_jobs`, `cargo_youtube_follow`, `cargo_youtube_unfollow`, `cargo_youtube_following`
+- **Library and clean-up:** `cargo_library`, `cargo_shelves`, `cargo_disk`, `cargo_cleanup`, `cargo_health`, `cargo_trash`
+- **Acquisition, Following, and Calendar:** `cargo_get`, `cargo_search_releases`, `cargo_send_release`, `cargo_transfer`, `cargo_inbox`, `cargo_subscriptions`, `cargo_ledger`, `cargo_calendar`
+- **Playback, screens, and pairing:** `cargo_streams`, `cargo_playback`, `cargo_markers`, `cargo_players`, `cargo_player_commands`, `cargo_player`, `cargo_handoff`, `cargo_pairing`, `cargo_paired_devices`, `cargo_screens`, `cargo_wake`
+- **Theater:** `cargo_theater`
+- **Settings, direct commands, and logs:** `cargo_settings`, `cargo_refresh`, `cargo_command`, `cargo_local`, `cargo_putio`, `cargo_logs`
+
+For standalone terminal lookups without launching Cargo, see the [IMDb Lite tool](../imdb-lite/README.md).
