@@ -207,7 +207,10 @@ mz runs the release cut. Agents never run it, never tag and never change
   keeps only its SHA-256 in `state.json`. Never store, return or log a raw
   device token after the one response that hands it out. The shared resident
   token still opens the API for old clients until mz rotates it, and the
-  resident records which clients still use it. `cargoctl` signs every call
+  resident records which clients still use it. The shared token cannot
+  approve or deny a screen (`/v1/pairing/approve`, `/v1/pairing/deny`): only a
+  device token or the CLI token can (`CargoRemoteAPIRouter.mayDecidePairing`,
+  #358). `cargoctl` signs every call
   with the CLI token. Listing and Revoke are local only
   (`/v1/local/devices`, CLI token): `cargo-mcp` lists paired devices but never
   revokes one. Revoke also ends every playback session the

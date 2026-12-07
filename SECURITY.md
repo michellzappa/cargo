@@ -12,7 +12,8 @@ within a week.
 - The Mac resident's remote API (`/v1/...`) over Tailscale: pairing, the
   token of each paired device and the shared resident token, the commands a
   paired client can send. The resident stores only a hash of each device
-  token.
+  token. Only a device token or the CLI token can approve or deny a screen;
+  the shared token cannot.
 - Theater links: what a link can serve, link expiry and revocation.
 - Credentials: the Put.io token, the OpenSubtitles password and client tokens
   in the Keychain. They must never reach the state file, logs or the wire.
@@ -28,6 +29,13 @@ within a week.
 - An attacker who already controls the Mac that runs the resident, or the
   person's tailnet.
 - Files the person adds to their own library.
+
+## After a token rotation
+
+Rotation stops only the shared token. A device paired before the rotation
+keeps its own token. After you rotate the shared token, check the paired
+devices in Settings > Devices on the Mac (or `cargoctl devices paired`) and
+revoke every device you do not know.
 
 ## How the repo checks
 

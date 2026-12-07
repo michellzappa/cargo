@@ -109,6 +109,8 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
     case pairingFull
     case pairingNotFound
     case pairingCodeMismatch
+    /// Approve and deny need a device token or the CLI token (#358).
+    case pairingNeedsDeviceToken
     case pairedDeviceNotFound
     case commandFailed(String)
     case metadataUnavailable
@@ -148,6 +150,11 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
             (404, "pairing_not_found", "No open pairing request matches. It may have expired.")
         case .pairingCodeMismatch:
             (409, "pairing_code_mismatch", "The code does not match that pairing request.")
+        case .pairingNeedsDeviceToken:
+            (
+                403, "pairing_needs_device_token",
+                "This device still uses the old shared token, so it cannot add screens. Pair it again with a new pairing link from Cargo on the Mac, or approve the screen on the Mac."
+            )
         case .pairedDeviceNotFound:
             (404, "paired_device_not_found", "No paired device has that ID. Run cargoctl devices paired.")
         case .commandFailed(let message):
@@ -450,6 +457,7 @@ final class CargoRemoteAPIRouter {
             return try pollPairing(request, requestID: requestID)
         case "/v1/pairing/approve", "/v1/pairing/deny":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            guard Self.mayDecidePairing(caller(of: request)) else { throw CargoRemoteAPIError.pairingNeedsDeviceToken }
             return try decidePairing(request, approve: request.path.hasSuffix("approve"), requestID: requestID)
         case "/v1/players":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
@@ -1480,6 +1488,17 @@ final class CargoRemoteAPIRouter {
         if let device = pairedDevices.device(forToken: presented) { return .device(device.id) }
         if !token.isEmpty, constantTimeEquals(presented, token) { return .sharedToken }
         return nil
+    }
+
+    /// Who may approve or deny a screen: a paired device with its own token, or
+    /// `cargoctl` on this Mac. The shared token may not (#358). A holder of a
+    /// leaked shared token could otherwise approve its own request and get a
+    /// device token that outlives a rotation.
+    nonisolated static func mayDecidePairing(_ caller: CargoAPICaller?) -> Bool {
+        switch caller {
+        case .device, .localCLI: true
+        case .sharedToken, nil: false
+        }
     }
 
     /// Records last seen for a device, and which clients still use the shared token.

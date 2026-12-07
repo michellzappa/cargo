@@ -112,13 +112,19 @@ final class ScreenPairingTests: XCTestCase {
 
     // MARK: Router
 
+    /// A paired phone's own token. Only a device token or the CLI token decides a pairing (#358).
+    private var phoneToken = ""
+
     private func makeRouter(store: CargoScreenPairingStore) -> CargoRemoteAPIRouter {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ScreenPairingTests-\(UUID().uuidString)", isDirectory: true)
         let coordinator = CargoCoordinator(store: CargoStore(stateURL: directory.appendingPathComponent("state.json")))
+        let devices = CargoPairedDevices()
+        phoneToken = devices.issue(name: "Phone", platform: "iOS", method: .pairingLink).token
         return CargoRemoteAPIRouter(
             controller: CargoRemoteController(coordinator: coordinator),
             token: "resident-token",
+            pairedDevices: devices,
             presenceRegistry: CargoRemotePresenceRegistry(residentName: "Test Mac"),
             screenPairings: store
         )
@@ -126,11 +132,14 @@ final class ScreenPairingTests: XCTestCase {
 
     private func call(
         _ router: CargoRemoteAPIRouter, _ method: String, _ path: String,
-        body: String = "", token: Bool = false, address: String = "10.0.0.9"
+        body: String = "", token: Bool = false, sharedToken: Bool = false, address: String = "10.0.0.9"
     ) async throws -> (status: Int, json: [String: Any]) {
+        var headers: [String: String] = [:]
+        if token { headers["authorization"] = "Bearer \(phoneToken)" }
+        if sharedToken { headers["authorization"] = "Bearer resident-token" }
         let response = await router.handle(CargoAPIRequest(
             method: method, uri: path,
-            headers: token ? ["authorization": "Bearer resident-token"] : [:],
+            headers: headers,
             body: Data(body.utf8), remoteAddress: address
         ))
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: response.body) as? [String: Any])
@@ -162,6 +171,15 @@ final class ScreenPairingTests: XCTestCase {
         let list = try await call(router, "GET", "/v1/pairing/requests", token: true)
         XCTAssertEqual((list.json["data"] as? [[String: Any]])?.count, 1)
         XCTAssertNil((list.json["data"] as? [[String: Any]])?.first?["secret"])
+
+        // The shared token lists but cannot decide (#358).
+        let sharedApprove = try await call(router, "POST", "/v1/pairing/approve", body: #"{"code":"424242"}"#, sharedToken: true)
+        XCTAssertEqual(sharedApprove.status, 403)
+        XCTAssertEqual((sharedApprove.json["error"] as? [String: Any])?["code"] as? String, "pairing_needs_device_token")
+        let sharedDeny = try await call(router, "POST", "/v1/pairing/deny", body: #"{"code":"424242"}"#, sharedToken: true)
+        XCTAssertEqual(sharedDeny.status, 403)
+        let stillWaiting = try await call(router, "POST", "/v1/pairing/poll", body: pollBody)
+        XCTAssertEqual((stillWaiting.json["data"] as? [String: Any])?["state"] as? String, "pending")
 
         let approve = try await call(router, "POST", "/v1/pairing/approve", body: #"{"code":"424242"}"#, token: true)
         XCTAssertEqual(approve.status, 200)
