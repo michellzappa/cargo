@@ -1366,6 +1366,21 @@
       }
     },
     {
+      "id": "extensions",
+      "name": "Extensions (cargo.ext.v1): register, catalogs, title actions, jobs and hooks",
+      "area": "Settings and pairing",
+      "owner": "CargoExtension (CargoRemoteKit), resident CargoExtensionRegistry and /v1/extensions",
+      "surfaces": {
+        "mac": "planned",
+        "ios": "planned",
+        "tv": "planned",
+        "cli": "ships"
+      },
+      "refs": [
+        "cargo#398"
+      ]
+    },
+    {
       "id": "diagnostics",
       "name": "Streams, devices, CPU and connection quality",
       "area": "Diagnostics",

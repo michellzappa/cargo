@@ -61,6 +61,20 @@ final class KeychainStore {
     }
 
 
+    /// The bearer token of one cargo.ext.v1 extension. Only the Keychain holds it: never
+    /// state.json, a snapshot or a log.
+    func readExtensionToken(id: String) -> String? { read(account: Self.extensionTokenAccount(id)) }
+    func saveExtensionToken(_ token: String, id: String) throws {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            try delete(account: Self.extensionTokenAccount(id))
+        } else {
+            try save(trimmed, account: Self.extensionTokenAccount(id))
+        }
+    }
+    func deleteExtensionToken(id: String) throws { try delete(account: Self.extensionTokenAccount(id)) }
+    static func extensionTokenAccount(_ id: String) -> String { "extension-token-\(id)" }
+
     func readRemoteAPIToken() -> String? { read(account: remoteAPIAccount) }
 
     func readLocalCLIToken() -> String? { read(account: localCLIAccount) }
@@ -229,3 +243,12 @@ final class KeychainStore {
         }
     }
 }
+
+/// Where the extension registry keeps tokens. `KeychainStore` in the app, a memory store in tests.
+protocol CargoExtensionTokenStore: AnyObject {
+    func readExtensionToken(id: String) -> String?
+    func saveExtensionToken(_ token: String, id: String) throws
+    func deleteExtensionToken(id: String) throws
+}
+
+extension KeychainStore: CargoExtensionTokenStore {}

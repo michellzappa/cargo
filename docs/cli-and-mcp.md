@@ -77,6 +77,18 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 - `cargoctl subscriptions check [<id>]`: Check now. The resident reads the schedule and the aired episodes of one followed series, or of all, and sends each episode that is due through Chill to Put.io. MCP: `cargo_subscriptions` with action `check`, or `cargo_command` with `checkSubscriptions {id?}`
 - `cargoctl calendar [status|url|rotate|revoke|check]`: inspect or control the Apple Calendar feed and check Watchlist digital releases
 
+### Extensions (cargo.ext.v1)
+
+Extensions are local HTTP services that add Discover catalogs, title actions, jobs and hooks ([ADR 0004](adr/0004-generalization-and-extensions.md)). The resident keeps the URL in `state.json` and the token in the Keychain. Clients and `cargoctl extensions` never show either.
+
+- `cargoctl extensions [list]`: each extension with its ID, name, version, online state, last error, catalogs, title actions, jobs and hooks
+- `cargoctl extensions add <url> [--token] [--allow-remote]`: read the manifest at the URL and register the extension. `--token` reads the bearer token from a hidden prompt or from stdin, never from an argument. A host that is not this Mac needs `--allow-remote`. The same manifest ID again replaces the registration
+- `cargoctl extensions remove <id>`: remove the extension and delete its token
+- `cargoctl extensions refresh [id]`: read the manifest and the jobs again
+- `cargoctl extensions jobs`: the jobs the extensions report, active first. `cargoctl jobs` stays the Put.io download list
+- `cargoctl extensions job <extID>:<jobID> retry|cancel|remove`: send one job action to its extension
+- `cargoctl status` counts `extensions`, `externalJobs` and `inboxItems`
+
 ### Playback, screens, pairing, devices, and Theater
 
 - `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens (`devices paired` also shows the failed sign-ins)
@@ -109,9 +121,9 @@ pbpaste | cargoctl youtube key set
 
 ## MCP server (`cargo-mcp`)
 
-`cargo-mcp` exposes all 76 tools to local MCP clients (such as Claude Desktop, Claude Code, or other stdio MCP hosts) over newline-delimited JSON-RPC. Each tool maps directly to `cargoctl` through the same shared implementation.
+`cargo-mcp` exposes all 78 tools to local MCP clients (such as Claude Desktop, Claude Code, or other stdio MCP hosts) over newline-delimited JSON-RPC. Each tool maps directly to `cargoctl` through the same shared implementation.
 
-For safety, `cargo_settings` cannot read or change Keychain secrets (use `cargoctl settings secret` in a terminal), and `cargo_paired_devices` lists paired devices without revoking them (use `cargoctl devices revoke`).
+For safety, `cargo_settings` cannot read or change Keychain secrets (use `cargoctl settings secret` in a terminal), and `cargo_paired_devices` lists paired devices without revoking them (use `cargoctl devices revoke`). `cargo_extensions` lists, refreshes and adds an extension without a token on this Mac only. It cannot set a token or remove an extension (use `cargoctl extensions add <url> --token` and `cargoctl extensions remove`).
 
 Configure your MCP client to run `~/.local/bin/cargo-mcp`:
 
@@ -133,6 +145,7 @@ Available tools:
 - **YouTube:** `cargo_youtube_status`, `cargo_youtube_search`, `cargo_youtube_video`, `cargo_youtube_channel`, `cargo_youtube_discover`, `cargo_youtube_feedback`, `cargo_youtube_seeds`, `cargo_youtube_seed_add`, `cargo_youtube_seed_remove`, `cargo_youtube_play`, `cargo_youtube_get`, `cargo_youtube_jobs`, `cargo_youtube_follow`, `cargo_youtube_unfollow`, `cargo_youtube_following`
 - **Library and clean-up:** `cargo_library`, `cargo_shelves`, `cargo_disk`, `cargo_cleanup`, `cargo_health`, `cargo_trash`
 - **Acquisition, Following, and Calendar:** `cargo_get`, `cargo_search_releases`, `cargo_send_release`, `cargo_transfer`, `cargo_inbox`, `cargo_subscriptions`, `cargo_ledger`, `cargo_calendar`
+- **Extensions:** `cargo_extensions`, `cargo_jobs`
 - **Playback, screens, and pairing:** `cargo_streams`, `cargo_playback`, `cargo_markers`, `cargo_players`, `cargo_player_commands`, `cargo_player`, `cargo_handoff`, `cargo_pairing`, `cargo_paired_devices`, `cargo_screens`, `cargo_wake`
 - **Theater:** `cargo_theater`
 - **Settings, direct commands, and logs:** `cargo_settings`, `cargo_refresh`, `cargo_command`, `cargo_local`, `cargo_putio`, `cargo_logs`

@@ -643,6 +643,8 @@ struct CargoState: Codable, Sendable {
     var knownScreens: [CargoKnownScreen] = []
     /// Paired devices with the SHA-256 of each device token, never the token.
     var pairedDevices = CargoPairedDevicesState()
+    /// cargo.ext.v1 extensions on this resident. Their tokens live in the Keychain, never here.
+    var registeredExtensions: [CargoRegisteredExtension] = []
     var settings: CargoSettings
     var lastUpdated: Date
 
@@ -759,6 +761,7 @@ struct CargoState: Codable, Sendable {
         )
         knownScreens = try container.decodeIfPresent([CargoKnownScreen].self, forKey: .knownScreens) ?? []
         pairedDevices = try container.decodeIfPresent(CargoPairedDevicesState.self, forKey: .pairedDevices) ?? .init()
+        registeredExtensions = try container.decodeIfPresent([CargoRegisteredExtension].self, forKey: .registeredExtensions) ?? []
         settings = try container.decodeIfPresent(CargoSettings.self, forKey: .settings) ?? .default
         lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
     }
@@ -822,6 +825,7 @@ struct CargoState: Codable, Sendable {
         case playbackProgress
         case knownScreens
         case pairedDevices
+        case registeredExtensions
         case settings
         case lastUpdated
     }

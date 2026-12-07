@@ -243,6 +243,17 @@ enum CargoCLI {
       inbox skip <id>          move one waiting file to the macOS Trash and remove its entry
       inbox clear-failed       remove the failed entries
       inbox scan               look at the Inbox now and organize what the settings allow
+      extensions [list]        the cargo.ext.v1 extensions on the resident: ID, name, online state, catalogs, title
+                               actions, jobs and hooks. Never a URL or a token.
+      extensions add <url> [--token] [--allow-remote]
+                               read the manifest at the URL (http://127.0.0.1:<port>) and register the extension.
+                               --token reads its bearer token from a hidden prompt or from stdin, never from an
+                               argument, and saves it in the Keychain. A host that is not this Mac needs --allow-remote.
+      extensions remove <id>   remove an extension and delete its token
+      extensions refresh [id]  read the manifest and the jobs again, of one extension or of all
+      extensions jobs          the jobs the extensions report, active first
+      extensions job <extID>:<jobID> retry|cancel|remove
+                               send one job action to its extension
       settings                 every resident setting, and for each secret only "set" or "not set"
       settings keys            the setting and secret names, with the values each takes
       settings set <name> <value>
@@ -366,6 +377,9 @@ enum CargoCLI {
         }
         if command == "settings" {
             return try await handleSettings(Array(arguments.dropFirst()))
+        }
+        if command == "extensions" {
+            return try await handleExtensions(Array(arguments.dropFirst()), options: options)
         }
         if command == "inbox" {
             return try await handleInbox(Array(arguments.dropFirst()), options: options)
@@ -950,7 +964,10 @@ enum CargoCLI {
             ("media", "mediaFiles"),
             ("library", "library"),
             ("subscriptions", "subscriptions"),
-            ("ledger", "episodeLedger")
+            ("ledger", "episodeLedger"),
+            ("extensions", "extensions"),
+            ("externalJobs", "externalJobs"),
+            ("inboxItems", "inboxItems")
         ] {
             counts[name] = (snapshot[key] as? [Any])?.count ?? 0
         }
@@ -1514,6 +1531,108 @@ enum CargoCLI {
             return try await sendCommand(.clearFailedJobs)
         default:
             throw Failure(message: "Use cargoctl inbox, inbox scan, inbox organize <id>, inbox skip <id> or inbox clear-failed.")
+        }
+    }
+
+    // MARK: - Extensions
+
+    enum ExtensionCommand: Equatable {
+        case list
+        case add(url: String, readsToken: Bool, allowNonLoopback: Bool)
+        case remove(id: String)
+        case refresh(id: String?)
+        case jobs
+        case jobAction(extensionID: String, jobID: String, action: CargoExtensionJobAction)
+    }
+
+    /// `extensions [list] | add <url> [--token] [--allow-remote] | remove <id> | refresh [id] | jobs
+    /// | job <extID>:<jobID> <action>`. Pure, so tests can call it.
+    static func parseExtensionCommand(_ arguments: [String]) throws -> ExtensionCommand {
+        let addUsage = "Use cargoctl extensions add <url> [--token] [--allow-remote]. --token reads the token from stdin."
+        guard let subcommand = arguments.first else { return .list }
+        let rest = Array(arguments.dropFirst())
+        switch subcommand {
+        case "list" where rest.isEmpty:
+            return .list
+        case "add":
+            var url: String?
+            var readsToken = false
+            var allowRemote = false
+            for argument in rest {
+                switch argument {
+                case "--token": readsToken = true
+                case "--allow-remote": allowRemote = true
+                default:
+                    guard !argument.hasPrefix("-"), url == nil else { throw Failure(message: addUsage) }
+                    url = argument
+                }
+            }
+            guard let url, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw Failure(message: addUsage)
+            }
+            return .add(url: url, readsToken: readsToken, allowNonLoopback: allowRemote)
+        case "remove":
+            guard rest.count == 1, CargoExtensionProtocol.isValidIdentifier(rest[0]) else {
+                throw Failure(message: "Use cargoctl extensions remove <id>. Run cargoctl extensions for the IDs.")
+            }
+            return .remove(id: rest[0])
+        case "refresh":
+            guard rest.count <= 1, rest.allSatisfy(CargoExtensionProtocol.isValidIdentifier) else {
+                throw Failure(message: "Use cargoctl extensions refresh [id].")
+            }
+            return .refresh(id: rest.first)
+        case "jobs" where rest.isEmpty:
+            return .jobs
+        case "job":
+            let usage = "Use cargoctl extensions job <extID>:<jobID> retry|cancel|remove. Run cargoctl extensions jobs for the IDs."
+            guard rest.count == 2 else { throw Failure(message: usage) }
+            let parts = rest[0].split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2,
+                  CargoExtensionProtocol.isValidIdentifier(parts[0]),
+                  CargoExtensionProtocol.isValidIdentifier(parts[1]),
+                  let action = CargoExtensionJobAction(rawValue: rest[1]) else {
+                throw Failure(message: usage)
+            }
+            return .jobAction(extensionID: parts[0], jobID: parts[1], action: action)
+        default:
+            throw Failure(message: "Use cargoctl extensions, extensions add, remove, refresh, jobs or job. Run cargoctl help.")
+        }
+    }
+
+    private static func handleExtensions(_ arguments: [String], options: ListOptions) async throws -> Any? {
+        let encoder = JSONEncoder()
+        func manage(_ request: CargoLocalExtensionsRequest) async throws -> Any {
+            try await residentData(
+                path: CargoRemoteAPIRouter.localExtensionsPath, method: "POST",
+                body: try encoder.encode(request), timeout: 30, localOnly: true
+            )
+        }
+        switch try parseExtensionCommand(arguments) {
+        case .list:
+            return filtered(try await residentData(path: "/v1/extensions"), options: options)
+        case .add(let url, let readsToken, let allowNonLoopback):
+            var token: String?
+            if readsToken {
+                guard !CargoMCP.isInvocation else {
+                    throw Failure(message: "cargo-mcp cannot set an extension token. Run cargoctl extensions add <url> --token in a terminal.")
+                }
+                token = try readSecret(prompt: "Extension token: ").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard token?.isEmpty == false else { throw Failure(message: "The token is empty.") }
+            }
+            return try await manage(CargoLocalExtensionsRequest(
+                action: .add, url: url, token: token, allowNonLoopback: allowNonLoopback
+            ))
+        case .remove(let id):
+            return try await manage(CargoLocalExtensionsRequest(action: .remove, id: id))
+        case .refresh(let id):
+            return filtered(try await manage(CargoLocalExtensionsRequest(action: .refresh, id: id)), options: options)
+        case .jobs:
+            return filtered(try await residentData(path: "/v1/extensions/jobs"), options: options)
+        case .jobAction(let extensionID, let jobID, let action):
+            return try await residentData(
+                path: "/v1/extensions/\(extensionID)/jobs/\(jobID)/action", method: "POST",
+                body: try encoder.encode(CargoExtensionJobActionRequest(action: action)), timeout: 30
+            )
         }
     }
 

@@ -1315,6 +1315,53 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_extensions",
+            description: "The cargo.ext.v1 extensions on the resident: local HTTP services that add Discover catalogs, title actions, jobs and hooks. list returns each extension with its online state and capabilities, never a URL or a token. refresh reads the manifests and jobs again. add registers the extension at a URL on this Mac (http://127.0.0.1:<port>) without a token: an extension that needs a token is added with cargoctl extensions add <url> --token in a terminal. This tool cannot remove an extension.",
+            properties: listOptions.merging([
+                "action": ["type": "string", "enum": ["list", "refresh", "add"]],
+                "id": ["type": "string", "description": "Extension ID. Optional for refresh."],
+                "url": ["type": "string", "description": "Extension base URL. Required for add."]
+            ]) { $1 },
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "list"
+                switch action {
+                case "list":
+                    return ["extensions", "list"] + options(input)
+                case "refresh":
+                    return ["extensions", "refresh"] + ((input["id"] as? String).map { [$0] } ?? []) + options(input)
+                case "add":
+                    guard let url = input["url"] as? String, !url.isEmpty else { throw InvalidArguments(message: "add requires url.") }
+                    return ["extensions", "add", url]
+                default:
+                    throw InvalidArguments(message: "Unknown extensions action \(action).")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_jobs",
+            description: "The jobs that the resident's extensions report (imports, syncs), active first, each with its extension, state, progress and the actions it allows. retry, cancel and remove send that action for one job to its extension. These are not the Put.io Inbox jobs: cargo_inbox lists those.",
+            properties: listOptions.merging([
+                "action": ["type": "string", "enum": ["list", "retry", "cancel", "remove"]],
+                "job": ["type": "string", "description": "<extID>:<jobID> from list. Required for retry, cancel and remove."]
+            ]) { $1 },
+            required: [],
+            arguments: { input in
+                let action = input["action"] as? String ?? "list"
+                switch action {
+                case "list":
+                    return ["extensions", "jobs"] + options(input)
+                case "retry", "cancel", "remove":
+                    guard let job = input["job"] as? String, !job.isEmpty else {
+                        throw InvalidArguments(message: "\(action) requires job.")
+                    }
+                    return ["extensions", "job", job, action]
+                default:
+                    throw InvalidArguments(message: "Unknown jobs action \(action).")
+                }
+            }
+        ),
+        Tool(
             name: "cargo_settings",
             description: "Resident settings: library folder, Inbox folder, Put.io refresh, IMDb watchlist link, automation, subtitles, clean-up rules, notifications and Theater defaults. read returns every setting and, for each token, key and password, only set or not set. keys lists the names and the values each takes. set changes one setting and refuses a bad value. This tool cannot read or change a secret: mz sets those with cargoctl settings secret in a terminal.",
             properties: [

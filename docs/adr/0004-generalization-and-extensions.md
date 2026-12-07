@@ -418,14 +418,30 @@ Add commands to `cargoctl` first, then expose matching tools in `cargo-mcp`
 and `cargo_inbox` already shipped in #294 and #348):
 
 ```sh
-cargoctl extensions list
-cargoctl extensions add http://127.0.0.1:41200 [--token <secret>]
+cargoctl extensions [list]
+cargoctl extensions add http://127.0.0.1:41200 [--token] [--allow-remote]
 cargoctl extensions remove <id>
-cargoctl extensions refresh
-cargoctl jobs
-cargoctl job <extID>:<jobID> cancel|retry|remove
+cargoctl extensions refresh [id]
+cargoctl extensions jobs
+cargoctl extensions job <extID>:<jobID> cancel|retry|remove
 cargoctl inbox scan
 ```
+
+What step 2 (#396) shipped differs from the plan above in these points:
+
+- `cargoctl jobs` already lists the Put.io download jobs, so the extension jobs are
+  `cargoctl extensions jobs` and `cargoctl extensions job`.
+- `--token` takes no value. It reads the token from a hidden prompt or stdin, so the
+  token never shows in `ps` or the shell history.
+- Add, remove and refresh go through the local-only route `/v1/local/extensions`
+  (CLI token, loopback), like settings and devices. Paired clients only list, read
+  catalogs, run title actions and send job actions.
+- `cargo_extensions` (MCP) lists, refreshes and adds an extension on this Mac without a
+  token. It cannot set a token, add a remote host or remove an extension.
+- The resident sends `library.imported`, `watchlist.added`, `watchlist.removed` and
+  `playback.completed`. `playback.started`, `paused` and `stopped` are not sent yet.
+- The snapshot carries `extensions`, `externalJobs` and `inboxItems` as optional fields,
+  so an older resident decodes unchanged.
 
 ## Mapping existing features and reference extensions
 

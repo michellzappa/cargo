@@ -193,6 +193,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Notifications for meaningful changes | ✓ | – | – | – |  |
 | Full keyboard navigation | ✓ | – | – | – | cargo#185 |
 | Connection status, reconnect and toasts | ✓ | ✓ | ✓ | – |  |
+| Extensions (cargo.ext.v1): register, catalogs, title actions, jobs and hooks | ○ | ○ | ○ | ✓ | cargo#398 |
 
 ## Diagnostics
 

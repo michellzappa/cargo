@@ -227,6 +227,9 @@ final class CargoRemoteAPIRouter {
     static let localDevicesRevokePath = "/v1/local/devices/revoke"
     /// The calendar feed URL and its token for `cargoctl calendar`. The token travels in the answer, so this route is local-only.
     static let localCalendarPath = "/v1/local/calendar"
+    /// Add, remove and refresh cargo.ext.v1 extensions. A token travels in the body, and an extension URL
+    /// is a resident decision, so this route is local-only.
+    static let localExtensionsPath = "/v1/local/extensions"
     private let encoder: JSONEncoder
     private let decoder = JSONDecoder()
     private let eventFeed: CargoRemoteEventFeed
@@ -356,6 +359,11 @@ final class CargoRemoteAPIRouter {
                 // A paired client's token never opens this route.
                 guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
                 response = try localDevices(request, requestID: requestID)
+            } else if request.path == Self.localExtensionsPath {
+                // A paired client's token never opens this route. It carries extension tokens in.
+                guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
+                response = try await localExtensions(request, requestID: requestID)
+                snapshotCache.removeAll()
             } else if request.path == Self.localCalendarPath {
                 // A paired client's token never opens this route. Its answer can hold the feed token.
                 guard isLocalCLIAuthorized(request) else { throw CargoRemoteAPIError.unauthorized }
@@ -383,7 +391,10 @@ final class CargoRemoteAPIRouter {
                 if let caller { noteUse(by: caller, request: request) }
                 response = try await route(request, requestID: requestID)
                 // A command answers before every change it starts has published.
-                if request.path == "/v1/commands" || request.path == "/v1/inbox/scan" { snapshotCache.removeAll() }
+                if request.path == "/v1/commands" || request.path == "/v1/inbox/scan"
+                    || request.path.hasPrefix("/v1/extensions/") {
+                    snapshotCache.removeAll()
+                }
             }
         } catch let error as CargoRemoteAPIError {
             response = failure(error, requestID: requestID)
@@ -742,12 +753,91 @@ final class CargoRemoteAPIRouter {
         case "/v1/list-import/confirm":
             let payload = try imdbLiteRequest(CargoListImportConfirmRequest.self, from: request, maxBytes: 32_768)
             return success(try controller.listImportConfirm(payload, clientID: clientID), requestID: requestID)
+        case "/v1/extensions":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(try extensionsProvider().listExtensions(), requestID: requestID)
+        case "/v1/extensions/jobs":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(try extensionsProvider().extensionJobs(), requestID: requestID)
+        case let path where path.hasPrefix("/v1/extensions/"):
+            return try await extensionSubroute(request, requestID: requestID)
         case "/v1/commands":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await command(request, requestID: requestID, clientID: clientID)
         default:
             throw CargoRemoteAPIError.notFound
         }
+    }
+
+    // MARK: - Extensions (cargo.ext.v1)
+
+    private func extensionsProvider() throws -> CargoRemoteExtensionsProviding {
+        guard let provider = controller as? CargoRemoteExtensionsProviding else { throw CargoRemoteAPIError.notFound }
+        return provider
+    }
+
+    private func extensionBody<Body: Decodable>(_ type: Body.Type, from request: CargoAPIRequest, maxBytes: Int) throws -> Body {
+        guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+        guard request.body.count <= maxBytes else { throw CargoRemoteAPIError.requestTooLarge }
+        guard let payload = try? decoder.decode(type, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a valid extension request.")
+        }
+        return payload
+    }
+
+    /// `POST /v1/extensions/{extID}/catalogs/{catalogID}`, `.../actions/{actionID}/options`,
+    /// `.../actions/{actionID}/run` and `.../jobs/{jobID}/action`. Each ID must pass
+    /// `CargoExtensionProtocol.isValidIdentifier`, so no segment can escape the extension.
+    private func extensionSubroute(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        let suffix = String(request.path.dropFirst("/v1/extensions/".count))
+        let segments = suffix.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard segments.count == 3 || segments.count == 4 else { throw CargoRemoteAPIError.notFound }
+        guard segments.allSatisfy({ !$0.isEmpty }),
+              CargoExtensionProtocol.isValidIdentifier(segments[0]),
+              CargoExtensionProtocol.isValidIdentifier(segments[2]) else {
+            throw CargoRemoteAPIError.badRequest("The extension route has an ID that is not valid.")
+        }
+        let extensionID = segments[0]
+        let targetID = segments[2]
+        let provider = try extensionsProvider()
+        switch (segments[1], segments.count == 4 ? segments[3] : nil) {
+        case ("catalogs", nil):
+            let payload = try extensionBody(CargoExtensionCatalogRequest.self, from: request, maxBytes: 4096)
+            guard payload.kind == .movie || payload.kind == .tv, payload.page >= 1, (1...100).contains(payload.limit) else {
+                throw CargoRemoteAPIError.badRequest("A catalog request needs kind movie or tv, page 1 or more and limit 1 to 100.")
+            }
+            return success(
+                try await provider.extensionCatalog(extensionID: extensionID, catalogID: targetID, request: payload),
+                requestID: requestID
+            )
+        case ("actions", "options"):
+            let payload = try extensionBody(CargoExtensionOptionsRequest.self, from: request, maxBytes: 8192)
+            return success(
+                try await provider.extensionActionOptions(extensionID: extensionID, actionID: targetID, title: payload.title),
+                requestID: requestID
+            )
+        case ("actions", "run"):
+            let payload = try extensionBody(CargoExtensionRunRequest.self, from: request, maxBytes: 8192)
+            let result = try await provider.runExtensionAction(extensionID: extensionID, actionID: targetID, request: payload)
+            eventFeed.publish()
+            return success(result, requestID: requestID)
+        case ("jobs", "action"):
+            let payload = try extensionBody(CargoExtensionJobActionRequest.self, from: request, maxBytes: 1024)
+            let result = try await provider.performExtensionJobAction(
+                extensionID: extensionID, jobID: targetID, action: payload.action
+            )
+            eventFeed.publish()
+            return success(result, requestID: requestID)
+        default:
+            throw CargoRemoteAPIError.notFound
+        }
+    }
+
+    private func localExtensions(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        let payload = try extensionBody(CargoLocalExtensionsRequest.self, from: request, maxBytes: 16 * 1024)
+        let summaries = try await extensionsProvider().manageExtensions(payload)
+        eventFeed.publish()
+        return success(summaries, requestID: requestID)
     }
 
     private func agentProvider() throws -> CargoRemoteAgentProviding {

@@ -462,6 +462,9 @@ final class CargoRemoteController: CargoRemoteControlling {
         snapshot.libraryDisk = coordinator.libraryDiskSummary
         snapshot.libraryCleanup = coordinator.libraryCleanupReport()
         snapshot.fileHealth = coordinator.fileHealthReport()
+        snapshot.extensions = coordinator.extensionRegistry.summaries()
+        snapshot.externalJobs = coordinator.extensionRegistry.externalJobs()
+        snapshot.inboxItems = coordinator.remoteInboxItems()
         snapshot.titleStates = snapshot.makeTitleStates(seriesMetadata: state.seriesStatusMetadata)
         return snapshot
     }
@@ -688,18 +691,21 @@ final class CargoRemoteController: CargoRemoteControlling {
         let titleKey = "tmdb:\(type.rawValue):\(id)"
         var nextState = coordinator.state
         let exists = nextState.imdbLiteBookmarks.contains { $0.id == titleKey }
+        let hookTitle: CargoIMDbLiteSearchHit?
         if request.isSaved {
             guard let source = request.title, source.id == titleKey,
                   let title = Self.bookmarkTitle(source) else {
                 throw CargoRemoteAPIError.badRequest("Choose a movie or series that matches the bookmark key.")
             }
             if exists { return snapshot(clientID: clientID) }
+            hookTitle = title
             nextState.imdbLiteBookmarks.insert(CargoIMDbLiteBookmark(title: title, savedAt: Date()), at: 0)
             // A save ends the trash hiding and the dismissal, and clears Watched and Not Interested.
             nextState.personalCatalog.noteSaved(title.personalTitle)
         } else {
             guard exists else { return snapshot(clientID: clientID) }
-            let removed = nextState.imdbLiteBookmarks.first { $0.id == titleKey }?.title.personalTitle
+            hookTitle = nextState.imdbLiteBookmarks.first { $0.id == titleKey }?.title
+            let removed = hookTitle?.personalTitle
             nextState.imdbLiteBookmarks.removeAll { $0.id == titleKey }
             // Remove from Watchlist also dismisses an imported IMDb row, so the title leaves the Watchlist.
             if let removed, nextState.hasImportedRow(for: removed) {
@@ -713,6 +719,16 @@ final class CargoRemoteController: CargoRemoteControlling {
             throw CargoRemoteAPIError.commandFailed("Cargo could not save the bookmark. Try again.")
         }
         coordinator.state = nextState
+        if let hookTitle {
+            let personal = hookTitle.personalTitle
+            coordinator.emitExtensionHook(
+                request.isSaved ? .watchlistAdded : .watchlistRemoved,
+                title: CargoExtensionTitleRef(
+                    mediaType: personal.mediaType, tmdbID: id, imdbID: personal.imdbID,
+                    title: personal.title, year: personal.year
+                )
+            )
+        }
         return snapshot(clientID: clientID)
     }
 
@@ -1193,6 +1209,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             (nextState.playbackProgress[session.progressID]?.positionSeconds ?? 0) >= total * endMark
         } ?? false
         let isPastEnd = update.completed || duration.map { position >= $0 * endMark } == true
+        let completesNow = isPastEnd && !wasPastEnd
         if isPastEnd, !wasPastEnd, let title = item.personalTitle(metadata: nextState.metadata[item.id]) {
             let episode = session.season.flatMap { season in
                 session.episode.map { CargoPersonalEpisode(season: season, episode: $0) }
@@ -1227,6 +1244,21 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
             throw CargoRemoteAPIError.commandFailed("Cargo could not save the playback position. Try again.")
         }
         coordinator.state = nextState
+        if completesNow, item.kind != .video {
+            let meta = nextState.metadata[item.id]
+            let episode = session.season.flatMap { season in
+                session.episode.map { CargoExtensionHookEpisode(season: season, episode: $0) }
+            }
+            coordinator.emitExtensionHook(
+                .playbackCompleted,
+                title: CargoExtensionTitleRef(
+                    mediaType: item.kind == .show ? .tv : .movie, tmdbID: meta?.tmdbID, imdbID: meta?.imdbID,
+                    title: item.title, year: item.year, season: session.season, episode: session.episode
+                ),
+                episode: episode,
+                libraryItemID: item.id
+            )
+        }
         return CargoRemotePlaybackProgressUpdateResult(accepted: true, progress: progress)
     }
 }

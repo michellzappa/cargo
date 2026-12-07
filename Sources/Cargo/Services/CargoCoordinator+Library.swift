@@ -78,8 +78,10 @@ extension CargoCoordinator {
         guard let scan else { return }
         var changed = false
         if scan.items != state.libraryItems {
+            let previousItems = state.libraryItems
             state.libraryItems = scan.items
             changed = true
+            emitLibraryImportedHooks(previous: previousItems, current: scan.items)
         }
         let libraryChanged = changed
         if let volume = scan.volume, updateLibraryDisk(volume) { changed = true }

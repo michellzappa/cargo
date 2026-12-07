@@ -199,6 +199,45 @@ extension CargoCoordinator {
         return result
     }
 
+    // MARK: - Snapshot
+
+    /// The most Inbox files one snapshot lists.
+    static let remoteInboxItemLimit = 200
+
+    /// The last Inbox listing for clients: paths inside the Inbox only, never an absolute path.
+    func remoteInboxItems() -> [CargoRemoteInboxItem] {
+        guard !inboxListing.isEmpty, let rootPath = state.settings.libraryRootPath else { return [] }
+        let inboxPath = URL(fileURLWithPath: rootPath, isDirectory: true)
+            .appendingPathComponent(state.settings.stagingDirectoryName, isDirectory: true)
+            .standardizedFileURL.path
+        let inboxPrefix = inboxPath.hasSuffix("/") ? inboxPath : inboxPath + "/"
+        let resolvedPrefix = TheaterPathPolicy.resolved(URL(fileURLWithPath: inboxPath, isDirectory: true)).path + "/"
+        let jobs = state.localJobs
+            .filter { $0.status == .needsReview }
+            .reduce(into: [String: UUID]()) { result, job in
+                if let destination = job.destination { result[destination] = job.id }
+            }
+        return inboxListing.prefix(Self.remoteInboxItemLimit).map { url in
+            let path = url.standardizedFileURL.path
+            let relative: String
+            if path.hasPrefix(inboxPrefix) {
+                relative = String(path.dropFirst(inboxPrefix.count))
+            } else if path.hasPrefix(resolvedPrefix) {
+                relative = String(path.dropFirst(resolvedPrefix.count))
+            } else {
+                relative = url.lastPathComponent
+            }
+            let name = url.lastPathComponent
+            return CargoRemoteInboxItem(
+                id: relative,
+                name: name,
+                title: LibraryOrganizer.displayTitle(for: name),
+                jobID: jobs[url.path] ?? jobs[path],
+                canOrganize: LibraryOrganizer.preview(for: name, settings: state.settings).relativePath != nil
+            )
+        }
+    }
+
     // MARK: - Skip
 
     /// Skip: moves the file of one waiting Inbox job to the macOS Trash and
