@@ -13,8 +13,12 @@ extension CargoPlaybackCapabilities {
     ///   26 releases decodes 10-bit HEVC.
     /// - Dolby Digital: AVPlayer decodes AC3 and EAC3 on iPhone and passes
     ///   them to the receiver on Apple TV.
+    /// - Dolby Vision: the `dvh1` hardware decoder (cargo#441). AVPlayer maps
+    ///   Dolby Vision to the display, also when the TV or screen shows only
+    ///   HDR10 or SDR. Without it, profile 5 is transcoded as before.
     static var thisDevice: CargoPlaybackCapabilities {
         let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
-        return CargoPlaybackCapabilities(hevc: hevc, hevcMain10: hevc, dolbyDigital: true)
+        let dolbyVision = hevc && VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC)
+        return CargoPlaybackCapabilities(hevc: hevc, hevcMain10: hevc, dolbyDigital: true, dolbyVision: dolbyVision)
     }
 }

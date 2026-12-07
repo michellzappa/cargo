@@ -138,7 +138,8 @@ final class CargoVODHLSTests: XCTestCase {
         TheaterMediaProbe(
             durationSeconds: 100, fileSizeBytes: 1, containerFormat: container, videoCodec: video,
             audioCodec: audio, audioChannels: 2, width: 1920, height: 1080, embeddedSubtitles: [],
-            videoCodecTag: tag, videoBitDepth: video == "hevc" ? 10 : 8, dolbyVisionProfile: dolbyVision
+            videoCodecTag: tag, videoBitDepth: video == "hevc" ? 10 : 8, dolbyVisionProfile: dolbyVision,
+            dolbyVisionLevel: dolbyVision == nil ? nil : 6, dolbyVisionCompatibility: dolbyVision == 5 ? 0 : 1
         )
     }
 
@@ -159,10 +160,11 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(
             pathExtension: "mp4", probe: probe(video: "hevc", audio: "aac", container: "mp4", tag: "hvc1")
         ))
-        // Dolby Vision profile 5 and AV1: transcoded, no index.
-        XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(
+        // Dolby Vision profile 5: copied for a current iPhone or Apple TV (cargo#441).
+        XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(
             pathExtension: "mkv", probe: probe(video: "hevc", audio: "aac", container: "mkv", dolbyVision: 5)
         ))
+        // AV1: transcoded, no index.
         XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mkv", probe: probe(video: "av1", audio: "aac", container: "mkv")))
     }
 
@@ -185,6 +187,19 @@ final class CargoVODHLSTests: XCTestCase {
         for flag in ["frag_discont", "negative_cts_offsets", "delay_moov", "empty_moov"] {
             XCTAssertTrue(CargoVODPlanner.fmp4MovFlags.contains(flag), flag)
         }
+        // Plain HEVC drops the Dolby Vision record.
+        XCTAssertFalse(args.contains("-strict"))
+    }
+
+    func testFfmpegArgumentsKeepTheDolbyVisionRecord() throws {
+        let segments = CargoVODPlanner.segments(keyframes: keyframes([0, 6.5, 13]), totalDuration: 20)
+        let args = CargoVODPlanner.ffmpegArguments(
+            source: "/m/a.mkv", output: "/o/seg_00001.m4s.part", segment: segments[1],
+            copyAudio: true, audioFrame: 0.032, format: .fmp4, videoTag: "dvh1", keepsDolbyVision: true
+        )
+        XCTAssertEqual(args[args.firstIndex(of: "-tag:v")! + 1], "dvh1")
+        // The mp4 muxer writes dvcC and dvvC only with -strict unofficial.
+        XCTAssertEqual(args[args.firstIndex(of: "-strict")! + 1], "unofficial")
     }
 
     func testFragmentedMP4SplitsAtTheFirstMovieFragment() throws {

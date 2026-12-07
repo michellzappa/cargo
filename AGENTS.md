@@ -383,7 +383,17 @@ keeps the source time in `tfdt` (ffprobe shows a shifted pts for these files:
 read `tfdt` and the `trun` offsets, not ffprobe). `-use_editlist 0` and
 `-fflags +bitexact` make every run write the same `moov`, so `CargoFMP4.split`
 keeps the first one as the init segment. H.264 stays in MPEG-TS. A failed
-key-frame scan for HEVC falls back to the transcode. The resident logs the
+key-frame scan for HEVC falls back to the transcode.
+
+Dolby Vision copy (cargo#441): the capabilities carry `dolbyVision`
+(`VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC)`). For such a
+client, profile 5 and profile 8.1, 8.2, 8.4 go to `copyDolbyVision`
+(`vod-hls-dovi`): fragmented MP4 with `-strict unofficial`, the only way the
+ffmpeg mp4 muxer writes the `dvcC`/`dvvC` record. Profile 5 is tagged `dvh1`,
+profile 8 stays `hvc1`. The master playlist of every HLS mode carries
+`CODECS` and `VIDEO-RANGE` from `CargoHLSVariant` (CargoRemoteKit), and
+`SUPPLEMENTAL-CODECS` for profile 8. An unknown codec name drops `CODECS`
+rather than guess. The resident logs the
 mode of each new stream under `playback-health` ("stream opened"), and every
 stall line names it.
 

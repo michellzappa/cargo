@@ -440,6 +440,12 @@ actor TheaterMediaEngine {
             var videoCodecTag: String?
             var videoBitDepth: Int?
             var dolbyVisionProfile: Int?
+            var dolbyVisionLevel: Int?
+            var dolbyVisionCompatibility: Int?
+            var videoProfile: String?
+            var videoLevel: Int?
+            var videoTransfer: String?
+            var audioProfile: String?
             var width: Int?
             var height: Int?
             var audioCodec: String?
@@ -470,13 +476,21 @@ actor TheaterMediaEngine {
                             profile: stream["profile"] as? String,
                             bitsPerRawSample: stream["bits_per_raw_sample"] as? String
                         )
+                        videoProfile = stream["profile"] as? String
+                        videoLevel = (stream["level"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+                        videoTransfer = stream["color_transfer"] as? String
                         let sideData = stream["side_data_list"] as? [[String: Any]] ?? []
-                        dolbyVisionProfile = sideData.lazy.compactMap { $0["dv_profile"] as? Int }.first
+                        if let record = sideData.first(where: { $0["dv_profile"] is Int }) {
+                            dolbyVisionProfile = record["dv_profile"] as? Int
+                            dolbyVisionLevel = record["dv_level"] as? Int
+                            dolbyVisionCompatibility = record["dv_bl_signal_compatibility_id"] as? Int
+                        }
                     }
                 case "audio":
                     if audioCodec == nil {
                         audioCodec = codecName
                         audioChannels = stream["channels"] as? Int
+                        audioProfile = stream["profile"] as? String
                     }
                 case "subtitle":
                     guard let codecName, textSubCodecs.contains(codecName),
@@ -513,7 +527,13 @@ actor TheaterMediaEngine {
                 coverStreamIndex: coverStreamIndex,
                 videoCodecTag: videoCodecTag,
                 videoBitDepth: videoBitDepth,
-                dolbyVisionProfile: dolbyVisionProfile
+                dolbyVisionProfile: dolbyVisionProfile,
+                videoProfile: videoProfile,
+                videoLevel: videoLevel,
+                videoTransfer: videoTransfer,
+                dolbyVisionLevel: dolbyVisionLevel,
+                dolbyVisionCompatibility: dolbyVisionCompatibility,
+                audioProfile: audioProfile
             )
         } catch {
             return nil

@@ -816,7 +816,7 @@
         "cli": "ships"
       },
       "owner": "CargoStreamPlan (CargoRemoteKit), CargoVODHLS (resident)",
-      "notes": "The resident does the work. Clients only play. iPhone and Apple TV send what they decode with the playback request: the resident then copies HEVC into fragmented MP4 HLS and lets AC3 and EAC3 in MP4 play direct. An older client gets H.264 copy only."
+      "notes": "The resident does the work. Clients only play. iPhone and Apple TV send what they decode with the playback request: the resident then copies HEVC and Dolby Vision into fragmented MP4 HLS and lets AC3 and EAC3 in MP4 play direct. The master playlist names the codecs and the dynamic range. An older client gets H.264 copy only."
     },
     {
       "id": "play-live-activity",
