@@ -117,6 +117,12 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         streamerTasks.values.forEach { $0.cancel() }
     }
 
+    override func focusSearch() -> Bool {
+        guard !showsTitleCard, !searchField.isHidden else { return false }
+        view.window?.makeFirstResponder(searchField)
+        return true
+    }
+
     override func headerAccessories() -> [NSView]? {
         [
             kindSegment, scopePicker, searchField, sourcePopup, filterButton, viewModeSegment, resetFilterButton,

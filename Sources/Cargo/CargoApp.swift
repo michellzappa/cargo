@@ -441,7 +441,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = viewMenu.addItem(
                 withTitle: page.title,
                 action: #selector(MainWindowController.selectPage(_:)),
-                keyEquivalent: String(index + 1)
+                keyEquivalent: index < 9 ? String(index + 1) : ""
             )
             item.tag = index
             item.target = mainWindowController
@@ -450,6 +450,19 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         viewMenu.addItem(withTitle: "Toggle Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
             .keyEquivalentModifierMask = [.command, .control]
         mainMenu.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = viewMenu
+
+        let goMenu = NSMenu(title: "Go")
+        goMenu.addItem(withTitle: "Back", action: #selector(MainWindowController.goBack(_:)), keyEquivalent: "[").target = mainWindowController
+        goMenu.addItem(.separator())
+        goMenu.addItem(withTitle: "Find on Page", action: #selector(MainWindowController.findOnPage(_:)), keyEquivalent: "f").target = mainWindowController
+        goMenu.addItem(.separator())
+        let next = goMenu.addItem(withTitle: "Next Page", action: #selector(MainWindowController.selectNextPage(_:)), keyEquivalent: "\t")
+        next.keyEquivalentModifierMask = [.control]
+        next.target = mainWindowController
+        let previous = goMenu.addItem(withTitle: "Previous Page", action: #selector(MainWindowController.selectPreviousPage(_:)), keyEquivalent: "\t")
+        previous.keyEquivalentModifierMask = [.control, .shift]
+        previous.target = mainWindowController
+        mainMenu.addItem(withTitle: "Go", action: nil, keyEquivalent: "").submenu = goMenu
 
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
