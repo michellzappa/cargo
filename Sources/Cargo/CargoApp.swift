@@ -8,6 +8,11 @@ import HouseKitSparkle
 final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Sparkle. Feed and key come from Info.plist (housekit docs/releasing.md).
     private let updates = SparkleUpdater(appName: "Cargo")
+    private lazy var updateRelaunchHold = CargoUpdateRelaunchHold { [weak self] in
+        guard let self else { return false }
+        let screenPlays = self.remotePlayerRegistry.players().contains { $0.status == .playing || $0.status == .loading }
+        return screenPlays || !self.streamMetrics.streams().isEmpty
+    }
     private var statusItem: NSStatusItem!
     private var statusMenu: NSMenu!
     private var statusHeaderItem: NSMenuItem!
@@ -73,6 +78,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Cargo is resident in the menu bar when it has no UI open. A window
         // promotes it to a normal foreground app; see MainWindowController.
         NSApplication.shared.setActivationPolicy(.accessory)
+        updates.relaunchGate = { [weak self] version, resume in
+            self?.updateRelaunchHold.gate(version: version, resume: resume) ?? false
+        }
         NSApplication.shared.mainMenu = makeMainMenu()
         notificationService.requestAuthorization()
         coordinator.onDiskWarning = { [notificationService] title, body in
