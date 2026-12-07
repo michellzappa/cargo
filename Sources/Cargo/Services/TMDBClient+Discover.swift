@@ -4,6 +4,13 @@ import Foundation
 /// TMDB calls behind `CargoDiscoverQuery`. `CargoDiscoverPlan` decides which call to make.
 extension TMDBClient {
     func discoverPage(_ request: CargoDiscoverTMDBRequest, query: CargoDiscoverQuery) async throws -> CargoIMDbLiteSearchPage {
+        // A search for an IMDb ID or an IMDb link finds that one title, as the title search does (#27).
+        if request.path.hasPrefix("search/"), let text = request.params["query"],
+           Self.imdbLiteKey(fromSearch: text) != nil {
+            return try await imdbLiteSearch(
+                CargoIMDbLiteSearchRequest(query: text, mediaType: query.kind.mediaType, page: query.page)
+            )
+        }
         let envelope: IMDbLiteSearchEnvelope = try await get(request.path, request.params)
         let type = query.kind.mediaType
         let results = request.filtersResults

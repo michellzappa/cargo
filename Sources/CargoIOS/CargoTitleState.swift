@@ -21,8 +21,8 @@ extension CargoClientModel {
         titleState(for: title)?.isNotInterested == true
     }
 
-    func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false) -> [CargoTitleMark] {
-        CargoTitleMark.marks(for: titleState(for: title), inLibrary: inLibrary)
+    func titleMarks(for title: CargoPersonalTitle?, inLibrary: Bool = false, following: Bool = false) -> [CargoTitleMark] {
+        CargoTitleMark.marks(for: titleState(for: title), inLibrary: inLibrary, following: following)
     }
 
     /// Adds a title to the Watchlist, or removes it with Undo. One place for the title menu and the

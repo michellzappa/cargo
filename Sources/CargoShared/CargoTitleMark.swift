@@ -9,6 +9,9 @@ enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
     case notInterested
     case watchlist
     case inLibrary
+    /// A followed series. Only the Add Series picker (#27) passes it, so a title in the Library and one you
+    /// follow read as two facts.
+    case following
 
     var id: String { rawValue }
 
@@ -18,6 +21,7 @@ enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
         case .notInterested: "eye.slash.fill"
         case .watchlist: "bookmark.fill"
         case .inLibrary: "film.stack"
+        case .following: "bell.fill"
         }
     }
 
@@ -27,11 +31,12 @@ enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
         case .notInterested: "Not Interested"
         case .watchlist: "On Watchlist"
         case .inLibrary: "In Library"
+        case .following: "Following"
         }
     }
 
     /// The marks of a title. `inLibrary` adds the Library mark for a caller that knows a file the state does not.
-    static func marks(for state: CargoTitleState?, inLibrary: Bool = false) -> [CargoTitleMark] {
+    static func marks(for state: CargoTitleState?, inLibrary: Bool = false, following: Bool = false) -> [CargoTitleMark] {
         var marks: [CargoTitleMark] = []
         if state?.isWatched == true {
             marks.append(.watched)
@@ -41,6 +46,7 @@ enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {
             marks.append(.watchlist)
         }
         if inLibrary || state?.isInLibrary == true { marks.append(.inLibrary) }
+        if following { marks.append(.following) }
         return marks
     }
 }

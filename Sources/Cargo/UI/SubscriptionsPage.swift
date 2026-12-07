@@ -26,7 +26,7 @@ final class SubscriptionsPageViewController: PageViewController {
         EmptyState(
             symbol: page.symbolName,
             title: "Not following anything yet",
-            detail: "Add a series by name, or use Follow on a show in Library or Discover. Cargo gets each new episode when it airs."
+            detail: "Add a series from the Add Series picker, or use Follow on a show in Library or Discover. Cargo gets each new episode when it airs."
         )
     }
 
@@ -348,38 +348,9 @@ final class SubscriptionsPageViewController: PageViewController {
             alert.runModal()
             return
         }
-        let field = NSTextField(string: "")
-        field.placeholderString = "Series name, for example Severance"
-        field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
-        let alert = NSAlert()
-        alert.messageText = "Add a series"
-        alert.informativeText = "Cargo looks the name up on TMDB."
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Find")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let (name, year) = Self.nameAndYear(field.stringValue)
-        guard !name.isEmpty else { return }
-        run {
-            let metadata = try await self.coordinator.fetchDiscoverMetadata(title: name, year: year, type: .tv, imdbID: nil)
-            guard self.confirmSubscribe(to: metadata) else { return }
-            try await self.coordinator.subscribeSeries(metadata: metadata)
-        }
-    }
-
-    /// Shows what TMDB matched, so a wrong match is caught before it is saved.
-    private func confirmSubscribe(to metadata: TMDBMetadata) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Follow \(metadata.title)\(metadata.year.map { " (\($0))" } ?? "")?"
-        var info = metadata.overview.map { String($0.prefix(280)) } ?? ""
-        if coordinator.dashboardSeriesSubscription(imdbID: metadata.imdbID) != nil {
-            info = "You already follow this series."
-        }
-        alert.informativeText = info.isEmpty ? "Cargo gets each new episode when it airs." : info
-        alert.addButton(withTitle: "Follow")
-        alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
+        presentTitleCard(AddSeriesPickerViewController(coordinator: coordinator, onBack: { [weak self] in
+            self?.closeTitleCard()
+        }))
     }
 
     @objc private func addFeed() {
@@ -423,16 +394,5 @@ final class SubscriptionsPageViewController: PageViewController {
 
     private static func list(_ text: String) -> [String] {
         text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-
-    /// "Abbott Elementary 2021" → ("Abbott Elementary", 2021). A trailing year narrows the TMDB match.
-    static func nameAndYear(_ text: String) -> (String, Int?) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = trimmed.split(separator: " ")
-        if parts.count > 1, let last = parts.last,
-           let year = Int(last.trimmingCharacters(in: CharacterSet(charactersIn: "()"))), (1900...2100).contains(year) {
-            return (parts.dropLast().joined(separator: " "), year)
-        }
-        return (trimmed, nil)
     }
 }

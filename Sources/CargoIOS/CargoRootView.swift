@@ -2324,6 +2324,7 @@ struct CargoSubscriptionsView: View {
     @State private var profileTarget: CargoRemoteSubscription?
     @State private var selectedSeries: CargoTitleDetail?
     @State private var seriesReleaseQuery: String?
+    @State private var addingSeries = false
 
     var body: some View {
         List {
@@ -2387,6 +2388,12 @@ struct CargoSubscriptionsView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     CargoSortMenu(selection: $sort)
                     Button {
+                        addingSeries = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add Series")
+                    Button {
                         Task { await checkNow(nil) }
                     } label: {
                         if refreshingSchedule { ProgressView() } else { Image(systemName: "arrow.clockwise") }
@@ -2395,6 +2402,7 @@ struct CargoSubscriptionsView: View {
                     .accessibilityLabel("Check now")
                 }
             }
+            .sheet(isPresented: $addingSeries) { CargoAddSeriesPickerView() }
             .sheet(item: $selectedSeries) { detail in
                 CargoTitleDetailView(detail: detail, dismissesAfterSearch: false) { action in
                     switch action {

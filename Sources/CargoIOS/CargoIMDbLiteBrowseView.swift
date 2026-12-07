@@ -714,27 +714,7 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
-        let titleQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
-        let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
-            .compactMap { $0 }
-            .joined(separator: " · ")
-        return CargoTitleDetail(
-            id: hit.id,
-            title: hit.title,
-            subtitle: subtitle,
-            posterURL: hit.posterURL,
-            rating: hit.tmdbRating,
-            ratingSource: hit.tmdbRating == nil ? nil : "TMDB",
-            overview: hit.overview,
-            metadataLine: nil,
-            action: .searchReleases(query: titleQuery),
-            subscribeSeries: hit.mediaType == .tv
-                ? model.seriesSubscribeAction(imdbID: hit.imdbID, tmdbID: hit.tmdbID, title: hit.title, year: hit.year)
-                : nil,
-            episodes: [],
-            imdbLiteKey: hit.id,
-            bookmarkHit: hit
-        )
+        model.titleDetail(for: hit)
     }
 }
 
