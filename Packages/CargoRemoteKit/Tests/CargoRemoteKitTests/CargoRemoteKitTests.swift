@@ -214,6 +214,7 @@ final class CargoRemoteKitTests: XCTestCase {
             .updateTheaterShare(idOrToken: "tok-123", expiresAfterDays: 14, maxFullViews: 15, maxUniqueViewers: 3, allowDownload: true),
             .revokeTheaterShare(idOrToken: "tok-123"),
             .deleteTheaterShare(idOrToken: "tok-123"),
+            .matchTheaterShare(idOrToken: "tok-123", title: "Heat", year: 1995),
             .refreshTheaterExposure,
             .addSeriesSubscription(imdbID: "tt11280740", tmdbID: 95396, title: "Severance", year: 2022, backfill: .newOnly),
             .addSeriesSubscription(imdbID: "tt0000001", tmdbID: nil, title: "Fixture Series", year: nil, backfill: .newOnly),

@@ -47,6 +47,8 @@
 "updateTheaterShare": {"allowDownload":true,"expiresAfterDays":1,"idOrToken":"tok","maxFullViews":2,"maxUniqueViewers":3,"type":"updateTheaterShare"},
 "revokeTheaterShare": {"idOrToken":"tok","type":"revokeTheaterShare"},
 "deleteTheaterShare": {"idOrToken":"tok","type":"deleteTheaterShare"},
+"matchTheaterShare": {"idOrToken":"tok","title":"Heat","type":"matchTheaterShare","year":1995},
+"matchTheaterShare_min": {"idOrToken":"tok","type":"matchTheaterShare"},
 "refreshTheaterExposure": {"type":"refreshTheaterExposure"},
 "youtubeGet": {"type":"youtubeGet","videoID":"dQw4w9WgXcQ"},
 "youtubeFollow": {"channel":"@veritasium","type":"youtubeFollow"},

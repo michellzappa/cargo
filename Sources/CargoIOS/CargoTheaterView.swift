@@ -138,6 +138,11 @@ struct CargoTheaterView: View {
             }
         }
 
+        Button("Match on TMDB", systemImage: "film") {
+            Task { await model.execute(.matchTheaterShare(idOrToken: share.token, title: nil, year: nil)) }
+        }
+        .disabled(!model.isConnected)
+
         if share.status == .active {
             Button(
                 share.allowDownload ? "Disable Download" : "Allow Download",

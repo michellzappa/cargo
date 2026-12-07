@@ -37,7 +37,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testEveryCommandKeepsItsWireFormat() throws {
         let fixtures = try commandFixtures()
-        XCTAssertEqual(fixtures.count, 52)
+        XCTAssertEqual(fixtures.count, 54)
         for (name, json) in fixtures {
             let command = try decoder.decode(CargoRemoteCommand.self, from: Data(json.utf8))
             let encoded = String(decoding: try encoder.encode(command), as: UTF8.self)
@@ -50,8 +50,8 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: Data(fixture.json.utf8)) as? [String: Any]
             return object?["type"] as? String
         })
-        XCTAssertEqual(types.count, 41)
-        XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "editPersonalCatalog", "youtubeGet", "youtubeFollow", "youtubeUnfollow"]))
+        XCTAssertEqual(types.count, 42)
+        XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "matchTheaterShare", "editPersonalCatalog", "youtubeGet", "youtubeFollow", "youtubeUnfollow"]))
     }
 
     func testCommandsBuiltInCodeEncodeToTheFixtures() throws {
@@ -82,6 +82,8 @@ final class CargoRemoteWireFormatTests: XCTestCase {
                 filePath: "/Volumes/x/a.mkv", libraryItemID: nil, season: nil, episode: nil, title: nil,
                 expiresAfterDays: nil, maxFullViews: nil, maxUniqueViewers: nil, allowDownload: nil
             )),
+            ("matchTheaterShare", .matchTheaterShare(idOrToken: "tok", title: "Heat", year: 1995)),
+            ("matchTheaterShare_min", .matchTheaterShare(idOrToken: "tok", title: nil, year: nil)),
             ("createTheaterShare_min", .createTheaterShare(
                 filePath: nil, libraryItemID: "movie:a", season: nil, episode: nil, title: nil,
                 expiresAfterDays: nil, maxFullViews: nil, maxUniqueViewers: nil, allowDownload: nil
