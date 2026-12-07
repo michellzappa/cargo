@@ -218,6 +218,10 @@ struct CargoIMDbLitePersonView: View {
                         CargoMediaLine(
                             title: credit.title.title,
                             subtitle: titleSubtitle(credit.title),
+                            details: [
+                                roleDescription(for: credit),
+                                CargoDiscoverRowPresentation.shortSynopsis(credit.title.overview),
+                            ].compactMap { $0 },
                             posterURL: credit.title.posterURL,
                             marks: model.titleMarks(
                                 for: credit.title.personalTitle, inLibrary: credit.title.libraryItemID != nil
@@ -225,20 +229,6 @@ struct CargoIMDbLitePersonView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    if let roles = roleDescription(for: credit), !roles.isEmpty {
-                        Text(roles)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 68)
-                    }
-                    if let synopsis = CargoDiscoverRowPresentation.shortSynopsis(credit.title.overview) {
-                        Text(synopsis)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.leading, 68)
-                    }
                     if let libraryItem = libraryItem(for: credit.title) {
                         Button {
                             model.requestedLibraryItem = libraryItem
