@@ -899,6 +899,22 @@ final class SubscriptionTests: XCTestCase {
         let id = UUID()
         XCTAssertEqual(try CargoCLI.parseSubscriptionCommand(["check"]), .checkSubscriptions(id: nil))
         XCTAssertEqual(try CargoCLI.parseSubscriptionCommand(["check", id.uuidString]), .checkSubscriptions(id: id))
+        XCTAssertEqual(
+            try CargoCLI.parseSubscriptionCommand(["get-season", id.uuidString, "2"]),
+            .getSeason(subscriptionID: id, season: 2)
+        )
+        XCTAssertThrowsError(try CargoCLI.parseSubscriptionCommand(["get-season", id.uuidString, "0"]))
+        XCTAssertEqual(
+            try CargoCLI.parseSubscriptionCommand(["profile", id.uuidString, "--clear"]),
+            .setSubscriptionQuality(id: id, profile: nil)
+        )
+        XCTAssertEqual(
+            try CargoCLI.parseSubscriptionCommand(["profile", id.uuidString, "--resolution", "2160p", "--max-gb", "8", "--codec", "x265", "--pool", "5"]),
+            .setSubscriptionQuality(id: id, profile: CargoRemoteQualityProfile(
+                preferredResolution: "2160p", maxSizeBytes: 8_000_000_000, preferredCodec: "x265", topSeedersPoolSize: 5
+            ))
+        )
+        XCTAssertThrowsError(try CargoCLI.parseSubscriptionCommand(["profile", id.uuidString]))
         XCTAssertThrowsError(try CargoCLI.parseSubscriptionCommand(["check", "not-a-uuid"]))
         XCTAssertEqual(
             try CargoMCP.cliArguments(forTool: "cargo_subscriptions", input: ["action": "check"]),

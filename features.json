@@ -1057,12 +1057,14 @@
       "id": "subscriptions-actions",
       "name": "Get season N and Edit profile for a followed series",
       "area": "Subscriptions",
+      "owner": "CargoEpisodeFetch.missingEpisodes (CargoRemoteKit), CargoCoordinator+EpisodeFetch getSeasonNow, getSeason and setSubscriptionQuality commands",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
+      "notes": "Get season sends each aired episode of one season that Cargo does not have, one release per episode through the same fetch as the automatic one (never a season pack). Mac: row menu, Get Season and Edit Profile (a sheet with resolution, size cap, codec, seeder pool, or use the default profile). iPhone: Get Season and Edit Profile in the row menu (a sheet with the same fields). cargoctl subscriptions get-season and subscriptions profile (--clear), MCP cargo_subscriptions actions get_season and profile.",
       "refs": [
         "cargo#424"
       ]

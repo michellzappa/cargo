@@ -37,7 +37,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
 
     func testEveryCommandKeepsItsWireFormat() throws {
         let fixtures = try commandFixtures()
-        XCTAssertEqual(fixtures.count, 56)
+        XCTAssertEqual(fixtures.count, 59)
         for (name, json) in fixtures {
             let command = try decoder.decode(CargoRemoteCommand.self, from: Data(json.utf8))
             let encoded = String(decoding: try encoder.encode(command), as: UTF8.self)
@@ -50,7 +50,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: Data(fixture.json.utf8)) as? [String: Any]
             return object?["type"] as? String
         })
-        XCTAssertEqual(types.count, 43)
+        XCTAssertEqual(types.count, 45)
         XCTAssertTrue(types.isSuperset(of: ["saveShelf", "removeShelf", "moveToShelf", "createTheaterShare", "matchTheaterShare", "editPersonalCatalog", "youtubeGet", "youtubeFollow", "youtubeUnfollow"]))
     }
 
@@ -80,6 +80,11 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             ("refreshSubscriptionSchedule_default", .refreshSubscriptionSchedule()),
             ("checkSubscriptions", .checkSubscriptions(id: id)),
             ("checkSubscriptions_all", .checkSubscriptions(id: nil)),
+            ("getSeason", .getSeason(subscriptionID: id, season: 2)),
+            ("setSubscriptionQuality", .setSubscriptionQuality(id: id, profile: CargoRemoteQualityProfile(
+                preferredResolution: "2160p", maxSizeBytes: 2_000_000_000, preferredCodec: "x265", topSeedersPoolSize: 5
+            ))),
+            ("setSubscriptionQuality_clear", .setSubscriptionQuality(id: id, profile: nil)),
             ("createTheaterShare_path", .createTheaterShare(
                 filePath: "/Volumes/x/a.mkv", libraryItemID: nil, season: nil, episode: nil, title: nil,
                 expiresAfterDays: nil, maxFullViews: nil, maxUniqueViewers: nil, allowDownload: nil

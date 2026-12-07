@@ -224,6 +224,16 @@ final class SubscriptionsPageViewController: PageViewController {
                 run { try await self.coordinator.checkSubscriptionsFromDashboard(id: subscription.id) }
             })
         }
+        if subscription.imdbID != nil, !subscription.paused {
+            actions.append(RowAction(title: "Get Season…") { [weak self] in
+                self?.getSeason(for: subscription)
+            })
+        }
+        if subscription.imdbID != nil {
+            actions.append(RowAction(title: "Edit Profile…") { [weak self] in
+                self?.editProfile(for: subscription)
+            })
+        }
         actions.append(RowAction(title: subscription.paused ? "Resume" : "Pause") { [weak self] in
             guard let self else { return }
             run { try await self.coordinator.setSubscriptionPausedFromDashboard(id: subscription.id, paused: !subscription.paused) }
@@ -245,6 +255,87 @@ final class SubscriptionsPageViewController: PageViewController {
             self?.runWithUndo(.subscription(subscription.id)) { try await $0.unsubscribe(id: subscription.id) }
         })
         return actions
+    }
+
+    // MARK: - Get Season and Edit Profile
+
+    /// Asks for a season, then sends each aired episode of it that Cargo does not have.
+    private func getSeason(for subscription: Subscription) {
+        let newest = coordinator.dashboardState.episodeLedger
+            .filter { $0.subscriptionID == subscription.id }
+            .map(\.season).max()
+        let field = NSTextField(string: newest.map(String.init) ?? "")
+        field.placeholderString = "Season number"
+        field.frame = NSRect(x: 0, y: 0, width: 160, height: 24)
+        let alert = NSAlert()
+        alert.messageText = "Get a season of \(subscription.title)"
+        alert.informativeText = "Cargo sends each aired episode of this season that it does not have. It picks one release per episode."
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Get Season")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard let season = Int(field.stringValue.trimmingCharacters(in: .whitespaces)), season > 0 else {
+            let warning = NSAlert()
+            warning.messageText = "Enter a season number"
+            warning.informativeText = "Use a whole number of 1 or more."
+            warning.runModal()
+            return
+        }
+        run { try await self.coordinator.getSeasonFromDashboard(subscriptionID: subscription.id, season: season) }
+    }
+
+    /// Sets the quality profile of one series. "Use the default profile" clears it.
+    private func editProfile(for subscription: Subscription) {
+        let global = coordinator.dashboardState.settings.qualityProfile
+        let current = subscription.effectiveQuality(default: global)
+        let resolution = NSTextField(string: current.preferredResolution)
+        resolution.placeholderString = "Resolution, for example 1080p"
+        let maxGB = NSTextField(string: String(format: "%g", Double(current.maxSizeBytes) / 1_000_000_000))
+        maxGB.placeholderString = "Size cap per episode in GB, 0 for none"
+        let codec = NSTextField(string: current.preferredCodec ?? "")
+        codec.placeholderString = "Codec, for example x265 (optional)"
+        let pool = NSTextField(string: String(current.topSeedersPoolSize))
+        pool.placeholderString = "Seeder pool size"
+        let useDefault = NSButton(checkboxWithTitle: "Use the default profile", target: nil, action: nil)
+        useDefault.state = subscription.quality == nil ? .on : .off
+        let fields = [resolution, maxGB, codec, pool]
+        let stack = NSStackView(views: fields + [useDefault])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.frame = NSRect(x: 0, y: 0, width: 320, height: 4 * 24 + 24 + 4 * 8)
+        for field in fields { field.widthAnchor.constraint(equalToConstant: 320).isActive = true }
+
+        let alert = NSAlert()
+        alert.messageText = "Profile for \(subscription.title)"
+        alert.informativeText = "Cargo uses this profile to pick a release for each episode of this series."
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = resolution
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        if useDefault.state == .on {
+            run { try await self.coordinator.setSubscriptionQualityFromDashboard(id: subscription.id, profile: nil) }
+            return
+        }
+        guard let gb = Double(maxGB.stringValue.trimmingCharacters(in: .whitespaces)), gb >= 0, gb.isFinite,
+              let poolSize = Int(pool.stringValue.trimmingCharacters(in: .whitespaces)), poolSize >= 1 else {
+            let warning = NSAlert()
+            warning.messageText = "Check the profile"
+            warning.informativeText = "The size cap is 0 or more. The seeder pool is a whole number of 1 or more."
+            warning.runModal()
+            return
+        }
+        let codecText = codec.stringValue.trimmingCharacters(in: .whitespaces)
+        let profile = QualityProfile(
+            preferredResolution: resolution.stringValue.trimmingCharacters(in: .whitespaces),
+            maxSizeBytes: Int64((gb * 1_000_000_000).rounded()),
+            preferredCodec: codecText.isEmpty ? nil : codecText,
+            topSeedersPoolSize: poolSize
+        )
+        run { try await self.coordinator.setSubscriptionQualityFromDashboard(id: subscription.id, profile: profile) }
     }
 
     // MARK: - Adding

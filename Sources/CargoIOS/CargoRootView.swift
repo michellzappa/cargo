@@ -2319,6 +2319,9 @@ struct CargoSubscriptionsView: View {
     // UserDefaults key, not rendered. Renaming it would reset the saved sort.
     @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest // cargo-lint:allow retired-term
     @State private var refreshingSchedule = false
+    @State private var seasonTarget: CargoRemoteSubscription?
+    @State private var seasonText = ""
+    @State private var profileTarget: CargoRemoteSubscription?
     @State private var selectedSeries: CargoTitleDetail?
     @State private var seriesReleaseQuery: String?
 
@@ -2356,6 +2359,30 @@ struct CargoSubscriptionsView: View {
             .refreshable { await refreshSchedule() }
             .task(id: model.isConnected) { await model.fillMissingSubscriptionSchedules() }
             .navigationTitle("Following")
+            .alert(
+                "Get Season",
+                isPresented: Binding(get: { seasonTarget != nil }, set: { if !$0 { seasonTarget = nil } }),
+                presenting: seasonTarget
+            ) { subscription in
+                TextField("Season number", text: $seasonText)
+                    .keyboardType(.numberPad)
+                Button("Get Season") {
+                    if let season = Int(seasonText.trimmingCharacters(in: .whitespaces)), season > 0 {
+                        Task { await model.execute(.getSeason(subscriptionID: subscription.id, season: season)) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Cargo sends each aired episode of this season that it does not have. It picks one release per episode.")
+            }
+            .sheet(item: $profileTarget) { subscription in
+                CargoSubscriptionProfileSheet(
+                    subscription: subscription,
+                    globalProfile: model.snapshot?.qualityProfile ?? CargoRemoteQualityProfile()
+                ) { profile in
+                    Task { await model.execute(.setSubscriptionQuality(id: subscription.id, profile: profile)) }
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     CargoSortMenu(selection: $sort)
@@ -2463,7 +2490,14 @@ struct CargoSubscriptionsView: View {
             if !subscription.paused {
                 Button("Check Now", systemImage: "arrow.clockwise") { Task { await checkNow(subscription.id) } }
                     .disabled(!model.isConnected || refreshingSchedule)
+                Button("Get Season", systemImage: "square.stack") {
+                    seasonText = ""
+                    seasonTarget = subscription
+                }
+                .disabled(!model.isConnected)
             }
+            Button("Edit Profile", systemImage: "slider.horizontal.3") { profileTarget = subscription }
+                .disabled(!model.isConnected)
         case .feed(let url, _, _, _):
             CargoCopyAction(title: "Copy Feed URL", value: url)
         }
@@ -2482,6 +2516,75 @@ struct CargoSubscriptionsView: View {
             model.executeWithUndo(.subscription(subscription.id), command: .removeSubscription(id: subscription.id))
         }
         .disabled(!model.isConnected)
+    }
+}
+
+private struct CargoSubscriptionProfileSheet: View {
+    let subscription: CargoRemoteSubscription
+    let globalProfile: CargoRemoteQualityProfile
+    let save: (CargoRemoteQualityProfile?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var useDefault = true
+    @State private var resolution = ""
+    @State private var maxGB = ""
+    @State private var codec = ""
+    @State private var pool = ""
+
+    private var parsed: CargoRemoteQualityProfile? {
+        let trimmedResolution = resolution.trimmingCharacters(in: .whitespaces)
+        guard !trimmedResolution.isEmpty,
+              let gb = Double(maxGB.trimmingCharacters(in: .whitespaces)), gb >= 0, gb.isFinite,
+              let poolSize = Int(pool.trimmingCharacters(in: .whitespaces)), poolSize >= 1 else { return nil }
+        let trimmedCodec = codec.trimmingCharacters(in: .whitespaces)
+        return CargoRemoteQualityProfile(
+            preferredResolution: trimmedResolution,
+            maxSizeBytes: Int64((gb * 1_000_000_000).rounded()),
+            preferredCodec: trimmedCodec.isEmpty ? nil : trimmedCodec,
+            topSeedersPoolSize: poolSize
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Use the default profile", isOn: $useDefault)
+                }
+                if !useDefault {
+                    Section("Profile") {
+                        TextField("Resolution, for example 1080p", text: $resolution)
+                            .textInputAutocapitalization(.never)
+                        TextField("Size cap per episode in GB, 0 for none", text: $maxGB)
+                            .keyboardType(.decimalPad)
+                        TextField("Codec, for example x265 (optional)", text: $codec)
+                            .textInputAutocapitalization(.never)
+                        TextField("Seeder pool size", text: $pool)
+                            .keyboardType(.numberPad)
+                    }
+                }
+            }
+            .navigationTitle("Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        save(useDefault ? nil : parsed)
+                        dismiss()
+                    }
+                    .disabled(!useDefault && parsed == nil)
+                }
+            }
+            .onAppear {
+                let current = subscription.quality ?? globalProfile
+                useDefault = subscription.quality == nil
+                resolution = current.preferredResolution
+                maxGB = String(format: "%g", Double(current.maxSizeBytes) / 1_000_000_000)
+                codec = current.preferredCodec ?? ""
+                pool = String(current.topSeedersPoolSize)
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 

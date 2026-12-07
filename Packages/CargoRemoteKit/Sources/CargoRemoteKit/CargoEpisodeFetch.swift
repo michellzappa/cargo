@@ -118,6 +118,31 @@ public enum CargoEpisodeFetch {
             .filter { !isKnown($0.season, $0.episode) }
     }
 
+    /// The aired episodes of one season that Cargo does not know, oldest first.
+    /// Get season uses it. The backfill policy and the follow date do not
+    /// apply: the user asked for this season. The same air rules as
+    /// `wantedEpisodes` hold: no specials, no missing air date, nothing that has
+    /// not aired at `now`.
+    public static func missingEpisodes(
+        ofSeason season: Int,
+        in episodes: [Episode],
+        now: Date,
+        isKnown: (Int, Int) -> Bool
+    ) -> [Episode] {
+        guard season > 0 else { return [] }
+        var seen = Set<Int>()
+        return episodes
+            .filter { episode in
+                guard episode.season == season, episode.episode > 0, let airedAt = airedAt(airDate: episode.airDate) else {
+                    return false
+                }
+                return airedAt <= now
+            }
+            .sorted { $0.episode < $1.episode }
+            .filter { seen.insert($0.episode).inserted }
+            .filter { !isKnown($0.season, $0.episode) }
+    }
+
     // MARK: - Retries
 
     /// True when a wanted episode is due for a search at `now`.
