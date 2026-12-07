@@ -1,3 +1,11 @@
+---
+verified: 2026-12-05
+owns:
+  - Sources/Cargo/Services/YouTubeDiscoverService.swift
+  - Sources/Cargo/Services/YouTubeClient+Discover.swift
+  - Sources/Cargo/Services/CargoCoordinator+YouTubeDiscover.swift
+---
+
 # 0003. YouTube Discover: our own mix, no account
 
 Status: accepted 2026-12-05. Issues: #314 (feeds and mix on the resident),

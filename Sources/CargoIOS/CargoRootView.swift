@@ -2311,7 +2311,8 @@ struct CargoDevicesView: View {
 
 struct CargoSubscriptionsView: View {
     @Environment(CargoClientModel.self) private var model
-    @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest
+    // UserDefaults key, not rendered. Renaming it would reset the saved sort.
+    @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest // cargo-lint:allow retired-term
     @State private var refreshingSchedule = false
     @State private var selectedSeries: CargoTitleDetail?
     @State private var seriesReleaseQuery: String?

@@ -1,7 +1,7 @@
 name: Checks
 # The cheap half of the gate on Linux: scripts/verify --only checks (version,
 # Info.plist version keys, changelog format and coverage, feature map, parity,
-# gitleaks). No path filter: every pull request runs it.
+# copy lint, docs freshness, gitleaks). No path filter: every pull request runs it.
 on:
   push:
     branches: [main]

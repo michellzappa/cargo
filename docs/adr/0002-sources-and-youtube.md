@@ -1,3 +1,14 @@
+---
+verified: 2026-12-05
+owns:
+  - Sources/Cargo/Services/CargoSources.swift
+  - Sources/Cargo/Services/YouTubeClient.swift
+  - Sources/Cargo/Services/YouTubeDownloader.swift
+  - Sources/Cargo/Services/CargoCoordinator+YouTube.swift
+  - Sources/Cargo/Services/CargoCoordinator+YouTubeDownload.swift
+  - Sources/Cargo/Services/CargoCoordinator+YouTubeFollow.swift
+---
+
 # 0002. Sources: searchers, downloaders and YouTube
 
 Status: accepted 2026-12-05. Issues: #242 (sources), #243 (tools and key),

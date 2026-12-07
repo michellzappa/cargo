@@ -197,7 +197,8 @@ final class DevicesPage: CargoPage {
 
         section("Calendar feed")
         row("Feed", [copyCalendarLinkButton, newCalendarLinkButton, turnOffCalendarButton])
-        note("Subscribe in Apple Calendar (File, New Calendar Subscription) to see episodes of followed series and digital releases of Watchlist movies. The link holds its own read-only token, apart from the device tokens. Anyone with the link can read the titles. New link stops the old one, Turn off stops the feed.")
+        // Subscribe and Calendar Subscription are Apple Calendar's own menu words, not Cargo terms.
+        note("Subscribe in Apple Calendar (File, New Calendar Subscription) to see episodes of followed series and digital releases of Watchlist movies. The link holds its own read-only token, apart from the device tokens. Anyone with the link can read the titles. New link stops the old one, Turn off stops the feed.") // cargo-lint:allow retired-term
 
         section("Pending Screens")
         row("Waiting", pendingScreensStack)
@@ -515,7 +516,8 @@ final class DevicesPage: CargoPage {
     @objc private func newCalendarLink() {
         let alert = NSAlert()
         alert.messageText = "Make a new calendar link?"
-        alert.informativeText = "Calendars that use the current link stop updating. Subscribe again with the new link."
+        // Subscribe is Apple Calendar's own menu word, not a Cargo term.
+        alert.informativeText = "Calendars that use the current link stop updating. Subscribe again with the new link." // cargo-lint:allow retired-term
         alert.addButton(withTitle: "New Link and Copy")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
@@ -1005,13 +1007,13 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         if let disk = coordinator.diskUsage {
             storageLabel.stringValue = "\(Formatters.bytes(disk.usedBytes)) used · \(Formatters.bytes(disk.availableBytes)) free of \(Formatters.bytes(disk.totalBytes))"
         } else {
-            storageLabel.stringValue = "—"
+            storageLabel.stringValue = "-"
         }
         if let trash = coordinator.trashSummary {
             trashLabel.stringValue = trash.count == 0 ? "Empty" : "\(trash.count) item\(trash.count == 1 ? "" : "s") · \(Formatters.bytes(trash.bytes))"
             emptyTrashButton.isEnabled = trash.count > 0 && !emptyingTrash
         } else {
-            trashLabel.stringValue = "—"
+            trashLabel.stringValue = "-"
             emptyTrashButton.isEnabled = false
         }
         chillAccountLabel.stringValue = coordinator.chillStatus

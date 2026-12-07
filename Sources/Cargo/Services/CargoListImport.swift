@@ -276,8 +276,10 @@ enum CargoListPage {
     ) -> String? {
         if titleCount < 3, asksToSignIn {
             return fromDevice
-                ? "The page asks you to sign in or subscribe. Sign in to the site in Safari, open the list, and share it again."
-                : "The site showed Cargo a sign-in or subscription page, not the list. Open the list in Safari while you are signed in and share it to Cargo."
+                // Describes the paywall of the site, which uses the word subscribe.
+                ? "The page asks you to sign in or subscribe. Sign in to the site in Safari, open the list, and share it again." // cargo-lint:allow retired-term
+                // Describes the paywall of the site, which uses the word subscription.
+                : "The site showed Cargo a sign-in or subscription page, not the list. Open the list in Safari while you are signed in and share it to Cargo." // cargo-lint:allow retired-term
         }
         if titleCount == 0 {
             return fromDevice

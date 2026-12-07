@@ -1,0 +1,21 @@
+{
+  "roots": ["Sources", "Packages/CargoRemoteKit/Sources"],
+  "skipFiles": {
+    "Sources/Cargo/Core/CargoCLI.swift": "cargoctl output: the wire and the CLI keep the name subscriptions (AGENTS.md Writing)",
+    "Sources/Cargo/Core/CargoMCP.swift": "MCP tool text: the wire and the tools keep the name subscriptions (AGENTS.md Writing)",
+    "Sources/Cargo/Core/CargoRemoteControl.swift": "remote-control errors for the wire name subscriptions",
+    "Sources/Cargo/Services/CargoRemoteAPI.swift": "HTTP routes use the wire name subscriptions",
+    "Sources/Cargo/Services/CargoListPageText.swift": "match words for third-party pages, not Cargo copy"
+  },
+  "rules": {
+    "em-dash": {
+      "pattern": "—",
+      "message": "em dash in rendered copy (AGENTS.md Writing). Use a colon, comma or hyphen"
+    },
+    "retired-term": {
+      "pattern": "\\b(subscribe[ds]?|unsubscribe[ds]?|subscriptions?)\\b",
+      "flags": "i",
+      "message": "retired term. UI copy says Follow, Unfollow, Following, Followed (AGENTS.md Writing)"
+    }
+  }
+}
