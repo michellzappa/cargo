@@ -443,6 +443,24 @@ What step 2 (#396) shipped differs from the plan above in these points:
 - The snapshot carries `extensions`, `externalJobs` and `inboxItems` as optional fields,
   so an older resident decodes unchanged.
 
+What step 3 (#397) shipped:
+
+- The reference extension is Watch Folder, `Extensions/watch-folder/cargo_ext_watch_folder.py`
+  (Python, standard library only), not an Internet Archive client: it needs no network and no
+  account, so anyone can run it. It declares the catalog `folder`, the picker action `import`,
+  jobs (poll 5 s) and every hook. The import writes subtitles and then `<name>.part` into
+  `_Inbox`, renames the film when it is complete and runs `cargoctl inbox scan`.
+- `Extensions/watch-folder/selftest.py` is the contract test: every endpoint, the token and
+  protocol headers, the error envelope, the request ID as an idempotency key, cancel, retry
+  and remove, and the `_Inbox` handoff. `scripts/verify --only checks` runs it.
+  `WatchFolderExtensionWire.json` holds its real answers, and a CargoRemoteKit test decodes
+  them with the client decoder. An extension sends dates without fractional seconds
+  (`2026-12-03T13:30:00Z`), because the `.iso8601` decoder refuses them.
+- `cargoctl extensions catalog`, `extensions options` and `extensions run` (and the same
+  actions of `cargo_extensions`) reach the catalog and title action routes, so
+  `Extensions/watch-folder/e2e.sh` drives every endpoint against the live resident with
+  `cargoctl` only.
+
 ## Mapping existing features and reference extensions
 
 | Current Cargo code | Target home |

@@ -192,6 +192,10 @@ mz runs the release cut. Agents never run it, never tag and never change
   `cargo-mcp` adds only a loopback extension with no token and never removes
   one. `CargoExtensionClient` blocks redirects, caps an answer at 2 MB and
   allows a non-loopback host only with `--allow-remote`.
+  `Extensions/watch-folder` is the reference extension (#397). A change to the
+  cargo.ext.v1 types keeps `python3 Extensions/watch-folder/selftest.py` green;
+  refresh `WatchFolderExtensionWire.json` with its `--write-fixture`. An
+  extension date has no fractional seconds: the `.iso8601` decoder drops it.
 - A paired client must never create a Theater link from a file path. `/v1/commands`
   refuses `filePath` in `createTheaterShare`. `cargoctl theater share <path>` uses
   `/v1/local/theater-share` (CLI token, loopback only), and

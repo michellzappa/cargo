@@ -91,6 +91,11 @@ Extensions are local HTTP services that add Discover catalogs, title actions, jo
 - `cargoctl extensions jobs`: the jobs the extensions report, active first. `cargoctl jobs` stays the Put.io download list
 - `cargoctl extensions job <extID>:<jobID> retry|cancel|remove`: send one job action to its extension
 - `cargoctl status` counts `extensions`, `externalJobs` and `inboxItems`
+- `cargoctl extensions catalog <extID>:<catalogID> [movie|tv] [--page <n>] [--limit <n>]`: one page of an extension catalog. `--limit` is the page size (default 40)
+- `cargoctl extensions options <extID>:<actionID> movie|tv <title flags>`: the options a picker title action offers for one title
+- `cargoctl extensions run <extID>:<actionID> movie|tv <title flags> [--option <id>]`: run a title action for one title. A picker action needs `--option` from `extensions options`. The title flags are `--tmdb <id>`, `--imdb <tt…>`, `--title <text>`, `--year <yyyy>`, `--season <n>` and `--episode <n>`. Give `--tmdb`, `--imdb` or `--title`
+
+The reference extension is `Extensions/watch-folder/cargo_ext_watch_folder.py` (Python, standard library only). It offers the films in a folder as the catalog `folder` and the picker action `import`, copies a chosen film into the Inbox as `<name>.part`, renames it when it is complete, then runs `cargoctl inbox scan`. Start it with `python3 Extensions/watch-folder/cargo_ext_watch_folder.py --source <folder> --inbox <library>/_Inbox`, then `cargoctl extensions add http://127.0.0.1:41200`. `Extensions/watch-folder/selftest.py` checks every cargo.ext.v1 endpoint and the Inbox handoff without Cargo (`scripts/verify` runs it). `Extensions/watch-folder/e2e.sh --source <folder>` runs the same steps against the live resident through `cargoctl` only.
 
 ### Playback, screens, pairing, devices, and Theater
 
@@ -126,7 +131,7 @@ pbpaste | cargoctl youtube key set
 
 `cargo-mcp` exposes all 78 tools to local MCP clients (such as Claude Desktop, Claude Code, or other stdio MCP hosts) over newline-delimited JSON-RPC. Each tool maps directly to `cargoctl` through the same shared implementation.
 
-For safety, `cargo_settings` cannot read or change Keychain secrets (use `cargoctl settings secret` in a terminal), and `cargo_paired_devices` lists paired devices without revoking them (use `cargoctl devices revoke`). `cargo_extensions` lists, refreshes and adds an extension without a token on this Mac only. It cannot set a token or remove an extension (use `cargoctl extensions add <url> --token` and `cargoctl extensions remove`).
+For safety, `cargo_settings` cannot read or change Keychain secrets (use `cargoctl settings secret` in a terminal), and `cargo_paired_devices` lists paired devices without revoking them (use `cargoctl devices revoke`). `cargo_extensions` lists, refreshes and adds an extension without a token on this Mac only. It also reads a catalog (`catalog`), lists the options of a title action (`options`) and runs one (`run`). It cannot set a token or remove an extension (use `cargoctl extensions add <url> --token` and `cargoctl extensions remove`).
 
 Configure your MCP client to run `~/.local/bin/cargo-mcp`:
 

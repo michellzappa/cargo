@@ -1,0 +1,115 @@
+{
+  "catalog": {
+    "cacheSeconds": 60,
+    "hasMore": false,
+    "items": [
+      {
+        "imdbID": "tt0063350",
+        "mediaType": "movie",
+        "subtitle": "1 MB in the watch folder",
+        "title": "Night of the Living Dead",
+        "year": 1968
+      },
+      {
+        "imdbID": null,
+        "mediaType": "movie",
+        "subtitle": "1 MB in the watch folder",
+        "title": "Plan 9 from Outer Space",
+        "year": 1957
+      }
+    ]
+  },
+  "jobAction": {
+    "ok": true
+  },
+  "jobs": {
+    "jobs": [
+      {
+        "actions": [
+          "remove"
+        ],
+        "errorMessage": null,
+        "id": "job_1",
+        "progress": 1.0,
+        "stageLabel": "In Inbox",
+        "state": "completed",
+        "subtitle": "Night of the Living Dead (1968) tt0063350.mkv",
+        "title": "Night of the Living Dead",
+        "titleRef": {
+          "episode": null,
+          "imdbID": "tt0063350",
+          "mediaType": "movie",
+          "season": null,
+          "title": "Night of the Living Dead",
+          "tmdbID": 10331,
+          "year": 1968
+        },
+        "updatedAt": "2026-12-07T16:39:16Z"
+      }
+    ]
+  },
+  "manifest": {
+    "capabilities": {
+      "catalogs": [
+        {
+          "id": "folder",
+          "kinds": [
+            "movie"
+          ],
+          "name": "Watch Folder"
+        }
+      ],
+      "hooks": [
+        "library.imported",
+        "playback.started",
+        "playback.paused",
+        "playback.stopped",
+        "playback.completed",
+        "watchlist.added",
+        "watchlist.removed"
+      ],
+      "jobs": {
+        "enabled": true,
+        "pollIntervalSeconds": 5
+      },
+      "titleActions": [
+        {
+          "id": "import",
+          "kinds": [
+            "movie"
+          ],
+          "label": "Import",
+          "mode": "picker",
+          "supportsEpisodeScope": false,
+          "supportsSeasonScope": false,
+          "symbol": "square.and.arrow.down"
+        }
+      ]
+    },
+    "description": "Films in a folder on this Mac, imported into the Cargo Inbox.",
+    "id": "app.cargo.watch-folder",
+    "name": "Watch Folder",
+    "protocolVersion": 1,
+    "version": "1.0.0"
+  },
+  "options": {
+    "emptyMessage": "No film in the watch folder matches this title.",
+    "options": [
+      {
+        "badges": [
+          "MKV",
+          "Subtitles"
+        ],
+        "id": "fa5d109cb2b0404a2",
+        "recommended": true,
+        "subtitle": "1 MB",
+        "title": "Night of the Living Dead (1968) tt0063350.mkv"
+      }
+    ]
+  },
+  "run": {
+    "jobID": "job_1",
+    "message": "Importing into the Inbox.",
+    "outcome": "accepted"
+  }
+}

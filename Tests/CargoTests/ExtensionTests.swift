@@ -364,6 +364,44 @@ final class ExtensionTests: XCTestCase {
         XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["job", "job_42", "retry"]))
     }
 
+    /// The verbs that drive the reference extension end to end (#397): catalog, options and run.
+    func testCLIParsesCatalogOptionsAndRun() throws {
+        XCTAssertEqual(
+            try CargoCLI.parseExtensionCommand(["catalog", "app.cargo.watch-folder:folder"]),
+            .catalog(extensionID: "app.cargo.watch-folder", catalogID: "folder", kind: .movie, page: 1)
+        )
+        XCTAssertEqual(
+            try CargoCLI.parseExtensionCommand(["catalog", "app.cargo.watch-folder:folder", "tv", "--page", "2"]),
+            .catalog(extensionID: "app.cargo.watch-folder", catalogID: "folder", kind: .tv, page: 2)
+        )
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["catalog", "folder"]))
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["catalog", "a:folder", "--page", "0"]))
+
+        let title = CargoExtensionTitleRef(
+            mediaType: .movie, tmdbID: 10331, imdbID: "tt0063350", title: "Night of the Living Dead", year: 1968
+        )
+        XCTAssertEqual(
+            try CargoCLI.parseExtensionCommand([
+                "options", "app.cargo.watch-folder:import", "movie", "--tmdb", "10331", "--imdb", "tt0063350",
+                "--title", "Night of the Living Dead", "--year", "1968"
+            ]),
+            .options(extensionID: "app.cargo.watch-folder", actionID: "import", title: title)
+        )
+        XCTAssertEqual(
+            try CargoCLI.parseExtensionCommand([
+                "run", "app.cargo.watch-folder:import", "movie", "--tmdb", "10331", "--imdb", "tt0063350",
+                "--title", "Night of the Living Dead", "--year", "1968", "--option", "f0123456789abcdef"
+            ]),
+            .run(extensionID: "app.cargo.watch-folder", actionID: "import", title: title, optionID: "f0123456789abcdef")
+        )
+        // A title needs an ID or a name, and options takes no --option.
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["options", "a:import", "movie", "--year", "1968"]))
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["options", "a:import", "movie", "--title", "X", "--option", "o"]))
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["run", "a:import", "person", "--title", "X"]))
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["run", "a:import", "movie", "--imdb", "nm0001"]))
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["run", "a:import", "movie", "--tmdb"]))
+    }
+
     func testMCPToolsCannotSetATokenOrRemoveAnExtension() throws {
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_extensions", input: [:]), ["extensions", "list"])
         XCTAssertEqual(
@@ -376,6 +414,17 @@ final class ExtensionTests: XCTestCase {
             ["extensions", "job", "org.example.archive:job_42", "cancel"]
         )
         XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_jobs", input: [:]), ["extensions", "jobs"])
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_extensions", input: ["action": "catalog", "target": "a:folder", "page": 2]),
+            ["extensions", "catalog", "a:folder", "movie", "--page", "2"]
+        )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_extensions", input: [
+                "action": "run", "target": "a:import", "kind": "movie", "tmdb_id": 10331, "title": "Night", "option": "f1"
+            ]),
+            ["extensions", "run", "a:import", "movie", "--tmdb", "10331", "--title", "Night", "--option", "f1"]
+        )
+        XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_extensions", input: ["action": "options", "target": "a:import"]))
     }
 }
 

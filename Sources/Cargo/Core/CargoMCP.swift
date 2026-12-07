@@ -1360,11 +1360,21 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_extensions",
-            description: "The cargo.ext.v1 extensions on the resident: local HTTP services that add Discover catalogs, title actions, jobs and hooks. list returns each extension with its online state and capabilities, never a URL or a token. refresh reads the manifests and jobs again. add registers the extension at a URL on this Mac (http://127.0.0.1:<port>) without a token: an extension that needs a token is added with cargoctl extensions add <url> --token in a terminal. This tool cannot remove an extension.",
+            description: "The cargo.ext.v1 extensions on the resident: local HTTP services that add Discover catalogs, title actions, jobs and hooks. list returns each extension with its online state and capabilities, never a URL or a token. refresh reads the manifests and jobs again. add registers the extension at a URL on this Mac (http://127.0.0.1:<port>) without a token: an extension that needs a token is added with cargoctl extensions add <url> --token in a terminal. This tool cannot remove an extension. catalog reads one page of an extension catalog. options lists what a picker title action offers for one title. run runs a title action for one title: a picker action needs option from options.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "refresh", "add"]],
+                "action": ["type": "string", "enum": ["list", "refresh", "add", "catalog", "options", "run"]],
                 "id": ["type": "string", "description": "Extension ID. Optional for refresh."],
-                "url": ["type": "string", "description": "Extension base URL. Required for add."]
+                "url": ["type": "string", "description": "Extension base URL. Required for add."],
+                "target": ["type": "string", "description": "<extID>:<catalogID> for catalog, <extID>:<actionID> for options and run."],
+                "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Media type. Default movie for catalog; required for options and run."],
+                "page": ["type": "integer", "description": "Catalog page, from 1."],
+                "tmdb_id": ["type": "integer"],
+                "imdb_id": ["type": "string", "description": "IMDb ID such as tt0063350."],
+                "title": ["type": "string"],
+                "year": ["type": "integer"],
+                "season": ["type": "integer"],
+                "episode": ["type": "integer"],
+                "option": ["type": "string", "description": "Option ID from options. For run of a picker action."]
             ]) { $1 },
             required: [],
             arguments: { input in
@@ -1377,6 +1387,25 @@ enum CargoMCP {
                 case "add":
                     guard let url = input["url"] as? String, !url.isEmpty else { throw InvalidArguments(message: "add requires url.") }
                     return ["extensions", "add", url]
+                case "catalog", "options", "run":
+                    guard let target = input["target"] as? String, !target.isEmpty else {
+                        throw InvalidArguments(message: "\(action) requires target.")
+                    }
+                    if action == "catalog" {
+                        var args = ["extensions", "catalog", target, input["kind"] as? String ?? "movie"]
+                        if let page = input["page"] as? Int { args += ["--page", String(page)] }
+                        return args + options(input)
+                    }
+                    guard let kind = input["kind"] as? String else { throw InvalidArguments(message: "\(action) requires kind.") }
+                    var args = ["extensions", action, target, kind]
+                    for (key, flag) in [("tmdb_id", "--tmdb"), ("year", "--year"), ("season", "--season"), ("episode", "--episode")] {
+                        if let value = input[key] as? Int { args += [flag, String(value)] }
+                    }
+                    for (key, flag) in [("imdb_id", "--imdb"), ("title", "--title")] {
+                        if let value = input[key] as? String, !value.isEmpty { args += [flag, value] }
+                    }
+                    if action == "run", let option = input["option"] as? String, !option.isEmpty { args += ["--option", option] }
+                    return args
                 default:
                     throw InvalidArguments(message: "Unknown extensions action \(action).")
                 }

@@ -262,6 +262,14 @@ enum CargoCLI {
       extensions jobs          the jobs the extensions report, active first
       extensions job <extID>:<jobID> retry|cancel|remove
                                send one job action to its extension
+      extensions catalog <extID>:<catalogID> [movie|tv] [--page <n>] [--limit <n>]
+                               one page of an extension catalog (default movie, page 1, 40 titles)
+      extensions options <extID>:<actionID> movie|tv <title flags>
+                               the options a picker title action offers for one title
+      extensions run <extID>:<actionID> movie|tv <title flags> [--option <id>]
+                               run a title action. A picker action needs --option from extensions options.
+                               Title flags: --tmdb <id>, --imdb <tt…>, --title <text>, --year <yyyy>,
+                               --season <n>, --episode <n>. Give --tmdb, --imdb or --title.
       settings                 every resident setting, and for each secret only "set" or "not set"
       settings keys            the setting and secret names, with the values each takes
       settings set <name> <value>
@@ -1644,6 +1652,61 @@ enum CargoCLI {
         case refresh(id: String?)
         case jobs
         case jobAction(extensionID: String, jobID: String, action: CargoExtensionJobAction)
+        case catalog(extensionID: String, catalogID: String, kind: CargoIMDbLiteMediaType, page: Int)
+        case options(extensionID: String, actionID: String, title: CargoExtensionTitleRef)
+        case run(extensionID: String, actionID: String, title: CargoExtensionTitleRef, optionID: String?)
+    }
+
+    /// `<extID>:<targetID>`, both valid cargo.ext.v1 identifiers.
+    private static func parseExtensionTarget(_ text: String, usage: String) throws -> (String, String) {
+        let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2,
+              CargoExtensionProtocol.isValidIdentifier(parts[0]),
+              CargoExtensionProtocol.isValidIdentifier(parts[1]) else {
+            throw Failure(message: usage)
+        }
+        return (parts[0], parts[1])
+    }
+
+    /// `movie|tv` and the title flags of `extensions options` and `extensions run`. `--option`
+    /// is read only when `allowsOption`.
+    private static func parseExtensionTitle(
+        _ arguments: [String], allowsOption: Bool, usage: String
+    ) throws -> (title: CargoExtensionTitleRef, optionID: String?) {
+        guard let kindText = arguments.first,
+              let kind = CargoIMDbLiteMediaType(rawValue: kindText), kind == .movie || kind == .tv else {
+            throw Failure(message: usage)
+        }
+        var tmdbID: Int?, imdbID: String?, title: String?, year: Int?, season: Int?, episode: Int?, optionID: String?
+        var rest = Array(arguments.dropFirst())[...]
+        func positive(_ flag: String, _ value: String) throws -> Int {
+            guard let number = Int(value), number > 0 else { throw Failure(message: "\(flag) needs a number above 0.") }
+            return number
+        }
+        while let flag = rest.popFirst() {
+            guard let value = rest.popFirst() else { throw Failure(message: "\(flag) needs a value. \(usage)") }
+            switch flag {
+            case "--tmdb": tmdbID = try positive(flag, value)
+            case "--imdb": imdbID = value
+            case "--title": title = value
+            case "--year": year = try positive(flag, value)
+            case "--season": season = try positive(flag, value)
+            case "--episode": episode = try positive(flag, value)
+            case "--option" where allowsOption: optionID = value
+            default: throw Failure(message: usage)
+            }
+        }
+        let ref = CargoExtensionTitleRef(
+            mediaType: kind, tmdbID: tmdbID, imdbID: imdbID, title: title, year: year, season: season, episode: episode
+        )
+        guard ref.tmdbID != nil || ref.imdbID != nil || ref.title != nil else {
+            throw Failure(message: "Give --tmdb, --imdb or --title. \(usage)")
+        }
+        if imdbID != nil, ref.imdbID == nil { throw Failure(message: "--imdb takes an IMDb ID such as tt0063350.") }
+        if let optionID, CargoExtensionProtocol.sanitizeText(optionID, maxLength: 256) == nil {
+            throw Failure(message: "--option needs an option ID.")
+        }
+        return (ref, optionID)
     }
 
     /// `extensions [list] | add <url> [--token] [--allow-remote] | remove <id> | refresh [id] | jobs
@@ -1695,8 +1758,40 @@ enum CargoCLI {
                 throw Failure(message: usage)
             }
             return .jobAction(extensionID: parts[0], jobID: parts[1], action: action)
+        case "catalog":
+            let usage = "Use cargoctl extensions catalog <extID>:<catalogID> [movie|tv] [--page <n>]. Run cargoctl extensions for the IDs."
+            guard let target = rest.first else { throw Failure(message: usage) }
+            let (extensionID, catalogID) = try parseExtensionTarget(target, usage: usage)
+            var kind = CargoIMDbLiteMediaType.movie
+            var page = 1
+            var flags = Array(rest.dropFirst())[...]
+            while let argument = flags.popFirst() {
+                switch argument {
+                case "movie": kind = .movie
+                case "tv": kind = .tv
+                case "--page":
+                    guard let value = flags.popFirst().flatMap(Int.init), value >= 1 else {
+                        throw Failure(message: "--page needs a number of 1 or more.")
+                    }
+                    page = value
+                default: throw Failure(message: usage)
+                }
+            }
+            return .catalog(extensionID: extensionID, catalogID: catalogID, kind: kind, page: page)
+        case "options":
+            let usage = "Use cargoctl extensions options <extID>:<actionID> movie|tv --tmdb <id> | --imdb <tt…> | --title <text> [--year <yyyy>] [--season <n>] [--episode <n>]."
+            guard let target = rest.first else { throw Failure(message: usage) }
+            let (extensionID, actionID) = try parseExtensionTarget(target, usage: usage)
+            let parsed = try parseExtensionTitle(Array(rest.dropFirst()), allowsOption: false, usage: usage)
+            return .options(extensionID: extensionID, actionID: actionID, title: parsed.title)
+        case "run":
+            let usage = "Use cargoctl extensions run <extID>:<actionID> movie|tv --tmdb <id> | --imdb <tt…> | --title <text> [--year <yyyy>] [--season <n>] [--episode <n>] [--option <id>]."
+            guard let target = rest.first else { throw Failure(message: usage) }
+            let (extensionID, actionID) = try parseExtensionTarget(target, usage: usage)
+            let parsed = try parseExtensionTitle(Array(rest.dropFirst()), allowsOption: true, usage: usage)
+            return .run(extensionID: extensionID, actionID: actionID, title: parsed.title, optionID: parsed.optionID)
         default:
-            throw Failure(message: "Use cargoctl extensions, extensions add, remove, refresh, jobs or job. Run cargoctl help.")
+            throw Failure(message: "Use cargoctl extensions, extensions add, remove, refresh, jobs, job, catalog, options or run. Run cargoctl help.")
         }
     }
 
@@ -1733,6 +1828,23 @@ enum CargoCLI {
             return try await residentData(
                 path: "/v1/extensions/\(extensionID)/jobs/\(jobID)/action", method: "POST",
                 body: try encoder.encode(CargoExtensionJobActionRequest(action: action)), timeout: 30
+            )
+        case .catalog(let extensionID, let catalogID, let kind, let page):
+            // --limit is the page size here: the extension pages the catalog, not cargoctl.
+            let request = CargoExtensionCatalogRequest(kind: kind, page: page, limit: options.limit ?? 40)
+            return try await residentData(
+                path: "/v1/extensions/\(extensionID)/catalogs/\(catalogID)", method: "POST",
+                body: try encoder.encode(request), timeout: 30
+            )
+        case .options(let extensionID, let actionID, let title):
+            return try await residentData(
+                path: "/v1/extensions/\(extensionID)/actions/\(actionID)/options", method: "POST",
+                body: try encoder.encode(CargoExtensionOptionsRequest(title: title)), timeout: 30
+            )
+        case .run(let extensionID, let actionID, let title, let optionID):
+            return try await residentData(
+                path: "/v1/extensions/\(extensionID)/actions/\(actionID)/run", method: "POST",
+                body: try encoder.encode(CargoExtensionRunRequest(title: title, optionID: optionID)), timeout: 30
             )
         }
     }
