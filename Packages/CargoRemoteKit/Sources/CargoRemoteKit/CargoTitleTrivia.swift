@@ -125,18 +125,32 @@ public enum CargoIMDbPageCache {
 
 extension CargoTitleTrivia: CargoIMDbPageAnswer {}
 
-/// One trivia text that the web view read from the rendered page, used when `__NEXT_DATA__` has no trivia.
+/// One trivia text that the web view read from the rendered page. The page text holds every item after
+/// the see-more clicks; `__NEXT_DATA__` holds only the first items of each category.
 public struct CargoTriviaPageText: Codable, Equatable, Sendable {
     /// The IMDb trivia ID of the row (`tr` and digits), when the page gives it.
     public let id: String?
     public let text: String
-    /// The heading of the page section the text sits in, such as "Spoilers".
+    /// The title of the page section (the IMDb category) the text sits in, such as "Director Trademark",
+    /// or the category ID when the section has no title.
     public let section: String?
+    /// True when the text sits in the spoilers of its category, false when it sits in the plain items.
+    /// Nil when the page does not say: the parser then treats the item as a spoiler (fail closed).
+    public let spoiler: Bool?
+    /// The up and down vote counts as the page shows them, such as "312" or "4.4K".
+    public let up: String?
+    public let down: String?
 
-    public init(text: String, section: String? = nil, id: String? = nil) {
+    public init(
+        text: String, section: String? = nil, id: String? = nil, spoiler: Bool? = nil,
+        up: String? = nil, down: String? = nil
+    ) {
         self.id = id
         self.text = text
         self.section = section
+        self.spoiler = spoiler
+        self.up = up
+        self.down = down
     }
 }
 
@@ -145,9 +159,10 @@ public struct CargoTriviaPageText: Codable, Equatable, Sendable {
 /// The parser walks the whole `__NEXT_DATA__` JSON and takes every object that looks like a trivia
 /// item: an `id` that starts with `tr` and a text field. It knows these shapes:
 ///
-/// - The page data: `props.pageProps.contentData.categories[]`, each with `id`, `name` and
-///   `section.items[]`. An item has `id`, `htmlContent`, and `userVotingProps` or `interestScore`
-///   with `usersInterested` and `usersVoted`. The category with ID `spoilers` holds the spoilers.
+/// - The page data: `props.pageProps.contentData.categories[]`, each with `id`, `name`,
+///   `section.items[]` and `spoilerSection.items[]`. Every item under a `spoilerSection` is a spoiler.
+///   An item has `id`, `htmlContent`, and `userVotingProps` (`upVotes`, `downVotes`) or
+///   `interestScore` (`usersInterested`, `usersVoted`). A category named Spoilers also holds spoilers.
 /// - The GraphQL shape: `trivia.edges[].node` with `id`, `text.plaidHtml` (or `text.plainText`),
 ///   `category { id text }`, `isSpoiler` and `interestScore { usersInterested usersVoted }`.
 ///
@@ -160,9 +175,10 @@ public enum CargoIMDbTriviaParser {
     }
 
     /// The items of the page. IMDb puts only the first items of each category in `__NEXT_DATA__`; the
-    /// reader clicks the see-more buttons, so the page text holds all of them. When the text holds more
-    /// items than the data, the result is the text items in page order, and an item the data also
-    /// holds (same ID, else same text) takes the data's ID, category, spoiler flag and votes.
+    /// reader clicks the see-more and Spoilers buttons, so the page text holds all of them. When the text
+    /// holds more items than the data, the result is the text items in page order, and an item the data
+    /// also holds (same ID, else same text) takes the data's ID and text. Either side marking it a spoiler
+    /// makes it a spoiler; category and votes come from the data, else from the text.
     public static func parse(nextData: String?, pageText: [CargoTriviaPageText]) -> Result {
         let fromData = nextData.map(items(nextData:)) ?? []
         let fromText = items(pageText: pageText)
@@ -186,12 +202,12 @@ public enum CargoIMDbTriviaParser {
         guard let root = try? JSONSerialization.jsonObject(with: Data(nextData.utf8)) else { return [] }
         var found: [CargoTriviaItem] = []
         var seen = Set<String>()
-        walk(root, category: nil, found: &found, seen: &seen, depth: 0)
+        walk(root, category: nil, spoiler: false, found: &found, seen: &seen, depth: 0)
         return found
     }
 
     /// The text items, with the data item in place of each one the data also holds. Data items the text
-    /// lacks follow at the end.
+    /// lacks follow at the end. A match is a spoiler when either side says so (fail closed).
     static func merged(text: [CargoTriviaItem], data: [CargoTriviaItem]) -> [CargoTriviaItem] {
         var byID: [String: CargoTriviaItem] = [:]
         var byText: [String: CargoTriviaItem] = [:]
@@ -205,7 +221,14 @@ public enum CargoIMDbTriviaParser {
             let match = byID[item.id] ?? byText[item.text]
             if let match {
                 guard used.insert(match.id).inserted else { continue }
-                result.append(match)
+                let spoiler = match.isSpoiler || item.isSpoiler
+                let hasVotes = match.votes != nil
+                result.append(CargoTriviaItem(
+                    id: match.id, text: match.text, isSpoiler: spoiler,
+                    category: spoiler ? nil : (match.category ?? item.category),
+                    interested: hasVotes ? match.interested : item.interested,
+                    votes: hasVotes ? match.votes : item.votes
+                ))
             } else {
                 result.append(item)
             }
@@ -213,7 +236,9 @@ public enum CargoIMDbTriviaParser {
         return result + data.filter { !used.contains($0.id) }
     }
 
-    /// Items from the page text. Blank texts and repeated texts are skipped.
+    /// Items from the page text. Blank texts and repeated texts are skipped. An item is a spoiler when the
+    /// page puts it in the spoilers of its category, when its section is named Spoilers, or when the page
+    /// does not say (fail closed). Votes come from the shown counts when both are exact numbers.
     public static func items(pageText: [CargoTriviaPageText]) -> [CargoTriviaItem] {
         var seen = Set<String>()
         var result: [CargoTriviaItem] = []
@@ -221,34 +246,52 @@ public enum CargoIMDbTriviaParser {
             let text = plainText(fromHTML: entry.text)
             guard !text.isEmpty, seen.insert(text).inserted else { continue }
             let section = entry.section.map(plainText(fromHTML:)).flatMap { $0.isEmpty ? nil : $0 }
-            let spoiler = section.map(isSpoilerName) ?? false
-            let pageID = entry.id.flatMap { $0.hasPrefix("tr") && $0.dropFirst(2).allSatisfy(\.isNumber) ? $0 : nil }
+            let spoiler = (entry.spoiler ?? true) || section.map(isSpoilerName) == true
+            let pageID = entry.id.flatMap { $0.hasPrefix("tr") && $0.count > 2 && $0.dropFirst(2).allSatisfy(\.isNumber) ? $0 : nil }
+            let up = entry.up.flatMap(exactCount)
+            let down = entry.down.flatMap(exactCount)
+            let votes = up.flatMap { up in down.map { up + $0 } }
             result.append(CargoTriviaItem(
                 id: pageID ?? "text-\(result.count + 1)", text: text, isSpoiler: spoiler,
-                category: spoiler ? nil : section.flatMap(categoryLabel)
+                category: spoiler ? nil : section.flatMap(categoryLabel),
+                interested: votes == nil ? nil : up, votes: votes
             ))
         }
         return result
+    }
+
+    /// A vote count as the page shows it, when it is exact: "312" gives 312. IMDb rounds counts of a
+    /// thousand and more ("4.4K"), and a rounded count gives nil.
+    static func exactCount(_ shown: String) -> Int? {
+        let trimmed = shown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count < 10, trimmed.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int(trimmed)
     }
 
     // MARK: Walk
 
     private static let maxDepth = 40
 
-    private static func walk(_ value: Any, category: String?, found: inout [CargoTriviaItem], seen: inout Set<String>, depth: Int) {
+    /// `spoiler` is true below a `spoilerSection` key: IMDb keeps the spoilers of a category there.
+    private static func walk(
+        _ value: Any, category: String?, spoiler: Bool, found: inout [CargoTriviaItem], seen: inout Set<String>, depth: Int
+    ) {
         guard depth < maxDepth else { return }
         if let array = value as? [Any] {
-            for element in array { walk(element, category: category, found: &found, seen: &seen, depth: depth + 1) }
+            for element in array {
+                walk(element, category: category, spoiler: spoiler, found: &found, seen: &seen, depth: depth + 1)
+            }
             return
         }
         guard let object = value as? [String: Any] else { return }
-        if let item = item(from: object, category: category) {
+        if let item = item(from: object, category: category, inSpoilers: spoiler) {
             if seen.insert(item.id).inserted { found.append(item) }
             return
         }
-        // A category object: `{ id, name, section: { items } }`. Its name passes down to its items.
+        // A category object: `{ id, name, section: { items }, spoilerSection: { items } }`. Its name
+        // passes down to its items.
         var inner = category
-        if object["section"] is [String: Any] {
+        if object["section"] is [String: Any] || object["spoilerSection"] is [String: Any] {
             if let name = object["name"] as? String, !name.isEmpty {
                 inner = name
             } else if let id = object["id"] as? String, !id.isEmpty {
@@ -256,12 +299,16 @@ public enum CargoIMDbTriviaParser {
             }
         }
         // Sorted keys keep the order stable: a dictionary has no order of its own.
+        // `section` sorts before `spoilerSection`, so the plain items of a category come first.
         for key in object.keys.sorted() {
-            walk(object[key]!, category: inner, found: &found, seen: &seen, depth: depth + 1)
+            walk(
+                object[key]!, category: inner, spoiler: spoiler || key == "spoilerSection",
+                found: &found, seen: &seen, depth: depth + 1
+            )
         }
     }
 
-    private static func item(from object: [String: Any], category: String?) -> CargoTriviaItem? {
+    private static func item(from object: [String: Any], category: String?, inSpoilers: Bool) -> CargoTriviaItem? {
         guard let id = object["id"] as? String, id.hasPrefix("tr"), id.count > 2,
               id.dropFirst(2).allSatisfy(\.isNumber),
               let raw = rawText(of: object) else { return nil }
@@ -274,7 +321,7 @@ public enum CargoIMDbTriviaParser {
         } else if let own = object["category"] as? String {
             name = own
         }
-        let spoiler = (object["isSpoiler"] as? Bool) == true || (object["spoiler"] as? Bool) == true
+        let spoiler = inSpoilers || (object["isSpoiler"] as? Bool) == true || (object["spoiler"] as? Bool) == true
             || name.map(isSpoilerName) == true
         let (interested, votes) = interest(in: object)
         return CargoTriviaItem(
@@ -335,11 +382,12 @@ public enum CargoIMDbTriviaParser {
     }
 
     /// A readable category label. "uncategorized" has none. An ID such as `director-trademark`
-    /// becomes "Director trademark".
+    /// becomes "Director trademark", and `cameo` becomes "Cameo".
     static func categoryLabel(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.lowercased() != "uncategorized", trimmed.lowercased() != "trivia" else { return nil }
-        guard trimmed.contains("-") || trimmed.contains("_"), !trimmed.contains(" ") else { return trimmed }
+        let isID = trimmed.contains("-") || trimmed.contains("_") || trimmed == trimmed.lowercased()
+        guard isID, !trimmed.contains(" ") else { return trimmed }
         let words = trimmed.replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init)
         guard let first = words.first else { return nil }
         return ([first.prefix(1).uppercased() + first.dropFirst()] + words.dropFirst()).joined(separator: " ")

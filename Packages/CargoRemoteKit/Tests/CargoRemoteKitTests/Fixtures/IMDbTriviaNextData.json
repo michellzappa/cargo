@@ -22,6 +22,17 @@
                   "userVotingProps": { "interestScore": { "usersInterested": 120, "usersVoted": 150 } }
                 }
               ]
+            },
+            "spoilerSection": {
+              "total": 2,
+              "items": [
+                {
+                  "id": "tr0000004",
+                  "htmlContent": "The poster hides the tunnel.",
+                  "userVotingProps": { "itemType": "Trivia", "upVotes": 99, "downVotes": 1 }
+                },
+                { "id": "tr0000001", "htmlContent": "A repeated item is skipped." }
+              ]
             }
           },
           {
@@ -30,20 +41,6 @@
             "section": {
               "items": [
                 { "id": "tr0000003", "htmlContent": "A long tracking shot opens the film." }
-              ]
-            }
-          },
-          {
-            "id": "spoilers",
-            "name": "Spoilers",
-            "section": {
-              "items": [
-                {
-                  "id": "tr0000004",
-                  "htmlContent": "The poster hides the tunnel.",
-                  "userVotingProps": { "interestScore": { "usersInterested": 99, "usersVoted": 100 } }
-                },
-                { "id": "tr0000001", "htmlContent": "A repeated item is skipped." }
               ]
             }
           }
