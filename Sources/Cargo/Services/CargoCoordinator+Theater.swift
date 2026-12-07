@@ -166,7 +166,7 @@ extension CargoCoordinator: TheaterShareStore {
             throw TheaterError.shareNotFound(trimmed)
         }
         guard let key = keychain.readTMDBKey(), !key.isEmpty else { throw TheaterError.tmdbKeyMissing }
-        let wanted = title?.trimmingCharacters(in: .whitespacesAndNewlines).flatMap { $0.isEmpty ? nil : $0 }
+        let wanted = (title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
         let (parsedTitle, parsedYear) = LibraryIndex.titleAndYear(from: LibraryOrganizer.displayTitle(for: wanted ?? share.title))
         let type: TMDBMetadata.MediaType = share.isCollection ? .tv : .movie
         let meta: TMDBMetadata
