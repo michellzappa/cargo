@@ -438,8 +438,17 @@ What step 2 (#396) shipped differs from the plan above in these points:
   catalogs, run title actions and send job actions.
 - `cargo_extensions` (MCP) lists, refreshes and adds an extension on this Mac without a
   token. It cannot set a token, add a remote host or remove an extension.
-- The resident sends `library.imported`, `watchlist.added`, `watchlist.removed` and
-  `playback.completed`. `playback.started`, `paused` and `stopped` are not sent yet.
+- The resident sends `library.imported`, `watchlist.added`, `watchlist.removed`,
+  `playback.completed` and, since #428, `playback.started`, `playback.paused` and
+  `playback.stopped`. `started` goes once when the resident opens a playback session for a
+  Library movie or episode (the "stream opened" point), not per range request. A new
+  session on the same screen sends `stopped` for the old one first. `paused` and `stopped`
+  come from the screen's player state and wait 3 s, and a player that plays again in that
+  time sends nothing, so a seek sends no pause. A resume sends nothing. `stopped` also
+  goes when the screen withdraws its state or disconnects, or after 60 s when a session
+  never gets a state. All carry `title`, `episode` and `libraryItemID` like `completed`.
+  A YouTube video and a Library video send none. The Mac plays Library files in its own
+  player, so Mac playback sends none.
 - The snapshot carries `extensions`, `externalJobs` and `inboxItems` as optional fields,
   so an older resident decodes unchanged.
 

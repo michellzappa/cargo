@@ -261,6 +261,7 @@ final class CargoRemoteAPIRouter {
     private let cpuSampler: CargoProcessCPUSampler
     private let buildThrottle: CargoBuildThrottle?
     private let healthLogger = Logger(subsystem: "app.cargo.Cargo", category: "playback-health")
+    private let playbackHooks = CargoPlaybackHookEmitter()
 
     init(
         controller: CargoRemoteControlling,
@@ -313,6 +314,13 @@ final class CargoRemoteAPIRouter {
         self.encoder.dateEncodingStrategy = .iso8601
         self.encoder.outputFormatting = [.sortedKeys]
         self.decoder.dateDecodingStrategy = .iso8601
+        playbackHooks.connectedScreens = { Set(players.players().map(\.screenID)) }
+        playbackHooks.emit = { [weak controller] event in
+            (controller as? CargoRemotePlaybackHookEmitting)?.emitPlaybackHook(
+                event.kind.event, libraryItemID: event.subject.libraryItemID,
+                season: event.subject.season, episode: event.subject.episode
+            )
+        }
     }
 
     /// The longest a cached controller snapshot serves while the event feed
@@ -518,6 +526,7 @@ final class CargoRemoteAPIRouter {
         case "/v1/players/state/withdraw":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             let peer = try connectedPeer(clientID, what: "A screen")
+            playbackHooks.screenWithdrawn(peer.id)
             return success(CargoRemotePlayerWithdrawal(removed: playerRegistry.remove(screenID: peer.id)), requestID: requestID)
         case "/v1/players/commands":
             switch request.method {
@@ -984,6 +993,15 @@ final class CargoRemoteAPIRouter {
         if let plan {
             healthLogger.info("stream opened: \(client, privacy: .public) \(record.title, privacy: .public) | \(plan, privacy: .public)")
         }
+        // One playback.started per session. A YouTube video has no Library title.
+        if record.youtube == nil, let clientID {
+            playbackHooks.sessionOpened(
+                screen: clientID,
+                subject: CargoPlaybackHookSubject(
+                    libraryItemID: record.libraryItemID, season: record.season, episode: record.episode
+                )
+            )
+        }
     }
 
     /// Writes a screen's player failure to the resident log, with the file
@@ -1266,6 +1284,7 @@ final class CargoRemoteAPIRouter {
                 "player error on \(peer.name, privacy: .public): \(state.title ?? state.libraryItemID ?? "no title", privacy: .public): \(message, privacy: .public)"
             )
         }
+        playbackHooks.observe(screen: peer.id, status: state.status, libraryItemID: state.libraryItemID)
         return success(playerRegistry.update(state, peer: peer), requestID: requestID)
     }
 

@@ -19,6 +19,91 @@
       }
     ]
   },
+  "hooks": [
+    {
+      "episode": null,
+      "event": "playback.started",
+      "eventID": "C9B859E8-191D-472E-BCD5-6863A2DDB2D5",
+      "libraryItemID": "movie:Night-of-the-Living-Dead-1968",
+      "occurredAt": "2026-12-03T13:30:00Z",
+      "title": {
+        "episode": null,
+        "imdbID": "tt0063350",
+        "mediaType": "movie",
+        "season": null,
+        "title": "Night of the Living Dead",
+        "tmdbID": 10331,
+        "year": 1968
+      }
+    },
+    {
+      "episode": null,
+      "event": "playback.paused",
+      "eventID": "A6B7F97D-61DA-44CC-9082-55D93EC76F60",
+      "libraryItemID": "movie:Night-of-the-Living-Dead-1968",
+      "occurredAt": "2026-12-03T13:30:00Z",
+      "title": {
+        "episode": null,
+        "imdbID": "tt0063350",
+        "mediaType": "movie",
+        "season": null,
+        "title": "Night of the Living Dead",
+        "tmdbID": 10331,
+        "year": 1968
+      }
+    },
+    {
+      "episode": null,
+      "event": "playback.stopped",
+      "eventID": "C49435EC-7998-451A-807B-0D1CA443C0D4",
+      "libraryItemID": "movie:Night-of-the-Living-Dead-1968",
+      "occurredAt": "2026-12-03T13:30:00Z",
+      "title": {
+        "episode": null,
+        "imdbID": "tt0063350",
+        "mediaType": "movie",
+        "season": null,
+        "title": "Night of the Living Dead",
+        "tmdbID": 10331,
+        "year": 1968
+      }
+    },
+    {
+      "episode": null,
+      "event": "playback.completed",
+      "eventID": "93FF705E-8E68-4137-9160-A4DBF81B183A",
+      "libraryItemID": "movie:Night-of-the-Living-Dead-1968",
+      "occurredAt": "2026-12-03T13:30:00Z",
+      "title": {
+        "episode": null,
+        "imdbID": "tt0063350",
+        "mediaType": "movie",
+        "season": null,
+        "title": "Night of the Living Dead",
+        "tmdbID": 10331,
+        "year": 1968
+      }
+    },
+    {
+      "episode": {
+        "episode": 2,
+        "season": 1
+      },
+      "event": "playback.started",
+      "eventID": "90F45633-57E0-4834-9F6C-ABD57346031B",
+      "libraryItemID": "show:Night-Show-1968",
+      "occurredAt": "2026-12-03T13:30:00Z",
+      "title": {
+        "episode": 2,
+        "imdbID": "tt0063350",
+        "mediaType": "tv",
+        "season": 1,
+        "title": "Night of the Living Dead",
+        "tmdbID": 10331,
+        "year": 1968
+      }
+    }
+  ],
   "jobAction": {
     "ok": true
   },
@@ -44,7 +129,7 @@
           "tmdbID": 10331,
           "year": 1968
         },
-        "updatedAt": "2026-12-07T16:39:16Z"
+        "updatedAt": "2026-12-07T19:01:40Z"
       }
     ]
   },
