@@ -139,7 +139,7 @@ struct CargoMiniPlayer: View {
     @Environment(CargoClientModel.self) private var model
     let player: CargoRemotePlayerState
     let onOpen: () -> Void
-    @State private var haptic = 0
+    @State private var haptic = CargoHapticPulse()
 
     private var subtitle: String {
         var parts: [String] = []
@@ -180,7 +180,7 @@ struct CargoMiniPlayer: View {
                 ProgressView()
             } else {
                 Button {
-                    haptic += 1
+                    haptic.play(.tap)
                     Task { await model.command(player.status == .playing ? .pause : .resume, to: player) }
                 } label: {
                     Image(systemName: player.status == .playing ? "pause.fill" : "play.fill")
@@ -193,7 +193,7 @@ struct CargoMiniPlayer: View {
         }
         .padding(.horizontal, 12)
         .overlay(alignment: .bottom) { progressLine }
-        .sensoryFeedback(.impact(weight: .light), trigger: haptic)
+        .cargoHaptics(haptic)
     }
 
     /// Elapsed time and duration, like the remote sheet. The time moves while the screen plays.
@@ -286,7 +286,7 @@ struct CargoRemoteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedID: UUID
     @State private var dragPosition: Double?
-    @State private var haptic = 0
+    @State private var haptic = CargoHapticPulse()
 
     init(initialScreenID: UUID) {
         _selectedID = State(initialValue: initialScreenID)
@@ -322,7 +322,7 @@ struct CargoRemoteSheet: View {
         }
         .padding(20)
         .presentationDragIndicator(.visible)
-        .sensoryFeedback(.impact(weight: .light), trigger: haptic)
+        .cargoHaptics(haptic)
         .onAppear { model.remoteSheetOpen = true }
         .onDisappear { model.remoteSheetOpen = false }
         .onChange(of: model.activePlayers.isEmpty) { _, empty in
@@ -354,7 +354,7 @@ struct CargoRemoteSheet: View {
         } else {
             List(entries) { entry in
                 Button {
-                    haptic += 1
+                    haptic.play(.tap)
                     model.play(
                         .init(
                             itemID: entry.libraryItem.id, season: entry.season, episode: entry.episode,
@@ -395,7 +395,7 @@ struct CargoRemoteSheet: View {
         HStack(spacing: 36) {
             transport("gobackward.10", "Back 10 seconds") { .skip(seconds: -10) }
             Button {
-                haptic += 1
+                haptic.play(.tap)
                 Task { await model.command(player.status == .playing ? .pause : .resume, to: player) }
             } label: {
                 if player.status == .loading {
@@ -414,7 +414,7 @@ struct CargoRemoteSheet: View {
             if !player.audioTracks.isEmpty { audioMenu(player) }
             if player.season != nil {
                 Button("Next Episode", systemImage: "forward.end.fill") {
-                    haptic += 1
+                    haptic.play(.tap)
                     Task { await model.command(.nextEpisode, to: player) }
                 }
                 .buttonStyle(.bordered)
@@ -425,7 +425,7 @@ struct CargoRemoteSheet: View {
             sleepMenu(player)
             moveMenu(player)
             Button("Continue Here", systemImage: "iphone") {
-                haptic += 1
+                haptic.play(.tap)
                 dismiss()
                 model.continueHere(player)
             }
@@ -433,7 +433,7 @@ struct CargoRemoteSheet: View {
         }
         Spacer(minLength: 0)
         Button("Stop", systemImage: "stop.fill", role: .destructive) {
-            haptic += 1
+            haptic.play(.tap)
             Task { await model.command(.stop, to: player) }
         }
         .buttonStyle(.bordered)
@@ -451,7 +451,7 @@ struct CargoRemoteSheet: View {
     private func transport(_ icon: String, _ label: String, _ action: () -> CargoRemotePlayerAction) -> some View {
         let built = action()
         return Button {
-            haptic += 1
+            haptic.play(.tap)
             if let player { Task { await model.command(built, to: player) } }
         } label: {
             Image(systemName: icon).font(.system(size: 30)).frame(width: 52, height: 52)
@@ -470,7 +470,7 @@ struct CargoRemoteSheet: View {
                     in: 0...max(duration, 1)
                 ) { editing in
                     if !editing, let value = dragPosition {
-                        haptic += 1
+                        haptic.play(.tap)
                         Task {
                             await model.command(.seek(seconds: value), to: player)
                             dragPosition = nil
@@ -549,7 +549,7 @@ struct CargoRemoteSheet: View {
             Menu {
                 ForEach(targets) { screen in
                     Button(screen.name, systemImage: "tv") {
-                        haptic += 1
+                        haptic.play(.tap)
                         Task { await model.move(player, to: screen) }
                     }
                 }
@@ -561,7 +561,7 @@ struct CargoRemoteSheet: View {
     }
 
     private func send(_ action: CargoRemotePlayerAction, _ player: CargoRemotePlayerState) {
-        haptic += 1
+        haptic.play(.tap)
         Task { await model.command(action, to: player) }
     }
 

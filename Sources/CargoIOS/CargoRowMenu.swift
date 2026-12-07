@@ -113,6 +113,5 @@ struct CargoSortMenu: View {
         }
         .accessibilityLabel("Sort by")
         .accessibilityValue(selection.label)
-        .sensoryFeedback(.selection, trigger: selection)
     }
 }

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 struct CargoRootView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var undoFeedback = 0
+    @State private var undoFeedback = CargoHapticPulse()
 
     var body: some View {
         Group {
@@ -37,7 +37,7 @@ struct CargoRootView: View {
                 case .connection: Task { await model.retrySavedConnection() }
                 case .undo:
                     model.undoQueue.undoAll()
-                    undoFeedback += 1
+                    undoFeedback.play(.on)
                 case .error, .info: break
                 }
             }
@@ -45,7 +45,7 @@ struct CargoRootView: View {
             // Keep toasts above the tab bar, and above the mini player when it shows.
             .padding(.bottom, model.isConnected || model.hasSavedResident ? (model.remoteBarVisible ? 128 : 72) : 16)
         }
-        .sensoryFeedback(.success, trigger: undoFeedback)
+        .cargoHaptics(undoFeedback)
         .modifier(CargoScreenPairingPresenter())
         .sheet(item: Binding(
             get: { model.requestedYouTubeVideoID.map(CargoYouTubeDeepLinkTarget.init) },
