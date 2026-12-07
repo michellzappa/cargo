@@ -298,6 +298,7 @@ class PageViewController: NSViewController {
         titleCardHost.clipsToBounds = true
         titleCardHost.addSubview(detail.view)
         detail.view.frame = titleCardHost.bounds
+        titleCardHost.onCancel = { [weak self] in self?.closeTitleCard() }
         view.addSubview(titleCardHost)
         NSLayoutConstraint.activate([
             titleCardHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -306,6 +307,8 @@ class PageViewController: NSViewController {
             titleCardHost.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         titleCardVisibilityChanged()
+        // Focus the card so Escape goes back (#185).
+        view.window?.makeFirstResponder(titleCardHost)
     }
 
     func titleCardVisibilityChanged() {
@@ -325,6 +328,17 @@ class PageViewController: NSViewController {
         )
         presentTitleCard(page)
     }
+
+    /// Leaves the title card, if one shows. Returns whether it did.
+    @discardableResult
+    func goBack() -> Bool {
+        guard showsTitleCard else { return false }
+        closeTitleCard()
+        return true
+    }
+
+    /// Moves focus to the page's search field. Pages with none return false.
+    func focusSearch() -> Bool { false }
 
     func closeTitleCard() {
         guard let titleCard else { return }
@@ -527,6 +541,15 @@ class PageViewController: NSViewController {
 /// Resize the detail from the dashboard pane. Keep its fitting size out of
 /// the window's constraint system when metadata or artwork changes.
 private final class CargoTitleCardHostView: NSView {
+    var onCancel: () -> Void = {}
+
+    override var acceptsFirstResponder: Bool { true }
+
+    /// Escape goes back to the list.
+    override func cancelOperation(_ sender: Any?) {
+        onCancel()
+    }
+
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         subviews.first?.frame = bounds
     }

@@ -39,7 +39,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     }
 
     private let scrollView = NSScrollView()
-    private let collectionView = NSCollectionView()
+    private let collectionView = PosterCollectionView()
     private let emptyLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
     private var sections: [ListSection] = []
     private var rows: [ListRow] { sections.flatMap(\.rows) }
@@ -81,6 +81,8 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         collectionView.backgroundColors = [.clear]
         collectionView.dataSource = self
         collectionView.delegate = self
+        collectionView.onOpenSelection = { [weak self] in self?.openSelection() }
+        collectionView.onShowMenu = { [weak self] in self?.showMenuForSelection() }
         collectionView.register(PosterGridItem.self, forItemWithIdentifier: Self.itemIdentifier)
         collectionView.register(
             PosterGridHeader.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
@@ -231,13 +233,60 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     // Keep activation at the collection-view level. Poster cards contain an
     // image view and labels, so handling mouseUp on the card itself can leave
     // AppKit's selection/context-menu routing bypassed.
+    // A click opens the title at once. An arrow-key selection only moves the
+    // focus look; Return or Space opens it (#185).
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
         guard !showsPlaceholders, let indexPath = indexPaths.first, let row = row(at: indexPath) else {
             collectionView.deselectItems(at: indexPaths)
             return
         }
+        guard self.collectionView.isMouseSelecting else {
+            collectionView.scrollToItems(at: [indexPath], scrollPosition: .nearestHorizontalEdge)
+            return
+        }
         collectionView.deselectItems(at: indexPaths)
         row.primaryAction?.handler()
+    }
+
+    private func openSelection() {
+        guard !showsPlaceholders, let indexPath = collectionView.selectionIndexPaths.first,
+              rows.indices.contains(indexPath.item) else { return }
+        collectionView.deselectItems(at: [indexPath])
+        rows[indexPath.item].primaryAction?.handler()
+    }
+
+    /// The context-menu key: opens the row actions of the selected card.
+    private func showMenuForSelection() {
+        guard !showsPlaceholders, let indexPath = collectionView.selectionIndexPaths.first,
+              let item = collectionView.item(at: indexPath), let menu = item.view.menu else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 12, y: item.view.bounds.height - 12), in: item.view)
+    }
+}
+
+/// Takes keyboard focus. Arrow keys move the selection, Return or Space opens
+/// it and the menu key shows the row actions. Mouse clicks open at once.
+private final class PosterCollectionView: NSCollectionView {
+    var onOpenSelection: () -> Void = {}
+    var onShowMenu: () -> Void = {}
+    private(set) var isMouseSelecting = false
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        isMouseSelecting = true
+        defer { isMouseSelecting = false }
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 36, 76, 49: // Return, Enter, Space
+            onOpenSelection()
+        case 110: // Menu key
+            onShowMenu()
+        default:
+            super.keyDown(with: event)
+        }
     }
 }
 

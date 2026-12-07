@@ -2,7 +2,7 @@ import AppKit
 
 /// The dashboard window: unified toolbar, full-height sidebar, page title + subtitle in the title bar.
 @MainActor
-final class MainWindowController: NSWindowController, NSToolbarDelegate {
+final class MainWindowController: NSWindowController, NSToolbarDelegate, NSMenuItemValidation {
     private enum ToolbarID {
         static let refresh = NSToolbarItem.Identifier("cargo.refresh")
         static let addTransfer = NSToolbarItem.Identifier("cargo.addTransfer")
@@ -164,5 +164,32 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate {
         guard Page.macSidebarOrder.indices.contains(sender.tag) else { return }
         let page = Page.macSidebarOrder[sender.tag]
         navigation.select(page)
+    }
+
+    // MARK: - Go menu (#185)
+
+    @objc func goBack(_ sender: Any?) {
+        navigation.currentPage?.goBack()
+    }
+
+    /// Cmd-F: the page's own search field, else the global search.
+    @objc func findOnPage(_ sender: Any?) {
+        show()
+        if navigation.currentPage?.focusSearch() != true { showSearch(sender) }
+    }
+
+    @objc func selectNextPage(_ sender: Any?) { stepPage(by: 1) }
+
+    @objc func selectPreviousPage(_ sender: Any?) { stepPage(by: -1) }
+
+    private func stepPage(by delta: Int) {
+        let order = Page.macSidebarOrder
+        guard let index = order.firstIndex(of: navigation.selectedPage) else { return }
+        navigation.select(order[(index + delta + order.count) % order.count])
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(goBack(_:)) { return navigation.currentPage?.showsTitleCard == true }
+        return true
     }
 }
