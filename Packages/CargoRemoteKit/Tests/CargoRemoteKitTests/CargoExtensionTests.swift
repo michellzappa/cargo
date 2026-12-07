@@ -352,4 +352,51 @@ final class CargoExtensionTests: XCTestCase {
         XCTAssertEqual(again.externalJobs, wire.externalJobs)
         XCTAssertEqual(again.inboxItems, wire.inboxItems)
     }
+    // MARK: Reference extension
+
+    /// The answers of the Python reference extension (Extensions/watch-folder), as its HTTP
+    /// server sent them. `python3 Extensions/watch-folder/selftest.py --write-fixture <this file>`
+    /// writes the fixture again. Each part decodes with the decoder of `CargoExtensionClient`.
+    func testWatchFolderReferenceExtensionAnswersDecode() throws {
+        let object = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(try fixture("WatchFolderExtensionWire").utf8)) as? [String: Any]
+        )
+        func part<T: Decodable>(_ key: String, as type: T.Type) throws -> T {
+            let value = try XCTUnwrap(object[key], "the fixture has no \(key)")
+            return try decoder.decode(T.self, from: try JSONSerialization.data(withJSONObject: value))
+        }
+
+        let manifest = try XCTUnwrap(try part("manifest", as: CargoExtensionManifest.self).validated())
+        XCTAssertEqual(manifest.id, "app.cargo.watch-folder")
+        XCTAssertEqual(manifest.capabilities.catalogs.map(\.id), ["folder"])
+        XCTAssertEqual(manifest.capabilities.titleActions.first?.mode, .picker)
+        XCTAssertEqual(manifest.capabilities.titleActions.first?.kinds, [.movie])
+        XCTAssertEqual(manifest.capabilities.jobs, CargoExtensionJobsCapability(enabled: true, pollIntervalSeconds: 5))
+        XCTAssertEqual(manifest.capabilities.hooks, CargoExtensionHookEvent.allCases)
+
+        let catalog = try part("catalog", as: CargoExtensionCatalogResponse.self)
+        XCTAssertEqual(catalog.items.map(\.title), ["Night of the Living Dead", "Plan 9 from Outer Space"])
+        XCTAssertEqual(catalog.items.first?.imdbID, "tt0063350")
+        XCTAssertEqual(catalog.items.first?.year, 1968)
+        XCTAssertFalse(catalog.hasMore)
+
+        let options = try part("options", as: CargoExtensionOptionsResponse.self).sanitized()
+        XCTAssertEqual(options.options.count, 1)
+        XCTAssertEqual(options.options.first?.badges, ["MKV", "Subtitles"])
+        XCTAssertEqual(options.options.first?.recommended, true)
+
+        let run = try part("run", as: CargoExtensionRunResponse.self).sanitized()
+        XCTAssertEqual(run.outcome, .accepted)
+        XCTAssertEqual(run.jobID, "job_1")
+
+        let jobs = try part("jobs", as: CargoExtensionJobsResponse.self).sanitized().jobs
+        let job = try XCTUnwrap(jobs.first)
+        XCTAssertEqual(job.state, .completed)
+        XCTAssertEqual(job.progress, 1)
+        XCTAssertEqual(job.actions, [.remove])
+        XCTAssertNotNil(job.updatedAt, "a date with fractional seconds does not decode with .iso8601")
+        XCTAssertEqual(job.titleRef?.imdbID, "tt0063350")
+
+        XCTAssertEqual(try part("jobAction", as: CargoExtensionJobActionResponse.self).ok, true)
+    }
 }

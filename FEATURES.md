@@ -200,7 +200,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Notifications for meaningful changes | ✓ | – | – | – |  |
 | Full keyboard navigation | ✓ | – | – | – | cargo#185 |
 | Connection status, reconnect and toasts | ✓ | ✓ | ✓ | – |  |
-| Extensions (cargo.ext.v1): register, catalogs, title actions, jobs and hooks | ○ | ○ | ○ | ✓ | cargo#398 |
+| Extensions (cargo.ext.v1): register, catalogs, title actions, jobs and hooks | ○ | ○ | ○ | ✓ | cargoctl extensions list, add, remove, refresh, jobs, job, catalog, options and run; MCP cargo_extensions and cargo_jobs. The reference extension is Extensions/watch-folder (Python), with a contract test that scripts/verify runs and an end-to-end script against the resident. cargo#398 |
 
 ## Diagnostics
 
