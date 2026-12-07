@@ -139,7 +139,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | Transfers: list, add by link, retry | ✓ | ✓ | – | ✓ |  |
 | Put.io files and trash | ✓ | ✓ | – | ✓ |  |
-| Inbox: review and organize downloaded files | ✓ | ✓ | – | ✓ | Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). cargoctl inbox lists, organizes, skips and clears failed entries. |
+| Inbox: review and organize downloaded files | ✓ | ✓ | – | ✓ | Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). cargoctl inbox lists, organizes, skips and clears failed entries. cargoctl inbox scan (and cargo_inbox scan, POST /v1/inbox/scan) looks at the Inbox now. Subtitle files beside a video (.srt, .vtt) move with it and take its new name. |
 | Organize identified files into Movies, TV Shows and shelves | ✓ | – | – | – | The resident does it by itself. Settings choose the steps. |
 | Verify the local copy before Put.io trash | ✓ | – | – | – |  |
 
@@ -174,7 +174,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Share an expiring Theater link to one title | ✓ | ◐ | – | ✓ | Creating a link from the title page is not easy to find on iPhone. cargo#33 |
+| Share an expiring Theater link to one title | ✓ | ◐ | – | ✓ | Creating a link from the title page is not easy to find on iPhone. A file outside the Library takes its title, description and picture from the file (tags, a picture beside it, a video frame) and gets no automatic TMDB guess. Match on TMDB is a Mac Theater page action only. cargo#33 |
 | Update, revoke and delete Theater links | ✓ | ✓ | – | ✓ |  |
 | Theater server, public links and defaults | ✓ | – | – | ✓ |  |
 | Defer SSD Trash while Theater links need the file | ✓ | ✓ | ✓ | ✓ | cargo#39 |
