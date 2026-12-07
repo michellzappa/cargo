@@ -7,16 +7,16 @@ import XCTest
 /// the library import diff, and the CLI and MCP arguments.
 @MainActor
 final class ExtensionTests: XCTestCase {
-    private static let manifestJSON = #"""
+    nonisolated private static let manifestJSON = #"""
     {"protocolVersion":1,"id":"org.example.archive","name":"Internet Archive","version":"1.0.0",
      "capabilities":{"catalogs":[{"id":"classic-scifi","name":"Classic Sci-Fi","kinds":["movie"]}],
      "titleActions":[{"id":"import","label":"Sources","kinds":["movie","tv"],"mode":"picker","supportsSeasonScope":true}],
      "jobs":{"enabled":true,"pollIntervalSeconds":10},"hooks":["library.imported","watchlist.added"]}}
     """#
-    private static let jobsJSON = #"""
+    nonisolated private static let jobsJSON = #"""
     {"jobs":[{"id":"job_42","title":"Arrival (2016)","state":"running","progress":0.5,"actions":["cancel"]}]}
     """#
-    private static let token = "test-extension-token"
+    nonisolated private static let token = "test-extension-token"
 
     // MARK: - Stub extension
 
@@ -312,26 +312,26 @@ final class ExtensionTests: XCTestCase {
     // MARK: - Library import diff
 
     func testLibraryImportEventsListNewTitlesAndNewEpisodes() {
-        func item(_ id: String, _ kind: LibraryItem.Kind, episodes: [Int: [Int]] = [:]) -> LibraryItem {
-            LibraryItem(
+        func item(_ id: String, _ kind: Cargo.LibraryItem.Kind, episodes: [Int: [Int]] = [:]) -> Cargo.LibraryItem {
+            Cargo.LibraryItem(
                 id: id, kind: kind, title: id, year: 2020, relativePath: id, sizeBytes: 1,
                 addedAt: Date(timeIntervalSince1970: 0), episodes: episodes
             )
         }
-        let before = [item("movie:A (2020)", .movie), item("show:B (2020)", .show, episodes: [1: [1, 2]])]
-        let after = before.dropLast() + [
+        let before: [Cargo.LibraryItem] = [item("movie:A (2020)", .movie), item("show:B (2020)", .show, episodes: [1: [1, 2]])]
+        let after: [Cargo.LibraryItem] = Array(before.dropLast()) + [
             item("show:B (2020)", .show, episodes: [1: [1, 2, 3], 2: [1]]),
             item("movie:C (2020)", .movie),
             item("video:D", .video)
         ]
-        let events = CargoCoordinator.libraryImportEvents(previous: before, current: Array(after))
-        XCTAssertEqual(events.map(\.item.id), ["show:B (2020)", "show:B (2020)", "movie:C (2020)"])
-        XCTAssertEqual(events.compactMap(\.episode), [
+        let events = CargoCoordinator.libraryImportEvents(previous: before, current: after)
+        XCTAssertEqual(events.map { $0.item.id }, ["show:B (2020)", "show:B (2020)", "movie:C (2020)"])
+        XCTAssertEqual(events.compactMap { $0.episode }, [
             CargoExtensionHookEpisode(season: 1, episode: 3), CargoExtensionHookEpisode(season: 2, episode: 1)
         ])
 
         // A first scan and a mass appearance send nothing.
-        XCTAssertTrue(CargoCoordinator.libraryImportEvents(previous: [], current: Array(after)).isEmpty)
+        XCTAssertTrue(CargoCoordinator.libraryImportEvents(previous: [], current: after).isEmpty)
         let many = (0..<30).map { item("movie:M\($0) (2020)", .movie) }
         XCTAssertTrue(CargoCoordinator.libraryImportEvents(previous: before, current: before + many).isEmpty)
     }
