@@ -503,7 +503,7 @@ struct CargoTVOSTitleDetailView: View {
         // The Watched icon on the still replaces a "Watched" line.
         let detail: String = {
             if !available { return "Not in Library" }
-            var parts = [progress == nil ? "Play" : "Resume"]
+            var parts = [(progress == nil ? CargoTitleMenu.play : CargoTitleMenu.resume).title]
             if let progress, let left = CargoTVOSFormat.remaining(progress) {
                 parts.append(left)
             } else if let minutes = episode.runtimeMinutes, minutes > 0 {
@@ -564,9 +564,10 @@ struct CargoTVOSTitleDetailView: View {
         .onPlayPauseCommand { play() }
         .contextMenu {
             if available {
-                Button(progress == nil ? "Play" : "Resume", systemImage: "play.fill") { play() }
+                let main = progress == nil ? CargoTitleMenu.play : CargoTitleMenu.resume
+                Button(main.title, systemImage: main.symbolName) { play() }
                 if progress != nil {
-                    Button("Start Over", systemImage: "arrow.counterclockwise") {
+                    Button(CargoTitleMenu.startOver.title, systemImage: CargoTitleMenu.startOver.symbolName) {
                         Task { await model.play(item, episode: key, startAt: 0) }
                     }
                 }

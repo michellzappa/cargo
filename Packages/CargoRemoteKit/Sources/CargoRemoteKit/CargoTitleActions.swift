@@ -64,6 +64,9 @@ public enum CargoTitleMenu {
     public static let play = CargoTitleMenuItem(
         action: .play, title: "Play", symbolName: "play.fill", isDestructive: false
     )
+    public static let resume = CargoTitleMenuItem(
+        action: .play, title: "Resume", symbolName: "play.fill", isDestructive: false
+    )
     public static let get = CargoTitleMenuItem(
         action: .get, title: "Get", symbolName: "arrow.down.circle", isDestructive: false
     )
