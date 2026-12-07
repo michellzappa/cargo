@@ -22,9 +22,15 @@ enum TheaterOGImage {
         eyebrow: String,
         metaLine: String,
         overview: String?,
-        posterURLString: String?
+        posterURLString: String?,
+        posterData localPosterData: Data? = nil
     ) async -> Data? {
-        let posterData = await fetchPosterData(urlString: posterURLString)
+        let posterData: Data?
+        if let localPosterData {
+            posterData = localPosterData
+        } else {
+            posterData = await fetchPosterData(urlString: posterURLString)
+        }
         let input = CardInput(
             title: title,
             eyebrow: eyebrow,

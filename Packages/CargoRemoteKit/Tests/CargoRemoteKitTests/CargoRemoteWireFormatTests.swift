@@ -359,4 +359,19 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         let pending = String(decoding: try encoder.encode(CargoScreenPairingStatus(state: .pending)), as: UTF8.self)
         XCTAssertEqual(pending, #"{"state":"pending"}"#)
     }
+
+    /// A companion that writes into `_Inbox` reads this body after `POST /v1/inbox/scan`.
+    func testInboxScanResultKeepsItsWireFormat() throws {
+        let expected = try fixture("InboxScanWire")
+        let result = try decoder.decode(CargoInboxScanResult.self, from: Data(expected.utf8))
+        XCTAssertEqual(result, CargoInboxScanResult(
+            found: 3,
+            organized: ["a.mkv"],
+            failed: [.init(name: "c.mkv", reason: "Cargo could not tell if this is a movie or an episode.")],
+            automaticOrganization: true
+        ))
+        XCTAssertEqual(String(decoding: try encoder.encode(result), as: UTF8.self), expected)
+        XCTAssertEqual(result.summary, "3 video files in the Inbox: 1 organized, 1 failed.")
+        XCTAssertEqual(CargoInboxScanResult(found: 0, automaticOrganization: false).summary, "The Inbox has no video files.")
+    }
 }

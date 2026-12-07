@@ -241,7 +241,7 @@ final class TheaterRouter {
         }
 
         // Minimal abuse protection: salted one-way hash of viewer address.
-        let isPreviewFetch = subPath.isEmpty || subPath == ["og.png"]
+        let isPreviewFetch = subPath.isEmpty || subPath == ["og.png"] || subPath == ["artwork"]
         let isBot = isPreviewFetch && TheaterToken.isLinkPreviewBot(userAgent: request.headers["user-agent"])
         if !isBot {
             let viewerHash = TheaterToken.hashViewer(address: request.clientAddress, salt: share.viewerSalt)
@@ -274,6 +274,13 @@ final class TheaterRouter {
                 allItems: playableItems,
                 headOnly: request.method == "HEAD"
             )
+        }
+
+        if subPath == ["artwork"] {
+            guard request.method == "GET" || request.method == "HEAD" else {
+                return .text(405, "Method not allowed")
+            }
+            return await handleArtwork(share: share, activeItem: activeItem, headOnly: request.method == "HEAD")
         }
 
         if subPath.isEmpty {
@@ -410,6 +417,22 @@ final class TheaterRouter {
             warning = nil
         }
 
+        // Poster precedence: your TMDB match or the Library, then the file's own artwork (#395).
+        var posterURL = share.posterURL
+        if posterURL?.isEmpty != false {
+            if await localArtwork(share: share, item: activeItem, probe: probe, makeFrame: false) != nil {
+                posterURL = "/watch/\(share.token)/artwork?item=\(activeItem.index)"
+            } else {
+                // The video frame can take seconds. Make it now, so the next load shows it.
+                let root = share.isCollection ? store.resolveFileURL(for: share) : nil
+                let video = activeItem.fileURL
+                let cover = probe.coverStreamIndex
+                Task.detached(priority: .utility) {
+                    _ = await TheaterLocalMetadata.artwork(video: video, collectionRoot: root, coverStreamIndex: cover, makeFrame: true)
+                }
+            }
+        }
+
         let html = TheaterWebPlayer.renderPlayerPage(.init(
             token: share.token,
             publicOrigin: Self.publicOrigin(from: request),
@@ -418,7 +441,7 @@ final class TheaterRouter {
             year: share.year,
             overview: share.overview,
             rating: share.rating,
-            posterURL: share.posterURL,
+            posterURL: posterURL,
             activeItem: activeItem,
             allItems: allItems,
             fileSizeBytes: probe.fileSizeBytes,
@@ -443,6 +466,36 @@ final class TheaterRouter {
         return .html(200, html)
     }
 
+    private func localArtwork(
+        share: TheaterShare, item: TheaterPlayableItem, probe: TheaterMediaProbe, makeFrame: Bool
+    ) async -> TheaterLocalMetadata.Artwork? {
+        await TheaterLocalMetadata.artwork(
+            video: item.fileURL,
+            collectionRoot: share.isCollection ? store.resolveFileURL(for: share) : nil,
+            coverStreamIndex: probe.coverStreamIndex,
+            makeFrame: makeFrame
+        )
+    }
+
+    /// `/watch/<token>/artwork`: the file's own picture for the poster, a sidecar image, an embedded
+    /// cover or a video frame. Link-preview bots may fetch it without using a viewer slot.
+    private func handleArtwork(
+        share: TheaterShare, activeItem: TheaterPlayableItem, headOnly: Bool
+    ) async -> TheaterHTTPResponse {
+        let probe = await mediaEngine.probe(fileURL: activeItem.fileURL)
+        guard let artwork = await localArtwork(share: share, item: activeItem, probe: probe, makeFrame: true) else {
+            return .text(404, "No artwork")
+        }
+        var headers = TheaterHTTPResponse.baseSecurityHeaders
+        headers["Cache-Control"] = "private, max-age=300"
+        return TheaterHTTPResponse(
+            statusCode: 200,
+            contentType: artwork.contentType,
+            headers: headers,
+            body: headOnly ? .empty : .data(artwork.data)
+        )
+    }
+
     private func handleOGImage(
         share: TheaterShare,
         activeItem: TheaterPlayableItem,
@@ -464,12 +517,18 @@ final class TheaterRouter {
             ? "Private Screening · \(allItems.count) Files"
             : "Private Screening"
 
+        // The preview card uses the TMDB or Library poster, else the file's own artwork.
+        var localPoster: Data?
+        if share.posterURL?.isEmpty != false {
+            localPoster = await localArtwork(share: share, item: activeItem, probe: probe, makeFrame: true)?.data
+        }
         guard let png = await TheaterOGImage.renderPNG(
             title: share.title,
             eyebrow: eyebrow,
             metaLine: metaParts.joined(separator: "  ·  "),
             overview: share.overview,
-            posterURLString: share.posterURL
+            posterURLString: share.posterURL,
+            posterData: localPoster
         ) else {
             return .text(500, "Could not render preview image.")
         }

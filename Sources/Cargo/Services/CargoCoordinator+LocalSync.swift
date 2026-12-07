@@ -387,6 +387,7 @@ extension CargoCoordinator {
         } catch {
             throw SettingsError.unableToMoveFile
         }
+        moveInboxSubtitles(of: sourceURL, to: destinationURL)
         removeEmptyInboxFolders(afterMoving: sourceURL, rootURL: rootURL)
 
         state.localJobs[jobIndex].status = .completed

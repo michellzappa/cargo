@@ -108,6 +108,10 @@ final class CLICommandTests: XCTestCase {
             ["inbox", "organize", "x"]
         )
         XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_inbox", input: ["action": "scan"]),
+            ["inbox", "scan"]
+        )
+        XCTAssertEqual(
             try CargoMCP.cliArguments(forTool: "cargo_settings", input: ["action": "set", "key": "cleanup.enabled", "value": false]),
             ["settings", "set", "cleanup.enabled", "off"]
         )

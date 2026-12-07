@@ -417,6 +417,7 @@ actor TheaterMediaEngine {
             var audioCodec: String?
             var audioChannels: Int?
             var embeddedSubs: [TheaterSubtitleTrack] = []
+            var coverStreamIndex: Int?
 
             let textSubCodecs: Set<String> = ["subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"]
 
@@ -427,7 +428,10 @@ actor TheaterMediaEngine {
                 case "video":
                     // Skip attached cover-art MJPEG/PNG pictures.
                     let disposition = stream["disposition"] as? [String: Any]
-                    if (disposition?["attached_pic"] as? Int) == 1 { continue }
+                    if (disposition?["attached_pic"] as? Int) == 1 {
+                        if coverStreamIndex == nil { coverStreamIndex = stream["index"] as? Int }
+                        continue
+                    }
                     if videoCodec == nil {
                         videoCodec = codecName
                         width = stream["width"] as? Int
@@ -468,7 +472,9 @@ actor TheaterMediaEngine {
                 audioChannels: audioChannels,
                 width: width,
                 height: height,
-                embeddedSubtitles: embeddedSubs
+                embeddedSubtitles: embeddedSubs,
+                containerTags: TheaterContainerTags(formatTags: format?["tags"] as? [String: Any]),
+                coverStreamIndex: coverStreamIndex
             )
         } catch {
             return nil

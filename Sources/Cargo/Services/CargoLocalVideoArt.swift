@@ -178,29 +178,45 @@ final class CargoLocalVideoArt: @unchecked Sendable {
         }
 
         for file in files {
-            guard let values = try? file.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-                  let size = values.fileSize, let modified = values.contentModificationDate else { continue }
-            if let old = entry(forPath: file.path), old.sizeBytes == Int64(size), old.modifiedAt == modified { continue }
-            let probe = await CargoFileProber.probe(file.url)
-            let duration = probe?.durationSeconds.map { Int($0.rounded()) }
-            let name = thumbnailName(path: file.path, size: Int64(size), modified: modified, key: active.key)
-            let output = folder.appendingPathComponent(name)
-            let made = await Self.makeThumbnail(of: file.url, at: Self.frameTime(duration: duration), to: output)
-            let entry = Entry(sizeBytes: Int64(size), modifiedAt: modified, durationSeconds: duration, thumbnail: made ? name : nil)
-            let old = lock.withLock { () -> Entry? in
-                // The library root changed while this pass ran: the entry belongs to the old folder.
-                guard loadedFolder == folder else { return nil }
-                let old = index[file.path]
-                index[file.path] = entry
-                return old
-            }
-            if let oldName = old?.thumbnail, oldName != name {
-                try? FileManager.default.removeItem(at: folder.appendingPathComponent(oldName))
-            }
-            changed = true
+            if await updateEntry(for: file, active: active) { changed = true }
         }
         if changed { save(to: folder) }
         return changed
+    }
+
+    /// Makes the thumbnail and length of one file when its entry is missing or old. Returns true
+    /// when the entry changed.
+    private func updateEntry(for file: File, active: (folder: URL, key: SymmetricKey)) async -> Bool {
+        let folder = active.folder
+        guard let values = try? file.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = values.fileSize, let modified = values.contentModificationDate else { return false }
+        if let old = entry(forPath: file.path), old.sizeBytes == Int64(size), old.modifiedAt == modified { return false }
+        let probe = await CargoFileProber.probe(file.url)
+        let duration = probe?.durationSeconds.map { Int($0.rounded()) }
+        let name = thumbnailName(path: file.path, size: Int64(size), modified: modified, key: active.key)
+        let output = folder.appendingPathComponent(name)
+        let made = await Self.makeThumbnail(of: file.url, at: Self.frameTime(duration: duration), to: output)
+        let entry = Entry(sizeBytes: Int64(size), modifiedAt: modified, durationSeconds: duration, thumbnail: made ? name : nil)
+        let old = lock.withLock { () -> Entry? in
+            // The library root changed while this pass ran: the entry belongs to the old folder.
+            guard loadedFolder == folder else { return nil }
+            let old = index[file.path]
+            index[file.path] = entry
+            return old
+        }
+        if let oldName = old?.thumbnail, oldName != name {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(oldName))
+        }
+        return true
+    }
+
+    /// The thumbnail of one file, made now when it is missing. Unlike `refresh(_:)` it never drops the
+    /// entries of other files, so Theater can ask for the frame of one shared video. Nil when there is no
+    /// cache folder or no frame could be read.
+    func ensureThumbnail(for file: File) async -> URL? {
+        guard let active = lock.withLock({ activeLocked() }) else { return nil }
+        if await updateEntry(for: file, active: active) { save(to: active.folder) }
+        return fileURL(forPath: file.path)
     }
 
     private func save(to folder: URL) {
