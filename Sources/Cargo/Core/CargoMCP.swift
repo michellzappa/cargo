@@ -308,7 +308,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_title_trivia",
-            description: "The IMDb trivia of one title through the running resident: each item with plain text, a spoiler flag, the category and interest votes when IMDb gives them. The resident reads the IMDb trivia page in a hidden web view, one page at a time (up to 25 seconds), and caches the answer 7 days (1 hour after a failed read). A failed read has no items and a reason.",
+            description: "The IMDb trivia of one title through the running resident: each item with plain text, a spoiler flag, the category and interest votes when IMDb gives them. The resident reads the IMDb trivia page in a hidden web view and clicks its see-more buttons until every item shows (up to 500 items, up to 25 seconds), and caches the answer 7 days (1 hour after a failed read). A failed read has no items and a reason.",
             properties: [
                 "imdbID": ["type": "string", "description": "An IMDb title ID such as tt0111161."],
                 "refresh": ["type": "boolean", "description": "Read IMDb again instead of the cache. Optional."]
@@ -321,7 +321,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_title_connections",
-            description: "The IMDb movie connections of one title through the running resident, grouped by category (Follows, Followed by, Remake of, References, Referenced in, Spoofs, Edited into, and so on). Each item has the connected title's IMDb ID, title, year and IMDb's note when it gives one. The resident reads the IMDb connections page in a hidden web view, one page at a time (up to 25 seconds), and caches the answer 7 days (1 hour after a failed read or an empty page). A failed read has no groups and a reason.",
+            description: "The IMDb movie connections of one title through the running resident, grouped by category (Follows, Followed by, Remake of, References, Referenced in, Spoofs, Edited into, and so on). Each item has the connected title's IMDb ID, title, year and IMDb's note when it gives one. The resident reads the IMDb connections page in a hidden web view and clicks its see-more buttons until every item shows (up to 500 items, up to 25 seconds), and caches the answer 7 days (1 hour after a failed read or an empty page). A failed read has no groups and a reason.",
             properties: [
                 "imdbID": ["type": "string", "description": "An IMDb title ID such as tt0080684."],
                 "refresh": ["type": "boolean", "description": "Read IMDb again instead of the cache. Optional."]

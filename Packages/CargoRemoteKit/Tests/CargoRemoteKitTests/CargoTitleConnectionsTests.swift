@@ -65,6 +65,19 @@ final class CargoTitleConnectionsTests: XCTestCase {
         ])])
     }
 
+    func testMoreLinksThanDataKeepTheDataNotes() throws {
+        let data = #"{"props":{"pageProps":{"contentData":{"categories":[{"id":"follows","name":"Follows","section":{"items":[{"id":"cn1","text":"x","title":{"id":"tt0000010","titleText":{"text":"Ten"}},"displayableArticle":{"body":{"plainText":"note"}}}]}}]}}}}"#
+        let links = [
+            CargoConnectionPageLink(href: "/title/tt0000010/", text: "Ten", section: "Follows"),
+            CargoConnectionPageLink(href: "/title/tt0000011/", text: "Eleven", section: "Follows"),
+            CargoConnectionPageLink(href: "/title/tt0000012/", text: "Twelve", section: "Follows")
+        ]
+        let dataOnly = CargoIMDbConnectionsParser.groups(nextData: data)
+        let result = CargoIMDbConnectionsParser.parse(nextData: data, links: links)
+        XCTAssertEqual(result.groups.first?.items.map(\.imdbID), ["tt0000010", "tt0000011", "tt0000012"])
+        XCTAssertEqual(result.groups.first?.items.first, dataOnly.first?.items.first)
+    }
+
     func testMalformedAndEmptyPagesGiveNoGroupsAndAReason() {
         XCTAssertTrue(CargoIMDbConnectionsParser.groups(nextData: "").isEmpty)
         XCTAssertTrue(CargoIMDbConnectionsParser.groups(nextData: "{not json").isEmpty)

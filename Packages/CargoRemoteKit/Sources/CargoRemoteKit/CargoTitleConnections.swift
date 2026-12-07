@@ -217,8 +217,14 @@ public enum CargoIMDbConnectionsParser {
     /// appears as its own connection.
     public static func parse(nextData: String?, links: [CargoConnectionPageLink], imdbID: String? = nil) -> Result {
         let fromData = nextData.map { groups(nextData: $0, excluding: imdbID) } ?? []
-        if !fromData.isEmpty { return Result(groups: fromData, reason: nil) }
         let fromLinks = groups(links: links, excluding: imdbID)
+        // IMDb puts only the first items of each category in the page data. The reader clicks the
+        // see-more buttons, so the links can hold more: then they win, with the data's notes.
+        if !fromData.isEmpty {
+            let count: ([CargoConnectionGroup]) -> Int = { $0.reduce(0) { $0 + $1.items.count } }
+            let groups = count(fromLinks) > count(fromData) ? merged(links: fromLinks, data: fromData) : fromData
+            return Result(groups: groups, reason: nil)
+        }
         if !fromLinks.isEmpty { return Result(groups: fromLinks, reason: nil) }
         let reason: String
         if nextData == nil {
@@ -237,6 +243,19 @@ public enum CargoIMDbConnectionsParser {
         var collector = Collector(excluding: imdbID)
         walk(root, category: nil, collector: &collector, depth: 0)
         return collector.groups()
+    }
+
+    /// The link groups, where the data holds the same title in the same group: the data item (note, year).
+    /// Data items the links lack follow at the end of their group.
+    static func merged(links: [CargoConnectionGroup], data: [CargoConnectionGroup]) -> [CargoConnectionGroup] {
+        var result = links.map { group -> CargoConnectionGroup in
+            let known = data.first { $0.id == group.id }?.items ?? []
+            let items = group.items.map { item in known.first { $0.imdbID == item.imdbID } ?? item }
+            let extra = known.filter { candidate in !group.items.contains { $0.imdbID == candidate.imdbID } }
+            return CargoConnectionGroup(id: group.id, name: group.name, items: items + extra)
+        }
+        result += data.filter { group in !links.contains { $0.id == group.id } }
+        return result
     }
 
     /// The groups from the rendered page links. Only links under a known category heading count.
