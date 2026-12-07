@@ -247,6 +247,19 @@ mz runs the release cut. Agents never run it, never tag and never change
   unmounted volume it is nil and the copy or HLS step fails. Never fall back
   to the internal disk. Library walkers skip hidden folders; keep it so.
   `cargoctl disk` shows its path and size.
+- Two more caches follow the same rule, each with `setLibraryRoot`, no
+  fallback and the old internal folder deleted at start with the bytes freed
+  in the log: the key-frame index (`<libraryRoot>/.cargo-cache/vod-index`,
+  `CargoVODHLS`) and the local video art
+  (`<libraryRoot>/.cargo-cache/local-video-art`, `CargoLocalVideoArt`). The
+  coordinator pushes the library root to all three
+  (`pushTheaterCacheRoot`). With no library root or an unmounted volume there
+  is no index (playback uses the EVENT HLS path, the pre-scan counts the file
+  as failed) and no thumbnail or length. `cargoctl disk` shows
+  `vodIndexCache` and `localVideoArtCache` next to `theaterCache`.
+  Posters (`Caches/Cargo/posters`, `theater-posters`), parked subtitles and
+  the `$TMPDIR` files stay on the internal disk: they do not grow with the
+  library (cargo#377).
 
 ## Diagnostics
 
@@ -309,7 +322,8 @@ shows no connection toast over the video: a control outage does not stop a
 stream, and any resident answer clears a stale warning.
 
 `CargoKeyframePrescan` fills the key-frame index cache of `CargoVODHLS`
-before the first play. After each library scan the coordinator sends every
+before the first play. The index lives in `<libraryRoot>/.cargo-cache/vod-index`
+and is not there when the library volume is not mounted. After each library scan the coordinator sends every
 video file to it, newest title first. It works one file at a time, skips a
 file with a cached index and a file that plays directly or is transcoded
 (`CargoVODPlanner.needsKeyframeIndex`), and waits while a stream plays. A
@@ -615,9 +629,10 @@ A shelf with media `video` holds local files that are not YouTube downloads
   at most 90 seconds in, 640 pixels wide. AVAssetImageGenerator is the
   fallback. It does each file once, and again only when its size or date
   changes.
-- It writes to `~/Library/Caches/app.cargo.Cargo/LocalVideoArt`: the JPEGs and
-  `index.json` (relative path, size, date, length, thumbnail name). Nothing
-  goes on the media drive.
+- It writes to `<libraryRoot>/.cargo-cache/local-video-art` on the library
+  volume: the JPEGs and `index.json` (relative path, size, date, length,
+  thumbnail name). Nothing goes on the internal disk. With the volume
+  unmounted there are no thumbnails and no lengths until it is back.
 - The thumbnail name is an HMAC-SHA1 of path, size and date, with a 32-byte
   key file (mode 0600) in the same folder. The name is the capability: the
   route `GET /v1/library/thumbnails/<name>.jpg` needs no token

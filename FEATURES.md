@@ -78,7 +78,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Poster-shaped placeholders during the first load of Library and Discover | ✓ | ✓ | ✓ | – | A refresh keeps the loaded cards. Empty and error states stay distinct. The Mac Library reads the local state and the Apple TV opens with a snapshot, so neither Library has a first load: Mac renders it in Discover, Apple TV in Discover rows and grids, iPhone in Library and Discover. |
 | Browse shelves | ✓ | ✓ | ✓ | ✓ |  |
 | Browse the real folders inside a shelf | – | ✓ | ✓ | – | A video shelf uses the video shelf layout on every surface (rows per channel and a Library channel page). Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The Mac Library lists a movie or TV shelf flat. |
-| Local videos on a video shelf: folder rows, frame thumbnails and lengths | ✓ | ✓ | ✓ | – |  |
+| Local videos on a video shelf: folder rows, frame thumbnails and lengths | ✓ | ✓ | ✓ | – | Thumbnails and lengths live in <library>/.cargo-cache/local-video-art. With the library volume unmounted there are none. |
 | Create and edit shelves and genre routing | ✓ | – | – | ✓ |  |
 | Move a title to a shelf | ✓ | – | – | ✓ | A downloaded video moves too, to another video shelf, with its sidecar. A video has no built-in folder to move back to. |
 | Per-shelf sort order | ✓ | ✓ | ✓ | ✓ | A resident setting per custom shelf. The Mac sets it in Settings, Library and in the Library sort menu, the iPhone in the Library sort menu. Apple TV uses it. Movies and TV Shows keep each app's own sort. |
@@ -86,7 +86,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Per-shelf metadata source | ○ | – | – | ○ | cargo#117 |
 | Smart shelves: tags and rule-based collections | ○ | ○ | ○ | ○ | cargo#116 |
 | File health checks and fixes | ✓ | ✓ | ✓ | ✓ | Apple TV shows one line for an unreadable file. |
-| Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ | cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. |
+| Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ | cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index) and the local video art (local-video-art) in the same folder. |
 | Quality profiles and quiet upgrades | ○ | – | – | ○ | cargo#103 |
 
 ## Playback
@@ -103,7 +103,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Sleep timer | ✓ | ✓ | ✓ | ✓ |  |
 | Playback recovers after the resident restarts | – | ✓ | ✓ | – | cargo#195 |
 | Playback check, report and player errors | – | – | – | ✓ | cargoctl playback check, errors and report, cargo_playback in MCP. The screens report every player failure and stall to the resident. |
-| First play is seekable without a wait for key frames | – | ✓ | ✓ | ✓ | The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. |
+| First play is seekable without a wait for key frames | – | ✓ | ✓ | ✓ | The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. The index lives in <library>/.cargo-cache/vod-index. With the library volume unmounted there is no index. |
 | Remux and transcode with FFmpeg | ✓ | – | – | ✓ | The resident does the work. Clients only play. |
 | Live Activity and lock-screen controls | – | ○ | – | – | cargo#124 |
 | Mac widget for Now Playing | ○ | – | – | – | cargo#125 |

@@ -142,8 +142,19 @@ actor TheaterMediaEngine {
     /// `<libraryRoot>/.cargo-cache/theater`: MP4 copies, HLS segment folders and
     /// subtitle files of Theater links and of Apple TV and iPhone playback sessions.
     nonisolated static func cacheRoot(inLibrary root: URL) -> URL {
+        libraryCacheFolder("theater", inLibrary: root)
+    }
+
+    /// `<libraryRoot>/.cargo-cache/<name>`. Every cache that moved to the library volume uses it.
+    nonisolated static func libraryCacheFolder(_ name: String, inLibrary root: URL) -> URL {
         root.appendingPathComponent(libraryCacheFolderName, isDirectory: true)
-            .appendingPathComponent("theater", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
+    }
+
+    /// True when the library folder exists now. False for an unmounted volume.
+    nonisolated static func libraryFolderIsMounted(_ root: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     /// The folder on the internal disk that older builds used.
@@ -171,9 +182,7 @@ actor TheaterMediaEngine {
             noteCacheUnavailable("no library folder is set")
             return nil
         }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: libraryRoot.path, isDirectory: &isDirectory),
-              isDirectory.boolValue else {
+        guard Self.libraryFolderIsMounted(libraryRoot) else {
             noteCacheUnavailable("the library folder \(libraryRoot.path) is not mounted")
             return nil
         }
@@ -203,9 +212,14 @@ actor TheaterMediaEngine {
     /// Deletes the old cache folder on the internal disk. Its copies rebuild on
     /// demand on the library volume. Returns the bytes freed, or nil when the folder was not there.
     nonisolated static func removeLegacyCache() -> Int64? {
-        guard let legacy = legacyCacheRoot, FileManager.default.fileExists(atPath: legacy.path) else { return nil }
-        let bytes = allocatedSize(of: legacy)
-        try? FileManager.default.removeItem(at: legacy)
+        removeFolder(legacyCacheRoot)
+    }
+
+    /// Deletes a folder and returns the bytes freed, or nil when the folder was not there.
+    nonisolated static func removeFolder(_ folder: URL?) -> Int64? {
+        guard let folder, FileManager.default.fileExists(atPath: folder.path) else { return nil }
+        let bytes = allocatedSize(of: folder)
+        try? FileManager.default.removeItem(at: folder)
         return bytes
     }
 

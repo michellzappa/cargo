@@ -56,8 +56,10 @@ enum CargoCLI {
       disk                     library volume: free and total space, size per shelf, a forecast ("full in about N
                                weeks" or "not filling up"), and the largest titles. The forecast uses the bytes added
                                per day over the last 30 days. Deletes do not lower it. --limit <n> sets how many
-                               titles show (20 by default). --grep filters them. theaterCache gives the path and
-                               size of the Theater and playback cache (<library>/.cargo-cache/theater).
+                               titles show (20 by default). --grep filters them. theaterCache, vodIndexCache and
+                               localVideoArtCache give the path and size of each cache folder in
+                               <library>/.cargo-cache (Theater and playback, key-frame index, local
+                               video thumbnails).
       cleanup [status]         watched clean-up: settings, the titles that are done, and when each leaves the SSD
       cleanup run [--dry-run]  move every due title to the Trash now, through the library trash queue.
                                --dry-run lists the titles and moves nothing.
@@ -888,18 +890,25 @@ enum CargoCLI {
             "summary": raw,
             "titles": filtered(titles, options: listOptions) ?? []
         ]
-        if let cache = theaterCache() { result["theaterCache"] = cache }
+        let caches: [(key: String, folder: (URL) -> URL)] = [
+            ("theaterCache", TheaterMediaEngine.cacheRoot(inLibrary:)),
+            ("vodIndexCache", CargoVODHLS.indexDirectory(inLibrary:)),
+            ("localVideoArtCache", CargoLocalVideoArt.folder(inLibrary:))
+        ]
+        for (key, folder) in caches {
+            if let cache = libraryCache(folder) { result[key] = cache }
+        }
         return result
     }
 
-    /// Path and size of the Theater cache on the library volume. Nil when no library folder is set.
-    private static func theaterCache() -> [String: Any]? {
+    /// Path and size of one cache folder on the library volume. Nil when no library folder is set.
+    private static func libraryCache(_ cacheFolder: (URL) -> URL) -> [String: Any]? {
         // Not `CargoStore()`: its init moves an undecodable state file aside.
         guard let data = try? Data(contentsOf: CargoStore.defaultStateURL),
               let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let settings = state["settings"] as? [String: Any],
               let rootPath = settings["libraryRootPath"] as? String else { return nil }
-        let folder = TheaterMediaEngine.cacheRoot(inLibrary: URL(fileURLWithPath: rootPath, isDirectory: true))
+        let folder = cacheFolder(URL(fileURLWithPath: rootPath, isDirectory: true))
         let bytes = TheaterMediaEngine.allocatedSize(of: folder)
         return [
             "path": folder.path,
