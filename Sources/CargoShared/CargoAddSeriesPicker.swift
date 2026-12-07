@@ -57,7 +57,7 @@ final class CargoAddSeriesPicker {
         isSearching ? "No series found for \"\(trimmedText)\"." : "No series to show."
     }
 
-    var cacheLabel: String? { cachedAt.map(CargoDiscoverBrowser.cacheLabel(fetchedAt:)) }
+    var cacheLabel: String? { cachedAt.map { CargoDiscoverBrowser.cacheLabel(fetchedAt: $0) } }
 
     /// Opens the browse list. Call it once when the picker appears.
     func start() {
