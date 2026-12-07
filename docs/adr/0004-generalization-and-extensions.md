@@ -1,0 +1,470 @@
+# 0004. Generalization and the cargo.ext.v1 extension boundary
+
+Status: deferred 2026-12-07 (long-term plan; personal Cargo stays the priority).
+Issues: #241 (RFC), #395 (step 1), #396 (step 2), #397 (step 3),
+#398 (step 4), #399 (step 5), #400 (step 6). Relates to ADR 0002
+(sources and YouTube) and ADR 0003 (YouTube Discover).
+
+## Problem
+
+Cargo today ships built-in Put.io, Chill, release search, and torrent
+subscription workflows alongside its local media library, adaptive streamer,
+Theater browser screening host, and multi-screen remote. That coupling blocks
+sharing or publishing Cargo as a clean general-purpose app.
+
+On 2026-12-07, mz decided to keep near-term engineering focused on improving
+personal Cargo and to defer splitting Cargo into a public core and a private
+companion daemon. This ADR records the target architecture and the six-step
+migration path in milestone `Later` (#395 through #400) so future work can
+execute it cleanly.
+
+## Product boundary
+
+Generalized Cargo is a local-first media library, streamer, Theater screening
+host, and multi-screen remote for Mac, iPhone, and Apple TV. Put.io, Chill,
+and torrent acquisition do not belong in the public app. They move behind a
+resident-only extension protocol so the shared apps stay general and App Store
+compatible.
+
+| Tier | What lives here | Scope and notes |
+| --- | --- | --- |
+| Core (always built in) | Local folder index (`Sources/Cargo/Services/LibraryIndex.swift`), `_Inbox` organizer (`Sources/Cargo/Services/LibraryOrganizer.swift`), direct and VOD HLS streaming (`Sources/Cargo/Services/CargoPlaybackService.swift`, `Sources/Cargo/Services/CargoVODHLS.swift`), resident HTTP API, Bonjour screen pairing, couch remote, Apple TV Top Shelf, personal catalog (Watchlist, Watched, Viewing History), `cargoctl`, `cargo-mcp`. | Forms the standalone local media server, player, and remote across Mac, iPhone, and Apple TV. |
+| Optional built-ins (Settings toggles) | TMDB and OMDb metadata, OpenSubtitles (`EasySubsKit`), IMDb watchlist and web list import (`Sources/Cargo/Services/CargoListImport.swift`), Apple TV Companion wake (`Vendor/itsytv-core/`, Mac direct-download builds), and Theater screening links. | Off or optional by default. Requires no external extension daemon. |
+| External extensions (Mac resident only) | Discover feeds (`catalogs`), title actions and option pickers (`titleActions`), background ingest and sync queues feeding `_Inbox` (`jobs`), and outbound lifecycle events (`hooks`). | Runs only on the Mac resident. Clients (Mac remote, iPhone, Apple TV) consume only generic capabilities. |
+
+### Zero-extension rule
+
+When the user registers no extensions on the resident, Cargo hides all
+extension UI. Cargo shows no `Activity` view, no external Discover catalogs,
+and no extension action buttons on titles outside the Library.
+
+### YouTube (`yt-dlp`) boundary
+
+ADR 0002 (`docs/adr/0002-sources-and-youtube.md`) notes that YouTube terms of
+service forbid downloads outside official apps. On current `main`, built-in
+YouTube search, downloads, feeds, and Play now sit behind an internal source
+seam (`Sources/Cargo/Services/CargoSources.swift`) and gate on
+`snapshot.isYouTubeReady` (the user supplies their own Data API key plus
+`yt-dlp`, `ffmpeg`, and `deno` via Homebrew). Before completing Step 6 (#400),
+mz decides whether opt-in bring-your-own-tools YouTube stays in public Cargo
+or moves into an external extension alongside Put.io and Chill.
+
+## Theater metadata precedence
+
+Theater stays in generalized Cargo as a local-first screening link host for
+Library items and arbitrary personal videos or folders, bounded by
+`Sources/Cargo/Services/TheaterPathPolicy.swift`. Theater uses existing
+metadata in this order:
+
+1. User-entered overrides. Title, subtitle, and notes edited when creating or updating the share.
+2. Existing Library metadata. When sharing an item from an enriched Library, copy its existing poster URL, year, overview, and rating.
+3. File and sidecar metadata. Read container tags (title, comment or description, creation date, and embedded cover art via `AVAsset` or `ffprobe`) and local sidecar artwork (`poster.jpg`, `cover.jpg`, or `<stem>.jpg` beside the video).
+4. Extracted video frame. When no poster or sidecar image exists, extract a frame near 15% of duration (via `AVAssetImageGenerator`, `ffmpeg`, and `Sources/Cargo/Services/CargoLocalVideoArt.swift`) and serve fallback artwork through a bot-exempt `/watch/<token>/artwork` route for `Sources/Cargo/Services/TheaterOGImage.swift` and `Sources/Cargo/Services/TheaterWebPlayer.swift`.
+5. No automatic TMDB guessing for non-library files. Remove blind background TMDB lookup for arbitrary files in `Sources/Cargo/Services/CargoCoordinator+Theater.swift`. Offer an explicit "Match on TMDB" action instead so personal clips and client renders never get misidentified.
+
+## Transport, lifecycle, security, and _Inbox handoff
+
+### Transport
+
+Extensions run as independent local HTTP and JSON services beside the Mac
+resident. Developers can write an extension in any language (Swift, Python, Go,
+or Node).
+
+- Rationale over Swift `.bundle` or dylib loading: Swift has no stable ABI across app targets, Hardened Runtime and notarization reject unsigned bundles, and OS process isolation stops an extension crash from bringing down the resident.
+- Client isolation: iPhone, Apple TV, and remote Mac clients never load external code and never contact extension URLs directly. Clients talk only to the resident's generic `/v1/*` routes.
+
+### Lifecycle
+
+- v1 (user-managed service): The user registers an extension in Settings > Extensions or via `cargoctl extensions add` with a `baseURL` (`http://127.0.0.1:<port>` by default) and an optional bearer token. Non-loopback URLs require explicit user confirmation. Tokens live in the macOS Keychain via `Sources/Cargo/Services/KeychainStore.swift`, never in `state.json`, snapshots, or logs.
+- v2 (deferred, resident-managed executables): The resident launches signed or trusted executables from `~/Library/Application Support/Cargo/Extensions/` on an ephemeral loopback port and passes `CARGO_EXT_PORT` and `CARGO_EXT_TOKEN` in the environment.
+
+### Isolation and bounds
+
+- The resident never sends local SSD paths, security-scoped bookmarks, resident API tokens, or another extension's credentials to an extension.
+- Connected clients never receive extension URLs or bearer tokens. They receive only sanitized `extensionID`, `name`, online state, and declared capabilities.
+- Request timeouts: 5 s for `manifest`, `catalogs`, `jobs`, and `hooks`; 15 s for `titleActions`.
+- HTTP redirects are blocked on extension requests.
+- Maximum response body size: 2 MB per request.
+- The resident trims and length-caps display strings (`title`, `subtitle`, `label`, `badges`) before storing or forwarding them to clients.
+
+### _Inbox handoff contract
+
+`_Inbox` is the single handoff boundary between external ingest jobs and Cargo
+core:
+
+1. An extension writes incoming video files into `_Inbox` using a temporary `.part` suffix (ignored by Cargo), then atomically renames the finished file to its final video filename.
+2. Any matching subtitle files placed beside the video (`<same-stem>.<lang>.srt`, `<same-stem>.<lang>.vtt`, `<same-stem>.srt`, or `<same-stem>.vtt`) move and rename alongside the video during `organizeInboxFile` in `Sources/Cargo/Services/CargoCoordinator+Inbox.swift`. This general rule replaces Put.io-specific subtitle parking.
+3. After writing a finished file, the extension may call `POST /v1/inbox/scan` (or run `cargoctl inbox scan`) to trigger immediate inspection and organization.
+
+## Protocol contract (cargo.ext.v1)
+
+### Common headers, error envelope, and TitleRef
+
+Every request from the resident includes:
+
+- `Authorization: Bearer <token>` (when a token is configured for that extension)
+- `X-Cargo-Protocol: 1`
+- `Content-Type: application/json` (for `POST` requests)
+
+Errors from an extension use one JSON envelope:
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "Upstream service did not respond.",
+    "retryable": true
+  }
+}
+```
+
+Title references share one structure across `titleActions`, `jobs`, and `hooks`:
+
+```json
+{
+  "mediaType": "movie",
+  "tmdbID": 329865,
+  "imdbID": "tt2543164",
+  "title": "Arrival",
+  "year": 2016,
+  "season": null,
+  "episode": null
+}
+```
+
+`mediaType` is `"movie"` or `"tv"`. `season` and `episode` are optional positive
+integers.
+
+### GET /manifest (required)
+
+The resident fetches `/manifest` when adding an extension, at startup, and on
+manual refresh.
+
+```json
+{
+  "protocolVersion": 1,
+  "id": "org.example.archive",
+  "name": "Internet Archive",
+  "version": "1.0.0",
+  "description": "Browse public-domain films and import them into Inbox.",
+  "capabilities": {
+    "catalogs": [
+      {
+        "id": "classic-scifi",
+        "name": "Classic Sci-Fi",
+        "kinds": ["movie"]
+      }
+    ],
+    "titleActions": [
+      {
+        "id": "import",
+        "label": "Sources",
+        "symbol": "square.and.arrow.down",
+        "kinds": ["movie", "tv"],
+        "mode": "picker",
+        "supportsSeasonScope": true,
+        "supportsEpisodeScope": false
+      }
+    ],
+    "jobs": {
+      "enabled": true,
+      "pollIntervalSeconds": 10
+    },
+    "hooks": [
+      "library.imported",
+      "playback.started",
+      "playback.paused",
+      "playback.stopped",
+      "playback.completed",
+      "watchlist.added",
+      "watchlist.removed"
+    ]
+  }
+}
+```
+
+`mode` is `"picker"` (two-step: fetch `/options`, let user choose, then call
+`/run`) or `"immediate"` (one-tap action that calls `/run` directly). An
+extension may omit any capability it does not implement.
+
+### POST /catalogs/{catalogId}
+
+Provides paginated Discover feeds. Replaces hardcoded values in
+`CargoDiscoverChart` (`Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoDiscoverQuery.swift`)
+with `.extensionCatalog(extensionID: String, catalogID: String, name: String)`.
+
+Request:
+
+```json
+{
+  "kind": "movie",
+  "page": 1,
+  "limit": 40
+}
+```
+
+Response:
+
+```json
+{
+  "items": [
+    {
+      "mediaType": "movie",
+      "tmdbID": 329865,
+      "imdbID": "tt2543164",
+      "title": "Arrival",
+      "year": 2016,
+      "subtitle": "Public domain restoration"
+    }
+  ],
+  "hasMore": true,
+  "cacheSeconds": 3600
+}
+```
+
+The resident enriches returned entries through its TMDB metadata cache and
+applies standard Discover filters (genre, year, minimum rating, hide in
+Library, hide on Watchlist).
+
+### POST /actions/{actionId}/options
+
+Called only when a declared action uses `mode: "picker"`. The extension owns
+source-specific ranking, filtering, and formatting. Cargo renders one uniform
+list across Mac, iPhone, and Apple TV.
+
+Request:
+
+```json
+{
+  "title": {
+    "mediaType": "movie",
+    "tmdbID": 329865,
+    "imdbID": "tt2543164",
+    "title": "Arrival",
+    "year": 2016,
+    "season": null,
+    "episode": null
+  }
+}
+```
+
+Response:
+
+```json
+{
+  "options": [
+    {
+      "id": "opt_1",
+      "title": "Arrival (2016) - Master Copy",
+      "subtitle": "2160p - MKV - 8.4 GB",
+      "badges": ["2160p", "HDR"],
+      "recommended": true
+    }
+  ],
+  "emptyMessage": "No sources found."
+}
+```
+
+### POST /actions/{actionId}/run
+
+Runs a chosen option (`picker`) or immediate action (`immediate`). Extensions
+treat `requestID` as an idempotency key so retries never create duplicate work.
+
+Request:
+
+```json
+{
+  "requestID": "8D4D8C1E-9B7A-4F65-9C64-4A86F5B12C33",
+  "title": {
+    "mediaType": "movie",
+    "tmdbID": 329865,
+    "imdbID": "tt2543164",
+    "title": "Arrival",
+    "year": 2016,
+    "season": null,
+    "episode": null
+  },
+  "optionID": "opt_1"
+}
+```
+
+Response:
+
+```json
+{
+  "outcome": "accepted",
+  "message": "Queued for import.",
+  "jobID": "job_42",
+  "openURL": null
+}
+```
+
+- `outcome`: `"accepted" | "completed" | "alreadyAvailable" | "unavailable" | "failed"`.
+- `openURL` is optional (`https://` or approved custom scheme) for actions that open an external page or app on the client.
+
+### GET /jobs and POST /jobs/{jobId}/action
+
+Polled by the resident when an extension enables `jobs` (bounded by
+`pollIntervalSeconds`, minimum 5 s).
+
+`GET /jobs` response:
+
+```json
+{
+  "jobs": [
+    {
+      "id": "job_42",
+      "title": "Arrival (2016)",
+      "subtitle": "Importing to Inbox - 4.2 / 8.4 GB",
+      "state": "running",
+      "progress": 0.5,
+      "stageLabel": "Importing 50%",
+      "titleRef": {
+        "mediaType": "movie",
+        "tmdbID": 329865,
+        "imdbID": "tt2543164",
+        "title": "Arrival",
+        "year": 2016,
+        "season": null,
+        "episode": null
+      },
+      "actions": ["cancel"],
+      "updatedAt": "2026-12-03T13:30:00Z",
+      "errorMessage": null
+    }
+  ]
+}
+```
+
+- `state`: `"queued" | "running" | "waiting" | "attention" | "completed" | "failed"`.
+- `actions`: subset of `["retry", "cancel", "remove"]`.
+
+`POST /jobs/{jobId}/action` request and response:
+
+```json
+{ "action": "cancel" }
+```
+
+```json
+{ "ok": true }
+```
+
+### Generalized CargoTitleStage
+
+Replacing release-name matching in
+`Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoTitleStage.swift`, Cargo
+resolves a title's live stage in strict priority order:
+
+1. In `library`: `.ready(libraryItemID)` (primary button is Play or Resume).
+2. In local `_Inbox`: `.inInbox` (shows Needs review or Organizing).
+3. Matching `externalJob` (matched by `titleRef.tmdbID`, `titleRef.imdbID`, or `(mediaType, title, year)`): `.externalJob(label: job.stageLabel, progress: job.progress, state: job.state)`.
+4. Otherwise: `.none` (shows Watchlist, Watched, and matching `titleActions`).
+
+### POST /hooks
+
+Sent by the resident for events declared in `manifest.capabilities.hooks`.
+Delivery is fire-and-forget with a 5 s timeout and up to 3 short retries on
+transient network or 5xx errors.
+
+```json
+{
+  "eventID": "2F41B3E0-0E8D-43F4-A7D5-0C14A82C2E11",
+  "event": "playback.completed",
+  "occurredAt": "2026-12-03T13:30:00Z",
+  "title": {
+    "mediaType": "movie",
+    "tmdbID": 329865,
+    "imdbID": "tt2543164",
+    "title": "Arrival",
+    "year": 2016,
+    "season": null,
+    "episode": null
+  },
+  "episode": null,
+  "libraryItemID": "movie:Arrival-2016"
+}
+```
+
+Supported events: `library.imported`, `playback.started`, `playback.paused`,
+`playback.stopped`, `playback.completed`, `watchlist.added`, `watchlist.removed`.
+
+## Resident API, snapshot, navigation, CLI, and MCP
+
+`CargoRemoteKit` (`Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoRemoteKit.swift`)
+is the sole home of remote wire types (#149), mapped by the resident via
+`Sources/Cargo/Core/CargoRemoteWireMapping.swift` and verified with JSON
+fixtures in `Packages/CargoRemoteKit/Tests/CargoRemoteKitTests/CargoRemoteWireFormatTests.swift`.
+
+### CargoRemoteSnapshot
+
+- Add: `extensions` (`[CargoRemoteExtensionSummary]` with `id`, `name`, online status, `catalogs`, `titleActions`), `externalJobs` (`[CargoRemoteExternalJob]` tagged with `extensionID` and `extensionName`), and `inboxItems` (`[CargoRemoteInboxItem]`).
+- Remove in Step 6 (#400): `putIO`, `chill`, `disk`, `remoteFolderID`, `remoteFolderName`, `canGoBackRemoteFolder`, `transfers`, `files`, `mediaFiles`, `syncJobs`, `chillSearch`, `subscriptions`, `subscriptionSchedule`, `episodeLedger`, `qualityProfile`.
+
+### Resident routes (`Sources/Cargo/Services/CargoRemoteAPI.swift`)
+
+- Add: `GET /v1/extensions`, `POST /v1/extensions/{extID}/actions/{actionID}/options`, `POST /v1/extensions/{extID}/actions/{actionID}/run`, `POST /v1/extensions/{extID}/jobs/{jobID}/action`, `POST /v1/inbox/scan`.
+- Remove in Step 6 (#400): `/v1/transfers`, `/v1/files`, `/v1/subscriptions`, `/v1/ledger`, `/v1/discover/search`.
+
+### Navigation (`Sources/CargoShared/CargoNavigationDestination.swift`)
+
+- Catalog: `Discover`, `Watchlist`, `Library`.
+- Secondary: `Activity` (shown only when a registered extension declares `jobs` or `externalJobs` is non-empty), `Inbox`, optional `Theater`, `History`.
+- Remove in Step 6 (#400): `Transfers`, `Put.io Files`, `Subscriptions`.
+
+### CLI and MCP (`Sources/Cargo/Core/CargoCLI.swift`, `Sources/Cargo/Core/CargoMCP.swift`)
+
+Add commands to `cargoctl` first, then expose matching tools in `cargo-mcp`
+(`cargo_extensions`, `cargo_jobs`, and extend `cargo_inbox` with `scan`; `cargoctl inbox`
+and `cargo_inbox` already shipped in #294 and #348):
+
+```sh
+cargoctl extensions list
+cargoctl extensions add http://127.0.0.1:41200 [--token <secret>]
+cargoctl extensions remove <id>
+cargoctl extensions refresh
+cargoctl jobs
+cargoctl job <extID>:<jobID> cancel|retry|remove
+cargoctl inbox scan
+```
+
+## Mapping existing features and reference extensions
+
+| Current Cargo code | Target home |
+| --- | --- |
+| `Sources/Cargo/Services/ChillClient.swift` movie charts | Private companion extension (`catalogs`) |
+| `ChillClient` release search, `Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoReleaseRanking.swift`, Put.io handoff | Private companion extension (`titleActions` with `mode: "picker"`) |
+| `Sources/Cargo/Services/PutIOClient.swift` transfers and `Sources/Cargo/Services/CargoCoordinator+LocalSync.swift` | Private companion extension (`jobs`), writing `.part` then atomic rename plus sidecar subtitles into `_Inbox`, then calling `POST /v1/inbox/scan` |
+| `Sources/Cargo/Services/CargoCoordinator+Subscriptions.swift` | Private companion extension background poller pushing active items into `jobs` |
+| `Put.io Files` remote folder browser | Removed from Cargo core UI (optional local view or CLI inside the private daemon) |
+
+### Clean public reference extensions
+
+1. Trakt or Letterboxd extension (`catalogs` plus `playback.completed` hook): adds curated lists to Discover and scrobbles watched movies and episodes from Cargo playback.
+2. Internet Archive or Rclone watch-folder extension (`titleActions` plus `jobs` into `_Inbox`): searches public-domain films or syncs a local folder into `_Inbox` and reports progress in `Activity`.
+
+## Phased implementation plan
+
+Work proceeds in six small, verifiable steps so the resident and clients stay
+working at every step.
+
+1. #395 (Step 1): `_Inbox` `.srt` and `.vtt` sidecar handoff (`CargoCoordinator+Inbox.swift`), `POST /v1/inbox/scan` (`CargoRemoteAPI.swift`, `CargoCLI.swift`, `CargoMCP.swift`), and the 5-step Theater metadata and artwork precedence (`CargoCoordinator+Theater.swift`, `TheaterMediaEngine.swift`, `TheaterOGImage.swift`, `TheaterRouter.swift`, `TheaterWebPlayer.swift`, reusing `CargoLocalVideoArt.swift` and `TheaterPathPolicy.swift`). Standalone prerequisite, safe to pull forward for personal use anytime.
+2. #396 (Step 2): `CargoExtension.swift` DTOs in `CargoRemoteKit`, `CargoExtensionClient.swift` and `CargoExtensionRegistry.swift` with Keychain tokens in `KeychainStore.swift`, snapshot fields mapped via `CargoRemoteWireMapping.swift` plus wire JSON fixtures, `/v1/extensions/*` routes, `cargoctl extensions`, `cargoctl jobs`, `cargo_extensions`, `cargo_jobs`, and local stub HTTP contract tests. Additive only, no UI changes.
+3. #397 (Step 3): Build one clean ~150-line Python reference extension and validate all `cargo.ext.v1` endpoints, hooks, and `_Inbox` handoff end-to-end against the resident and `cargoctl`.
+4. #398 (Step 4): Wire Settings > Extensions (`Sources/Cargo/UI/SettingsPages.swift`), `.extensionCatalog` in Discover (`CargoDiscoverQuery.swift`, `CargoDiscoverPlan.swift`, `CargoDiscoverBrowser.swift`), `titleActions` into shared `CargoTitleMenu` (`Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoTitleActions.swift`) plus option pickers and generalized `CargoTitleStage` across Mac (`DiscoverDetailViewController.swift`), iPhone (`CargoRootView.swift`, `CargoPosterViews.swift`), and Apple TV (replace `CargoTVOSGetView.swift`), and conditional `Activity` (`CargoNavigationDestination.swift`).
+5. #399 (Step 5): Extract `PutIOClient.swift`, `ChillClient.swift`, `CargoCoordinator+LocalSync.swift`, `CargoCoordinator+Subscriptions.swift`, and `CargoReleaseRanking.swift` into a private daemon speaking `cargo.ext.v1`, and run it live on `mz-mini` until Mac, iPhone, and Apple TV reach parity.
+6. #400 (Step 6): Delete legacy Put.io, Chill, Subscriptions, `ReleaseSearchWindowController.swift`, `ChillSearcher` and `PutIODownloader` in `CargoSources.swift`, legacy routes and snapshot fields; scrub release-group tokens in `CargoRemoteMediaTitle.clean` (`CargoRemoteKit.swift`) and magnet or torrent strings in `CargoCoordinator.swift`; resolve the YouTube (`yt-dlp`) boundary from ADR 0002; export the clean public repository from fresh git history.
+
+Dec 3 prototype commits implementing Steps 1 and 2 (`60151fc`, `fe635e3`, `4388a9c`, `026ac25`) stay preserved on local branch `backup/cargo-main-before-ui-20261204` (`026ac25`) and must be reconciled against `#149`, `#294`, `#348`, `CargoLocalVideoArt.swift`, and `TheaterPathPolicy.swift` before porting.
+
+## Non-goals
+
+- Custom UI rendering, HTML views, or extension-supplied SwiftUI screens.
+- A generic remote filesystem browser in Cargo core.
+- In-process dynamic library or Swift `.bundle` loading.
+- Exposing local SSD paths, security-scoped bookmarks, or resident credentials to extensions.
+
+## Consequences
+
+- Near-term development focuses on personal Cargo features and reliability rather than breaking apart existing integrations prematurely.
+- Every extension prerequisite (`#395` through `#400`) stays tracked in milestone `Later` without `ready-for-agent` or `needs-triage` labels so automation skips it until mz chooses to open it.
+- Step 1 (`#395`) brings immediate standalone value to local Theater shares and `_Inbox` subtitle imports whenever needed.
