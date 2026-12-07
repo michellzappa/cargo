@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import CargoRemoteKit
 import Foundation
 
@@ -1164,9 +1165,17 @@ final class PosterCache {
         memory[url]
     }
 
+    nonisolated static func fileName(for url: URL) -> String {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        let ext = url.pathExtension.isEmpty ? "img" : url.pathExtension
+        return "\(digest).\(ext)"
+    }
+
     func image(for url: URL) async -> NSImage? {
         if let cached = memory[url] { return cached }
-        let file = directory.appendingPathComponent(url.lastPathComponent)
+        // The file name is a hash of the whole URL. Every YouTube thumbnail ends in hqdefault.jpg, so
+        // the last path component made every video show the first image that was saved.
+        let file = directory.appendingPathComponent(Self.fileName(for: url))
         if let image = NSImage(contentsOf: file) {
             memory[url] = image
             return image

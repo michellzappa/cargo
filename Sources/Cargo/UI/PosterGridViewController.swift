@@ -6,6 +6,19 @@ import CargoRemoteKit
 @MainActor
 final class PosterGridViewController: NSViewController, NSCollectionViewDataSource, NSCollectionViewDelegate {
     private static let itemIdentifier = NSUserInterfaceItemIdentifier("PosterGridItem")
+    private static let headerIdentifier = NSUserInterfaceItemIdentifier("PosterGridHeader")
+
+    /// Posters are 2:3 cards. Videos (every row has `isWideThumbnail`) are 16:9 cards.
+    private enum CardShape {
+        case poster, video
+
+        var itemSize: NSSize {
+            switch self {
+            case .poster: NSSize(width: 156, height: 282)
+            case .video: NSSize(width: 240, height: 196)
+            }
+        }
+    }
 
     private struct ActionRenderKey: Equatable {
         let title: String
@@ -28,8 +41,12 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     private let scrollView = NSScrollView()
     private let collectionView = NSCollectionView()
     private let emptyLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
-    private var rows: [ListRow] = []
+    private var sections: [ListSection] = []
+    private var rows: [ListRow] { sections.flatMap(\.rows) }
     private var renderKey: [RowRenderKey] = []
+    private var sectionTitles: [String?] = []
+    private let layout = NSCollectionViewFlowLayout()
+    private var shape = CardShape.poster
 
     var onScroll: (() -> Void)?
     var isNearScrollEnd: Bool { scrollView.isNearDocumentEnd }
@@ -53,8 +70,7 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     override func loadView() {
         view = NSView()
 
-        let layout = NSCollectionViewFlowLayout()
-        layout.itemSize = NSSize(width: 156, height: 282)
+        layout.itemSize = shape.itemSize
         layout.minimumInteritemSpacing = 18
         layout.minimumLineSpacing = 22
         layout.sectionInset = NSEdgeInsets(top: 18, left: 18, bottom: 24, right: 18)
@@ -66,6 +82,10 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.register(PosterGridItem.self, forItemWithIdentifier: Self.itemIdentifier)
+        collectionView.register(
+            PosterGridHeader.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
+            withIdentifier: Self.headerIdentifier
+        )
 
         scrollView.documentView = collectionView
         scrollView.hasVerticalScroller = true
@@ -99,7 +119,23 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     }
 
     func apply(_ rows: [ListRow]) {
-        self.rows = rows
+        apply(sections: [ListSection(rows: rows)])
+    }
+
+    /// Sections with a title get a header above their cards, like the list's group rows.
+    func apply(sections newSections: [ListSection]) {
+        let sections = newSections.filter { !$0.rows.isEmpty }
+        self.sections = sections
+        let rows = sections.flatMap(\.rows)
+        let newShape: CardShape = !rows.isEmpty && rows.allSatisfy(\.isWideThumbnail) ? .video : .poster
+        let newTitles = sections.map(\.title)
+        let structureChanged = newShape != shape || newTitles != sectionTitles
+        if newShape != shape {
+            shape = newShape
+            layout.itemSize = shape.itemSize
+        }
+        sectionTitles = newTitles
+        layout.headerReferenceSize = newTitles.contains { $0 != nil } ? NSSize(width: 0, height: 34) : .zero
         let newRenderKey = rows.map { row in
             func key(for action: RowAction) -> ActionRenderKey {
                 ActionRenderKey(
@@ -126,7 +162,8 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
         }
         let oldRenderKey = renderKey
         renderKey = newRenderKey
-        if oldRenderKey.isEmpty || newRenderKey.isEmpty {
+        if structureChanged || sections.count > 1 || oldRenderKey.isEmpty || newRenderKey.isEmpty {
+            // A new card shape, new section headers or more than one section: one reload.
             // Placeholders give way to the cards, or the cards to placeholders: one reload.
             collectionView.reloadData()
         } else if newRenderKey.starts(with: oldRenderKey) {
@@ -151,8 +188,30 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
             .joined(separator: "\n")
     }
 
+    func numberOfSections(in collectionView: NSCollectionView) -> Int {
+        showsPlaceholders ? 1 : max(sections.count, 1)
+    }
+
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        showsPlaceholders ? placeholderCount : rows.count
+        if showsPlaceholders { return placeholderCount }
+        return sections.indices.contains(section) ? sections[section].rows.count : 0
+    }
+
+    private func row(at indexPath: IndexPath) -> ListRow? {
+        guard sections.indices.contains(indexPath.section) else { return nil }
+        let rows = sections[indexPath.section].rows
+        return rows.indices.contains(indexPath.item) ? rows[indexPath.item] : nil
+    }
+
+    func collectionView(
+        _ collectionView: NSCollectionView,
+        viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind,
+        at indexPath: IndexPath
+    ) -> NSView {
+        let view = collectionView.makeSupplementaryView(ofKind: kind, withIdentifier: Self.headerIdentifier, for: indexPath)
+        let title = showsPlaceholders || !sections.indices.contains(indexPath.section) ? nil : sections[indexPath.section].title
+        (view as? PosterGridHeader)?.title = title ?? ""
+        return view
     }
 
     func collectionView(
@@ -164,8 +223,8 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
             (item as? PosterGridItem)?.configurePlaceholder()
             return item
         }
-        guard let posterItem = item as? PosterGridItem, rows.indices.contains(indexPath.item) else { return item }
-        posterItem.configure(with: rows[indexPath.item])
+        guard let posterItem = item as? PosterGridItem, let row = row(at: indexPath) else { return item }
+        posterItem.configure(with: row, isVideo: shape == .video)
         return posterItem
     }
 
@@ -173,12 +232,12 @@ final class PosterGridViewController: NSViewController, NSCollectionViewDataSour
     // image view and labels, so handling mouseUp on the card itself can leave
     // AppKit's selection/context-menu routing bypassed.
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
-        guard !showsPlaceholders, let indexPath = indexPaths.first, rows.indices.contains(indexPath.item) else {
+        guard !showsPlaceholders, let indexPath = indexPaths.first, let row = row(at: indexPath) else {
             collectionView.deselectItems(at: indexPaths)
             return
         }
         collectionView.deselectItems(at: indexPaths)
-        rows[indexPath.item].primaryAction?.handler()
+        row.primaryAction?.handler()
     }
 }
 
@@ -190,6 +249,8 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
     private var action: RowAction?
     private var menuActions: [RowAction] = []
     private var isMenuOpen = false { didSet { updateFocus() } }
+    private var posterAspect: NSLayoutConstraint!
+    private var videoAspect: NSLayoutConstraint!
 
     /// Selection and the open context menu both show the focus treatment.
     /// Clicks still deselect at once, so only a keyboard selection stays lit.
@@ -226,11 +287,13 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
 
         view.addSubview(posterView)
         view.addSubview(labels)
+        posterAspect = posterView.heightAnchor.constraint(equalTo: posterView.widthAnchor, multiplier: 1.5)
+        videoAspect = posterView.heightAnchor.constraint(equalTo: posterView.widthAnchor, multiplier: 9.0 / 16.0)
         NSLayoutConstraint.activate([
             posterView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             posterView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             posterView.topAnchor.constraint(equalTo: view.topAnchor),
-            posterView.heightAnchor.constraint(equalTo: posterView.widthAnchor, multiplier: 1.5),
+            posterAspect,
             labels.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
             labels.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
             labels.topAnchor.constraint(equalTo: posterView.bottomAnchor, constant: 8),
@@ -241,6 +304,8 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
     /// A poster-shaped blank with no title, no menu and no action (#269).
     func configurePlaceholder() {
         isMenuOpen = false
+        videoAspect.isActive = false
+        posterAspect.isActive = true
         posterView.load(nil, asPoster: false)
         posterView.marks = []
         action = nil
@@ -252,8 +317,10 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
         installMenu()
     }
 
-    func configure(with row: ListRow) {
+    func configure(with row: ListRow, isVideo: Bool) {
         isMenuOpen = false
+        posterAspect.isActive = !isVideo
+        videoAspect.isActive = isVideo
         posterView.load(row.thumbnail)
         posterView.marks = row.marks
         action = row.primaryAction
@@ -319,6 +386,30 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
         }
         action.handler()
     }
+}
+
+/// The title of one section in the grid, styled like the list's group rows.
+private final class PosterGridHeader: NSView, NSCollectionViewElement {
+    private let label = Theme.label(style: .sectionHeader)
+
+    var title: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 private final class PosterCardView: NSView {

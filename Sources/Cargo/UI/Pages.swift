@@ -646,6 +646,7 @@ final class TransfersPageViewController: PageViewController {
                 badge: badge,
                 progress: job.state == .running ? job.progress : nil,
                 thumbnail: job.youtubeVideoID.flatMap { URL(string: CargoVideoNaming.thumbnailURL(videoID: $0)) },
+                isWideThumbnail: job.youtubeVideoID != nil,
                 menuActions: menu
             )
         }
@@ -2234,6 +2235,7 @@ final class LibraryPageViewController: PageViewController {
                 details: details,
                 badge: badge,
                 thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
+                isWideThumbnail: item.kind == .video,
                 marks: coordinator.titleMarks(for: personal),
                 primaryAction: item.kind == .video ? openVideoPage(for: item) : openDetail,
                 menuActions: menu
@@ -2340,6 +2342,7 @@ final class LibraryPageViewController: PageViewController {
                     ?? healthParts.badge.map({ .warning($0) })
                     ?? (item.kind == .show ? .neutral("Resident library") : nil),
                 thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
+                isWideThumbnail: item.kind == .video,
                 marks: coordinator.titleMarks(for: personal),
                 primaryAction: item.kind == .video ? openVideoPage(for: item) : openDetail,
                 menuActions: (item.kind == .video
@@ -2701,7 +2704,8 @@ extension ListRow {
     func withID(_ id: String) -> ListRow {
         ListRow(
             id: id, title: title, titleColor: titleColor, details: details, summary: summary, badge: badge,
-            progress: progress, thumbnail: thumbnail, reservesPosterSlot: reservesPosterSlot, marks: marks,
+            progress: progress, thumbnail: thumbnail, reservesPosterSlot: reservesPosterSlot,
+            isWideThumbnail: isWideThumbnail, marks: marks,
             primaryAction: primaryAction, menuActions: menuActions
         )
     }
