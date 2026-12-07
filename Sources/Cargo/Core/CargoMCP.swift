@@ -41,7 +41,7 @@ enum CargoMCP {
     private static var tools: [Tool] { [
         Tool(
             name: "cargo_status",
-            description: "Cargo's build, Put.io and Chill state, disk space, and counts of transfers, media, library items, subscriptions, ledger entries and jobs.",
+            description: "Cargo's build, Put.io and Chill state, disk space, and counts of transfers, media, library items, subscriptions, ledger entries and jobs, and the Network setting with the failed sign-ins (count, time, address, route; never a token).",
             properties: [:],
             required: [],
             arguments: { _ in ["status"] }

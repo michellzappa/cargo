@@ -78,7 +78,7 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 
 ### Playback, screens, pairing, devices, and Theater
 
-- `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens
+- `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens (`devices paired` also shows the failed sign-ins)
 - `cargoctl streams`, `playback check <library-id> [--season <n> --episode <n>]`, `playback errors`, `playback report [--since 7d]`: inspect live delivery, decode health, and session stall reports
 - `cargoctl markers <library-id> [--season <n> --episode <n>] [--fresh]`: inspect Skip Intro and Skip Credits segments
 - `cargoctl players`, `players commands`, `player <screen-name-or-id> <action>`, `handoff <from> <to>`, `wake <screen-name-or-id>`: inspect screens, control playback (`play ITEM [S E] [AT]` using a Library ID, IMDb ID, typed TMDB key, or title name, defaulting to next unwatched episode or resume point and returning candidates when multiple match; plus `pause`, `resume`, `seek`, `skip`, `subtitle`, `off`, `audio`, `next`, `stop`, `sleep`), view command receipts, and wake Apple TVs

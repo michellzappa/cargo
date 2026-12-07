@@ -123,6 +123,7 @@ final class DevicesPage: CargoPage {
     private lazy var copyPairingLinkButton = SettingsForm.button("Copy pairing link", target: self, action: #selector(copyPairingLink))
     private lazy var rotateTokenButton = SettingsForm.button("Rotate…", target: self, action: #selector(rotateToken))
     private let sharedTokenUsersLabel = SettingsForm.caption("")
+    private let failedSignInsLabel = SettingsForm.caption("")
     private let pairedDevicesStack: NSStackView = {
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -184,7 +185,8 @@ final class DevicesPage: CargoPage {
         row("Endpoint", endpointLabel)
         row("Shared token", [tokenLabel, rotateTokenButton])
         row("Still in use by", sharedTokenUsersLabel)
-        note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall. Devices paired before this version still use the shared token. Pair them again, then rotate the shared token to retire it.")
+        row("Failed sign-ins", failedSignInsLabel)
+        note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall. Off refuses every other device. Cargo on this Mac and cargoctl keep working. A failed sign-in is a request with a missing or wrong token. Cargo keeps the time, the address and the route, never the token. Devices paired before this version still use the shared token. Pair them again, then rotate the shared token to retire it.")
 
         section("Pair a device")
         row("Pairing link", copyPairingLinkButton)
@@ -268,9 +270,15 @@ final class DevicesPage: CargoPage {
         }) {
             scopePopup.selectItem(at: index)
         }
-        endpointLabel.stringValue = settings.remoteNetworkScope == .localhost
-            ? "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)"
-            : "http://<this Mac's local address>:\(CargoHTTPServer.Configuration.defaultPort)"
+        let port = CargoHTTPServer.Configuration.defaultPort
+        switch settings.remoteNetworkScope {
+        case .localhost:
+            endpointLabel.stringValue = "http://127.0.0.1:\(port)"
+        case .localNetwork:
+            endpointLabel.stringValue = "http://<this Mac's local address>:\(port)"
+        case .off:
+            endpointLabel.stringValue = "Off · other devices cannot connect · http://127.0.0.1:\(port) for cargoctl only"
+        }
         rebuildPendingScreens()
         rebuildPairedDevices()
         tokenLabel.stringValue = coordinator.remoteAPITokenExists ? "Saved in Keychain" : "Not created yet"
@@ -336,6 +344,16 @@ final class DevicesPage: CargoPage {
         rebuildPairedDevices()
     }
 
+    /// "None since Cargo started", or the count and the latest few: time, address and route.
+    static func failedSignInsText(_ log: CargoAuthFailureLog, now: Date, formatter: RelativeDateTimeFormatter) -> String {
+        guard let last = log.last else { return "None since Cargo started" }
+        let recent = log.recent.prefix(5).map { failure in
+            "\(formatter.localizedString(for: failure.at, relativeTo: now)) · \(failure.address ?? "unknown address") · \(failure.route)"
+        }
+        let head = "\(log.count) since Cargo started, last \(formatter.localizedString(for: last.at, relativeTo: now))"
+        return head + ": " + recent.joined(separator: "; ")
+    }
+
     /// One row per paired device with its last seen time and Revoke, and the
     /// clients that still use the shared token.
     private func rebuildPairedDevices() {
@@ -350,6 +368,8 @@ final class DevicesPage: CargoPage {
         sharedTokenUsersLabel.stringValue = report.sharedTokenUsers.isEmpty
             ? "No client since this version"
             : report.sharedTokenUsers.map { "\($0.name) (\(seen($0.lastSeenAt)))" }.joined(separator: ", ")
+
+        failedSignInsLabel.stringValue = Self.failedSignInsText(report.authFailures, now: now, formatter: formatter)
 
         let lines = report.devices.map { device in
             [device.name, device.platform, seen(device.lastSeenAt)].compactMap { $0 }.joined(separator: " · ")
@@ -472,6 +492,10 @@ final class DevicesPage: CargoPage {
             defer { copyPairingLinkButton.isEnabled = true }
             do {
                 var notes: [String] = []
+                if coordinator.state.settings.remoteNetworkScope == .off {
+                    statusLabel.stringValue = "Network is Off. Pick This Mac only or Local network first, then copy the link"
+                    return
+                }
                 if coordinator.state.settings.remoteNetworkScope == .localhost {
                     try coordinator.updateSettings { $0.remoteNetworkScope = .localNetwork }
                     notes.append("Network set to Local network")
