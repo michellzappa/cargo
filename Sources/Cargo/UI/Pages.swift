@@ -2655,7 +2655,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
     }
 
     override func focusSearch() -> Bool {
-        guard showingViews, !search.isHidden else { return false }
+        guard !search.isHidden else { return false }
         view.window?.makeFirstResponder(search)
         return true
     }
