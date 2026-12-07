@@ -45,12 +45,14 @@ public enum CargoYouTubeDeepLink {
 }
 
 /// A title trailer that a screen plays through the resident, like Play now (#265). Apple TV has no web
-/// view, so it cannot embed the YouTube player as the iPhone does. The trailer is a page extra: the More
-/// menu lists `CargoTitleMenu.watchTrailer`, and the title artwork is a second entry point with the
-/// same name. Neither replaces Play or Get as the primary action.
+/// view, so it cannot embed the YouTube player as the iPhone does. On every platform the title artwork
+/// is the one trailer entry point: a button with a "Watch Trailer" capsule. No menu lists it, and it
+/// never replaces Play or Get as the primary action.
 public enum CargoTrailerPlay {
-    /// The name and symbol of every trailer entry point, the artwork included.
+    /// The capsule text and symbol of the artwork button on every platform.
     public static let item = CargoTitleMenu.watchTrailer
+    /// The accessibility label of the artwork button on every platform.
+    public static let accessibilityLabel = "Play trailer"
 
     /// The play ID of a trailer link, or nil when the link is not a YouTube video link.
     public static func playID(forTrailer url: URL?) -> String? {

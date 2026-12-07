@@ -316,6 +316,18 @@ final class CargoTVOSClientModel {
         }
     }
 
+    /// Logs one more watch of a watched title. Its watched date stays.
+    func recordRewatch(_ title: CargoPersonalTitle) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.editPersonalCatalog(.recordRewatch(
+                title: title, episode: nil, requestID: UUID()
+            )))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
     /// Dismisses the imported IMDb row of a title. The IMDb list and the Library do not change.
     func setDismissed(_ title: CargoPersonalTitle) async {
         guard let api, isConnected else { return }

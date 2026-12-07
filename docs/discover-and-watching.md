@@ -27,7 +27,7 @@ When YouTube is configured in **Settings → Sources** (`API key` plus `yt-dlp`,
 
 ## Title pages and one title menu
 
-Every movie and TV title page shares the same action row across Mac, iPhone, and Apple TV: one primary button (**Play**, **Resume** naming the next episode, or **Get**, showing live transfer progress after a send), **Watchlist** (for titles not yet in the Library), and **More** (`Start Over`, `Find Releases`, `Watch Trailer`, `Open`, `Watch Status`, `Share in Theater`, `Follow`, `Keep Forever` / `Allow Clean-up` when Leaving Soon, `Trash`). Each platform hides actions its surface job does not support.
+Every movie and TV title page shares the same action row across Mac, iPhone, and Apple TV: one primary button (**Play**, **Resume** naming the next episode, or **Get**, showing live transfer progress after a send), the **Watch Status** bookmark button, and **More** (`Start Over`, `Find Releases`, `Share in Theater`, `Follow`, `Keep Forever` / `Allow Clean-up` when Leaving Soon, `Trash`, extension actions). The bookmark fills when the title is on your Watchlist, watched, or Not Interested. Its menu holds every watch action: `Add to Watchlist` or `Remove from Watchlist` (no Add for a title in the Library), `Dismiss from Watchlist`, `Mark Watched` or `Mark Unwatched`, `Log Another Watch`, and `Not Interested` or `Undo Not Interested`. The long-press and right-click menus of a title row keep the same actions in a `Watch Status` submenu. Each platform hides actions its surface job does not support.
 
 **Extensions** (ADR 0004) add to these screens on Mac, iPhone, and Apple TV, and only while one is added in **Settings → Extensions**:
 
@@ -43,7 +43,7 @@ Title pages also show:
 - **IMDb trivia:** Three trivia items plus **Show All**, with spoilers hidden until tapped (cached for 7 days on the resident).
 - **IMDb connections:** Movie connections (Follows, Followed by, References, Spoofs, and so on) as a few titles per category plus **Show All**. Select a connected title to open its page. The section stays out of the page when IMDb lists no connections (cached for 7 days on the resident).
 - **Series status and filenames:** Ended or returning series status, and exact media filenames on Library title pages (`cargoctl library files`).
-- **Trailers:** **Watch Trailer** in the More menu, or tap/play directly from the title artwork on iPhone and Apple TV (Apple TV streams trailers through the resident when YouTube is configured).
+- **Trailers:** the title artwork carries a **Watch Trailer** button on Mac, iPhone, and Apple TV. Click, tap, or select the artwork to play the trailer. Apple TV streams trailers through the resident when YouTube is configured.
 
 ## Watchlist and Import from Link
 

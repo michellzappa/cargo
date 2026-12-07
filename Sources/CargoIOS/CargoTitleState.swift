@@ -84,8 +84,10 @@ struct CargoTitleMenuView: View {
     var onShare: ((CargoTheaterShareSelection) -> Void)?
     var showsRewatch = false
     /// A title page shows the More menu of `CargoTitleMenu.pageRow`: page extras first, no primary item,
-    /// and no Watchlist item when the row shows the Watchlist button.
+    /// and no watch actions (the Watch Status button holds them).
     var isPage = false
+    /// The menu of the Watch Status button on a title page: the watch actions of `CargoTitleMenu.pageRow`.
+    var isWatchStatus = false
     /// The state the page row reads, with its transfer stage. Nil reads the served state.
     var pageState: CargoTitleState? = nil
 
@@ -93,17 +95,22 @@ struct CargoTitleMenuView: View {
         let supported = supported(for: title)
         let cleanup = model.snapshot?.libraryCleanup
         let extensionActions = model.snapshot?.titleExtensionActions(for: state) ?? []
-        return isPage
-            ? CargoTitleMenu.pageRow(
-                for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup
-            ).more
-            : CargoTitleMenu.sections(
+        guard isPage || isWatchStatus else {
+            return CargoTitleMenu.sections(
                 for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup
             )
+        }
+        let row = CargoTitleMenu.pageRow(
+            for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup
+        )
+        return isWatchStatus ? (row.watchStatus.map { [$0] } ?? []) : row.more
     }
 
     var body: some View {
-        if let title, let state = pageState ?? model.titleState(for: title) {
+        if let title, let state = pageState ?? model.titleState(for: title), isWatchStatus {
+            // The button is the submenu: its items sit in the menu itself.
+            ForEach(sections(for: state, title: title).flatMap(\.items)) { item in row(item, title: title, state: state) }
+        } else if let title, let state = pageState ?? model.titleState(for: title) {
             ForEach(sections(for: state, title: title)) { section in
                 if let name = section.title, let symbol = section.symbolName {
                     Menu(name, systemImage: symbol) {

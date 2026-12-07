@@ -256,7 +256,7 @@
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "Apple TV lists fewer actions. cargoctl has its own commands."
+      "notes": "On a title page the Watch Status actions sit under the bookmark button; row menus keep them in a Watch Status submenu. Apple TV lists fewer actions. cargoctl has its own commands."
     },
     {
       "id": "title-marks",
@@ -272,16 +272,16 @@
     },
     {
       "id": "title-trailer",
-      "name": "Watch Trailer",
+      "name": "Watch Trailer from the title artwork",
       "area": "Title page",
-      "owner": "CargoTrailerPlay (CargoRemoteKit) on Apple TV",
+      "owner": "CargoTrailerPlay (CargoRemoteKit)",
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "iPhone and Apple TV also play it from the title artwork, and list it in More. Apple TV streams it through the resident like Play now, so it shows only while YouTube is set up on the Mac."
+      "notes": "Every platform plays it from the title artwork, which carries a Watch Trailer capsule. No menu lists it. Apple TV streams it through the resident like Play now, so it shows only while YouTube is set up on the Mac."
     },
     {
       "id": "title-ratings",
@@ -324,7 +324,7 @@
     },
     {
       "id": "title-action-row",
-      "name": "One action row on every title page: Play or Get, Watchlist, More",
+      "name": "One action row on every title page: Play or Get, Watch Status, More",
       "area": "Title page",
       "owner": "CargoTitleMenu.pageRow (CargoRemoteKit)",
       "surfaces": {
@@ -333,7 +333,7 @@
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "Play names the episode it starts. After Get the button shows the transfer until Play replaces it. cargoctl has its own commands."
+      "notes": "Play names the episode it starts. After Get the button shows the transfer until Play replaces it. Watch Status is one bookmark button (filled when the title has a watch state) whose menu holds every watch action; More holds no watch action. cargoctl has its own commands."
     },
     {
       "id": "title-trivia",

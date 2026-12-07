@@ -357,7 +357,7 @@ final class CargoTitleStateTests: XCTestCase {
         )
         XCTAssertEqual(page.primary?.title, "Play")
         XCTAssertEqual(page.more.map(\.kind), [.page, .watchStatus])
-        XCTAssertEqual(page.more.first?.items.map(\.title), ["Find Releases", "Watch Trailer"])
+        XCTAssertEqual(page.more.first?.items.map(\.title), ["Find Releases"], "the artwork plays the trailer")
         XCTAssertFalse(page.more.flatMap(\.items).map(\.action).contains(.play))
     }
 
@@ -379,8 +379,8 @@ final class CargoTitleStateTests: XCTestCase {
             for: state, supported: [.get, .watchlist, .watched, .findReleases, .startOver, .watchTrailer]
         )
         XCTAssertEqual(page.primary?.title, "Get")
-        XCTAssertEqual(page.more.map(\.kind), [.page, .watchStatus])
-        XCTAssertEqual(page.more.first?.items.map(\.action), [.watchTrailer])
+        XCTAssertEqual(page.more.map(\.kind), [.watchStatus])
+        XCTAssertFalse(page.more.flatMap(\.items).map(\.action).contains(.watchTrailer))
     }
 
     func testPageActionsForWatchedTitle() throws {
@@ -611,14 +611,18 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(row.primary?.title, "Play S2 E4")
         XCTAssertEqual(row.primary?.action, .play)
         XCTAssertFalse(row.isWorking)
-        XCTAssertNil(row.watchlist, "a title in the Library gets no Watchlist button")
-        XCTAssertFalse(row.more.flatMap(\.items).map(\.action).contains(.watchlist))
+        let status = try XCTUnwrap(row.watchStatus)
+        XCTAssertEqual(status.title, "Watch Status")
+        XCTAssertEqual(status.symbolName, "bookmark")
+        XCTAssertEqual(status.items.map(\.action), [.watched, .notInterested], "a title in the Library gets no Add to Watchlist")
+        XCTAssertFalse(row.more.contains { $0.kind == .watchStatus }, "watch actions leave the More menu")
+        XCTAssertEqual(row.more.flatMap(\.items).map(\.action), [.follow])
 
         state.savedInCargo = true
         state.onWatchlist = true
         let saved = CargoTitleMenu.pageRow(for: state, supported: supported)
-        XCTAssertNil(saved.watchlist)
-        XCTAssertTrue(saved.more.flatMap(\.items).map(\.title).contains("Remove from Watchlist"))
+        XCTAssertEqual(saved.watchStatus?.symbolName, "bookmark.fill")
+        XCTAssertEqual(saved.watchStatus?.items.first?.title, "Remove from Watchlist")
     }
 
     func testPageRowForTitleNotInLibrary() throws {
@@ -626,14 +630,15 @@ final class CargoTitleStateTests: XCTestCase {
         let supported: Set<CargoTitleAction> = [.get, .play, .watchlist, .watched, .notInterested]
         let row = CargoTitleMenu.pageRow(for: state, supported: supported)
         XCTAssertEqual(row.primary?.action, .get)
-        XCTAssertEqual(row.watchlist?.title, "Add to Watchlist")
-        XCTAssertEqual(row.watchlist?.symbolName, "plus")
-        XCTAssertFalse(row.more.flatMap(\.items).map(\.action).contains(.watchlist))
-        XCTAssertEqual(row.more.flatMap(\.items).map(\.action), [.watched, .notInterested])
+        XCTAssertEqual(row.watchStatus?.items.map(\.title), ["Add to Watchlist", "Mark Watched", "Not Interested"])
+        XCTAssertEqual(row.watchStatus?.symbolName, "bookmark")
+        XCTAssertTrue(row.more.isEmpty)
 
         state.savedInCargo = true
         state.onWatchlist = true
-        XCTAssertEqual(CargoTitleMenu.pageRow(for: state, supported: supported).watchlist?.symbolName, "checkmark")
+        let saved = CargoTitleMenu.pageRow(for: state, supported: supported)
+        XCTAssertEqual(saved.watchStatus?.symbolName, "bookmark.fill")
+        XCTAssertEqual(saved.watchStatus?.items.first?.title, "Remove from Watchlist")
 
         state.stage = .downloading(progress: 0.4)
         let working = CargoTitleMenu.pageRow(for: state, supported: supported)
@@ -644,14 +649,28 @@ final class CargoTitleStateTests: XCTestCase {
         let ready = CargoTitleMenu.pageRow(for: state, supported: supported)
         XCTAssertEqual(ready.primary?.action, .play)
         XCTAssertFalse(ready.isWorking)
-        XCTAssertNil(ready.watchlist)
+        XCTAssertEqual(ready.watchStatus?.items.first?.title, "Remove from Watchlist", "a saved title keeps Remove")
 
         state.stage = .failed(message: nil)
         XCTAssertEqual(CargoTitleMenu.pageRow(for: state, supported: supported).primary?.title, "Get")
 
         var imported = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
         imported.onWatchlist = true
-        XCTAssertNil(CargoTitleMenu.pageRow(for: imported, supported: supported).watchlist, "Cargo cannot remove an imported title")
+        let importedRow = CargoTitleMenu.pageRow(for: imported, supported: supported)
+        XCTAssertFalse(importedRow.watchStatus?.items.map(\.action).contains(.watchlist) ?? true, "Cargo cannot remove an imported title")
+        XCTAssertEqual(importedRow.watchStatus?.symbolName, "bookmark.fill")
+    }
+
+    func testWatchStatusSymbolFillsForAnyWatchState() throws {
+        var state = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
+        XCTAssertEqual(CargoTitleMenu.watchStatusSymbol(for: state), "bookmark")
+        state.isWatched = true
+        XCTAssertEqual(CargoTitleMenu.watchStatusSymbol(for: state), "bookmark.fill")
+        state.isWatched = false
+        state.isNotInterested = true
+        XCTAssertEqual(CargoTitleMenu.watchStatusSymbol(for: state), "bookmark.fill")
+        let row = CargoTitleMenu.pageRow(for: state, supported: [.get, .watched, .notInterested])
+        XCTAssertEqual(row.watchStatus?.items.map(\.title), ["Mark Watched", "Undo Not Interested"])
     }
 
     func testPlayTitleNamesTheEpisode() {
