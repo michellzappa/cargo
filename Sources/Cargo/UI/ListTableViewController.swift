@@ -51,6 +51,9 @@ struct ListRow {
     /// Poster/artwork shown at the leading edge, loaded lazily.
     var thumbnail: URL? = nil
     var reservesPosterSlot = false
+    /// A 16:9 video thumbnail (YouTube, local video) instead of a 2:3 poster. The list draws it wide,
+    /// and a poster grid whose rows are all wide draws video cards.
+    var isWideThumbnail = false
     var marks: [CargoTitleMark] = []
     var primaryAction: RowAction? = nil
     var menuActions: [RowAction] = []
@@ -98,6 +101,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         let progress: Double?
         let thumbnail: URL?
         let reservesPosterSlot: Bool
+        let isWideThumbnail: Bool
         let primaryAction: ActionRenderKey?
         let menuActions: [ActionRenderKey]
     }
@@ -261,6 +265,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                 progress: row.progress,
                 thumbnail: row.thumbnail,
                 reservesPosterSlot: row.reservesPosterSlot,
+                isWideThumbnail: row.isWideThumbnail,
                 primaryAction: row.primaryAction.map(key),
                 menuActions: row.menuActions.map(key)
             ))
@@ -554,11 +559,12 @@ private final class ListCellView: NSTableCellView {
 
     func configure(with row: ListRow) {
         let showsThumbnail = row.reservesPosterSlot || row.thumbnail != nil
-        thumbnailWidth.constant = showsThumbnail ? 40 : 0
-        thumbnailHeight.constant = showsThumbnail ? 60 : 0
+        thumbnailWidth.constant = showsThumbnail ? (row.isWideThumbnail ? 96 : 40) : 0
+        thumbnailHeight.constant = showsThumbnail ? (row.isWideThumbnail ? 54 : 60) : 0
         thumbnailLeading.constant = showsThumbnail ? 10 : 0
         thumbnailView.isHidden = !showsThumbnail
-        thumbnailView.load(row.thumbnail, asPoster: row.reservesPosterSlot)
+        // A wide thumbnail fills its 16:9 frame, which also crops the black bars of a 4:3 YouTube image.
+        thumbnailView.load(row.thumbnail, asPoster: row.reservesPosterSlot || row.isWideThumbnail)
         thumbnailView.marks = row.marks
         titleLabel.stringValue = row.title
         titleLabel.textColor = row.titleColor ?? Theme.LabelStyle.rowTitle.color

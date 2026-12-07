@@ -42,7 +42,7 @@ enum TheaterOGImage {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let cacheDir = caches.appendingPathComponent("Cargo/theater-posters", isDirectory: true)
-        let cachedFile = cacheDir.appendingPathComponent(url.lastPathComponent)
+        let cachedFile = cacheDir.appendingPathComponent(PosterCache.fileName(for: url))
         if let existing = try? Data(contentsOf: cachedFile), !existing.isEmpty {
             return existing
         }

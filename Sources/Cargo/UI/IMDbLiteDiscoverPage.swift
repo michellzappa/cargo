@@ -243,7 +243,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         )
         posterGridController.placeholderCount = scope == .titles && !showsDiscoverRows && selectedPerson == nil
             ? (phase.isPlaceholder ? CargoPosterPlaceholders.gridCount : 0) : 0
-        if showingGrid {
+        if showingGrid, scope == .youtube {
+            // YouTube keeps its Discover rows as titled sections of 16:9 cards.
+            posterGridController.apply(sections: sections)
+        } else if showingGrid {
             posterGridController.apply(sections.flatMap(\.rows))
         } else {
             list.apply(sections)
@@ -286,7 +289,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         browsePersonButton.isHidden = selectedPerson == nil
         freshnessLabel.stringValue = cachedAt.map(CargoDiscoverBrowser.cacheLabel(fetchedAt:)) ?? ""
         freshnessLabel.isHidden = !isTitlesMode || cachedAt == nil
-        viewModeSegment.isHidden = !isTitlesMode && !inPersonDetail
+        viewModeSegment.isHidden = !isTitlesMode && scope != .youtube && !inPersonDetail
         resetFilterButton.isHidden = !inPersonDetail
         paginationLabel.isHidden = !isTitlesMode || !isLoading || titleResults.isEmpty
         let error = isTitlesMode ? loadError : lookup.error
@@ -345,7 +348,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     private var shouldShowPosterGrid: Bool {
-        if scope != .titles && selectedPerson == nil { return false }
+        if scope != .titles && scope != .youtube && selectedPerson == nil { return false }
         return viewMode == .posters
     }
 
@@ -386,7 +389,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
         return ListRow(
             id: "video-\(row.id)", title: row.title, details: details, badge: badge, progress: progress,
-            thumbnail: row.thumbnailURL, primaryAction: open,
+            thumbnail: row.thumbnailURL, isWideThumbnail: true, primaryAction: open,
             menuActions: (row.isLive ? [open, playNow] : [open, playNow, get]).compactMap { $0 }
                 + (channelID == nil ? [] : feedbackActions(for: row, channelID: channelID))
         )
