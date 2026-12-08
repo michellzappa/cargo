@@ -30,7 +30,42 @@ work.
   the Apple TV app and every other milestone depends on it.
 - 2026-12-05: issue #232 (Apple TV scrolling) is `ready-for-human`: it needs
   profiling on the physical Apple TV.
+- 2026-12-08 (milestone review): Library and shelves, CLI and agents and
+  Verify shipped have no open issues. Their exit tests wait for mz. One
+  title page took the new Find Releases filter and sort (#467), because
+  the release search opens from the title page Search button.
+- 2026-12-08: #196 (playback reliability) is `ready-for-human`. Phase 1
+  (measure) shipped in #330. Phase 2 is the fault checklist on the real
+  Apple TV and iPhone.
 
 ## Closed milestones
 
-None yet.
+The agent records a milestone here when it has no open issues. mz closes
+the GitHub milestone after the exit test passes.
+
+### Library and shelves (review 2026-12-08, exit test waits for mz)
+
+Delivered: per-shelf sort (#118), Home and All visibility and the clean-up
+exemption per shelf (#238), real folders on Apple TV (#210), Trash that
+waits for live Theater links (#39), viewing history that outlives the file
+(#38), the IMDb Watchlist as intake (#263), one video shelf layout for a
+few or hundreds of videos (#346), and the YouTube gaps after the first
+release (#309: #387, #390, #391, #392). Left open: nothing. Smart shelves
+(#116) and per-shelf metadata (#117) stay in Later.
+
+### CLI and agents (review 2026-12-08, exit test waits for mz)
+
+Delivered: settings through `cargoctl` (#215), Inbox, transfers, Get and
+Library trash commands (#216), the weekly digest and tonight picker (#107,
+#362), the calendar feed (#108) and the viewing diary with year in review
+and export (#106), with the Diary and Year in Review tabs on Mac and
+iPhone (#405). Left open: nothing.
+
+### Verify shipped (review 2026-12-08, no exit test)
+
+Triage checked 23 old issues against the code and closed each as
+completed: the resident architecture and remote API (#2, #3, #4, #7, #8),
+subscriptions and Follow (#13, #15, #18, #19, #26), the iPhone acquisition
+flow and IMDb Lite (#20 to #24, #28 to #32, #34, #35) and iPhone playback
+with subtitles (#47). Left open: the codec table that #47 asked for shipped
+in #432 (#413 closed). The milestone can close now.
