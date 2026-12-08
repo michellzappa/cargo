@@ -41,6 +41,8 @@ final class CargoTVOSClientModel {
     private(set) var pendingPlaybackKey: String?
     /// My services from the resident, in the order mz set. The sidebar lists them first.
     private(set) var myServices: [CargoMyService] = []
+    /// Declarative Discover and extension destinations for the Destinations sidebar and hub.
+    private(set) var destinations: [CargoDestinationSummary] = []
     /// The resident's TMDB watch region, for example `GB`. Nil until the services load.
     private(set) var servicesRegion: String?
     /// Title details from the resident (backdrop, runtime, genres), by title key.
@@ -955,6 +957,29 @@ final class CargoTVOSClientModel {
         guard let config = try? await connectedAPI().servicesConfig() else { return }
         myServices = config.services
         servicesRegion = config.region
+    }
+
+    func loadDestinations() async {
+        guard let list = try? await connectedAPI().discoverDestinations().destinations else { return }
+        destinations = list
+    }
+
+    func discoverDestinations() async throws -> [CargoDestinationSummary] {
+        try await connectedAPI().discoverDestinations().destinations
+    }
+
+    func discoverDestination(_ request: CargoDestinationPageRequest) async throws -> CargoDestinationPage {
+        try await connectedAPI().discoverDestination(request)
+    }
+
+    func extensionVideoChannel(
+        extensionID: String, sourceID: String, channelID: String, cursor: String? = nil
+    ) async throws -> CargoExtensionVideoChannelResponse {
+        try await connectedAPI().extensionVideoChannel(
+            extensionID: extensionID,
+            sourceID: sourceID,
+            request: CargoExtensionVideoChannelRequest(channelID: channelID, cursor: cursor)
+        )
     }
 
     /// The IMDb trivia of a title, read by the resident. A failed read has no items and a reason.

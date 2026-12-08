@@ -94,6 +94,45 @@ extension CargoCoordinator {
         )
     }
 
+    var dashboardDestinations: [CargoDestinationSummary] {
+        if isRemoteClientMode {
+            return remoteClientSession.snapshot?.extensionDestinations ?? []
+        }
+        return CargoDestinationService.destinations(coordinator: self)
+    }
+
+    func loadDiscoverDestinations() async throws -> [CargoDestinationSummary] {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.discoverDestinations().destinations
+        }
+        return CargoDestinationService.destinations(coordinator: self)
+    }
+
+    func loadDiscoverDestination(_ request: CargoDestinationPageRequest) async throws -> CargoDestinationPage {
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.discoverDestination(request)
+        }
+        return try await CargoRemoteController(coordinator: self).discoverDestination(request, clientID: nil)
+    }
+
+    func loadExtensionVideoChannel(
+        extensionID: String,
+        sourceID: String,
+        channelID: String,
+        cursor: String? = nil
+    ) async throws -> CargoExtensionVideoChannelResponse {
+        let request = CargoExtensionVideoChannelRequest(channelID: channelID, cursor: cursor)
+        if isRemoteClientMode {
+            guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+            return try await client.extensionVideoChannel(extensionID: extensionID, sourceID: sourceID, request: request)
+        }
+        return try await CargoRemoteController(coordinator: self).extensionVideoChannel(
+            extensionID: extensionID, sourceID: sourceID, request: request
+        )
+    }
+
     private func refreshRemoteStateAfterChange() async {
         guard isRemoteClientMode else { return }
         await remoteClientSession.refresh()

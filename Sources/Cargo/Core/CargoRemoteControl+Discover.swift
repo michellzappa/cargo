@@ -215,10 +215,10 @@ extension CargoRemoteController {
     }
 
     /// Matches each extension item on TMDB, six lookups at a time, and keeps the extension's order.
-    private nonisolated static func mapExtensionCatalog(
-        _ items: [CargoExtensionCatalogItem], kind: CargoDiscoverKind, provider: TMDBClient
+    nonisolated static func mapExtensionCatalog(
+        _ items: [CargoExtensionCatalogItem], kind: CargoDiscoverKind?, provider: TMDBClient
     ) async -> [CargoDiscoverListEntry] {
-        let wanted = items.filter { $0.mediaType == kind.mediaType }
+        let wanted = kind.map { selected in items.filter { $0.mediaType == selected.mediaType } } ?? items
         let limit = 6
         var matched: [Int: CargoDiscoverListEntry] = [:]
         await withTaskGroup(of: (Int, CargoDiscoverListEntry?).self) { group in
@@ -229,26 +229,7 @@ extension CargoRemoteController {
                 let item = wanted[index]
                 next += 1
                 group.addTask {
-                    guard let base = try? await provider.discoverHit(for: item) else { return (index, nil) }
-                    let enriched = CargoIMDbLiteSearchHit(
-                        tmdbID: base.tmdbID,
-                        imdbID: base.imdbID,
-                        mediaType: base.mediaType,
-                        title: base.title,
-                        year: base.year,
-                        overview: base.overview,
-                        posterURL: base.posterURL,
-                        tmdbRating: base.tmdbRating,
-                        libraryItemID: base.libraryItemID,
-                        isWatchlisted: base.isWatchlisted,
-                        returningSeason: base.returningSeason,
-                        episodeTitle: item.episodeTitle,
-                        season: item.season,
-                        episode: item.episode,
-                        stillURL: item.stillURL,
-                        runtimeMinutes: item.runtimeMinutes,
-                        airDate: item.airDate
-                    )
+                    guard let enriched = await Self.matchCatalogItem(item, provider: provider) else { return (index, nil) }
                     return (index, CargoDiscoverListEntry(hit: enriched, genreNames: nil))
                 }
             }
@@ -260,6 +241,37 @@ extension CargoRemoteController {
         }
         var seen = Set<String>()
         return wanted.indices.compactMap { matched[$0] }.filter { seen.insert($0.hit.rowKey).inserted }
+    }
+
+    nonisolated static func matchCatalogItem(
+        _ item: CargoExtensionCatalogItem, provider: TMDBClient
+    ) async -> CargoIMDbLiteSearchHit? {
+        guard let base = try? await provider.discoverHit(for: item) else { return nil }
+        return enrichedCatalogHit(base: base, from: item)
+    }
+
+    nonisolated static func enrichedCatalogHit(
+        base: CargoIMDbLiteSearchHit, from item: CargoExtensionCatalogItem
+    ) -> CargoIMDbLiteSearchHit {
+        CargoIMDbLiteSearchHit(
+            tmdbID: base.tmdbID,
+            imdbID: base.imdbID,
+            mediaType: base.mediaType,
+            title: base.title,
+            year: base.year,
+            overview: base.overview,
+            posterURL: base.posterURL,
+            tmdbRating: base.tmdbRating,
+            libraryItemID: base.libraryItemID,
+            isWatchlisted: base.isWatchlisted,
+            returningSeason: base.returningSeason,
+            episodeTitle: item.episodeTitle,
+            season: item.season,
+            episode: item.episode,
+            stillURL: item.stillURL,
+            runtimeMinutes: item.runtimeMinutes,
+            airDate: item.airDate
+        )
     }
 
     /// The series in the Library that TMDB lists as returning, with a season the Library does not hold (#408).

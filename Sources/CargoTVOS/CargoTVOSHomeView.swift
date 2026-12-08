@@ -16,7 +16,11 @@ struct CargoTVOSHomeView: View {
     }
 
     private enum CargoTVOSTab: Hashable {
-        case home, discover, watchlist, search, activity, service(Int), services, networks, movies, shows, shelf(String), settings
+        case home, discover, watchlist, search, activity, destination(String), service(Int), services, networks, movies, shows, shelf(String), settings
+    }
+
+    private var sidebarDestinations: [CargoDestinationSummary] {
+        model.destinations.filter { !$0.isBuiltIn || $0.isPinned || $0.id == "video" }
     }
 
     var body: some View {
@@ -40,6 +44,15 @@ struct CargoTVOSHomeView: View {
                     value: CargoTVOSTab.activity
                 ) {
                     CargoTVOSActivityView()
+                }
+            }
+            if !sidebarDestinations.isEmpty {
+                TabSection("Destinations") {
+                    ForEach(sidebarDestinations) { destination in
+                        Tab(destination.name, systemImage: destination.symbol, value: CargoTVOSTab.destination(destination.id)) {
+                            CargoTVOSDestinationTabView(summary: destination)
+                        }
+                    }
                 }
             }
             TabSection("Streaming") {
@@ -83,6 +96,18 @@ struct CargoTVOSHomeView: View {
         .onChange(of: model.snapshot?.showsActivity) { _, shows in
             if shows != true, tab == .activity { tab = .home }
         }
+        .onChange(of: model.snapshot?.extensions) { _, _ in
+            Task { await model.loadDestinations() }
+        }
+        .onChange(of: model.snapshot?.savedDiscoverViews) { _, _ in
+            Task { await model.loadDestinations() }
+        }
+        .onChange(of: sidebarDestinations) { _, destinations in
+            if case .destination(let activeID) = tab,
+               !destinations.contains(where: { $0.id == activeID }) {
+                tab = .home
+            }
+        }
         .sheet(item: Binding(
             get: { model.extensionActionRequest },
             set: { model.extensionActionRequest = $0 }
@@ -99,6 +124,7 @@ struct CargoTVOSHomeView: View {
             guard model.isConnected else { return }
             await model.refresh()
             await model.loadServices()
+            await model.loadDestinations()
         }
     }
 }

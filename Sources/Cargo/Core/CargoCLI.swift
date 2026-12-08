@@ -117,6 +117,9 @@ enum CargoCLI {
                                list, save, or remove saved Discover views
       discover recommendations [--kind movie|tv] [--show-watched]
                                personal recommendations built on the resident from viewing history
+      discover destinations    list built-in and extension Discover destinations with their IDs, facets and sorts
+      discover destination <id> [--collection <cid>] [--facet <k=v>] [--sort <id>] [--query <text>] [--cursor <c>] [--surprise]
+                               open one Discover destination page, drill into a collection, or pick a Surprise item
       services                 the streaming services mz has, and the choices for the resident's region
       services set <provider-id>
                                add a service. Use IDs from cargoctl services.
@@ -279,6 +282,8 @@ enum CargoCLI {
                                send one job action to its extension
       extensions catalog <extID>:<catalogID> [movie|tv] [--page <n>] [--limit <n>]
                                one page of an extension catalog (default movie, page 1, 40 titles)
+      extensions destination <extID>:<destID> [--collection <cid>] [--facet <k=v>] [--sort <id>] [--query <text>] [--cursor <c>] [--surprise]
+                               open one extension destination page, drill into a collection, or pick a Surprise item
       extensions options <extID>:<actionID> movie|tv <title flags>
                                the options a picker title action offers for one title
       extensions run <extID>:<actionID> movie|tv <title flags> [--option <id>]
@@ -742,6 +747,11 @@ enum CargoCLI {
             return try await discoverSavedView(Array(arguments.dropFirst()), encoder: encoder)
         case "recommendations":
             return try await discoverRecommendations(Array(arguments.dropFirst()), encoder: encoder)
+        case "destinations":
+            guard arguments.count == 1 else { throw Failure(message: "Use cargoctl discover destinations.") }
+            return try await residentData(path: "/v1/discover/destinations")
+        case "destination":
+            return try await discoverDestination(Array(arguments.dropFirst()), encoder: encoder)
         case "streamers":
             var kind = CargoDiscoverKind.movie
             var rest = arguments.dropFirst()
@@ -828,6 +838,89 @@ enum CargoCLI {
         default:
             throw Failure(message: usage)
         }
+    }
+
+    private static func discoverDestination(_ arguments: [String], encoder: JSONEncoder) async throws -> Any {
+        let usage = "Use cargoctl discover destination <id> [--collection <cid>] [--facet <k=v>] [--sort <id>] [--query <text>] [--cursor <c>] [--surprise]."
+        var rest = arguments[...]
+        guard let destinationID = rest.popFirst(), !destinationID.isEmpty, !destinationID.hasPrefix("-") else {
+            throw Failure(message: usage)
+        }
+        let parsed = try parseDestinationFlags(Array(rest), usage: usage)
+        let body = try encoder.encode(CargoDestinationPageRequest(
+            destinationID: destinationID,
+            collectionID: parsed.collectionID,
+            facets: parsed.facets,
+            sort: parsed.sort,
+            query: parsed.query,
+            cursor: parsed.cursor
+        ))
+        let data = try await residentData(path: "/v1/discover/destination", method: "POST", body: body, timeout: 25)
+        if parsed.surprise {
+            return try surprisePayload(from: data, encoder: encoder)
+        }
+        return data
+    }
+
+    static func parseDestinationFlags(
+        _ arguments: [String], usage: String
+    ) throws -> (
+        collectionID: String?, facets: [String: String], sort: String?, query: String, cursor: String?, surprise: Bool
+    ) {
+        var collectionID: String?
+        var facets: [String: String] = [:]
+        var sort: String?
+        var query = ""
+        var cursor: String?
+        var surprise = false
+        var rest = arguments[...]
+        while let flag = rest.popFirst() {
+            switch flag {
+            case "--collection":
+                guard let value = rest.popFirst(), !value.isEmpty else { throw Failure(message: "--collection needs an ID.") }
+                collectionID = value
+            case "--facet":
+                guard let value = rest.popFirst(),
+                      let eq = value.firstIndex(of: "=") else {
+                    throw Failure(message: "--facet needs <key>=<value>.")
+                }
+                let k = String(value[..<eq]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let v = String(value[value.index(after: eq)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !k.isEmpty, !v.isEmpty else { throw Failure(message: "--facet needs <key>=<value>.") }
+                facets[k] = v
+            case "--sort":
+                guard let value = rest.popFirst(), !value.isEmpty else { throw Failure(message: "--sort needs an ID.") }
+                sort = value
+            case "--query":
+                guard let value = rest.popFirst() else { throw Failure(message: "--query needs text.") }
+                query = value
+            case "--cursor":
+                guard let value = rest.popFirst(), !value.isEmpty else { throw Failure(message: "--cursor needs a value.") }
+                cursor = value
+            case "--surprise":
+                surprise = true
+            case "--json":
+                break
+            default:
+                throw Failure(message: usage)
+            }
+        }
+        return (collectionID, facets, sort, query, cursor, surprise)
+    }
+
+    private static func surprisePayload(from raw: Any, encoder: JSONEncoder) throws -> Any {
+        guard JSONSerialization.isValidJSONObject(raw) else {
+            return ["surprise": NSNull()]
+        }
+        let data = try JSONSerialization.data(withJSONObject: raw)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let page = try decoder.decode(CargoDestinationPage.self, from: data)
+        guard let pick = page.surpriseItem() else {
+            return ["surprise": NSNull()]
+        }
+        let encoded = try encoder.encode(pick)
+        return try JSONSerialization.jsonObject(with: encoded)
     }
 
     private static func discoverRecommendations(_ arguments: [String], encoder: JSONEncoder) async throws -> Any {
@@ -1822,6 +1915,10 @@ enum CargoCLI {
         case jobs
         case jobAction(extensionID: String, jobID: String, action: CargoExtensionJobAction)
         case catalog(extensionID: String, catalogID: String, kind: CargoIMDbLiteMediaType, page: Int)
+        case destination(
+            extensionID: String, destinationID: String,
+            collectionID: String?, facets: [String: String], sort: String?, query: String, cursor: String?, surprise: Bool
+        )
         case videoFeed(extensionID: String, sourceID: String, cursor: String?, limit: Int?)
         case videoSearch(extensionID: String, sourceID: String, query: String, cursor: String?, limit: Int?)
         case videoChannel(extensionID: String, sourceID: String, channelID: String, cursor: String?, limit: Int?)
@@ -1966,6 +2063,20 @@ enum CargoCLI {
                 }
             }
             return .catalog(extensionID: extensionID, catalogID: catalogID, kind: kind, page: page)
+        case "destination":
+            let usage = "Use cargoctl extensions destination <extID>:<destID> [--collection <cid>] [--facet <k=v>] [--sort <id>] [--query <text>] [--cursor <c>] [--surprise]."
+            let parsedTarget = try parseExtensionPair(rest, usage: usage)
+            let flags = try parseDestinationFlags(Array(parsedTarget.rest), usage: usage)
+            return .destination(
+                extensionID: parsedTarget.extensionID,
+                destinationID: parsedTarget.targetID,
+                collectionID: flags.collectionID,
+                facets: flags.facets,
+                sort: flags.sort,
+                query: flags.query,
+                cursor: flags.cursor,
+                surprise: flags.surprise
+            )
         case "video-feed":
             let usage = "Use cargoctl extensions video-feed <extID>:<sourceID> [--cursor <c>] [--limit <n>]."
             let parsed = try parseExtensionPair(rest, usage: usage)
@@ -2089,6 +2200,23 @@ enum CargoCLI {
                 path: "/v1/extensions/\(extensionID)/catalogs/\(catalogID)", method: "POST",
                 body: try encoder.encode(request), timeout: 30
             )
+        case .destination(let extensionID, let destinationID, let collectionID, let facets, let sort, let query, let cursor, let surprise):
+            let request = CargoDestinationPageRequest(
+                destinationID: destinationID,
+                collectionID: collectionID,
+                facets: facets,
+                sort: sort,
+                query: query,
+                cursor: cursor
+            )
+            let data = try await residentData(
+                path: "/v1/extensions/\(extensionID)/destinations/\(destinationID)", method: "POST",
+                body: try encoder.encode(request), timeout: 30
+            )
+            if surprise {
+                return try surprisePayload(from: data, encoder: encoder)
+            }
+            return data
         case .videoFeed(let extensionID, let sourceID, let cursor, let limit):
             let request = CargoExtensionVideoFeedRequest(cursor: cursor, limit: limit ?? options.limit ?? 40)
             return try await residentData(
