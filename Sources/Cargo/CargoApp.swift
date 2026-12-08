@@ -153,10 +153,15 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: CargoCoordinator.didChange,
             object: coordinator
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowWillClose(_:)),
+            name: NSWindow.willCloseNotification,
+            object: nil
+        )
         updateStatusMenu()
-        // A login item should not put a window up; only when there is nothing
-        // to run yet does the dashboard open by itself.
-        if !coordinator.isConnected { mainWindowController.show() }
+        // Cargo always starts quietly in the menu bar and opens its window
+        // only on explicit user action (Open Cargo, Finder/Spotlight reopen, or cargo://).
         coordinator.recheckPendingLibraryTrash()
         startBackgroundCycle()
     }
@@ -615,6 +620,17 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showAsRegularApp() {
         NSApp.setActivationPolicy(.regular)
+    }
+
+    @objc private func windowWillClose(_ notification: Notification) {
+        guard NSApp.activationPolicy() != .accessory else { return }
+        let closing = notification.object as? NSWindow
+        let hasOtherVisibleWindow = NSApp.windows.contains { window in
+            window !== closing && window.isVisible && window.level == .normal && window.canBecomeMain
+        }
+        if !hasOtherVisibleWindow {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     // MARK: - Notifications
