@@ -9,9 +9,9 @@ enum CargoLibraryTrashError: LocalizedError {
         switch self {
         case .unavailable: "The SSD library is unavailable."
         case .targetChanged: "This library item changed. Open Library and review it again."
-        case .invalidPlan: "This Trash confirmation expired. Open Move to Trash again."
+        case .invalidPlan: "This Trash confirmation expired. Choose Trash again."
         case .alreadyPending: "This title already has a pending Trash request."
-        case .protectedByTheater: "A Theater link now needs this file. Open Move to Trash again to schedule it."
+        case .protectedByTheater: "A Theater link now needs this file. Choose Trash again to schedule it."
         }
     }
 }

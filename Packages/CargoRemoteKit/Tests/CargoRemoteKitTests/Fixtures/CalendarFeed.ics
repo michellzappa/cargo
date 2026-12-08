@@ -23,7 +23,7 @@ UID:episode-95396-s02e03@cargo.app
 DTSTAMP:20261206T080000Z
 DTSTART;VALUE=DATE:20261212
 DTEND;VALUE=DATE:20261213
-SUMMARY:Severance S02E03 · Who Is Alive?
+SUMMARY:Severance S2 E3 · Who Is Alive?
 DESCRIPTION:A new episode of Severance. You follow the series in Cargo.
 URL:https://www.themoviedb.org/tv/95396/season/2/episode/3
 TRANSP:TRANSPARENT
@@ -33,8 +33,8 @@ UID:episode-1-s01e01@cargo.app
 DTSTAMP:20261206T080000Z
 DTSTART;VALUE=DATE:20261231
 DTEND;VALUE=DATE:20270101
-SUMMARY:The Long Title Show\, Revisited\; Again S01E01 · A very long episo
- de name that keeps going well past the seventy-five octet line limit
+SUMMARY:The Long Title Show\, Revisited\; Again S1 E1 · A very long episod
+ e name that keeps going well past the seventy-five octet line limit
 DESCRIPTION:A new episode of The Long Title Show\, Revisited\; Again. You f
  ollow the series in Cargo.
 URL:https://www.themoviedb.org/tv/1/season/1/episode/1

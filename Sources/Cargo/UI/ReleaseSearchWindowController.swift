@@ -13,7 +13,7 @@ final class ReleaseSearchWindowController: NSWindowController {
         let controller = ReleaseSearchViewController(page: .discover, coordinator: coordinator)
         let window = NSWindow(contentViewController: controller)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.title = "Find Releases"
+        window.title = CargoTitleMenu.findReleases.title
         window.setContentSize(NSSize(width: 760, height: 560))
         window.minSize = NSSize(width: 520, height: 360)
         window.setFrameAutosaveName("CargoReleaseSearchWindow")
@@ -63,7 +63,10 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
         if coordinator.dashboardChillSearchQuery.isEmpty {
             return EmptyState(symbol: "magnifyingglass", title: "Search for a release", detail: "Enter a movie, show, or episode.")
         }
-        return EmptyState(symbol: "magnifyingglass", title: "No releases found", detail: coordinator.dashboardChillSearchStatus)
+        return EmptyState(
+            symbol: CargoEmptyState.make(.releases).symbol, title: CargoEmptyState.make(.releases).title,
+            detail: coordinator.dashboardChillSearchStatus
+        )
     }
 
     override func leadingAccessoryView() -> NSView? {
@@ -98,7 +101,7 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
         let rows = coordinator.dashboardChillSearchResults.map { result -> ListRow in
             let canSend = coordinator.dashboardIsChillConnected && coordinator.dashboardIsConnected && !result.link.isEmpty
             let send = RowAction(
-                title: "Send to Put.io",
+                title: CargoTitleMenu.get.title,
                 isEnabled: canSend,
                 confirmation: .init(
                     message: "Send “\(result.releaseTitle)” to Put.io?",

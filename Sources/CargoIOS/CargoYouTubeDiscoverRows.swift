@@ -50,7 +50,7 @@ struct CargoYouTubeDiscoverRows: View {
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.red)
-                Button("Retry") { Task { await load(refresh: false) } }.buttonStyle(.bordered)
+                Button(CargoErrorCopy.retry) { Task { await load(refresh: false) } }.buttonStyle(.bordered)
             } else if isLoading, state == nil {
                 ProgressView().frame(maxWidth: .infinity)
             } else if let visible, visible.rows.isEmpty {

@@ -113,7 +113,7 @@ public struct CargoPersonalEpisode: Codable, Equatable, Sendable {
     public func matches(_ other: Self) -> Bool { season == other.season && episode == other.episode }
 
     public var label: String {
-        let code = String(format: "S%02dE%02d", season, episode)
+        let code = CargoEpisodeCode.text(season: season, episode: episode)
         return [code, name].compactMap { $0 }.joined(separator: " · ")
     }
 }

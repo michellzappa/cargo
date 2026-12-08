@@ -38,13 +38,13 @@ final class CargoDigestTests: XCTestCase {
     func testWindowKeepsOnlyRecentArrivals() {
         let result = digest()
         XCTAssertEqual(result.landed.map(\.title), ["New", "Mid"])
-        XCTAssertEqual(result.newEpisodes.map(\.code), ["S02E01"])
+        XCTAssertEqual(result.newEpisodes.map(\.code), ["S2 E1"])
     }
 
     func testSeasonStartsAndComingUp() {
         let result = digest()
         XCTAssertEqual(result.seasonStarts.map(\.show), ["Show"])
-        XCTAssertEqual(result.comingUp.map(\.code), ["S04E07"])
+        XCTAssertEqual(result.comingUp.map(\.code), ["S4 E7"])
     }
 
     func testWaitingIsNewestFirstAndSummaryCountsEverything() {

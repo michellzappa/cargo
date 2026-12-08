@@ -1,4 +1,5 @@
 import AppKit
+import CargoRemoteKit
 
 /// One action a row offers — as the trailing button, in the context menu, or both.
 struct RowAction {
@@ -68,6 +69,17 @@ struct EmptyState {
     let symbol: String
     let title: String
     var detail: String? = nil
+}
+
+extension EmptyState {
+    /// An empty list from the shared catalog (`CargoEmptyState.make`).
+    init(_ state: CargoEmptyState) {
+        self.init(symbol: state.symbol, title: state.title, detail: state.detail)
+    }
+
+    init(_ list: CargoEmptyList, _ context: CargoEmptyContext = CargoEmptyContext()) {
+        self.init(CargoEmptyState.make(list, context))
+    }
 }
 
 /// Native table-backed list shared by every page: inset style, automatic row heights,

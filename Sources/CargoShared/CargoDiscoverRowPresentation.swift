@@ -23,21 +23,10 @@ struct CargoDiscoverRowPresentation: Equatable, Sendable {
     let synopsis: String?
     let status: CargoDiscoverRowStatus?
 
-    init(hit: CargoIMDbLiteSearchHit, isSaved: Bool) {
-        var metadataParts: [String] = []
-        switch hit.mediaType {
-        case .movie: metadataParts.append("Movie")
-        case .tv: metadataParts.append("TV")
-        case .all: metadataParts.append("Title")
-        }
-        if let year = hit.year, year > 0 {
-            metadataParts.append(String(year))
-        }
-        if let rating = hit.tmdbRating, rating > 0 {
-            metadataParts.append(String(format: "TMDB %.1f", locale: Locale(identifier: "en_US_POSIX"), rating))
-        }
-        if let label = hit.newSeasonLabel { metadataParts.append(label) }
-        metadata = metadataParts.joined(separator: " · ")
+    /// The metadata line is `CargoTitleLine.hit`: kind, year, rating, new season, then "Watched <date>"
+    /// when `state` says the title is watched.
+    init(hit: CargoIMDbLiteSearchHit, isSaved: Bool, state: CargoTitleState? = nil) {
+        metadata = CargoTitleLine.hit(hit, state: state)
         synopsis = Self.shortSynopsis(hit.overview)
 
         status = Self.status(for: hit, isSaved: isSaved)

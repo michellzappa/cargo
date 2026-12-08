@@ -49,18 +49,9 @@ final class TheaterPageViewController: PageViewController {
     }
 
     override var emptyState: EmptyState {
-        if coordinator.isRemoteClientMode {
-            return EmptyState(
-                symbol: "popcorn",
-                title: "No Theater links on resident",
-                detail: "Open Library and choose Share in Theater… on any movie or series to create a private streaming link on the resident Mac."
-            )
-        }
-        return EmptyState(
-            symbol: "popcorn",
-            title: "No Theater links yet",
-            detail: "Share a movie, whole series, or episode from Library, or click Share File or Folder… to share any video or series folder on this Mac."
-        )
+        EmptyState(.theater, CargoEmptyContext(
+            isRemote: coordinator.isRemoteClientMode, canShareFiles: !coordinator.isRemoteClientMode
+        ))
     }
 
     override func viewDidLoad() {
@@ -507,7 +498,7 @@ enum TheaterSharePrompt {
         guard !files.isEmpty else { return nil }
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 26), pullsDown: false)
         for item in files {
-            let label = String(format: "S%02dE%02d · %@", item.season, item.episode, item.url.lastPathComponent)
+            let label = CargoEpisodeCode.text(season: item.season, episode: item.episode) + " · " + item.url.lastPathComponent
             popup.addItem(withTitle: label)
         }
         let alert = NSAlert()

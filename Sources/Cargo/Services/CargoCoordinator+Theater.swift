@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 import os
 
@@ -242,7 +243,7 @@ extension CargoCoordinator: TheaterShareStore {
         case .show:
             // When season and episode are provided, share that single episode file.
             if let season, let episode {
-                let label = String(format: "S%02dE%02d", season, episode)
+                let label = CargoEpisodeCode.text(season: season, episode: episode)
                 guard let episodeURL = episodeFileURL(for: item, season: season, episode: episode) else {
                     throw TheaterError.episodeNotFound("\(item.displayTitle) \(label)")
                 }

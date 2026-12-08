@@ -21,7 +21,7 @@ struct CargoYouTubeVideoPage: View {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.red)
-                    Button("Retry") { Task { await load() } }
+                    Button(CargoErrorCopy.retry) { Task { await load() } }
                         .buttonStyle(.bordered)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
@@ -202,7 +202,7 @@ struct CargoYouTubeChannelPageView: View {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(.red)
-                    Button("Retry") { Task { await load() } }
+                    Button(CargoErrorCopy.retry) { Task { await load() } }
                         .buttonStyle(.bordered)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)

@@ -5,9 +5,7 @@ extension CargoClientModel {
     /// The title page seed for a Discover hit. Discover and the Add Series picker open the same page.
     func titleDetail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
         let titleQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year)
-        let subtitle = [hit.year.map { String($0) }, hit.mediaType == .movie ? "Movie" : "TV"]
-            .compactMap { $0 }
-            .joined(separator: " · ")
+        let subtitle = CargoTitleLine.metadata(noun: hit.mediaType.noun, year: hit.year)
         return CargoTitleDetail(
             id: hit.id,
             title: hit.title,
@@ -148,11 +146,11 @@ struct CargoAddSeriesPickerView: View {
     private func results(_ picker: CargoAddSeriesPicker) -> some View {
         if let error = picker.error, picker.hits.isEmpty {
             ContentUnavailableView {
-                Label("Couldn’t load series", systemImage: "exclamationmark.magnifyingglass")
+                Label(CargoErrorCopy.couldntLoad("series"), systemImage: "exclamationmark.magnifyingglass")
             } description: {
                 Text(error)
             } actions: {
-                Button("Retry") { picker.retry() }
+                Button(CargoErrorCopy.retry) { picker.retry() }
             }
         } else if picker.hits.isEmpty, picker.isLoading || !picker.hasLoaded {
             CargoPosterPlaceholderGrid()
@@ -172,7 +170,7 @@ struct CargoAddSeriesPickerView: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.red)
-                Button("Retry") { picker.retry() }
+                Button(CargoErrorCopy.retry) { picker.retry() }
                     .buttonStyle(.bordered)
             }
             if picker.isLoading {
@@ -202,7 +200,7 @@ struct CargoAddSeriesPickerView: View {
             onOpen: { selectedDetail = model.titleDetail(for: hit) }
         )
         .contextMenu {
-            Button("Open", systemImage: "info.circle") { selectedDetail = model.titleDetail(for: hit) }
+            Button(CargoTitleMenu.open.title, systemImage: CargoTitleMenu.open.symbolName) { selectedDetail = model.titleDetail(for: hit) }
             if let subscription {
                 Button("Unfollow", systemImage: "bell.slash") {
                     Task { await model.execute(.removeSubscription(id: subscription.id)) }

@@ -197,7 +197,7 @@ struct CargoTVOSGetTitleView: View {
     }
 
     private var metadataLine: String {
-        var parts: [String] = [hit.mediaType == .movie ? "Movie" : "Series"]
+        var parts: [String] = [hit.mediaType.noun]
         if let year = hit.year { parts.append(String(year)) }
         if hit.mediaType == .movie {
             if let minutes = detail?.runtimeMinutes, minutes > 0 { parts.append(CargoTitleFacts.runtime(minutes: minutes)) }
@@ -525,7 +525,7 @@ struct CargoTVOSReleaseListView: View {
                 } else if error == nil {
                     CargoTVOSLoadingState(title: "Searching Chill…", holdsFocus: true)
                 } else {
-                    Button("Try Again") { Task { await load() } }
+                    Button(CargoErrorCopy.retry) { Task { await load() } }
                         .cargoSecondaryButtonStyle()
                 }
             }

@@ -29,7 +29,7 @@ final class AddSeriesPickerViewController: NSViewController, NSSearchFieldDelega
     private let statusLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
 
     private lazy var retryButton: NSButton = {
-        let button = NSButton(title: "Retry", target: self, action: #selector(retry))
+        let button = NSButton(title: CargoErrorCopy.retry, target: self, action: #selector(retry))
         button.bezelStyle = .rounded
         button.controlSize = .small
         button.isHidden = true
@@ -145,7 +145,7 @@ final class AddSeriesPickerViewController: NSViewController, NSSearchFieldDelega
         headingLabel.stringValue = picker.heading
 
         if let error = picker.error {
-            statusLabel.stringValue = picker.hits.isEmpty ? "Couldn’t load series. \(error)" : error
+            statusLabel.stringValue = picker.hits.isEmpty ? "\(CargoErrorCopy.couldntLoad("series")). \(error)" : error
             statusLabel.textColor = .systemRed
         } else {
             statusLabel.stringValue = picker.isLoading ? "Loading…" : (picker.cacheLabel ?? "")
@@ -167,7 +167,7 @@ final class AddSeriesPickerViewController: NSViewController, NSSearchFieldDelega
         let marks = CargoTitleMark.marks(
             for: coordinator.titleState(for: personal), inLibrary: hit.libraryItemID != nil, following: subscription != nil
         )
-        let open = RowAction(title: "Open") { [weak self] in self?.showDetail(for: hit) }
+        let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.showDetail(for: hit) }
         let follow: RowAction
         if let subscription {
             follow = RowAction(title: "Unfollow") { [weak self] in

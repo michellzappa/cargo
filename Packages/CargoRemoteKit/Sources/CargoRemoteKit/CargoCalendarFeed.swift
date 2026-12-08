@@ -128,13 +128,15 @@ public enum CargoCalendarFeed {
         showTMDBID: Int, show: String, season: Int, episode: Int, name: String?, airDate: String
     ) -> CargoCalendarEvent? {
         guard isValidDay(airDate) else { return nil }
-        let code = String(format: "S%02dE%02d", season, episode)
+        let code = CargoEpisodeCode.text(season: season, episode: episode)
+        // The UID keeps the old S02E03 key, so a calendar that holds the event does not add it twice.
+        let key = String(format: "s%02de%02d", season, episode)
         let episodeName = name?.trimmingCharacters(in: .whitespacesAndNewlines)
         let summary = ["\(show) \(code)", episodeName?.isEmpty == false ? episodeName : nil]
             .compactMap { $0 }
             .joined(separator: " · ")
         return CargoCalendarEvent(
-            uid: "episode-\(showTMDBID)-\(code.lowercased())@\(uidDomain)", kind: .episode, day: airDate,
+            uid: "episode-\(showTMDBID)-\(key)@\(uidDomain)", kind: .episode, day: airDate,
             summary: summary, detail: "A new episode of \(show). You follow the series in Cargo.",
             url: "https://www.themoviedb.org/tv/\(showTMDBID)/season/\(season)/episode/\(episode)"
         )

@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 import os
 
@@ -508,10 +509,7 @@ final class TheaterRouter {
         if let rating = share.rating, rating > 0 { metaParts.append(String(format: "%.1f ★", rating)) }
         if let res = probe.resolutionLabel { metaParts.append(res) }
         if let duration = probe.durationSeconds, duration > 0 {
-            let total = Int(duration.rounded())
-            let h = total / 3600
-            let m = (total % 3600) / 60
-            metaParts.append(h > 0 ? "\(h)h \(m)m" : "\(max(1, m))m")
+            metaParts.append(CargoTitleFacts.runtime(minutes: max(1, Int(duration.rounded()) / 60)))
         }
         let eyebrow = allItems.count > 1
             ? "Private Screening · \(allItems.count) Files"

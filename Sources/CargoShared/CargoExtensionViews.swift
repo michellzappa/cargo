@@ -135,7 +135,7 @@ struct CargoExtensionActionView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Button("Try Again", action: start)
+                Button(CargoErrorCopy.retry, action: start)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -236,10 +236,7 @@ struct CargoExtensionActivityList: View {
 
     var body: some View {
         if jobs.isEmpty {
-            ContentUnavailableView(
-                "No Jobs", systemImage: "puzzlepiece.extension",
-                description: Text("Jobs of your extensions show here.")
-            )
+            CargoEmptyStateView(.jobs)
         } else {
             List(jobs) { job in
                 row(job)

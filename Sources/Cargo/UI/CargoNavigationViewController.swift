@@ -329,8 +329,8 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
         }
 
         if let disk = coordinator.dashboardDiskUsage {
-            diskLabel.stringValue = "Put.io · \(putIOName) · \(Formatters.shortBytes(disk.availableBytes)) free"
-            diskLabel.toolTip = "\(Formatters.bytes(disk.usedBytes)) used of \(Formatters.bytes(disk.totalBytes)). Click to open Put.io files."
+            diskLabel.stringValue = "Put.io · \(putIOName) · \(CargoDiskText.freeShort(disk.availableBytes))"
+            diskLabel.toolTip = "\(CargoDiskText.usedLine(used: disk.usedBytes, total: disk.totalBytes)). Click to open Put.io files."
             diskIndicator.fraction = disk.fraction
             putIOFree = Formatters.shortBytes(disk.availableBytes)
             emptyTrashMenuItem.isEnabled = !coordinator.isRemoteClientMode
@@ -360,10 +360,10 @@ final class CargoNavigationViewController: NSSplitViewController, NSTableViewDat
            let free = values.volumeAvailableCapacityForImportantUsage, let total = values.volumeTotalCapacity, total > 0 {
             let volumeName = values.volumeName ?? "SSD"
             let repairSuffix = coordinator.libraryRootBookmarkNeedsRepair ? " · bookmark repair needed" : ""
-            ssdLabel.stringValue = "SSD · \(volumeName) · \(Formatters.shortBytes(free)) free\(repairSuffix)"
+            ssdLabel.stringValue = "SSD · \(volumeName) · \(CargoDiskText.freeShort(Int64(free)))\(repairSuffix)"
             ssdLabel.toolTip = coordinator.libraryRootBookmarkNeedsRepair
-                ? "\(Formatters.bytes(Int64(total) - free)) used of \(Formatters.bytes(Int64(total))). The saved path is working without prompting; click to open the library. Re-select the library root in Settings only if you want to renew its bookmark."
-                : "\(Formatters.bytes(Int64(total) - free)) used of \(Formatters.bytes(Int64(total))). Click to open the library."
+                ? "\(CargoDiskText.usedLine(used: Int64(total) - free, total: Int64(total))). The saved path is working without prompting; click to open the library. Re-select the library root in Settings only if you want to renew its bookmark."
+                : "\(CargoDiskText.usedLine(used: Int64(total) - free, total: Int64(total))). Click to open the library."
             ssdIndicator.fraction = 1 - Double(free) / Double(total)
             ssdFree = Formatters.shortBytes(free)
             ssdLabel.isHidden = false

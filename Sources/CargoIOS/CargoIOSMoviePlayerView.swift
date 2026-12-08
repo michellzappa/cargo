@@ -877,7 +877,7 @@ struct CargoIOSMoviePlayerView: View {
             case .fail, .wait:
                 reconnecting = false
                 if sawOutage {
-                    fail("Can’t reach \(model.residentDisplayName). Check that the Mac is awake and Cargo is open.")
+                    fail(CargoErrorCopy.cantReachWithHint(model.residentDisplayName))
                 } else {
                     showFailure()
                 }

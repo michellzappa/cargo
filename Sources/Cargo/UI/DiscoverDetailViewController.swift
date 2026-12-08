@@ -95,7 +95,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let sectionsStack = NSStackView()
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
     private let cleanupLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
-    private let sendButton = NSButton(title: "Send to Put.io", target: nil, action: nil)
+    private let sendButton = NSButton(title: CargoTitleMenu.get.title, target: nil, action: nil)
     private let contextLabel = Theme.label(style: .caption, color: .secondaryLabelColor)
     private let statusLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private var tmdbMetadata: TMDBMetadata?
@@ -419,7 +419,7 @@ final class DiscoverDetailViewController: NSViewController {
         let title = metadata?.title.isEmpty == false ? metadata!.title : seed.title
         titleLabel.stringValue = title
         contextLabel.stringValue = seed.releaseReference != nil && seed.releaseReference?.mediaType == nil
-            ? "Title" : seed.kind == .series ? "Series" : "Movie"
+            ? CargoIMDbLiteMediaType.all.noun : (seed.kind == .series ? CargoIMDbLiteMediaType.tv : .movie).noun
         var facts: [String] = []
         if let year = metadata?.year ?? seed.year { facts.append(String(year)) }
         if seed.kind == .series, let count = metadata?.episodeCounts.count, count > 0 {
@@ -740,7 +740,7 @@ final class DiscoverDetailViewController: NSViewController {
     private func applyIMDbLitePresentation(_ loaded: CargoIMDbLiteTitle) {
         let presentation = CargoTitlePresentation(title: loaded)
         titleLabel.stringValue = loaded.title
-        contextLabel.stringValue = isSeries ? "Series" : "Movie"
+        contextLabel.stringValue = (isSeries ? CargoIMDbLiteMediaType.tv : .movie).noun
 
         if let url = loaded.backdropURL.flatMap(URL.init(string:)) {
             loadPoster(url, into: backdropView)

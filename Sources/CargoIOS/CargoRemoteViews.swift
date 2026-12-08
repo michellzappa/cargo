@@ -144,7 +144,7 @@ struct CargoMiniPlayer: View {
     private var subtitle: String {
         var parts: [String] = []
         if let season = player.season, let episode = player.episode {
-            parts.append(CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode))
+            parts.append(CargoEpisodeCode.text(season: season, episode: episode))
         }
         parts.append(player.status == .loading ? "\(player.screenName), loading" : player.screenName)
         return parts.joined(separator: " · ")
@@ -367,7 +367,7 @@ struct CargoRemoteSheet: View {
                         Text(entry.libraryItem.title).lineLimit(1)
                         Spacer(minLength: 8)
                         if let season = entry.season, let episode = entry.episode {
-                            Text(CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode))
+                            Text(CargoEpisodeCode.text(season: season, episode: episode))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -442,7 +442,7 @@ struct CargoRemoteSheet: View {
     private func subtitle(_ player: CargoRemotePlayerState) -> String {
         var parts: [String] = []
         if let season = player.season, let episode = player.episode {
-            parts.append(CargoTitlePresentation.formatEpisodeCode(season: season, episode: episode))
+            parts.append(CargoEpisodeCode.text(season: season, episode: episode))
         }
         parts.append(player.screenName)
         return parts.joined(separator: " · ")

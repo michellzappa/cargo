@@ -136,7 +136,7 @@ final class PlaybackTests: XCTestCase {
         let special = try await start(season: 0, episode: 1)
         XCTAssertEqual(special.season, 0)
         XCTAssertEqual(special.episode, 1)
-        XCTAssertTrue(special.title.contains("S00E01"))
+        XCTAssertTrue(special.title.contains("S0 E1"))
         try await report(special, sequence: 1, position: 12.5)
 
         let regular = try await start(season: 1, episode: 1)

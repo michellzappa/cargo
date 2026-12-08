@@ -116,7 +116,7 @@ struct CargoSeasonsEpisodesView: View {
     }
 
     private func nextEpisodeBanner(_ episode: CargoIMDbLiteEpisodeStub) -> some View {
-        let code = CargoTitlePresentation.formatEpisodeCode(
+        let code = CargoEpisodeCode.text(
             season: episode.seasonNumber,
             episode: episode.episodeNumber
         )
@@ -215,12 +215,12 @@ struct CargoSeasonsEpisodesView: View {
                     .padding(.vertical, 12)
             } else if let loadError {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Could not load \(seasonName(season))", systemImage: "exclamationmark.triangle")
+                    Label(CargoErrorCopy.couldntLoad(seasonName(season)), systemImage: "exclamationmark.triangle")
                         .font(.subheadline.weight(.medium))
                     Text(loadError)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Button("Retry") {
+                    Button(CargoErrorCopy.retry) {
                         retryTask?.cancel()
                         retryTask = Task { await performSeasonLoad(for: season, force: true) }
                     }
@@ -313,18 +313,14 @@ private struct CargoEpisodeRow: View {
     @State private var isOverviewExpanded = false
 
     private var episodeTitle: String {
-        let number = String(
-            format: "%02d",
-            locale: Locale(identifier: "en_US_POSIX"),
-            max(0, episode.episodeNumber)
-        )
-        return episode.title == "Episode \(episode.episodeNumber)" ? episode.title : "E\(number) · \(episode.title)"
+        episode.title == "Episode \(episode.episodeNumber)"
+            ? episode.title : "\(CargoEpisodeCode.episode(episode.episodeNumber)) · \(episode.title)"
     }
 
     private var metadataLine: String {
         let airDate = episode.airDate?.trimmingCharacters(in: .whitespacesAndNewlines)
         let nonEmptyAirDate = (airDate?.isEmpty == false) ? airDate : nil
-        let runtime = episode.runtimeMinutes.flatMap { $0 > 0 ? CargoTitlePresentation.formatRuntime($0) : nil }
+        let runtime = episode.runtimeMinutes.flatMap { $0 > 0 ? CargoTitleFacts.runtime(minutes: $0) : nil }
         let rating = episode.tmdbRating.flatMap {
             $0 > 0 ? String(format: "TMDB %.1f", locale: Locale(identifier: "en_US_POSIX"), $0) : nil
         }
@@ -413,11 +409,11 @@ private struct CargoEpisodeRow: View {
                     onLocal: onPlay
                 )
             } else if episode.isAired {
-                let code = CargoTitlePresentation.formatEpisodeCode(
+                let code = CargoEpisodeCode.text(
                     season: episode.seasonNumber,
                     episode: episode.episodeNumber
                 )
-                Button("Search Release", systemImage: "magnifyingglass") {
+                Button(CargoTitleMenu.findReleases.title, systemImage: CargoTitleMenu.findReleases.symbolName) {
                     onAction(.searchReleases(query: "\(showTitle) \(code)"))
                 }
                 .buttonStyle(.bordered)

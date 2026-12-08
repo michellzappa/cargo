@@ -462,7 +462,7 @@ struct CargoTVOSPlayerView: View {
                 controller.isReconnecting = false
                 if sawOutage {
                     let name = residentName ?? "your Mac"
-                    controller.fail("Can’t reach \(name). Check that the Mac is awake and Cargo is open.", item: item)
+                    controller.fail(CargoErrorCopy.cantReachWithHint(name), item: item)
                 } else {
                     showFailure(for: item)
                 }

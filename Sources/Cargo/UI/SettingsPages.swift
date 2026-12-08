@@ -1050,7 +1050,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         putIOAccountLabel.stringValue = coordinator.putIOStatus
         intervalPopup.selectItem(withTag: coordinator.state.settings.refreshIntervalMinutes)
         if let disk = coordinator.diskUsage {
-            storageLabel.stringValue = "\(Formatters.bytes(disk.usedBytes)) used · \(Formatters.bytes(disk.availableBytes)) free of \(Formatters.bytes(disk.totalBytes))"
+            storageLabel.stringValue = CargoDiskText.freeLine(free: disk.availableBytes, total: disk.totalBytes)
         } else {
             storageLabel.stringValue = "-"
         }

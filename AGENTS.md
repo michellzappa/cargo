@@ -675,6 +675,27 @@ Shared words and rules live in one registry in CargoRemoteKit. The apps only ren
   the registry. A new client reads `status.badge`.
 - A new status word goes into the registry and its unit tests (`CargoStatusRegistryTests`):
   every word non-empty, one word per step, one tone per word.
+- Shared wording: `CargoCopyRegistry.swift`. The apps never write these strings:
+  - Kind nouns: `CargoIMDbLiteMediaType.noun` and `CargoRemoteLibraryKind.noun` ("Movie",
+    "TV Show", "Video"). "TV" is only the plural pill (`title`). "Series" stays the Following
+    filter word (series against feeds).
+  - The metadata line: `CargoTitleLine` (kind, year, then extras, " · "). A Discover hit uses
+    `CargoTitleLine.hit`, with "Watched <date>" in one date format (`CargoTitleLine.date`).
+    Mac and iPhone list rows read it through `CargoDiscoverRowPresentation`.
+  - The episode code: `CargoEpisodeCode` ("S2 E4"). A file name, a release query, a stored
+    key and the calendar UID keep `S02E04`: never use the code there.
+  - The runtime: `CargoTitleFacts.runtime(minutes:)` ("1 hr 52 min").
+  - Empty lists: `CargoEmptyState.make(_:_:)`, one entry per `CargoEmptyList`, in sentence
+    case. Remote mode, a filter, the resident name or a query go in `CargoEmptyContext`. Mac
+    renders `EmptyState(_:)`, iPhone and Apple TV `CargoEmptyStateView`.
+  - Errors: `CargoErrorCopy` ("Can’t reach <name>", "Couldn’t load <thing>", the button
+    "Try Again"). A failed transfer or job keeps its own action, Retry.
+  - Disk lines: `CargoDiskText`, `CargoLibraryDiskSummary` and `CargoRemoteDiskUsage`
+    (`freeLine`, `usedLine`, `freeShort`) for Put.io and the Library volume alike.
+  - Action names outside the title menu come from `CargoTitleMenu`: `open` for every row that
+    opens a title, `trash`, `get` (a release row too), `findReleases`, `follow(isFollowed:)`
+    (a YouTube channel too).
+- A new shared word goes into the registry and its unit tests (`CargoCopyRegistryTests`).
 
 ## YouTube Discover
 

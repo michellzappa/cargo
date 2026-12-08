@@ -244,7 +244,7 @@ struct CargoTheaterShareSheet: View {
     private struct Episode: Hashable {
         let season: Int
         let number: Int
-        var label: String { String(format: "S%02dE%02d", season, number) }
+        var label: String { CargoEpisodeCode.text(season: season, episode: number) }
     }
 }
 
@@ -263,7 +263,7 @@ private struct CargoTheaterPreview: View {
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Retry") {
+                        Button(CargoErrorCopy.retry) {
                             self.error = nil
                             loadID = UUID()
                         }

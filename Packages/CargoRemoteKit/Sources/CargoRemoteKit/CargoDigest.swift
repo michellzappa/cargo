@@ -32,7 +32,7 @@ public struct CargoDigestEpisode: Codable, Equatable, Sendable {
         self.at = at
     }
 
-    public var code: String { String(format: "S%02dE%02d", season, episode) }
+    public var code: String { CargoEpisodeCode.text(season: season, episode: episode) }
 }
 
 /// An episode of a followed series with its TMDB air date (YYYY-MM-DD).
@@ -51,7 +51,7 @@ public struct CargoDigestAiring: Codable, Equatable, Sendable {
         self.airDate = airDate
     }
 
-    public var code: String { String(format: "S%02dE%02d", season, episode) }
+    public var code: String { CargoEpisodeCode.text(season: season, episode: episode) }
 }
 
 /// A Watchlist title that streams on one of mz's services.

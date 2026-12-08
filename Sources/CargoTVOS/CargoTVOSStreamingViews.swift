@@ -58,7 +58,7 @@ struct CargoTVOSServicesView: View {
                     if let list = streamers[kind] {
                         let split = CargoServicesConfig.split(list, mine: model.myServices)
                         if list.isEmpty {
-                            ContentUnavailableView("No Streaming Services", systemImage: "play.tv")
+                            CargoEmptyStateView(.streamingServices)
                         }
                         if !split.mine.isEmpty {
                             grid(title: "My Services", split.mine)
@@ -69,7 +69,7 @@ struct CargoTVOSServicesView: View {
                     } else if let error {
                         VStack(alignment: .leading, spacing: 28) {
                             Text(error).font(.cargoMetadata).foregroundStyle(.secondary)
-                            Button("Try Again") { Task { await load() } }
+                            Button(CargoErrorCopy.retry) { Task { await load() } }
                                 .cargoSecondaryButtonStyle()
                         }
                         .focusSection()

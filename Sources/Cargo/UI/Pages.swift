@@ -353,7 +353,7 @@ class PageViewController: NSViewController {
             coordinator: coordinator, start: route, backTitle: self.page.title,
             onBack: { [weak self] in self?.closeTitleCard() },
             trash: { [weak self] item in
-                self?.trashAction(for: item) ?? RowAction(title: "Move to Trash") {}
+                self?.trashAction(for: item) ?? RowAction(title: CargoTitleMenu.trash.title) {}
             },
             run: { [weak self] operation in self?.run(operation) }
         )
@@ -486,14 +486,14 @@ class PageViewController: NSViewController {
         }
     }
 
-    /// Move to Trash through the undo queue, or Cancel Trash Request while a request waits.
+    /// Trash through the undo queue, or Cancel Trash Request while a request waits.
     func trashAction(for item: LibraryItem) -> RowAction {
         if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
             return RowAction(title: "Cancel Trash Request") { [weak self] in
                 self?.run { [weak self] in try await self?.coordinator.cancelLibraryTrash(id: pending.id) }
             }
         }
-        return RowAction(title: "Move to Trash", isDestructive: true, isSeparatorBefore: true) { [weak self] in
+        return RowAction(title: CargoTitleMenu.trash.title, isDestructive: true, isSeparatorBefore: true) { [weak self] in
             self?.runWithUndo(.libraryTrash(item.id)) {
                 let plan = try await $0.prepareLibraryTrash(itemID: item.id)
                 try await $0.confirmLibraryTrash(planID: plan.id)
@@ -570,7 +570,7 @@ private final class CargoTitleCardHostView: NSView {
 
 final class TransfersPageViewController: PageViewController {
     override var emptyState: EmptyState {
-        EmptyState(symbol: "arrow.down.circle", title: "No active transfers", detail: "Paste a magnet link with ⌘V or use the + button to add one.")
+        EmptyState(.transfers)
     }
 
     override func listActions() -> [RowAction] {
@@ -622,7 +622,7 @@ final class TransfersPageViewController: PageViewController {
             let displayName = LibraryOrganizer.displayTitle(for: transfer.name)
             let posterURL = transfer.posterURL.flatMap(URL.init(string:))
                 ?? LibraryOrganizer.posterURL(for: transfer.name, library: state.libraryItems, metadata: state.metadata)
-            let open = RowAction(title: "View Title") { [weak self] in
+            let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
                 self?.openTransferTitle(transfer, displayName: displayName, posterURL: posterURL)
             }
             var actions = [open] + coordinator.playRowActions(libraryItem(for: transfer, displayName: displayName, state: state))
@@ -659,12 +659,12 @@ final class TransfersPageViewController: PageViewController {
     }
 
     /// The jobs of the download sources (YouTube), beside the Put.io transfers. They look like a Put.io row:
-    /// the status registry words and tones, the source first in the detail line, and View Title. The text
+    /// the status registry words and tones, the source first in the detail line, and Open. The text
     /// comes from CargoRemoteKit (`badge`, `transferLine`).
     private func downloadJobRows(state: CargoState) -> [ListRow] {
         state.youtubeJobs.map { job in
             let open = job.youtubeVideoID.map { videoID in
-                RowAction(title: "View Title") { [weak self] in self?.openYouTubePage(.video(videoID)) }
+                RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.openYouTubePage(.video(videoID)) }
             }
             var menu: [RowAction] = [open].compactMap { $0 } + [copyAction("Copy Name", job.title)]
             if job.state == .failed, let videoID = job.youtubeVideoID {
@@ -760,7 +760,10 @@ final class FilesPageViewController: PageViewController {
     }
 
     override var emptyState: EmptyState {
-        EmptyState(symbol: "folder", title: "No files in this folder", detail: coordinator.dashboardIsConnected ? nil : coordinator.dashboardPutIOStatus)
+        EmptyState(
+            symbol: CargoEmptyState.make(.putioFolder).symbol, title: CargoEmptyState.make(.putioFolder).title,
+            detail: coordinator.dashboardIsConnected ? nil : coordinator.dashboardPutIOStatus
+        )
     }
 
     override func sections() -> [ListSection] {
@@ -912,13 +915,9 @@ final class InboxPageViewController: PageViewController {
     }
 
     override var emptyState: EmptyState {
-        EmptyState(
-            symbol: "tray",
-            title: "Nothing waiting for organization",
-            detail: coordinator.isRemoteClientMode
-                ? "Downloads and organization happen on the resident Cargo Mac."
-                : "Synced files land in \(coordinator.state.settings.stagingDirectoryName) and show up here."
-        )
+        EmptyState(.inbox, CargoEmptyContext(
+            isRemote: coordinator.isRemoteClientMode, inboxFolder: coordinator.state.settings.stagingDirectoryName
+        ))
     }
 
     private lazy var clearFailedButton = barButton("Clear Failed", action: #selector(clearFailed))
@@ -1349,11 +1348,11 @@ final class WatchlistPageViewController: PageViewController {
     override var emptyState: EmptyState {
         switch scope {
         case .watched:
-            EmptyState(symbol: "checkmark.circle", title: "Nothing watched yet", detail: "Mark a title watched to list it here.")
+            EmptyState(.watched)
         case .notInterested:
-            EmptyState(symbol: "eye.slash", title: "No titles marked", detail: "Titles you mark Not Interested stay out of Discover. Undo one here.")
+            EmptyState(.notInterested)
         case .toWatch:
-            EmptyState(symbol: "bookmark", title: "No Watchlist titles yet", detail: coordinator.dashboardWatchlistStatus)
+            EmptyState(.watchlist)
         }
     }
 
@@ -1406,7 +1405,7 @@ final class WatchlistPageViewController: PageViewController {
                 let get = RowAction(title: "Get") { [weak self] in
                     self?.coordinator.requestChillSearch(query: chillQuery)
                 }
-                let open = RowAction(title: "Open") { [weak self] in
+                let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
                     self?.openTitleCard(DiscoverTitle(hit: hit))
                 }
                 let libraryItem = state.libraryItems.first { $0.id == hit.libraryItemID }
@@ -1419,11 +1418,10 @@ final class WatchlistPageViewController: PageViewController {
                         NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(libraryItem.relativePath)])
                     })
                 }
-                let savedDetail = [
-                    hit.mediaType == .movie ? "Movie" : "TV",
-                    "Saved \(Formatters.date.string(from: bookmark.savedAt))",
-                    serviceStatus(of: bookmark).map(\.badge)
-                ].compactMap { $0 }.joined(separator: " · ")
+                let savedDetail = CargoTitleLine.metadata(
+                    noun: hit.mediaType.noun, year: nil,
+                    extras: ["Saved \(CargoTitleLine.date(bookmark.savedAt))", serviceStatus(of: bookmark).map(\.badge)]
+                )
                 return ListRow(
                     id: "saved-\(bookmark.id)",
                     title: hit.year.map { "\(hit.title) (\($0))" } ?? hit.title,
@@ -1459,7 +1457,7 @@ final class WatchlistPageViewController: PageViewController {
             }
             let added = item.addedAt.map { "Added \(Formatters.date.string(from: $0))" } ?? item.id
             let meta = state.metadata[item.id]
-            let open = RowAction(title: "Open") { [weak self] in self?.openWatchlistTitle(item) }
+            let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.openWatchlistTitle(item) }
             let personal = item.personalTitle(metadata: meta)
             let library = state.libraryItem(matching: item)
             var menu = coordinator.titleMenu(
@@ -1504,7 +1502,7 @@ final class WatchlistPageViewController: PageViewController {
             let title = entry.title
             let poster = (title.posterURL ?? state.knownPoster(for: title)).flatMap(URL.init(string:))
             let query = title.year.map { "\(title.title) \($0)" } ?? title.title
-            let open = RowAction(title: "Open") { [weak self] in
+            let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
                 self?.openTitleCard(DiscoverTitle(
                     id: title.key ?? title.title, title: title.title, year: title.year,
                     kind: title.mediaType == .tv ? .series : .movie, posterURL: poster, overview: nil, rating: nil,
@@ -1519,8 +1517,10 @@ final class WatchlistPageViewController: PageViewController {
             return ListRow(
                 id: "\(notInterested ? "not-interested" : "watched")-\(title.key ?? title.title)",
                 title: title.displayTitle,
-                details: [[title.mediaType == .tv ? "TV" : "Movie",
-                           "\(notInterested ? "Not Interested" : "Watched") \(Formatters.date.string(from: date))"].joined(separator: " · ")],
+                details: [CargoTitleLine.metadata(
+                    noun: title.mediaType.noun, year: nil,
+                    extras: [notInterested ? "Not Interested \(CargoTitleLine.date(date))" : CargoTitleLine.watched(at: date)]
+                )],
                 thumbnail: poster,
                 marks: [notInterested ? .notInterested : .watched],
                 primaryAction: open,
@@ -1873,20 +1873,9 @@ final class LibraryPageViewController: PageViewController {
     }
 
     override var emptyState: EmptyState {
-        if coordinator.isRemoteClientMode {
-            return EmptyState(
-                symbol: "film.stack",
-                title: "No resident library items yet",
-                detail: "The resident’s organized library appears here."
-            )
-        }
-        return EmptyState(
-            symbol: "film.stack",
-            title: coordinator.state.settings.hasLibraryRoot ? "Nothing in the library yet" : "No library folder",
-            detail: coordinator.state.settings.hasLibraryRoot
-                ? "Organized media shows up here as Movies and TV Shows."
-                : "Choose your library folder in Settings → Library."
-        )
+        EmptyState(.library, CargoEmptyContext(
+            isRemote: coordinator.isRemoteClientMode, hasLibraryRoot: coordinator.state.settings.hasLibraryRoot
+        ))
     }
 
     override func listActions() -> [RowAction] {
@@ -1903,7 +1892,7 @@ final class LibraryPageViewController: PageViewController {
         // The Library channel page: Follow and the YouTube channel page of the channel on screen.
         if let channelID = selectedVideoChannelID, coordinator.dashboardYouTubeReady {
             let following = coordinator.isFollowingYouTubeChannel(channelID)
-            actions.append(RowAction(title: following ? "Unfollow Channel" : "Follow Channel", isSeparatorBefore: true) { [weak self] in
+            actions.append(RowAction(title: CargoTitleMenu.follow(isFollowed: following).title, isSeparatorBefore: true) { [weak self] in
                 guard let self else { return }
                 run { try await self.coordinator.setYouTubeFollow(channelID: channelID, follow: !following) }
             })
@@ -2199,7 +2188,7 @@ final class LibraryPageViewController: PageViewController {
                 }
             }
             let reveal = RowAction(title: "Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            let openDetail = RowAction(title: "Open") { [weak self] in
+            let openDetail = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
             var theater = [RowAction(title: item.kind != .show ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
@@ -2312,7 +2301,7 @@ final class LibraryPageViewController: PageViewController {
 
     /// Double-click on a video opens its video page. Play stays in the row menu.
     private func openVideoPage(for item: LibraryItem) -> RowAction {
-        RowAction(title: "Open") { [weak self] in
+        RowAction(title: CargoTitleMenu.open.title) { [weak self] in
             if let videoID = item.videoID {
                 self?.openYouTubePage(.video(videoID))
             } else {
@@ -2341,9 +2330,9 @@ final class LibraryPageViewController: PageViewController {
             let detail = item.kind == .video
                 ? videoDetail(item)
                 : item.kind == .movie
-                ? "Movie · \(Formatters.bytes(item.sizeBytes)) · \(item.relativePath)"
-                : "TV show · \(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(item.relativePath)"
-            let openDetail = RowAction(title: "Open") { [weak self] in
+                ? "\(CargoIMDbLiteMediaType.movie.noun) · \(Formatters.bytes(item.sizeBytes)) · \(item.relativePath)"
+                : "\(CargoIMDbLiteMediaType.tv.noun) · \(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(item.relativePath)"
+            let openDetail = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
             let shareInTheater = RowAction(title: item.kind != .show ? "Share in Theater…" : "Share Series in Theater…") { [weak self] in
@@ -2525,7 +2514,7 @@ final class LibraryPageViewController: PageViewController {
                 return
             }
             guard let chosen = TheaterSharePrompt.pickEpisode(for: item, files: episodes) else { return }
-            let defaultTitle = String(format: "%@ · S%02dE%02d", item.title, chosen.season, chosen.episode)
+            let defaultTitle = CargoEpisodeCode.title(item.title, season: chosen.season, episode: chosen.episode)
             guard let prompt = TheaterSharePrompt.present(defaultTitle: defaultTitle, defaults: defaults) else { return }
             do {
                 var share = try coordinator.createTheaterShare(
@@ -2597,15 +2586,15 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
     override var emptyState: EmptyState {
         switch mode {
         case .viewing:
-            return EmptyState(symbol: "clock", title: "No viewing history", detail: "Mark a title or episode as watched to log it here.")
+            return EmptyState(.history)
         case .diary:
-            return EmptyState(symbol: "book", title: "No diary entries", detail: "Mark a title or episode as watched to log it here.")
+            return EmptyState(.diary)
         case .year:
             if let reviewFailure { return EmptyState(symbol: "exclamationmark.triangle", title: "No review", detail: reviewFailure) }
             if review == nil { return EmptyState(symbol: "chart.bar", title: "Loading the review") }
             return EmptyState(symbol: "chart.bar", title: "No watches in \(reviewYear)")
         case .activity:
-            return EmptyState(symbol: "clock", title: "No workflow activity yet")
+            return EmptyState(.activity)
         }
     }
 
@@ -2837,7 +2826,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
 
     private func openTitleAction(for event: CargoViewingEvent) -> RowAction {
         let title = event.title
-        return RowAction(title: "View Title") { [weak self] in
+        return RowAction(title: CargoTitleMenu.open.title) { [weak self] in
             guard let self else { return }
             openTitleCard(DiscoverTitle(
                 id: title.key ?? event.id.uuidString, title: title.title, year: title.year,

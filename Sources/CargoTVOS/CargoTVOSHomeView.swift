@@ -198,9 +198,9 @@ struct CargoTVOSReconnectView: View {
                     .opacity(showsConnectingText ? 1 : 0)
                     .animation(.easeIn(duration: 0.8), value: showsConnectingText)
             } else {
-                Text("Cannot reach \(name)")
+                Text(CargoErrorCopy.cantReach(name))
                     .font(.cargoSection)
-                Text("Check that the Mac is awake and Cargo is open. This Apple TV tries again every 15 seconds.")
+                Text("\(CargoErrorCopy.wakeHint) This Apple TV tries again every 15 seconds.")
                     .font(.cargoBody)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -213,7 +213,7 @@ struct CargoTVOSReconnectView: View {
                         .frame(maxWidth: 1000)
                 }
                 HStack(spacing: 32) {
-                    Button("Try Again", systemImage: "arrow.clockwise") {
+                    Button(CargoErrorCopy.retry, systemImage: "arrow.clockwise") {
                         Task { await model.restoreConnection() }
                     }
                     .cargoPrimaryButtonStyle()

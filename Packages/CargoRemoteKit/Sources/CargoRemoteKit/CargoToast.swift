@@ -167,9 +167,9 @@ public struct CargoConnectionToastRule: Sendable {
     private func downToast(name: String) -> CargoToast {
         CargoToast(
             id: "connection.down", kind: .connection, symbol: "wifi.exclamationmark",
-            message: "Can't reach \(name)",
+            message: CargoErrorCopy.cantReach(name),
             detail: input.hasSnapshot ? "Showing saved data" : nil,
-            actionLabel: "Retry", tint: .warning
+            actionLabel: CargoErrorCopy.retry, tint: .warning
         )
     }
 

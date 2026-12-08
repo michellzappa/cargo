@@ -182,7 +182,7 @@ struct CargoTVOSLibraryGridView: View {
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
                     } else if items.isEmpty {
-                        ContentUnavailableView("No Titles", systemImage: "rectangle.stack")
+                        CargoEmptyStateView(.library, CargoEmptyContext(isFiltered: true, isRemote: true))
                             .frame(maxWidth: .infinity, minHeight: 400)
                     } else if case .shelf(let id) = scope, let shelf = model.shelves.first(where: { $0.id == id }),
                               CargoShelfFolders.browses(shelf) {
@@ -283,7 +283,7 @@ struct CargoTVOSShelfFolderView: View {
                         .foregroundStyle(.secondary)
                 }
                 if level.folders.isEmpty, level.items.isEmpty {
-                    ContentUnavailableView("No Titles", systemImage: "folder")
+                    CargoEmptyStateView(.library, CargoEmptyContext(isFiltered: true, isRemote: true))
                         .frame(maxWidth: .infinity, minHeight: 400)
                 }
                 CargoTVOSFolderGrid(shelfID: route.shelfID, folders: level.folders)
@@ -350,11 +350,7 @@ struct CargoTVOSWatchlistView: View {
                     let inLibrary = model.watchlistLibraryItems
                     let others = model.watchlistOtherHits
                     if inLibrary.isEmpty, others.isEmpty {
-                        ContentUnavailableView(
-                            "Nothing on Your Watchlist",
-                            systemImage: "bookmark",
-                            description: Text("Choose Add to Watchlist in the menu of a title.")
-                        )
+                        CargoEmptyStateView(.watchlist)
                         .frame(maxWidth: .infinity, minHeight: 400)
                     }
                     if !inLibrary.isEmpty {
@@ -583,7 +579,8 @@ struct CargoTVOSSearchView: View {
             CargoTVOSDiscoverRows()
         } else if videos.isEmpty {
             ContentUnavailableView(
-                videoQuery.isEmpty ? CargoDiscoverScope.youtube.emptyPrompt : "No results for \u{201C}\(videoQuery)\u{201D}",
+                videoQuery.isEmpty ? CargoDiscoverScope.youtube.emptyPrompt
+                    : CargoEmptyState.make(.search, CargoEmptyContext(query: videoQuery)).title,
                 systemImage: CargoDiscoverScope.youtube.symbol
             )
         } else {
@@ -708,11 +705,7 @@ private struct CargoTVOSEmptyLibrary: View {
     @Environment(CargoTVOSClientModel.self) private var model
 
     var body: some View {
-        ContentUnavailableView(
-            "Library Is Empty",
-            systemImage: "rectangle.stack",
-            description: Text("Add movies and TV shows to the Cargo Library on \(model.residentName ?? "your Mac").")
-        )
+        CargoEmptyStateView(.library, CargoEmptyContext(isRemote: true, residentName: model.residentName))
         .frame(maxWidth: .infinity, minHeight: 400)
     }
 }
@@ -849,7 +842,7 @@ struct CargoTVOSPosterButton: View {
     private var accessibilityText: String {
         var parts = [item.title]
         if let year = displayYear { parts.append(String(year)) }
-        parts.append(item.kind == .video ? "Video" : item.kind == .movie ? "Movie" : "Series")
+        parts.append(item.kind.noun)
         parts += (model.snapshot?.titleMarks(for: item.personalTitle) ?? []).map(\.label)
         return parts.joined(separator: ", ")
     }

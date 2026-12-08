@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 /// Renders the self-contained dark-mode cinema web player and status pages for Cargo Theater.
@@ -993,12 +994,6 @@ enum TheaterWebPlayer {
     }
 
     private static func formatDuration(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded())
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        }
-        return "\(max(1, minutes))m"
+        CargoTitleFacts.runtime(minutes: max(1, Int(seconds.rounded()) / 60))
     }
 }
