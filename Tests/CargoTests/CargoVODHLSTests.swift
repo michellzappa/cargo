@@ -211,6 +211,54 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertEqual(args[args.firstIndex(of: "-strict")! + 1], "unofficial")
     }
 
+    // MARK: - AC-3 that starts after segment 0 (cargo#491)
+
+    func testInitComesFromTheFirstSegmentWithAudio() {
+        // Apocalypto (2006): key frames at 0, 3.086, 13.513 and 25.734 s, AC-3 from 12.405 s.
+        let marks = [CargoVODKeyframe(pts: 0, packet: 0), CargoVODKeyframe(pts: 3.086, packet: 74),
+                     CargoVODKeyframe(pts: 13.513, packet: 320), CargoVODKeyframe(pts: 25.734, packet: 613)]
+        let segments = CargoVODPlanner.segments(keyframes: marks, totalDuration: 8300)
+        XCTAssertEqual(segments.map(\.seekTime), [0, 3.086, 13.513, 25.734])
+        XCTAssertEqual(CargoVODPlanner.initSegmentIndex(segments: segments, audioFrame: 0.032, audioStart: 12.405), 1)
+        XCTAssertEqual(CargoVODPlanner.initSegmentIndex(segments: segments, audioFrame: 0.032, audioStart: 0), 0)
+        // No probe result: segment 0, as before.
+        XCTAssertEqual(CargoVODPlanner.initSegmentIndex(segments: segments, audioFrame: 0.032, audioStart: nil), 0)
+        // Only AC-3 and E-AC-3 need an audio packet before the moov.
+        XCTAssertTrue(CargoVODPlanner.initNeedsAudioPacket(codec: "ac3"))
+        XCTAssertTrue(CargoVODPlanner.initNeedsAudioPacket(codec: "EAC3"))
+        for codec in ["aac", "mp3", nil] { XCTAssertFalse(CargoVODPlanner.initNeedsAudioPacket(codec: codec)) }
+    }
+
+    func testVideoOnlyRunKeepsTheVideoCutAndDropsAudioAndChapters() throws {
+        let segments = CargoVODPlanner.segments(keyframes: keyframes([0, 6.5, 13]), totalDuration: 20)
+        let full = CargoVODPlanner.ffmpegArguments(
+            source: "/m/a.mkv", output: "/o/seg_00000.m4s.part", segment: segments[0],
+            copyAudio: true, audioFrame: 0.032, format: .fmp4, keepsDolbyVision: true
+        )
+        let videoOnly = CargoVODPlanner.ffmpegArguments(
+            source: "/m/a.mkv", output: "/o/seg_00000.m4s.part", segment: segments[0],
+            copyAudio: true, audioFrame: 0.032, format: .fmp4, keepsDolbyVision: true, includesAudio: false
+        )
+        XCTAssertFalse(videoOnly.contains("0:a:0?"))
+        XCTAssertFalse(videoOnly.contains("-c:a"))
+        XCTAssertTrue(videoOnly.contains("-an"))
+        // A chapter track would take track ID 2, the audio track of the init segment.
+        XCTAssertEqual(videoOnly[videoOnly.firstIndex(of: "-map_chapters")! + 1], "-1")
+        // The same edges and video limit as a run with audio, so the joins stay exact.
+        for flag in ["-ss", "-t", "-bsf:v", "-output_ts_offset", "-movflags", "-tag:v", "-strict"] {
+            XCTAssertEqual(videoOnly[videoOnly.firstIndex(of: flag)! + 1], full[full.firstIndex(of: flag)! + 1], flag)
+        }
+        XCTAssertTrue(full.contains("0:a:0?"))
+        XCTAssertFalse(full.contains("-map_chapters"))
+    }
+
+    func testFirstAudioPacketParsing() {
+        XCTAssertEqual(CargoVODPlanner.parseFirstPacketTime("12.405000\n"), 12.405)
+        XCTAssertEqual(CargoVODPlanner.parseFirstPacketTime("N/A\n0.021000,\n"), 0.021)
+        XCTAssertNil(CargoVODPlanner.parseFirstPacketTime(""))
+        XCTAssertNil(CargoVODPlanner.parseFirstPacketTime("N/A\n"))
+    }
+
     func testFragmentedMP4SplitsAtTheFirstMovieFragment() throws {
         func box(_ type: String, _ payload: Int) -> Data {
             var data = Data()
@@ -237,6 +285,13 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertTrue(CargoFMP4.split(run: run, media: media, initSegment: initSegment))
         XCTAssertEqual(try Data(contentsOf: initSegment), file.prefix(136))
         XCTAssertEqual(try Data(contentsOf: media), file.dropFirst(136))
+
+        // A video-only run (cargo#491) writes its media and never the init segment.
+        let other = folder.appendingPathComponent("seg_00001.m4s")
+        let noInit = folder.appendingPathComponent("init-2.mp4")
+        XCTAssertTrue(CargoFMP4.split(run: run, media: other, initSegment: nil))
+        XCTAssertEqual(try Data(contentsOf: other), file.dropFirst(136))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: noInit.path))
     }
 
     func testProbeReadsBitDepthAndTag() {

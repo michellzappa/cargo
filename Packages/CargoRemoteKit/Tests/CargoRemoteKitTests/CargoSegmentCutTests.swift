@@ -74,6 +74,28 @@ final class CargoSegmentCutTests: XCTestCase {
         }
     }
 
+    /// Apocalypto (2006): key frames at 0, 3.086 and 13.513 s, the first AC-3
+    /// packet at 12.405 s. Segment 0 has no audio packet, so the init segment
+    /// comes from segment 1 (cargo#491).
+    func testInitComesFromTheFirstRunWithAnAudioPacket() {
+        let list = cuts(keyframes: [0, 3.086, 13.513, 25.734], duration: 8300, audioFrame: 0.032)
+        XCTAssertFalse(list[0].reaches(audioStart: 12.405))
+        XCTAssertTrue(list[1].reaches(audioStart: 12.405))
+        XCTAssertEqual(CargoSegmentCut.firstRun(reaching: 12.405, in: list), 1)
+        // The run that reaches the first packet keeps it, by ffmpeg's rule.
+        XCTAssertTrue(keeps(list[1], packetMillis: 12_405))
+        XCTAssertFalse(keeps(list[0], packetMillis: 12_405))
+        // Audio from 0 s: segment 0 holds the init, as before.
+        XCTAssertEqual(CargoSegmentCut.firstRun(reaching: 0, in: list), 0)
+        // A packet just before an edge belongs to the earlier run, and that run
+        // reaches it. The edge before 13.513 is 13.4965.
+        XCTAssertEqual(CargoSegmentCut.firstRun(reaching: 13.496, in: list), 1)
+        XCTAssertEqual(CargoSegmentCut.firstRun(reaching: 13.497, in: list), 2)
+        // The last run reaches every packet up to the end of the file.
+        XCTAssertEqual(CargoSegmentCut.firstRun(reaching: 8000, in: list), 3)
+        XCTAssertNil(CargoSegmentCut.firstRun(reaching: 9000, in: list))
+    }
+
     func testVideoLimitIsABitstreamFilterAndTheLastSegmentHasNone() {
         let list = cuts(keyframes: [0, 6.5, 13], duration: 20, audioFrame: 0.032)
         XCTAssertEqual(list[1].videoPacketLimit, 100)
