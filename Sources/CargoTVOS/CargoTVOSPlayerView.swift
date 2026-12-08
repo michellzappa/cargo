@@ -80,6 +80,10 @@ struct CargoTVOSPlayerView: View {
     }
 
     var body: some View {
+        subtitleSearchSheet(playerBody)
+    }
+
+    private var playerBody: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
@@ -104,7 +108,7 @@ struct CargoTVOSPlayerView: View {
                         onCancel: cancelAutoplay,
                         onPlayEpisode: onPlayEpisode,
                         onSetSleepTimer: { controller.setSleepTimer($0) },
-                        onSearchSubtitles: subtitleSearch == nil || reloadingForSubtitle ? nil : openSubtitleSearch
+                        onSearchSubtitles: searchSubtitlesAction
                     )
                     .ignoresSafeArea()
                 }
@@ -265,18 +269,6 @@ struct CargoTVOSPlayerView: View {
                 }
             }
         }
-        .sheet(isPresented: $showsSubtitleSearch, onDismiss: {
-            if resumesAfterSearch, !reloadingForSubtitle { controller.resume() }
-            resumesAfterSearch = false
-        }) {
-            if let subtitleSearch {
-                CargoSubtitleSearchView(
-                    service: subtitleSearch,
-                    onSaved: { saved, _ in useSavedSubtitle(saved) },
-                    onCancel: { showsSubtitleSearch = false }
-                )
-            }
-        }
         .task(id: session.id) { await preparePlayer() }
         .task(id: session.id) {
             try? await Task.sleep(for: Self.openingDelay)
@@ -330,6 +322,12 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
+    /// The transport bar action, or nil when this title has no search.
+    private var searchSubtitlesAction: (() -> Void)? {
+        guard subtitleSearch != nil, !reloadingForSubtitle else { return nil }
+        return { openSubtitleSearch() }
+    }
+
     private func openSubtitleSearch() {
         resumesAfterSearch = player?.timeControlStatus != .paused
         controller.pause()
@@ -350,6 +348,22 @@ struct CargoTVOSPlayerView: View {
             // No new session: the subtitle shows on the next play.
             reloadingForSubtitle = false
             controller.resume()
+        }
+    }
+
+    /// The subtitle search sheet (cargo#481). A separate function keeps the body simple for the type checker.
+    private func subtitleSearchSheet<Content: View>(_ content: Content) -> some View {
+        content.sheet(isPresented: $showsSubtitleSearch, onDismiss: {
+            if resumesAfterSearch, !reloadingForSubtitle { controller.resume() }
+            resumesAfterSearch = false
+        }) {
+            if let subtitleSearch {
+                CargoSubtitleSearchView(
+                    service: subtitleSearch,
+                    onSaved: { saved, _ in useSavedSubtitle(saved) },
+                    onCancel: { showsSubtitleSearch = false }
+                )
+            }
         }
     }
 
