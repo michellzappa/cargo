@@ -249,6 +249,18 @@ public struct CargoExtensionVideoFeedRequest: Codable, Equatable, Sendable {
         self.cursor = CargoExtensionProtocol.sanitizeText(cursor, maxLength: 256)
         self.limit = min(max(1, limit), CargoExtensionProtocol.maxVideoItems)
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case cursor, limit
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            cursor: try c.decodeIfPresent(String.self, forKey: .cursor),
+            limit: try c.decodeIfPresent(Int.self, forKey: .limit) ?? 40
+        )
+    }
 }
 
 public struct CargoExtensionVideoFeedResponse: Codable, Equatable, Sendable {
@@ -318,6 +330,19 @@ public struct CargoExtensionVideoSearchRequest: Codable, Equatable, Sendable {
         self.cursor = CargoExtensionProtocol.sanitizeText(cursor, maxLength: 256)
         self.limit = min(max(1, limit), CargoExtensionProtocol.maxVideoItems)
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case query, cursor, limit
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            query: try c.decode(String.self, forKey: .query),
+            cursor: try c.decodeIfPresent(String.self, forKey: .cursor),
+            limit: try c.decodeIfPresent(Int.self, forKey: .limit) ?? 25
+        )
+    }
 }
 
 public struct CargoExtensionVideoChannelRequest: Codable, Equatable, Sendable {
@@ -329,6 +354,19 @@ public struct CargoExtensionVideoChannelRequest: Codable, Equatable, Sendable {
         self.channelID = CargoExtensionProtocol.sanitizeText(channelID, maxLength: 128) ?? ""
         self.cursor = CargoExtensionProtocol.sanitizeText(cursor, maxLength: 256)
         self.limit = min(max(1, limit), CargoExtensionProtocol.maxVideoItems)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case channelID, cursor, limit
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            channelID: try c.decode(String.self, forKey: .channelID),
+            cursor: try c.decodeIfPresent(String.self, forKey: .cursor),
+            limit: try c.decodeIfPresent(Int.self, forKey: .limit) ?? 40
+        )
     }
 }
 
