@@ -419,3 +419,56 @@ public enum CargoRowText {
         return reviewManually + CargoTitleLine.separator + reason
     }
 }
+
+// MARK: - Title page rows
+
+/// The rows of a title page that open their own page (cargo#485): Trivia, Connections and Production
+/// Companies. Mac, iPhone and Apple TV show them in this order, after the credits and before More Like
+/// This. A row with no items does not show.
+public enum CargoTitleSubpage: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case trivia
+    case connections
+    case companies
+
+    public var id: String { rawValue }
+
+    /// The row name and the heading of the page it opens.
+    public var title: String {
+        switch self {
+        case .trivia: "Trivia"
+        case .connections: "Connections"
+        case .companies: "Production Companies"
+        }
+    }
+
+    /// The SF Symbol of the row.
+    public var symbol: String {
+        switch self {
+        case .trivia: "lightbulb"
+        case .connections: "link"
+        case .companies: "building.2"
+        }
+    }
+
+    /// The row text with its count, such as "Trivia · 42". Nil when there are no items: the row does not show.
+    public func rowTitle(count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return title + CargoTitleLine.separator + String(count)
+    }
+
+    /// The VoiceOver label of the row, such as "Trivia, 42 items".
+    public func accessibilityLabel(count: Int) -> String {
+        "\(title), \(count) \(count == 1 ? "item" : "items")"
+    }
+
+    /// The source line under the page. Production Companies come from TMDB and show none.
+    public var sourceLine: String? {
+        switch self {
+        case .trivia, .connections: "From IMDb"
+        case .companies: nil
+        }
+    }
+
+    /// The label of a hidden spoiler on the Trivia page.
+    public static let showSpoiler = "Show Spoiler"
+}

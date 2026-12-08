@@ -183,13 +183,24 @@ final class CargoTitleTriviaTests: XCTestCase {
         XCTAssertEqual(CargoIMDbTriviaParser.plainText(fromHTML: "5 < 6 & 7 &unknown; x"), "5 < 6 & 7 &unknown; x")
     }
 
-    func testShownItemsPutSpoilersLastAndCapThePreview() {
-        let items = (1...5).map { CargoTriviaItem(id: "tr\($0)", text: "Fact \($0)", isSpoiler: $0 == 1) }
+    func testSectionsGroupByCategoryAndPutSpoilersLast() {
+        let items = [
+            CargoTriviaItem(id: "tr1", text: "Twist", isSpoiler: true),
+            CargoTriviaItem(id: "tr2", text: "Cameo 1", category: "Cameo"),
+            CargoTriviaItem(id: "tr3", text: "Plain"),
+            CargoTriviaItem(id: "tr4", text: "Cameo 2", category: "Cameo"),
+            CargoTriviaItem(id: "tr5", text: "Trademark", category: "Director trademark"),
+            CargoTriviaItem(id: "tr6", text: "Named trivia", category: "Trivia")
+        ]
         let trivia = CargoTitleTrivia(imdbID: "tt1", items: items, fetchedAt: Date(), sourceURL: CargoTitleTrivia.sourceURL(imdbID: "tt1"))
-        XCTAssertEqual(trivia.shownItems(showAll: false).map(\.id), ["tr2", "tr3", "tr4"])
-        XCTAssertEqual(trivia.shownItems(showAll: true).map(\.id), ["tr2", "tr3", "tr4", "tr5", "tr1"])
-        XCTAssertTrue(trivia.hasMore)
-        XCTAssertEqual(trivia.showAllTitle, "Show All 5")
+        let sections = trivia.sections
+        XCTAssertEqual(sections.map(\.name), ["Cameo", "Trivia", "Director trademark", "Spoilers"])
+        XCTAssertEqual(sections.map { $0.items.map(\.id) }, [["tr2", "tr4"], ["tr3", "tr6"], ["tr5"], ["tr1"]])
+        XCTAssertEqual(sections.map(\.isSpoilers), [false, false, false, true])
+        XCTAssertEqual(Set(sections.map(\.id)).count, sections.count)
+        XCTAssertEqual(sections.reduce(0) { $0 + $1.items.count }, items.count)
+        let empty = CargoTitleTrivia(imdbID: "tt1", items: [], fetchedAt: Date(), sourceURL: "", reason: "IMDb did not load.")
+        XCTAssertTrue(empty.sections.isEmpty)
         XCTAssertEqual(CargoTitleTrivia.sourceURL(imdbID: "tt1"), "https://www.imdb.com/title/tt1/trivia/")
     }
 

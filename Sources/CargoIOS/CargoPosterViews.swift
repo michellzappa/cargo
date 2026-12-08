@@ -483,8 +483,6 @@ struct CargoTitleDetailView: View {
     @State private var availability: CargoTitleAvailability?
     @State private var finishedEnrichmentID: String?
     @State private var releaseSearchQuery: String?
-    /// The connected title that the Connections section opened.
-    @State private var connectedHit: CargoIMDbLiteSearchHit?
     @State private var showingTrailer = false
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var theaterSelection: CargoTheaterShareSelection?
@@ -504,6 +502,16 @@ struct CargoTitleDetailView: View {
     private var isLoadingDetails: Bool {
         model.isConnected && enrichment == nil && finishedEnrichmentID != enrichmentTaskID
             && (detail.enrichmentKey != nil || detail.releaseReference != nil)
+    }
+
+    /// Opens the Discover list of a company and closes the title page. Nil when the page cannot open one.
+    private var companySelection: ((CargoIMDbLiteCompany) -> Void)? {
+        guard let onCompanySelected else { return nil }
+        let dismiss = dismiss
+        return { company in
+            onCompanySelected(company)
+            dismiss()
+        }
     }
 
     private var presentation: CargoTitlePresentation? {
@@ -894,35 +902,18 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
-                    if let companies = enrichment?.productionCompanies, !companies.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Production Companies")
-                                .font(.headline)
-                            ForEach(companies) { company in
-                                if let onCompanySelected {
-                                    Button {
-                                        onCompanySelected(company)
-                                        dismiss()
-                                    } label: {
-                                        Label(company.name, systemImage: "building.2")
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                    .buttonStyle(.plain)
-                                } else {
-                                    Label(company.name, systemImage: "building.2")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-
-                    CargoTitleTriviaSection(imdbID: personalTitle?.ref?.imdbID ?? enrichment?.imdbID)
-
-                    CargoTitleConnectionsSection(
+                    CargoTitleSubpageRows(
                         imdbID: personalTitle?.ref?.imdbID ?? enrichment?.imdbID,
-                        onOpen: { connectedHit = $0 }
-                    )
+                        companies: enrichment?.productionCompanies ?? [],
+                        onCompanySelected: companySelection
+                    ) { hit in
+                        CargoTitleDetailView(
+                            detail: detail(for: hit),
+                            embedsNavigationStack: false,
+                            onCompanySelected: onCompanySelected,
+                            onAction: onAction
+                        )
+                    }
 
                     if let recommendations = enrichment?.recommendations, !recommendations.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
@@ -978,19 +969,6 @@ struct CargoTitleDetailView: View {
                                 }
                             }
                     }
-                }
-            }
-            .navigationDestination(isPresented: Binding(
-                get: { connectedHit != nil },
-                set: { if !$0 { connectedHit = nil } }
-            )) {
-                if let hit = connectedHit {
-                    CargoTitleDetailView(
-                        detail: detail(for: hit),
-                        embedsNavigationStack: false,
-                        onCompanySelected: onCompanySelected,
-                        onAction: onAction
-                    )
                 }
             }
             .navigationDestination(item: $releaseSearchQuery) { query in

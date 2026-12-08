@@ -105,14 +105,19 @@ final class DiscoverDetailViewController: NSViewController {
     private var requestTask: Task<Void, Never>?
     private var ratingsTask: Task<Void, Never>?
     private var enrichmentTask: Task<Void, Never>?
-    /// The IMDb trivia section. It loads after the page opens and never blocks it.
-    private let triviaView = CargoTriviaSectionView()
+    /// The Trivia, Connections and Production Companies rows (cargo#485). Trivia and connections load
+    /// after the page opens, for the counts, and never block it.
+    private let subpageRows = CargoTitleSubpageRowsView()
+    private var trivia: CargoTitleTrivia?
     private var triviaTask: Task<Void, Never>?
     private var triviaIMDbID: String?
-    /// The IMDb connections section. It loads after the page opens and never blocks it.
-    private let connectionsView = CargoConnectionsSectionView()
+    private var connections: CargoTitleConnections?
     private var connectionsTask: Task<Void, Never>?
     private var connectionsIMDbID: String?
+    /// The pane of an open row page. It replaces the title page in the same pane, so the window keeps its frame.
+    private let subpageScrollView = NSScrollView()
+    private var openSubpage: CargoTitleSubpage?
+    private lazy var backButton = NSButton(title: backButtonTitle, target: self, action: #selector(back))
     private var openConnectionTask: Task<Void, Never>?
     private var omdbRatings: OMDBRatings?
     private var pendingDetailRequests = 0
@@ -165,7 +170,6 @@ final class DiscoverDetailViewController: NSViewController {
         topBar.spacing = 8
         topBar.translatesAutoresizingMaskIntoConstraints = false
 
-        let backButton = NSButton(title: backButtonTitle, target: self, action: #selector(back))
         backButton.bezelStyle = .rounded
         backButton.controlSize = .small
         topBar.addArrangedSubview(backButton)
@@ -179,6 +183,14 @@ final class DiscoverDetailViewController: NSViewController {
         scrollView.automaticallyAdjustsContentInsets = true
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
+
+        subpageScrollView.hasVerticalScroller = true
+        subpageScrollView.drawsBackground = false
+        subpageScrollView.borderType = .noBorder
+        subpageScrollView.automaticallyAdjustsContentInsets = true
+        subpageScrollView.translatesAutoresizingMaskIntoConstraints = false
+        subpageScrollView.isHidden = true
+        view.addSubview(subpageScrollView)
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
@@ -214,6 +226,10 @@ final class DiscoverDetailViewController: NSViewController {
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 2),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            subpageScrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            subpageScrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            subpageScrollView.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 2),
+            subpageScrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
             contentStack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
@@ -590,14 +606,7 @@ final class DiscoverDetailViewController: NSViewController {
                 networksSection.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
 
-            if let companies = imdbLiteTitle.productionCompanies, !companies.isEmpty {
-                let companiesSection = makeCompaniesSection(companies: companies)
-                sectionsStack.addArrangedSubview(companiesSection)
-                companiesSection.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
-            }
-
-            addTriviaSection()
-            addConnectionsSection()
+            addSubpageRows()
 
             if let recs = imdbLiteTitle.recommendations, !recs.isEmpty {
                 let strip = RecommendationStripView(
@@ -609,60 +618,108 @@ final class DiscoverDetailViewController: NSViewController {
                 strip.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
             }
         } else {
-            addTriviaSection()
-            addConnectionsSection()
+            addSubpageRows()
         }
     }
 
-    /// Adds the Trivia section for a title with an IMDb ID, and starts its load once per ID.
-    private func addTriviaSection() {
-        guard let imdbID = personalTitle?.ref?.imdbID ?? resolvedIMDbID else { return }
-        sectionsStack.addArrangedSubview(triviaView)
-        triviaView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
-        guard triviaIMDbID != imdbID else { return }
+    /// Adds the Trivia, Connections and Production Companies rows, and starts the trivia and connections
+    /// loads once per IMDb ID.
+    private func addSubpageRows() {
+        sectionsStack.addArrangedSubview(subpageRows)
+        subpageRows.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+        subpageRows.onOpen = { [weak self] page in self?.showSubpage(page) }
+        subpageRows.setCount(imdbLiteTitle?.productionCompanies?.count ?? 0, for: .companies)
+        loadTrivia()
+        loadConnections()
+    }
+
+    /// Loads the trivia of a title with an IMDb ID, once per ID, for the Trivia row.
+    private func loadTrivia() {
+        guard let imdbID = personalTitle?.ref?.imdbID ?? resolvedIMDbID, triviaIMDbID != imdbID else { return }
         triviaIMDbID = imdbID
-        triviaView.state = .loading
+        trivia = nil
+        subpageRows.setCount(0, for: .trivia)
         triviaTask?.cancel()
         triviaTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let trivia: CargoTitleTrivia
-            do {
-                trivia = try await coordinator.loadTitleTrivia(imdbID: imdbID)
-            } catch {
-                trivia = CargoTitleTrivia(
-                    imdbID: imdbID, items: [], fetchedAt: Date(), sourceURL: CargoTitleTrivia.sourceURL(imdbID: imdbID),
-                    reason: error.localizedDescription
-                )
-            }
-            guard !Task.isCancelled, triviaIMDbID == imdbID else { return }
-            triviaView.state = .loaded(trivia)
+            guard let self, let loaded = try? await coordinator.loadTitleTrivia(imdbID: imdbID),
+                  !Task.isCancelled, triviaIMDbID == imdbID else { return }
+            trivia = loaded
+            subpageRows.setCount(loaded.items.count, for: .trivia)
+            onContentChanged?()
         }
     }
 
-    /// Adds the Connections section for a title with an IMDb ID, and starts its load once per ID.
-    private func addConnectionsSection() {
-        guard let imdbID = personalTitle?.ref?.imdbID ?? resolvedIMDbID else { return }
-        sectionsStack.addArrangedSubview(connectionsView)
-        connectionsView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
-        connectionsView.onOpen = onTitleSelected == nil ? nil : { [weak self] imdbID in self?.openConnection(imdbID: imdbID) }
-        guard connectionsIMDbID != imdbID else { return }
+    /// Loads the connections of a title with an IMDb ID, once per ID, for the Connections row.
+    private func loadConnections() {
+        guard let imdbID = personalTitle?.ref?.imdbID ?? resolvedIMDbID, connectionsIMDbID != imdbID else { return }
         connectionsIMDbID = imdbID
-        connectionsView.state = .loading
+        connections = nil
+        subpageRows.setCount(0, for: .connections)
         connectionsTask?.cancel()
         connectionsTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let connections: CargoTitleConnections
-            do {
-                connections = try await coordinator.loadTitleConnections(imdbID: imdbID)
-            } catch {
-                connections = CargoTitleConnections(
-                    imdbID: imdbID, groups: [], fetchedAt: Date(), sourceURL: CargoTitleConnections.sourceURL(imdbID: imdbID),
-                    reason: error.localizedDescription
-                )
-            }
-            guard !Task.isCancelled, connectionsIMDbID == imdbID else { return }
-            connectionsView.state = .loaded(connections)
+            guard let self, let loaded = try? await coordinator.loadTitleConnections(imdbID: imdbID),
+                  !Task.isCancelled, connectionsIMDbID == imdbID else { return }
+            connections = loaded
+            subpageRows.setCount(loaded.itemCount, for: .connections)
+            onContentChanged?()
         }
+    }
+
+    /// Shows the page of a row in place of the title page. Back returns to the title page.
+    private func showSubpage(_ page: CargoTitleSubpage) {
+        let content: NSView
+        switch page {
+        case .trivia:
+            guard let trivia else { return }
+            content = CargoTriviaPageView(trivia: trivia)
+        case .connections:
+            guard let connections else { return }
+            content = CargoConnectionsPageView(
+                connections: connections,
+                onOpen: onTitleSelected == nil ? nil : { [weak self] imdbID in self?.openConnection(imdbID: imdbID) }
+            )
+        case .companies:
+            content = CargoCompaniesPageView(companies: imdbLiteTitle?.productionCompanies ?? [], onSelect: onCompanySelected)
+        }
+        let heading = Theme.label(page.title, style: .pageTitle, wraps: true)
+        let titleName = Theme.label(displayTitle, style: .body, color: .secondaryLabelColor, wraps: true)
+        let stack = NSStackView(views: [heading, titleName, content])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.setCustomSpacing(16, after: titleName)
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 18, right: 16)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        subpageScrollView.documentView = stack
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: subpageScrollView.contentView.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: subpageScrollView.contentView.topAnchor),
+            stack.widthAnchor.constraint(equalTo: subpageScrollView.contentView.widthAnchor),
+            heading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -32),
+            titleName.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -32),
+            content.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -32)
+        ])
+        openSubpage = page
+        scrollView.isHidden = true
+        subpageScrollView.isHidden = false
+        backButton.title = "Back to \(displayTitle)"
+        subpageScrollView.contentView.scroll(to: .zero)
+        subpageScrollView.reflectScrolledClipView(subpageScrollView.contentView)
+    }
+
+    /// Closes the page of a row and shows the title page again.
+    private func closeSubpage() {
+        openSubpage = nil
+        subpageScrollView.isHidden = true
+        subpageScrollView.documentView = nil
+        scrollView.isHidden = false
+        backButton.title = backButtonTitle
+    }
+
+    /// The title name of the page: the loaded title, else the seed.
+    private var displayTitle: String {
+        if let name = imdbLiteTitle?.title, !name.isEmpty { return name }
+        return seed.title
     }
 
     /// Opens the title page of a connected title. A title that is not a movie or a show stays closed.
@@ -946,27 +1003,6 @@ final class DiscoverDetailViewController: NSViewController {
         return stack
     }
 
-    private func makeCompaniesSection(companies: [CargoIMDbLiteCompany]) -> NSView {
-        let heading = Theme.label("Production Companies", style: .sectionHeader)
-        let itemViews: [NSView] = companies.prefix(10).map { company in
-            if let onCompanySelected {
-                let button = ActionButton(title: company.name) { onCompanySelected(company) }
-                button.bezelStyle = .rounded
-                button.controlSize = .small
-                return button
-            }
-            return ChipView(text: company.name)
-        }
-        let flow = CargoWrappingView(views: itemViews)
-        let stack = NSStackView(views: [heading, flow])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        flow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        return stack
-    }
-
     private func makeCompletenessSection(metadata: TMDBMetadata) -> NSView {
         let counts = metadata.episodeCounts
             .filter { $0.value > 0 }
@@ -1038,7 +1074,13 @@ final class DiscoverDetailViewController: NSViewController {
         return String(value[range])
     }
 
-    @objc private func back() { onBack() }
+    @objc private func back() {
+        if openSubpage != nil {
+            closeSubpage()
+        } else {
+            onBack()
+        }
+    }
 
     /// Opens Find Releases in its own window. The page stays open, so its primary button follows the
     /// release through Put.io and the copy, and turns into Play.

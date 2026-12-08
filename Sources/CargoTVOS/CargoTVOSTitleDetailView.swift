@@ -99,8 +99,11 @@ struct CargoTVOSTitleDetailView: View {
                 if item.kind == .show {
                     seasonsSection
                 }
-                CargoTVOSTriviaRow(imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID)
-                CargoTVOSConnectionsRow(imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID)
+                CargoTVOSTitleSubpageRows(
+                    imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID,
+                    companies: details?.productionCompanies ?? [],
+                    kind: item.kind == .show ? .tv : .movie
+                )
             }
             .padding(.bottom, 60)
         }

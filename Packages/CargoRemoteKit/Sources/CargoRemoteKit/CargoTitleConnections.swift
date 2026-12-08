@@ -61,9 +61,6 @@ public struct CargoTitleConnections: Codable, Equatable, Sendable, CargoIMDbPage
         self.reason = reason
     }
 
-    /// How many items of each group a title page shows before Show All.
-    public static let previewCount = 3
-
     /// The IMDb connections page of a title.
     public static func sourceURL(imdbID: String) -> String {
         "https://www.imdb.com/title/\(imdbID)/movieconnections/"
@@ -74,18 +71,6 @@ public struct CargoTitleConnections: Codable, Equatable, Sendable, CargoIMDbPage
 
     /// True when a page has nothing to show: a failed read or a title without connections.
     public var isEmpty: Bool { itemCount == 0 }
-
-    /// The groups a page shows: every group with its first `previewCount` items, or with all of them.
-    public func shownGroups(showAll: Bool) -> [CargoConnectionGroup] {
-        guard !showAll else { return groups }
-        return groups.map { CargoConnectionGroup(id: $0.id, name: $0.name, items: Array($0.items.prefix(Self.previewCount))) }
-    }
-
-    /// True when Show All has more to show.
-    public var hasMore: Bool { groups.contains { $0.items.count > Self.previewCount } }
-
-    /// The Show All button title, with the count.
-    public var showAllTitle: String { "Show All \(itemCount)" }
 }
 
 /// The body of `/v1/titles/connections`.

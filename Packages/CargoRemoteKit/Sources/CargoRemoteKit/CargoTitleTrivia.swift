@@ -56,26 +56,49 @@ public struct CargoTitleTrivia: Codable, Equatable, Sendable {
         self.reason = reason
     }
 
-    /// How many items a title page shows before Show All.
-    public static let previewCount = 3
-
     /// The IMDb trivia page of a title.
     public static func sourceURL(imdbID: String) -> String {
         "https://www.imdb.com/title/\(imdbID)/trivia/"
     }
 
-    /// The items a page shows: the first `previewCount`, or all of them. Items that are not spoilers
-    /// come first, in IMDb order.
-    public func shownItems(showAll: Bool) -> [CargoTriviaItem] {
-        let ordered = items.filter { !$0.isSpoiler } + items.filter(\.isSpoiler)
-        return showAll ? ordered : Array(ordered.prefix(Self.previewCount))
+    /// The sections of the Trivia page (cargo#485): one per IMDb category, in IMDb order, then one
+    /// Spoilers section. An item without a category goes in a section named Trivia.
+    public var sections: [CargoTriviaSection] {
+        var order: [String] = []
+        var grouped: [String: [CargoTriviaItem]] = [:]
+        for item in items where !item.isSpoiler {
+            let name = item.category.flatMap { $0.isEmpty ? nil : $0 } ?? CargoTriviaSection.uncategorized
+            if grouped[name] == nil { order.append(name) }
+            grouped[name, default: []].append(item)
+        }
+        var result = order.map { CargoTriviaSection(name: $0, items: grouped[$0] ?? [], isSpoilers: false) }
+        let spoilers = items.filter(\.isSpoiler)
+        if !spoilers.isEmpty {
+            result.append(CargoTriviaSection(name: CargoTriviaSection.spoilers, items: spoilers, isSpoilers: true))
+        }
+        return result
     }
+}
 
-    /// True when Show All has more to show.
-    public var hasMore: Bool { items.count > Self.previewCount }
+/// One section of the Trivia page: an IMDb category, or the spoilers of every category.
+public struct CargoTriviaSection: Equatable, Identifiable, Sendable {
+    /// The name of a section of items without a category.
+    public static let uncategorized = "Trivia"
+    /// The name of the section that holds every spoiler.
+    public static let spoilers = "Spoilers"
 
-    /// The Show All button title, with the count.
-    public var showAllTitle: String { "Show All \(items.count)" }
+    public let name: String
+    public let items: [CargoTriviaItem]
+    /// True for the Spoilers section: its items stay hidden until the person shows them.
+    public let isSpoilers: Bool
+
+    public var id: String { isSpoilers ? "spoilers" : "category-\(name)" }
+
+    public init(name: String, items: [CargoTriviaItem], isSpoilers: Bool) {
+        self.name = name
+        self.items = items
+        self.isSpoilers = isSpoilers
+    }
 }
 
 /// The body of `/v1/titles/trivia`.

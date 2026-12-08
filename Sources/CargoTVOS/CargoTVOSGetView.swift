@@ -62,8 +62,11 @@ struct CargoTVOSGetTitleView: View {
                 if !seasonNumbers.isEmpty {
                     seasonsRow
                 }
-                CargoTVOSTriviaRow(imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID)
-                CargoTVOSConnectionsRow(imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID)
+                CargoTVOSTitleSubpageRows(
+                    imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID,
+                    companies: detail?.productionCompanies ?? [],
+                    kind: hit.mediaType == .tv ? .tv : .movie
+                )
                 if let recommendations = detail?.recommendations, !recommendations.isEmpty {
                     recommendationsRow(recommendations)
                 }

@@ -144,6 +144,26 @@ final class CargoCopyRegistryTests: XCTestCase {
         XCTAssertEqual(CargoLibraryTrashPlan(id: UUID(), title: "x", isSeries: false, protectingShares: 0).actionTitle, "Trash")
     }
 
+    // MARK: Title page rows
+
+    func testTitlePageRows() {
+        XCTAssertEqual(CargoTitleSubpage.allCases, [.trivia, .connections, .companies])
+        XCTAssertEqual(CargoTitleSubpage.trivia.rowTitle(count: 42), "Trivia \u{00B7} 42")
+        XCTAssertEqual(CargoTitleSubpage.connections.rowTitle(count: 1), "Connections \u{00B7} 1")
+        XCTAssertEqual(CargoTitleSubpage.companies.rowTitle(count: 3), "Production Companies \u{00B7} 3")
+        XCTAssertNil(CargoTitleSubpage.trivia.rowTitle(count: 0), "A row with no items does not show")
+        XCTAssertEqual(CargoTitleSubpage.trivia.accessibilityLabel(count: 1), "Trivia, 1 item")
+        XCTAssertEqual(CargoTitleSubpage.companies.accessibilityLabel(count: 2), "Production Companies, 2 items")
+        XCTAssertEqual(CargoTitleSubpage.trivia.sourceLine, "From IMDb")
+        XCTAssertNil(CargoTitleSubpage.companies.sourceLine)
+        XCTAssertEqual(CargoTitleSubpage.showSpoiler, "Show Spoiler")
+        for page in CargoTitleSubpage.allCases {
+            XCTAssertFalse(page.title.isEmpty)
+            XCTAssertFalse(page.symbol.isEmpty)
+            XCTAssertFalse(page.title.contains("\u{2014}"))
+        }
+    }
+
     // MARK: Disk lines
 
     func testDiskLines() {
