@@ -29,7 +29,7 @@ jobs:
     # Pinned to a HouseKit commit, never @main (factory docs/shared-code.md
     # section 4). The v0.2.0 tag predates the signing retries, so the pin is
     # the commit after them. Move it to the tag that housekit#9 makes.
-    uses: michellzappa/housekit/.github/workflows/release-mac.yml@431ba54f4273efeaad0a1fd693ae9a1e0c37b591
+    uses: michellzappa/housekit/.github/workflows/release-mac.yml@b18084ac376609087ee01f093bdbf42928991052
     with:
       app-name: Cargo
       siblings: michellzappa/easysubs
