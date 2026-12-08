@@ -302,6 +302,11 @@ final class CargoRowRegistryTests: XCTestCase {
         XCTAssertEqual(CargoReleaseSendState.sent.title, "Sent")
         XCTAssertTrue(CargoReleaseSendState.ready.canSend)
         XCTAssertFalse(CargoReleaseSendState.waiting.canSend)
+        XCTAssertEqual(CargoReleaseSendState.failureMessage(" "), "Couldn\u{2019}t send this release")
+        XCTAssertEqual(CargoReleaseSendState.failureMessage("Put.io is offline."), "Couldn\u{2019}t send this release. Put.io is offline.")
+        let toast = CargoReleaseSendState.failureToast("Put.io is offline.")
+        XCTAssertEqual(toast.kind, .error)
+        XCTAssertEqual(toast.dismissal, .after(5))
     }
 
     func testReleaseLines() {

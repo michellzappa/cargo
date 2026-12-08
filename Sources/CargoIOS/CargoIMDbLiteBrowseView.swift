@@ -104,6 +104,7 @@ struct CargoIMDbLiteBrowseView: View {
             ScrollView {
                 CargoIMDbLiteChillSearchResultsView(query: query, returnTitle: nil) { releaseSearchQuery = nil }
             }
+            .cargoReleaseSendFailureHost()
         }
         .task(id: model.isConnected) {
             guard model.isConnected else { return }

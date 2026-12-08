@@ -643,7 +643,7 @@ struct CargoTVOSReleaseListView: View {
             try? await Task.sleep(for: .milliseconds(600))
             dismiss()
         } catch {
-            self.error = "Cargo could not send this release. \(error.localizedDescription)"
+            self.error = CargoReleaseSendState.failureMessage(error.localizedDescription)
             await model.refresh()
         }
     }

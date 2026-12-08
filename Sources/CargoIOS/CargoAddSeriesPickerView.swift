@@ -87,6 +87,7 @@ struct CargoAddSeriesPickerView: View {
                                 self.releaseSearchQuery = nil
                             }
                         }
+                        .cargoReleaseSendFailureHost()
                     }
                 }
             }

@@ -140,6 +140,7 @@ struct CargoIOSDestinationPageView: View {
             ScrollView {
                 CargoIMDbLiteChillSearchResultsView(query: query, returnTitle: nil) { releaseSearchQuery = nil }
             }
+            .cargoReleaseSendFailureHost()
         }
         .task(id: summary.id) {
             let instance = CargoDestinationBrowser(

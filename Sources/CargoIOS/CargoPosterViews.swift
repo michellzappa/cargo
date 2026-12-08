@@ -1001,6 +1001,7 @@ struct CargoTitleDetailView: View {
                         onSent: { releaseSearchQuery = nil }
                     )
                 }
+                .cargoReleaseSendFailureHost()
                 .navigationTitle(CargoTitleMenu.findReleases.title)
             }
             .toolbar {
