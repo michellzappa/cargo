@@ -116,6 +116,7 @@ cheap_checks() {
   run "haptics vocabulary" "play haptics by name from CargoHaptics.swift, see docs/haptics.md" node Vendor/factory/haptics.mjs --check
   run "feature map" "node Vendor/factory/features.mjs --write" node Vendor/factory/features.mjs --check
   run "reference extension contract" "see Extensions/watch-folder/selftest.py" python3 Extensions/watch-folder/selftest.py
+  run "documentaries extension contract" "see Extensions/documentaries/selftest.py" python3 Extensions/documentaries/selftest.py
   run "copy lint" "fix the copy, or add '// cargo-lint:allow <rule>' with the reason above (scripts/copy-lint.json)" node scripts/copy-lint.mjs
   if [[ "$mode" == staged ]]; then
     run "docs freshness" "read the doc against the code, then move verified: in its front matter" node scripts/docs-freshness.mjs --staged

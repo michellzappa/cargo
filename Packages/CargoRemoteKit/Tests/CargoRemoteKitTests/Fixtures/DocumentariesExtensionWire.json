@@ -1,0 +1,889 @@
+{
+  "anthologyCatalog": {
+    "cacheSeconds": 600,
+    "hasMore": false,
+    "items": [
+      {
+        "airDate": "2018-01-10",
+        "episode": 1,
+        "episodeTitle": "Black Hole Apocalypse",
+        "imdbID": "tt0206501",
+        "mediaType": "tv",
+        "runtimeMinutes": 113,
+        "season": 45,
+        "stillURL": "https://cdn.example.org/nova/s45e01.jpg",
+        "subtitle": "Black Hole Apocalypse",
+        "title": "NOVA",
+        "tmdbID": 3562,
+        "year": 1974
+      },
+      {
+        "airDate": "2019-07-24",
+        "episode": 11,
+        "episodeTitle": "The Planets: Inner Worlds",
+        "imdbID": "tt0206501",
+        "mediaType": "tv",
+        "runtimeMinutes": 54,
+        "season": 46,
+        "stillURL": "https://cdn.example.org/nova/s46e11.jpg",
+        "subtitle": "The Planets: Inner Worlds",
+        "title": "NOVA",
+        "tmdbID": 3562,
+        "year": 1974
+      },
+      {
+        "airDate": "2022-07-13",
+        "episode": 7,
+        "episodeTitle": "Ultimate Space Telescope",
+        "imdbID": "tt0206501",
+        "mediaType": "tv",
+        "runtimeMinutes": 54,
+        "season": 49,
+        "stillURL": "https://cdn.example.org/nova/s49e07.jpg",
+        "subtitle": "Ultimate Space Telescope",
+        "title": "NOVA",
+        "tmdbID": 3562,
+        "year": 1974
+      }
+    ]
+  },
+  "destinationCollection": {
+    "breadcrumbs": [
+      {
+        "title": "ARTE.tv"
+      },
+      {
+        "collectionID": "topic:science",
+        "title": "Science"
+      }
+    ],
+    "sections": [
+      {
+        "hasMore": false,
+        "id": "topic:science",
+        "items": [
+          {
+            "badge": null,
+            "id": "arte_quantum_01",
+            "imageURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+            "isLive": false,
+            "subtitle": "ARTE Science",
+            "target": {
+              "extensionID": "app.cargo.documentaries",
+              "id": "arte_quantum_01",
+              "kind": "video",
+              "sourceID": "arte"
+            },
+            "title": "Einstein's Quantum Riddle",
+            "videoItem": {
+              "captionsLanguages": [
+                "en",
+                "fr",
+                "de"
+              ],
+              "channelID": "arte_science",
+              "channelName": "ARTE Science",
+              "description": "Physicists test quantum entanglement using starlight across the Canary Islands.",
+              "durationSeconds": 3120,
+              "evergreen": true,
+              "id": "arte_quantum_01",
+              "isLive": false,
+              "publishedAt": "2024-03-14T18:00:00Z",
+              "thumbnailURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+              "title": "Einstein's Quantum Riddle"
+            }
+          }
+        ],
+        "layout": "landscape",
+        "nextCursor": null,
+        "title": "Science",
+        "type": "grid"
+      }
+    ],
+    "subtitle": "European public-service documentaries across science, history, arts and society",
+    "title": "Science"
+  },
+  "destinationRoot": {
+    "sections": [
+      {
+        "backdropURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+        "heroItem": {
+          "badge": null,
+          "id": "arte_quantum_01",
+          "imageURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+          "isLive": false,
+          "subtitle": "ARTE Science",
+          "target": {
+            "extensionID": "app.cargo.documentaries",
+            "id": "arte_quantum_01",
+            "kind": "video",
+            "sourceID": "arte"
+          },
+          "title": "Einstein's Quantum Riddle",
+          "videoItem": {
+            "captionsLanguages": [
+              "en",
+              "fr",
+              "de"
+            ],
+            "channelID": "arte_science",
+            "channelName": "ARTE Science",
+            "description": "Physicists test quantum entanglement using starlight across the Canary Islands.",
+            "durationSeconds": 3120,
+            "evergreen": true,
+            "id": "arte_quantum_01",
+            "isLive": false,
+            "publishedAt": "2024-03-14T18:00:00Z",
+            "thumbnailURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+            "title": "Einstein's Quantum Riddle"
+          }
+        },
+        "id": "hero",
+        "subtitle": "Physicists test quantum entanglement using starlight across the Canary Islands.",
+        "title": "Einstein's Quantum Riddle",
+        "type": "hero"
+      },
+      {
+        "id": "topics",
+        "tiles": [
+          {
+            "collectionID": "topic:science",
+            "subtitle": "Physics, space and nature",
+            "symbol": "atom",
+            "title": "Science"
+          },
+          {
+            "collectionID": "topic:history",
+            "subtitle": "Civilizations and archives",
+            "symbol": "clock.arrow.circlepath",
+            "title": "History"
+          },
+          {
+            "collectionID": "live",
+            "subtitle": "On air now",
+            "symbol": "dot.radiowaves.left.and.right",
+            "title": "Live Direct"
+          }
+        ],
+        "title": "Explore Topics",
+        "type": "tiles"
+      },
+      {
+        "id": "live-now",
+        "items": [
+          {
+            "badge": "LIVE",
+            "id": "arte_live_01",
+            "imageURL": "https://cdn.example.org/arte/live.jpg",
+            "isLive": true,
+            "subtitle": "ARTE Direct",
+            "target": {
+              "extensionID": "app.cargo.documentaries",
+              "id": "arte_live_01",
+              "kind": "video",
+              "sourceID": "arte"
+            },
+            "title": "ARTE Live Broadcast",
+            "videoItem": {
+              "channelID": "arte_live",
+              "channelName": "ARTE Direct",
+              "description": "Live European cultural broadcast stream.",
+              "evergreen": false,
+              "id": "arte_live_01",
+              "isLive": true,
+              "publishedAt": "2026-12-07T00:00:00Z",
+              "thumbnailURL": "https://cdn.example.org/arte/live.jpg",
+              "title": "ARTE Live Broadcast"
+            }
+          }
+        ],
+        "layout": "live",
+        "seeAllCollectionID": "live",
+        "title": "Live Now",
+        "type": "shelf"
+      },
+      {
+        "id": "featured",
+        "items": [
+          {
+            "badge": null,
+            "id": "arte_quantum_01",
+            "imageURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+            "isLive": false,
+            "subtitle": "ARTE Science",
+            "target": {
+              "extensionID": "app.cargo.documentaries",
+              "id": "arte_quantum_01",
+              "kind": "video",
+              "sourceID": "arte"
+            },
+            "title": "Einstein's Quantum Riddle",
+            "videoItem": {
+              "captionsLanguages": [
+                "en",
+                "fr",
+                "de"
+              ],
+              "channelID": "arte_science",
+              "channelName": "ARTE Science",
+              "description": "Physicists test quantum entanglement using starlight across the Canary Islands.",
+              "durationSeconds": 3120,
+              "evergreen": true,
+              "id": "arte_quantum_01",
+              "isLive": false,
+              "publishedAt": "2024-03-14T18:00:00Z",
+              "thumbnailURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+              "title": "Einstein's Quantum Riddle"
+            }
+          },
+          {
+            "badge": null,
+            "id": "arte_silkroad_02",
+            "imageURL": "https://cdn.example.org/arte/samarkand.jpg",
+            "isLive": false,
+            "subtitle": "ARTE History",
+            "target": {
+              "extensionID": "app.cargo.documentaries",
+              "id": "arte_silkroad_02",
+              "kind": "video",
+              "sourceID": "arte"
+            },
+            "title": "Roads to Samarkand",
+            "videoItem": {
+              "captionsLanguages": [
+                "en",
+                "de"
+              ],
+              "channelID": "arte_history",
+              "channelName": "ARTE History",
+              "description": "Architectural and trade history along the Silk Road cities of Central Asia.",
+              "durationSeconds": 5400,
+              "evergreen": true,
+              "id": "arte_silkroad_02",
+              "isLive": false,
+              "publishedAt": "2023-11-05T19:00:00Z",
+              "thumbnailURL": "https://cdn.example.org/arte/samarkand.jpg",
+              "title": "Roads to Samarkand"
+            }
+          }
+        ],
+        "layout": "landscape",
+        "title": "Featured on ARTE.tv",
+        "type": "shelf"
+      },
+      {
+        "id": "anthology-arte_docs",
+        "items": [
+          {
+            "catalogItem": {
+              "airDate": "2020-09-15",
+              "episode": 2,
+              "episodeTitle": "Capital in the Twenty-First Century",
+              "mediaType": "tv",
+              "runtimeMinutes": 103,
+              "season": 4,
+              "stillURL": "https://cdn.example.org/arte/ep02.jpg",
+              "subtitle": "Capital in the Twenty-First Century",
+              "title": "ARTE Science Specials",
+              "tmdbID": 91820,
+              "year": 2016
+            },
+            "id": "arte_docs-0",
+            "imageURL": "https://cdn.example.org/arte/ep02.jpg",
+            "subtitle": "S04E02 \u00b7 103m",
+            "title": "Capital in the Twenty-First Century"
+          },
+          {
+            "catalogItem": {
+              "imdbID": "tt11138512",
+              "mediaType": "movie",
+              "runtimeMinutes": 109,
+              "stillURL": "https://cdn.example.org/arte/all-light.jpg",
+              "subtitle": "Sundance Special Jury Award documentary",
+              "title": "All Light, Everywhere",
+              "tmdbID": 653742,
+              "year": 2021
+            },
+            "id": "arte_docs-1",
+            "imageURL": "https://cdn.example.org/arte/all-light.jpg",
+            "subtitle": "Sundance Special Jury Award documentary",
+            "title": "All Light, Everywhere"
+          }
+        ],
+        "layout": "landscape",
+        "subtitle": "Episodes",
+        "title": "ARTE Documentaries",
+        "type": "shelf"
+      },
+      {
+        "channels": [
+          {
+            "extensionID": "app.cargo.documentaries",
+            "id": "arte_science",
+            "name": "ARTE Science",
+            "sourceID": "arte",
+            "subtitle": "Physics & cosmos"
+          },
+          {
+            "extensionID": "app.cargo.documentaries",
+            "id": "arte_history",
+            "name": "ARTE History",
+            "sourceID": "arte",
+            "subtitle": "Archaeology & empires"
+          }
+        ],
+        "id": "channels",
+        "title": "Program Streams",
+        "type": "channels"
+      }
+    ],
+    "subtitle": "European public-service documentaries across science, history, arts and society",
+    "title": "ARTE.tv"
+  },
+  "manifest": {
+    "capabilities": {
+      "catalogs": [
+        {
+          "group": "Documentaries",
+          "id": "nova",
+          "kinds": [
+            "tv"
+          ],
+          "name": "PBS NOVA",
+          "presentation": "episode"
+        },
+        {
+          "group": "Documentaries",
+          "id": "frontline",
+          "kinds": [
+            "tv"
+          ],
+          "name": "Frontline",
+          "presentation": "episode"
+        },
+        {
+          "group": "Documentaries",
+          "id": "american_experience",
+          "kinds": [
+            "tv"
+          ],
+          "name": "American Experience",
+          "presentation": "episode"
+        },
+        {
+          "group": "Documentaries",
+          "id": "arte_docs",
+          "kinds": [
+            "movie",
+            "tv"
+          ],
+          "name": "ARTE Documentaries",
+          "presentation": "episode"
+        }
+      ],
+      "destinations": [
+        {
+          "facets": [
+            {
+              "id": "topic",
+              "label": "Topic",
+              "options": [
+                {
+                  "id": "science",
+                  "label": "Science"
+                },
+                {
+                  "id": "history",
+                  "label": "History"
+                },
+                {
+                  "id": "culture",
+                  "label": "Culture"
+                }
+              ]
+            },
+            {
+              "id": "duration",
+              "label": "Duration",
+              "options": [
+                {
+                  "id": "short",
+                  "label": "Under 30 min"
+                },
+                {
+                  "id": "long",
+                  "label": "30 to 90 min"
+                },
+                {
+                  "id": "feature",
+                  "label": "90 min+"
+                }
+              ]
+            },
+            {
+              "id": "language",
+              "label": "Language",
+              "options": [
+                {
+                  "id": "en",
+                  "label": "English"
+                },
+                {
+                  "id": "de",
+                  "label": "German"
+                },
+                {
+                  "id": "fr",
+                  "label": "French"
+                }
+              ]
+            }
+          ],
+          "id": "arte",
+          "kind": "broadcaster",
+          "name": "ARTE.tv",
+          "sorts": [
+            {
+              "id": "featured",
+              "label": "Featured"
+            },
+            {
+              "id": "newest",
+              "label": "Newest"
+            },
+            {
+              "id": "longest",
+              "label": "Longest"
+            }
+          ],
+          "supportsSearch": true,
+          "supportsSurprise": true,
+          "symbol": "play.tv",
+          "tagline": "European public-service documentaries across science, history, arts and society"
+        },
+        {
+          "facets": [
+            {
+              "id": "topic",
+              "label": "Topic",
+              "options": [
+                {
+                  "id": "travel",
+                  "label": "Travel"
+                },
+                {
+                  "id": "technology",
+                  "label": "Technology"
+                },
+                {
+                  "id": "culture",
+                  "label": "Culture"
+                }
+              ]
+            },
+            {
+              "id": "duration",
+              "label": "Duration",
+              "options": [
+                {
+                  "id": "short",
+                  "label": "Under 30 min"
+                },
+                {
+                  "id": "long",
+                  "label": "30 min+"
+                }
+              ]
+            }
+          ],
+          "id": "nhk",
+          "kind": "broadcaster",
+          "name": "NHK World-Japan",
+          "sorts": [
+            {
+              "id": "featured",
+              "label": "Featured"
+            },
+            {
+              "id": "newest",
+              "label": "Newest"
+            }
+          ],
+          "supportsSearch": true,
+          "supportsSurprise": true,
+          "symbol": "globe.asia.australia",
+          "tagline": "Documentary series, rail journeys, craft and live Tokyo newsroom"
+        },
+        {
+          "facets": [
+            {
+              "id": "broadcaster",
+              "label": "Broadcaster",
+              "options": [
+                {
+                  "id": "zdf",
+                  "label": "ZDF"
+                },
+                {
+                  "id": "ard",
+                  "label": "ARD"
+                }
+              ]
+            },
+            {
+              "id": "topic",
+              "label": "Topic",
+              "options": [
+                {
+                  "id": "science",
+                  "label": "Science"
+                },
+                {
+                  "id": "nature",
+                  "label": "Nature"
+                },
+                {
+                  "id": "technology",
+                  "label": "Technology"
+                }
+              ]
+            }
+          ],
+          "id": "mediathek",
+          "kind": "archive",
+          "name": "Mediathek",
+          "sorts": [
+            {
+              "id": "featured",
+              "label": "Featured"
+            },
+            {
+              "id": "newest",
+              "label": "Newest"
+            },
+            {
+              "id": "longest",
+              "label": "Longest"
+            }
+          ],
+          "supportsSearch": true,
+          "supportsSurprise": true,
+          "symbol": "antenna.radiowaves.left.and.right",
+          "tagline": "ARD, ZDF, ARTE, 3sat, ORF and SRF public-broadcast library"
+        },
+        {
+          "facets": [
+            {
+              "id": "topic",
+              "label": "Collection",
+              "options": [
+                {
+                  "id": "prelinger",
+                  "label": "Prelinger Archives"
+                },
+                {
+                  "id": "science",
+                  "label": "Science & Space"
+                },
+                {
+                  "id": "history",
+                  "label": "History"
+                }
+              ]
+            }
+          ],
+          "id": "archive",
+          "kind": "archive",
+          "name": "Internet Archive",
+          "sorts": [
+            {
+              "id": "featured",
+              "label": "Featured"
+            },
+            {
+              "id": "longest",
+              "label": "Longest"
+            }
+          ],
+          "supportsSearch": true,
+          "supportsSurprise": true,
+          "symbol": "archivebox",
+          "tagline": "Prelinger Archives, public-domain industrial cinema and spaceflight reels"
+        },
+        {
+          "facets": [
+            {
+              "id": "topic",
+              "label": "Field",
+              "options": [
+                {
+                  "id": "physics",
+                  "label": "Physics"
+                },
+                {
+                  "id": "astronomy",
+                  "label": "Astronomy"
+                },
+                {
+                  "id": "computer_science",
+                  "label": "Computer Science"
+                }
+              ]
+            }
+          ],
+          "id": "lectures",
+          "kind": "curator",
+          "name": "Open Lectures",
+          "sorts": [
+            {
+              "id": "featured",
+              "label": "Featured"
+            },
+            {
+              "id": "longest",
+              "label": "Longest"
+            }
+          ],
+          "supportsSearch": true,
+          "supportsSurprise": true,
+          "symbol": "graduationcap",
+          "tagline": "University colloquia, astrophysics talks and engineering series"
+        },
+        {
+          "facets": [
+            {
+              "id": "topic",
+              "label": "Topic",
+              "options": [
+                {
+                  "id": "science",
+                  "label": "NOVA Science"
+                },
+                {
+                  "id": "investigative",
+                  "label": "Frontline"
+                }
+              ]
+            }
+          ],
+          "id": "pbs",
+          "kind": "broadcaster",
+          "name": "PBS",
+          "sorts": [
+            {
+              "id": "featured",
+              "label": "Featured"
+            },
+            {
+              "id": "newest",
+              "label": "Newest"
+            },
+            {
+              "id": "longest",
+              "label": "Longest"
+            }
+          ],
+          "supportsSearch": true,
+          "supportsSurprise": true,
+          "symbol": "tv.and.mediabox",
+          "tagline": "NOVA, Frontline and American Experience (opt-in US region)"
+        }
+      ],
+      "hooks": [],
+      "titleActions": [],
+      "videoSources": [
+        {
+          "allowBackCatalog": true,
+          "defaultMinDurationSeconds": 900,
+          "id": "arte",
+          "name": "ARTE.tv",
+          "supportsChannels": true,
+          "supportsDownload": false,
+          "supportsLive": true,
+          "supportsSearch": true,
+          "supportsStream": true
+        },
+        {
+          "allowBackCatalog": true,
+          "defaultMinDurationSeconds": 900,
+          "id": "nhk",
+          "name": "NHK World-Japan",
+          "supportsChannels": true,
+          "supportsDownload": false,
+          "supportsLive": true,
+          "supportsSearch": true,
+          "supportsStream": true
+        },
+        {
+          "allowBackCatalog": true,
+          "defaultMinDurationSeconds": 900,
+          "id": "mediathek",
+          "name": "Mediathek",
+          "supportsChannels": true,
+          "supportsDownload": false,
+          "supportsLive": true,
+          "supportsSearch": true,
+          "supportsStream": true
+        },
+        {
+          "allowBackCatalog": true,
+          "defaultMinDurationSeconds": 900,
+          "id": "archive",
+          "name": "Internet Archive",
+          "supportsChannels": true,
+          "supportsDownload": false,
+          "supportsLive": false,
+          "supportsSearch": true,
+          "supportsStream": true
+        },
+        {
+          "allowBackCatalog": true,
+          "defaultMinDurationSeconds": 900,
+          "id": "lectures",
+          "name": "Open Lectures",
+          "supportsChannels": true,
+          "supportsDownload": false,
+          "supportsLive": false,
+          "supportsSearch": true,
+          "supportsStream": true
+        },
+        {
+          "allowBackCatalog": true,
+          "defaultMinDurationSeconds": 900,
+          "id": "pbs",
+          "name": "PBS",
+          "supportsChannels": true,
+          "supportsDownload": false,
+          "supportsLive": false,
+          "supportsSearch": true,
+          "supportsStream": true
+        }
+      ]
+    },
+    "description": "Public broadcasters, documentary archives, and open lecture feeds.",
+    "id": "app.cargo.documentaries",
+    "name": "Public Documentaries",
+    "protocolVersion": 1,
+    "version": "1.0.0"
+  },
+  "videoChannel": {
+    "cacheSeconds": 300,
+    "channel": {
+      "description": "Physics & cosmos",
+      "id": "arte_science",
+      "name": "ARTE Science"
+    },
+    "hasMore": false,
+    "items": [
+      {
+        "captionsLanguages": [
+          "en",
+          "fr",
+          "de"
+        ],
+        "channelID": "arte_science",
+        "channelName": "ARTE Science",
+        "description": "Physicists test quantum entanglement using starlight across the Canary Islands.",
+        "durationSeconds": 3120,
+        "evergreen": true,
+        "id": "arte_quantum_01",
+        "isLive": false,
+        "publishedAt": "2024-03-14T18:00:00Z",
+        "thumbnailURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+        "title": "Einstein's Quantum Riddle"
+      }
+    ],
+    "nextCursor": null
+  },
+  "videoFeed": {
+    "cacheSeconds": 300,
+    "hasMore": false,
+    "items": [
+      {
+        "captionsLanguages": [
+          "en",
+          "fr",
+          "de"
+        ],
+        "channelID": "arte_science",
+        "channelName": "ARTE Science",
+        "description": "Physicists test quantum entanglement using starlight across the Canary Islands.",
+        "durationSeconds": 3120,
+        "evergreen": true,
+        "id": "arte_quantum_01",
+        "isLive": false,
+        "publishedAt": "2024-03-14T18:00:00Z",
+        "thumbnailURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+        "title": "Einstein's Quantum Riddle"
+      },
+      {
+        "captionsLanguages": [
+          "en",
+          "de"
+        ],
+        "channelID": "arte_history",
+        "channelName": "ARTE History",
+        "description": "Architectural and trade history along the Silk Road cities of Central Asia.",
+        "durationSeconds": 5400,
+        "evergreen": true,
+        "id": "arte_silkroad_02",
+        "isLive": false,
+        "publishedAt": "2023-11-05T19:00:00Z",
+        "thumbnailURL": "https://cdn.example.org/arte/samarkand.jpg",
+        "title": "Roads to Samarkand"
+      },
+      {
+        "channelID": "arte_live",
+        "channelName": "ARTE Direct",
+        "description": "Live European cultural broadcast stream.",
+        "evergreen": false,
+        "id": "arte_live_01",
+        "isLive": true,
+        "publishedAt": "2026-12-07T00:00:00Z",
+        "thumbnailURL": "https://cdn.example.org/arte/live.jpg",
+        "title": "ARTE Live Broadcast"
+      }
+    ],
+    "nextCursor": null
+  },
+  "videoResolve": {
+    "captions": [
+      {
+        "label": "English",
+        "language": "en",
+        "url": "https://cdn.example.org/subs/arte_quantum_01.en.vtt"
+      }
+    ],
+    "durationSeconds": 3120,
+    "format": "hls",
+    "headers": {
+      "User-Agent": "Cargo-Documentaries-Extension/1.0"
+    },
+    "isLive": false,
+    "videoURL": "https://cdn.example.org/streams/arte_quantum_01/master.m3u8"
+  },
+  "videoSearch": {
+    "cacheSeconds": 300,
+    "hasMore": false,
+    "items": [
+      {
+        "captionsLanguages": [
+          "en",
+          "fr",
+          "de"
+        ],
+        "channelID": "arte_science",
+        "channelName": "ARTE Science",
+        "description": "Physicists test quantum entanglement using starlight across the Canary Islands.",
+        "durationSeconds": 3120,
+        "evergreen": true,
+        "id": "arte_quantum_01",
+        "isLive": false,
+        "publishedAt": "2024-03-14T18:00:00Z",
+        "thumbnailURL": "https://cdn.example.org/arte/quantum-riddle.jpg",
+        "title": "Einstein's Quantum Riddle"
+      }
+    ],
+    "nextCursor": null
+  }
+}
