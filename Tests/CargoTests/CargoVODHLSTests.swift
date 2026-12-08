@@ -104,15 +104,24 @@ final class CargoVODHLSTests: XCTestCase {
         let args = CargoVODPlanner.ffmpegArguments(
             source: "/m/a.mkv", output: "/o/seg_00001.ts", segment: segments[1], copyAudio: true, audioFrame: 0.032
         )
-        XCTAssertEqual(args[args.firstIndex(of: "-ss")! + 1], "6.484000")
-        XCTAssertEqual(args[args.firstIndex(of: "-frames:v")! + 1], "100")
-        XCTAssertEqual(args[args.firstIndex(of: "-output_ts_offset")! + 1], "7.484000")
+        // The audio edge lies half an AC-3 packet before the keyframe, on a half millisecond.
+        XCTAssertEqual(args[args.firstIndex(of: "-ss")! + 1], "6.483500")
+        // `-t` ends on the next segment's edge (cargo#483).
+        XCTAssertEqual(args[args.firstIndex(of: "-t")! + 1], "6.500000")
+        XCTAssertEqual(args[args.firstIndex(of: "-output_ts_offset")! + 1], "7.483500")
         XCTAssertEqual(args[args.firstIndex(of: "-c:a")! + 1], "copy")
-        XCTAssertEqual(args[args.firstIndex(of: "-bsf:v")! + 1], "h264_mp4toannexb")
+        // The video limit is a bit-stream filter: -frames:v drops the audio packet at the edge.
+        XCTAssertEqual(args[args.firstIndex(of: "-bsf:v")! + 1], "h264_mp4toannexb,noise=drop=trunc(n/100)")
+        XCTAssertFalse(args.contains("-frames:v"))
+        let next = CargoVODPlanner.ffmpegArguments(
+            source: "/m/a.mkv", output: "/o/seg_00002.ts", segment: segments[2], copyAudio: true, audioFrame: 0.032
+        )
+        let end = Double(args[args.firstIndex(of: "-ss")! + 1])! + Double(args[args.firstIndex(of: "-t")! + 1])!
+        XCTAssertEqual(end, Double(next[next.firstIndex(of: "-ss")! + 1])!, accuracy: 0.000_000_1)
         let last = CargoVODPlanner.ffmpegArguments(
             source: "/m/a.mkv", output: "/o/x.ts", segment: segments[2], copyAudio: false
         )
-        XCTAssertFalse(last.contains("-frames:v"))
+        XCTAssertEqual(last[last.firstIndex(of: "-bsf:v")! + 1], "h264_mp4toannexb")
         XCTAssertEqual(last[last.firstIndex(of: "-c:a")! + 1], "aac")
     }
 
@@ -177,12 +186,12 @@ final class CargoVODHLSTests: XCTestCase {
             copyAudio: true, audioFrame: 0.032, format: .fmp4
         )
         XCTAssertEqual(args[args.firstIndex(of: "-tag:v")! + 1], "hvc1")
-        XCTAssertFalse(args.contains("-bsf:v"))
+        XCTAssertEqual(args[args.firstIndex(of: "-bsf:v")! + 1], "noise=drop=trunc(n/100)")
         XCTAssertFalse(args.contains("-muxdelay"))
         XCTAssertEqual(args[args.firstIndex(of: "-f")! + 1], "mp4")
         XCTAssertEqual(args[args.firstIndex(of: "-movflags")! + 1], CargoVODPlanner.fmp4MovFlags)
         XCTAssertEqual(args[args.firstIndex(of: "-use_editlist")! + 1], "0")
-        XCTAssertEqual(args[args.firstIndex(of: "-output_ts_offset")! + 1], "7.484000")
+        XCTAssertEqual(args[args.firstIndex(of: "-output_ts_offset")! + 1], "7.483500")
         XCTAssertEqual(args.last, "/o/seg_00001.m4s.part")
         for flag in ["frag_discont", "negative_cts_offsets", "delay_moov", "empty_moov"] {
             XCTAssertTrue(CargoVODPlanner.fmp4MovFlags.contains(flag), flag)

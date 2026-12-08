@@ -7,6 +7,7 @@ owns:
   - Sources/Cargo/Models/TheaterModels.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
+  - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoSegmentCut.swift
 verified: 2026-12-08
 ---
 
@@ -87,6 +88,8 @@ The resident reads the first video stream and the first audio stream with `ffpro
 | `vod-hls-dovi` | Copies HEVC with its Dolby Vision record into fragmented MP4 HLS segments. Profile 5 is tagged `dvh1`. Profile 8 stays `hvc1`, so a screen that shows only HDR10, SDR or HLG still plays the base layer. Same key frame scan and finished playlist as `vod-hls`. |
 | `hls` | Copies H.264, but `ffmpeg` writes its own playlist. This is the fallback for H.264 when the key frame scan fails or takes more than 40 seconds. |
 | `transcode` | Re-encodes the video to H.264 in 4-second HLS segments, using VideoToolbox and falling back to `libx264`. HEVC and Dolby Vision fall back to it when the key frame scan fails. |
+
+In `vod-hls`, `vod-hls-fmp4` and `vod-hls-dovi` each segment is its own `ffmpeg` run. The video runs from one key frame to the next. Copied audio is cut half an audio packet before each key frame, on a half millisecond, and the end of one segment is the start of the next, so each audio packet lands in exactly one segment. `CargoSegmentCut` in CargoRemoteKit holds this rule. The video packet limit is a bit-stream filter, not `-frames:v`: with `-frames:v`, `ffmpeg` stops the output at the end of the last video frame and drops the audio packets that cross the next key frame. Encoded audio (AAC stereo) starts at the key frame and stops at the next one. Each run adds one AAC priming frame (about 21 ms) before the segment start, and the timestamps account for it.
 
 ### Video and container
 
