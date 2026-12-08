@@ -43,7 +43,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Search movies and TV shows | ✓ | ✓ | ✓ | ✓ |  |
+| Search movies and TV shows | ✓ | ✓ | ✓ | ✓ | iPhone and iPad: the Search tab (iOS 26 search role) in the tab bar, in the sidebar on iPad, with the Titles, People and Companies scopes and the Movies, TV and YouTube pills; Discover has no search field. Mac searches in the Discover toolbar, Apple TV in its Search tab. |
 | Search people and production companies | ✓ | ✓ | – | ✓ |  |
 | Recent searches | – | – | ✓ | – | Kept on the Apple TV. |
 
@@ -236,7 +236,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | YouTube key and tool check | ✓ | – | – | ✓ | Settings live on the resident. |
-| Search YouTube | ✓ | ✓ | ✓ | ✓ | Search scope Titles \| YouTube on Mac Discover, iPhone Discover and Apple TV Search. It shows only when the resident has the key and the tools. |
+| Search YouTube | ✓ | ✓ | ✓ | ✓ | Search scope Titles \| YouTube on Mac Discover, the iPhone Search tab and Apple TV Search. It shows only when the resident has the key and the tools. |
 | Get a YouTube video to the SSD | ✓ | ✓ | ✓ | ✓ | iPhone also takes YouTube links from the Share extension (a Get sheet). Jobs show in the Mac and iPhone Transfers lists. Apple TV has no Transfers list, so the result row shows the job. On iPhone and Apple TV, Get shows a spinner at the tap and then the percent and a progress bar. |
 | Follow a YouTube channel | ✓ | ✓ | ✓ | ✓ | A Follow button on the channel page on Mac, iPhone and Apple TV. The resident downloads the 5 newest uploads, then checks every 3 hours with one playlistItems.list call per channel (never search.list). A ledger keeps a removed video from coming back. Watched clean-up and Keep Forever apply as for any YouTube video. The Mac lists followed channels in Settings > Sources > YouTube. cargoctl youtube follow, unfollow and following; MCP cargo_youtube_follow, cargo_youtube_unfollow and cargo_youtube_following. |
 | YouTube shelf, one folder per channel | ✓ | ✓ | ✓ | ✓ | Video items show the thumbnail, channel and length. Mac Library, iPhone Library and an Apple TV Home row. |

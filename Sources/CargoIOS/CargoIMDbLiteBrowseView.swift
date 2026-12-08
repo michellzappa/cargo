@@ -1,8 +1,16 @@
 import CargoRemoteKit
 import SwiftUI
 
+/// One view for the Discover tab and the Search tab (#486). Discover browses: sources, filters and the
+/// Movies, TV and YouTube pills, with no search field. Search is the iOS 26 search tab: the field sits in the
+/// tab bar, with the Titles, People and Companies scopes and the same pills, so one query holds across Movies,
+/// TV and YouTube (#482). Both modes share every search rule below.
 struct CargoIMDbLiteBrowseView: View {
+    enum Mode { case browse, search }
+
     @Environment(CargoClientModel.self) private var model
+
+    var mode: Mode = .browse
 
     @State private var query = ""
     @State private var scope = CargoDiscoverScope.titles
@@ -44,7 +52,7 @@ struct CargoIMDbLiteBrowseView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-                if scope == .titles, !destinations.isEmpty {
+                if mode == .browse, scope == .titles, !destinations.isEmpty {
                     CargoIOSDestinationHubStrip(destinations: destinations)
                 }
                 searchControls
@@ -56,17 +64,18 @@ struct CargoIMDbLiteBrowseView: View {
             }
             .padding()
         }
-        .navigationTitle("Discover")
+        .navigationTitle(mode == .search ? "Search" : "Discover")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(
-            text: $query, isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always), prompt: Text(scope.prompt)
-        )
-        .modifier(CargoTitleSearchScopes(scope: Binding(get: { scope }, set: { changeScope($0) }), enabled: scope != .youtube))
-        .searchFocused($searchFocused)
-        .onSubmit(of: .search, submitSearch)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
+        .modifier(CargoDiscoverSearchField(
+            enabled: mode == .search,
+            query: $query,
+            isPresented: $searchPresented,
+            focused: $searchFocused,
+            prompt: scope.prompt,
+            scope: Binding(get: { scope }, set: { changeScope($0) }),
+            showsScopes: scope != .youtube,
+            onSubmit: submitSearch
+        ))
         .onChange(of: searchPresented) { _, _ in leaveDismissedSearch() }
         .onChange(of: model.hasVideoDiscover) { _, ready in
             if !ready, scope == .youtube { changeScope(.titles) }
@@ -86,13 +95,14 @@ struct CargoIMDbLiteBrowseView: View {
         }
         .cargoHaptics(selectionFeedback)
         .onChange(of: requestedGenre, initial: true) { _, genre in
-            guard let genre else { return }
+            guard mode == .browse, let genre else { return }
             requestedGenre = nil
             selectedDetail = nil
             browse(genre: genre)
         }
         .onChange(of: model.requestedDiscoverSource, initial: true) { _, requested in
-            guard let requested else { return }
+            // The Discover tab takes a requested source. The root view switches to it.
+            guard mode == .browse, let requested else { return }
             model.requestedDiscoverSource = nil
             selectedDetail = nil
             selectSource(requested)
@@ -273,7 +283,7 @@ struct CargoIMDbLiteBrowseView: View {
                 }
                 .pickerStyle(.segmented)
 
-                if scope == .titles {
+                if mode == .browse, scope == .titles {
                     HStack(spacing: 8) {
                         sourceMenu
                         filtersMenu
@@ -597,7 +607,7 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var lookupResults: some View {
-        if scope == .youtube, model.hasVideoDiscover, lookup.query.isEmpty, query.isEmpty {
+        if mode == .browse, scope == .youtube, model.hasVideoDiscover, lookup.query.isEmpty, query.isEmpty {
             CargoYouTubeDiscoverRows(playback: $openingPlayback)
         }
         if scope == .youtube, model.hasVideoDiscover, !lookup.query.isEmpty {
@@ -649,7 +659,7 @@ struct CargoIMDbLiteBrowseView: View {
                 .accessibilityHidden(true)
                 .id(page)
                 .onAppear { if model.isConnected { lookup.loadMore() } }
-        } else if lookup.matches.isEmpty, scope == .youtube, lookup.query.isEmpty, query.isEmpty {
+        } else if mode == .browse, lookup.matches.isEmpty, scope == .youtube, lookup.query.isEmpty, query.isEmpty {
             EmptyView()
         } else if lookup.matches.isEmpty {
             if scope == .companies, lookup.query.isEmpty, query.isEmpty {
@@ -678,6 +688,20 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private var titleResults: some View {
+        if isIdleSearch {
+            ContentUnavailableView(scope.emptyPrompt, systemImage: scope.symbol)
+        } else {
+            loadedTitleResults
+        }
+    }
+
+    /// The Search tab lists no titles until the field has text: an empty search shows the prompt, not Trending.
+    private var isIdleSearch: Bool {
+        mode == .search && browser.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @ViewBuilder
+    private var loadedTitleResults: some View {
         Text(browser.heading)
             .font(.title3.weight(.semibold))
         if let cachedAt {
@@ -885,6 +909,11 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func browse(company: CargoIMDbLiteCompany) {
+        guard mode == .browse else {
+            // A company opens its titles in Discover, which owns sources.
+            model.requestedDiscoverSource = .company(company)
+            return
+        }
         selectSource(.company(company))
     }
 
@@ -899,7 +928,8 @@ struct CargoIMDbLiteBrowseView: View {
     /// Movies and TV set the title kind; YouTube opens the YouTube scope. The search text stays, and the
     /// new pill searches it at once (#482). The switch to YouTube counts as a submit.
     private func changePill(_ pill: CargoDiscoverPill) {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Discover has no field: its text is the one a saved view brought.
+        let text = (mode == .search ? query : browser.searchText).trimmingCharacters(in: .whitespacesAndNewlines)
         switch pill {
         case .youtube:
             guard scope != .youtube else { return }
@@ -1073,7 +1103,7 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func loadTitlePage(_ page: Int, searchID: UUID) async {
-        guard activeSearchID == searchID, !isSearching else { return }
+        guard activeSearchID == searchID, !isSearching, !isIdleSearch else { return }
         guard model.isConnected else {
             searchError = "Connect to your Cargo resident to search titles."
             hasSearched = true
@@ -1126,6 +1156,33 @@ struct CargoIMDbLiteBrowseView: View {
 
     private func detail(for hit: CargoIMDbLiteSearchHit) -> CargoTitleDetail {
         model.titleDetail(for: hit)
+    }
+}
+
+/// The field of the Search tab. In the search-role tab, iOS 26 puts it in the tab bar (iPhone) or the
+/// sidebar (iPad). Discover has no field.
+private struct CargoDiscoverSearchField: ViewModifier {
+    let enabled: Bool
+    @Binding var query: String
+    @Binding var isPresented: Bool
+    var focused: FocusState<Bool>.Binding
+    let prompt: String
+    @Binding var scope: CargoDiscoverScope
+    let showsScopes: Bool
+    let onSubmit: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .searchable(text: $query, isPresented: $isPresented, prompt: Text(prompt))
+                .modifier(CargoTitleSearchScopes(scope: $scope, enabled: showsScopes))
+                .searchFocused(focused)
+                .onSubmit(of: .search, onSubmit)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        } else {
+            content
+        }
     }
 }
 

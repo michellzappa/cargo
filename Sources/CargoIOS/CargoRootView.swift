@@ -172,6 +172,8 @@ struct CargoConnectView: View {
 private enum CargoCompactRootTab: Hashable {
     case primary(CargoNavigationDestination)
     case more
+    /// The iOS 26 search tab (#486): one search for titles, people, companies and YouTube.
+    case search
 }
 
 struct CargoDashboardView: View {
@@ -209,7 +211,14 @@ struct CargoDashboardView: View {
                 }
             }
             .badge(moreBadgeCount)
+
+            Tab(value: CargoCompactRootTab.search, role: .search) {
+                NavigationStack {
+                    CargoIMDbLiteBrowseView(mode: .search, requestedGenre: .constant(nil))
+                }
+            }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .cargoPlayback(Binding(
             get: { model.requestedLocalPlayback },
             set: { model.requestedLocalPlayback = $0 }
