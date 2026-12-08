@@ -71,7 +71,7 @@ enum CargoDestinationService {
                     name: service.name,
                     tagline: "Movies and TV streaming on \(service.name)",
                     symbol: "play.square.stack",
-                    logoURL: service.logoURL,
+                    logoURL: nil,
                     kind: .network,
                     isBuiltIn: true,
                     isPinned: false,
@@ -89,9 +89,9 @@ enum CargoDestinationService {
                     id: "network:\(network.id)",
                     sourceLabel: "TV Network",
                     name: network.name,
-                    tagline: network.originCountry ?? "TV series on \(network.name)",
+                    tagline: "TV series on \(network.name)",
                     symbol: "antenna.radiowaves.left.and.right",
-                    logoURL: network.logoURL,
+                    logoURL: nil,
                     kind: .network,
                     isBuiltIn: true,
                     isPinned: false,
@@ -189,12 +189,11 @@ enum CargoDestinationService {
         if id.hasPrefix("streamer:"), let providerID = Int(id.dropFirst(9)), providerID > 0 {
             let configured = controller.coordinator.state.myServices.first { $0.providerID == providerID }
             let knownName: String? = configured?.name
-            let logoURL: String? = configured?.logoURL
             let resolvedName: String?
             let resolvedLogo: String?
             if let knownName {
                 resolvedName = knownName
-                resolvedLogo = logoURL
+                resolvedLogo = nil
             } else {
                 let streamers = (try? await controller.discoverStreamers(kind: .tv)) ?? []
                 if let match = streamers.first(where: { $0.providerID == providerID }) {
@@ -246,9 +245,9 @@ enum CargoDestinationService {
                 id: id,
                 sourceLabel: "TV Network",
                 name: network.name,
-                tagline: network.originCountry ?? "TV series on \(network.name)",
+                tagline: "TV series on \(network.name)",
                 symbol: "antenna.radiowaves.left.and.right",
-                logoURL: network.logoURL,
+                logoURL: nil,
                 kind: .network,
                 isBuiltIn: true,
                 isPinned: false,
