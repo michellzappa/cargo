@@ -83,6 +83,7 @@ check_playback() {
 }
 
 check_playback
+./scripts/no-spotlight.sh build
 # build-number.sh also writes Config/Version.xcconfig (version and build).
 { read -r build; read -r commit; } < <(./scripts/build-number.sh)
 xcodegen generate --quiet

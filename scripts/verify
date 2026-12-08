@@ -171,6 +171,7 @@ build_here() {
   local build
   { read -r build; read -r commit; } < <(./scripts/build-number.sh)
   step "build $build ($commit)"
+  ./scripts/no-spotlight.sh build Packages/CargoRemoteKit/.build
   # The build stops at the first failure: the mini's time is shared.
   brun "xcodegen" "fix project.yml" xcodegen generate --quiet &&
   brun "Mac Debug build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Debug &&

@@ -30,6 +30,12 @@ Apple TV app, Top Shelf), per the factory
   `~/Applications/Cargo.app` (`--system` for `/Applications`). `--debug`
   builds Debug. It also installs `cargoctl` and `cargo-mcp` to `~/.local/bin`.
   This is for mz's Mac.
+- `scripts/no-spotlight.sh <folder>...` puts a `.metadata_never_index` file in
+  each build output folder, so mdworker and fseventsd do not index build
+  files. `build-app.sh`, `install-ios.sh`, `install-tvos.sh` and the build
+  part of `scripts/verify` call it for `build/` (verify also for
+  `Packages/CargoRemoteKit/.build`). A script that writes a new output
+  folder calls it too. Never put the file on the Library volume.
 - The install quits Cargo, and that stops every stream. Before the build and
   again before the quit, `build-app.sh` reads `cargoctl players` and
   `cargoctl streams`. When a screen plays, it asks in a terminal and refuses
@@ -132,7 +138,7 @@ CI, mz-mini and the laptop build the same code.
   two Top Shelf images) and writes their `Contents.json` files.
 
   ```bash
-  mkdir -p build/icons
+  scripts/no-spotlight.sh build build/icons
   swiftc -swift-version 6 Sources/CargoShared/CargoBrand.swift scripts/render-icons.swift -o build/icons/render-icons
   build/icons/render-icons
   ```

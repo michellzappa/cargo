@@ -19,6 +19,7 @@ installed="$(print -r -- "$apps" | jq -er '[.result.apps[].bundleVersion | split
 if (( build <= installed )); then build=$((installed + 1)); fi
 
 xcodegen generate --quiet
+./scripts/no-spotlight.sh build
 derivedData=build/DerivedData-tvOS
 xcodebuild build -project Cargo.xcodeproj -scheme CargoTVOS -configuration Release \
   -destination 'generic/platform=tvOS' -derivedDataPath "$derivedData" \
