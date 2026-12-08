@@ -338,7 +338,7 @@ final class CargoExtensionRegistry {
             baseURL: context.baseURL, token: context.token, destinationID: destination.id, request: request
         )
         page.destination = CargoDestinationSummary(
-            extensionID: context.registered.id,
+            extensionID: context.entry.id,
             extensionName: context.manifest.name,
             destination: destination
         )
