@@ -91,6 +91,8 @@ The resident reads the first video stream and the first audio stream with `ffpro
 
 In `vod-hls`, `vod-hls-fmp4` and `vod-hls-dovi` each segment is its own `ffmpeg` run. The video runs from one key frame to the next. Copied audio is cut half an audio packet before each key frame, on a half millisecond, and the end of one segment is the start of the next, so each audio packet lands in exactly one segment. `CargoSegmentCut` in CargoRemoteKit holds this rule. The video packet limit is a bit-stream filter, not `-frames:v`: with `-frames:v`, `ffmpeg` stops the output at the end of the last video frame and drops the audio packets that cross the next key frame. Encoded audio (AAC stereo) starts at the key frame and stops at the next one. Each run adds one AAC priming frame (about 21 ms) before the segment start, and the timestamps account for it.
 
+In `vod-hls-fmp4` and `vod-hls-dovi` the init segment comes from one run, and every segment uses it. The mp4 muxer needs one AC3 or EAC3 packet before it can write the audio setup of the init segment. When copied AC3 or EAC3 audio starts after segment 0 (in Apocalypto it starts at 12.4 s), the resident reads the time of the first audio packet, takes the init segment from the first run that holds that packet, and makes each segment before it with the video only. The cut of the video stays the same, so the joins do not change.
+
 ### Video and container
 
 | Source | Current iPhone and Apple TV 4K | Older client, Apple TV HD |

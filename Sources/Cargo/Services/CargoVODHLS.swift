@@ -161,6 +161,47 @@ enum CargoVODPlanner {
         }
     }
 
+    /// True when the mp4 muxer needs an audio packet before it can write the
+    /// `moov`: the `dac3` and `dec3` boxes of copied AC-3 and E-AC-3 come from
+    /// the first frame. AAC and MP3 carry their setup in the codec data.
+    static func initNeedsAudioPacket(codec: String?) -> Bool {
+        guard let codec else { return false }
+        return ["ac3", "eac3"].contains(codec.lowercased())
+    }
+
+    /// Parse `ffprobe -show_entries packet=pts_time -of csv=p=0`: the time of
+    /// the first packet with a time.
+    static func parseFirstPacketTime(_ text: String) -> Double? {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let field = line.split(separator: ",", omittingEmptySubsequences: false).first ?? ""
+            if let time = Double(field.trimmingCharacters(in: .whitespaces)), time.isFinite { return time }
+        }
+        return nil
+    }
+
+    /// The cut of one segment (`CargoSegmentCut`).
+    static func cut(for segment: CargoHLSPlan.Segment, audioFrame: Double) -> CargoSegmentCut {
+        CargoSegmentCut(
+            keyframe: segment.seekTime,
+            nextKeyframe: segment.packetCount == nil ? nil : segment.seekTime + segment.mediaLength,
+            mediaLength: segment.mediaLength,
+            videoPackets: segment.packetCount,
+            audioFrame: audioFrame
+        )
+    }
+
+    /// The segment whose run writes the fragmented MP4 init segment
+    /// (cargo#491). With copied AC-3 or E-AC-3 that starts after segment 0,
+    /// it is the first segment with an audio packet, and every segment
+    /// before it copies the video only. Else segment 0.
+    static func initSegmentIndex(
+        segments: [CargoHLSPlan.Segment], audioFrame: Double, audioStart: Double?
+    ) -> Int {
+        guard let audioStart else { return 0 }
+        let cuts = segments.map { cut(for: $0, audioFrame: audioFrame) }
+        return CargoSegmentCut.firstRun(reaching: audioStart, in: cuts) ?? 0
+    }
+
     /// The ffmpeg arguments that make one segment.
     ///
     /// `CargoSegmentCut` (CargoRemoteKit) sets the edges: video starts on the
@@ -171,6 +212,11 @@ enum CargoVODPlanner {
     /// stops the output at the end of the last video frame and drops the audio
     /// packet that crosses the edge. `-output_ts_offset` keeps source
     /// timestamps plus `timestampOffsetSeconds`.
+    ///
+    /// `includesAudio` false makes a run with the video only and no chapter
+    /// track, for a fragmented MP4 segment before the first audio packet
+    /// (cargo#491). Its `moof` holds track 1 only, so it plays with the init
+    /// segment of a run with audio.
     static func ffmpegArguments(
         source: String,
         output: String,
@@ -179,15 +225,10 @@ enum CargoVODPlanner {
         audioFrame: Double = 0,
         format: CargoHLSPlan.SegmentFormat = .mpegTS,
         videoTag: String = "hvc1",
-        keepsDolbyVision: Bool = false
+        keepsDolbyVision: Bool = false,
+        includesAudio: Bool = true
     ) -> [String] {
-        let cut = CargoSegmentCut(
-            keyframe: segment.seekTime,
-            nextKeyframe: segment.packetCount == nil ? nil : segment.seekTime + segment.mediaLength,
-            mediaLength: segment.mediaLength,
-            videoPackets: segment.packetCount,
-            audioFrame: audioFrame
-        )
+        let cut = Self.cut(for: segment, audioFrame: audioFrame)
         let seek = cut.seek
         // `-t` counts from `-ss`. The end edge is the start edge of the next segment.
         let length = cut.length
@@ -197,9 +238,12 @@ enum CargoVODPlanner {
             "-ss", String(format: "%.6f", seek),
             "-i", source,
             "-t", String(format: "%.6f", length),
-            "-map", "0:v:0", "-map", "0:a:0?",
-            "-c:v", "copy"
+            "-map", "0:v:0"
         ]
+        if includesAudio {
+            args += ["-map", "0:a:0?"]
+        }
+        args += ["-c:v", "copy"]
         switch format {
         case .mpegTS:
             // Force the Annex B conversion. The TS muxer adds it only when the
@@ -224,7 +268,10 @@ enum CargoVODPlanner {
         if !videoFilters.isEmpty {
             args += ["-bsf:v", videoFilters.joined(separator: ",")]
         }
-        if copyAudio {
+        if !includesAudio {
+            // The chapter track would take track ID 2, the audio track of the init segment.
+            args += ["-an", "-map_chapters", "-1"]
+        } else if copyAudio {
             args += ["-c:a", "copy"]
         } else {
             args += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
@@ -281,13 +328,15 @@ enum CargoFMP4 {
     }
 
     /// Writes the media part of `run` to `media`, and the init part to
-    /// `initSegment` when that file is not there yet. Returns false when the
-    /// run is not a fragmented MP4.
-    static func split(run: URL, media: URL, initSegment: URL) -> Bool {
+    /// `initSegment` when that file is not there yet. A nil `initSegment`
+    /// keeps the init part out: a video-only run before the first audio
+    /// packet has no audio track (cargo#491). Returns false when the run is
+    /// not a fragmented MP4.
+    static func split(run: URL, media: URL, initSegment: URL?) -> Bool {
         guard let data = try? Data(contentsOf: run, options: .alwaysMapped),
               let offset = firstFragmentOffset(in: data) else { return false }
         do {
-            if !FileManager.default.fileExists(atPath: initSegment.path) {
+            if let initSegment, !FileManager.default.fileExists(atPath: initSegment.path) {
                 try data.prefix(offset).write(to: initSegment, options: .atomic)
             }
             try data.dropFirst(offset).write(to: media, options: .atomic)
@@ -339,6 +388,9 @@ actor CargoVODHLS {
         let keepsDolbyVision: Bool
         let copyAudio: Bool
         let audioFrame: Double
+        /// The fragmented MP4 segment whose run writes the init segment.
+        /// Segments before it copy the video only (cargo#491). 0 for MPEG-TS.
+        let initSegmentIndex: Int
         let ffmpeg: String
         var lastTouched: Date
         var lastDemand: Int
@@ -455,6 +507,17 @@ actor CargoVODHLS {
             return nil
         }
         let copiesAudio = copyAudio ?? CargoVODPlanner.canCopyAudio(codec: audioCodec)
+        let audioFrame = CargoVODPlanner.audioFrameSeconds(codec: audioCodec, copyAudio: copiesAudio)
+        var initIndex = 0
+        if format == .fmp4, copiesAudio, CargoVODPlanner.initNeedsAudioPacket(codec: audioCodec) {
+            let audioStart = await Task.detached(priority: .userInitiated) {
+                Self.firstAudioPacketTime(source: source, ffprobe: ffprobe)
+            }.value
+            initIndex = CargoVODPlanner.initSegmentIndex(segments: segments, audioFrame: audioFrame, audioStart: audioStart)
+            if initIndex > 0, let audioStart {
+                logger.info("VOD HLS audio starts at \(audioStart, privacy: .public) s: init from segment \(initIndex, privacy: .public), video only before it")
+            }
+        }
         sessions[token] = Session(
             directory: directory,
             source: source,
@@ -463,12 +526,18 @@ actor CargoVODHLS {
             videoTag: videoTag,
             keepsDolbyVision: keepsDolbyVision,
             copyAudio: copiesAudio,
-            audioFrame: CargoVODPlanner.audioFrameSeconds(codec: audioCodec, copyAudio: copiesAudio),
+            audioFrame: audioFrame,
+            initSegmentIndex: initIndex,
             ffmpeg: ffmpeg,
             lastTouched: Date(),
             lastDemand: 0
         )
-        guard await segmentURL(token: token, index: 0) != nil,
+        var ready = await segmentURL(token: token, index: 0) != nil
+        if ready, initIndex > 0 {
+            // The init segment comes from a later run when segment 0 has no audio packet.
+            ready = await produce(token: token, index: initIndex)
+        }
+        guard ready,
               format == .mpegTS || FileManager.default.fileExists(
                 atPath: directory.appendingPathComponent(CargoHLSPlan.initSegmentName).path
               ) else {
@@ -491,12 +560,18 @@ actor CargoVODHLS {
 
     // MARK: - Files
 
-    /// The init segment of a fragmented MP4 session. Segment 0 writes it.
+    /// The init segment of a fragmented MP4 session. The run of segment
+    /// `initSegmentIndex` writes it: segment 0, or the first segment with an
+    /// audio packet (cargo#491).
     func initSegmentURL(token: String) async -> URL? {
         guard let session = sessions[token], session.format == .fmp4 else { return nil }
         let url = session.directory.appendingPathComponent(CargoHLSPlan.initSegmentName)
         if FileManager.default.fileExists(atPath: url.path) { return url }
-        _ = await segmentURL(token: token, index: 0)
+        if session.initSegmentIndex == 0 {
+            _ = await segmentURL(token: token, index: 0)
+        } else {
+            _ = await produce(token: token, index: session.initSegmentIndex)
+        }
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
@@ -581,6 +656,7 @@ actor CargoVODHLS {
             let finalURL = updated.directory.appendingPathComponent(name)
             let tempURL = updated.directory.appendingPathComponent(name + ".part")
             let initURL = updated.directory.appendingPathComponent(CargoHLSPlan.initSegmentName)
+            let includesAudio = format == .mpegTS || index >= updated.initSegmentIndex
             process.arguments = CargoVODPlanner.ffmpegArguments(
                 source: updated.source.path,
                 output: tempURL.path,
@@ -589,7 +665,8 @@ actor CargoVODHLS {
                 audioFrame: updated.audioFrame,
                 format: format,
                 videoTag: updated.videoTag,
-                keepsDolbyVision: updated.keepsDolbyVision
+                keepsDolbyVision: updated.keepsDolbyVision,
+                includesAudio: includesAudio
             )
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
@@ -599,7 +676,8 @@ actor CargoVODHLS {
                 if ok, format == .fmp4 {
                     // One run gives ftyp+moov+moof+mdat: keep the moov once as the init segment.
                     try? FileManager.default.removeItem(at: finalURL)
-                    ok = CargoFMP4.split(run: tempURL, media: finalURL, initSegment: initURL)
+                    // A video-only run has no audio track: it never writes the init segment.
+                    ok = CargoFMP4.split(run: tempURL, media: finalURL, initSegment: includesAudio ? initURL : nil)
                     try? FileManager.default.removeItem(at: tempURL)
                 } else if ok {
                     try? FileManager.default.removeItem(at: finalURL)
@@ -733,6 +811,33 @@ actor CargoVODHLS {
         let mtime = modified.timeIntervalSince1970
         let key = CargoVODPlanner.cacheKey(path: source.path, size: Int64(size), mtime: mtime)
         return (key, indexDirectory.appendingPathComponent("\(key).json"), size, mtime)
+    }
+
+    /// The time of the first packet of the first audio stream. Reads one
+    /// audio packet. Nil when the file has no audio or ffprobe fails.
+    nonisolated static func firstAudioPacketTime(source: URL, ffprobe: String) -> Double? {
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: ffprobe)
+        process.arguments = [
+            "-v", "error",
+            "-select_streams", "a:0",
+            "-show_entries", "packet=pts_time",
+            "-read_intervals", "%+#1",
+            "-of", "csv=p=0",
+            source.path
+        ]
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return nil }
+            return CargoVODPlanner.parseFirstPacketTime(text)
+        } catch {
+            return nil
+        }
     }
 
     /// Read video packets only. No decode.

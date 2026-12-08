@@ -391,7 +391,13 @@ keeps the source time in `tfdt` (ffprobe shows a shifted pts for these files:
 read `tfdt` and the `trun` offsets, not ffprobe). `-use_editlist 0` and
 `-fflags +bitexact` make every run write the same `moov`, so `CargoFMP4.split`
 keeps the first one as the init segment. H.264 stays in MPEG-TS. A failed
-key-frame scan for HEVC falls back to the transcode.
+key-frame scan for HEVC falls back to the transcode. The muxer cannot write the
+`moov` of copied AC-3 or E-AC-3 before an audio packet (no `dac3`/`dec3`), and
+a run with none gives no `moof` (cargo#491). So `prepare` reads the first
+audio packet time with ffprobe, the init segment comes from the first run that
+holds it (`CargoSegmentCut.firstRun(reaching:in:)`), and each segment before
+it is a video-only run (`-an -map_chapters -1`: a chapter track would take
+track ID 2) that never writes the init.
 
 Dolby Vision copy (cargo#441): the capabilities carry `dolbyVision`
 (`VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC)`). For such a

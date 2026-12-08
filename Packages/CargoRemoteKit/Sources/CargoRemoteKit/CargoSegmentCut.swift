@@ -60,6 +60,23 @@ public struct CargoSegmentCut: Equatable, Sendable {
         return (halfMillis.rounded(.down) * 1000 + 500) / 1_000_000
     }
 
+    /// True when the run can hold a copied audio packet that starts at
+    /// `audioStart` or later: the end edge lies after it.
+    public func reaches(audioStart: Double) -> Bool {
+        seek + length > audioStart
+    }
+
+    /// The first run that holds an audio packet when the audio starts at
+    /// `audioStart` (cargo#491). Nil when no run reaches it.
+    ///
+    /// The mp4 muxer cannot write the `moov` of copied AC-3 or E-AC-3 before
+    /// it has an audio packet: the `dac3` and `dec3` boxes come from the first
+    /// frame. So the fragmented MP4 init segment comes from this run, and
+    /// every run before it copies the video only.
+    public static func firstRun(reaching audioStart: Double, in cuts: [CargoSegmentCut]) -> Int? {
+        cuts.firstIndex { $0.reaches(audioStart: audioStart) }
+    }
+
     /// The bit-stream filter that drops every video packet after the limit.
     /// It has no comma, so it can follow another filter in one `-bsf:v` list.
     public var videoLimitFilter: String? {
