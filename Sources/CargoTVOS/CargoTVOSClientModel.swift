@@ -37,6 +37,8 @@ final class CargoTVOSClientModel {
     /// True while a token is saved. The TV then reconnects and never shows pairing.
     private(set) var hasSavedResident: Bool
     private(set) var lastRefreshAt: Date?
+    /// Last revision of the resident's event feed. Nil means unknown: the next poll asks without `since`.
+    private var eventRevision: UInt64?
     /// The title or episode whose playback start is in flight. A second click waits.
     private(set) var pendingPlaybackKey: String?
     /// My services from the resident, in the order mz set. The sidebar lists them first.
@@ -499,6 +501,7 @@ final class CargoTVOSClientModel {
             try saveCredentials(address: baseURL.absoluteString, token: token)
 
             api = remote
+            eventRevision = nil
             presence = remotePresence
             snapshot = remoteSnapshot
             residentAddress = baseURL.absoluteString
@@ -537,6 +540,7 @@ final class CargoTVOSClientModel {
             _ = try? await api.unregisterPresence(clientID: clientID)
         }
         api = nil
+        eventRevision = nil
         presence = nil
         snapshot = nil
         residentName = nil
@@ -569,6 +573,7 @@ final class CargoTVOSClientModel {
             presence = newPresence
             residentName = newPresence.residentName
             snapshot = newSnapshot
+            eventRevision = nil
             lastRefreshAt = Date()
             connectionError = nil
             persistSnapshot()
@@ -849,6 +854,7 @@ final class CargoTVOSClientModel {
         ) else { return false }
         guard self.api === api else { return false }
         presence = fresh
+        eventRevision = nil
         screen.report(force: true)
         return true
     }
@@ -866,10 +872,23 @@ final class CargoTVOSClientModel {
                         // The resident restarted and lost its peer registry.
                         _ = await self.reregisterPresence(api)
                     }
-                    self.snapshot = try await api.snapshot()
+                    let event = try await api.events(since: self.eventRevision)
+                    guard !Task.isCancelled, self.api === api else { return }
+                    self.eventRevision = event.revision
+                    var changed = false
+                    if event.changed {
+                        if let eventSnapshot = event.snapshot {
+                            self.snapshot = eventSnapshot
+                        } else {
+                            let updated = try await api.snapshot()
+                            guard !Task.isCancelled, self.api === api else { return }
+                            self.snapshot = updated
+                        }
+                        changed = true
+                    }
                     self.lastRefreshAt = Date()
                     self.connectionError = nil
-                    self.persistSnapshot()
+                    if changed { self.persistSnapshot() }
                 } catch {
                     // Playback proves the link only if health checks agree: a slow
                     // snapshot is not an outage.
