@@ -64,14 +64,15 @@ extension CargoCoordinator {
         }
     }
 
-    /// Every event of the feed: the last and the next episode of each followed series, and the digital release of
-    /// each Watchlist movie.
+    /// Every event of the feed: the last episode and each announced episode of the current season of each followed
+    /// series (the same list as the Following calendar), and the digital release of each Watchlist movie.
     func calendarEvents() -> [CargoCalendarEvent] {
         var events: [CargoCalendarEvent] = []
         for subscription in state.subscriptions {
             guard case .series(let imdbID, let tmdbID, let title, _) = subscription.kind else { continue }
             let metadata = subscriptionMetadata(tmdbID: tmdbID, imdbID: imdbID, in: state)
-            for episode in [metadata?.lastEpisodeToAir, metadata?.nextEpisodeToAir].compactMap({ $0 }) {
+            let upcoming = metadata?.upcomingEpisodes ?? [metadata?.nextEpisodeToAir].compactMap { $0 }
+            for episode in [metadata?.lastEpisodeToAir].compactMap({ $0 }) + upcoming {
                 guard let season = episode.seasonNumber, let number = episode.episodeNumber,
                       let airDate = episode.airDate,
                       let event = CargoCalendarFeed.episode(

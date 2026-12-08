@@ -24,9 +24,10 @@ public struct CargoRelativeStamp: Equatable, Sendable {
 
 // MARK: - Following
 
-/// The filter of the Following list on Mac and iPhone: All, Series or Feeds.
+/// The filter of the Following list on Mac and iPhone: All, Series, Feeds, or Calendar (the episodes of the followed
+/// series by air day, `CargoFollowingCalendar`).
 public enum CargoFollowingFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, series, feeds
+    case all, series, feeds, calendar
 
     public var id: String { rawValue }
 
@@ -35,12 +36,13 @@ public enum CargoFollowingFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: "All"
         case .series: "Series"
         case .feeds: "Feeds"
+        case .calendar: "Calendar"
         }
     }
 
     public func includes(_ subscription: CargoRemoteSubscription) -> Bool {
         switch (self, subscription.kind) {
-        case (.all, _), (.series, .series), (.feeds, .feed): true
+        case (.all, _), (.series, .series), (.calendar, .series), (.feeds, .feed): true
         default: false
         }
     }
@@ -103,6 +105,100 @@ public enum CargoFollowingList {
             CargoFollowingGroup(section: .following, rows: following),
             CargoFollowingGroup(section: .feeds, rows: feedRows)
         ].filter { !$0.rows.isEmpty }
+    }
+}
+
+/// One episode of the Following calendar. The lines and the badge come from `CargoScheduleRowPresentation`.
+public struct CargoFollowingCalendarRow: Identifiable, Equatable, Sendable {
+    public let entry: CargoRemoteSubscriptionSchedule
+    public let presentation: CargoScheduleRowPresentation
+    /// Unique per episode: a series has more than one row.
+    public var id: String {
+        "\(entry.subscriptionID.uuidString)-\(entry.season ?? 0)-\(entry.episode ?? 0)"
+    }
+}
+
+/// One air day of the Following calendar.
+public struct CargoFollowingCalendarDay: Identifiable, Equatable, Sendable {
+    /// YYYY-MM-DD.
+    public let day: String
+    /// "Today", "Tomorrow", else "Thursday 11 December" in the device locale.
+    public let title: String
+    public let rows: [CargoFollowingCalendarRow]
+    public var id: String { day }
+}
+
+/// The Following calendar: the announced episodes of the followed series that air today or later, grouped by air
+/// day, soonest first. Mac and iPhone show the same days and rows. The resident sends one entry per episode
+/// (`CargoRemoteSnapshot.upcomingEpisodes`). An older resident sends none: the calendar then falls back to the
+/// next episode of each series from the schedule.
+public enum CargoFollowingCalendar {
+    public static func days(
+        episodes: [CargoRemoteSubscriptionSchedule]?, schedule: [CargoRemoteSubscriptionSchedule],
+        subscriptions: [CargoRemoteSubscription], isConnected: Bool = true,
+        now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+    ) -> [CargoFollowingCalendarDay] {
+        let followed = Set(subscriptions.filter(CargoFollowingFilter.calendar.includes).map(\.id))
+        let today = dayString(now, calendar: calendar)
+        var seen = Set<String>()
+        let rows = (episodes ?? schedule).compactMap { entry -> CargoFollowingCalendarRow? in
+            guard followed.contains(entry.subscriptionID), entry.season != nil, entry.episode != nil,
+                  let airDate = entry.airDate, isValidDay(airDate), airDate >= today else { return nil }
+            let row = CargoFollowingCalendarRow(
+                entry: entry, presentation: CargoScheduleRowPresentation(entry, isConnected: isConnected, now: now)
+            )
+            return seen.insert(row.id).inserted ? row : nil
+        }
+        .sorted { lhs, rhs in
+            let left = lhs.entry, right = rhs.entry
+            if left.airDate != right.airDate { return (left.airDate ?? "") < (right.airDate ?? "") }
+            let order = left.title.localizedCaseInsensitiveCompare(right.title)
+            if order != .orderedSame { return order == .orderedAscending }
+            return ((left.season ?? 0), (left.episode ?? 0)) < ((right.season ?? 0), (right.episode ?? 0))
+        }
+        var days: [CargoFollowingCalendarDay] = []
+        for row in rows {
+            let day = row.entry.airDate ?? ""
+            if let last = days.last, last.day == day {
+                days[days.count - 1] = CargoFollowingCalendarDay(day: day, title: last.title, rows: last.rows + [row])
+            } else {
+                days.append(CargoFollowingCalendarDay(
+                    day: day, title: title(day: day, today: now, calendar: calendar, locale: locale), rows: [row]
+                ))
+            }
+        }
+        return days
+    }
+
+    /// "Today", "Tomorrow", else the weekday and the date ("Thursday 11 December"). A day in another year adds it.
+    public static func title(day: String, today now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        guard let date = date(day, calendar: calendar) else { return day }
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "Tomorrow"
+        }
+        let format = DateFormatter()
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        format.locale = locale
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        format.setLocalizedDateFormatFromTemplate(sameYear ? "EEEEdMMMM" : "EEEEdMMMMyyyy")
+        return format.string(from: date)
+    }
+
+    static func dayString(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    static func date(_ day: String, calendar: Calendar) -> Date? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    static func isValidDay(_ day: String) -> Bool {
+        day.count == 10 && date(day, calendar: Calendar(identifier: .gregorian)) != nil
     }
 }
 

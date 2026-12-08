@@ -133,6 +133,8 @@ public enum CargoEmptyList: String, CaseIterable, Sendable {
     case watchlist
     case transfers
     case following
+    /// The Following calendar: no followed series has an announced episode.
+    case followingCalendar
     case theater
     case inbox
     case history
@@ -241,6 +243,10 @@ extension CargoEmptyState {
                 "Not following anything yet",
                 "Follow a series and Cargo gets each new episode when it airs. Upcoming episodes show here.",
                 "calendar"
+            )
+        case .followingCalendar:
+            return CargoEmptyState(
+                "No episodes scheduled", "New episodes of the series you follow show here on the day they air.", "calendar"
             )
         case .theater:
             if context.activeOnly {

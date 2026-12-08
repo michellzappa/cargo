@@ -1221,6 +1221,19 @@
       }
     },
     {
+      "id": "subscriptions-calendar-view",
+      "name": "Following calendar of upcoming episodes",
+      "area": "Subscriptions",
+      "owner": "CargoFollowingCalendar (CargoRemoteKit), snapshot upcomingEpisodes",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "The Calendar choice of the Following filter lists each announced episode of the followed series that airs today or later, grouped by air day: Today, Tomorrow, then the date. The resident reads the season of the next episode from TMDB on each schedule refresh and sends one entry per episode in the snapshot (upcomingEpisodes); an older resident gives the next episode of each series. A row opens the series and has the series menu. CLI: cargoctl calendar status lists the same episodes as feed events. Apple TV has no Following page."
+    },
+    {
       "id": "subscriptions-picker",
       "name": "Poster-based Add Series picker",
       "area": "Subscriptions",

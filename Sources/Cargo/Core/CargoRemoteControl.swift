@@ -468,6 +468,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         snapshot.extensions = coordinator.extensionRegistry.summaries()
         snapshot.externalJobs = coordinator.extensionRegistry.externalJobs()
         snapshot.inboxItems = coordinator.remoteInboxItems()
+        snapshot.upcomingEpisodes = coordinator.upcomingSubscriptionEpisodes()
         snapshot.savedDiscoverViews = state.savedDiscoverViews.isEmpty ? nil : state.savedDiscoverViews
         snapshot.customTVNetworks = state.customTVNetworks.isEmpty ? nil : state.customTVNetworks
         snapshot.titleStates = snapshot.makeTitleStates(seriesMetadata: state.seriesStatusMetadata)

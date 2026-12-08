@@ -1677,6 +1677,9 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
 
     /// Optional on older residents; they decode as an empty schedule.
     public let subscriptionSchedule: [CargoRemoteSubscriptionSchedule]
+    /// Every announced episode of the followed series that airs today or later, one entry per episode, in air
+    /// date order. The Following calendar reads it. Nil on older residents.
+    public var upcomingEpisodes: [CargoRemoteSubscriptionSchedule]?
     public let episodeLedger: [CargoRemoteEpisodeLedgerEntry]
     /// Active and past Theater share links from the resident.
     /// Defaults to empty when decoding snapshots from older residents.
@@ -1784,7 +1787,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case remoteFolderID, remoteFolderName, canGoBackRemoteFolder
         case transfers, files, mediaFiles, syncJobs, library, shelves, watchlist, history
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
-        case subscriptions, imdbLiteBookmarks, subscriptionSchedule, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
+        case subscriptions, imdbLiteBookmarks, subscriptionSchedule, upcomingEpisodes, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink, commandResult
         case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks
     }
@@ -1824,6 +1827,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         pendingLibraryTrash = try c.decodeIfPresent([CargoLibraryTrashRequest].self, forKey: .pendingLibraryTrash) ?? []
         libraryTrashPlan = try c.decodeIfPresent(CargoLibraryTrashPlan.self, forKey: .libraryTrashPlan)
         subscriptionSchedule = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .subscriptionSchedule) ?? []
+        upcomingEpisodes = try c.decodeIfPresent([CargoRemoteSubscriptionSchedule].self, forKey: .upcomingEpisodes)
         episodeLedger = try c.decodeIfPresent([CargoRemoteEpisodeLedgerEntry].self, forKey: .episodeLedger) ?? []
         theaterShares = try c.decodeIfPresent([CargoRemoteTheaterShare].self, forKey: .theaterShares) ?? []
         playbackProgress = try c.decodeIfPresent([CargoRemotePlaybackProgress].self, forKey: .playbackProgress) ?? []

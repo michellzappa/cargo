@@ -47,8 +47,52 @@ final class CargoRowRegistryTests: XCTestCase {
         XCTAssertEqual(seriesOnly.map(\.section), [.upcoming, .following])
         let feeds = CargoFollowingList.sections(subscriptions: [bear, severance, rss], schedule: agenda, filter: .feeds, now: now)
         XCTAssertEqual(feeds.map(\.section), [.feeds])
-        XCTAssertEqual(CargoFollowingFilter.allCases.map(\.title), ["All", "Series", "Feeds"])
+        XCTAssertEqual(CargoFollowingFilter.allCases.map(\.title), ["All", "Series", "Feeds", "Calendar"])
         XCTAssertEqual(CargoFollowingSection.following.title, CargoStatusLabel.following.text)
+    }
+
+    func testFollowingCalendarGroupsEpisodesByAirDay() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let locale = Locale(identifier: "en_GB")
+        // `now` is Thursday 28 May 2026.
+        let bear = series("The Bear")
+        let severance = series("Severance")
+        let stopped = series("Gone")
+        let rss = feed("Releases")
+        func episode(_ subscription: CargoRemoteSubscription, _ title: String, _ number: Int, _ day: String?) -> CargoRemoteSubscriptionSchedule {
+            CargoRemoteSubscriptionSchedule(
+                subscriptionID: subscription.id, imdbID: "tt1", tmdbID: 1, title: title, year: nil, posterURL: nil,
+                showStatus: nil, season: 1, episode: number, episodeTitle: nil, airDate: day,
+                status: .scheduled, paused: false, scheduleUpdatedAt: now
+            )
+        }
+        let episodes = [
+            episode(bear, "The Bear", 3, "2026-06-04"),
+            episode(severance, "Severance", 1, "2026-05-29"),
+            episode(bear, "The Bear", 1, "2026-05-28"),
+            episode(bear, "The Bear", 1, "2026-05-28"),
+            episode(bear, "The Bear", 0, "2026-05-20"),
+            episode(bear, "The Bear", 9, nil),
+            episode(stopped, "Gone", 1, "2026-05-28"),
+            episode(severance, "Severance", 2, "2027-01-07")
+        ]
+        let days = CargoFollowingCalendar.days(
+            episodes: episodes, schedule: [], subscriptions: [bear, severance, rss], now: now, calendar: utc, locale: locale
+        )
+        XCTAssertEqual(days.map(\.day), ["2026-05-28", "2026-05-29", "2026-06-04", "2027-01-07"])
+        XCTAssertEqual(days.map(\.title), ["Today", "Tomorrow", "Thursday 4 June", "Thursday, 7 January 2027"])
+        XCTAssertEqual(days[0].rows.count, 1, "a repeated episode shows once, an unfollowed series not at all")
+        XCTAssertEqual(days[0].rows[0].presentation.episodeLine, "S1 E1")
+        XCTAssertEqual(days[0].rows[0].presentation.badge, CargoStatusLabel.scheduled)
+
+        // An older resident sends no episodes: the next episode of each series from the schedule.
+        let fallback = CargoFollowingCalendar.days(
+            episodes: nil, schedule: [episode(bear, "The Bear", 2, "2026-05-29")], subscriptions: [bear],
+            now: now, calendar: utc, locale: locale
+        )
+        XCTAssertEqual(fallback.map(\.title), ["Tomorrow"])
+        XCTAssertTrue(CargoFollowingCalendar.days(episodes: [], schedule: [], subscriptions: [bear], now: now).isEmpty)
     }
 
     func testScheduleRowHasOneStatusAndOneDateStyle() {
