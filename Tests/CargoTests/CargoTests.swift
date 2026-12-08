@@ -287,7 +287,7 @@ final class CargoTests: XCTestCase {
         let presentation = CargoTitlePresentation(title: distinctMovie)
         XCTAssertEqual(presentation.tagline, "Act like you own the place.")
         XCTAssertEqual(presentation.displayOriginalTitle, "기생충")
-        XCTAssertEqual(presentation.factPills, ["R", "2019", "2h 16m", "Released", "KO · KR"])
+        XCTAssertEqual(presentation.factPills, ["R", "2019", "2 hr 16 min", "Released", "KO · KR"])
         XCTAssertEqual(presentation.awards, "Won 4 Oscars. 309 wins & 266 nominations total")
         XCTAssertEqual(presentation.ratings.map(\.source), [.imdb, .rottenTomatoes, .metacritic, .tmdb])
         XCTAssertEqual(presentation.ratings.map(\.value), ["8.5", "99%", "96", "8.5"])
