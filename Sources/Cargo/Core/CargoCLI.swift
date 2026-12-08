@@ -908,14 +908,19 @@ enum CargoCLI {
         return (collectionID, facets, sort, query, cursor, surprise)
     }
 
-    private static func surprisePayload(from data: Data, encoder: JSONEncoder) throws -> Any {
+    private static func surprisePayload(from raw: Any, encoder: JSONEncoder) throws -> Any {
+        guard JSONSerialization.isValidJSONObject(raw) else {
+            return ["surprise": NSNull()]
+        }
+        let data = try JSONSerialization.data(withJSONObject: raw)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let page = try decoder.decode(CargoDestinationPage.self, from: data)
         guard let pick = page.surpriseItem() else {
-            return Data("{\"surprise\":null}".utf8)
+            return ["surprise": NSNull()]
         }
-        return try encoder.encode(pick)
+        let encoded = try encoder.encode(pick)
+        return try JSONSerialization.jsonObject(with: encoded)
     }
 
     private static func discoverRecommendations(_ arguments: [String], encoder: JSONEncoder) async throws -> Any {
