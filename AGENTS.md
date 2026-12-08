@@ -357,6 +357,25 @@ a known session get a record. `CargoStreamMetrics` keeps the last 1000 in
 `cargoctl playback report [--since 7d]` and `cargo_playback` action `report`.
 This is the number cargo#196 improves.
 
+`cargoctl playback soak` (MCP `cargo_playback` action `soak`, cargo#196)
+measures the playback path without a screen. It runs in the CLI process:
+it opens each session through `/v1/playback/sessions` (as a screen does,
+with the header `X-Cargo-Soak: 1`) and fetches the stream URLs over
+loopback with no token, as AVPlayer does: the first segments, segments at
+playback speed (`--paced`, 30 s), then seeks to 25, 50 and 90 %. It times
+each request (answer headers and last byte) and flags a request over 2 s
+and one past the 4 s AVPlayer limit. Without IDs it probes Library files in
+the CLI process and takes one title per mode that `CargoStreamPlan` picks
+for `--capabilities appletv|iphone|legacy`; the mode it reports comes from
+the resident's stream list. It refuses while another stream plays and stops
+when one starts. A soak stream shows in `cargoctl streams` and slows builds
+like a screen, but `CargoStreamInfo.isSoak` keeps it out of the playback
+history. The schedule, the playlist reader and the summary are pure and
+live in `CargoPlaybackSoak` (CargoRemoteKit) with unit tests. A stream after
+a pause longer than the idle limit is the same session: only the first
+stream of a session has a start time, and the report joins the runs of
+one session.
+
 `CargoBuildThrottle` puts build processes in `PRIO_DARWIN_BG` while a stream
 plays: `Runner.Worker` under `~/actions-runners`, `xcodebuild`, `swift-build`,
 JDK java under `~/opt`, and their descendants, own user only. Children inherit

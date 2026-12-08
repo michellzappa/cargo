@@ -238,6 +238,11 @@ enum CargoCLI {
       playback check <library-id> [--season <n> --episode <n>] [--audio <n>] [--legacy]
                                open a real playback session as an iPhone or Apple TV, decode its first media piece,
                                report codecs, mode and errors (--legacy: as an older client, H.264 copy only)
+      playback soak [<library-id> ...] [--capabilities appletv|iphone|legacy] [--paced <seconds>]
+                               open real playback sessions and fetch them the way AVPlayer does: the first
+                               segments, then segments at playback speed (30 s), then seeks to 25, 50 and 90 %.
+                               Times each request, flags requests over 2 s and past the 4 s player limit.
+                               Without IDs: one Library title per stream mode. Refuses while a screen plays.
       playback errors          the last player failures the screens reported
       playback report [--since 7d]
                                finished sessions: start time, stalls per hour, errors
@@ -352,7 +357,7 @@ enum CargoCLI {
         "theater": "theaterShares"
     ]
 
-    private struct Failure: Error {
+    struct Failure: Error {
         let message: String
     }
 
@@ -1176,7 +1181,7 @@ enum CargoCLI {
         }
     }
 
-    private static func residentData(
+    static func residentData(
         path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 120, localOnly: Bool = false
     ) async throws -> Any {
         // Every call takes the CLI token, so cargoctl does not depend on the
@@ -1216,7 +1221,7 @@ enum CargoCLI {
     }
 
     /// The snapshot as the apps decode it, for the rules that live in CargoRemoteKit.
-    private static func typedSnapshot() async throws -> CargoRemoteSnapshot {
+    static func typedSnapshot() async throws -> CargoRemoteSnapshot {
         let raw = try await residentSnapshot()
         do {
             return try snapshotDecoder.decode(CargoRemoteSnapshot.self, from: JSONSerialization.data(withJSONObject: raw))
@@ -1262,14 +1267,20 @@ enum CargoCLI {
         return result
     }
 
-    /// Path and size of one cache folder on the library volume. Nil when no library folder is set.
-    private static func libraryCache(_ cacheFolder: (URL) -> URL) -> [String: Any]? {
+    /// The library folder from the resident's state file. Nil when none is set.
+    static func libraryRootURL() -> URL? {
         // Not `CargoStore()`: its init moves an undecodable state file aside.
         guard let data = try? Data(contentsOf: CargoStore.defaultStateURL),
               let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let settings = state["settings"] as? [String: Any],
               let rootPath = settings["libraryRootPath"] as? String else { return nil }
-        let folder = cacheFolder(URL(fileURLWithPath: rootPath, isDirectory: true))
+        return URL(fileURLWithPath: rootPath, isDirectory: true)
+    }
+
+    /// Path and size of one cache folder on the library volume. Nil when no library folder is set.
+    private static func libraryCache(_ cacheFolder: (URL) -> URL) -> [String: Any]? {
+        guard let root = libraryRootURL() else { return nil }
+        let folder = cacheFolder(root)
         let bytes = TheaterMediaEngine.allocatedSize(of: folder)
         return [
             "path": folder.path,
@@ -2990,7 +3001,7 @@ enum CargoCLI {
         }
     }
 
-    private static var snapshotDecoder: JSONDecoder {
+    static var snapshotDecoder: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
@@ -3450,11 +3461,11 @@ enum CargoCLI {
 
     // MARK: - Agent verbs: get, library, activity, playback, trash, transfer
 
-    private static func encodedBody<T: Encodable>(_ value: T) throws -> Data {
+    static func encodedBody<T: Encodable>(_ value: T) throws -> Data {
         try JSONEncoder().encode(value)
     }
 
-    private static func decoded<T: Decodable>(_ type: T.Type, from value: Any) throws -> T {
+    static func decoded<T: Decodable>(_ type: T.Type, from value: Any) throws -> T {
         try snapshotDecoder.decode(type, from: JSONSerialization.data(withJSONObject: value))
     }
 
@@ -3672,6 +3683,8 @@ enum CargoCLI {
         switch arguments.first {
         case "errors":
             return filtered(try await residentData(path: "/v1/playback/errors"), options: options) ?? []
+        case "soak":
+            return try await soak(Array(arguments.dropFirst()))
         case "report":
             var since = Date().addingTimeInterval(-7 * 86_400)
             var rest = arguments.dropFirst()
@@ -3716,7 +3729,7 @@ enum CargoCLI {
             ))
             return try await residentData(path: "/v1/playback/check", method: "POST", body: body, timeout: 300)
         default:
-            throw Failure(message: "Use cargoctl playback check <library-id>, playback errors or playback report.")
+            throw Failure(message: "Use cargoctl playback check <library-id>, playback soak, playback errors or playback report.")
         }
     }
 

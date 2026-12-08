@@ -1162,7 +1162,8 @@ final class CargoRemoteAPIRouter {
                 sourceHeight: probe.height,
                 videoCodec: probe.videoCodec,
                 sourceBitsPerSecond: bitrate,
-                plan: plan
+                plan: plan,
+                isSoak: request.headers[CargoPlaybackSoak.headerName.lowercased()] == "1" ? true : nil
             )
         )
         if let plan {

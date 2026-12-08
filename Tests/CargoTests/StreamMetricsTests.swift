@@ -99,6 +99,19 @@ final class StreamMetricsTests: XCTestCase {
         XCTAssertNil(records.last?.startSeconds)
     }
 
+    func testSoakStreamShowsButLeavesNoRecord() {
+        var tracker = CargoStreamTracker()
+        var soak = info("127.0.0.1")
+        soak.isSoak = true
+        tracker.register(session: "soak", info: soak, now: t0)
+        let key = tracker.begin(session: "soak", remote: "127.0.0.1", now: t0)
+        tracker.add(bytes: 500, key: key, now: t0)
+        tracker.end(key: key, now: t0)
+        XCTAssertEqual(tracker.snapshots(now: t0.addingTimeInterval(1)).count, 1)
+        XCTAssertEqual(tracker.snapshots(now: t0.addingTimeInterval(30)).count, 0)
+        XCTAssertTrue(tracker.takeFinished().isEmpty)
+    }
+
     func testStreamWithoutSessionLeavesNoRecord() {
         var tracker = CargoStreamTracker()
         let key = tracker.begin(session: nil, remote: "100.64.0.9", now: t0)

@@ -33,6 +33,9 @@ struct CargoStreamInfo: Codable, Equatable, Sendable {
     /// decodes (`CargoPlaybackSessionRecord.streamPlanText`). `youtube-relay` for a relayed
     /// YouTube video, nil for any other YouTube stream.
     var plan: String? = nil
+    /// True for a `cargoctl playback soak` session. It shows in the stream
+    /// list and slows builds like a screen, but it leaves no playback record.
+    var isSoak: Bool? = nil
 }
 
 /// One active stream with its current delivery rate.
@@ -249,7 +252,7 @@ struct CargoStreamTracker: Sendable {
         for (key, stream) in streams
         where stream.openRequests == 0 && now.timeIntervalSince(stream.lastActivity) >= Self.idleLimit {
             streams[key] = nil
-            guard sessions[key] != nil else { continue }
+            guard sessions[key] != nil, stream.info.isSoak != true else { continue }
             finished.append(CargoPlaybackRun(
                 id: key, title: stream.info.title, client: stream.info.client, mode: stream.info.mode.rawValue,
                 startedAt: stream.startedAt, endedAt: stream.lastActivity,
