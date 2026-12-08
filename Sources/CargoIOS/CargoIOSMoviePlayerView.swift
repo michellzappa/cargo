@@ -37,6 +37,8 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
     @State private var error: String?
     /// New sessions the open player got after the resident lost one.
     @State private var recoveries = 0
+    /// True when the open session replaced one to add a downloaded subtitle (cargo#481).
+    @State private var addingSubtitles = false
 
     /// The episode after the one that plays now, when it is on the SSD.
     private func nextEpisode(after opened: CargoPlaybackRequest?) -> CargoPlaybackRequest? {
@@ -62,6 +64,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                     startPosition = opening.startPosition
                     openedRequest = opening
                     recoveries = 0
+                    addingSubtitles = false
                     session = loaded
                 } catch {
                     if !Task.isCancelled { self.error = error.localizedDescription }
@@ -77,10 +80,12 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                     CargoIOSMoviePlayerView(
                         session: loaded, startPosition: startPosition, request: openedRequest,
                         recoveries: recoveries,
+                        addingSubtitles: addingSubtitles,
                         onCheckpoint: { position, completed in
                             await model.savePlaybackPosition(loaded, position: position, completed: completed)
                         },
                         onRecover: { position in await recover(from: loaded, at: position) },
+                        onReload: { position in await recover(from: loaded, at: position, countsAsRecovery: false) },
                         onFinish: { await model.closePlayback(loaded) },
                         onClose: { session = nil },
                         onPlayNext: nextEpisode(after: openedRequest).map { next in
@@ -113,12 +118,17 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
         startPosition = next.startPosition
         openedRequest = next
         recoveries = 0
+        addingSubtitles = false
         session = fresh
         return true
     }
 
-    /// Opens a new session for the same item and resumes at `position`.
-    private func recover(from old: CargoRemotePlaybackSession, at position: Double) async -> Bool {
+    /// Opens a new session for the same item and resumes at `position`. A new
+    /// subtitle uses the same path (cargo#481): a running HLS stream cannot add a
+    /// rendition, so the new session carries it. That one is not a recovery.
+    private func recover(
+        from old: CargoRemotePlaybackSession, at position: Double, countsAsRecovery: Bool = true
+    ) async -> Bool {
         guard session?.id == old.id, let fresh = await model.restartPlayback(old) else { return false }
         guard session?.id == old.id else {
             await model.closePlayback(fresh)
@@ -126,7 +136,8 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
         }
         // A new live session has its own window. It starts at the live edge.
         startPosition = position > 0 && !fresh.isLiveStream ? position : nil
-        recoveries += 1
+        if countsAsRecovery { recoveries += 1 }
+        addingSubtitles = !countsAsRecovery
         session = fresh
         return true
     }
@@ -140,9 +151,14 @@ struct CargoIOSMoviePlayerView: View {
     /// New sessions this player had after the resident lost one. Above zero,
     /// the player opens in its "Reconnecting" state.
     var recoveries = 0
+    /// True when this session replaced one to add a downloaded subtitle. The player
+    /// opens with "Adding subtitles" instead of "Reconnecting".
+    var addingSubtitles = false
     let onCheckpoint: (Double, Bool) async -> Bool
     /// Opens a new session for the same item at a position. False: refused.
     let onRecover: (Double) async -> Bool
+    /// Opens a new session at a position to show a new subtitle. False: refused.
+    var onReload: (Double) async -> Bool = { _ in false }
     let onFinish: () async -> Void
     let onClose: () -> Void
     /// Plays the next episode of the show, or nil when the title has none on the SSD (#334).
@@ -177,6 +193,10 @@ struct CargoIOSMoviePlayerView: View {
     @State private var reconnecting = false
     @State private var stallStartedAt: Date?
     @State private var recoveryTask: Task<Void, Never>?
+    @State private var showsSubtitleSearch = false
+    @State private var resumesAfterSearch = false
+    /// True from a saved subtitle until the new session replaces this player.
+    @State private var reloadingForSubtitle = false
     /// This player as a Cargo screen while it is open (#65).
     @State private var screenPlayer = CargoIOSScreenPlayer()
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
@@ -265,6 +285,11 @@ struct CargoIOSMoviePlayerView: View {
                 }
                 .padding()
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            } else if reloadingForSubtitle || (addingSubtitles && !ready) {
+                ProgressView(CargoSubtitleSearch.adding)
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .allowsHitTesting(false)
             } else if reconnecting || (recoveries > 0 && !ready) {
                 ProgressView("Reconnecting to \(model.residentDisplayName)…")
                     .padding()
@@ -312,6 +337,16 @@ struct CargoIOSMoviePlayerView: View {
             CargoToastStackView(toasts: [skipPlayback.toast]) { _ in skipPlayback.back() }
                 .padding(.horizontal)
                 .padding(.bottom, controlsVisible ? 120 : 24)
+        }
+        .sheet(isPresented: $showsSubtitleSearch, onDismiss: {
+            if resumesAfterSearch, !reloadingForSubtitle { player?.play() }
+            resumesAfterSearch = false
+        }) {
+            CargoSubtitleSearchView(
+                service: model.subtitleSearchService(for: session),
+                onSaved: { saved, _ in useSavedSubtitle(saved) },
+                onCancel: { showsSubtitleSearch = false }
+            )
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -411,7 +446,7 @@ struct CargoIOSMoviePlayerView: View {
             HStack(spacing: 12) {
                 closeButton
                 Spacer()
-                if let subtitleGroup { subtitleMenu(subtitleGroup) }
+                if subtitleGroup != nil || canSearchSubtitles { subtitleMenu(subtitleGroup) }
                 moreMenu
             }
             .padding(8)
@@ -464,19 +499,33 @@ struct CargoIOSMoviePlayerView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func subtitleMenu(_ group: AVMediaSelectionGroup) -> some View {
+    /// A Library file can get a subtitle from OpenSubtitles. Play now and extension videos cannot.
+    private var canSearchSubtitles: Bool {
+        guard let request, !session.isLiveStream else { return false }
+        return CargoSubtitleSearch.canSearch(libraryItemID: request.itemID)
+    }
+
+    /// System default, Off and the tracks of the stream, then Search Subtitles (cargo#481).
+    private func subtitleMenu(_ group: AVMediaSelectionGroup?) -> some View {
         Menu {
-            Button { chooseSubtitlePreference(.system) } label: {
-                subtitlePreferenceLabel("System default", selected: subtitlePreference == .system)
-            }
-            Button { chooseSubtitlePreference(.off) } label: {
-                subtitlePreferenceLabel("Off", selected: subtitlePreference == .off)
-            }
-            .disabled(!group.allowsEmptySelection)
-            ForEach(subtitleTracks) { track in
-                Button { chooseSubtitlePreference(.language(track.languageCode)) } label: {
-                    subtitlePreferenceLabel(track.title, selected: subtitlePreference == .language(track.languageCode))
+            if let group {
+                Button { chooseSubtitlePreference(.system) } label: {
+                    subtitlePreferenceLabel("System default", selected: subtitlePreference == .system)
                 }
+                Button { chooseSubtitlePreference(.off) } label: {
+                    subtitlePreferenceLabel("Off", selected: subtitlePreference == .off)
+                }
+                .disabled(!group.allowsEmptySelection)
+                ForEach(subtitleTracks) { track in
+                    Button { chooseSubtitlePreference(.language(track.languageCode)) } label: {
+                        subtitlePreferenceLabel(track.title, selected: subtitlePreference == .language(track.languageCode))
+                    }
+                }
+            }
+            if canSearchSubtitles {
+                Divider()
+                Button(CargoSubtitleSearch.menuTitle, systemImage: CargoSubtitleSearch.symbol, action: openSubtitleSearch)
+                    .disabled(!ready || reloadingForSubtitle)
             }
             if UIAccessibility.isClosedCaptioningEnabled {
                 Text("iPhone caption settings take priority when playback opens.")
@@ -484,6 +533,31 @@ struct CargoIOSMoviePlayerView: View {
         } label: {
             Label("Subtitles", systemImage: "captions.bubble")
                 .labelStyle(.iconOnly)
+        }
+    }
+
+    private func openSubtitleSearch() {
+        resumesAfterSearch = isPlaying
+        player?.pause()
+        showsSubtitleSearch = true
+    }
+
+    /// The resident saved a subtitle next to the file. A running stream cannot add a
+    /// track, so a new session at the same position carries it. The saved choice of
+    /// language makes the new player select it.
+    private func useSavedSubtitle(_ saved: CargoSubtitleGetResult) {
+        if let code = CargoPlaybackSubtitlePreference.languageCode(from: saved.language) {
+            subtitlePreferenceValue = CargoPlaybackSubtitlePreference.language(code).storageValue
+        }
+        let position = player?.currentTime().seconds ?? playhead
+        reloadingForSubtitle = true
+        showsSubtitleSearch = false
+        player?.pause()
+        Task {
+            if await onReload(position.isFinite ? position : 0) { return }
+            // No new session: the subtitle shows on the next play.
+            reloadingForSubtitle = false
+            player?.play()
         }
     }
 

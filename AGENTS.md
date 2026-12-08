@@ -454,6 +454,19 @@ it (`imdb-trivia-v3`), so a parser change that needs a new read raises it. The c
 checked against live IMDb: read `cargoctl connections tt0080684 --refresh` and `cargoctl logs` after a
 change to IMDb.
 
+## Subtitle search
+
+The players search OpenSubtitles through the resident (#481): `POST /v1/subtitles/search` and
+`/v1/subtitles/get` (`CargoSubtitleSearch.swift` in CargoRemoteKit, `CargoCoordinator+SubtitleSearch.swift`).
+The target is a playback session or a Library ID with season and episode. The list call is
+`searchSubtitles` in EasySubsKit (`../easysubs`), so a change there merges in that repo first. The pick
+lands next to the media file as `<name>.<code>.srt`; the code must be in `SubtitleLanguage.common`. A
+running HLS session cannot add a rendition, so the player saves the language as its subtitle choice and
+opens a new session at the same position through the recovery path (`onReload`, not counted in
+`maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts Search Subtitles in
+the transport bar, because the system owns its Subtitles menu. `cargoctl subtitles search|get` and MCP
+`cargo_subtitles` read the same routes.
+
 ## Digest and tonight
 
 `cargoctl digest` and `cargoctl tonight` (MCP `cargo_digest`, `cargo_tonight`)

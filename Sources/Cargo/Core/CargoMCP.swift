@@ -1375,6 +1375,35 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_subtitles",
+            description: "Search OpenSubtitles for the file of a library movie or episode, or get one result. search returns release names, hash or name match, download counts and file IDs; the language defaults to Cargo's subtitle setting. get downloads one file ID and saves it next to the media file as <name>.<code>.srt, the folder Fetch Subtitles writes to; a file of the same name is replaced, and every screen shows it on the next play. The resident makes every OpenSubtitles call.",
+            properties: [
+                "action": ["type": "string", "enum": ["search", "get"]],
+                "id": ["type": "string", "description": "Library ID (movie:... / show:...)."],
+                "season": ["type": "integer", "minimum": 0],
+                "episode": ["type": "integer", "minimum": 1],
+                "fileID": ["type": "integer", "minimum": 1, "description": "The file ID of a search result. Required for get."],
+                "language": ["type": "string", "description": "OpenSubtitles language code such as en, nl or pt-br. Optional."]
+            ],
+            required: ["action", "id"],
+            arguments: { input in
+                guard let action = input["action"] as? String, action == "search" || action == "get" else {
+                    throw InvalidArguments(message: "Choose search or get.")
+                }
+                guard let id = input["id"] as? String, !id.isEmpty else { throw InvalidArguments(message: "id is required.") }
+                var args = ["subtitles", action, id]
+                if action == "get" {
+                    guard let fileID = input["fileID"] as? Int, fileID > 0 else { throw InvalidArguments(message: "fileID is required for get.") }
+                    args.append(String(fileID))
+                }
+                if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
+                    args += ["--season", String(season), "--episode", String(episode)]
+                }
+                if let language = input["language"] as? String, !language.isEmpty { args += ["--lang", language] }
+                return args
+            }
+        ),
+        Tool(
             name: "cargo_watched",
             description: "Mark a title, or one episode, watched or unwatched. Watched removes the title from the Watchlist and starts its clean-up wait.",
             properties: [

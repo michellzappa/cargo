@@ -51,6 +51,23 @@ final class SubtitleService {
         return destination
     }
 
+    /// Every OpenSubtitles result in `language` for a video, to choose from (cargo#481).
+    func searchOpenSubtitles(for video: URL, language: String, credentials: OpenSubtitlesCredentials) async throws -> [SubtitleCandidate] {
+        try await client.searchSubtitles(for: video, language: language, credentials: credentials)
+    }
+
+    /// Downloads one result and saves it as `sidecarName` beside the video. A file of the
+    /// same name is replaced. Returns the saved file and whether it replaced one.
+    func saveOpenSubtitle(
+        fileID: Int, sidecarName: String, beside video: URL, credentials: OpenSubtitlesCredentials
+    ) async throws -> (url: URL, replaced: Bool) {
+        let data = try await client.download(fileID: fileID, credentials: credentials)
+        let destination = video.deletingLastPathComponent().appendingPathComponent(sidecarName)
+        let replaced = FileManager.default.fileExists(atPath: destination.path)
+        try data.write(to: destination, options: .atomic)
+        return (destination, replaced)
+    }
+
     func fetchFromOpenSubtitles(for video: URL, language: String, credentials: OpenSubtitlesCredentials) async -> Outcome {
         guard !Self.hasSubtitle(video) else { return .alreadyPresent }
         guard credentials.isComplete else { return .noCredentials }

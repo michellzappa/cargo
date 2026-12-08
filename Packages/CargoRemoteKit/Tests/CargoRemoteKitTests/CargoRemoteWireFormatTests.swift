@@ -360,6 +360,37 @@ final class CargoRemoteWireFormatTests: XCTestCase {
         XCTAssertEqual(try text(CargoTitleTriviaRequest(imdbID: "tt0111161", refresh: true)), fixtures["request"])
     }
 
+    func testSubtitleSearchKeepsItsWireFormat() throws {
+        let lines = try fixture("SubtitleSearchWire").split(separator: "\n").map { line -> (String, String) in
+            let text = String(line)
+            let split = try XCTUnwrap(text.range(of: "\": "))
+            return (String(text[text.index(after: text.startIndex)..<split.lowerBound]), String(text[split.upperBound...]))
+        }
+        let fixtures = Dictionary(uniqueKeysWithValues: lines)
+        XCTAssertEqual(fixtures.count, 6)
+        try assertRoundTrip(CargoSubtitleSearchRequest.self, try XCTUnwrap(fixtures["search"]), "search")
+        try assertRoundTrip(CargoSubtitleSearchRequest.self, try XCTUnwrap(fixtures["searchLibrary"]), "searchLibrary")
+        try assertRoundTrip(CargoSubtitleSearchResult.self, try XCTUnwrap(fixtures["result"]), "result")
+        try assertRoundTrip(CargoSubtitleSearchResult.self, try XCTUnwrap(fixtures["empty"]), "empty")
+        try assertRoundTrip(CargoSubtitleGetRequest.self, try XCTUnwrap(fixtures["get"]), "get")
+        try assertRoundTrip(CargoSubtitleGetResult.self, try XCTUnwrap(fixtures["saved"]), "saved")
+        func text<T: Encodable>(_ value: T) throws -> String { String(decoding: try encoder.encode(value), as: UTF8.self) }
+        let session = CargoSubtitleTarget(playbackSessionID: "abc123")
+        XCTAssertEqual(try text(CargoSubtitleSearchRequest(target: session, language: "en")), fixtures["search"])
+        XCTAssertEqual(try text(CargoSubtitleSearchRequest(
+            target: CargoSubtitleTarget(libraryItemID: "show-1", season: 2, episode: 4)
+        )), fixtures["searchLibrary"])
+        XCTAssertEqual(try text(CargoSubtitleSearchResult(
+            title: "Movie", fileName: "Movie (2020).mkv", language: "en",
+            languages: [CargoSubtitleLanguage(code: "en", name: "English"), CargoSubtitleLanguage(code: "nl", name: "Dutch")],
+            results: [CargoSubtitleCandidate(
+                fileID: 42, releaseName: "Movie.2020.1080p.BluRay", language: "en", match: .hash, downloads: 1234, hearingImpaired: false
+            )]
+        )), fixtures["result"])
+        XCTAssertEqual(try text(CargoSubtitleGetRequest(target: session, fileID: 42, language: "en")), fixtures["get"])
+        XCTAssertEqual(try text(CargoSubtitleGetResult(fileName: "Movie (2020).en.srt", language: "en", replaced: true)), fixtures["saved"])
+    }
+
     func testTitleConnectionsKeepTheirWireFormat() throws {
         let lines = try fixture("TitleConnectionsWire").split(separator: "\n").map { line -> (String, String) in
             let text = String(line)

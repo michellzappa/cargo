@@ -493,6 +493,25 @@ final class CargoClientModel {
         Task { try? await api.reportPlaybackHealth(report) }
     }
 
+    /// The subtitle search of the open player (cargo#481), on the resident of the session.
+    func subtitleSearchService(for session: CargoRemotePlaybackSession) -> CargoSubtitleSearchService {
+        let target = CargoSubtitleTarget(playbackSessionID: session.id)
+        return CargoSubtitleSearchService(
+            search: { [weak self] language in
+                guard let api = self?.playbackConnections[session.id]?.api ?? self?.api else {
+                    throw CargoRemoteAPIClient.ClientError.invalidResponse
+                }
+                return try await api.searchSubtitles(target, language: language)
+            },
+            get: { [weak self] fileID, language in
+                guard let api = self?.playbackConnections[session.id]?.api ?? self?.api else {
+                    throw CargoRemoteAPIClient.ClientError.invalidResponse
+                }
+                return try await api.getSubtitle(target, fileID: fileID, language: language)
+            }
+        )
+    }
+
     func libraryItemID(forPlayback session: CargoRemotePlaybackSession) -> String? {
         playbackConnections[session.id]?.target.itemID
     }

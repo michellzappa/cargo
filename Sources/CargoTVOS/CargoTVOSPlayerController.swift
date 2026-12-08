@@ -23,6 +23,9 @@ final class CargoTVOSPlayerController {
     var isReconnecting = false
     /// New sessions this player opened after the resident lost one.
     var recoveries = 0
+    /// True while a new session opens to add a downloaded subtitle (cargo#481).
+    /// The player then says "Adding subtitles" instead of "Reconnecting".
+    var isAddingSubtitles = false
     var bannerText: String?
     /// The sleep timer of this screen. A new controller starts with none,
     /// unless the model carries a timed one over from the last episode.
@@ -138,6 +141,14 @@ final class CargoTVOSPlayerController {
     func userSelectedMediaOption(_ selected: AVMediaSelectionOption?, in group: AVMediaSelectionGroup) {
         guard group == subtitleGroup else { return }
         rememberSubtitleSelection(selected)
+    }
+
+    /// Saves a language as the subtitle choice, so the next player selects its track.
+    func preferSubtitleLanguage(_ tag: String) {
+        guard let code = CargoPlaybackSubtitlePreference.languageCode(from: tag) else { return }
+        UserDefaults.standard.set(
+            CargoPlaybackSubtitlePreference.language(code).storageValue, forKey: CargoPlaybackSubtitlePreference.storageKey
+        )
     }
 
     private func rememberSubtitleSelection(_ selected: AVMediaSelectionOption?) {

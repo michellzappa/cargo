@@ -593,6 +593,12 @@ final class CargoRemoteAPIRouter {
         case "/v1/playback/markers":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await playbackMarkers(request, requestID: requestID)
+        case CargoSubtitleSearchRequest.path:
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await searchSubtitles(request, requestID: requestID)
+        case CargoSubtitleGetRequest.path:
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await getSubtitle(request, requestID: requestID)
         case let path where path.hasPrefix(CargoLocalVideoArt.apiPrefix):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             let name = String(path.dropFirst(CargoLocalVideoArt.apiPrefix.count))
@@ -1228,6 +1234,48 @@ final class CargoRemoteAPIRouter {
         await playbackSessions.revoke(id: session.id)
         let errors = recentPlaybackErrors.filter { $0.libraryItemID == payload.libraryItemID }.suffix(5)
         return success(check.with(recentErrors: Array(errors.reversed())), requestID: requestID)
+    }
+
+    /// The Library file of a subtitle request: the item of a running session, or the item it names.
+    private func subtitleFile(_ target: CargoSubtitleTarget) async throws -> (itemID: String, season: Int?, episode: Int?) {
+        guard target.isValid else {
+            throw CargoRemoteAPIError.badRequest("Name a playback session, or a Library item ID with an optional season and episode.")
+        }
+        if let sessionID = target.playbackSessionID {
+            guard let record = await playbackSessions.record(for: sessionID) else {
+                throw CargoRemoteAPIError.badRequest("The playback session ended. Open the title again.")
+            }
+            return (record.libraryItemID, record.season, record.episode)
+        }
+        return (target.libraryItemID ?? "", target.season, target.episode)
+    }
+
+    private func searchSubtitles(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 2048,
+              let payload = try? decoder.decode(CargoSubtitleSearchRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON subtitle target and an optional language.")
+        }
+        guard let provider = controller as? CargoSubtitleSearching else { throw CargoRemoteAPIError.notFound }
+        let file = try await subtitleFile(payload.target)
+        let result = try await provider.searchSubtitles(
+            itemID: file.itemID, season: file.season, episode: file.episode, language: payload.language
+        )
+        return success(result, requestID: requestID)
+    }
+
+    private func getSubtitle(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 2048,
+              let payload = try? decoder.decode(CargoSubtitleGetRequest.self, from: request.body),
+              payload.fileID > 0 else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON subtitle target, a file ID and an optional language.")
+        }
+        guard let provider = controller as? CargoSubtitleSearching else { throw CargoRemoteAPIError.notFound }
+        let file = try await subtitleFile(payload.target)
+        let result = try await provider.getSubtitle(
+            itemID: file.itemID, season: file.season, episode: file.episode, fileID: payload.fileID, language: payload.language
+        )
+        logger.notice("subtitle saved: \(result.fileName, privacy: .public)")
+        return success(result, requestID: requestID)
     }
 
     private func playbackMarkers(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

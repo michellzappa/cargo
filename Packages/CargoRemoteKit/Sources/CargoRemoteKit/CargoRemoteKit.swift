@@ -2581,6 +2581,23 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         )
     }
 
+    /// Searches OpenSubtitles through the resident for one Library file (cargo#481).
+    /// Nil language: the resident's subtitle setting. A hash and a name search can take a while.
+    public func searchSubtitles(_ target: CargoSubtitleTarget, language: String? = nil) async throws -> CargoSubtitleSearchResult {
+        guard target.isValid else { throw ClientError.invalidRequest }
+        return try await post(
+            String(CargoSubtitleSearchRequest.path.dropFirst()),
+            body: CargoSubtitleSearchRequest(target: target, language: language), timeout: 60
+        )
+    }
+
+    /// Gets one search result. The resident saves it next to the media file.
+    public func getSubtitle(_ target: CargoSubtitleTarget, fileID: Int, language: String?) async throws -> CargoSubtitleGetResult {
+        let request = CargoSubtitleGetRequest(target: target, fileID: fileID, language: language)
+        guard request.isValid else { throw ClientError.invalidRequest }
+        return try await post(String(CargoSubtitleGetRequest.path.dropFirst()), body: request, timeout: 60)
+    }
+
     /// One channel and one page of its uploads. Pass the token of the last page to read the next one.
     public func youtubeChannel(_ channel: String, pageToken: String? = nil) async throws -> CargoYouTubeChannelPage {
         guard CargoYouTubeChannelRef(channel) != nil else { throw ClientError.invalidRequest }

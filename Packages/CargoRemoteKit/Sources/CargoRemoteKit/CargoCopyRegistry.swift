@@ -157,6 +157,8 @@ public enum CargoEmptyList: String, CaseIterable, Sendable {
     case yearReview
     /// A Library title that the Library no longer has (Apple TV).
     case titleNotInLibrary
+    /// A subtitle search in the player with no result. `failure` carries the resident's reason.
+    case subtitleResults
 }
 
 /// What changes the text of an empty list. Every field is optional, so a list passes only what it knows.
@@ -299,6 +301,8 @@ extension CargoEmptyState {
             return CargoEmptyState(context.year.map { "No watches in \(String($0))" } ?? "No watches", nil, "chart.bar")
         case .titleNotInLibrary:
             return CargoEmptyState("Title not in the Library", nil, "film")
+        case .subtitleResults:
+            return CargoEmptyState("No subtitles found", context.failure, "captions.bubble")
         }
     }
 

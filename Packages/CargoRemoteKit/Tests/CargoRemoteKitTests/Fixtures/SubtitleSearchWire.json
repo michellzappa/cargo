@@ -1,0 +1,6 @@
+"search": {"language":"en","target":{"playbackSessionID":"abc123"}}
+"searchLibrary": {"target":{"episode":4,"libraryItemID":"show-1","season":2}}
+"result": {"fileName":"Movie (2020).mkv","language":"en","languages":[{"code":"en","name":"English"},{"code":"nl","name":"Dutch"}],"results":[{"downloads":1234,"fileID":42,"hearingImpaired":false,"language":"en","match":"hash","releaseName":"Movie.2020.1080p.BluRay"}],"title":"Movie"}
+"empty": {"fileName":"Movie (2020).mkv","language":"nl","languages":[],"reason":"No subtitle was found in the selected language.","results":[],"title":"Movie"}
+"get": {"fileID":42,"language":"en","target":{"playbackSessionID":"abc123"}}
+"saved": {"fileName":"Movie (2020).en.srt","language":"en","replaced":true}
