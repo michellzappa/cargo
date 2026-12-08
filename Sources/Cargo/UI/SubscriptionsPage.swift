@@ -23,7 +23,8 @@ final class SubscriptionsPageViewController: PageViewController {
     private lazy var checkNowButton = barButton("Check Now", action: #selector(checkAllNow))
 
     override var emptyState: EmptyState {
-        EmptyState(.following)
+        filter == .calendar && !coordinator.dashboardState.subscriptions.isEmpty
+            ? EmptyState(.followingCalendar) : EmptyState(.following)
     }
 
     override func leadingAccessoryView() -> NSView? { filterControl }
@@ -63,6 +64,17 @@ final class SubscriptionsPageViewController: PageViewController {
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let byID = Dictionary(subscriptions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let ledger = state.episodeLedger.map(CargoRemoteEpisodeLedgerEntry.init)
+        if filter == .calendar {
+            return CargoFollowingCalendar.days(
+                episodes: coordinator.dashboardUpcomingEpisodes,
+                schedule: coordinator.dashboardSubscriptionSchedule,
+                subscriptions: subscriptions.map(CargoRemoteSubscription.init)
+            ).map { day in
+                ListSection(title: day.title, rows: day.rows.compactMap { row in
+                    byID[row.entry.subscriptionID].map { calendarRow(row, subscription: $0) }
+                })
+            }
+        }
         return CargoFollowingList.sections(
             subscriptions: subscriptions.map(CargoRemoteSubscription.init),
             schedule: coordinator.dashboardSubscriptionSchedule,
@@ -88,6 +100,26 @@ final class SubscriptionsPageViewController: PageViewController {
             title: presentation.title,
             details: [presentation.episodeLine, presentation.airDateLine, presentation.freshness.text],
             badge: presentation.badge,
+            thumbnail: posterURL,
+            reservesPosterSlot: true,
+            primaryAction: open,
+            menuActions: [open] + menuActions(for: subscription)
+        )
+    }
+
+    /// One episode of the calendar. The day is the section, so the row shows no date.
+    private func calendarRow(_ row: CargoFollowingCalendarRow, subscription: Subscription) -> ListRow {
+        let entry = row.entry
+        let posterURL = entry.posterURL.flatMap(URL.init(string:))
+        let open = seriesAction(
+            title: entry.title, year: entry.year, imdbID: entry.imdbID, tmdbID: entry.tmdbID,
+            posterURL: posterURL
+        )
+        return ListRow(
+            id: "calendar-\(row.id)",
+            title: row.presentation.title,
+            details: [row.presentation.episodeLine],
+            badge: row.presentation.badge,
             thumbnail: posterURL,
             reservesPosterSlot: true,
             primaryAction: open,

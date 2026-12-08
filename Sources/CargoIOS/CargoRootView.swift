@@ -2340,19 +2340,44 @@ struct CargoSubscriptionsView: View {
         List {
             let subscriptions = sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.displayTitle })
                 .filter { !model.undoQueue.hides(.subscription($0.id)) }
-            // The sections and the filter come from `CargoFollowingList`, as on the Mac.
-            let sections = CargoFollowingList.sections(
-                subscriptions: subscriptions, schedule: model.snapshot?.subscriptionSchedule ?? [], filter: filter
-            )
-            ForEach(sections) { section in
-                Section(section.section.title) {
-                    ForEach(section.rows) { row in
-                        managedSubscriptionRow(row.subscription, schedule: row.schedule)
+            if filter == .calendar {
+                // The days and rows come from `CargoFollowingCalendar`, as on the Mac.
+                let days = CargoFollowingCalendar.days(
+                    episodes: model.snapshot?.upcomingEpisodes, schedule: model.snapshot?.subscriptionSchedule ?? [],
+                    subscriptions: subscriptions, isConnected: model.isConnected
+                )
+                let byID = Dictionary(subscriptions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                ForEach(days) { day in
+                    Section(day.title) {
+                        ForEach(day.rows) { row in
+                            if let subscription = byID[row.entry.subscriptionID] {
+                                calendarRow(row, subscription: subscription)
+                            }
+                        }
                     }
                 }
-            }
-            if model.snapshot != nil, sections.isEmpty {
-                CargoEmptyStateView(.following, CargoEmptyContext(isFiltered: !subscriptions.isEmpty))
+                if model.snapshot != nil, days.isEmpty {
+                    if subscriptions.isEmpty {
+                        CargoEmptyStateView(.following)
+                    } else {
+                        CargoEmptyStateView(.followingCalendar)
+                    }
+                }
+            } else {
+                // The sections and the filter come from `CargoFollowingList`, as on the Mac.
+                let sections = CargoFollowingList.sections(
+                    subscriptions: subscriptions, schedule: model.snapshot?.subscriptionSchedule ?? [], filter: filter
+                )
+                ForEach(sections) { section in
+                    Section(section.section.title) {
+                        ForEach(section.rows) { row in
+                            managedSubscriptionRow(row.subscription, schedule: row.schedule)
+                        }
+                    }
+                }
+                if model.snapshot != nil, sections.isEmpty {
+                    CargoEmptyStateView(.following, CargoEmptyContext(isFiltered: !subscriptions.isEmpty))
+                }
             }
         }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
@@ -2392,7 +2417,7 @@ struct CargoSubscriptionsView: View {
                             }
                         }
                     } label: {
-                        Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                        Image(systemName: filter == .calendar ? "calendar" : filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityLabel("Filter")
                     .accessibilityValue(filter.title)
@@ -2465,6 +2490,15 @@ struct CargoSubscriptionsView: View {
                 unsubscribe(subscription)
                 pauseOrResume(subscription)
             }
+    }
+
+    /// One episode of the calendar. It opens the series and has the same menu as the series row.
+    private func calendarRow(_ row: CargoFollowingCalendarRow, subscription: CargoRemoteSubscription) -> some View {
+        Button { openSeries(subscription) } label: {
+            CargoFollowingCalendarEpisodeRow(row: row)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { subscriptionMenu(subscription) }
     }
 
     @ViewBuilder private func subscriptionRow(_ subscription: CargoRemoteSubscription, schedule: CargoRemoteSubscriptionSchedule?) -> some View {
@@ -2640,6 +2674,33 @@ private struct CargoSubscriptionScheduleRow: View {
             }
         }
         .padding(.vertical, 3)
+    }
+}
+
+/// One episode of the Following calendar. The day is the section, so the row shows no date.
+private struct CargoFollowingCalendarEpisodeRow: View {
+    let row: CargoFollowingCalendarRow
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            CargoPosterImage(urlString: row.entry.posterURL)
+                .frame(width: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.presentation.title)
+                        .font(.headline)
+                    Spacer(minLength: 8)
+                    Text(row.presentation.badge.text)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(row.presentation.badge.tone.color)
+                }
+                Text(row.presentation.episodeLine)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
     }
 }
 

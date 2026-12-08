@@ -159,10 +159,11 @@ extension CargoCoordinator {
             if onlyIfMissing {
                 if subscriptionScheduleAttempts[identity.tmdbID] != nil { continue }
                 if let cached = state.metadata[cacheKey], cached.posterURL != nil,
-                   matchesSubscriptionMetadata(cached, tmdbID: identity.tmdbID, imdbID: identity.imdbID) { continue }
+                   matchesSubscriptionMetadata(cached, tmdbID: identity.tmdbID, imdbID: identity.imdbID),
+                   cached.nextEpisodeToAir?.seasonNumber == nil || cached.upcomingEpisodes != nil { continue }
             }
             subscriptionScheduleAttempts[identity.tmdbID] = Date()
-            let metadata: TMDBMetadata
+            var metadata: TMDBMetadata
             do {
                 metadata = try await client.tv(tmdbID: identity.tmdbID)
             } catch {
@@ -170,6 +171,7 @@ extension CargoCoordinator {
                 continue
             }
             guard matchesSubscriptionMetadata(metadata, tmdbID: identity.tmdbID, imdbID: identity.imdbID) else { continue }
+            metadata.upcomingEpisodes = await upcomingEpisodes(of: metadata, client: client)
             state.metadata[cacheKey] = metadata
             refreshed = true
             persistQuietly()
@@ -177,6 +179,18 @@ extension CargoCoordinator {
         }
         if !refreshed { scheduleChangeNotification() }
         if let firstError { throw firstError }
+    }
+
+    /// The episodes of the season that holds the next episode, from that episode on. One TMDB season call. A failed
+    /// call keeps only the next episode, so the calendar still shows it.
+    private func upcomingEpisodes(of metadata: TMDBMetadata, client: TMDBClient) async -> [TMDBEpisodeSchedule]? {
+        guard let next = metadata.nextEpisodeToAir, let season = next.seasonNumber else { return nil }
+        guard let listing = try? await client.imdbLiteSeason(tmdbID: metadata.tmdbID, season: season) else { return [next] }
+        let first = next.episodeNumber ?? 0
+        let episodes = listing.episodes.filter { $0.episodeNumber >= first }.map {
+            TMDBEpisodeSchedule(seasonNumber: $0.seasonNumber, episodeNumber: $0.episodeNumber, name: $0.title, airDate: $0.airDate)
+        }
+        return episodes.isEmpty ? [next] : episodes
     }
 
     private func matchesSubscriptionMetadata(_ metadata: TMDBMetadata, tmdbID: Int, imdbID: String) -> Bool {
@@ -220,63 +234,9 @@ extension CargoCoordinator {
             let metadata = subscriptionMetadata(tmdbID: tmdbID, imdbID: imdbID, in: state)
             let poster = metadata?.posterURL?.absoluteString ?? subscriptionPoster(tmdbID: tmdbID, imdbID: imdbID, in: state)
             let episode = metadata?.nextEpisodeToAir ?? metadata?.lastEpisodeToAir
-            let season = episode?.seasonNumber
-            let number = episode?.episodeNumber
-            let ledger = state.episodeLedger.first {
-                EpisodeLedgerEntry.normalizeIMDbID($0.imdbID) == EpisodeLedgerEntry.normalizeIMDbID(imdbID)
-                    && $0.season == season
-                    && $0.episode == number
-            }
-            let inLibrary: Bool
-            if let season, let number {
-                let (_, libraryIDs) = showIdentities(for: EpisodeLedgerEntry.normalizeIMDbID(imdbID))
-                inLibrary = state.libraryItems.contains {
-                    $0.kind == .show && libraryIDs.contains($0.id) && $0.episodes[season, default: []].contains(number)
-                }
-            } else {
-                inLibrary = false
-            }
-            let hasAired = episode?.airDate.map { Self.tmdbAirDateHasPassed($0, now: now) } ?? false
-            let showHasEnded = metadata?.nextEpisodeToAir == nil
-                && (metadata?.showStatus?.localizedCaseInsensitiveContains("ended") == true
-                    || metadata?.showStatus?.localizedCaseInsensitiveContains("canceled") == true)
-            let status: CargoRemoteKit.CargoRemoteScheduleStatus
-            if inLibrary {
-                status = .inLibrary
-            } else if let ledger {
-                switch ledger.state {
-                case .sent, .onPutIO: status = .queued
-                case .wanted, .searching, .noRelease: status = .waitingForRelease
-                case .downloaded: status = .downloaded
-                case .skipped: status = .skipped
-                }
-            } else if episode == nil {
-                status = .unavailable
-            } else if showHasEnded {
-                status = .ended
-            } else if episode?.airDate.map(Self.isValidTMDBAirDate) != true {
-                status = .dateUnknown
-            } else if hasAired {
-                status = .waitingForRelease
-            } else {
-                status = .scheduled
-            }
-
-            return CargoRemoteKit.CargoRemoteSubscriptionSchedule(
-                subscriptionID: subscription.id,
-                imdbID: imdbID,
-                tmdbID: tmdbID,
-                title: title,
-                year: year,
-                posterURL: poster,
-                showStatus: metadata?.showStatus,
-                season: season,
-                episode: number,
-                episodeTitle: episode?.name,
-                airDate: episode?.airDate,
-                status: status,
-                paused: subscription.paused,
-                scheduleUpdatedAt: metadata?.fetchedAt
+            return scheduleEntry(
+                subscription: subscription, imdbID: imdbID, tmdbID: tmdbID, title: title, year: year,
+                poster: poster, metadata: metadata, episode: episode, now: now
             )
         }
         .sorted { lhs, rhs in
@@ -287,6 +247,100 @@ extension CargoCoordinator {
             case (nil, nil): lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
             }
         }
+    }
+
+    /// Every announced episode of the followed series that airs today or later, one entry per episode, in air date
+    /// order: the Following calendar. A series without a season list gives its next episode.
+    func upcomingSubscriptionEpisodes(now: Date = Date()) -> [CargoRemoteKit.CargoRemoteSubscriptionSchedule] {
+        state.subscriptions.flatMap { subscription -> [CargoRemoteKit.CargoRemoteSubscriptionSchedule] in
+            guard case .series(let imdbID, let tmdbID, let title, let year) = subscription.kind,
+                  let metadata = subscriptionMetadata(tmdbID: tmdbID, imdbID: imdbID, in: state) else { return [] }
+            let poster = metadata.posterURL?.absoluteString ?? subscriptionPoster(tmdbID: tmdbID, imdbID: imdbID, in: state)
+            let episodes = metadata.upcomingEpisodes ?? [metadata.nextEpisodeToAir].compactMap { $0 }
+            return episodes.compactMap { episode in
+                guard let airDate = episode.airDate, Self.isValidTMDBAirDate(airDate),
+                      !Self.tmdbAirDateHasPassed(airDate, now: now) else { return nil }
+                return scheduleEntry(
+                    subscription: subscription, imdbID: imdbID, tmdbID: tmdbID, title: title, year: year,
+                    poster: poster, metadata: metadata, episode: episode, now: now
+                )
+            }
+        }
+        .sorted { lhs, rhs in
+            if lhs.airDate != rhs.airDate { return (lhs.airDate ?? "") < (rhs.airDate ?? "") }
+            let order = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+            if order != .orderedSame { return order == .orderedAscending }
+            return (lhs.season ?? 0, lhs.episode ?? 0) < (rhs.season ?? 0, rhs.episode ?? 0)
+        }
+    }
+
+    /// One schedule entry: the episode, joined with the ledger and the Library.
+    private func scheduleEntry(
+        subscription: Subscription, imdbID: String, tmdbID: Int, title: String, year: Int?, poster: String?,
+        metadata: TMDBMetadata?, episode: TMDBEpisodeSchedule?, now: Date
+    ) -> CargoRemoteKit.CargoRemoteSubscriptionSchedule {
+        let season = episode?.seasonNumber
+        let number = episode?.episodeNumber
+        let ledger = state.episodeLedger.first {
+            EpisodeLedgerEntry.normalizeIMDbID($0.imdbID) == EpisodeLedgerEntry.normalizeIMDbID(imdbID)
+                && $0.season == season
+                && $0.episode == number
+        }
+        let inLibrary: Bool
+        if let season, let number {
+            let (_, libraryIDs) = showIdentities(for: EpisodeLedgerEntry.normalizeIMDbID(imdbID))
+            inLibrary = state.libraryItems.contains {
+                $0.kind == .show && libraryIDs.contains($0.id) && $0.episodes[season, default: []].contains(number)
+            }
+        } else {
+            inLibrary = false
+        }
+        let hasAired = episode?.airDate.map { Self.tmdbAirDateHasPassed($0, now: now) } ?? false
+        let showHasEnded = metadata?.nextEpisodeToAir == nil
+            && (metadata?.showStatus?.localizedCaseInsensitiveContains("ended") == true
+                || metadata?.showStatus?.localizedCaseInsensitiveContains("canceled") == true)
+        let status: CargoRemoteKit.CargoRemoteScheduleStatus
+        if inLibrary {
+            status = .inLibrary
+        } else if let ledger {
+            switch ledger.state {
+            case .sent, .onPutIO: status = .queued
+            case .wanted, .searching, .noRelease: status = .waitingForRelease
+            case .downloaded: status = .downloaded
+            case .skipped: status = .skipped
+            }
+        } else if episode == nil {
+            status = .unavailable
+        } else if showHasEnded {
+            status = .ended
+        } else if episode?.airDate.map(Self.isValidTMDBAirDate) != true {
+            status = .dateUnknown
+        } else if hasAired {
+            status = .waitingForRelease
+        } else {
+            status = .scheduled
+        }
+
+        return CargoRemoteKit.CargoRemoteSubscriptionSchedule(
+            subscriptionID: subscription.id,
+            imdbID: imdbID,
+            tmdbID: tmdbID,
+            title: title,
+            year: year,
+            posterURL: poster,
+            showStatus: metadata?.showStatus,
+            season: season,
+            episode: number,
+            episodeTitle: episode?.name,
+            airDate: episode?.airDate,
+            status: status,
+            paused: subscription.paused,
+            scheduleUpdatedAt: metadata?.fetchedAt
+        )
+    }
+
+    var dashboardUpcomingEpisodes: [CargoRemoteKit.CargoRemoteSubscriptionSchedule]? {
+        isRemoteClientMode ? remoteClientSession.snapshot?.upcomingEpisodes : upcomingSubscriptionEpisodes()
     }
 
     var dashboardSubscriptionSchedule: [CargoRemoteKit.CargoRemoteSubscriptionSchedule] {
