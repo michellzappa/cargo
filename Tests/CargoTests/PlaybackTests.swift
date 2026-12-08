@@ -407,4 +407,17 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(stream.lastDelivery?.bytes, Int64(rangeBody.count))
         XCTAssertEqual(stream.lastFailureStatus, expired.statusCode)
     }
+
+    /// ffmpeg's null output must keep the source time base. With the default
+    /// 1/frame rate, frames of a copied HEVC fMP4 segment round to the same
+    /// time and the check reported a playable file as broken (cargo#196).
+    func testDecodeCheckKeepsTheSourceTimeBase() {
+        let arguments = CargoPlaybackSessionStore.decodeArguments(path: "/x/check_00000.mp4", limitSeconds: nil)
+        XCTAssertEqual(arguments, [
+            "-hide_banner", "-nostdin", "-v", "error", "-i", "/x/check_00000.mp4",
+            "-enc_time_base", "demux", "-f", "null", "-"
+        ])
+        let limited = CargoPlaybackSessionStore.decodeArguments(path: "/x/a.mp4", limitSeconds: 20)
+        XCTAssertEqual(Array(limited[6...7]), ["-t", "20.0"])
+    }
 }

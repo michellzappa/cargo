@@ -921,12 +921,24 @@ extension CargoPlaybackSessionStore {
         )
     }
 
-    /// Runs `ffmpeg -v error -i <url> -f null -` and returns its error lines.
+    /// The arguments of the decode check: `ffmpeg -v error -i <path> -f null -`.
+    /// `-enc_time_base demux` keeps the source time base for the null output.
+    /// Without it ffmpeg rounds each frame time to 1/frame rate. A copied HEVC
+    /// segment in fragmented MP4 has frame lengths of 3690 and 3780 ticks at
+    /// 90 kHz (the Matroska 1 ms grid), so two frames round to the same time and
+    /// the null muxer prints "non monotonically increasing dts" for frames that
+    /// decode without an error. The check then said playable false (cargo#196).
+    static func decodeArguments(path: String, limitSeconds: Double?) -> [String] {
+        var arguments = ["-hide_banner", "-nostdin", "-v", "error", "-i", path]
+        if let limitSeconds { arguments += ["-t", String(limitSeconds)] }
+        arguments += ["-enc_time_base", "demux", "-f", "null", "-"]
+        return arguments
+    }
+
+    /// Runs the decode check and returns ffmpeg's error lines.
     private static func decodeProblems(url: URL, limitSeconds: Double?) async -> [String] {
         guard let ffmpeg = TheaterMediaEngine.ffmpegPath() else { return ["FFmpeg is not installed on the resident."] }
-        var arguments = ["-hide_banner", "-nostdin", "-v", "error", "-i", url.path]
-        if let limitSeconds { arguments += ["-t", String(limitSeconds)] }
-        arguments += ["-f", "null", "-"]
+        let arguments = decodeArguments(path: url.path, limitSeconds: limitSeconds)
         return await Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: ffmpeg)

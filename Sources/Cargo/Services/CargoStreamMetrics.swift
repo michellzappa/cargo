@@ -147,12 +147,17 @@ struct CargoStreamTracker: Sendable {
     static let playerReportLifetime: TimeInterval = 45
 
     private var sessions: [String: (info: CargoStreamInfo, registeredAt: Date)] = [:]
+    /// Sessions whose stream already sent a first byte. A later stream of the
+    /// same session (after a pause longer than `idleLimit`) gets no start
+    /// time: the time since the create call is then the pause (cargo#196).
+    private var startedSessions: Set<String> = []
     private var streams: [String: Stream] = [:]
     /// Streams of a known session that ended since the last `takeFinished`.
     private var finished: [CargoPlaybackRun] = []
 
     mutating func register(session: String, info: CargoStreamInfo, now: Date) {
         sessions = sessions.filter { now.timeIntervalSince($0.value.registeredAt) < Self.sessionLifetime }
+        startedSessions = startedSessions.filter { sessions[$0] != nil }
         sessions[session] = (info, now)
     }
 
@@ -180,7 +185,10 @@ struct CargoStreamTracker: Sendable {
         stream.bytes += bytes
         stream.lastActivity = now
         stream.lastByte = now
-        if stream.firstByte == nil { stream.firstByte = now }
+        if stream.firstByte == nil {
+            stream.firstByte = now
+            if sessions[key] != nil { startedSessions.insert(key) }
+        }
         stream.window.add(bytes, at: now)
         streams[key] = stream
     }
@@ -229,7 +237,7 @@ struct CargoStreamTracker: Sendable {
 
     private func newStream(key: String, info: CargoStreamInfo, now: Date) -> Stream {
         var stream = Stream(info: info, startedAt: now, lastActivity: now)
-        stream.registeredAt = sessions[key]?.registeredAt
+        stream.registeredAt = startedSessions.contains(key) ? nil : sessions[key]?.registeredAt
         return stream
     }
 

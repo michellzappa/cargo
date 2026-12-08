@@ -48,4 +48,31 @@ final class CargoPlaybackReportTests: XCTestCase {
         XCTAssertEqual(CargoPlaybackReport.percentile([1, 2, 3, 4], 0.95), 4)
         XCTAssertEqual(CargoPlaybackReport.percentile([5], 0.5), 5)
     }
+
+    /// A pause longer than the idle limit splits one session into two runs. The
+    /// second run measured the pause as its start time (1241 s on 2026-12-08).
+    func testRunsOfOneSessionJoinAndOnlyTheFirstRunHasAStartTime() {
+        let first = record("s1", minutes: 20, start: 0.2, endOffset: -3600)
+        let resumed = record("s1", minutes: 30, start: 1241, stalls: 1, error: "late")
+        let other = record("s2", minutes: 10, start: 0.4)
+        let report = CargoPlaybackReport.make(
+            records: [resumed, other, first], since: base.addingTimeInterval(-86_400)
+        )
+        XCTAssertEqual(report.sessions, 2)
+        XCTAssertEqual(report.hours, 1, accuracy: 0.001)
+        XCTAssertEqual(report.p95StartSeconds, 0.4)
+        XCTAssertEqual(report.medianStartSeconds, 0.2)
+        XCTAssertEqual(report.stalls, 1)
+        XCTAssertEqual(report.worst.map(\.id), ["s1"])
+        XCTAssertEqual(report.worst.first?.startSeconds, 0.2)
+        XCTAssertEqual(report.worst.first?.lastError, "late")
+    }
+
+    func testLaterRunWhoseFirstRunIsOutsideTheRangeHasNoStartTime() {
+        let first = record("s1", minutes: 20, start: 0.2, endOffset: -86_400 * 3)
+        let resumed = record("s1", minutes: 30, start: 900)
+        let report = CargoPlaybackReport.make(records: [first, resumed], since: base.addingTimeInterval(-86_400))
+        XCTAssertEqual(report.sessions, 1)
+        XCTAssertNil(report.medianStartSeconds)
+    }
 }
