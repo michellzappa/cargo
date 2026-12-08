@@ -38,10 +38,48 @@ enum CargoDiscoverYearPreset: CaseIterable, Hashable, Sendable {
     }
 }
 
+/// A runtime preset for the Discover filter menu.
+enum CargoDiscoverRuntimePreset: CaseIterable, Hashable, Sendable {
+    case any, under90, feature90to150, long150Plus
+
+    var title: String {
+        switch self {
+        case .any: "Any length"
+        case .under90: "Under 90 min"
+        case .feature90to150: "90 to 150 min"
+        case .long150Plus: "150+ min"
+        }
+    }
+
+    var range: (min: Int?, max: Int?) {
+        switch self {
+        case .any: (nil, nil)
+        case .under90: (nil, 89)
+        case .feature90to150: (90, 150)
+        case .long150Plus: (151, nil)
+        }
+    }
+
+    static func matching(_ filters: CargoDiscoverFilters) -> CargoDiscoverRuntimePreset? {
+        allCases.first {
+            let range = $0.range
+            return range.min == filters.minRuntime && range.max == filters.maxRuntime
+        }
+    }
+}
+
+struct CargoDiscoverCodeOption: Hashable, Identifiable, Sendable {
+    let code: String
+    let name: String
+
+    var id: String { code }
+}
+
 /// One removable item in the active source and filter row.
 struct CargoDiscoverChip: Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
-        case source, genre, year, rating, hideInLibrary, hideOnWatchlist, showWatched
+        case source, genre, keyword, year, runtime, rating, language, country, freeOnly, sortBy
+        case hideInLibrary, hideOnWatchlist, showWatched
     }
 
     let kind: Kind
@@ -75,6 +113,7 @@ final class CargoDiscoverBrowser {
     private(set) var source: CargoDiscoverQuerySource
     private(set) var filters: CargoDiscoverFilters
     private(set) var genreName: String?
+    private(set) var keywordName: String?
     var searchText: String
     /// Bring watched titles back into Discover. Not Interested titles stay hidden. Kept across launches.
     private(set) var showWatched: Bool
@@ -85,11 +124,39 @@ final class CargoDiscoverBrowser {
     /// The resident's extensions. Nil until the page passes them, so a remembered extension catalog stays
     /// until the list is known. Empty: no extension, so the source menu has no extension catalogs.
     private(set) var extensions: [CargoRemoteExtensionSummary]?
+    private(set) var myServices: [CargoMyService] = []
+    private(set) var savedViews: [CargoSavedDiscoverView] = []
+    private(set) var customNetworks: [CargoTVNetwork] = []
+    private(set) var region: String?
+    @ObservationIgnored private var hasLoadedMyServices = false
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let currentYear: Int
 
     static let ratingChoices: [Double?] = [nil, 6, 7, 8]
+    static let languageChoices: [CargoDiscoverCodeOption] = [
+        .init(code: "en", name: "English"),
+        .init(code: "es", name: "Spanish"),
+        .init(code: "fr", name: "French"),
+        .init(code: "de", name: "German"),
+        .init(code: "pt", name: "Portuguese"),
+        .init(code: "it", name: "Italian"),
+        .init(code: "ja", name: "Japanese"),
+        .init(code: "ko", name: "Korean"),
+        .init(code: "zh", name: "Chinese")
+    ]
+    static let countryChoices: [CargoDiscoverCodeOption] = [
+        .init(code: "US", name: "United States"),
+        .init(code: "GB", name: "United Kingdom"),
+        .init(code: "BR", name: "Brazil"),
+        .init(code: "NL", name: "Netherlands"),
+        .init(code: "FR", name: "France"),
+        .init(code: "DE", name: "Germany"),
+        .init(code: "JP", name: "Japan"),
+        .init(code: "KR", name: "South Korea"),
+        .init(code: "IT", name: "Italy"),
+        .init(code: "ES", name: "Spain")
+    ]
     static let defaultsKeyPrefix = "cargo.discover.lastSource."
     static let showWatchedKey = "cargo.discover.showWatched"
 
@@ -138,6 +205,8 @@ final class CargoDiscoverBrowser {
     func fits(_ candidate: CargoDiscoverQuerySource) -> Bool {
         guard candidate.isOffered(for: kind) else { return false }
         switch candidate {
+        case .myServices:
+            return !hasLoadedMyServices || !myServices.isEmpty
         case .streamer(let id, _):
             return streamers[kind].map { $0.isEmpty || $0.contains { $0.providerID == id } } ?? true
         case .extensionCatalog(let extensionID, let catalogID, _):
@@ -148,6 +217,43 @@ final class CargoDiscoverBrowser {
             }
         default: return true
         }
+    }
+
+    func setMyServices(_ list: [CargoMyService]) {
+        hasLoadedMyServices = true
+        myServices = list
+        if case .myServices = source, list.isEmpty { source = .trending }
+    }
+
+    func setSavedViews(_ list: [CargoSavedDiscoverView]) {
+        savedViews = list
+    }
+
+    func setCustomNetworks(_ list: [CargoTVNetwork]) {
+        customNetworks = list
+    }
+
+    func setRegion(_ value: String?) {
+        region = value
+    }
+
+    var networkCountries: [CargoTVNetworks.Country] {
+        CargoTVNetworks.withCustom(customNetworks, region: region)
+    }
+
+    var splitStreamers: (mine: [CargoDiscoverStreamer], others: [CargoDiscoverStreamer]) {
+        CargoServicesConfig.split(streamers[kind] ?? [], mine: myServices)
+    }
+
+    func applySavedView(_ view: CargoSavedDiscoverView) {
+        kind = view.query.kind
+        source = view.query.source
+        filters = view.query.filters
+        genreName = filters.genreID.flatMap { id in genres.first { $0.id == id }?.name }
+        keywordName = nil
+        searchText = view.query.searchText
+        setShowWatched(view.query.showWatched)
+        remember(source, for: kind)
     }
 
     func setStreamers(_ list: [CargoDiscoverStreamer], for kind: CargoDiscoverKind) {
@@ -180,6 +286,11 @@ final class CargoDiscoverBrowser {
         genreName = id == nil ? nil : name
     }
 
+    func setKeyword(id: Int?, name: String?) {
+        filters.keywordID = id
+        keywordName = id == nil ? nil : name
+    }
+
     var yearPreset: CargoDiscoverYearPreset? {
         CargoDiscoverYearPreset.matching(filters, currentYear: currentYear)
     }
@@ -190,7 +301,30 @@ final class CargoDiscoverBrowser {
         filters.yearTo = range.to
     }
 
+    var runtimePreset: CargoDiscoverRuntimePreset? {
+        CargoDiscoverRuntimePreset.matching(filters)
+    }
+
+    func setRuntime(_ preset: CargoDiscoverRuntimePreset) {
+        let range = preset.range
+        filters.minRuntime = range.min
+        filters.maxRuntime = range.max
+    }
+
     func setMinRating(_ rating: Double?) { filters.minRating = rating }
+
+    func setOriginalLanguage(_ code: String?) {
+        let trimmed = code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        filters.originalLanguage = trimmed.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func setOriginCountry(_ code: String?) {
+        let trimmed = code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        filters.originCountry = trimmed.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func setFreeOnly(_ value: Bool) { filters.freeOnly = value }
+    func setSortBy(_ value: CargoDiscoverSort?) { filters.sortBy = value }
     func setHideInLibrary(_ value: Bool) { filters.hideInLibrary = value }
     func setHideOnWatchlist(_ value: Bool) { filters.hideOnWatchlist = value }
 
@@ -204,6 +338,7 @@ final class CargoDiscoverBrowser {
         source = .trending
         filters = CargoDiscoverFilters()
         genreName = nil
+        keywordName = nil
         remember(source, for: kind)
     }
 
@@ -215,10 +350,24 @@ final class CargoDiscoverBrowser {
         var chips: [CargoDiscoverChip] = []
         if source != .trending { chips.append(.init(kind: .source, label: Self.sourceTitle(source))) }
         if filters.genreID != nil { chips.append(.init(kind: .genre, label: genreName ?? "Genre")) }
+        if let keywordID = filters.keywordID {
+            chips.append(.init(kind: .keyword, label: keywordName ?? "Keyword #\(keywordID)"))
+        }
         if filters.yearFrom != nil || filters.yearTo != nil {
             chips.append(.init(kind: .year, label: yearPreset?.title ?? yearLabel))
         }
+        if filters.minRuntime != nil || filters.maxRuntime != nil {
+            chips.append(.init(kind: .runtime, label: runtimePreset?.title ?? runtimeLabel))
+        }
         if let rating = filters.minRating { chips.append(.init(kind: .rating, label: "Rating \(Int(rating))+")) }
+        if let language = filters.originalLanguage {
+            chips.append(.init(kind: .language, label: Self.languageName(for: language)))
+        }
+        if let country = filters.originCountry {
+            chips.append(.init(kind: .country, label: Self.countryName(for: country)))
+        }
+        if filters.freeOnly { chips.append(.init(kind: .freeOnly, label: "Free to watch")) }
+        if let sortBy = filters.sortBy { chips.append(.init(kind: .sortBy, label: "Sort: \(sortBy.title)")) }
         if filters.hideInLibrary { chips.append(.init(kind: .hideInLibrary, label: "Hide in Library")) }
         if filters.hideOnWatchlist { chips.append(.init(kind: .hideOnWatchlist, label: "Hide on Watchlist")) }
         if showWatched { chips.append(.init(kind: .showWatched, label: "Showing Watched")) }
@@ -229,8 +378,14 @@ final class CargoDiscoverBrowser {
         switch chip.kind {
         case .source: select(.trending)
         case .genre: setGenre(id: nil, name: nil)
+        case .keyword: setKeyword(id: nil, name: nil)
         case .year: setYear(.any)
+        case .runtime: setRuntime(.any)
         case .rating: setMinRating(nil)
+        case .language: setOriginalLanguage(nil)
+        case .country: setOriginCountry(nil)
+        case .freeOnly: setFreeOnly(false)
+        case .sortBy: setSortBy(nil)
         case .hideInLibrary: setHideInLibrary(false)
         case .hideOnWatchlist: setHideOnWatchlist(false)
         case .showWatched: setShowWatched(false)
@@ -246,18 +401,40 @@ final class CargoDiscoverBrowser {
         }
     }
 
+    private var runtimeLabel: String {
+        switch (filters.minRuntime, filters.maxRuntime) {
+        case (let min?, let max?): "\(min) to \(max) min"
+        case (let min?, nil): "\(min)+ min"
+        case (nil, let max?): "Up to \(max) min"
+        case (nil, nil): ""
+        }
+    }
+
+    static func languageName(for code: String) -> String {
+        let normalized = code.lowercased()
+        return languageChoices.first { $0.code == normalized }?.name ?? normalized.uppercased()
+    }
+
+    static func countryName(for code: String) -> String {
+        let normalized = code.uppercased()
+        return countryChoices.first { $0.code == normalized }?.name ?? normalized
+    }
+
     // MARK: Source menu
 
     var sourceGroups: [CargoDiscoverSourceGroup] {
         func item(_ source: CargoDiscoverQuerySource) -> CargoDiscoverSourceItem {
             .init(source: source, title: Self.sourceTitle(source), isSelected: source == self.source)
         }
-        let feeds: [CargoDiscoverQuerySource] = [.trending, .new, .topRated, .premieres, .onTheAir, .returning]
+        var feeds: [CargoDiscoverQuerySource] = [.trending, .forYou]
+        if !myServices.isEmpty { feeds.append(.myServices) }
+        feeds += [.free, .new, .topRated, .premieres, .onTheAir, .returning]
         var groups = [CargoDiscoverSourceGroup(title: "Feeds", items: feeds.filter(fits).map(item))]
         if kind == .movie {
             groups.append(.init(title: "Charts", items: CargoDiscoverChart.allCases.map { item(.chart($0)) }))
         }
-        let streamerItems = (streamers[kind] ?? []).map { item(.streamer(providerID: $0.providerID, name: $0.name)) }
+        let orderedStreamers = splitStreamers.mine + splitStreamers.others
+        let streamerItems = orderedStreamers.map { item(.streamer(providerID: $0.providerID, name: $0.name)) }
         if !streamerItems.isEmpty { groups.append(.init(title: "Streamers", items: streamerItems)) }
         // One group per extension, named after it. With no extension there is no group.
         for summary in extensions ?? [] {
@@ -273,10 +450,14 @@ final class CargoDiscoverBrowser {
         case .trending: "Trending"
         case .new: "New"
         case .topRated: "Top rated"
+        case .myServices: "On My Services"
+        case .free: "Free to watch"
+        case .forYou: "For You"
         case .premieres: "Premieres"
         case .onTheAir: "On the air"
         case .returning: "Returning from your library"
         case .chart(let chart): chart.title
+        case .collection(_, let name): name.isEmpty ? "Collection" : name
         case .streamer(_, let name): name
         case .genre(_, let name): name
         case .company(let company): company.name
@@ -295,10 +476,14 @@ final class CargoDiscoverBrowser {
         case .trending: return "Trending \(kind.title)"
         case .new: return "New \(kind.title)"
         case .topRated: return "Top rated \(kind.title)"
+        case .myServices: return "\(kind.title) on My Services"
+        case .free: return "Free \(kind.title)"
+        case .forYou: return "For You · \(kind.title)"
         case .premieres: return "Premieres"
         case .onTheAir: return "\(kind.title) on the air"
         case .returning: return "Returning from your library"
         case .chart(let chart): return chart.title
+        case .collection(_, let name): return name.isEmpty ? "Collection" : name
         case .streamer(_, let name): return "\(kind.title) on \(name)"
         case .genre(_, let name): return "\(name) \(kind.title)"
         case .company(let company): return company.name
@@ -340,10 +525,10 @@ final class CargoDiscoverBrowser {
 }
 
 extension CargoDiscoverQuerySource {
-    /// Genre, company and person sources open from a title or a person. They show as the active source.
+    /// Genre, company, person and collection sources open from a title, person or search. They show as the active source.
     var isBrowse: Bool {
         switch self {
-        case .genre, .company, .person: true
+        case .genre, .company, .person, .collection: true
         default: false
         }
     }

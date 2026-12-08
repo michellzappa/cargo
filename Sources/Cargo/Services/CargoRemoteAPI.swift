@@ -670,6 +670,33 @@ final class CargoRemoteAPIRouter {
         case "/v1/discover/streamers":
             let payload = try imdbLiteRequest(CargoDiscoverStreamersRequest.self, from: request)
             return success(try await controller.discoverStreamers(kind: payload.kind), requestID: requestID)
+        case "/v1/discover/keywords":
+            let payload = try imdbLiteRequest(CargoDiscoverLookupRequest.self, from: request)
+            return success(try await discoverExtraProvider().discoverKeywords(query: payload.query), requestID: requestID)
+        case "/v1/discover/collections":
+            let payload = try imdbLiteRequest(CargoDiscoverLookupRequest.self, from: request)
+            return success(try await discoverExtraProvider().discoverCollections(query: payload.query), requestID: requestID)
+        case "/v1/discover/networks":
+            let payload = try imdbLiteRequest(CargoDiscoverNetworksRequest.self, from: request)
+            return success(try await discoverExtraProvider().discoverNetworks(query: payload.query), requestID: requestID)
+        case "/v1/discover/views":
+            let payload = try imdbLiteRequest(CargoSavedDiscoverViewRequest.self, from: request, maxBytes: 16_384)
+            let result = try await discoverExtraProvider().discoverSavedViews(payload)
+            if payload.action != .list { eventFeed.publish() }
+            return success(result, requestID: requestID)
+        case "/v1/discover/custom-networks":
+            let payload = try imdbLiteRequest(CargoCustomNetworkRequest.self, from: request)
+            let result = try await discoverExtraProvider().discoverCustomNetworks(payload)
+            if payload.action != .list { eventFeed.publish() }
+            return success(result, requestID: requestID)
+        case "/v1/discover/recommendations":
+            let payload = try imdbLiteRequest(CargoDiscoverRecommendationsRequest.self, from: request)
+            return success(
+                try await discoverExtraProvider().discoverRecommendations(
+                    kind: payload.kind, showWatched: payload.showWatched, clientID: clientID
+                ),
+                requestID: requestID
+            )
         case "/v1/services":
             _ = try imdbLiteRequest([String: String].self, from: request)
             return success(try await servicesProvider().servicesConfig(), requestID: requestID)
@@ -867,6 +894,13 @@ final class CargoRemoteAPIRouter {
 
     private func servicesProvider() throws -> CargoRemoteServicesProviding {
         guard let provider = controller as? CargoRemoteServicesProviding else {
+            throw CargoRemoteAPIError.metadataUnavailable
+        }
+        return provider
+    }
+
+    private func discoverExtraProvider() throws -> CargoDiscoverExtraProviding {
+        guard let provider = controller as? CargoDiscoverExtraProviding else {
             throw CargoRemoteAPIError.metadataUnavailable
         }
         return provider

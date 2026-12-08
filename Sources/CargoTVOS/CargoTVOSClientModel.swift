@@ -890,6 +890,20 @@ final class CargoTVOSClientModel {
         try await connectedAPI().discover(query)
     }
 
+    var savedDiscoverViews: [CargoSavedDiscoverView] {
+        snapshot?.savedDiscoverViews ?? []
+    }
+
+    var customTVNetworks: [CargoTVNetwork] {
+        snapshot?.customTVNetworks ?? []
+    }
+
+    func discoverRecommendations(
+        kind: CargoDiscoverKind, showWatched: Bool = false
+    ) async throws -> CargoDiscoverRecommendationsResponse {
+        try await connectedAPI().discoverRecommendations(kind: kind, showWatched: showWatched)
+    }
+
     // MARK: Extensions (ADR 0004)
 
     /// The transport of the shared extension action sheet: the resident's extension routes.

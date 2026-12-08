@@ -17,13 +17,16 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Discover rows: Trending, New and Top Rated | ✓ | ✓ | ✓ | ✓ |  |
+| Discover rows: Trending, For You, On My Services, Free, New and Top Rated | ✓ | ✓ | ✓ | ✓ |  |
 | TV sections: Returning from your library, Premieres and On the air | ✓ | ✓ | ✓ | ✓ |  |
 | Discover charts: IMDb MovieMeter and Top 250, Rotten Tomatoes, Trakt, YTS | ✓ | ✓ | – | ✓ | Apple TV has the IMDb Top 250 row only. |
-| Filter Discover by genre, year and rating | ✓ | ✓ | – | ✓ | Apple TV has the Show Watched toggle only. |
+| Filter Discover by genre, keyword, year, runtime, rating, language, country, Free to watch, and sort | ✓ | ✓ | – | ✓ | Apple TV has the Show Watched toggle only. |
 | Discover hides watched and Not Interested titles, with Show Watched | ✓ | ✓ | ✓ | ✓ |  |
-| Browse by streaming service | ✓ | ✓ | ✓ | ✓ | Apple TV lists My services first in the Streaming sidebar section, then every service of the region. |
-| Browse TV networks by country | – | – | ✓ | ✓ | United Kingdom, Brazil and United States networks. The resident's region comes first. |
+| Browse by streaming service | ✓ | ✓ | ✓ | ✓ | Full regional TMDB streaming catalog ordered by regional priority with My Services pinned first. |
+| Browse TV networks by country plus custom TMDB networks | ✓ | ✓ | ✓ | ✓ | United Kingdom, Brazil and United States curated networks (resident region first) plus custom networks added by TMDB network ID. |
+| Saved Discover views and Apple TV Home pins | ✓ | ✓ | ✓ | ✓ | Mac, iPhone, cargoctl and MCP save, browse and remove views; Apple TV shows views per kind on Discover and pinned views on Home. |
+| Private on-resident Movie and TV recommendations | ✓ | ✓ | ✓ | ✓ | Builds For You feeds and Because you watched, person, and studio shelves from viewing history on the resident. |
+| Browse TMDB movie collections and franchises | ✓ | ✓ | – | ✓ | Movies only; Apple TV opens collections through Saved Discover Views. |
 | Browse by production company | ✓ | ✓ | – | ✓ |  |
 | Browse people and their filmographies | ✓ | ✓ | – | ✓ |  |
 | Discover list view that compares titles | ○ | ✓ | – | – | cargo#46 |

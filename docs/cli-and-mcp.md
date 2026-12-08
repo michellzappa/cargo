@@ -28,8 +28,11 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 
 ### Discover, metadata, trivia, connections, Watchlist, and Import from Link
 
-- `cargoctl discover`: run the same query as Discover (`--kind movie|tv`, `--source trending|new|top|premieres|ontheair|returning|chart:<name>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>|extension:<extension id>:<catalog id>`, `--genre`, `--from`, `--to`, `--min-rating`, `--hide-library`, `--hide-watchlist`, `--show-watched`, `--search`, `--page`)
-- `cargoctl discover streamers [--kind movie|tv]` and `cargoctl discover networks`: regional streaming services and UK/BR/US TV networks with their IDs
+- `cargoctl discover`: run the same query as Discover (`--kind movie|tv`, `--source trending|new|top|my-services|free|for-you|premieres|ontheair|returning|chart:<name>|collection:<id>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>|extension:<extension id>:<catalog id>`, `--genre`, `--keyword`, `--country`, `--language`, `--from`, `--to`, `--min-runtime`, `--max-runtime`, `--min-rating`, `--free`, `--sort popularity|rating|newest|oldest`, `--hide-library`, `--hide-watchlist`, `--show-watched`, `--search`, `--page`)
+- `cargoctl discover streamers [--kind movie|tv]` and `cargoctl discover networks [--search <text-or-id>]`: full regional TMDB streaming services by regional priority and UK/BR/US + custom TV networks (`discover network add <id> [--name <name>] | remove <id>`)
+- `cargoctl discover keywords <query>` and `cargoctl discover collections <query>`: search TMDB keywords and movie collections
+- `cargoctl discover views`, `discover view save <name> [--id <id>] [--pin] [flags...]`, `discover view remove <id>`: list, save (optionally pinned to Apple TV Home), or remove saved Discover views
+- `cargoctl discover recommendations [--kind movie|tv] [--show-watched]`: private on-resident recommendation sections from viewing history
 - `cargoctl imdb-lite ...`: inspect TMDB title details, seasons, search, genres, companies, people, recent, trending, and Cargo watchlist bookmarks (`bookmarks`, `save`, `remove`)
 - `cargoctl title-state <key>` and `cargoctl trivia <imdb-id> [--refresh]`: inspect one title's full state or cached IMDb trivia
 - `cargoctl connections <imdb-id> [--refresh]`: the IMDb movie connections of one title (follows, followed by, references, spoofs, edited into, and so on), grouped by category, each item with its IMDb ID. The resident caches them 7 days, like trivia
@@ -130,7 +133,7 @@ pbpaste | cargoctl youtube key set
 
 ## MCP server (`cargo-mcp`)
 
-`cargo-mcp` exposes all 78 tools to local MCP clients (such as Claude Desktop, Claude Code, or other stdio MCP hosts) over newline-delimited JSON-RPC. Each tool maps directly to `cargoctl` through the same shared implementation.
+`cargo-mcp` exposes all 82 tools to local MCP clients (such as Claude Desktop, Claude Code, or other stdio MCP hosts) over newline-delimited JSON-RPC. Each tool maps directly to `cargoctl` through the same shared implementation.
 
 For safety, `cargo_settings` cannot read or change Keychain secrets (use `cargoctl settings secret` in a terminal), and `cargo_paired_devices` lists paired devices without revoking them (use `cargoctl devices revoke`). `cargo_extensions` lists, refreshes and adds an extension without a token on this Mac only. It also reads a catalog (`catalog`), lists the options of a title action (`options`) and runs one (`run`). It cannot set a token or remove an extension (use `cargoctl extensions add <url> --token` and `cargoctl extensions remove`).
 
@@ -149,7 +152,7 @@ Configure your MCP client to run `~/.local/bin/cargo-mcp`:
 Available tools:
 
 - **Status, activity, and curation:** `cargo_status`, `cargo_list`, `cargo_state`, `cargo_activity`, `cargo_digest`, `cargo_tonight`
-- **Discover, metadata, and Watchlist:** `cargo_discover`, `cargo_discover_streamers`, `cargo_discover_networks`, `cargo_imdb_lite_title`, `cargo_imdb_lite_season`, `cargo_imdb_lite_search`, `cargo_imdb_lite_companies`, `cargo_imdb_lite_genres`, `cargo_imdb_lite_recent`, `cargo_imdb_lite_trending`, `cargo_imdb_lite_people`, `cargo_imdb_lite_bookmarks`, `cargo_title_state`, `cargo_title_trivia`, `cargo_title_connections`, `cargo_not_interested`, `cargo_history`, `cargo_watched`, `cargo_viewing_entry`, `cargo_diary`, `cargo_list_import`
+- **Discover, metadata, and Watchlist:** `cargo_discover`, `cargo_discover_streamers`, `cargo_discover_networks`, `cargo_discover_views`, `cargo_discover_recommendations`, `cargo_discover_lookup`, `cargo_imdb_lite_title`, `cargo_imdb_lite_season`, `cargo_imdb_lite_search`, `cargo_imdb_lite_companies`, `cargo_imdb_lite_genres`, `cargo_imdb_lite_recent`, `cargo_imdb_lite_trending`, `cargo_imdb_lite_people`, `cargo_imdb_lite_bookmarks`, `cargo_title_state`, `cargo_title_trivia`, `cargo_title_connections`, `cargo_not_interested`, `cargo_history`, `cargo_watched`, `cargo_viewing_entry`, `cargo_diary`, `cargo_list_import`
 - **My services:** `cargo_services`, `cargo_availability`, `cargo_watchlist_services`
 - **YouTube:** `cargo_youtube_status`, `cargo_youtube_search`, `cargo_youtube_video`, `cargo_youtube_channel`, `cargo_youtube_discover`, `cargo_youtube_feedback`, `cargo_youtube_seeds`, `cargo_youtube_seed_add`, `cargo_youtube_seed_remove`, `cargo_youtube_play`, `cargo_youtube_get`, `cargo_youtube_jobs`, `cargo_youtube_follow`, `cargo_youtube_unfollow`, `cargo_youtube_following`
 - **Library and clean-up:** `cargo_library`, `cargo_shelves`, `cargo_disk`, `cargo_cleanup`, `cargo_health`, `cargo_trash`

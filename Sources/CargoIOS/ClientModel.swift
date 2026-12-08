@@ -600,6 +600,44 @@ final class CargoClientModel {
         return try await api.discoverStreamers(kind: kind)
     }
 
+    func discoverKeywords(query: String) async throws -> [CargoDiscoverKeyword] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discoverKeywords(query: query)
+    }
+
+    func discoverCollections(query: String) async throws -> [CargoDiscoverCollection] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discoverCollections(query: query)
+    }
+
+    func discoverNetworks(query: String? = nil) async throws -> CargoDiscoverNetworksResponse {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discoverNetworks(query: query)
+    }
+
+    @discardableResult
+    func discoverSavedViews(_ request: CargoSavedDiscoverViewRequest) async throws -> [CargoSavedDiscoverView] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let updated = try await api.discoverSavedViews(request)
+        if request.action != .list { await refresh() }
+        return updated
+    }
+
+    @discardableResult
+    func discoverCustomNetworks(_ request: CargoCustomNetworkRequest) async throws -> [CargoTVNetwork] {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        let updated = try await api.discoverCustomNetworks(request)
+        if request.action != .list { await refresh() }
+        return updated
+    }
+
+    func discoverRecommendations(
+        kind: CargoDiscoverKind, showWatched: Bool = false
+    ) async throws -> CargoDiscoverRecommendationsResponse {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        return try await api.discoverRecommendations(kind: kind, showWatched: showWatched)
+    }
+
     // MARK: Extensions (ADR 0004)
 
     /// The transport of the shared extension action sheet: the resident's extension routes.

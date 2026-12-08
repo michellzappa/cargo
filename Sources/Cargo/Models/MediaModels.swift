@@ -553,6 +553,10 @@ struct CargoState: Codable, Sendable {
     var personalCatalog: CargoPersonalCatalog
     /// The streaming services mz pays for, as plain JSON with stable TMDB provider IDs.
     var myServices: [CargoMyService] = []
+    /// Saved Discover views pinned or recalled across surfaces.
+    var savedDiscoverViews: [CargoSavedDiscoverView] = []
+    /// User-added TMDB TV networks beyond the default list.
+    var customTVNetworks: [CargoTVNetwork] = []
     /// Used bytes of the library volume, one sample per day, newest last. Capped at 180 days.
     var diskHistory: [CargoDiskSample] = []
     /// True while a disk warning is out. It stops a second notification until the warning clears.
@@ -697,6 +701,8 @@ struct CargoState: Codable, Sendable {
         imdbLiteBookmarks = try container.decodeIfPresent([CargoIMDbLiteBookmark].self, forKey: .imdbLiteBookmarks) ?? []
         personalCatalog = try container.decodeIfPresent(CargoPersonalCatalog.self, forKey: .personalCatalog) ?? .init()
         myServices = try container.decodeIfPresent([CargoMyService].self, forKey: .myServices) ?? []
+        savedDiscoverViews = try container.decodeIfPresent([CargoSavedDiscoverView].self, forKey: .savedDiscoverViews) ?? []
+        customTVNetworks = try container.decodeIfPresent([CargoTVNetwork].self, forKey: .customTVNetworks) ?? []
         diskHistory = try container.decodeIfPresent([CargoDiskSample].self, forKey: .diskHistory) ?? []
         diskWarningActive = try container.decodeIfPresent(Bool.self, forKey: .diskWarningActive) ?? false
         lastCleanupRunAt = try container.decodeIfPresent(Date.self, forKey: .lastCleanupRunAt)
@@ -764,6 +770,8 @@ struct CargoState: Codable, Sendable {
         case imdbLiteBookmarks
         case personalCatalog
         case myServices
+        case savedDiscoverViews
+        case customTVNetworks
         case diskHistory
         case diskWarningActive
         case lastCleanupRunAt

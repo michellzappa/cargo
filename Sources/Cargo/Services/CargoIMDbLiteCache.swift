@@ -12,6 +12,13 @@ enum CargoIMDbLitePageKey: Hashable, Sendable {
 struct CargoIMDbLiteProviderPageKey: Hashable, Sendable {
     let apiKey: String
     let page: CargoIMDbLitePageKey
+    let contextKey: String
+
+    init(apiKey: String, page: CargoIMDbLitePageKey, contextKey: String = "") {
+        self.apiKey = apiKey
+        self.page = page
+        self.contextKey = contextKey
+    }
 }
 
 /// Holds provider data only. The resident adds live library and watchlist status after lookup.

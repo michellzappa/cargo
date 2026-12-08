@@ -12,6 +12,22 @@ public struct CargoTVNetwork: Codable, Hashable, Identifiable, Sendable {
 
     /// The Discover source of this network. Networks list TV shows only.
     public var source: CargoDiscoverQuerySource { .network(id: id, name: name) }
+
+    public static let maxCustomCount = 40
+
+    /// Drops invalid and duplicate networks, trims names, and caps the custom list.
+    public static func sanitized(_ list: [CargoTVNetwork]) -> [CargoTVNetwork] {
+        var seen = Set<Int>()
+        var result: [CargoTVNetwork] = []
+        for network in list where network.id > 0 && seen.insert(network.id).inserted {
+            let trimmed = network.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let cleanName = trimmed.count <= 80 ? trimmed : String(trimmed.prefix(80))
+            result.append(CargoTVNetwork(id: network.id, name: cleanName))
+            if result.count == maxCustomCount { break }
+        }
+        return result
+    }
 }
 
 /// The TV networks that Cargo offers, grouped by country. This is the one list:
@@ -89,4 +105,12 @@ public enum CargoTVNetworks {
 
     /// Every network of every country.
     public static var all: [CargoTVNetwork] { countries.flatMap(\.networks) }
+
+    /// Prepends valid user-added networks not already in the built-in list, then the regional countries.
+    public static func withCustom(_ custom: [CargoTVNetwork], region: String?) -> [Country] {
+        let builtInIDs = Set(all.map(\.id))
+        let uniqueCustom = CargoTVNetwork.sanitized(custom).filter { !builtInIDs.contains($0.id) }
+        guard !uniqueCustom.isEmpty else { return countries(region: region) }
+        return [Country(code: "CUSTOM", name: "Custom", networks: uniqueCustom)] + countries(region: region)
+    }
 }

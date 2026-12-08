@@ -163,4 +163,58 @@ final class DiscoverBrowserTests: XCTestCase {
         XCTAssertEqual(browser.heading, "Results for \"dune\"")
         XCTAssertEqual(browser.emptyDetail, "No results for \"dune\".")
     }
+
+    func testNewFiltersChipsSavedViewsCustomNetworksAndMyServicesSplit() {
+        let browser = makeBrowser()
+        browser.setRegion("NL")
+        browser.setMyServices([CargoMyService(providerID: 337, name: "Disney+")])
+        browser.setStreamers([
+            CargoDiscoverStreamer(providerID: 8, name: "Netflix", logoURL: nil),
+            CargoDiscoverStreamer(providerID: 337, name: "Disney+", logoURL: nil)
+        ], for: .movie)
+        XCTAssertEqual(browser.splitStreamers.mine.map(\.providerID), [337])
+        XCTAssertEqual(browser.splitStreamers.others.map(\.providerID), [8])
+        XCTAssertEqual(browser.sourceGroups.first { $0.title == "Streamers" }?.items.map(\.title), ["Disney+", "Netflix"])
+        XCTAssertTrue(browser.sourceGroups.first?.items.contains { $0.source == .myServices } == true)
+
+        browser.setMyServices([])
+        XCTAssertFalse(browser.sourceGroups.first?.items.contains { $0.source == .myServices } == true)
+
+        browser.setCustomNetworks([CargoTVNetwork(id: 14, name: "PBS")])
+        XCTAssertTrue(browser.networkCountries.flatMap(\.networks).contains(CargoTVNetwork(id: 14, name: "PBS")))
+
+        browser.select(.free)
+        browser.setKeyword(id: 4379, name: "time travel")
+        browser.setRuntime(.feature90to150)
+        browser.setOriginalLanguage("fr")
+        browser.setOriginCountry("FR")
+        browser.setFreeOnly(true)
+        browser.setSortBy(.rating)
+        XCTAssertEqual(
+            browser.chips.map(\.label),
+            ["Free to watch", "time travel", "90 to 150 min", "French", "France", "Free to watch", "Sort: Highest rated"]
+        )
+        for chip in browser.chips { browser.remove(chip) }
+        XCTAssertTrue(browser.chips.isEmpty)
+
+        let saved = CargoSavedDiscoverView(
+            id: "docs-fr",
+            name: "French Sci-Fi",
+            query: CargoDiscoverQuery(
+                kind: .tv,
+                source: .topRated,
+                filters: .init(originalLanguage: "fr", sortBy: .newest),
+                searchText: "space",
+                showWatched: true
+            ),
+            pinnedOnHome: true
+        )
+        browser.applySavedView(saved)
+        XCTAssertEqual(browser.kind, .tv)
+        XCTAssertEqual(browser.source, .topRated)
+        XCTAssertEqual(browser.filters.originalLanguage, "fr")
+        XCTAssertEqual(browser.filters.sortBy, .newest)
+        XCTAssertEqual(browser.searchText, "space")
+        XCTAssertTrue(browser.showWatched)
+    }
 }

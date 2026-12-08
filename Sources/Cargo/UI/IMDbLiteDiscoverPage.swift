@@ -25,11 +25,19 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     private var paginationCheckPending = false
     private var hasRequestedTitles = false
     private var cachedAt: Date?
-    private var genreTask: Task<Void, Never>?
+    private struct SourceMenuSignature: Equatable {
+        let groups: [CargoDiscoverSourceGroup]
+        let savedViews: [CargoSavedDiscoverView]
+        let networkCountries: [CargoTVNetworks.Country]
+        let kind: CargoDiscoverKind
+        let source: CargoDiscoverQuerySource
+    }
 
     private var submittedQuery: String { browser.searchText }
-    private var menuSignature: [CargoDiscoverSourceGroup] = []
+    private var menuSignature: SourceMenuSignature?
     private var chipSignature: [CargoDiscoverChip] = []
+    private var genreTask: Task<Void, Never>?
+    private var servicesTask: Task<Void, Never>?
     private var streamerTasks: [CargoDiscoverKind: Task<Void, Never>] = [:]
 
     private var selectedPerson: CargoIMDbLitePerson?
@@ -114,6 +122,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     deinit {
         activeTask?.cancel()
         genreTask?.cancel()
+        servicesTask?.cancel()
         streamerTasks.values.forEach { $0.cancel() }
     }
 
@@ -156,6 +165,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         reload()
         loadInitialTitlesIfAvailable()
         loadGenres()
+        loadServices()
         loadStreamers(for: browser.kind)
     }
 
@@ -239,7 +249,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     override func reload() {
-        syncExtensionCatalogs()
+        syncDashboardState()
         guard let posterGridController else {
             super.reload()
             return
@@ -689,19 +699,131 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private func refreshSourceMenu() {
         let groups = browser.sourceGroups
-        guard groups != menuSignature else { return }
-        menuSignature = groups
+        let countries = browser.networkCountries
+        let signature = SourceMenuSignature(
+            groups: groups,
+            savedViews: browser.savedViews,
+            networkCountries: countries,
+            kind: browser.kind,
+            source: browser.source
+        )
+        guard signature != menuSignature else { return }
+        menuSignature = signature
+
         let menu = NSMenu()
-        for group in groups {
-            menu.addItem(NSMenuItem.sectionHeader(title: group.title))
-            for entry in group.items {
-                let item = NSMenuItem(title: entry.title, action: #selector(chooseSource(_:)), keyEquivalent: "")
+        func addSourceItem(_ title: String, source: CargoDiscoverQuerySource, to targetMenu: NSMenu, selected: Bool) {
+            let item = NSMenuItem(title: title, action: #selector(chooseSource(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = source
+            item.state = selected ? .on : .off
+            targetMenu.addItem(item)
+        }
+
+        if !browser.savedViews.isEmpty {
+            menu.addItem(NSMenuItem.sectionHeader(title: "Saved Views"))
+            for view in browser.savedViews {
+                let label = view.pinnedOnHome ? "\(view.name) (Home)" : view.name
+                let item = NSMenuItem(title: label, action: #selector(chooseSavedView(_:)), keyEquivalent: "")
                 item.target = self
-                item.representedObject = entry.source
-                item.state = entry.isSelected ? .on : .off
+                item.representedObject = view
                 menu.addItem(item)
             }
         }
+
+        let myServiceIDs = Set(browser.myServices.map(\.providerID))
+        var hasTopLevelSelected = false
+        for group in groups {
+            if group.title == "Streamers" {
+                menu.addItem(NSMenuItem.sectionHeader(title: "Streamers"))
+                var primaryCount = 0
+                var extraItems: [CargoDiscoverSourceItem] = []
+                for entry in group.items {
+                    let isMine: Bool = {
+                        if case .streamer(let id, _) = entry.source { return myServiceIDs.contains(id) }
+                        return false
+                    }()
+                    if isMine || primaryCount < 12 || entry.isSelected {
+                        if !isMine && !entry.isSelected { primaryCount += 1 }
+                        addSourceItem(entry.title, source: entry.source, to: menu, selected: entry.isSelected)
+                        if entry.isSelected { hasTopLevelSelected = true }
+                    } else {
+                        extraItems.append(entry)
+                    }
+                }
+                if !extraItems.isEmpty {
+                    let moreItem = NSMenuItem(title: "More Services", action: nil, keyEquivalent: "")
+                    let sub = NSMenu(title: "More Services")
+                    for entry in extraItems {
+                        addSourceItem(entry.title, source: entry.source, to: sub, selected: entry.isSelected)
+                    }
+                    moreItem.submenu = sub
+                    menu.addItem(moreItem)
+                }
+                continue
+            }
+            if group.title == "Charts" {
+                menu.addItem(NSMenuItem.sectionHeader(title: group.title))
+                for entry in group.items {
+                    addSourceItem(entry.title, source: entry.source, to: menu, selected: entry.isSelected)
+                    if entry.isSelected { hasTopLevelSelected = true }
+                }
+                let collectionItem = NSMenuItem(title: "Find Collection…", action: #selector(promptCollection), keyEquivalent: "")
+                collectionItem.target = self
+                menu.addItem(collectionItem)
+                continue
+            }
+            menu.addItem(NSMenuItem.sectionHeader(title: group.title))
+            for entry in group.items {
+                addSourceItem(entry.title, source: entry.source, to: menu, selected: entry.isSelected)
+                if entry.isSelected { hasTopLevelSelected = true }
+            }
+        }
+
+        if browser.kind == .tv {
+            menu.addItem(NSMenuItem.sectionHeader(title: "TV Networks"))
+            if case .network = browser.source, !hasTopLevelSelected {
+                addSourceItem(CargoDiscoverBrowser.sourceTitle(browser.source), source: browser.source, to: menu, selected: true)
+                hasTopLevelSelected = true
+            }
+            let networksItem = NSMenuItem(title: "Browse TV Networks", action: nil, keyEquivalent: "")
+            let networksMenu = NSMenu(title: "Browse TV Networks")
+            for country in countries {
+                networksMenu.addItem(NSMenuItem.sectionHeader(title: country.name))
+                for network in country.networks {
+                    addSourceItem(
+                        network.name,
+                        source: network.source,
+                        to: networksMenu,
+                        selected: browser.source == network.source
+                    )
+                }
+            }
+            networksMenu.addItem(.separator())
+            let addNetworkItem = NSMenuItem(
+                title: "Add Network by TMDB ID…", action: #selector(promptAddNetwork), keyEquivalent: ""
+            )
+            addNetworkItem.target = self
+            networksMenu.addItem(addNetworkItem)
+            if !browser.customNetworks.isEmpty {
+                let removeItem = NSMenuItem(title: "Remove Custom Network", action: nil, keyEquivalent: "")
+                let removeSub = NSMenu(title: "Remove Custom Network")
+                for network in browser.customNetworks {
+                    let entry = NSMenuItem(title: network.name, action: #selector(removeCustomNetwork(_:)), keyEquivalent: "")
+                    entry.target = self
+                    entry.representedObject = network.id
+                    removeSub.addItem(entry)
+                }
+                removeItem.submenu = removeSub
+                networksMenu.addItem(removeItem)
+            }
+            networksItem.submenu = networksMenu
+            menu.addItem(networksItem)
+        }
+
+        if !hasTopLevelSelected {
+            addSourceItem(CargoDiscoverBrowser.sourceTitle(browser.source), source: browser.source, to: menu, selected: true)
+        }
+
         sourcePopup.menu = menu
         if let selected = menu.items.first(where: { $0.state == .on }) { sourcePopup.select(selected) }
     }
@@ -728,11 +850,15 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         chipsStack.isHidden = chips.isEmpty
     }
 
-    /// Passes the extensions to the browser, so the source menu lists their catalogs. A catalog that left
-    /// falls back to Trending and the list loads again.
-    private func syncExtensionCatalogs() {
+    /// Passes extensions, saved views, custom networks, and services to the browser.
+    private func syncDashboardState() {
         let before = browser.source
         browser.setExtensions(coordinator.dashboardExtensions)
+        browser.setSavedViews(coordinator.dashboardSavedDiscoverViews)
+        browser.setCustomNetworks(coordinator.dashboardCustomTVNetworks)
+        if !coordinator.isRemoteClientMode {
+            browser.setMyServices(coordinator.dashboardMyServices)
+        }
         if browser.source != before, hasRequestedTitles { loadTitles(page: 1, append: false) }
     }
 
@@ -743,6 +869,18 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                 browser.setGenres(genres)
             }
             genreTask = nil
+        }
+    }
+
+    private func loadServices() {
+        servicesTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let config = try? await coordinator.servicesConfig(), !Task.isCancelled {
+                browser.setRegion(config.region)
+                browser.setMyServices(config.services)
+                refreshAccessories()
+            }
+            servicesTask = nil
         }
     }
 
@@ -784,6 +922,14 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     @objc private func chooseSource(_ sender: NSMenuItem) {
         guard let source = sender.representedObject as? CargoDiscoverQuerySource else { return }
         selectSource(source)
+    }
+
+    @objc private func chooseSavedView(_ sender: NSMenuItem) {
+        guard let view = sender.representedObject as? CargoSavedDiscoverView else { return }
+        returnToTitles()
+        browser.applySavedView(view)
+        if browser.streamers[browser.kind] == nil { loadStreamers(for: browser.kind) }
+        reloadTitlesFromBrowser()
     }
 
     @objc private func removeChip(_ sender: NSButton) {
@@ -850,20 +996,59 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             add(genre.name, to: genreMenu, action: #selector(chooseGenre(_:)), value: genre,
                 selected: browser.filters.genreID == genre.id)
         }
+        if browser.filters.keywordID != nil {
+            let kwMenu = submenu("Keyword")
+            add("Change Keyword…", to: kwMenu, action: #selector(promptKeyword))
+            add("Clear Keyword", to: kwMenu, action: #selector(clearKeyword))
+        } else {
+            add("Keyword…", to: menu, action: #selector(promptKeyword))
+        }
         let yearMenu = submenu("Year")
         for preset in CargoDiscoverYearPreset.allCases {
             add(preset.title, to: yearMenu, action: #selector(chooseYear(_:)), value: preset,
                 selected: browser.yearPreset == preset)
+        }
+        let runtimeMenu = submenu("Runtime")
+        for preset in CargoDiscoverRuntimePreset.allCases {
+            add(preset.title, to: runtimeMenu, action: #selector(chooseRuntime(_:)), value: preset,
+                selected: browser.runtimePreset == preset)
         }
         let ratingMenu = submenu("Minimum rating")
         for rating in CargoDiscoverBrowser.ratingChoices {
             add(rating.map { "\(Int($0))+" } ?? "Any rating", to: ratingMenu, action: #selector(chooseRating(_:)),
                 value: rating ?? 0, selected: browser.filters.minRating == rating)
         }
+        let languageMenu = submenu("Language")
+        add("Any language", to: languageMenu, action: #selector(chooseLanguage(_:)), selected: browser.filters.originalLanguage == nil)
+        for option in CargoDiscoverBrowser.languageChoices {
+            add(option.name, to: languageMenu, action: #selector(chooseLanguage(_:)), value: option.code,
+                selected: browser.filters.originalLanguage == option.code)
+        }
+        let countryMenu = submenu("Country")
+        add("Any country", to: countryMenu, action: #selector(chooseCountry(_:)), selected: browser.filters.originCountry == nil)
+        for option in CargoDiscoverBrowser.countryChoices {
+            add(option.name, to: countryMenu, action: #selector(chooseCountry(_:)), value: option.code,
+                selected: browser.filters.originCountry == option.code)
+        }
+        let sortMenu = submenu("Sort")
+        add("Default", to: sortMenu, action: #selector(chooseSort(_:)), selected: browser.filters.sortBy == nil)
+        for option in CargoDiscoverSort.allCases {
+            add(option.title, to: sortMenu, action: #selector(chooseSort(_:)), value: option,
+                selected: browser.filters.sortBy == option)
+        }
         menu.addItem(.separator())
+        add("Free to watch", to: menu, action: #selector(toggleFreeOnly), selected: browser.filters.freeOnly)
         add("Hide titles in Library", to: menu, action: #selector(toggleHideLibrary), selected: browser.filters.hideInLibrary)
         add("Hide titles on Watchlist", to: menu, action: #selector(toggleHideWatchlist), selected: browser.filters.hideOnWatchlist)
         add("Show Watched", to: menu, action: #selector(toggleShowWatched), selected: browser.showWatched)
+        menu.addItem(.separator())
+        add("Save Current View…", to: menu, action: #selector(promptSaveView))
+        if !browser.savedViews.isEmpty {
+            let removeViewMenu = submenu("Remove Saved View")
+            for view in browser.savedViews {
+                add(view.name, to: removeViewMenu, action: #selector(removeSavedView(_:)), value: view.id)
+            }
+        }
         if browser.hasActiveState {
             menu.addItem(.separator())
             add("Clear", to: menu, action: #selector(clearAll))
@@ -883,9 +1068,40 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         reloadTitlesFromBrowser()
     }
 
+    @objc private func chooseRuntime(_ sender: NSMenuItem) {
+        guard let preset = sender.representedObject as? CargoDiscoverRuntimePreset else { return }
+        browser.setRuntime(preset)
+        reloadTitlesFromBrowser()
+    }
+
     @objc private func chooseRating(_ sender: NSMenuItem) {
         let value = sender.representedObject as? Double ?? 0
         browser.setMinRating(value > 0 ? value : nil)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func chooseLanguage(_ sender: NSMenuItem) {
+        browser.setOriginalLanguage(sender.representedObject as? String)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func chooseCountry(_ sender: NSMenuItem) {
+        browser.setOriginCountry(sender.representedObject as? String)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func chooseSort(_ sender: NSMenuItem) {
+        browser.setSortBy(sender.representedObject as? CargoDiscoverSort)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func clearKeyword() {
+        browser.setKeyword(id: nil, name: nil)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func toggleFreeOnly() {
+        browser.setFreeOnly(!browser.filters.freeOnly)
         reloadTitlesFromBrowser()
     }
 
@@ -902,6 +1118,205 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     @objc private func toggleHideWatchlist() {
         browser.setHideOnWatchlist(!browser.filters.hideOnWatchlist)
         reloadTitlesFromBrowser()
+    }
+
+    @objc private func promptKeyword() {
+        guard let query = promptText(
+            title: "Filter by Keyword",
+            message: "Search TMDB keywords (for example time travel, cyberpunk, heist).",
+            placeholder: "Keyword",
+            defaultValue: browser.keywordName ?? ""
+        ) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let matches = try await coordinator.discoverKeywords(query: query)
+                guard !matches.isEmpty else {
+                    showInfoAlert(title: "No Matching Keywords", message: "TMDB returned no keywords for \"\(query)\".")
+                    return
+                }
+                guard let picked = pickChoice(
+                    title: "Choose Keyword",
+                    message: "Select a TMDB keyword to apply.",
+                    titles: matches.map(\.name),
+                    items: matches
+                ) else { return }
+                browser.setKeyword(id: picked.id, name: picked.name)
+                reloadTitlesFromBrowser()
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    @objc private func promptCollection() {
+        guard let query = promptText(
+            title: "Browse Collection",
+            message: "Search TMDB movie collections and franchises.",
+            placeholder: "Collection name"
+        ) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let matches = try await coordinator.discoverCollections(query: query)
+                guard !matches.isEmpty else {
+                    showInfoAlert(title: "No Matching Collections", message: "TMDB returned no collections for \"\(query)\".")
+                    return
+                }
+                guard let picked = pickChoice(
+                    title: "Choose Collection",
+                    message: "Select a collection to browse.",
+                    titles: matches.map(\.name),
+                    items: matches
+                ) else { return }
+                selectSource(.collection(id: picked.id, name: picked.name))
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    @objc private func promptAddNetwork() {
+        guard let raw = promptText(
+            title: "Add TV Network",
+            message: "Enter a TMDB network ID (for example 14 for PBS or 2739 for Disney+ Originals).",
+            placeholder: "TMDB network ID"
+        ) else { return }
+        guard let id = Int(raw), id > 0 else {
+            showInfoAlert(title: "Invalid Network ID", message: "Enter a positive TMDB network number.")
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let updated = try await coordinator.discoverCustomNetworks(
+                    CargoCustomNetworkRequest(action: .add, network: CargoTVNetwork(id: id, name: ""))
+                )
+                browser.setCustomNetworks(updated)
+                if let added = updated.first(where: { $0.id == id }) {
+                    selectSource(.network(id: added.id, name: added.name))
+                } else {
+                    refreshAccessories()
+                }
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    @objc private func removeCustomNetwork(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? Int else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let updated = try await coordinator.discoverCustomNetworks(
+                    CargoCustomNetworkRequest(action: .remove, id: id)
+                )
+                browser.setCustomNetworks(updated)
+                refreshAccessories()
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    @objc private func promptSaveView() {
+        let alert = NSAlert()
+        alert.messageText = "Save Discover View"
+        alert.informativeText = "Saves this source, filters, and search so you can reopen or pin it."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 28, width: 280, height: 24))
+        field.stringValue = browser.heading
+        field.placeholderString = "View name"
+        let pinCheckbox = NSButton(checkboxWithTitle: "Pin on Apple TV Home", target: nil, action: nil)
+        pinCheckbox.frame = NSRect(x: 0, y: 0, width: 280, height: 22)
+
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 56))
+        accessory.addSubview(field)
+        accessory.addSubview(pinCheckbox)
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let view = CargoSavedDiscoverView(
+            name: name,
+            query: browser.query(page: 1),
+            pinnedOnHome: pinCheckbox.state == .on
+        )
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let updated = try await coordinator.discoverSavedViews(
+                    CargoSavedDiscoverViewRequest(action: .save, view: view)
+                )
+                browser.setSavedViews(updated)
+                refreshAccessories()
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    @objc private func removeSavedView(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let updated = try await coordinator.discoverSavedViews(
+                    CargoSavedDiscoverViewRequest(action: .remove, id: id)
+                )
+                browser.setSavedViews(updated)
+                refreshAccessories()
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+    }
+
+    private func promptText(
+        title: String, message: String, placeholder: String, defaultValue: String = ""
+    ) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.placeholderString = placeholder
+        field.stringValue = defaultValue
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func pickChoice<T>(title: String, message: String, titles: [String], items: [T]) -> T? {
+        guard let first = items.first else { return nil }
+        if items.count == 1 { return first }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "Apply")
+        alert.addButton(withTitle: "Cancel")
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 26), pullsDown: false)
+        popup.addItems(withTitles: titles)
+        alert.accessoryView = popup
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let index = popup.indexOfSelectedItem
+        return items.indices.contains(index) ? items[index] : first
+    }
+
+    private func showInfoAlert(title: String, message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {

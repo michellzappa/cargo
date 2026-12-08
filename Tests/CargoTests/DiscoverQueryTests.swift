@@ -22,7 +22,9 @@ final class DiscoverQueryTests: XCTestCase {
 
     func testQueryJSONRoundTripsEverySource() throws {
         let sources: [CargoDiscoverQuerySource] = [
-            .trending, .new, .topRated, .chart(.imdbTop250), .streamer(providerID: 8, name: "Netflix"),
+            .trending, .new, .topRated, .myServices, .free, .forYou,
+            .chart(.imdbTop250), .collection(id: 10, name: "Star Wars Collection"),
+            .streamer(providerID: 8, name: "Netflix"),
             .genre(id: 35, name: "Comedy"),
             .company(CargoIMDbLiteCompany(id: 41077, name: "A24", logoURL: nil, originCountry: "US")),
             .person(id: 287, name: "Brad Pitt"),
@@ -32,7 +34,12 @@ final class DiscoverQueryTests: XCTestCase {
         for source in sources {
             let query = CargoDiscoverQuery(
                 kind: .movie, source: source,
-                filters: .init(genreID: 18, yearFrom: 2000, yearTo: 2020, minRating: 7.5, hideInLibrary: true, hideOnWatchlist: true),
+                filters: .init(
+                    genreID: 18, yearFrom: 2000, yearTo: 2020, minRating: 7.5,
+                    hideInLibrary: true, hideOnWatchlist: true,
+                    keywordID: 4379, originCountry: "GB", originalLanguage: "en",
+                    minRuntime: 90, maxRuntime: 150, freeOnly: true, sortBy: .rating
+                ),
                 searchText: "heat", page: 3
             )
             let data = try JSONEncoder().encode(query)
@@ -68,11 +75,24 @@ final class DiscoverQueryTests: XCTestCase {
 
     func testValidationRejectsBadQueries() {
         XCTAssertNil(CargoDiscoverQuery(kind: .tv, source: .chart(.trakt)).validated())
+        XCTAssertNil(CargoDiscoverQuery(kind: .tv, source: .collection(id: 10, name: "Saga")).validated())
         XCTAssertNil(CargoDiscoverQuery(page: 0).validated())
         XCTAssertNil(CargoDiscoverQuery(filters: .init(yearFrom: 2020, yearTo: 2010)).validated())
         XCTAssertNil(CargoDiscoverQuery(filters: .init(minRating: 11)).validated())
+        XCTAssertNil(CargoDiscoverQuery(filters: .init(minRuntime: 120, maxRuntime: 90)).validated())
+        XCTAssertNil(CargoDiscoverQuery(filters: .init(minRuntime: -1)).validated())
+        XCTAssertNil(CargoDiscoverQuery(filters: .init(originCountry: "USA")).validated())
+        XCTAssertNil(CargoDiscoverQuery(filters: .init(originalLanguage: "eng")).validated())
         XCTAssertNil(CargoDiscoverQuery(source: .genre(id: 0, name: "")).validated())
         XCTAssertEqual(CargoDiscoverQuery(searchText: "  heat ").validated()?.searchText, "heat")
+        XCTAssertEqual(
+            CargoDiscoverQuery(filters: .init(originCountry: "gb", originalLanguage: "EN")).validated()?.filters.originCountry,
+            "GB"
+        )
+        XCTAssertEqual(
+            CargoDiscoverQuery(filters: .init(originCountry: "gb", originalLanguage: "EN")).validated()?.filters.originalLanguage,
+            "en"
+        )
     }
 
     // MARK: Query to TMDB
@@ -231,32 +251,107 @@ final class DiscoverQueryTests: XCTestCase {
 
     // MARK: Streamers
 
-    func testStreamersMatchByNameAndKeepOurOrder() throws {
-        let json = #"[{"provider_id":337,"provider_name":"Disney Plus","logo_path":"/d.jpg"},{"provider_id":8,"provider_name":"Netflix","logo_path":null},{"provider_id":350,"provider_name":"Apple TV Plus","logo_path":null},{"provider_id":2,"provider_name":"Apple TV","logo_path":null},{"provider_id":9,"provider_name":"Amazon Prime Video","logo_path":null},{"provider_id":1899,"provider_name":"Max","logo_path":null},{"provider_id":99,"provider_name":"Some Local Service","logo_path":null}]"#
+    func testStreamersReturnFullRegionalCatalogOrderedByPriority() throws {
+        let json = """
+        [
+          {"provider_id":337,"provider_name":"Disney Plus","logo_path":"/d.jpg","display_priority":5,"display_priorities":{"NL":2,"US":4}},
+          {"provider_id":8,"provider_name":"Netflix","logo_path":null,"display_priority":1,"display_priorities":{"NL":1}},
+          {"provider_id":99,"provider_name":"NPO Start","logo_path":null,"display_priority":30,"display_priorities":{"NL":3}},
+          {"provider_id":99,"provider_name":"NPO Start Duplicate","logo_path":null,"display_priority":1,"display_priorities":{"NL":0}},
+          {"provider_id":0,"provider_name":"Zero","logo_path":null,"display_priority":0},
+          {"provider_id":55,"provider_name":"MUBI","logo_path":null,"display_priority":8}
+        ]
+        """
         let records = try JSONDecoder().decode([CargoDiscoverProviderRecord].self, from: Data(json.utf8))
-        let streamers = CargoDiscoverPlan.streamers(from: records)
-        XCTAssertEqual(streamers.map(\.name), ["Netflix", "Apple TV+", "Disney+", "HBO Max", "Prime Video"])
-        XCTAssertEqual(streamers.map(\.providerID), [8, 350, 337, 1899, 9])
-        XCTAssertEqual(streamers[2].logoURL, "https://image.tmdb.org/t/p/w92/d.jpg")
+        let streamers = CargoDiscoverPlan.streamers(from: records, region: "nl")
+        XCTAssertEqual(streamers.map(\.name), ["Netflix", "Disney Plus", "NPO Start", "MUBI"])
+        XCTAssertEqual(streamers.map(\.providerID), [8, 337, 99, 55])
+        XCTAssertEqual(streamers[1].logoURL, "https://image.tmdb.org/t/p/w92/d.jpg")
+    }
+
+    func testNewSourcesAndFilterParametersPlanToTMDBOrLocalLists() {
+        XCTAssertEqual(
+            CargoDiscoverPlan.plan(for: CargoDiscoverQuery(source: .myServices), region: "NL", myServiceIDs: []),
+            .local(.empty)
+        )
+        let myServices = CargoDiscoverPlan.plan(
+            for: CargoDiscoverQuery(kind: .movie, source: .myServices),
+            region: "NL",
+            myServiceIDs: [8, 337]
+        )
+        guard case .tmdb(let myServicesRequest) = myServices else { return XCTFail("Expected TMDB plan") }
+        XCTAssertEqual(myServicesRequest.params["with_watch_providers"], "8|337")
+        XCTAssertEqual(myServicesRequest.params["watch_region"], "NL")
+        XCTAssertEqual(myServicesRequest.params["with_watch_monetization_types"], "flatrate")
+
+        let free = request(CargoDiscoverQuery(source: .free))
+        XCTAssertEqual(free?.params["watch_region"], "NL")
+        XCTAssertEqual(free?.params["with_watch_monetization_types"], "free")
+
+        let filtered = request(CargoDiscoverQuery(
+            kind: .movie,
+            source: .trending,
+            filters: .init(
+                keywordID: 4379,
+                originCountry: "FR",
+                originalLanguage: "fr",
+                minRuntime: 80,
+                maxRuntime: 120,
+                freeOnly: true,
+                sortBy: .rating
+            )
+        ))
+        XCTAssertEqual(filtered?.path, "discover/movie")
+        XCTAssertEqual(filtered?.params["with_keywords"], "4379")
+        XCTAssertEqual(filtered?.params["with_origin_country"], "FR")
+        XCTAssertEqual(filtered?.params["with_original_language"], "fr")
+        XCTAssertEqual(filtered?.params["with_runtime.gte"], "80")
+        XCTAssertEqual(filtered?.params["with_runtime.lte"], "120")
+        XCTAssertEqual(filtered?.params["watch_region"], "NL")
+        XCTAssertEqual(filtered?.params["with_watch_monetization_types"], "free")
+        XCTAssertEqual(filtered?.params["sort_by"], "vote_average.desc")
+        XCTAssertEqual(filtered?.params["vote_count.gte"], "300")
+
+        XCTAssertEqual(
+            CargoDiscoverPlan.plan(for: CargoDiscoverQuery(kind: .tv, source: .forYou), region: "NL"),
+            .local(.forYou(.tv))
+        )
+        XCTAssertEqual(
+            CargoDiscoverPlan.plan(for: CargoDiscoverQuery(kind: .movie, source: .collection(id: 10, name: "SW")), region: "NL"),
+            .local(.collection(10))
+        )
     }
 
     // MARK: CLI
 
     func testCLIBuildsAQueryFromFlags() throws {
         let query = try CargoCLI.discoverQuery(from: [
-            "--kind", "tv", "--source", "streamer:8", "--genre", "18", "--from", "2010", "--to", "2020",
-            "--min-rating", "7.5", "--hide-library", "--hide-watchlist", "--search", "dark", "--page", "2"
+            "--kind", "tv", "--source", "streamer:8", "--genre", "18", "--keyword", "42",
+            "--country", "gb", "--language", "EN", "--from", "2010", "--to", "2020",
+            "--min-runtime", "40", "--max-runtime", "60",
+            "--min-rating", "7.5", "--free", "--sort", "newest",
+            "--hide-library", "--hide-watchlist", "--search", "dark", "--page", "2"
         ])
         XCTAssertEqual(query.kind, .tv)
         XCTAssertEqual(query.source, .streamer(providerID: 8, name: ""))
-        XCTAssertEqual(query.filters, .init(genreID: 18, yearFrom: 2010, yearTo: 2020, minRating: 7.5, hideInLibrary: true, hideOnWatchlist: true))
+        XCTAssertEqual(query.filters, .init(
+            genreID: 18, yearFrom: 2010, yearTo: 2020, minRating: 7.5,
+            hideInLibrary: true, hideOnWatchlist: true,
+            keywordID: 42, originCountry: "GB", originalLanguage: "en",
+            minRuntime: 40, maxRuntime: 60, freeOnly: true, sortBy: .newest
+        ))
         XCTAssertEqual(query.searchText, "dark")
         XCTAssertEqual(query.page, 2)
         XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--source", "chart:top250"]).source, .chart(.imdbTop250))
         XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--kind", "tv", "--source", "network:4"]).source, .network(id: 4, name: ""))
+        XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--source", "my-services"]).source, .myServices)
+        XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--source", "free"]).source, .free)
+        XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--source", "for-you"]).source, .forYou)
+        XCTAssertEqual(try CargoCLI.discoverQuery(from: ["--source", "collection:10"]).source, .collection(id: 10, name: ""))
         XCTAssertEqual(try CargoCLI.discoverQuery(from: []), CargoDiscoverQuery())
         XCTAssertThrowsError(try CargoCLI.discoverQuery(from: ["--kind", "tv", "--source", "chart:yts"]))
         XCTAssertThrowsError(try CargoCLI.discoverQuery(from: ["--source", "streamer:x"]))
+        XCTAssertThrowsError(try CargoCLI.discoverQuery(from: ["--sort", "bogus"]))
         XCTAssertThrowsError(try CargoCLI.discoverQuery(from: ["--bogus"]))
     }
 }
