@@ -100,6 +100,11 @@ public enum CargoEpisodeCode {
     /// "E4".
     public static func episode(_ episode: Int) -> String { "E\(max(0, episode))" }
 
+    /// "Season 2", or "Specials" for season 0.
+    public static func seasonName(_ season: Int) -> String {
+        season == 0 ? "Specials" : "Season \(season)"
+    }
+
     /// "The Bear · S2 E4", or the plain title without an episode.
     public static func title(_ title: String, season: Int?, episode: Int?) -> String {
         guard let season, let episode else { return title }
@@ -142,7 +147,16 @@ public enum CargoEmptyList: String, CaseIterable, Sendable {
     case devices
     case jobs
     case streamingServices
+    /// One season of a series page. `CargoEmptyContext.season` names it.
     case seasonEpisodes
+    /// A series page before the person picks a season.
+    case noSeason
+    /// The credits of a person. A filter or a search makes it "No matching credits".
+    case credits
+    /// The year in review of the viewing history. `year`, `isLoading` and `failure` change it.
+    case yearReview
+    /// A Library title that the Library no longer has (Apple TV).
+    case titleNotInLibrary
 }
 
 /// What changes the text of an empty list. Every field is optional, so a list passes only what it knows.
@@ -163,10 +177,19 @@ public struct CargoEmptyContext: Equatable, Sendable {
     public var activeOnly: Bool
     /// The surface can share a file or a folder in Theater (Mac local mode).
     public var canShareFiles: Bool
+    /// The season of a series page.
+    public var season: Int?
+    /// The year of the year in review.
+    public var year: Int?
+    /// The list still loads.
+    public var isLoading: Bool
+    /// The load failed with this message.
+    public var failure: String?
 
     public init(
         isFiltered: Bool = false, isRemote: Bool = false, residentName: String? = nil, hasLibraryRoot: Bool = true,
-        inboxFolder: String? = nil, query: String? = nil, activeOnly: Bool = false, canShareFiles: Bool = false
+        inboxFolder: String? = nil, query: String? = nil, activeOnly: Bool = false, canShareFiles: Bool = false,
+        season: Int? = nil, year: Int? = nil, isLoading: Bool = false, failure: String? = nil
     ) {
         self.isFiltered = isFiltered
         self.isRemote = isRemote
@@ -176,6 +199,10 @@ public struct CargoEmptyContext: Equatable, Sendable {
         self.query = query
         self.activeOnly = activeOnly
         self.canShareFiles = canShareFiles
+        self.season = season
+        self.year = year
+        self.isLoading = isLoading
+        self.failure = failure
     }
 
     var mac: String { residentName.flatMap { $0.isEmpty ? nil : $0 } ?? CargoErrorCopy.yourMac }
@@ -259,8 +286,25 @@ extension CargoEmptyState {
         case .streamingServices:
             return CargoEmptyState("No streaming services", nil, "play.tv")
         case .seasonEpisodes:
-            return CargoEmptyState("No episodes listed", nil, "tv")
+            let title = context.season.map { "No episodes listed for \(CargoEpisodeCode.seasonName($0))." }
+            return CargoEmptyState(title ?? "No episodes listed", nil, "tv")
+        case .noSeason:
+            return CargoEmptyState("Select a season to view episodes.", nil, "tv")
+        case .credits:
+            if context.isFiltered { return CargoEmptyState("No matching credits", nil, "magnifyingglass") }
+            return CargoEmptyState("No credits found", context.query, "film.stack")
+        case .yearReview:
+            if let failure = context.failure { return CargoEmptyState("No review", failure, "exclamationmark.triangle") }
+            if context.isLoading { return CargoEmptyState("Loading the review", nil, "chart.bar") }
+            return CargoEmptyState(context.year.map { "No watches in \(String($0))" } ?? "No watches", nil, "chart.bar")
+        case .titleNotInLibrary:
+            return CargoEmptyState("Title not in the Library", nil, "film")
         }
+    }
+
+    /// "Loading Season 2…".
+    public static func loadingSeason(_ season: Int) -> String {
+        "Loading \(CargoEpisodeCode.seasonName(season))\u{2026}"
     }
 }
 
@@ -293,6 +337,13 @@ public enum CargoErrorCopy {
 
     /// "Couldn’t load more".
     public static let couldntLoadMore = couldntLoad("more")
+
+    /// A search that cannot run, because the resident does not answer.
+    public static let searchUnavailable = "Search is not available"
+    /// A YouTube search that failed.
+    public static let youtubeSearchFailed = "YouTube search failed"
+    /// A player that could not start.
+    public static let cantStartPlayback = "Can\u{2019}t start playback"
 }
 
 // MARK: - Disk lines

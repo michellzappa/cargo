@@ -1,0 +1,677 @@
+import Foundation
+
+// The row registry (cargo#439 batch C). Each list has one pure presentation here: the text lines of a
+// row, its badge, the filters and sorts the list offers, their names and their predicates. Mac, iPhone
+// and Apple TV only render it. Status words come from `CargoStatusRegistry.swift`, shared nouns and
+// dates from `CargoCopyRegistry.swift`.
+
+// MARK: - Relative dates
+
+/// The one "updated" or "checked" date of a row: relative ("2 hours ago"), with a stale flag.
+public struct CargoRelativeStamp: Equatable, Sendable {
+    public let text: String
+    /// True when the date is older than the limit of the list. The row shows it dimmed or marked.
+    public let isStale: Bool
+
+    /// "2 hours ago", in the device locale.
+    public static func relative(_ date: Date, now: Date = Date()) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        formatter.dateTimeStyle = .named
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+}
+
+// MARK: - Following
+
+/// The filter of the Following list on Mac and iPhone: All, Series or Feeds.
+public enum CargoFollowingFilter: String, CaseIterable, Identifiable, Sendable {
+    case all, series, feeds
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .all: "All"
+        case .series: "Series"
+        case .feeds: "Feeds"
+        }
+    }
+
+    public func includes(_ subscription: CargoRemoteSubscription) -> Bool {
+        switch (self, subscription.kind) {
+        case (.all, _), (.series, .series), (.feeds, .feed): true
+        default: false
+        }
+    }
+}
+
+/// A section of the Following list.
+public enum CargoFollowingSection: String, CaseIterable, Sendable {
+    /// Followed series with an episode that airs today or later, in schedule order.
+    case upcoming
+    /// The other followed series.
+    case following
+    case feeds
+
+    public var title: String {
+        switch self {
+        case .upcoming: "Upcoming"
+        case .following: CargoStatusLabel.following.text
+        case .feeds: "Feeds"
+        }
+    }
+}
+
+/// One row of the Following list: a followed series or feed, and its schedule entry when it has one.
+public struct CargoFollowingRow: Identifiable, Equatable, Sendable {
+    public let subscription: CargoRemoteSubscription
+    public let schedule: CargoRemoteSubscriptionSchedule?
+    public var id: UUID { subscription.id }
+}
+
+/// One section of the Following list and its rows.
+public struct CargoFollowingGroup: Identifiable, Equatable, Sendable {
+    public let section: CargoFollowingSection
+    public let rows: [CargoFollowingRow]
+    public var id: CargoFollowingSection { section }
+}
+
+/// The sections of the Following list. Mac and iPhone show the same sections in the same order.
+public enum CargoFollowingList {
+    /// `subscriptions` keeps the order of the caller (the sort of the list). Upcoming keeps the schedule order.
+    public static func sections(
+        subscriptions: [CargoRemoteSubscription], schedule: [CargoRemoteSubscriptionSchedule],
+        filter: CargoFollowingFilter = .all, now: Date = Date()
+    ) -> [CargoFollowingGroup] {
+        let shown = subscriptions.filter(filter.includes)
+        let series = shown.filter { if case .series = $0.kind { true } else { false } }
+        let feeds = shown.filter { if case .feed = $0.kind { true } else { false } }
+        let byID = Dictionary(series.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let entries = Dictionary(schedule.map { ($0.subscriptionID, $0) }, uniquingKeysWith: { first, _ in first })
+        var upcomingIDs = Set<UUID>()
+        let upcoming = schedule.compactMap { entry -> CargoFollowingRow? in
+            guard entry.isUpcoming(now: now), let subscription = byID[entry.subscriptionID],
+                  upcomingIDs.insert(entry.subscriptionID).inserted else { return nil }
+            return CargoFollowingRow(subscription: subscription, schedule: entry)
+        }
+        let following = series.filter { !upcomingIDs.contains($0.id) }
+            .map { CargoFollowingRow(subscription: $0, schedule: entries[$0.id]) }
+        let feedRows = feeds.map { CargoFollowingRow(subscription: $0, schedule: nil) }
+        return [
+            CargoFollowingGroup(section: .upcoming, rows: upcoming),
+            CargoFollowingGroup(section: .following, rows: following),
+            CargoFollowingGroup(section: .feeds, rows: feedRows)
+        ].filter { !$0.rows.isEmpty }
+    }
+}
+
+extension CargoRemoteSubscriptionSchedule {
+    /// True when the next episode airs today or later.
+    public func isUpcoming(now: Date) -> Bool {
+        guard let airDate, season != nil, episode != nil else { return false }
+        let format = DateFormatter()
+        format.calendar = Calendar(identifier: .gregorian)
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = .current
+        format.dateFormat = "yyyy-MM-dd"
+        return airDate >= format.string(from: now)
+    }
+
+    /// True when TMDB says the show ended or was cancelled. TMDB sends "Ended" or "Canceled".
+    public var showHasEnded: Bool {
+        guard let showStatus else { return false }
+        let value = showStatus.lowercased()
+        return value.contains("ended") || value.contains("canceled") || value.contains("cancelled")
+    }
+}
+
+extension CargoRemoteSubscription {
+    /// "The Bear (2022)", or the feed name.
+    public var displayTitle: String {
+        switch kind {
+        case .series(_, _, let title, let year): year.map { "\(title) (\($0))" } ?? title
+        case .feed(_, let title, _, _): title
+        }
+    }
+}
+
+extension CargoRemoteSubscriptionBackfillPolicy {
+    /// The words of the backfill choice. A feed says "New items only".
+    public func label(isFeed: Bool = false) -> String {
+        switch self {
+        case .newOnly: isFeed ? "New items only" : "New episodes only"
+        case .currentSeason: "Current season"
+        case .all: "All episodes"
+        }
+    }
+}
+
+/// A Following row with a schedule entry: the next episode, its air date and how fresh the schedule is.
+public struct CargoScheduleRowPresentation: Equatable, Sendable {
+    /// "The Bear (2022)".
+    public let title: String
+    /// "S2 E4 · Episode name", "No upcoming episode · Ended" or "No upcoming episode reported".
+    public let episodeLine: String
+    /// True when `episodeLine` names an episode. The row shows other lines dimmed.
+    public let hasEpisode: Bool
+    /// "4 Dec 2026" (`CargoTitleFacts.dateText`) or "Air date not announced".
+    public let airDateLine: String
+    /// "Updated 2 hours ago", "Offline · cached 2 hours ago" or "Schedule unavailable".
+    public let freshness: CargoRelativeStamp
+    /// Paused, else the schedule status. The row shows no other status word.
+    public let badge: CargoStatusLabel
+
+    /// A schedule older than this is stale.
+    public static let staleAfter: TimeInterval = 6 * 60 * 60
+
+    public init(_ entry: CargoRemoteSubscriptionSchedule, isConnected: Bool = true, now: Date = Date()) {
+        title = entry.year.map { "\(entry.title) (\($0))" } ?? entry.title
+        if let season = entry.season, let number = entry.episode {
+            let code = CargoEpisodeCode.text(season: season, episode: number)
+            episodeLine = CargoTitleLine.metadata(noun: code, year: nil, extras: [entry.episodeTitle])
+            hasEpisode = true
+        } else {
+            episodeLine = entry.showHasEnded
+                ? "No upcoming episode" + CargoTitleLine.separator + CargoStatusLabel.ended.text
+                : "No upcoming episode reported"
+            hasEpisode = false
+        }
+        airDateLine = CargoTitleFacts.dateText(entry.airDate) ?? "Air date not announced"
+        if let updatedAt = entry.scheduleUpdatedAt {
+            let relative = CargoRelativeStamp.relative(updatedAt, now: now)
+            let stale = now.timeIntervalSince(updatedAt) > Self.staleAfter
+            freshness = CargoRelativeStamp(
+                text: (isConnected ? "Updated " : "Offline · cached ") + relative + (stale ? " · Stale" : ""),
+                isStale: stale
+            )
+        } else {
+            freshness = CargoRelativeStamp(text: CargoStatusLabel.scheduleUnavailable.text, isStale: true)
+        }
+        badge = entry.badge
+    }
+}
+
+/// A Following row without a schedule entry: a feed, or a series the schedule does not list yet.
+public struct CargoSubscriptionRowPresentation: Equatable, Sendable {
+    public let title: String
+    /// "TV Show · New episodes only" or "Feed · New items only · must match 1080p · skips CAM".
+    public let detail: String
+    /// "Checked 2 hours ago · 4 episodes · 1 sent to put.io", or "Not checked yet".
+    public let checked: CargoRelativeStamp
+    /// The last check error, when there is one.
+    public let error: String?
+    /// Paused, Error or Active.
+    public let badge: CargoStatusLabel
+
+    /// A check older than this is stale.
+    public static let staleAfter: TimeInterval = 24 * 60 * 60
+
+    public init(
+        _ subscription: CargoRemoteSubscription, ledger: [CargoRemoteEpisodeLedgerEntry] = [], now: Date = Date()
+    ) {
+        title = subscription.displayTitle
+        switch subscription.kind {
+        case .series:
+            detail = CargoTitleLine.metadata(
+                noun: CargoIMDbLiteMediaType.tv.noun, year: nil, extras: [subscription.backfill.label()]
+            )
+        case .feed(_, _, let keywords, let unwanted):
+            detail = CargoTitleLine.metadata(noun: "Feed", year: nil, extras: [
+                subscription.backfill.label(isFeed: true),
+                keywords.isEmpty ? nil : "must match " + keywords.joined(separator: ", "),
+                unwanted.isEmpty ? nil : "skips " + unwanted.joined(separator: ", ")
+            ])
+        }
+        let summary = Self.ledgerSummary(Self.entries(of: subscription, in: ledger))
+        if let checkedAt = subscription.lastCheckedAt {
+            let stale = now.timeIntervalSince(checkedAt) > Self.staleAfter
+            checked = CargoRelativeStamp(
+                text: CargoTitleLine.metadata(
+                    noun: "Checked " + CargoRelativeStamp.relative(checkedAt, now: now), year: nil, extras: [summary]
+                ),
+                isStale: stale
+            )
+        } else {
+            checked = CargoRelativeStamp(
+                text: CargoTitleLine.metadata(noun: "Not checked yet", year: nil, extras: [summary]), isStale: true
+            )
+        }
+        error = subscription.lastError.flatMap { $0.isEmpty ? nil : $0 }
+        badge = subscription.badge
+    }
+
+    /// The ledger entries of one followed series: its own, and the ones of its IMDb ID.
+    public static func entries(
+        of subscription: CargoRemoteSubscription, in ledger: [CargoRemoteEpisodeLedgerEntry]
+    ) -> [CargoRemoteEpisodeLedgerEntry] {
+        let imdbID: String? = if case .series(let id, _, _, _) = subscription.kind { normalize(id) } else { nil }
+        return ledger.filter { entry in
+            entry.subscriptionID == subscription.id || (imdbID != nil && normalize(entry.imdbID) == imdbID)
+        }
+    }
+
+    /// "4 episodes · 1 sent to put.io · 3 completed". Nil for no entries.
+    public static func ledgerSummary(_ entries: [CargoRemoteEpisodeLedgerEntry]) -> String? {
+        guard !entries.isEmpty else { return nil }
+        var parts = ["\(entries.count) episode\(entries.count == 1 ? "" : "s")"]
+        let counts = Dictionary(grouping: entries, by: \.state).mapValues(\.count)
+        for state in CargoRemoteEpisodeLedgerState.allCases {
+            if let count = counts[state], count > 0 { parts.append("\(count) \(state.badge.text.lowercased())") }
+        }
+        return parts.joined(separator: CargoTitleLine.separator)
+    }
+
+    private static func normalize(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
+// MARK: - Watchlist
+
+/// The tabs of the Watchlist on Mac and iPhone. One name and one predicate per tab.
+public enum CargoWatchlistFilter: String, CaseIterable, Identifiable, Sendable {
+    case all, wanted, onPutIO, inInbox, inLibrary, onMyServices, notOnMyServices
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .all: "All"
+        case .wanted: CargoPipelineStep.wanted.label.text
+        case .onPutIO: CargoStatusLabel.onPutIO.text
+        case .inInbox: CargoPipelineStep.inInbox.label.text
+        case .inLibrary: CargoPipelineStep.inLibrary.label.text
+        case .onMyServices: "On My Services"
+        case .notOnMyServices: "Not on My Services"
+        }
+    }
+
+    /// The filters that read the pipeline. The service filters need the service report.
+    public var readsServices: Bool { self == .onMyServices || self == .notOnMyServices }
+
+    /// True when a row with this progress and service status shows under the tab. On Put.io means Put.io
+    /// or the Mac holds the file and the Inbox does not (`isOnPutIO`). The service report covers saved
+    /// titles only, so an imported row has no service status and never matches a service tab.
+    public func matches(_ progress: CargoWatchlistProgress, service: CargoWatchlistServiceStatus?) -> Bool {
+        switch self {
+        case .all: true
+        case .wanted: progress == .wanted
+        case .onPutIO: progress.isOnPutIO
+        case .inInbox: progress == .inInbox
+        case .inLibrary: progress == .inLibrary
+        case .onMyServices: service == .onMine
+        case .notOnMyServices: service.map { $0 != .onMine } ?? false
+        }
+    }
+}
+
+extension CargoWatchlistProgress {
+    /// The progress of a title saved in Cargo, from its title state. The resident sends a progress only for
+    /// imported rows, so a saved title reads its Library item and its transfer stage.
+    public static func saved(isInLibrary: Bool, stage: CargoTitleStage?) -> CargoWatchlistProgress {
+        if isInLibrary { return .inLibrary }
+        guard let stage else { return .wanted }
+        switch stage {
+        case .unconfirmed: return .submissionUncertain
+        case .sentToPutIO, .downloading: return .transferring
+        case .copying: return .syncing
+        case .needsReview: return .inInbox
+        case .failed: return .failed
+        case .ready: return .inLibrary
+        case .externalJob, .none: return .wanted
+        }
+    }
+}
+
+/// The sorts of the Watchlist on Mac and iPhone.
+public enum CargoWatchlistSort: String, CaseIterable, Identifiable, Sendable {
+    case added, year, title, status
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .added: "Recently Added"
+        case .year: "Year"
+        case .title: "Title"
+        case .status: "Status"
+        }
+    }
+
+    /// Recently Added: newest first, undated last. Year: newest first. Status: along the journey
+    /// (`journeyOrder`). Every tie goes to the title, A to Z.
+    public func ordered<Item>(
+        _ items: [Item], added: (Item) -> Date?, year: (Item) -> Int?, title: (Item) -> String,
+        progress: (Item) -> CargoWatchlistProgress
+    ) -> [Item] {
+        items.sorted { first, second in
+            let byTitle = title(first).localizedStandardCompare(title(second)) == .orderedAscending
+            switch self {
+            case .added:
+                let left = added(first) ?? .distantPast
+                let right = added(second) ?? .distantPast
+                return left == right ? byTitle : left > right
+            case .year:
+                let left = year(first) ?? 0
+                let right = year(second) ?? 0
+                return left == right ? byTitle : left > right
+            case .title:
+                return byTitle
+            case .status:
+                let left = progress(first).step.journeyOrder
+                let right = progress(second).step.journeyOrder
+                return left == right ? byTitle : left < right
+            }
+        }
+    }
+}
+
+// MARK: - Library
+
+/// A narrower look inside a Library tab or shelf: the "Show Only" choice on Mac and iPhone.
+public enum CargoLibraryCheck: String, CaseIterable, Identifiable, Sendable {
+    case incomplete, unmatched, leavingSoon, health
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .incomplete: CargoStatusLabel.incomplete.text
+        case .unmatched: CargoStatusLabel.unmatched.text
+        case .leavingSoon: "Leaving Soon"
+        case .health: "Health"
+        }
+    }
+
+    /// Incomplete: a show that lacks episodes TMDB lists. Unmatched: a title with no TMDB match (a video
+    /// never has one, so it never shows). Leaving Soon: the clean-up window. Health: a file finding.
+    public func matches(
+        _ item: CargoRemoteLibraryItem, leavingSoonIDs: Set<String>, health: CargoFileHealthReport?
+    ) -> Bool {
+        switch self {
+        case .incomplete: item.isIncomplete
+        case .unmatched: item.kind != .video && item.metadata == nil
+        case .leavingSoon: leavingSoonIDs.contains(item.id)
+        case .health: health?.findings(forLibraryItem: item.id).isEmpty == false
+        }
+    }
+}
+
+/// The filter menu of the Library on Mac and iPhone: Hide Watched and one Show Only check.
+public struct CargoLibraryFilter: Equatable, Sendable {
+    public var hideWatched: Bool
+    public var check: CargoLibraryCheck?
+
+    public static let hideWatchedTitle = "Hide Watched"
+    public static let showOnlyTitle = "Show Only"
+    public static let everythingTitle = "Everything"
+
+    public init(hideWatched: Bool = false, check: CargoLibraryCheck? = nil) {
+        self.hideWatched = hideWatched
+        self.check = check
+    }
+
+    /// True when the filter hides some rows.
+    public var isActive: Bool { hideWatched || check != nil }
+
+    /// The menu value for VoiceOver: the check, else Hide Watched, else None.
+    public var summary: String { check?.title ?? (hideWatched ? Self.hideWatchedTitle : "None") }
+
+    /// The order of a filtered list: under Leaving Soon the title that leaves first comes first, else the
+    /// order stays as given.
+    public func ordered<Item>(_ items: [Item], id: (Item) -> String, leavingSoon: [CargoCleanupTitle]) -> [Item] {
+        guard check == .leavingSoon else { return items }
+        let rank = Dictionary(leavingSoon.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return items.enumerated().sorted { first, second in
+            let left = rank[id(first.element)] ?? Int.max
+            let right = rank[id(second.element)] ?? Int.max
+            return left == right ? first.offset < second.offset : left < right
+        }.map(\.element)
+    }
+
+    /// Leaving Soon ignores Hide Watched: a watched title is the one that leaves.
+    /// `showsWhenHidingWatched` runs only while Hide Watched is on.
+    public func includes(
+        _ item: CargoRemoteLibraryItem, leavingSoonIDs: Set<String>, health: CargoFileHealthReport?,
+        showsWhenHidingWatched: () -> Bool
+    ) -> Bool {
+        if hideWatched, check != .leavingSoon, !showsWhenHidingWatched() { return false }
+        return check?.matches(item, leavingSoonIDs: leavingSoonIDs, health: health) ?? true
+    }
+}
+
+extension CargoTitleVisibility {
+    /// Hide Watched for a Library item, from the title state and the catalog. The Mac reads its own state.
+    public static func showsWhenHidingWatched(
+        _ item: CargoRemoteLibraryItem, state: CargoTitleState?, catalog: CargoPersonalCatalog
+    ) -> Bool {
+        guard let state else { return true }
+        return showsWhenHidingWatched(state, for: item) { episode in
+            guard let title = item.personalTitle else { return false }
+            return catalog.isWatched(title, episode: episode.personalEpisode)
+        }
+    }
+}
+
+extension CargoRemoteLibraryItem {
+    /// The seasons that lack episodes TMDB lists, in season order. Empty for a movie or with no metadata.
+    public var missingSeasons: [(season: Int, have: Int, expected: Int)] {
+        guard kind == .show, let counts = metadata?.episodeCounts else { return [] }
+        return counts.keys.sorted().compactMap { season in
+            let expected = counts[season] ?? 0
+            let have = episodes[season, default: []].count
+            return season > 0 && expected > 0 && have < expected ? (season, have, expected) : nil
+        }
+    }
+
+    /// A show that lacks episodes TMDB lists.
+    public var isIncomplete: Bool { !missingSeasons.isEmpty }
+}
+
+/// One Library row on every platform: the detail line, the notes and the badge. Mac local, Mac remote and
+/// iPhone show the same row. A row never shows a folder path.
+public struct CargoLibraryRowPresentation: Equatable, Sendable {
+    /// "Movie · 2020 · 2.1 GB · Added 3 Dec 2026", "TV Show · 2020 · 2 seasons · 18 episodes · …",
+    /// "Channel · 4:05 · 1.2 GB · Added …".
+    public let detail: String
+    /// "Season 2 · 6 of 10" for an incomplete show, then the file health lines.
+    public let notes: [String]
+    /// One badge, in one order: pending Trash, Leaving Soon, file health, Unmatched or Not Looked Up,
+    /// Incomplete, Complete.
+    public let badge: CargoStatusLabel?
+
+    /// The most health lines a row shows. The rest is "N more".
+    public static let healthLineLimit = 6
+
+    /// `lookedUp` is nil when the client cannot look a title up (no TMDB key): the row shows no match badge.
+    /// False means Cargo did not try yet.
+    public init(
+        _ item: CargoRemoteLibraryItem, pendingTrash: CargoLibraryTrashRequest? = nil,
+        cleanup: CargoCleanupReport? = nil, health: CargoFileHealthReport? = nil,
+        healthExcluding: CargoHealthKind? = nil, lookedUp: Bool? = true, now: Date = Date()
+    ) {
+        detail = Self.detail(item)
+        var notes: [String] = []
+        let missing = item.missingSeasons
+        if !missing.isEmpty {
+            notes.append(missing.map { "Season \($0.season) · \($0.have) of \($0.expected)" }.joined(separator: "  ·  "))
+        }
+        let findings = health?.findings(forLibraryItem: item.id) ?? []
+        notes += findings.prefix(Self.healthLineLimit).map(\.line)
+        if findings.count > Self.healthLineLimit { notes.append("\(findings.count - Self.healthLineLimit) more") }
+        self.notes = notes
+
+        if let pendingTrash {
+            badge = pendingTrash.status.badge
+        } else if let leaving = cleanup?.badgeLabel(forLibraryItem: item.id, now: now) {
+            badge = leaving
+        } else if let healthBadge = health?.badgeLabel(forLibraryItem: item.id, excluding: healthExcluding) {
+            badge = healthBadge
+        } else if item.kind != .video, item.metadata == nil, let lookedUp {
+            badge = lookedUp ? .unmatched : .notLookedUp
+        } else if !missing.isEmpty {
+            badge = .incomplete
+        } else if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false {
+            badge = .complete
+        } else {
+            badge = nil
+        }
+    }
+
+    /// The one detail line of a Library item.
+    public static func detail(_ item: CargoRemoteLibraryItem) -> String {
+        let size = item.sizeBytes > 0 ? CargoDiskText.bytes(item.sizeBytes) : nil
+        let added = "Added " + CargoTitleLine.date(item.addedAt)
+        switch item.kind {
+        case .movie:
+            return CargoTitleLine.metadata(noun: item.kind.noun, year: item.year, extras: [size, added])
+        case .show:
+            return CargoTitleLine.metadata(noun: item.kind.noun, year: item.year, extras: [
+                count(item.seasonCount, "season"), count(item.episodeCount, "episode"), size, added
+            ])
+        case .video:
+            let channel = item.channel ?? (item.videoID == nil ? item.kind.noun : "YouTube")
+            let length = item.durationSeconds.map { CargoYouTubeDuration.clock(seconds: $0) }
+            return CargoTitleLine.metadata(noun: channel, year: nil, extras: [length, size, added])
+        }
+    }
+
+    private static func count(_ value: Int, _ noun: String) -> String? {
+        value > 0 ? "\(value) \(noun)\(value == 1 ? "" : "s")" : nil
+    }
+}
+
+// MARK: - Theater
+
+/// The filter of the Theater list on Mac and iPhone: All, Active or Ended.
+public enum CargoTheaterFilter: String, CaseIterable, Identifiable, Sendable {
+    case all, active, ended
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .all: "All"
+        case .active: CargoStatusLabel.active.text
+        case .ended: CargoStatusLabel.ended.text
+        }
+    }
+
+    /// Ended is every link that does not serve: expired, views used, revoked or file missing.
+    public func matches(_ status: CargoRemoteTheaterShareStatus) -> Bool {
+        switch self {
+        case .all: true
+        case .active: status == .active
+        case .ended: status != .active
+        }
+    }
+}
+
+/// One Theater link row on Mac and iPhone: one detail line and the status badge from the registry.
+public enum CargoTheaterShareLine {
+    /// "Episode 2 · Expires in 3 days · 1/3 full views · 2 viewers · Stream only".
+    public static func detail(_ share: CargoRemoteTheaterShare, now: Date = Date()) -> String {
+        var parts: [String?] = [share.subtitle, expiry(share.expiresAt, now: now)]
+        parts.append(share.maxFullViews.map { "\(share.fullViews)/\($0) full views" }
+            ?? "\(share.fullViews) full view\(share.fullViews == 1 ? "" : "s")")
+        if let maxViewers = share.maxUniqueViewers {
+            parts.append("\(share.uniqueViewerCount)/\(maxViewers) viewers")
+        } else if share.uniqueViewerCount > 0 {
+            parts.append("\(share.uniqueViewerCount) viewer\(share.uniqueViewerCount == 1 ? "" : "s")")
+        }
+        parts.append(share.allowDownload ? "\(share.downloads) download\(share.downloads == 1 ? "" : "s")" : "Stream only")
+        if share.blockedViewerAttempts > 0 { parts.append("\(share.blockedViewerAttempts) blocked") }
+        return CargoTitleLine.metadata(noun: nil, year: nil, extras: parts)
+    }
+
+    /// "Expires in 3 days", "Expired 3 Dec 2026" or "No time expiry".
+    public static func expiry(_ expiresAt: Date?, now: Date = Date()) -> String {
+        guard let expiresAt else { return "No time expiry" }
+        if now >= expiresAt { return "Expired " + CargoTitleLine.date(expiresAt) }
+        let days = max(1, Int((expiresAt.timeIntervalSince(now) / 86_400).rounded(.up)))
+        return days == 1 ? "Expires in 1 day" : "Expires in \(days) days"
+    }
+}
+
+// MARK: - Releases
+
+/// Where the Get button of a release row stands. iPhone and Apple TV show it the same way.
+public enum CargoReleaseSendState: Equatable, Sendable {
+    /// The release can go to Put.io now.
+    case ready
+    /// Another release of the list is on its way. This one waits.
+    case waiting
+    case sending
+    case sent
+    /// The release has no link, or Chill or Put.io is not connected.
+    case unavailable
+
+    /// The state of one release in a list that sends one release at a time.
+    public static func state(
+        releaseID: String, link: String, sendingID: String?, sentID: String?, canSend: Bool
+    ) -> CargoReleaseSendState {
+        if sentID == releaseID { return .sent }
+        if sendingID == releaseID { return .sending }
+        if link.isEmpty || !canSend { return .unavailable }
+        if sendingID != nil { return .waiting }
+        return .ready
+    }
+
+    /// The button text: Get, Getting…, Sent or Unavailable.
+    public var title: String {
+        switch self {
+        case .ready, .waiting: CargoTitleMenu.get.title
+        case .sending: "Getting…"
+        case .sent: "Sent"
+        case .unavailable: "Unavailable"
+        }
+    }
+
+    /// The SF Symbol of the button. Nil while it sends: the row shows a spinner.
+    public var symbolName: String? {
+        switch self {
+        case .ready: "arrow.down.circle.fill"
+        case .waiting: "arrow.down.circle"
+        case .sending: nil
+        case .sent: "checkmark.circle.fill"
+        case .unavailable: "nosign"
+        }
+    }
+
+    public var accessibilityValue: String {
+        switch self {
+        case .ready: ""
+        case .waiting: "Wait for the other release"
+        case .sending: "Getting"
+        case .sent: "Sent"
+        case .unavailable: "Not available"
+        }
+    }
+
+    /// Only a ready release takes a tap.
+    public var canSend: Bool { self == .ready }
+}
+
+extension CargoReleaseDisplay {
+    /// The chips as one line of text: "1080p · HDR · WEB-DL · x265".
+    public static func chipLine(_ result: CargoRemoteSearchResult) -> String {
+        chips(result).map(\.text).joined(separator: CargoTitleLine.separator)
+    }
+
+    /// "YTS · Chill": the indexer and the source, each once.
+    public static func sourceLine(_ result: CargoRemoteSearchResult) -> String {
+        [result.indexer, result.source].filter { !$0.isEmpty }
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            .joined(separator: CargoTitleLine.separator)
+    }
+
+    /// "340 seeds · 12 peers · 2.1 GB · 3d". Without the seeds when the row shows them as a badge.
+    public static func numbersLine(_ result: CargoRemoteSearchResult, includesSeeds: Bool = true, now: Date = Date()) -> String {
+        var parts: [String] = includesSeeds ? ["\(result.seeders) seeds"] : []
+        if result.peers > 0 { parts.append("\(result.peers) peers") }
+        if let size = sizeText(result) { parts.append(size) }
+        if let age = ageText(result.uploadedAt, now: now) { parts.append(age) }
+        return parts.joined(separator: CargoTitleLine.separator)
+    }
+}

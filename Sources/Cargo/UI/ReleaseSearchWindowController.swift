@@ -116,15 +116,20 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
                 guard let url = URL(string: result.link) else { return }
                 NSWorkspace.shared.open(url)
             }
-            // "Uploaded 3d ago". Chill sends a date that indexers round, so the age is approximate.
-            let age = CargoReleaseDisplay.ageText(result.uploadedAt).map { "Uploaded \($0) ago" }
-            let details = [result.indexer, result.displayTraits, age].compactMap { $0 }.filter { !$0.isEmpty }
-                .joined(separator: " · ")
+            // The chips, the source and the numbers are the shared release row (`CargoReleaseDisplay`),
+            // as on the iPhone and Apple TV.
+            let wire = CargoRemoteSearchResult(result)
+            let source = CargoReleaseDisplay.sourceLine(wire)
+            let lines = [
+                [source, CargoReleaseDisplay.numbersLine(wire, includesSeeds: false)].filter { !$0.isEmpty }.joined(separator: CargoTitleLine.separator),
+                result.title == result.releaseTitle ? "" : result.title
+            ].filter { !$0.isEmpty }
             return ListRow(
                 id: result.id,
                 title: result.releaseTitle,
-                details: [details, result.title == result.releaseTitle ? nil : result.title].compactMap { $0 }.filter { !$0.isEmpty },
+                details: lines,
                 badge: .seeders(result.seeders),
+                chips: CargoReleaseDisplay.chips(wire),
                 primaryAction: send,
                 menuActions: [send, open, copyAction("Copy Link", result.link)]
             )

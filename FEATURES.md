@@ -82,7 +82,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ |  |
+| Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ | Mac and iPhone have the same filter menu: Hide Watched and Show Only (Incomplete, Unmatched, Leaving Soon, Health). The Mac keeps its Movies, TV Shows and shelf pop-up next to it. Every Library row has one detail line and one badge order from CargoLibraryRowPresentation, and never a folder path. |
+| Same list filters and sorts on Mac and iPhone (Following, Watchlist, Theater) | ✓ | ✓ | – | – | Following: All, Series, Feeds, with Upcoming, Following and Feeds sections. Watchlist: All, Wanted, On Put.io, In Inbox, In Library, On my services, Not on my services; sorts Recently Added, Year, Title, Status. Theater: All, Active, Ended. Apple TV has no such lists. |
 | Poster-shaped placeholders during the first load of Library and Discover | ✓ | ✓ | ✓ | – | A refresh keeps the loaded cards. Empty and error states stay distinct. The Mac Library reads the local state and the Apple TV opens with a snapshot, so neither Library has a first load: Mac renders it in Discover, Apple TV in Discover rows and grids, iPhone in Library and Discover. |
 | Browse shelves | ✓ | ✓ | ✓ | ✓ |  |
 | Browse the real folders inside a shelf | – | ✓ | ✓ | – | A video shelf uses the video shelf layout on every surface (rows per channel and a Library channel page). Movie and TV shelves build folder levels from the relative paths in the snapshot. A folder with one title shows as the title. The Mac Library lists a movie or TV shelf flat. |

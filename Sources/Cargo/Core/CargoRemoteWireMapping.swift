@@ -242,7 +242,7 @@ extension CargoRemoteEpisodeLedgerEntry {
             season: entry.season,
             episode: entry.episode,
             state: entry.state.twin(),
-            stateLabel: entry.state.displayName,
+            stateLabel: entry.state.badge.text,
             subscriptionID: entry.subscriptionID,
             releaseTitle: entry.releaseTitle,
             putIOTransferID: entry.putIOTransferID,

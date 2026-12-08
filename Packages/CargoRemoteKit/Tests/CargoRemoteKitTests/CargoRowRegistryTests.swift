@@ -1,0 +1,343 @@
+import XCTest
+@testable import CargoRemoteKit
+
+final class CargoRowRegistryTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_780_000_000)
+
+    // MARK: Following
+
+    private func series(_ title: String, id: UUID = UUID(), paused: Bool = false, checked: Date? = nil) -> CargoRemoteSubscription {
+        CargoRemoteSubscription(
+            id: id, kind: .series(imdbID: "tt\(abs(title.hashValue % 1000))", tmdbID: 1, title: title, year: 2022),
+            paused: paused, createdAt: now, lastCheckedAt: checked
+        )
+    }
+
+    private func feed(_ title: String) -> CargoRemoteSubscription {
+        CargoRemoteSubscription(
+            id: UUID(), kind: .feed(url: "https://example.com/feed", title: title, keywords: ["1080p"], unwantedKeywords: ["CAM"]),
+            createdAt: now
+        )
+    }
+
+    private func schedule(
+        for subscription: CargoRemoteSubscription, airDate: String?, season: Int? = 2, episode: Int? = 4,
+        status: CargoRemoteScheduleStatus = .scheduled, showStatus: String? = nil, updated: Date? = nil
+    ) -> CargoRemoteSubscriptionSchedule {
+        CargoRemoteSubscriptionSchedule(
+            subscriptionID: subscription.id, imdbID: "tt1", tmdbID: 1, title: "The Bear", year: 2022, posterURL: nil,
+            showStatus: showStatus, season: season, episode: episode, episodeTitle: "Fishes", airDate: airDate,
+            status: status, paused: subscription.paused, scheduleUpdatedAt: updated
+        )
+    }
+
+    func testFollowingSectionsAndFilter() {
+        let bear = series("The Bear")
+        let severance = series("Severance")
+        let rss = feed("Releases")
+        let agenda = [schedule(for: bear, airDate: "2999-01-01"), schedule(for: severance, airDate: "2000-01-01")]
+        let all = CargoFollowingList.sections(subscriptions: [bear, severance, rss], schedule: agenda, filter: .all, now: now)
+        XCTAssertEqual(all.map(\.section), [.upcoming, .following, .feeds])
+        XCTAssertEqual(all[0].rows.map(\.id), [bear.id])
+        XCTAssertEqual(all[1].rows.map(\.id), [severance.id])
+        XCTAssertNotNil(all[1].rows[0].schedule)
+        XCTAssertEqual(all[2].rows.map(\.id), [rss.id])
+
+        let seriesOnly = CargoFollowingList.sections(subscriptions: [bear, severance, rss], schedule: agenda, filter: .series, now: now)
+        XCTAssertEqual(seriesOnly.map(\.section), [.upcoming, .following])
+        let feeds = CargoFollowingList.sections(subscriptions: [bear, severance, rss], schedule: agenda, filter: .feeds, now: now)
+        XCTAssertEqual(feeds.map(\.section), [.feeds])
+        XCTAssertEqual(CargoFollowingFilter.allCases.map(\.title), ["All", "Series", "Feeds"])
+        XCTAssertEqual(CargoFollowingSection.following.title, CargoStatusLabel.following.text)
+    }
+
+    func testScheduleRowHasOneStatusAndOneDateStyle() {
+        let bear = series("The Bear")
+        let fresh = CargoScheduleRowPresentation(
+            schedule(for: bear, airDate: "2026-12-04", updated: now.addingTimeInterval(-3600)), now: now
+        )
+        XCTAssertEqual(fresh.title, "The Bear (2022)")
+        XCTAssertEqual(fresh.episodeLine, "S2 E4 · Fishes")
+        XCTAssertEqual(fresh.airDateLine, "4 Dec 2026")
+        XCTAssertTrue(fresh.freshness.text.hasPrefix("Updated "))
+        XCTAssertFalse(fresh.freshness.isStale)
+        XCTAssertEqual(fresh.badge, .scheduled)
+        // The status word shows once, as the badge, never in a line.
+        XCTAssertFalse(fresh.airDateLine.contains(fresh.badge.text))
+        XCTAssertFalse(fresh.episodeLine.contains(fresh.badge.text))
+
+        let stale = CargoScheduleRowPresentation(
+            schedule(for: bear, airDate: nil, updated: now.addingTimeInterval(-7 * 3600)), isConnected: false, now: now
+        )
+        XCTAssertTrue(stale.freshness.isStale)
+        XCTAssertTrue(stale.freshness.text.hasPrefix("Offline · cached "))
+        XCTAssertTrue(stale.freshness.text.hasSuffix(" · Stale"))
+        XCTAssertEqual(stale.airDateLine, "Air date not announced")
+
+        let ended = CargoScheduleRowPresentation(
+            schedule(for: bear, airDate: nil, season: nil, episode: nil, status: .unavailable, showStatus: "Ended"), now: now
+        )
+        XCTAssertEqual(ended.episodeLine, "No upcoming episode · Ended")
+        XCTAssertFalse(ended.hasEpisode)
+        XCTAssertEqual(ended.freshness.text, CargoStatusLabel.scheduleUnavailable.text)
+
+        let paused = CargoScheduleRowPresentation(schedule(for: series("X", paused: true), airDate: nil), now: now)
+        XCTAssertEqual(paused.badge, .paused)
+    }
+
+    func testSubscriptionRow() {
+        let id = UUID()
+        let bear = series("The Bear", id: id, checked: now.addingTimeInterval(-600))
+        let ledger = [
+            CargoRemoteEpisodeLedgerEntry(id: "a", imdbID: "x", season: 1, episode: 1, state: .sent, stateLabel: "", subscriptionID: id, updatedAt: now),
+            CargoRemoteEpisodeLedgerEntry(id: "b", imdbID: "x", season: 1, episode: 2, state: .downloaded, stateLabel: "", subscriptionID: id, updatedAt: now),
+            CargoRemoteEpisodeLedgerEntry(id: "c", imdbID: "x", season: 1, episode: 3, state: .sent, stateLabel: "", subscriptionID: UUID(), updatedAt: now)
+        ]
+        let row = CargoSubscriptionRowPresentation(bear, ledger: ledger, now: now)
+        XCTAssertEqual(row.title, "The Bear (2022)")
+        XCTAssertEqual(row.detail, "TV Show · New episodes only")
+        XCTAssertTrue(row.checked.text.hasPrefix("Checked "))
+        XCTAssertTrue(row.checked.text.hasSuffix("2 episodes · 1 sent to put.io · 1 completed"))
+        XCTAssertFalse(row.checked.isStale)
+        XCTAssertEqual(row.badge, CargoStatusLabel.active)
+
+        let rss = CargoSubscriptionRowPresentation(feed("Releases"), now: now)
+        XCTAssertEqual(rss.detail, "Feed · New items only · must match 1080p · skips CAM")
+        XCTAssertEqual(rss.checked.text, "Not checked yet")
+        XCTAssertTrue(rss.checked.isStale)
+    }
+
+    func testLedgerWordsComeFromTheRegistry() {
+        XCTAssertEqual(CargoRemoteEpisodeLedgerState.searching.badge.text, "Searching")
+        XCTAssertEqual(CargoRemoteEpisodeLedgerState.sent.badge.text, "Sent to Put.io")
+        XCTAssertEqual(CargoRemoteEpisodeLedgerState.onPutIO.badge.text, "On Put.io")
+        XCTAssertEqual(CargoRemoteEpisodeLedgerState.noRelease.badge.text, "No release")
+        XCTAssertEqual(CargoRemoteEpisodeLedgerState.wanted.badge, CargoPipelineStep.wanted.label)
+        XCTAssertEqual(CargoRemoteEpisodeLedgerState.skipped.badge, .skipped)
+        for state in CargoRemoteEpisodeLedgerState.allCases { XCTAssertFalse(state.badge.text.isEmpty) }
+    }
+
+    // MARK: Watchlist
+
+    func testWatchlistFilterPredicates() {
+        XCTAssertTrue(CargoWatchlistFilter.onPutIO.matches(.transferring, service: nil))
+        XCTAssertTrue(CargoWatchlistFilter.onPutIO.matches(.available, service: nil))
+        XCTAssertTrue(CargoWatchlistFilter.onPutIO.matches(.syncing, service: nil))
+        // On Put.io never holds an Inbox title: In Inbox has its own tab on every platform.
+        XCTAssertFalse(CargoWatchlistFilter.onPutIO.matches(.inInbox, service: nil))
+        XCTAssertTrue(CargoWatchlistFilter.inInbox.matches(.inInbox, service: nil))
+        XCTAssertTrue(CargoWatchlistFilter.wanted.matches(.wanted, service: nil))
+        XCTAssertFalse(CargoWatchlistFilter.wanted.matches(.inLibrary, service: nil))
+        XCTAssertTrue(CargoWatchlistFilter.inLibrary.matches(.inLibrary, service: nil))
+        XCTAssertTrue(CargoWatchlistFilter.onMyServices.matches(.wanted, service: .onMine))
+        XCTAssertFalse(CargoWatchlistFilter.onMyServices.matches(.wanted, service: nil))
+        XCTAssertTrue(CargoWatchlistFilter.notOnMyServices.matches(.wanted, service: .notStreaming))
+        XCTAssertFalse(CargoWatchlistFilter.notOnMyServices.matches(.wanted, service: nil))
+        for progress in CargoWatchlistProgress.journey { XCTAssertTrue(CargoWatchlistFilter.all.matches(progress, service: nil)) }
+        XCTAssertEqual(CargoWatchlistFilter.onPutIO.title, CargoStatusLabel.onPutIO.text)
+        XCTAssertEqual(CargoWatchlistFilter.inInbox.title, CargoPipelineStep.inInbox.label.text)
+    }
+
+    func testSavedProgressFromStage() {
+        XCTAssertEqual(CargoWatchlistProgress.saved(isInLibrary: true, stage: .sentToPutIO), .inLibrary)
+        XCTAssertEqual(CargoWatchlistProgress.saved(isInLibrary: false, stage: nil), .wanted)
+        XCTAssertEqual(CargoWatchlistProgress.saved(isInLibrary: false, stage: .downloading(progress: 0.4)), .transferring)
+        XCTAssertEqual(CargoWatchlistProgress.saved(isInLibrary: false, stage: .copying(progress: nil)), .syncing)
+        XCTAssertEqual(CargoWatchlistProgress.saved(isInLibrary: false, stage: .needsReview), .inInbox)
+        XCTAssertEqual(CargoWatchlistProgress.saved(isInLibrary: false, stage: .unconfirmed), .submissionUncertain)
+    }
+
+    func testWatchlistSort() {
+        struct Row { let title: String; let added: Date?; let year: Int?; let progress: CargoWatchlistProgress }
+        let rows = [
+            Row(title: "B", added: now, year: 1999, progress: .inLibrary),
+            Row(title: "A", added: nil, year: 2020, progress: .wanted),
+            Row(title: "C", added: now.addingTimeInterval(60), year: 2020, progress: .transferring)
+        ]
+        func order(_ sort: CargoWatchlistSort) -> [String] {
+            sort.ordered(rows, added: \.added, year: \.year, title: \.title, progress: \.progress).map(\.title)
+        }
+        XCTAssertEqual(order(.added), ["C", "B", "A"])
+        XCTAssertEqual(order(.year), ["A", "C", "B"])
+        XCTAssertEqual(order(.title), ["A", "B", "C"])
+        XCTAssertEqual(order(.status), ["A", "C", "B"])
+        XCTAssertEqual(CargoWatchlistSort.allCases.map(\.title), ["Recently Added", "Year", "Title", "Status"])
+    }
+
+    // MARK: Library
+
+    private func show(episodes: [Int: [Int]], counts: [Int: Int]?, id: String = "show") -> CargoRemoteLibraryItem {
+        CargoRemoteLibraryItem(
+            id: id, kind: .show, title: "Severance", year: 2022, relativePath: "TV Shows/Severance", sizeBytes: 2_000_000_000,
+            addedAt: now, seasonCount: episodes.count, episodeCount: episodes.values.reduce(0) { $0 + $1.count },
+            episodes: episodes,
+            metadata: counts.map {
+                CargoRemoteTitleMetadata(
+                    tmdbID: 1, imdbID: "tt1", mediaType: "tv", posterURL: nil, overview: nil, rating: nil,
+                    externalURL: "", episodeCounts: $0
+                )
+            }
+        )
+    }
+
+    private func movie(metadata: Bool = true) -> CargoRemoteLibraryItem {
+        CargoRemoteLibraryItem(
+            id: "movie", kind: .movie, title: "Heat", year: 1995, relativePath: "Movies/Heat (1995)/Heat.mkv",
+            sizeBytes: 1_000_000_000, addedAt: now, seasonCount: 0, episodeCount: 0, episodes: [:],
+            metadata: metadata ? CargoRemoteTitleMetadata(
+                tmdbID: 949, imdbID: "tt0113277", mediaType: "movie", posterURL: nil, overview: nil, rating: nil,
+                externalURL: "", episodeCounts: [:]
+            ) : nil
+        )
+    }
+
+    private func video(videoID: String?) -> CargoRemoteLibraryItem {
+        CargoRemoteLibraryItem(
+            id: "video", kind: .video, title: "Talk", year: nil, relativePath: "YouTube/Talk.mp4", sizeBytes: 0,
+            addedAt: now, seasonCount: 0, episodeCount: 0, episodes: [:], videoID: videoID, channel: videoID == nil ? nil : "Channel",
+            durationSeconds: 245
+        )
+    }
+
+    func testLibraryDetailLineNeverShowsAPath() {
+        let movieLine = CargoLibraryRowPresentation.detail(movie())
+        XCTAssertTrue(movieLine.hasPrefix("Movie · 1995 · "))
+        XCTAssertTrue(movieLine.contains("Added "))
+        XCTAssertFalse(movieLine.contains("/"))
+        let showLine = CargoLibraryRowPresentation.detail(show(episodes: [1: [1, 2]], counts: [1: 2]))
+        XCTAssertTrue(showLine.hasPrefix("TV Show · 2022 · 1 season · 2 episodes · "))
+        XCTAssertFalse(showLine.contains("TV Shows/"))
+        XCTAssertEqual(CargoLibraryRowPresentation.detail(video(videoID: "abc")), "Channel · 4:05 · Added \(CargoTitleLine.date(now))")
+        XCTAssertTrue(CargoLibraryRowPresentation.detail(video(videoID: nil)).hasPrefix("Video · 4:05"))
+    }
+
+    func testLibraryBadgeOrder() {
+        let incomplete = show(episodes: [1: [1, 2], 2: [1]], counts: [1: 2, 2: 3])
+        let row = CargoLibraryRowPresentation(incomplete, now: now)
+        XCTAssertEqual(row.badge, .incomplete)
+        XCTAssertEqual(row.notes, ["Season 2 · 1 of 3"])
+        XCTAssertEqual(CargoLibraryRowPresentation(show(episodes: [1: [1, 2]], counts: [1: 2]), now: now).badge, .complete)
+        XCTAssertEqual(CargoLibraryRowPresentation(movie(metadata: false), now: now).badge, .unmatched)
+        XCTAssertEqual(CargoLibraryRowPresentation(movie(metadata: false), lookedUp: false, now: now).badge, .notLookedUp)
+        XCTAssertNil(CargoLibraryRowPresentation(movie(metadata: false), lookedUp: nil, now: now).badge)
+        XCTAssertNil(CargoLibraryRowPresentation(video(videoID: nil), now: now).badge)
+
+        let finding = CargoHealthFinding(
+            libraryItemID: "show", title: "Severance", path: "e.mkv", episode: nil,
+            kind: .unreadable, message: "Cargo cannot read this file.", action: .getAnotherRelease
+        )
+        let health = CargoFileHealthReport(generatedAt: now, filesChecked: 1, filesWaiting: 0, findings: [finding])
+        let withHealth = CargoLibraryRowPresentation(incomplete, health: health, now: now)
+        XCTAssertEqual(withHealth.badge?.text, CargoHealthKind.unreadable.label)
+        XCTAssertEqual(withHealth.notes, ["Season 2 · 1 of 3", "Cargo cannot read this file."])
+
+        let trash = CargoLibraryTrashRequest(id: UUID(), libraryItemID: "show", title: "Severance", requestedAt: now, status: .failed)
+        XCTAssertEqual(CargoLibraryRowPresentation(incomplete, pendingTrash: trash, health: health, now: now).badge, .trashFailed)
+    }
+
+    func testLibraryChecksAndFilter() {
+        let incomplete = show(episodes: [1: [1]], counts: [1: 2])
+        let unmatched = movie(metadata: false)
+        let localVideo = video(videoID: nil)
+        XCTAssertTrue(CargoLibraryCheck.incomplete.matches(incomplete, leavingSoonIDs: [], health: nil))
+        XCTAssertFalse(CargoLibraryCheck.incomplete.matches(movie(), leavingSoonIDs: [], health: nil))
+        XCTAssertTrue(CargoLibraryCheck.unmatched.matches(unmatched, leavingSoonIDs: [], health: nil))
+        XCTAssertFalse(CargoLibraryCheck.unmatched.matches(localVideo, leavingSoonIDs: [], health: nil))
+        XCTAssertTrue(CargoLibraryCheck.leavingSoon.matches(unmatched, leavingSoonIDs: ["movie"], health: nil))
+        XCTAssertFalse(CargoLibraryCheck.health.matches(unmatched, leavingSoonIDs: [], health: nil))
+
+        let hidden = CargoLibraryFilter(hideWatched: true)
+        XCTAssertFalse(hidden.includes(unmatched, leavingSoonIDs: [], health: nil) { false })
+        XCTAssertTrue(hidden.includes(unmatched, leavingSoonIDs: [], health: nil) { true })
+        // Leaving Soon lists watched titles, so Hide Watched does not apply to it.
+        let leaving = CargoLibraryFilter(hideWatched: true, check: .leavingSoon)
+        XCTAssertTrue(leaving.includes(unmatched, leavingSoonIDs: ["movie"], health: nil) { false })
+        XCTAssertFalse(CargoLibraryFilter().isActive)
+        XCTAssertEqual(CargoLibraryFilter().summary, "None")
+        XCTAssertEqual(hidden.summary, CargoLibraryFilter.hideWatchedTitle)
+        XCTAssertEqual(CargoLibraryCheck.allCases.map(\.title), ["Incomplete", "Unmatched", "Leaving Soon", "Health"])
+    }
+
+    // MARK: Theater
+
+    private func share(status: CargoRemoteTheaterShareStatus, expires: Date?, maxViews: Int?, download: Bool) -> CargoRemoteTheaterShare {
+        CargoRemoteTheaterShare(
+            id: UUID(), token: "t", shareURL: "https://example.com/t", title: "Heat", subtitle: "Director's cut",
+            posterURL: nil, status: status, statusLabel: status.badge.text, createdAt: now, expiresAt: expires,
+            maxFullViews: maxViews, fullViews: 1, allowDownload: download, downloads: 2, maxUniqueViewers: nil,
+            uniqueViewerCount: 2, blockedViewerAttempts: 0, lastAccessedAt: nil
+        )
+    }
+
+    func testTheaterLineAndFilter() {
+        let active = share(status: .active, expires: now.addingTimeInterval(2.5 * 86_400), maxViews: 3, download: false)
+        XCTAssertEqual(
+            CargoTheaterShareLine.detail(active, now: now),
+            "Director's cut · Expires in 3 days · 1/3 full views · 2 viewers · Stream only"
+        )
+        let ended = share(status: .expired, expires: nil, maxViews: nil, download: true)
+        XCTAssertEqual(CargoTheaterShareLine.detail(ended, now: now), "Director's cut · No time expiry · 1 full view · 2 viewers · 2 downloads")
+        XCTAssertTrue(CargoTheaterShareLine.expiry(now.addingTimeInterval(-10), now: now).hasPrefix("Expired "))
+        XCTAssertTrue(CargoTheaterFilter.active.matches(.active))
+        XCTAssertFalse(CargoTheaterFilter.ended.matches(.active))
+        XCTAssertTrue(CargoTheaterFilter.ended.matches(.revoked))
+        XCTAssertTrue(CargoTheaterFilter.all.matches(.fileMissing))
+        XCTAssertEqual(CargoTheaterFilter.allCases.map(\.title), ["All", "Active", "Ended"])
+    }
+
+    // MARK: Releases
+
+    func testReleaseSendState() {
+        func state(_ id: String, sending: String? = nil, sent: String? = nil, link: String = "magnet:x", canSend: Bool = true) -> CargoReleaseSendState {
+            CargoReleaseSendState.state(releaseID: id, link: link, sendingID: sending, sentID: sent, canSend: canSend)
+        }
+        XCTAssertEqual(state("a"), .ready)
+        XCTAssertEqual(state("a", sending: "a"), .sending)
+        XCTAssertEqual(state("a", sending: "b"), .waiting)
+        XCTAssertEqual(state("a", sent: "a"), .sent)
+        XCTAssertEqual(state("a", link: ""), .unavailable)
+        XCTAssertEqual(state("a", canSend: false), .unavailable)
+        XCTAssertEqual(CargoReleaseSendState.ready.title, CargoTitleMenu.get.title)
+        XCTAssertEqual(CargoReleaseSendState.sending.title, "Getting…")
+        XCTAssertEqual(CargoReleaseSendState.sent.title, "Sent")
+        XCTAssertTrue(CargoReleaseSendState.ready.canSend)
+        XCTAssertFalse(CargoReleaseSendState.waiting.canSend)
+    }
+
+    func testReleaseLines() {
+        let result = CargoRemoteSearchResult(
+            id: "1", title: "Heat.1995.1080p", indexer: "YTS", link: "magnet:x", imdbID: nil, peers: 3, seeders: 40,
+            size: 2_000_000_000, source: "YTS", uploadedAt: "", releaseInfo: nil
+        )
+        XCTAssertEqual(CargoReleaseDisplay.sourceLine(result), "YTS")
+        XCTAssertTrue(CargoReleaseDisplay.numbersLine(result).hasPrefix("40 seeds · 3 peers · "))
+        XCTAssertTrue(CargoReleaseDisplay.numbersLine(result, includesSeeds: false).hasPrefix("3 peers · "))
+        XCTAssertEqual(CargoReleaseDisplay.chipLine(result), "")
+    }
+
+    // MARK: Leftover copy
+
+    func testLeftoverEmptyStates() {
+        XCTAssertEqual(CargoEmptyState.make(.yearReview, CargoEmptyContext(year: 2026)).title, "No watches in 2026")
+        XCTAssertEqual(CargoEmptyState.make(.yearReview, CargoEmptyContext(isLoading: true)).title, "Loading the review")
+        XCTAssertEqual(CargoEmptyState.make(.yearReview, CargoEmptyContext(failure: "x")).title, "No review")
+        XCTAssertEqual(CargoEmptyState.make(.credits).title, "No credits found")
+        XCTAssertEqual(CargoEmptyState.make(.credits, CargoEmptyContext(isFiltered: true)).title, "No matching credits")
+        XCTAssertEqual(CargoEmptyState.make(.seasonEpisodes, CargoEmptyContext(season: 2)).title, "No episodes listed for Season 2.")
+        XCTAssertEqual(CargoEmptyState.make(.seasonEpisodes, CargoEmptyContext(season: 0)).title, "No episodes listed for Specials.")
+        XCTAssertEqual(CargoEmptyState.loadingSeason(3), "Loading Season 3…")
+        XCTAssertEqual(CargoLibraryTrashRequest.Status.failed.label, "Couldn’t Move to Trash")
+        XCTAssertEqual(CargoLibraryTrashRequest.Status.failed.badge.tone, .failure)
+    }
+
+    func testLeavingSoonOrderPutsTheFirstToLeaveFirst() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let leaving = [
+            CargoCleanupTitle(id: "b", title: "B", doneAt: now, leavesAt: now.addingTimeInterval(86_400), isKept: false),
+            CargoCleanupTitle(id: "a", title: "A", doneAt: now, leavesAt: now.addingTimeInterval(2 * 86_400), isKept: false)
+        ]
+        let filter = CargoLibraryFilter(hideWatched: false, check: .leavingSoon)
+        XCTAssertEqual(filter.ordered(["a", "c", "b"], id: { $0 }, leavingSoon: leaving), ["b", "a", "c"])
+        XCTAssertEqual(CargoLibraryFilter().ordered(["a", "c", "b"], id: { $0 }, leavingSoon: leaving), ["a", "c", "b"])
+    }
+}

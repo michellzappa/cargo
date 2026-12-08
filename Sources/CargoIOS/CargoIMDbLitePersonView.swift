@@ -196,10 +196,10 @@ struct CargoIMDbLitePersonView: View {
     @ViewBuilder
     private func filmography(_ credits: [CargoIMDbLitePersonCredit]) -> some View {
         if credits.isEmpty {
-            ContentUnavailableView("No filmography available", systemImage: "film.stack")
+            CargoEmptyStateView(.credits)
                 .frame(maxWidth: .infinity, minHeight: 150)
         } else if visibleCredits.isEmpty {
-            ContentUnavailableView("No matching credits", systemImage: "magnifyingglass")
+            CargoEmptyStateView(.credits, CargoEmptyContext(isFiltered: true))
                 .frame(maxWidth: .infinity, minHeight: 150)
         } else {
             Text("\(visibleCredits.count) titles")
@@ -347,6 +347,8 @@ struct CargoIMDbLiteChillSearchResultsView: View {
     @State private var results: CargoRemoteSearchState?
     @State private var error: String?
     @State private var confirmation: CargoRowConfirmation?
+    @State private var sendingID: String?
+    @State private var sentID: String?
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
@@ -368,7 +370,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         ForEach(results.results) { result in
-                            CargoReleaseRowView(release: result, canSend: canSend(result.link)) { confirmSend(result) }
+                            CargoReleaseRowView(release: result, state: sendState(result)) { confirmSend(result) }
                                 .padding(.vertical, 2)
                             Divider()
                         }
@@ -413,17 +415,24 @@ struct CargoIMDbLiteChillSearchResultsView: View {
             destructive: false
         ) {
             Task {
+                sendingID = result.id
                 await model.execute(.sendChillRelease(url: result.link, title: result.title))
+                sendingID = nil
+                guard model.actionError == nil else { return }
+                sentID = result.id
                 onSent?()
             }
         }
     }
 
-    private func canSend(_ link: String) -> Bool {
-        model.isConnected
-            && model.snapshot?.chill.connected == true
-            && model.snapshot?.putIO.connected == true
-            && !link.isEmpty
+    /// Get, Getting…, Sent: the shared send state (`CargoReleaseSendState`), as on Apple TV.
+    private func sendState(_ result: CargoRemoteSearchResult) -> CargoReleaseSendState {
+        CargoReleaseSendState.state(
+            releaseID: result.id, link: result.link, sendingID: sendingID, sentID: sentID,
+            canSend: model.isConnected
+                && model.snapshot?.chill.connected == true
+                && model.snapshot?.putIO.connected == true
+        )
     }
 }
 

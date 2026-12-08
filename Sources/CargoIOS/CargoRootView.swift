@@ -609,22 +609,6 @@ private enum CargoLibraryScope: Hashable, Identifiable, RawRepresentable {
     }
 }
 
-/// A narrower look inside the chosen scope, picked in the filter menu. Off by default.
-private enum CargoLibraryCheck: String, CaseIterable, Identifiable {
-    case incomplete, unmatched, leavingSoon, health
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .incomplete: "Incomplete"
-        case .unmatched: "Unmatched"
-        case .leavingSoon: "Leaving Soon"
-        case .health: "Health"
-        }
-    }
-}
-
 struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
@@ -669,10 +653,11 @@ struct CargoLibraryView: View {
     private var scopedItems: [CargoRemoteLibraryItem] {
         guard let snapshot = model.snapshot else { return [] }
         let leaving = snapshot.libraryCleanup?.leavingSoon(at: Date()) ?? []
+        let leavingIDs = Set(leaving.map(\.id))
+        // Hide Watched and the Show Only check are the shared Library filter (`CargoLibraryFilter`), as on the Mac.
+        let filter = CargoLibraryFilter(hideWatched: hideWatched, check: check)
         let items = snapshot.library.filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
-            if hideWatched, check != .leavingSoon,
-               !CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot) { return false }
             let inScope = switch scope {
             // A shelf with Show in All and Home off (Practice) stays out of All.
             case .all: CargoShelf.showsInHome(shelfID: item.shelfID, shelves: snapshot.shelves)
@@ -681,18 +666,12 @@ struct CargoLibraryView: View {
             case .shelf(let id): item.shelfID == id
             }
             guard inScope else { return false }
-            return switch check {
-            case nil: true
-            case .incomplete: isIncomplete(item)
-            case .unmatched: item.metadata == nil
-            case .leavingSoon: leaving.contains { $0.id == item.id }
-            case .health: snapshot.fileHealth?.findings(forLibraryItem: item.id).isEmpty == false
+            return filter.includes(item, leavingSoonIDs: leavingIDs, health: snapshot.fileHealth) {
+                CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot)
             }
         }
         // The title that leaves first comes first.
-        if check == .leavingSoon { return items.sorted { lhs, rhs in
-            (leaving.firstIndex { $0.id == lhs.id } ?? 0) < (leaving.firstIndex { $0.id == rhs.id } ?? 0)
-        } }
+        if check == .leavingSoon { return filter.ordered(items, id: \.id, leavingSoon: leaving) }
         if let shelfSort = selectedShelf?.sort {
             return shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
         }
@@ -800,7 +779,7 @@ struct CargoLibraryView: View {
                             } label: {
                                 CargoPosterCard(
                                     title: item.title, subtitle: detail(for: item), posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item, excluding: .noSubtitles)?.text, marks: []
+                                    badge: row(for: item, excluding: .noSubtitles).badge?.text, marks: []
                                 )
                                 .frame(width: 128)
                             }
@@ -823,9 +802,9 @@ struct CargoLibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Toggle("Hide Watched", isOn: $hideWatched)
-                        Picker("Show Only", selection: $check) {
-                            Text("Everything").tag(CargoLibraryCheck?.none)
+                        Toggle(CargoLibraryFilter.hideWatchedTitle, isOn: $hideWatched)
+                        Picker(CargoLibraryFilter.showOnlyTitle, selection: $check) {
+                            Text(CargoLibraryFilter.everythingTitle).tag(CargoLibraryCheck?.none)
                             ForEach(CargoLibraryCheck.allCases) { option in
                                 Text(option.title).tag(Optional(option))
                             }
@@ -835,7 +814,7 @@ struct CargoLibraryView: View {
                               ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityLabel("Filter")
-                    .accessibilityValue(check?.title ?? (hideWatched ? "Hide Watched" : "None"))
+                    .accessibilityValue(CargoLibraryFilter(hideWatched: hideWatched, check: check).summary)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !pendingTrash.isEmpty {
@@ -950,7 +929,7 @@ struct CargoLibraryView: View {
                                     title: item.title,
                                     subtitle: detail(for: item),
                                     posterURL: item.metadata?.posterURL,
-                                    badge: statusBadge(for: item, excluding: .noSubtitles)?.text,
+                                    badge: row(for: item, excluding: .noSubtitles).badge?.text,
                                     marks: model.titleMarks(for: item.personalTitle)
                                 )
                             }
@@ -980,8 +959,9 @@ struct CargoLibraryView: View {
                             CargoMediaLine(
                                 title: item.title,
                                 subtitle: detail(for: item),
+                                details: row(for: item).notes,
                                 posterURL: item.metadata?.posterURL,
-                                badge: badge(for: item),
+                                badge: row(for: item).badge,
                                 marks: model.titleMarks(for: item.personalTitle)
                             )
                         }
@@ -1066,7 +1046,7 @@ struct CargoLibraryView: View {
                 let shown = section.isRow ? Array(section.items.prefix(CargoVideoShelfLayout.compactRowLimit)) : section.items
                 ForEach(shown) { item in
                     CargoVideoLibraryRow(
-                        item: item, video: layout.describe?(item), badge: statusBadge(for: item), openingPlayback: $openingPlayback
+                        item: item, video: layout.describe?(item), badge: row(for: item).badge, openingPlayback: $openingPlayback
                     )
                     .swipeActions(edge: .trailing) { keepSwipe(item) }
                 }
@@ -1142,27 +1122,17 @@ struct CargoLibraryView: View {
         .frame(maxWidth: .infinity, minHeight: 220)
     }
 
+    /// The one detail line of a Library row (`CargoLibraryRowPresentation`), as on the Mac.
     private func detail(for item: CargoRemoteLibraryItem) -> String {
-        var result = item.kind.noun
-        if let year = item.year { result += " · \(year)" }
-        if item.kind == .show {
-            let episodeLabel = item.episodeCount == 1 ? "episode" : "episodes"
-            result += " · \(item.episodeCount) \(episodeLabel)"
-        }
-        return result
+        CargoLibraryRowPresentation.detail(item)
     }
 
-    private func statusBadge(for item: CargoRemoteLibraryItem, excluding kind: CargoHealthKind? = nil) -> CargoStatusLabel? {
-        if let request = pendingTrash.first(where: { $0.libraryItemID == item.id }) { return request.status.badge }
-        if let leaving = model.snapshot?.libraryCleanup?.badgeLabel(forLibraryItem: item.id) { return leaving }
-        return model.snapshot?.fileHealth?.badgeLabel(forLibraryItem: item.id, excluding: kind)
-    }
-
-    private func badge(for item: CargoRemoteLibraryItem) -> CargoStatusLabel? {
-        if let status = statusBadge(for: item) { return status }
-        if isIncomplete(item) { return .incomplete }
-        if item.kind == .show, item.metadata?.episodeCounts.isEmpty == false { return .complete }
-        return nil
+    /// The shared Library row: the badge in one order and the notes (missing episodes, file health).
+    private func row(for item: CargoRemoteLibraryItem, excluding kind: CargoHealthKind? = nil) -> CargoLibraryRowPresentation {
+        CargoLibraryRowPresentation(
+            item, pendingTrash: pendingTrash.first { $0.libraryItemID == item.id },
+            cleanup: model.snapshot?.libraryCleanup, health: model.snapshot?.fileHealth, healthExcluding: kind
+        )
     }
 
     /// A removed shelf falls back to All. Before the first snapshot the shelf list is unknown, so the stored scope stays.
@@ -1214,13 +1184,6 @@ struct CargoLibraryView: View {
             .padding(.vertical, 8)
         }
         .background(.bar)
-    }
-
-    private func isIncomplete(_ item: CargoRemoteLibraryItem) -> Bool {
-        guard item.kind == .show, let episodeCounts = item.metadata?.episodeCounts, !episodeCounts.isEmpty else { return false }
-        return episodeCounts.contains { season, expected in
-            item.episodes[season, default: []].count < expected
-        }
     }
 
     private func detail(for item: CargoRemoteLibraryItem) -> CargoTitleDetail {
@@ -1465,34 +1428,12 @@ private struct CargoDiskStatusView: View {
     }
 }
 
-private enum CargoWatchlistFilter: String, CaseIterable, Identifiable {
-    case all
-    case wanted
-    case onPutIO
-    case inInbox
-    case inLibrary
-    case onMyServices
-    case notOnMyServices
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .all: "All"
-        case .wanted: CargoPipelineStep.wanted.label.text
-        case .onPutIO: "On Put.io"
-        case .inInbox: CargoPipelineStep.inInbox.label.text
-        case .inLibrary: CargoPipelineStep.inLibrary.label.text
-        case .onMyServices: "On My Services"
-        case .notOnMyServices: "Not on My Services"
-        }
-    }
-}
-
 struct CargoWatchlistView: View {
     @State private var openingPlayback: CargoPlaybackRequest?
     @Environment(CargoClientModel.self) private var model
-    @AppStorage("cargo.sort.watchlist") private var sort: CargoListSort = .newest
-    @State private var filter: CargoWatchlistFilter = .all
+    // The sorts and the tabs come from `CargoWatchlistSort` and `CargoWatchlistFilter`, as on the Mac.
+    @AppStorage("cargo.watchlist.sort") private var sort: CargoWatchlistSort = .added
+    @AppStorage("cargo.watchlist.filter") private var filter: CargoWatchlistFilter = .all
     @State private var viewMode: CargoMediaViewMode = .posters
     @State private var selectedItem: CargoRemoteWatchlistItem?
     @State private var showsReleases = false
@@ -1507,29 +1448,37 @@ struct CargoWatchlistView: View {
 
     private enum WatchlistSegment: Hashable { case toWatch, watched, notInterested }
 
+    /// The Watched and Not Interested lists have no pipeline, so Status sorts by title.
+    private func ordered(_ entries: [CargoPersonalMediaEntry], date: (CargoPersonalMediaEntry) -> Date?) -> [CargoPersonalMediaEntry] {
+        sort.ordered(entries, added: date, year: { $0.title.year }, title: { $0.title.title }, progress: { _ in .wanted })
+    }
+
     private var notInterestedEntries: [CargoPersonalMediaEntry] {
-        sort.ordered(model.snapshot?.personalCatalog.notInterestedTitles ?? [], date: { $0.notInterestedAt ?? $0.updatedAt }, title: { $0.title.title })
+        ordered(model.snapshot?.personalCatalog.notInterestedTitles ?? []) { $0.notInterestedAt ?? $0.updatedAt }
     }
 
     private var watchedEntries: [CargoPersonalMediaEntry] {
-        sort.ordered(model.snapshot?.personalCatalog.watchedTitles ?? [], date: { $0.updatedAt }, title: { $0.title.title })
+        ordered(model.snapshot?.personalCatalog.watchedTitles ?? []) { $0.updatedAt }
             .filter { !model.undoQueue.hides(.leaveWatched($0.title.listKey)) }
     }
 
+    /// The progress of a title saved in Cargo, from its title state.
+    private func savedProgress(_ bookmark: CargoIMDbLiteBookmark) -> CargoWatchlistProgress {
+        CargoWatchlistProgress.saved(
+            isInLibrary: bookmark.title.libraryItemID != nil,
+            stage: model.titleState(for: bookmark.title.personalTitle)?.stage
+        )
+    }
+
     private var savedBookmarks: [CargoIMDbLiteBookmark] {
-        sort.ordered(model.snapshot?.imdbLiteBookmarks ?? [], date: { $0.savedAt }, title: { $0.title.title }).filter { bookmark in
+        sort.ordered(
+            model.snapshot?.imdbLiteBookmarks ?? [], added: { $0.savedAt }, year: { $0.title.year },
+            title: { $0.title.title }, progress: { savedProgress($0) }
+        ).filter { bookmark in
             if model.isWatched(bookmark.title.personalTitle) { return false }
             if !model.isVisibleOnWatchlist(bookmark.title.personalTitle) { return false }
             if model.undoQueue.hides(.leaveToWatch(bookmark.title.personalTitle.listKey)) { return false }
-            let inLibrary = bookmark.title.libraryItemID != nil
-            switch filter {
-            case .all: return true
-            case .wanted: return !inLibrary
-            case .onPutIO, .inInbox: return false
-            case .inLibrary: return inLibrary
-            case .onMyServices: return serviceStatus(of: bookmark) == .onMine
-            case .notOnMyServices: return serviceStatus(of: bookmark).map { $0 != .onMine } ?? false
-            }
+            return filter.matches(savedProgress(bookmark), service: serviceStatus(of: bookmark))
         }
     }
 
@@ -1538,21 +1487,15 @@ struct CargoWatchlistView: View {
     }
 
     private var visibleItems: [(item: CargoRemoteWatchlistItem, status: CargoWatchlistProgress)] {
-        sort.ordered(model.snapshot?.watchlist ?? [], date: { $0.addedAt }, title: { $0.title }).compactMap { item in
+        sort.ordered(
+            model.snapshot?.watchlist ?? [], added: { $0.addedAt }, year: { $0.year }, title: { $0.title },
+            progress: { status(for: $0) }
+        ).compactMap { item in
             if model.isWatched(item.personalTitle) { return nil }
             if !model.isVisibleOnWatchlist(item.personalTitle) { return nil }
             if model.undoQueue.hides(.leaveToWatch(item.personalTitle.listKey)) { return nil }
             let status = status(for: item)
-            let matches: Bool
-            switch filter {
-            case .all: matches = true
-            case .wanted: matches = status == .wanted
-            case .onPutIO: matches = status.isOnItsWay && status != .inInbox
-            case .inInbox: matches = status == .inInbox
-            case .inLibrary: matches = status == .inLibrary
-            case .onMyServices, .notOnMyServices: matches = false
-            }
-            return matches ? (item, status) : nil
+            return filter.matches(status, service: nil) ? (item, status) : nil
         }
     }
 
@@ -1618,7 +1561,15 @@ struct CargoWatchlistView: View {
                     .accessibilityValue(filter.title)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    CargoSortMenu(selection: $sort)
+                    Menu {
+                        Picker("Sort by", selection: $sort) {
+                            ForEach(CargoWatchlistSort.allCases) { option in Text(option.title).tag(option) }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort by")
+                    .accessibilityValue(sort.title)
                     CargoMediaViewModeMenu(selection: $viewMode)
                     Button {
                         showsListImport = true
@@ -1792,6 +1743,7 @@ struct CargoWatchlistView: View {
                                             title: bookmark.title.title,
                                             subtitle: subtitle(for: bookmark.title),
                                             posterURL: bookmark.title.posterURL,
+                                            badge: savedProgress(bookmark).rowBadge?.text,
                                             marks: model.titleMarks(for: bookmark.title.personalTitle,
                                                                     inLibrary: bookmark.title.libraryItemID != nil)
                                         )
@@ -1842,6 +1794,7 @@ struct CargoWatchlistView: View {
                                     title: bookmark.title.title,
                                     subtitle: subtitle(for: bookmark.title),
                                     posterURL: bookmark.title.posterURL,
+                                    badge: savedProgress(bookmark).rowBadge,
                                     marks: model.titleMarks(for: bookmark.title.personalTitle,
                                                                     inLibrary: bookmark.title.libraryItemID != nil)
                                 )
@@ -1895,29 +1848,9 @@ struct CargoWatchlistView: View {
         )
     }
 
-    /// The served progress, else a name match against the snapshot for an older resident.
+    /// The progress the resident serves for every imported row (`CargoRemoteWatchlistItem.progress`).
     private func status(for item: CargoRemoteWatchlistItem) -> CargoWatchlistProgress {
-        if let progress = item.progress { return progress }
-        guard let snapshot = model.snapshot else { return .wanted }
-        if snapshot.library.contains(where: { matches(item, title: $0.title, year: $0.year) }) {
-            return .inLibrary
-        }
-        let matchingJobs = snapshot.syncJobs.filter { normalized($0.name).contains(normalized(item.title)) }
-        if matchingJobs.contains(where: { $0.status == .needsReview }) { return .inInbox }
-        if matchingJobs.contains(where: { [.queued, .downloading, .importing].contains($0.status) }) { return .syncing }
-        if snapshot.mediaFiles.contains(where: { normalized($0.name).contains(normalized(item.title)) }) { return .available }
-        return .wanted
-    }
-
-    private func matches(_ item: CargoRemoteWatchlistItem, title: String, year: Int?) -> Bool {
-        normalized(title).contains(normalized(item.title)) && (item.year == nil || year == nil || item.year == year)
-    }
-
-    private func normalized(_ value: String) -> String {
-        value.lowercased()
-            .replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
-            .split(separator: " ")
-            .joined(separator: " ")
+        item.progress ?? .wanted
     }
 
     private func detail(for item: CargoRemoteWatchlistItem, status progress: CargoWatchlistProgress) -> CargoTitleDetail {
@@ -2012,6 +1945,7 @@ private struct CargoWatchlistReleaseView: View {
     @State private var error: String?
     @State private var submission: (releaseID: String, requestID: UUID)?
     @State private var isSubmitting = false
+    @State private var sentID: String?
     @State private var selectedDetail: CargoTitleDetail?
     @State private var confirmation: CargoRowConfirmation?
 
@@ -2027,12 +1961,12 @@ private struct CargoWatchlistReleaseView: View {
                         CargoEmptyStateView(.releases)
                     }
                     ForEach(results) { release in
-                        CargoReleaseRowView(release: release, canSend: canSend(release)) { confirmSend(release) }
+                        CargoReleaseRowView(release: release, state: sendState(release)) { confirmSend(release) }
                         .padding(.vertical, 4)
                         .contextMenu {
                             Button("View Details", systemImage: "info.circle") { selectedDetail = releaseDetails(release) }
                             Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) { confirmSend(release) }
-                                .disabled(!canSend(release))
+                                .disabled(!sendState(release).canSend)
                             CargoCopyAction(title: "Copy Link", value: release.link)
                         }
                     }
@@ -2055,9 +1989,14 @@ private struct CargoWatchlistReleaseView: View {
         }
     }
 
-    private func canSend(_ release: CargoRemoteSearchResult) -> Bool {
-        model.isConnected && !isSubmitting && !release.link.isEmpty
-            && (submission == nil || submission?.releaseID == release.id)
+    /// Get, Getting…, Sent: the shared send state (`CargoReleaseSendState`). After a failed send only the
+    /// same release can go again, with the same request ID.
+    private func sendState(_ release: CargoRemoteSearchResult) -> CargoReleaseSendState {
+        CargoReleaseSendState.state(
+            releaseID: release.id, link: release.link,
+            sendingID: isSubmitting ? submission?.releaseID : nil, sentID: sentID,
+            canSend: model.isConnected && (submission == nil || submission?.releaseID == release.id)
+        )
     }
 
     private func confirmSend(_ release: CargoRemoteSearchResult) {
@@ -2087,6 +2026,8 @@ private struct CargoWatchlistReleaseView: View {
         defer { isSubmitting = false }
         do {
             try await model.submitWatchlistRelease(release, imdbID: item.id, requestID: requestID)
+            sentID = release.id
+            try? await Task.sleep(for: .milliseconds(600))
             dismiss()
         } catch {
             self.error = error.localizedDescription
@@ -2356,6 +2297,7 @@ struct CargoSubscriptionsView: View {
     @Environment(CargoClientModel.self) private var model
     // UserDefaults key, not rendered. Renaming it would reset the saved sort.
     @AppStorage("cargo.sort.subscriptions") private var sort: CargoListSort = .newest // cargo-lint:allow retired-term
+    @AppStorage("cargo.following.filter") private var filter: CargoFollowingFilter = .all
     @State private var refreshingSchedule = false
     @State private var seasonTarget: CargoRemoteSubscription?
     @State private var seasonText = ""
@@ -2366,31 +2308,21 @@ struct CargoSubscriptionsView: View {
 
     var body: some View {
         List {
-            let subscriptions = sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.title })
+            let subscriptions = sort.ordered(model.snapshot?.subscriptions ?? [], date: { $0.createdAt }, title: { $0.displayTitle })
                 .filter { !model.undoQueue.hides(.subscription($0.id)) }
-            let agenda = model.snapshot?.subscriptionSchedule ?? []
-            let byID = Dictionary(uniqueKeysWithValues: subscriptions.map { ($0.id, $0) })
-            let upcoming = agenda.filter { $0.isUpcoming && byID[$0.subscriptionID] != nil }
-            let scheduledIDs = Set(upcoming.map(\.subscriptionID))
-            if !upcoming.isEmpty {
-                Section("Upcoming") {
-                    ForEach(upcoming) { entry in
-                        if let subscription = byID[entry.subscriptionID] {
-                            managedSubscriptionRow(subscription, schedule: entry)
-                        }
+            // The sections and the filter come from `CargoFollowingList`, as on the Mac.
+            let sections = CargoFollowingList.sections(
+                subscriptions: subscriptions, schedule: model.snapshot?.subscriptionSchedule ?? [], filter: filter
+            )
+            ForEach(sections) { section in
+                Section(section.section.title) {
+                    ForEach(section.rows) { row in
+                        managedSubscriptionRow(row.subscription, schedule: row.schedule)
                     }
                 }
             }
-            let other = subscriptions.filter { !scheduledIDs.contains($0.id) }
-            if !other.isEmpty {
-                Section(upcoming.isEmpty ? "Following" : "Also Following") {
-                    ForEach(other) { subscription in
-                        managedSubscriptionRow(subscription, schedule: agenda.first { $0.subscriptionID == subscription.id })
-                    }
-                }
-            }
-            if model.snapshot != nil, subscriptions.isEmpty {
-                CargoEmptyStateView(.following)
+            if model.snapshot != nil, sections.isEmpty {
+                CargoEmptyStateView(.following, CargoEmptyContext(isFiltered: !subscriptions.isEmpty))
             }
         }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
@@ -2422,6 +2354,19 @@ struct CargoSubscriptionsView: View {
                 }
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("Filter", selection: $filter) {
+                            ForEach(CargoFollowingFilter.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityLabel("Filter")
+                    .accessibilityValue(filter.title)
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     CargoSortMenu(selection: $sort)
                     Button {
@@ -2499,13 +2444,13 @@ struct CargoSubscriptionsView: View {
                 } else {
                     HStack(alignment: .top, spacing: 12) {
                         CargoPosterImage(urlString: nil).frame(width: 54)
-                        CargoSubscriptionRow(subscription: subscription)
+                        CargoSubscriptionRow(subscription: subscription, ledger: model.snapshot?.episodeLedger ?? [])
                     }
                 }
             }
             .buttonStyle(.plain)
         } else {
-            CargoSubscriptionRow(subscription: subscription)
+            CargoSubscriptionRow(subscription: subscription, ledger: model.snapshot?.episodeLedger ?? [])
         }
     }
 
@@ -2633,104 +2578,63 @@ private struct CargoSubscriptionProfileSheet: View {
     }
 }
 
+/// A Following row with a schedule entry. The lines and the badge come from `CargoScheduleRowPresentation`.
 private struct CargoSubscriptionScheduleRow: View {
     let entry: CargoRemoteSubscriptionSchedule
     let isConnected: Bool
 
-    private var episodeLabel: String? {
-        guard let season = entry.season, let episode = entry.episode else { return nil }
-        return CargoEpisodeCode.text(season: season, episode: episode)
-    }
-
-    private var freshness: String {
-        guard let updatedAt = entry.scheduleUpdatedAt else {
-            return isConnected ? "No schedule cached" : "Offline · no cached schedule"
-        }
-        let relative = updatedAt.formatted(.relative(presentation: .named))
-        let stale = Date().timeIntervalSince(updatedAt) > 6 * 60 * 60
-        return "\(isConnected ? "Updated" : "Offline · cached") \(relative)\(stale ? " · stale" : "")"
-    }
-
     var body: some View {
+        let row = CargoScheduleRowPresentation(entry, isConnected: isConnected)
         HStack(alignment: .top, spacing: 12) {
             CargoPosterImage(urlString: entry.posterURL)
                 .frame(width: 54)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(entry.title)
+                    Text(row.title)
                         .font(.headline)
                     Spacer(minLength: 8)
-                    if entry.paused {
-                        Text("Paused")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(row.badge.text)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(row.badge.tone.color)
                 }
-                if let episodeLabel {
-                    Text([episodeLabel, entry.episodeTitle].compactMap { $0 }.joined(separator: " · "))
-                        .font(.subheadline)
-                } else if entry.showStatus?.localizedCaseInsensitiveContains("ended") == true {
-                    Text("No upcoming episode · Ended")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("No upcoming episode reported")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                HStack(spacing: 6) {
-                    Text(entry.status.badge.text)
-                    Text("·")
-                    Text(formattedAirDate(entry.airDate))
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                Text(freshness)
+                Text(row.episodeLine)
+                    .font(.subheadline)
+                    .foregroundStyle(row.hasEpisode ? .primary : .secondary)
+                Text(row.airDateLine)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(row.freshness.text)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(row.freshness.isStale ? .orange : Color.secondary)
             }
         }
         .padding(.vertical, 3)
     }
-
-    private func formattedAirDate(_ value: String?) -> String {
-        guard let value else { return "Air date not announced" }
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .iso8601)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd"
-        guard let date = formatter.date(from: value) else { return value }
-        return date.formatted(date: .abbreviated, time: .omitted)
-    }
 }
 
-private extension CargoRemoteSubscription {
-    var title: String {
-        switch kind {
-        case .series(_, _, let title, let year): year.map { "\(title) (\($0))" } ?? title
-        case .feed(_, let title, _, _): title
-        }
-    }
-}
-
+/// A Following row without a schedule entry. The lines and the badge come from `CargoSubscriptionRowPresentation`.
 private struct CargoSubscriptionRow: View {
     let subscription: CargoRemoteSubscription
+    let ledger: [CargoRemoteEpisodeLedgerEntry]
 
     var body: some View {
+        let row = CargoSubscriptionRowPresentation(subscription, ledger: ledger)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(subscription.title)
+                Text(row.title)
                     .font(.headline)
                 Spacer()
-                Text(subscription.paused ? "Paused" : "Active")
-                    .font(.caption)
-                    .foregroundStyle(subscription.paused ? .secondary : .primary)
+                Text(row.badge.text)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(row.badge.tone.color)
             }
-            Text(detail)
+            Text(row.detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if let error = subscription.lastError, !error.isEmpty {
+            Text(row.checked.text)
+                .font(.caption2)
+                .foregroundStyle(row.checked.isStale ? .orange : Color.secondary)
+            if let error = row.error {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.red)
@@ -2738,12 +2642,6 @@ private struct CargoSubscriptionRow: View {
             }
         }
         .padding(.vertical, 3)
-    }
-
-    private var detail: String {
-        let kind = if case .series = subscription.kind { "Series" } else { "Feed" }
-        let checked = subscription.lastCheckedAt.map { "checked \($0.formatted(.relative(presentation: .named)))" } ?? "not checked yet"
-        return "\(kind) · \(checked)"
     }
 }
 
@@ -2946,10 +2844,10 @@ struct CargoHistoryView: View {
         }
         .pickerStyle(.menu)
         if let reviewFailure {
-            ContentUnavailableView("No review", systemImage: "exclamationmark.triangle", description: Text(reviewFailure))
+            CargoEmptyStateView(.yearReview, CargoEmptyContext(failure: reviewFailure))
         } else if let review {
             if review.watches == 0 {
-                ContentUnavailableView("No watches in \(String(review.year))", systemImage: "chart.bar")
+                CargoEmptyStateView(.yearReview, CargoEmptyContext(year: review.year))
             } else {
                 Section(String(review.year)) {
                     ForEach(CargoDiaryPresentation.lines(review), id: \.title) { line in

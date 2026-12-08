@@ -3,10 +3,11 @@ import SwiftUI
 
 /// One release in a Find Releases list: the name, chips for every known
 /// field, the numbers in fixed columns, and the send button at the right.
-/// The chips and numbers come from `CargoReleaseDisplay`, as on Apple TV.
+/// The chips, the numbers and the send state come from `CargoReleaseDisplay` and
+/// `CargoReleaseSendState`, as on Apple TV and the Mac.
 struct CargoReleaseRowView: View {
     let release: CargoRemoteSearchResult
-    var canSend: Bool
+    let state: CargoReleaseSendState
     let onSend: () -> Void
 
     var body: some View {
@@ -33,10 +34,20 @@ struct CargoReleaseRowView: View {
                 if let size = CargoReleaseDisplay.sizeText(release) { stat(nil, size, width: 70) }
                 if let age = CargoReleaseDisplay.ageText(release.uploadedAt) { stat(nil, age, width: 36) }
                 Spacer(minLength: 8)
-                Button("Get", systemImage: "arrow.down.circle.fill", action: onSend)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(!canSend)
+                Button(action: onSend) {
+                    if let symbol = state.symbolName {
+                        Label(state.title, systemImage: symbol)
+                    } else {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text(state.title)
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(!state.canSend)
+                .accessibilityValue(state.accessibilityValue)
             }
             .font(.caption)
         }

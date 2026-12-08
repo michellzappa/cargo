@@ -201,7 +201,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             )
         }
         if let person = selectedPerson {
-            return EmptyState(symbol: scope.symbol, title: "No credits found", detail: person.name)
+            return EmptyState(.credits, CargoEmptyContext(query: person.name))
         }
         if scope != .titles {
             return EmptyState(

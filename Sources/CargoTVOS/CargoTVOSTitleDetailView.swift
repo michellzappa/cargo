@@ -409,7 +409,7 @@ struct CargoTVOSTitleDetailView: View {
     }
 
     private func seasonName(_ season: Int) -> String {
-        season == 0 ? "Specials" : "Season \(season)"
+        CargoEpisodeCode.seasonName(season)
     }
 
     private var seasonPicker: some View {
@@ -483,7 +483,7 @@ struct CargoTVOSTitleDetailView: View {
                 }
                 .cargoSecondaryButtonStyle()
             } else if loadedSeasons[season] != nil {
-                Text("No episodes listed for \(seasonName(season)).")
+                Text(CargoEmptyState.make(.seasonEpisodes, CargoEmptyContext(season: season)).title)
                     .foregroundStyle(.secondary)
             }
         }

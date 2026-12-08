@@ -73,13 +73,8 @@ enum SubscriptionBackfillPolicy: String, Codable, CaseIterable, Equatable, Senda
     case currentSeason
     case all
 
-    var displayName: String {
-        switch self {
-        case .newOnly: "New episodes only"
-        case .currentSeason: "Current season"
-        case .all: "All episodes"
-        }
-    }
+    /// The words come from `CargoRemoteSubscriptionBackfillPolicy.label` in CargoRemoteKit.
+    var displayName: String { (twin() as CargoRemoteSubscriptionBackfillPolicy).label() }
 }
 
 /// The two kinds of subscription supported by Cargo.
@@ -237,17 +232,8 @@ enum EpisodeLedgerState: String, Codable, CaseIterable, Equatable, Sendable {
     case skipped
     case noRelease
 
-    var displayName: String {
-        switch self {
-        case .wanted: "Wanted"
-        case .searching: "Searching"
-        case .sent: "Sent to Put.io"
-        case .onPutIO: "On Put.io"
-        case .downloaded: "Downloaded"
-        case .skipped: "Skipped"
-        case .noRelease: "No release"
-        }
-    }
+    /// The column word from the status registry (`CargoRemoteEpisodeLedgerState.badge`).
+    var badge: CargoStatusLabel { (twin() as CargoRemoteEpisodeLedgerState).badge }
 }
 
 /// One episode tracked across all subscription sources.

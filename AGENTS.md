@@ -696,6 +696,24 @@ Shared words and rules live in one registry in CargoRemoteKit. The apps only ren
     opens a title, `trash`, `get` (a release row too), `findReleases`, `follow(isFollowed:)`
     (a YouTube channel too).
 - A new shared word goes into the registry and its unit tests (`CargoCopyRegistryTests`).
+- List rows and list controls: `CargoRowRegistry.swift`. Each list has one pure
+  presentation type, and Mac, iPhone and Apple TV only render it:
+  - Following: `CargoFollowingList` (sections Upcoming, Following, Feeds),
+    `CargoFollowingFilter` (All, Series, Feeds), `CargoScheduleRowPresentation` and
+    `CargoSubscriptionRowPresentation`. Dates are relative (`CargoRelativeStamp`) with a
+    stale flag.
+  - Watchlist: `CargoWatchlistFilter` and `CargoWatchlistSort`. The filters are predicates
+    over `CargoWatchlistProgress`. "On Put.io" is `isOnPutIO` (transferring, available or
+    syncing). A saved title takes its progress from its title-state stage
+    (`CargoWatchlistProgress.saved`).
+  - Library: `CargoLibraryRowPresentation` (one detail line for a movie, show, video or
+    local video, never a folder path; notes; one badge order: pending trash, Leaving Soon,
+    file health, Unmatched or Not Looked Up, Incomplete, Complete), `CargoLibraryCheck` and
+    `CargoLibraryFilter` (Hide Watched and Show Only).
+  - Theater: `CargoTheaterFilter` (All, Active, Ended) and `CargoTheaterShareLine`.
+  - Releases: `CargoReleaseDisplay` (chips, `sourceLine`, `numbersLine`) and
+    `CargoReleaseSendState` (Get, Getting…, Sent, Unavailable).
+  - A new list filter, sort or row line goes into this file and `CargoRowRegistryTests`.
 
 ## YouTube Discover
 
@@ -754,8 +772,8 @@ The Mac shows the built-ins as shelf rows: the Settings shelf list and the Libra
 shelf pop-up list Movies and TV Shows first. They are not in `settings.shelves`.
 Their folders are `moviesDirectoryName` and `tvShowsDirectoryName`, and
 `shelfID == nil` on the wire still means built-in. The Library has no All tab.
-It lists Movies, TV Shows, each shelf, and Unmatched while some title has no
-TMDB match.
+It lists Movies, TV Shows and each shelf. Next to the pop-up, a filter menu has
+Hide Watched and the Show Only checks (`CargoLibraryFilter`), the same as the iPhone.
 
 ### Routing order
 

@@ -4,32 +4,15 @@ import UIKit
 
 struct CargoTheaterView: View {
     @Environment(CargoClientModel.self) private var model
-    @State private var filter: Filter = .all
+    /// All, Active or Ended, the same filter as the Mac (`CargoTheaterFilter`).
+    @AppStorage("cargo.theater.filter") private var filter: CargoTheaterFilter = .all
     @State private var copiedToken: String?
     @State private var confirmation: CargoRowConfirmation?
 
-    private enum Filter: String, CaseIterable, Identifiable {
-        case all
-        case active
-
-        var id: Self { self }
-
-        var title: String {
-            switch self {
-            case .all: "All"
-            case .active: "Active"
-            }
-        }
-    }
-
     private var shares: [CargoRemoteTheaterShare] {
-        let all = (model.snapshot?.theaterShares ?? [])
-            .filter { !model.undoQueue.hides(.theaterRecord($0.token)) }
+        (model.snapshot?.theaterShares ?? [])
+            .filter { !model.undoQueue.hides(.theaterRecord($0.token)) && filter.matches($0.status) }
             .sorted { $0.createdAt > $1.createdAt }
-        switch filter {
-        case .all: return all
-        case .active: return all.filter { $0.status == .active }
-        }
     }
 
     var body: some View {
@@ -60,7 +43,7 @@ struct CargoTheaterView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Filter", selection: $filter) {
-                        ForEach(Filter.allCases) { option in
+                        ForEach(CargoTheaterFilter.allCases) { option in
                             Text(option.title).tag(option)
                         }
                     }
@@ -83,7 +66,7 @@ struct CargoTheaterView: View {
         VStack(alignment: .leading, spacing: 8) {
             CargoMediaLine(
                 title: share.title,
-                subtitle: subtitle(for: share),
+                subtitle: CargoTheaterShareLine.detail(share),
                 posterURL: share.posterURL,
                 badge: share.status.badge
             )
@@ -182,24 +165,5 @@ struct CargoTheaterView: View {
             model.executeWithUndo(.theaterRecord(share.token), command: .deleteTheaterShare(idOrToken: share.token))
         }
         .disabled(!model.isConnected)
-    }
-
-    private func subtitle(for share: CargoRemoteTheaterShare) -> String {
-        var parts: [String] = []
-        if let subtitle = share.subtitle, !subtitle.isEmpty {
-            parts.append(subtitle)
-        }
-        if let maxViews = share.maxFullViews {
-            parts.append("\(share.fullViews)/\(maxViews) views")
-        } else {
-            parts.append("\(share.fullViews) views")
-        }
-        if share.allowDownload {
-            parts.append(share.downloads > 0 ? "\(share.downloads) downloads" : "Downloads on")
-        }
-        if let expiresAt = share.expiresAt {
-            parts.append("Expires \(expiresAt.formatted(date: .abbreviated, time: .omitted))")
-        }
-        return parts.joined(separator: " · ")
     }
 }

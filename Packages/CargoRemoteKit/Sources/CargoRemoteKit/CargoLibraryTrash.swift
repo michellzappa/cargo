@@ -32,14 +32,8 @@ public struct CargoLibraryTrashRequest: Codable, Equatable, Identifiable, Sendab
     public enum Status: String, Codable, Sendable {
         case waitingForShares, libraryUnavailable, targetChanged, failed
 
-        public var label: String {
-            switch self {
-            case .waitingForShares: "Trash Pending · Theater Shares"
-            case .libraryUnavailable: "Trash Pending · Library Unavailable"
-            case .targetChanged: "Trash Blocked · Item Changed"
-            case .failed: "Couldn’t Move to Trash"
-            }
-        }
+        /// The status word from the status registry (`badge`).
+        public var label: String { badge.text }
     }
 
     public let id: UUID

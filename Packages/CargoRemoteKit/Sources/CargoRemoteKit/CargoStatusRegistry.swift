@@ -174,6 +174,19 @@ extension CargoStatusLabel {
     public static let viewsUsed = CargoStatusLabel("Views Used", .warning)
     public static let revoked = CargoStatusLabel("Revoked", .failure)
 
+    // The episode ledger of a followed series.
+    public static let searching = CargoStatusLabel("Searching", .info)
+    public static let sentToPutIO = CargoStatusLabel("Sent to Put.io", .info)
+    /// Put.io holds the file. The Watchlist tab of these titles is On Put.io too.
+    public static let onPutIO = CargoStatusLabel("On Put.io", .info)
+    public static let noRelease = CargoStatusLabel("No release", .warning)
+
+    // The library trash queue.
+    public static let trashWaitingForShares = CargoStatusLabel("Trash Pending · Theater Shares", .warning)
+    public static let trashLibraryUnavailable = CargoStatusLabel("Trash Pending · Library Unavailable", .warning)
+    public static let trashBlocked = CargoStatusLabel("Trash Blocked · Item Changed", .warning)
+    public static let trashFailed = CargoStatusLabel("Couldn\u{2019}t Move to Trash", .failure)
+
     /// A YouTube live stream.
     public static let live = CargoStatusLabel(CargoYouTubeResultRow.liveBadgeText, .highlight)
 
@@ -182,7 +195,9 @@ extension CargoStatusLabel {
         .watched, .notInterested, .onWatchlist, .complete, .incomplete, .unmatched, .notLookedUp, .residentLibrary,
         .unavailable, .deleted, .archive, .extracting, .fileMissing, .needsReview, .ok, .warning, .active, .paused,
         .error, .scheduled, .waitingForRelease, .skipped, .dateNotAnnounced, .ended, .scheduleUnavailable,
-        .upcoming, .missing, .expired, .viewsUsed, .revoked, .live, .running, .needsAttention, .following
+        .upcoming, .missing, .expired, .viewsUsed, .revoked, .live, .running, .needsAttention, .following,
+        .searching, .sentToPutIO, .onPutIO, .noRelease, .trashWaitingForShares, .trashLibraryUnavailable,
+        .trashBlocked, .trashFailed
     ]
 
     /// The seeders of a release row: "12 seeders", or No Seeders.
@@ -277,6 +292,14 @@ extension CargoWatchlistProgress {
     public static let journey: [CargoWatchlistProgress] = [
         .wanted, .submissionUncertain, .transferring, .available, .syncing, .inInbox, .inLibrary, .failed, .libraryOffline
     ]
+
+    /// True while Put.io or the Mac holds the file and the Inbox does not have it yet: the On Put.io tab.
+    public var isOnPutIO: Bool {
+        switch self {
+        case .transferring, .available, .syncing: true
+        default: false
+        }
+    }
 
     /// True while Put.io or the Mac holds the file and the Library does not have it yet.
     public var isOnItsWay: Bool {
@@ -410,7 +433,28 @@ public enum CargoEpisodeStatus: Equatable, Sendable {
 
 extension CargoLibraryTrashRequest.Status {
     public var badge: CargoStatusLabel {
-        CargoStatusLabel(label, self == .failed ? .failure : .warning)
+        switch self {
+        case .waitingForShares: .trashWaitingForShares
+        case .libraryUnavailable: .trashLibraryUnavailable
+        case .targetChanged: .trashBlocked
+        case .failed: .trashFailed
+        }
+    }
+}
+
+extension CargoRemoteEpisodeLedgerState {
+    /// The column word of an episode in the ledger of a followed series. A fetched episode is Completed,
+    /// like a finished download job.
+    public var badge: CargoStatusLabel {
+        switch self {
+        case .wanted: CargoPipelineStep.wanted.label
+        case .searching: .searching
+        case .sent: .sentToPutIO
+        case .onPutIO: .onPutIO
+        case .downloaded: CargoPipelineStep.completed.label
+        case .skipped: .skipped
+        case .noRelease: .noRelease
+        }
     }
 }
 

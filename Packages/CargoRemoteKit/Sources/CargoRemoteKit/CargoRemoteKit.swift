@@ -1344,15 +1344,7 @@ public enum CargoRemoteScheduleStatus: String, Codable, Equatable, Sendable {
 
 /// Read-only resident projection of a followed series' current TMDB episode.
 public struct CargoRemoteSubscriptionSchedule: Codable, Equatable, Identifiable, Sendable {
-    public var isUpcoming: Bool {
-        guard let airDate, season != nil, episode != nil else { return false }
-        let format = DateFormatter()
-        format.calendar = Calendar(identifier: .gregorian)
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.timeZone = .current
-        format.dateFormat = "yyyy-MM-dd"
-        return airDate >= format.string(from: Date())
-    }
+    public var isUpcoming: Bool { isUpcoming(now: Date()) }
 
     public let subscriptionID: UUID
     public let imdbID: String
