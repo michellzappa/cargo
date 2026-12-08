@@ -226,7 +226,7 @@ struct CargoIOSDestinationPageView: View {
             } description: {
                 Text(error)
             } actions: {
-                Button("Retry") { browser.reload() }
+                Button(CargoErrorCopy.retry) { browser.reload() }
             }
         } else if let page = browser.page {
             if let error = browser.error {
@@ -285,12 +285,12 @@ struct CargoIOSDestinationPageView: View {
                                 Button {
                                     activate(heroItem, browser: browser)
                                 } label: {
-                                    Label(heroItem.videoHit != nil ? "Play" : "Open", systemImage: "play.fill")
+                                    Label(heroItem.videoHit != nil ? CargoTitleMenu.play.title : CargoTitleMenu.open.title, systemImage: "play.fill")
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .controlSize(.small)
                             } else if let cid = section.target?.collectionID {
-                                Button("Open") { browser.openCollection(cid) }
+                                Button(CargoTitleMenu.open.title) { browser.openCollection(cid) }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.small)
                             }

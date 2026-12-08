@@ -237,7 +237,7 @@ struct CargoTVOSDestinationPageView: View {
                     systemImage: "exclamationmark.triangle",
                     description: Text(error)
                 )
-                Button("Retry") { browser.reload() }
+                Button(CargoErrorCopy.retry) { browser.reload() }
                     .cargoPrimaryButtonStyle()
             }
         } else if let page = browser.page {
@@ -296,12 +296,12 @@ struct CargoTVOSDestinationPageView: View {
                     }
                     Spacer()
                     if let heroItem = section.heroItem {
-                        Button(heroItem.videoHit != nil ? "Play" : "Open", systemImage: "play.fill") {
+                        Button(heroItem.videoHit != nil ? CargoTitleMenu.play.title : CargoTitleMenu.open.title, systemImage: "play.fill") {
                             activate(heroItem, browser: browser)
                         }
                         .cargoPrimaryButtonStyle()
                     } else if let cid = section.target?.collectionID {
-                        Button("Open") { browser.openCollection(cid) }
+                        Button(CargoTitleMenu.open.title) { browser.openCollection(cid) }
                             .cargoPrimaryButtonStyle()
                     }
                 }

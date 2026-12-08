@@ -275,7 +275,7 @@ struct CargoDestinationPageView: View {
             } description: {
                 Text(error)
             } actions: {
-                Button("Retry") { browser.reload() }
+                Button(CargoErrorCopy.retry) { browser.reload() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let page = browser.page {
@@ -358,12 +358,12 @@ struct CargoDestinationPageView: View {
                         Button {
                             activate(heroItem)
                         } label: {
-                            Label(heroItem.videoHit != nil ? "Play" : "Open", systemImage: "play.fill")
+                            Label(heroItem.videoHit != nil ? CargoTitleMenu.play.title : CargoTitleMenu.open.title, systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                     } else if let collectionID = section.target?.collectionID {
-                        Button("Open") {
+                        Button(CargoTitleMenu.open.title) {
                             browser.openCollection(collectionID)
                         }
                         .buttonStyle(.borderedProminent)
