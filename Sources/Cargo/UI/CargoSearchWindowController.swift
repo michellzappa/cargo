@@ -249,7 +249,7 @@ private final class CargoSearchViewController: NSViewController, NSSearchFieldDe
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let state = coordinator.dashboardState
         results = CargoSearchIndex.results(for: query, state: state) { item in
-            coordinator.dashboardWatchlistProgress(for: item, state: state).badge.text
+            coordinator.dashboardWatchlistProgress(for: item, state: state).badge
         }
         tableView.reloadData()
         tableView.deselectAll(nil)
@@ -354,7 +354,7 @@ private final class CargoSearchResultCell: NSTableCellView {
 
 @MainActor
 private enum CargoSearchIndex {
-    static func results(for query: String, state: CargoState, watchlistStatus: (IMDbWatchlistItem) -> String) -> [CargoSearchResult] {
+    static func results(for query: String, state: CargoState, watchlistStatus: (IMDbWatchlistItem) -> CargoStatusLabel) -> [CargoSearchResult] {
         let normalizedQuery = normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
         let tokens = normalizedQuery.split(separator: " ").map(String.init)
@@ -366,7 +366,7 @@ private enum CargoSearchIndex {
         var results: [CargoSearchResult] = []
         results.append(CargoSearchResult(
             title: "Search Discover for “\(query)”",
-            detail: "Find releases",
+            detail: CargoSearchHitLine.findReleases,
             symbolName: "sparkles",
             destination: .discover(query: query)
         ))
@@ -376,7 +376,7 @@ private enum CargoSearchIndex {
         }.map { item in
             CargoSearchResult(
                 title: item.displayTitle,
-                detail: "Library · \((item.kind.twin() as CargoRemoteLibraryKind).noun)",
+                detail: CargoSearchHitLine.library(noun: (item.kind.twin() as CargoRemoteLibraryKind).noun),
                 symbolName: item.kind == .video ? "play.rectangle" : item.kind == .movie ? "film" : "tv",
                 destination: .library(id: item.id)
             )
@@ -389,7 +389,7 @@ private enum CargoSearchIndex {
             let status = watchlistStatus(item)
             return CargoSearchResult(
                 title: item.year.map { "\(item.title) (\($0))" } ?? item.title,
-                detail: "Watchlist · \(status)",
+                detail: CargoSearchHitLine.watchlist(status: status),
                 symbolName: "star",
                 destination: .watchlist(id: item.id)
             )

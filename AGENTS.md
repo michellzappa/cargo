@@ -715,6 +715,9 @@ Shared words and rules live in one registry in CargoRemoteKit. The apps only ren
   - Theater: `CargoTheaterFilter` (All, Active, Ended) and `CargoTheaterShareLine`.
   - Releases: `CargoReleaseDisplay` (chips, `sourceLine`, `numbersLine`) and
     `CargoReleaseSendState` (Get, Getting…, Sent, Unavailable).
+  - Put.io Files (`CargoPutIOFileRowPresentation`), Inbox (`CargoInboxRowPresentation`), Activity
+    (`CargoHistoryRowPresentation`), the Mac search window (`CargoSearchHitLine`) and the imported
+    Watchlist line (`CargoWatchlistRowLine`). Their words are in `CargoRowText`.
   - A new list filter, sort or row line goes into this file and `CargoRowRegistryTests`.
 
 ## YouTube Discover

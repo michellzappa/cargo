@@ -388,3 +388,20 @@ extension CargoRemoteDiskUsage {
     /// "400 GB free", short.
     public var freeShort: String { CargoDiskText.freeShort(availableBytes) }
 }
+
+/// The words of the Put.io Files, Inbox, History and search rows (cargo#439). The apps never write them.
+public enum CargoRowText {
+    public static let folder = "Folder"
+    public static let notTracked = "Not tracked by Cargo"
+    public static let destinationUnavailable = "Destination unavailable"
+    public static let reviewManually = "Review manually"
+
+    /// "→ Movies/Dune (2021)".
+    public static func destination(_ path: String) -> String { "→ \(path)" }
+
+    /// "Review manually · No year in the name", or "Review manually" when no reason is known.
+    public static func reviewManually(reason: String?) -> String {
+        guard let reason, !reason.isEmpty else { return reviewManually }
+        return reviewManually + CargoTitleLine.separator + reason
+    }
+}

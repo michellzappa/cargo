@@ -397,4 +397,75 @@ final class CargoRowRegistryTests: XCTestCase {
         XCTAssertEqual(sorted(.date), ["c", "d", "a", "b"])
         XCTAssertEqual(CargoReleaseSort.allCases.map(\.title), ["Best", "Seeders", "Size", "Date"])
     }
+
+    // MARK: Files, Inbox, History, search (cargo#439)
+
+    func testPutIOFileRows() {
+        let folder = CargoPutIOFileRowPresentation(kind: .folder, sizeBytes: 0)
+        XCTAssertEqual(folder.detail, "Folder")
+        XCTAssertNil(folder.badge)
+        let media = CargoPutIOFileRowPresentation(kind: .media, sizeBytes: 2_000_000_000, jobBadge: .running)
+        XCTAssertEqual(media.detail, CargoDiskText.bytes(2_000_000_000))
+        XCTAssertEqual(media.badge, .running)
+        XCTAssertEqual(CargoPutIOFileRowPresentation(kind: .media, sizeBytes: 1, jobBadge: .running, isDeleted: true).badge, .deleted)
+        XCTAssertNil(CargoPutIOFileRowPresentation(kind: .media, sizeBytes: 1).badge)
+        XCTAssertEqual(CargoPutIOFileRowPresentation(kind: .archive, sizeBytes: 5_000).badge, .archive)
+        XCTAssertEqual(CargoPutIOFileRowPresentation(kind: .archive, sizeBytes: 5_000, extractionRequested: true).badge, .extracting)
+        XCTAssertFalse(CargoPutIOFileRowPresentation(kind: .archive, sizeBytes: 5_000).detail.isEmpty)
+    }
+
+    func testInboxRows() {
+        let running = CargoInboxRowPresentation.job(destination: nil, errorMessage: "Disk full", badge: .running)
+        XCTAssertEqual(running.lines, [])
+        XCTAssertEqual(running.error, "Disk full")
+        XCTAssertEqual(CargoInboxRowPresentation.job(destination: "Movies/Dune", errorMessage: "", badge: .running).lines, ["→ Movies/Dune"])
+        XCTAssertNil(CargoInboxRowPresentation.job(destination: nil, errorMessage: "", badge: .running).error)
+
+        let ready = CargoInboxRowPresentation.waiting(destination: "Movies/Dune", canOrganize: true, reason: nil, isTracked: true)
+        XCTAssertEqual(ready.lines, ["→ Movies/Dune"])
+        XCTAssertEqual(ready.badge, CargoPipelineStep.inInbox.label)
+        let review = CargoInboxRowPresentation.waiting(destination: nil, canOrganize: false, reason: "No year", isTracked: false)
+        XCTAssertEqual(review.lines, ["Review manually · No year", "Not tracked by Cargo"])
+        XCTAssertEqual(review.badge, .needsReview)
+        XCTAssertEqual(CargoInboxRowPresentation.waiting(destination: nil, canOrganize: false, reason: nil, isTracked: true).lines, ["Review manually"])
+        XCTAssertEqual(CargoInboxRowPresentation.waiting(destination: nil, canOrganize: true, reason: nil, isTracked: false).lines, ["Not tracked by Cargo"])
+        XCTAssertEqual(
+            CargoInboxRowPresentation.waiting(destination: "x", canOrganize: true, reason: nil, isTracked: true, exists: false).badge,
+            .fileMissing
+        )
+
+        XCTAssertEqual(CargoInboxRowPresentation.organized(destination: "Movies/Dune").lines, ["→ Movies/Dune"])
+        XCTAssertEqual(CargoInboxRowPresentation.organized(destination: nil).lines, ["Destination unavailable"])
+        XCTAssertEqual(CargoInboxRowPresentation.organized(destination: nil).badge, CargoPipelineStep.completed.label)
+    }
+
+    func testHistoryRows() {
+        let date = now.addingTimeInterval(-7_200)
+        let info = CargoHistoryRowPresentation(title: "Sync", detail: "Started", date: date, kind: .info, now: now)
+        XCTAssertEqual(info.detail, CargoRelativeStamp.relative(date, now: now) + " · Started")
+        XCTAssertEqual(info.copyText, "Sync · Started")
+        XCTAssertNil(info.badge)
+        XCTAssertNil(info.titleTone)
+        let success = CargoHistoryRowPresentation(title: "Sync", detail: "Done", date: date, kind: .success, now: now)
+        XCTAssertEqual(success.badge, .ok)
+        XCTAssertNil(success.titleTone)
+        let warning = CargoHistoryRowPresentation(title: "Sync", detail: "Slow", date: date, kind: .warning, now: now)
+        XCTAssertEqual(warning.badge, .warning)
+        XCTAssertEqual(warning.titleTone, .warning)
+        let failure = CargoHistoryRowPresentation(title: "Sync", detail: "", date: date, kind: .failure, now: now)
+        XCTAssertEqual(failure.badge, CargoPipelineStep.failed.label)
+        XCTAssertEqual(failure.titleTone, .failure)
+        XCTAssertEqual(failure.detail, CargoRelativeStamp.relative(date, now: now))
+        XCTAssertEqual(failure.copyText, "Sync")
+    }
+
+    func testSearchHitLinesAndImportedWatchlistLine() {
+        XCTAssertEqual(CargoSearchHitLine.findReleases, "Find Releases")
+        XCTAssertEqual(CargoSearchHitLine.library(noun: "Movie"), "Library · Movie")
+        XCTAssertEqual(CargoSearchHitLine.watchlist(status: .onWatchlist), "Watchlist · On Watchlist")
+        XCTAssertEqual(CargoWatchlistRowLine.imported(year: 2022, titleType: "TV Series"), "2022 · TV Series")
+        XCTAssertEqual(CargoWatchlistRowLine.imported(year: nil, titleType: "Movie"), "Movie")
+        XCTAssertEqual(CargoWatchlistRowLine.imported(year: 2022, titleType: nil, extras: ["Wanted"]), "2022 · Wanted")
+        XCTAssertEqual(CargoWatchlistRowLine.imported(year: nil, titleType: nil), "")
+    }
 }

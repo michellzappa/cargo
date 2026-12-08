@@ -1280,13 +1280,14 @@ struct CargoFilesView: View {
     private func fileRow(_ file: CargoRemoteFile) -> some View {
         switch file.type {
         case .folder:
+            let line = CargoPutIOFileRowPresentation(kind: .folder, sizeBytes: 0)
             Button {
                 Task { await model.execute(.openRemoteFolder(remoteFolderID: file.id)) }
             } label: {
                 Label {
                     VStack(alignment: .leading) {
                         Text(file.name).font(.headline)
-                        Text("Folder").font(.caption).foregroundStyle(.secondary)
+                        Text(line.detail).font(.caption).foregroundStyle(.secondary)
                     }
                 } icon: {
                     Image(systemName: "folder.fill")
@@ -1304,12 +1305,17 @@ struct CargoFilesView: View {
         case .video:
             mediaRow(file, icon: "film")
         case .archive:
+            let line = CargoPutIOFileRowPresentation(kind: .archive, sizeBytes: file.sizeBytes)
             HStack {
                 Label {
                     VStack(alignment: .leading) {
                         Text(file.name).font(.headline)
-                        Text(ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file))
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text(line.detail).font(.caption).foregroundStyle(.secondary)
+                        if let badge = line.badge {
+                            Text(badge.text)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(badge.tone.color)
+                        }
                     }
                 } icon: {
                     Image(systemName: "archivebox.fill").foregroundStyle(.orange)
@@ -1343,12 +1349,13 @@ struct CargoFilesView: View {
             actionTitle = "Sync"
         }
 
+        let line = CargoPutIOFileRowPresentation(kind: .media, sizeBytes: file.sizeBytes, jobBadge: job?.status.badge)
         return HStack {
             CargoMediaLine(
                 title: model.displayTitle(for: file.name),
-                subtitle: ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file),
+                subtitle: line.detail,
                 posterURL: file.posterURL ?? model.posterURL(for: file.name),
-                badge: job?.status.badge,
+                badge: line.badge,
                 progress: job?.status == .downloading ? job?.progress : nil,
                 error: job?.errorMessage
             )
@@ -1836,9 +1843,7 @@ struct CargoWatchlistView: View {
     }
 
     private func subtitle(for item: CargoRemoteWatchlistItem) -> String {
-        [item.year.map(String.init), item.titleType]
-            .compactMap { $0 }
-            .joined(separator: " · ")
+        CargoWatchlistRowLine.imported(year: item.year, titleType: item.titleType)
     }
 
     private func subtitle(for hit: CargoIMDbLiteSearchHit) -> String {
@@ -1861,9 +1866,9 @@ struct CargoWatchlistView: View {
         return CargoTitleDetail(
             id: "watchlist-\(item.id)",
             title: item.title,
-            subtitle: [item.year.map(String.init), item.titleType, model.isConnected ? status : "Last known: \(status)"]
-                .compactMap { $0 }
-                .joined(separator: " · "),
+            subtitle: CargoWatchlistRowLine.imported(
+                year: item.year, titleType: item.titleType, extras: [model.isConnected ? status : "Last known: \(status)"]
+            ),
             posterURL: item.metadata?.posterURL,
             rating: item.metadata?.rating,
             ratingSource: item.metadata == nil ? nil : "TMDB",
@@ -2061,14 +2066,19 @@ struct CargoInboxView: View {
     var body: some View {
         List {
             ForEach(sort.ordered(jobs, date: { $0.updatedAt }, title: { $0.displayName ?? $0.name })) { job in
+                // A remote client has no destination: the wire carries no path.
+                let line = CargoInboxRowPresentation.job(
+                    destination: nil, errorMessage: job.errorMessage, badge: job.status.badge
+                )
                 VStack(alignment: .leading, spacing: 4) {
                     CargoMediaLine(
                         title: job.displayName ?? model.displayTitle(for: job.name),
                         subtitle: nil,
+                        details: line.lines,
                         posterURL: job.posterURL ?? model.posterURL(for: job.name),
-                        badge: job.status.badge,
+                        badge: line.badge,
                         progress: [.queued, .downloading, .importing].contains(job.status) ? job.progress : nil,
-                        error: job.errorMessage
+                        error: line.error
                     )
                     if job.status == .needsReview {
                         Button("Organize") {
@@ -2100,8 +2110,17 @@ struct CargoInboxView: View {
             if !otherFiles.isEmpty {
                 Section("Other Files") {
                     ForEach(otherFiles) { item in
+                        let line = CargoInboxRowPresentation.waiting(
+                            destination: nil, canOrganize: item.canOrganize, reason: nil, isTracked: item.jobID != nil
+                        )
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.title)
+                            ForEach(line.lines, id: \.self) { text in
+                                Text(text).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(line.badge.text)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(line.badge.tone.color)
                             Text(item.name)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -2731,16 +2750,21 @@ struct CargoHistoryView: View {
                 yearSection
             case .activity:
                 ForEach(sort.ordered(model.snapshot?.history ?? [], date: { $0.date }, title: { $0.title })) { entry in
+                    let line = CargoHistoryRowPresentation(
+                        title: entry.title, detail: entry.detail, date: entry.date, kind: entry.kind
+                    )
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(entry.title).font(.headline)
-                            Spacer()
-                            Text(entry.date, style: .relative).font(.caption).foregroundStyle(.secondary)
+                        Text(entry.title).font(.headline)
+                            .foregroundStyle(line.titleTone?.color ?? .primary)
+                        Text(line.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                        if let badge = line.badge {
+                            Text(badge.text)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(badge.tone.color)
                         }
-                        Text(entry.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     }
                     .padding(.vertical, 3)
-                    .contextMenu { CargoCopyAction(title: "Copy Entry", value: "\(entry.title) · \(entry.detail)") }
+                    .contextMenu { CargoCopyAction(title: "Copy Entry", value: line.copyText) }
                 }
             }
         }

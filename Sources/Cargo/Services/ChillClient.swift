@@ -152,12 +152,6 @@ struct ChillSearchResult: Codable, Equatable, Identifiable, Sendable {
         releaseInfo = try container.decodeIfPresent(ChillReleaseInfo.self, forKey: .releaseInfo)
     }
 
-    var displayTraits: String {
-        let traits = releaseInfo?.displayTraits ?? ""
-        let availability = "\(seeders) seeders · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
-        return [indexer, traits, availability].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
     var releaseTitle: String {
         if let releaseTitle = releaseInfo?.title, !releaseTitle.isEmpty {
             return releaseTitle
