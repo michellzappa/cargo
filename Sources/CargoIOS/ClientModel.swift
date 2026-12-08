@@ -48,6 +48,8 @@ final class CargoClientModel {
     let connectionToasts = CargoConnectionToastController()
     /// Short message for a failed player command. It clears itself.
     var playerError: String?
+    /// A failed Get in a release list (`CargoReleaseSendState.failureToast`). It clears itself.
+    var releaseSendFailure: CargoToast?
     /// Shows "<screen> did not respond" when a player command expires.
     let commandNotices = CargoPlayerCommandNotices()
     /// A YouTube video that a `cargo://youtube/video/<id>` link asked to open. The root view shows its page.
@@ -76,6 +78,7 @@ final class CargoClientModel {
     @ObservationIgnored private var fastPollUntil = Date.distantPast
     @ObservationIgnored private var lastHeartbeat = Date.distantPast
     @ObservationIgnored private var playerErrorTask: Task<Void, Never>?
+    @ObservationIgnored private var releaseSendFailureTask: Task<Void, Never>?
 
     private(set) var hasSavedToken = false
     private var api: CargoRemoteAPIClient?
@@ -934,6 +937,29 @@ final class CargoClientModel {
             imdbID: imdbID, url: release.link, title: release.title, requestID: requestID
         ))
         updateSnapshot(updated)
+    }
+
+    /// Sends one Chill release to Put.io. It throws, so the release list shows the failure as a toast.
+    func sendChillRelease(_ release: CargoRemoteSearchResult) async throws {
+        guard let api, isConnected else { throw WatchlistConnectionError.offline }
+        updateSnapshot(try await api.execute(.sendChillRelease(url: release.link, title: release.title)))
+    }
+
+    /// Shows a failed Get as a toast in the release list, never an alert, and clears it after its delay.
+    func showReleaseSendFailure(_ error: Error?) {
+        releaseSendFailureTask?.cancel()
+        guard let error else {
+            releaseSendFailure = nil
+            return
+        }
+        let toast = CargoReleaseSendState.failureToast(error.localizedDescription)
+        releaseSendFailure = toast
+        guard case .after(let seconds) = toast.dismissal else { return }
+        releaseSendFailureTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.releaseSendFailure = nil
+        }
     }
 
     func createTheaterLink(_ command: CargoRemoteCommand) async throws -> CargoRemoteTheaterLink {

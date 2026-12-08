@@ -68,6 +68,7 @@ struct CargoIMDbLitePersonView: View {
                 personContent
             }
         }
+        .cargoReleaseSendFailureHost()
         .searchable(
             text: $searchWithin, placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Search within filmography"
@@ -380,7 +381,6 @@ struct CargoIMDbLiteChillSearchResultsView: View {
 
     @State private var results: CargoRemoteSearchState?
     @State private var error: String?
-    @State private var confirmation: CargoRowConfirmation?
     @State private var sendingID: String?
     @State private var sentID: String?
     @State private var releaseFilter = CargoReleaseFilter.all
@@ -412,7 +412,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                         ContentUnavailableView(CargoEmptyState.make(.releases).title, systemImage: CargoEmptyState.make(.releases).symbol, description: Text(query))
                     } else {
                         ForEach(CargoReleaseListMenu.shown(results.results, filter: releaseFilter, sort: releaseSort)) { result in
-                            CargoReleaseRowView(release: result, state: sendState(result)) { confirmSend(result) }
+                            CargoReleaseRowView(release: result, state: sendState(result)) { send(result) }
                                 .padding(.vertical, 2)
                             Divider()
                         }
@@ -433,7 +433,6 @@ struct CargoIMDbLiteChillSearchResultsView: View {
             }
         }
         .task(id: query) { await load() }
-        .cargoConfirm($confirmation)
     }
 
     private func load() async {
@@ -449,20 +448,19 @@ struct CargoIMDbLiteChillSearchResultsView: View {
         }
     }
 
-    private func confirmSend(_ result: CargoRemoteSearchResult) {
-        confirmation = CargoRowConfirmation(
-            title: "Send “\(result.title)” to Put.io?",
-            detail: "Cargo will use its normal Put.io and library workflow.",
-            button: "Send",
-            destructive: false
-        ) {
-            Task {
-                sendingID = result.id
-                await model.execute(.sendChillRelease(url: result.link, title: result.title))
-                sendingID = nil
-                guard model.actionError == nil else { return }
+    /// Get sends at once, with no dialog. The button shows Getting… and then Sent.
+    private func send(_ result: CargoRemoteSearchResult) {
+        guard sendState(result).canSend else { return }
+        sendingID = result.id
+        model.showReleaseSendFailure(nil)
+        Task {
+            defer { sendingID = nil }
+            do {
+                try await model.sendChillRelease(result)
                 sentID = result.id
                 onSent?()
+            } catch {
+                model.showReleaseSendFailure(error)
             }
         }
     }

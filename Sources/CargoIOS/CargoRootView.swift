@@ -1537,6 +1537,7 @@ struct CargoWatchlistView: View {
                                     self.watchedReleaseQuery = nil
                                 }
                             }
+                            .cargoReleaseSendFailureHost()
                         }
                     }
                 }
@@ -1624,6 +1625,7 @@ struct CargoWatchlistView: View {
                                     self.savedDetailReleaseQuery = nil
                                 }
                             }
+                            .cargoReleaseSendFailureHost()
                         }
                     }
                 }
@@ -1635,6 +1637,7 @@ struct CargoWatchlistView: View {
                             directSavedRelease = nil
                         }
                     }
+                    .cargoReleaseSendFailureHost()
                 }
             }
         }
@@ -1943,7 +1946,6 @@ private struct CargoWatchlistReleaseView: View {
     @State private var isSubmitting = false
     @State private var sentID: String?
     @State private var selectedDetail: CargoTitleDetail?
-    @State private var confirmation: CargoRowConfirmation?
     @State private var releaseFilter = CargoReleaseFilter.all
     @State private var releaseSort = CargoReleaseSort.best
 
@@ -1959,11 +1961,11 @@ private struct CargoWatchlistReleaseView: View {
                         CargoEmptyStateView(.releases)
                     }
                     ForEach(CargoReleaseListMenu.shown(results, filter: releaseFilter, sort: releaseSort)) { release in
-                        CargoReleaseRowView(release: release, state: sendState(release)) { confirmSend(release) }
+                        CargoReleaseRowView(release: release, state: sendState(release)) { send(release) }
                         .padding(.vertical, 4)
                         .contextMenu {
                             Button("View Details", systemImage: "info.circle") { selectedDetail = releaseDetails(release) }
-                            Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) { confirmSend(release) }
+                            Button(CargoTitleMenu.get.title, systemImage: CargoTitleMenu.get.symbolName) { send(release) }
                                 .disabled(!sendState(release).canSend)
                             CargoCopyAction(title: "Copy Link", value: release.link)
                         }
@@ -1989,7 +1991,7 @@ private struct CargoWatchlistReleaseView: View {
             .interactiveDismissDisabled(isSubmitting)
             .refreshable { await search() }
             .task { await search() }
-            .cargoConfirm($confirmation)
+            .cargoReleaseSendFailureHost()
             .sheet(item: $selectedDetail) { detail in CargoTitleDetailView(detail: detail) { _ in } }
         }
     }
@@ -2004,11 +2006,10 @@ private struct CargoWatchlistReleaseView: View {
         )
     }
 
-    private func confirmSend(_ release: CargoRemoteSearchResult) {
-        confirmation = CargoRowConfirmation(title: "Send “\(release.title)” to Put.io?",
-            detail: "Cargo will track this release under \(item.title).", button: "Send", destructive: false) {
-            Task { await submit(release) }
-        }
+    /// Get sends at once, with no dialog. The button shows Getting… and then Sent.
+    private func send(_ release: CargoRemoteSearchResult) {
+        guard sendState(release).canSend else { return }
+        Task { await submit(release) }
     }
 
     private func search() async {
@@ -2028,6 +2029,7 @@ private struct CargoWatchlistReleaseView: View {
         let requestID = submission?.requestID ?? UUID()
         submission = (release.id, requestID)
         isSubmitting = true
+        model.showReleaseSendFailure(nil)
         defer { isSubmitting = false }
         do {
             try await model.submitWatchlistRelease(release, imdbID: item.id, requestID: requestID)
@@ -2035,7 +2037,7 @@ private struct CargoWatchlistReleaseView: View {
             try? await Task.sleep(for: .milliseconds(600))
             dismiss()
         } catch {
-            self.error = error.localizedDescription
+            model.showReleaseSendFailure(error)
             await model.refresh()
         }
     }
@@ -2424,6 +2426,7 @@ struct CargoSubscriptionsView: View {
                                     self.seriesReleaseQuery = nil
                                 }
                             }
+                            .cargoReleaseSendFailureHost()
                         }
                     }
                 }

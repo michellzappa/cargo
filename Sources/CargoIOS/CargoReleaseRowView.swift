@@ -132,3 +132,26 @@ struct CargoReleaseListMenu: View {
         .accessibilityValue("\(filter.title), \(sort.title)")
     }
 }
+
+/// A failed Get shows as an error toast at the bottom of the release list, never an alert
+/// (`CargoClientModel.releaseSendFailure`). A release list can sit in a sheet, over the root toast
+/// host, so each list hosts it. Put it on the view that holds the scroll view, so the toast stays
+/// on screen.
+private struct CargoReleaseSendFailureHost: ViewModifier {
+    @Environment(CargoClientModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                CargoToastStackView(toasts: [model.releaseSendFailure]) { _ in }
+                    .padding()
+            }
+            .onDisappear { model.showReleaseSendFailure(nil) }
+    }
+}
+
+extension View {
+    func cargoReleaseSendFailureHost() -> some View {
+        modifier(CargoReleaseSendFailureHost())
+    }
+}

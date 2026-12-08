@@ -54,6 +54,15 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
     private var releaseFilter = CargoReleaseFilter.all
     private var releaseSort = CargoReleaseSort.best
     private var availableFilters: [CargoReleaseFilter] = [.all]
+
+    /// Get sends at once, with no dialog, one release at a time. The row button shows the shared
+    /// send state (`CargoReleaseSendState`): Getting… while it sends, then Sent. A failure shows as
+    /// an error toast in this window (`CargoReleaseSendState.failureToast`), and the button goes back to Get.
+    private var sendingID: String?
+    private var sentIDs: Set<String> = []
+    private var sendFailure: CargoToast?
+    private var sendFailureTask: Task<Void, Never>?
+    private let toastStack = CargoToastStackView()
     private lazy var filterPopup: NSPopUpButton = {
         let popup = modernFilterPopup(width: 110)
         popup.target = self
@@ -80,6 +89,16 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
             symbol: CargoEmptyState.make(.releases).symbol, title: CargoEmptyState.make(.releases).title,
             detail: coordinator.dashboardChillSearchStatus
         )
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.addSubview(toastStack)
+        NSLayoutConstraint.activate([
+            toastStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
+            toastStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            toastStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
+        ])
     }
 
     override func leadingAccessoryView() -> NSView? {
@@ -144,19 +163,14 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
             releaseFilter.filtered(results, resolution: { $0.releaseInfo?.resolution ?? "" }),
             seeders: { $0.seeders }, size: { $0.size }, uploadedAt: { $0.uploadedAt }
         )
+        let canSend = coordinator.dashboardIsChillConnected && coordinator.dashboardIsConnected
         let rows = shown.map { result -> ListRow in
-            let canSend = coordinator.dashboardIsChillConnected && coordinator.dashboardIsConnected && !result.link.isEmpty
-            let send = RowAction(
-                title: CargoTitleMenu.get.title,
-                isEnabled: canSend,
-                confirmation: .init(
-                    message: "Send “\(result.releaseTitle)” to Put.io?",
-                    detail: "Chill supplies the release link; Cargo will then use its normal Put.io → Inbox → Library pipeline.",
-                    button: "Send"
-                )
-            ) { [weak self] in
-                guard let self else { return }
-                self.run { try await self.coordinator.sendChillResult(result) }
+            let state = CargoReleaseSendState.state(
+                releaseID: result.id, link: result.link, sendingID: sendingID,
+                sentID: sentIDs.contains(result.id) ? result.id : nil, canSend: canSend
+            )
+            let send = RowAction(title: state.title, isEnabled: state.canSend) { [weak self] in
+                self?.send(result)
             }
             let open = RowAction(title: "Open Release Link", isEnabled: !result.link.isEmpty) {
                 guard let url = URL(string: result.link) else { return }
@@ -181,6 +195,37 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
             )
         }
         return [ListSection(rows: rows)]
+    }
+
+    private func send(_ result: ChillSearchResult) {
+        guard sendingID == nil else { return }
+        sendingID = result.id
+        showSendFailure(nil)
+        reload()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await coordinator.sendChillResult(result)
+                sentIDs.insert(result.id)
+            } catch {
+                showSendFailure(error)
+            }
+            sendingID = nil
+            reload()
+        }
+    }
+
+    private func showSendFailure(_ error: Error?) {
+        sendFailureTask?.cancel()
+        sendFailure = error.map { CargoReleaseSendState.failureToast($0.localizedDescription) }
+        toastStack.show([sendFailure])
+        guard let toast = sendFailure, case .after(let seconds) = toast.dismissal else { return }
+        sendFailureTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            sendFailure = nil
+            toastStack.show([])
+        }
     }
 
     @objc private func search() {

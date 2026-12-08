@@ -1071,7 +1071,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Apple TV centers search progress in the results area."
+      "notes": "Get sends at once with no dialog on every surface, and the row button shows CargoReleaseSendState (Get, Getting…, Sent). A failed send is an error toast in the release list (CargoReleaseSendState.failureToast), never an alert. Apple TV centers search progress in the results area."
     },
     {
       "id": "get-release-filter",

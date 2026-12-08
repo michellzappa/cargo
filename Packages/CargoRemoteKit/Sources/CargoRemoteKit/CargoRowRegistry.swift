@@ -761,6 +761,18 @@ public enum CargoReleaseSendState: Equatable, Sendable {
 
     /// Only a ready release takes a tap.
     public var canSend: Bool { self == .ready }
+
+    /// The message when a send fails: "Couldn’t send this release. <reason>".
+    public static func failureMessage(_ reason: String) -> String {
+        let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lead = "Couldn\u{2019}t send this release"
+        return reason.isEmpty ? lead : "\(lead). \(reason)"
+    }
+
+    /// A failed send shows as an error toast, never an alert. The button goes back to Get.
+    public static func failureToast(_ reason: String) -> CargoToast {
+        .error(id: "release-send", message: failureMessage(reason), symbol: "arrow.down.circle")
+    }
 }
 
 extension CargoReleaseDisplay {
