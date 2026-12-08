@@ -67,7 +67,7 @@ struct CargoPlaybackStreamRoute: Sendable {
         }
         let resource = String(request.path.dropFirst(Self.prefix.count))
 
-        if record.youtube?.isLive == true {
+        if record.youtube?.isHLSProxy == true {
             return try await liveStream(resource: resource, record: record, requestID: requestID)
         }
 
@@ -130,8 +130,8 @@ struct CargoPlaybackStreamRoute: Sendable {
         return try fileResponse(request, requestID: requestID, fileURL: fileURL, contentType: contentType)
     }
 
-    /// The media requests of a live YouTube session: the master playlist, the two media playlists and
-    /// each segment. The resident fetches every one of them from YouTube at the request.
+    /// The media requests of an HLS proxy session (live YouTube or extension HLS): master playlist,
+    /// media playlists, captions, and each segment fetched on demand by the resident.
     private func liveStream(
         resource: String, record: CargoPlaybackSessionRecord, requestID: String
     ) async throws -> CargoAPIResponse {
@@ -140,9 +140,26 @@ struct CargoPlaybackStreamRoute: Sendable {
             guard let text = await sessions.liveMasterPlaylist(for: record.id) else { throw CargoRemoteAPIError.notFound }
             return dataResponse(statusCode: 200, requestID: requestID, data: Data(text.utf8), contentType: playlistType)
         }
+        if resource.hasPrefix("subtitles/"), resource.hasSuffix(".m3u8") {
+            let trackID = String(resource.dropFirst("subtitles/".count).dropLast(".m3u8".count))
+            guard let playlist = await sessions.subtitlePlaylist(for: record.id, trackID: trackID) else {
+                throw CargoRemoteAPIError.notFound
+            }
+            return dataResponse(statusCode: 200, requestID: requestID, data: Data(playlist.utf8), contentType: playlistType)
+        }
+        if resource.hasPrefix("subtitles/"), resource.hasSuffix(".vtt") {
+            let trackID = String(resource.dropFirst("subtitles/".count).dropLast(".vtt".count))
+            guard let data = await sessions.webVTTData(for: record.id, trackID: trackID) else {
+                throw CargoRemoteAPIError.notFound
+            }
+            return dataResponse(statusCode: 200, requestID: requestID, data: data, contentType: "text/vtt; charset=utf-8")
+        }
         if let track = CargoYouTubeLive.track(ofPlaylistName: resource) {
             guard let text = await sessions.livePlaylist(for: record.id, track: track) else {
-                throw CargoRemoteAPIError.playbackUnavailable("The resident could not load the live playlist from YouTube.")
+                let message = record.youtube?.isExtensionStream == true
+                    ? "The resident could not load the HLS stream playlist."
+                    : "The resident could not load the live playlist from YouTube."
+                throw CargoRemoteAPIError.playbackUnavailable(message)
             }
             return dataResponse(statusCode: 200, requestID: requestID, data: Data(text.utf8), contentType: playlistType)
         }

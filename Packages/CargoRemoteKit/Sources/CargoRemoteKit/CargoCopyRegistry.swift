@@ -46,11 +46,11 @@ public enum CargoTitleLine {
             .joined(separator: separator)
     }
 
-    /// The line of a Discover or search hit: kind, year, TMDB rating, new season, watched date.
+    /// The line of a Discover or search hit: kind, year, TMDB rating, episode label, new season, watched date.
     public static func hit(_ hit: CargoIMDbLiteSearchHit, state: CargoTitleState? = nil) -> String {
         metadata(
             noun: hit.mediaType.noun, year: hit.year,
-            extras: [rating(hit.tmdbRating), hit.newSeasonLabel, watched(state)]
+            extras: [rating(hit.tmdbRating), hit.episodeLabel, hit.newSeasonLabel, watched(state)]
         )
     }
 

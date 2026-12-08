@@ -62,33 +62,54 @@ private struct CargoTVOSDiscoverCard: View {
     let item: CargoYouTubeDiscoverItem
 
     var body: some View {
-        if let row = item.row, let videoID = item.videoID {
-            NavigationLink(value: CargoTVOSYouTubeVideoRoute(videoID: videoID)) {
-                VStack(alignment: .leading, spacing: 16) {
-                    CargoTVOSArtwork(url: row.thumbnailURL, symbol: "play.rectangle")
-                        .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                        .cargoFocusedArtwork()
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.title).font(.cargoCardTitle).cargoTitleLines()
-                        if !row.detailLine.isEmpty {
-                            Text(row.detailLine).font(.cargoMetadata).foregroundStyle(.secondary).lineLimit(1)
-                        }
+        if let row = item.row {
+            let feedbackID = row.isExtensionVideo ? row.playID : row.videoID
+            Group {
+                if row.isExtensionVideo {
+                    Button {
+                        Task { await model.playYouTube(row) }
+                    } label: {
+                        cardLabel(row)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    NavigationLink(value: CargoTVOSYouTubeVideoRoute(videoID: row.videoID)) {
+                        cardLabel(row)
+                    }
                 }
-                .cargoColumnWidth(.card)
             }
             .buttonStyle(.borderless)
             .cargoFocusItem(item.id)
             .contextMenu {
+                if row.isExtensionVideo {
+                    Button(CargoTitleMenu.playNow.title, systemImage: CargoTitleMenu.playNow.symbolName) {
+                        Task { await model.playYouTube(row) }
+                    }
+                    Divider()
+                }
                 ForEach(CargoYouTubeFeedbackAction.allCases, id: \.self) { action in
                     Button(action.title, systemImage: action.symbolName) {
-                        model.discoverFeedback(videoID: videoID, channelID: item.channelID, action: action)
+                        model.discoverFeedback(videoID: feedbackID, channelID: item.channelID, action: action)
                     }
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel([row.title, row.detailLine].filter { !$0.isEmpty }.joined(separator: ", "))
         }
+    }
+
+    private func cardLabel(_ row: CargoYouTubeResultRow) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CargoTVOSArtwork(url: row.thumbnailURL, symbol: "play.rectangle")
+                .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                .cargoFocusedArtwork()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(row.title).font(.cargoCardTitle).cargoTitleLines()
+                if !row.detailLine.isEmpty {
+                    Text(row.detailLine).font(.cargoMetadata).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .cargoColumnWidth(.card)
     }
 }

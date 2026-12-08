@@ -103,7 +103,7 @@ struct PutIODownloader: CargoDownloader {
             try await coordinator.sendChillTransfer(url: url, title: title)
         case .chillEpisode(let imdbID, let season, let episode):
             try await coordinator.sendChillEpisodeTransfer(imdbID: imdbID, season: season, episode: episode)
-        case .youtubeVideo:
+        case .youtubeVideo, .extensionVideo:
             throw CargoSourceError.noDownloader(ref.kind)
         }
         return nil

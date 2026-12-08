@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 // The cargo.ext.v1 protocol (docs/adr/0004-generalization-and-extensions.md). An extension is a
 // local HTTP service beside the Mac resident. The resident speaks to it with the types below and
@@ -15,13 +20,21 @@ public enum CargoExtensionProtocol {
     public static let minPollIntervalSeconds = 5
     public static let maxPollIntervalSeconds = 300
     public static let maxCatalogs = 24
+    public static let maxVideoSources = 16
     public static let maxTitleActions = 16
     public static let maxBadges = 6
     public static let maxOptions = 200
     public static let maxJobs = 200
+    public static let maxVideoItems = 100
+    public static let maxCaptions = 16
+    public static let maxSkipSegments = 100
+    public static let allowedStreamHeaderNames: Set<String> = ["user-agent", "referer"]
 
     private static let blockedOpenURLSchemes: Set<String> = [
         "javascript", "data", "file", "vbscript", "about", "blob"
+    ]
+    private static let blockedLocalHostSuffixes: [String] = [
+        ".localhost", ".local", ".internal", ".home.arpa", ".lan"
     ]
 
     /// ASCII `[A-Za-z0-9._-]`, 1...128 chars, rejecting dot segments and `..` traversal.
@@ -65,6 +78,89 @@ public enum CargoExtensionProtocol {
             }
         }
         return trimmed
+    }
+
+    /// Accepts public `https://` URLs with no credentials, control characters, loopback, or private-network hosts.
+    public static func sanitizePublicHTTPSURL(_ value: String?) -> String? {
+        guard let raw = value else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.count <= 2048,
+              trimmed.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }),
+              let components = URLComponents(string: trimmed),
+              components.scheme?.lowercased() == "https",
+              components.user == nil,
+              components.password == nil,
+              let rawHost = components.host else {
+            return nil
+        }
+        var host = rawHost.lowercased()
+        while host.hasSuffix(".") { host.removeLast() }
+        if host.hasPrefix("["), host.hasSuffix("]"), host.count >= 2 {
+            host = String(host.dropFirst().dropLast())
+        }
+        if let zone = host.firstIndex(of: "%") {
+            host = String(host[..<zone])
+        }
+        guard !host.isEmpty,
+              host != "localhost",
+              !blockedLocalHostSuffixes.contains(where: { host.hasSuffix($0) }),
+              !isPrivateOrSpecialIP(host) else {
+            return nil
+        }
+        guard host.contains(".") else { return nil }
+        if host.allSatisfy({ $0.isNumber || $0 == "x" || $0 == "X" }) { return nil }
+        return trimmed
+    }
+
+    private static func isPrivateOrSpecialIP(_ host: String) -> Bool {
+        var addr4 = in_addr()
+        if host.withCString({ inet_pton(AF_INET, $0, &addr4) }) == 1 {
+            return isPrivateOrSpecialIPv4(UInt32(bigEndian: addr4.s_addr))
+        }
+        var addr6 = in6_addr()
+        if host.withCString({ inet_pton(AF_INET6, $0, &addr6) }) == 1 {
+            let bytes = withUnsafeBytes(of: addr6) { Array($0) }
+            guard bytes.count == 16 else { return true }
+            let isAllZero = bytes.allSatisfy { $0 == 0 }
+            let isLoopback = bytes.dropLast().allSatisfy { $0 == 0 } && bytes[15] == 1
+            if isAllZero || isLoopback { return true }
+            if bytes[0] == 0xFF { return true } // Multicast ff00::/8
+            if (bytes[0] & 0xFE) == 0xFC { return true } // ULA fc00::/7
+            if bytes[0] == 0xFE, (bytes[1] & 0xC0) == 0x80 { return true } // Link-local fe80::/10
+            // IPv4-mapped (::ffff:0:0/96) or IPv4-compatible (::/96)
+            let isPrefixZero = bytes[0..<10].allSatisfy { $0 == 0 }
+            let isMapped = isPrefixZero && bytes[10] == 0xFF && bytes[11] == 0xFF
+            let isCompatible = isPrefixZero && bytes[10] == 0 && bytes[11] == 0
+            if isMapped || isCompatible {
+                let embedded = (UInt32(bytes[12]) << 24) | (UInt32(bytes[13]) << 16)
+                    | (UInt32(bytes[14]) << 8) | UInt32(bytes[15])
+                return isPrivateOrSpecialIPv4(embedded)
+            }
+            return false
+        }
+        return false
+    }
+
+    /// Public helper for IPv4 integer checks shared with resident DNS resolution.
+    public static func isPrivateOrSpecialIPv4(_ address: UInt32) -> Bool {
+        let a = (address >> 24) & 0xFF
+        let b = (address >> 16) & 0xFF
+        let c = (address >> 8) & 0xFF
+        if a == 0 { return true } // 0.0.0.0/8
+        if a == 10 { return true } // 10.0.0.0/8
+        if a == 100, (64...127).contains(b) { return true } // 100.64.0.0/10 CGNAT
+        if a == 127 { return true } // 127.0.0.0/8 loopback
+        if a == 169, b == 254 { return true } // 169.254.0.0/16 link-local
+        if a == 172, (16...31).contains(b) { return true } // 172.16.0.0/12
+        if a == 192, b == 0, c == 0 { return true } // 192.0.0.0/24 IETF protocol assignments
+        if a == 192, b == 0, c == 2 { return true } // 192.0.2.0/24 TEST-NET-1
+        if a == 192, b == 168 { return true } // 192.168.0.0/16
+        if a == 198, (b == 18 || b == 19) { return true } // 198.18.0.0/15 benchmarking
+        if a == 198, b == 51, c == 100 { return true } // 198.51.100.0/24 TEST-NET-2
+        if a == 203, b == 0, c == 113 { return true } // 203.0.113.0/24 TEST-NET-3
+        if a >= 224 { return true } // multicast + reserved
+        return false
     }
 
     static func resilientTitleKinds(from rawKinds: [String]) -> [CargoIMDbLiteMediaType] {
@@ -174,15 +270,30 @@ public struct CargoExtensionTitleRef: Codable, Hashable, Sendable {
 
 // MARK: - Manifest and capabilities
 
+public enum CargoExtensionCatalogPresentation: String, Codable, Equatable, Sendable {
+    case poster
+    case episode
+}
+
 public struct CargoExtensionCatalog: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let kinds: [CargoIMDbLiteMediaType]
+    public let group: String?
+    public let presentation: CargoExtensionCatalogPresentation?
 
-    public init(id: String, name: String, kinds: [CargoIMDbLiteMediaType]) {
+    public init(
+        id: String,
+        name: String,
+        kinds: [CargoIMDbLiteMediaType],
+        group: String? = nil,
+        presentation: CargoExtensionCatalogPresentation? = nil
+    ) {
         self.id = id
         self.name = name
         self.kinds = Self.normalizedKinds(kinds)
+        self.group = group
+        self.presentation = presentation
     }
 
     private static func normalizedKinds(_ kinds: [CargoIMDbLiteMediaType]) -> [CargoIMDbLiteMediaType] {
@@ -194,7 +305,7 @@ public struct CargoExtensionCatalog: Codable, Equatable, Identifiable, Sendable 
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, kinds
+        case id, name, kinds, group, presentation
     }
 
     public init(from decoder: Decoder) throws {
@@ -203,6 +314,17 @@ public struct CargoExtensionCatalog: Codable, Equatable, Identifiable, Sendable 
         name = try c.decode(String.self, forKey: .name)
         let rawKinds = try c.decodeIfPresent([String].self, forKey: .kinds) ?? []
         kinds = CargoExtensionProtocol.resilientTitleKinds(from: rawKinds)
+        group = try c.decodeIfPresent(String.self, forKey: .group)
+        presentation = try c.decodeIfPresent(CargoExtensionCatalogPresentation.self, forKey: .presentation)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(kinds, forKey: .kinds)
+        try c.encodeIfPresent(group, forKey: .group)
+        try c.encodeIfPresent(presentation, forKey: .presentation)
     }
 }
 
@@ -295,17 +417,20 @@ public enum CargoExtensionHookEvent: String, Codable, CaseIterable, Equatable, S
 
 public struct CargoExtensionCapabilities: Codable, Equatable, Sendable {
     public let catalogs: [CargoExtensionCatalog]
+    public let videoSources: [CargoExtensionVideoSource]
     public let titleActions: [CargoExtensionTitleAction]
     public let jobs: CargoExtensionJobsCapability?
     public let hooks: [CargoExtensionHookEvent]
 
     public init(
         catalogs: [CargoExtensionCatalog] = [],
+        videoSources: [CargoExtensionVideoSource] = [],
         titleActions: [CargoExtensionTitleAction] = [],
         jobs: CargoExtensionJobsCapability? = nil,
         hooks: [CargoExtensionHookEvent] = []
     ) {
         self.catalogs = catalogs
+        self.videoSources = videoSources
         self.titleActions = titleActions
         self.jobs = jobs
         var uniqueHooks: [CargoExtensionHookEvent] = []
@@ -316,17 +441,29 @@ public struct CargoExtensionCapabilities: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case catalogs, titleActions, jobs, hooks
+        case catalogs, videoSources, titleActions, jobs, hooks
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let catalogs = try c.decodeLossyArray(CargoExtensionCatalog.self, forKey: .catalogs)
+        let videoSources = try c.decodeLossyArray(CargoExtensionVideoSource.self, forKey: .videoSources)
         let titleActions = try c.decodeLossyArray(CargoExtensionTitleAction.self, forKey: .titleActions)
         let jobs = try c.decodeIfPresent(CargoExtensionJobsCapability.self, forKey: .jobs)
         let rawHooks = try c.decodeIfPresent([String].self, forKey: .hooks) ?? []
         let hooks = rawHooks.compactMap(CargoExtensionHookEvent.init(rawValue:))
-        self.init(catalogs: catalogs, titleActions: titleActions, jobs: jobs, hooks: hooks)
+        self.init(
+            catalogs: catalogs, videoSources: videoSources, titleActions: titleActions, jobs: jobs, hooks: hooks
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(catalogs, forKey: .catalogs)
+        if !videoSources.isEmpty { try c.encode(videoSources, forKey: .videoSources) }
+        try c.encode(titleActions, forKey: .titleActions)
+        try c.encodeIfPresent(jobs, forKey: .jobs)
+        try c.encode(hooks, forKey: .hooks)
     }
 }
 
@@ -388,8 +525,36 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
                   let cname = CargoExtensionProtocol.sanitizeText(catalog.name, maxLength: 80),
                   !catalog.kinds.isEmpty else { continue }
             seenCatalogIDs.insert(cid)
-            validCatalogs.append(CargoExtensionCatalog(id: cid, name: cname, kinds: catalog.kinds))
+            validCatalogs.append(CargoExtensionCatalog(
+                id: cid,
+                name: cname,
+                kinds: catalog.kinds,
+                group: CargoExtensionProtocol.sanitizeText(catalog.group, maxLength: 60),
+                presentation: catalog.presentation
+            ))
             if validCatalogs.count == CargoExtensionProtocol.maxCatalogs { break }
+        }
+
+        var seenVideoIDs = Set<String>()
+        var validVideoSources: [CargoExtensionVideoSource] = []
+        for source in capabilities.videoSources {
+            let sid = source.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard CargoExtensionProtocol.isValidIdentifier(sid),
+                  !seenVideoIDs.contains(sid),
+                  let sname = CargoExtensionProtocol.sanitizeText(source.name, maxLength: 80) else { continue }
+            seenVideoIDs.insert(sid)
+            validVideoSources.append(CargoExtensionVideoSource(
+                id: sid,
+                name: sname,
+                supportsSearch: source.supportsSearch,
+                supportsChannels: source.supportsChannels,
+                supportsStream: source.supportsStream,
+                supportsDownload: source.supportsDownload,
+                supportsLive: source.supportsLive,
+                defaultMinDurationSeconds: source.defaultMinDurationSeconds.flatMap { $0 > 0 ? $0 : nil },
+                allowBackCatalog: source.allowBackCatalog
+            ))
+            if validVideoSources.count == CargoExtensionProtocol.maxVideoSources { break }
         }
 
         var seenActionIDs = Set<String>()
@@ -426,6 +591,7 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
             description: validDescription,
             capabilities: CargoExtensionCapabilities(
                 catalogs: validCatalogs,
+                videoSources: validVideoSources,
                 titleActions: validActions,
                 jobs: validJobs,
                 hooks: capabilities.hooks
@@ -455,6 +621,12 @@ public struct CargoExtensionCatalogItem: Codable, Equatable, Sendable {
     public let title: String
     public let year: Int?
     public let subtitle: String?
+    public let season: Int?
+    public let episode: Int?
+    public let episodeTitle: String?
+    public let stillURL: String?
+    public let runtimeMinutes: Int?
+    public let airDate: String?
 
     public init(
         mediaType: CargoIMDbLiteMediaType,
@@ -462,7 +634,13 @@ public struct CargoExtensionCatalogItem: Codable, Equatable, Sendable {
         imdbID: String? = nil,
         title: String,
         year: Int? = nil,
-        subtitle: String? = nil
+        subtitle: String? = nil,
+        season: Int? = nil,
+        episode: Int? = nil,
+        episodeTitle: String? = nil,
+        stillURL: String? = nil,
+        runtimeMinutes: Int? = nil,
+        airDate: String? = nil
     ) {
         self.mediaType = mediaType == .tv ? .tv : .movie
         self.tmdbID = tmdbID.flatMap { $0 > 0 ? $0 : nil }
@@ -470,14 +648,21 @@ public struct CargoExtensionCatalogItem: Codable, Equatable, Sendable {
         self.title = CargoExtensionProtocol.sanitizeText(title, maxLength: 300) ?? title
         self.year = year.flatMap { (1850...2200).contains($0) ? $0 : nil }
         self.subtitle = CargoExtensionProtocol.sanitizeText(subtitle, maxLength: 240)
+        self.season = season.flatMap { $0 >= 0 ? $0 : nil }
+        self.episode = episode.flatMap { $0 > 0 ? $0 : nil }
+        self.episodeTitle = CargoExtensionProtocol.sanitizeText(episodeTitle, maxLength: 240)
+        self.stillURL = CargoExtensionProtocol.sanitizePublicHTTPSURL(stillURL)
+        self.runtimeMinutes = runtimeMinutes.flatMap { $0 > 0 ? $0 : nil }
+        self.airDate = CargoExtensionProtocol.sanitizeText(airDate, maxLength: 32)
     }
 
     public var titleRef: CargoTitleRef? {
-        CargoTitleRef(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbID)
+        CargoTitleRef(mediaType: mediaType, tmdbID: tmdbID, imdbID: imdbID, season: season, episode: episode)
     }
 
     private enum CodingKeys: String, CodingKey {
         case mediaType, tmdbID, imdbID, title, year, subtitle
+        case season, episode, episodeTitle, stillURL, runtimeMinutes, airDate
     }
 
     public init(from decoder: Decoder) throws {
@@ -494,8 +679,30 @@ public struct CargoExtensionCatalogItem: Codable, Equatable, Sendable {
             imdbID: try c.decodeIfPresent(String.self, forKey: .imdbID),
             title: try c.decode(String.self, forKey: .title),
             year: try c.decodeIfPresent(Int.self, forKey: .year),
-            subtitle: try c.decodeIfPresent(String.self, forKey: .subtitle)
+            subtitle: try c.decodeIfPresent(String.self, forKey: .subtitle),
+            season: try c.decodeIfPresent(Int.self, forKey: .season),
+            episode: try c.decodeIfPresent(Int.self, forKey: .episode),
+            episodeTitle: try c.decodeIfPresent(String.self, forKey: .episodeTitle),
+            stillURL: try c.decodeIfPresent(String.self, forKey: .stillURL),
+            runtimeMinutes: try c.decodeIfPresent(Int.self, forKey: .runtimeMinutes),
+            airDate: try c.decodeIfPresent(String.self, forKey: .airDate)
         )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(mediaType, forKey: .mediaType)
+        try c.encodeIfPresent(tmdbID, forKey: .tmdbID)
+        try c.encodeIfPresent(imdbID, forKey: .imdbID)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(year, forKey: .year)
+        try c.encodeIfPresent(subtitle, forKey: .subtitle)
+        try c.encodeIfPresent(season, forKey: .season)
+        try c.encodeIfPresent(episode, forKey: .episode)
+        try c.encodeIfPresent(episodeTitle, forKey: .episodeTitle)
+        try c.encodeIfPresent(stillURL, forKey: .stillURL)
+        try c.encodeIfPresent(runtimeMinutes, forKey: .runtimeMinutes)
+        try c.encodeIfPresent(airDate, forKey: .airDate)
     }
 }
 
@@ -920,6 +1127,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
     public let lastCheckedAt: Date?
     public let lastError: String?
     public let catalogs: [CargoExtensionCatalog]
+    public let videoSources: [CargoExtensionVideoSource]
     public let titleActions: [CargoExtensionTitleAction]
     public let supportsJobs: Bool
     public let hooks: [CargoExtensionHookEvent]
@@ -934,6 +1142,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         lastCheckedAt: Date? = nil,
         lastError: String? = nil,
         catalogs: [CargoExtensionCatalog] = [],
+        videoSources: [CargoExtensionVideoSource] = [],
         titleActions: [CargoExtensionTitleAction] = [],
         supportsJobs: Bool = false,
         hooks: [CargoExtensionHookEvent] = []
@@ -947,9 +1156,49 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         self.lastCheckedAt = lastCheckedAt
         self.lastError = lastError
         self.catalogs = catalogs
+        self.videoSources = videoSources
         self.titleActions = titleActions
         self.supportsJobs = supportsJobs
         self.hooks = hooks
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, version, description, enabled, online, lastCheckedAt, lastError
+        case catalogs, videoSources, titleActions, supportsJobs, hooks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        version = try c.decodeIfPresent(String.self, forKey: .version)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        online = try c.decode(Bool.self, forKey: .online)
+        lastCheckedAt = try c.decodeIfPresent(Date.self, forKey: .lastCheckedAt)
+        lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
+        catalogs = try c.decodeIfPresent([CargoExtensionCatalog].self, forKey: .catalogs) ?? []
+        videoSources = try c.decodeIfPresent([CargoExtensionVideoSource].self, forKey: .videoSources) ?? []
+        titleActions = try c.decodeIfPresent([CargoExtensionTitleAction].self, forKey: .titleActions) ?? []
+        supportsJobs = try c.decodeIfPresent(Bool.self, forKey: .supportsJobs) ?? false
+        hooks = try c.decodeIfPresent([CargoExtensionHookEvent].self, forKey: .hooks) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(version, forKey: .version)
+        try c.encodeIfPresent(description, forKey: .description)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(online, forKey: .online)
+        try c.encodeIfPresent(lastCheckedAt, forKey: .lastCheckedAt)
+        try c.encodeIfPresent(lastError, forKey: .lastError)
+        try c.encode(catalogs, forKey: .catalogs)
+        if !videoSources.isEmpty { try c.encode(videoSources, forKey: .videoSources) }
+        try c.encode(titleActions, forKey: .titleActions)
+        try c.encode(supportsJobs, forKey: .supportsJobs)
+        try c.encode(hooks, forKey: .hooks)
     }
 }
 

@@ -227,7 +227,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     override func listActions() -> [RowAction] {
-        if scope == .youtube, !lookup.query.isEmpty, coordinator.dashboardYouTubeReady {
+        if scope == .youtube, !lookup.query.isEmpty, coordinator.dashboardHasVideoDiscover {
             let query = lookup.query
             return [
                 RowAction(title: "Add This Search to Discover") { [weak self] in
@@ -237,7 +237,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                 }
             ]
         }
-        if showsDiscoverRows, coordinator.dashboardYouTubeReady {
+        if showsDiscoverRows, coordinator.dashboardHasVideoDiscover {
             return [RowAction(title: "Refresh Discover") { [weak self] in self?.loadDiscoverRows(refresh: true) }]
         }
         guard scope == .titles else { return [] }
@@ -281,16 +281,23 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     /// pill shows only while the resident has the key and the tools. When it goes, the page falls back to Titles.
     private func refreshScopePicker() {
         let youtubeReady = coordinator.dashboardYouTubeReady
-        let pills = CargoDiscoverPill.available(youtubeReady: youtubeReady)
+        let hasVideoDiscover = coordinator.dashboardHasVideoDiscover
+        let hasVideoSources = hasVideoDiscover && !youtubeReady
+        let pills = CargoDiscoverPill.available(youtubeReady: youtubeReady, hasVideoSources: hasVideoSources)
         if kindSegment.segmentCount != pills.count {
             kindSegment.segmentCount = pills.count
-            for (index, pill) in pills.enumerated() { kindSegment.setLabel(pill.title, forSegment: index) }
+            for (index, pill) in pills.enumerated() {
+                kindSegment.setLabel(
+                    CargoDiscoverPill.label(for: pill, youtubeReady: youtubeReady, hasVideoSources: hasVideoSources),
+                    forSegment: index
+                )
+            }
             kindSegment.invalidateIntrinsicContentSize()
         }
         kindSegment.selectedSegment = pills.firstIndex(of: CargoDiscoverPill.selected(scope: scope, kind: browser.kind)) ?? 0
         if let index = CargoDiscoverScope.searchScopes.firstIndex(of: scope) {
             scopePicker.selectItem(at: index)
-        } else if scope != .youtube || !youtubeReady {
+        } else if scope != .youtube || !hasVideoDiscover {
             scope = .titles
             lookup.clear()
             scopePicker.selectItem(at: 0)
@@ -390,15 +397,22 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         schedulePaginationCheck()
     }
 
-    /// One YouTube result: thumbnail, channel, length and age, with Play now and Get.
+    /// One YouTube or extension video result: thumbnail, channel, length and age, with Play now and optional Get.
     /// `CargoYouTubeResultRow` in CargoRemoteKit owns the text.
     private func youtubeRow(for row: CargoYouTubeResultRow, channelID: String? = nil) -> ListRow {
-        let state = coordinator.youtubeGetState(videoID: row.videoID)
-        let get = RowAction(title: CargoTitleMenu.get.title, isEnabled: state.canGet) { [weak self] in
+        let state: CargoYouTubeGetState = row.isExtensionVideo
+            ? .available
+            : coordinator.youtubeGetState(videoID: row.videoID)
+        let get: RowAction? = row.isExtensionVideo ? nil : RowAction(title: CargoTitleMenu.get.title, isEnabled: state.canGet) { [weak self] in
             self?.run { try await self?.coordinator.getYouTube(videoID: row.videoID, title: row.title) }
         }
         let playNow = coordinator.playNowRowAction(row)
-        let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.openYouTubePage(.video(row.videoID)) }
+        let open: RowAction? = row.isExtensionVideo
+            ? nil
+            : RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.openYouTubePage(.video(row.videoID)) }
+        let primaryAction: RowAction? = row.isExtensionVideo
+            ? RowAction(title: CargoTitleMenu.playNow.title) { [weak self] in self?.coordinator.playYouTubeOnThisMac(row) }
+            : open
         var details = [row.detailLine].filter { !$0.isEmpty }
         var badge: StatusBadge?
         var progress: Double?
@@ -414,8 +428,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
         return ListRow(
             id: "video-\(row.id)", title: row.title, details: details, badge: badge, progress: progress,
-            thumbnail: row.thumbnailURL, isWideThumbnail: true, primaryAction: open,
-            menuActions: (row.isLive ? [open, playNow] : [open, playNow, get]).compactMap { $0 }
+            thumbnail: row.thumbnailURL, isWideThumbnail: true, primaryAction: primaryAction,
+            menuActions: (row.isLive || row.isExtensionVideo ? [open, playNow] : [open, playNow, get]).compactMap { $0 }
                 + (channelID == nil ? [] : feedbackActions(for: row, channelID: channelID))
         )
     }
@@ -436,7 +450,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     /// Not Interested, Fewer from This Channel and More Like This. A hide shows an Undo toast and sends the
     /// feedback after the undo delay. More Like This sends at once.
     private func feedbackActions(for row: CargoYouTubeResultRow, channelID: String?) -> [RowAction] {
-        let videoID = row.videoID
+        let videoID = row.isExtensionVideo ? row.playID : row.videoID
         func queue(_ action: CargoYouTubeFeedbackAction, hide: CargoUndoAction, message: String) -> RowAction {
             RowAction(title: action.title) { [weak self] in
                 guard let self else { return }
@@ -463,7 +477,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     private func loadDiscoverRows(refresh: Bool) {
-        guard coordinator.dashboardYouTubeReady, !discoverLoading else { return }
+        guard coordinator.dashboardHasVideoDiscover, !discoverLoading else { return }
         discoverLoading = true
         discoverError = nil
         reload()
@@ -522,11 +536,11 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
 
         return ListRow(
-            id: "\(hit.id)-\(extraDetail ?? "")",
+            id: "\(hit.rowKey)-\(extraDetail ?? "")",
             title: isListMode ? hit.title : (hit.year.map { "\(hit.title) (\($0))" } ?? hit.title),
             details: details,
             summary: isListMode ? presentation.synopsis : nil,
-            thumbnail: hit.posterURL.flatMap(URL.init(string:)),
+            thumbnail: (hit.stillURL ?? hit.posterURL).flatMap(URL.init(string:)),
             reservesPosterSlot: isListMode,
             marks: marks,
             primaryAction: openDetails,
@@ -897,7 +911,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     @objc private func kindChanged(_ sender: NSSegmentedControl) {
-        let pills = CargoDiscoverPill.available(youtubeReady: coordinator.dashboardYouTubeReady)
+        let pills = CargoDiscoverPill.available(
+            youtubeReady: coordinator.dashboardYouTubeReady,
+            hasVideoSources: coordinator.dashboardHasVideoDiscover
+        )
         guard pills.indices.contains(sender.selectedSegment) else { return }
         guard case .kind(let kind) = pills[sender.selectedSegment] else {
             select(scope: .youtube)

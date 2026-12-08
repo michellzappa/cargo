@@ -266,7 +266,17 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let token = try keychainStore.ensureRemoteAPIToken()
             let localCLIToken = try keychainStore.ensureLocalCLIToken()
             let scope = coordinator.state.settings.remoteNetworkScope
-            let playbackSessions = CargoPlaybackSessionStore(sponsorSegments: { [weak coordinator] videoID, file in
+            let playbackSessions = CargoPlaybackSessionStore(extensionVideoResolver: { [weak coordinator] target in
+                guard let coordinator else {
+                    throw CargoExtensionVideoRelayError.unsupportedFormat
+                }
+                let (_, resolved) = try await coordinator.extensionRegistry.resolveVideo(
+                    extensionID: target.extensionID,
+                    sourceID: target.sourceID,
+                    videoID: target.videoID
+                )
+                return try await CargoExtensionVideoRelay.prepareStream(target: target, resolved: resolved)
+            }, sponsorSegments: { [weak coordinator] videoID, file in
                 await coordinator?.sponsorSegments(videoID: videoID, videoFile: file) ?? []
             }, introMarkers: { [weak coordinator] target, duration in
                 await coordinator?.introMarkers(for: target, durationSeconds: duration) ?? []

@@ -2,7 +2,7 @@ import Foundation
 
 /// The kind of an acquisition reference. A downloader lists the kinds it takes.
 public enum CargoAcquisitionKind: String, Codable, CaseIterable, Equatable, Sendable {
-    case release, chillEpisode, youtubeVideo
+    case release, chillEpisode, youtubeVideo, extensionVideo
 }
 
 /// What a downloader must fetch. One case for each kind of thing. The JSON
@@ -12,17 +12,19 @@ public enum CargoAcquisitionRef: Codable, Equatable, Hashable, Sendable {
     case release(url: String)
     case chillEpisode(imdbID: String, season: Int, episode: Int)
     case youtubeVideo(id: String)
+    case extensionVideo(extensionID: String, sourceID: String, id: String)
 
     public var kind: CargoAcquisitionKind {
         switch self {
         case .release: .release
         case .chillEpisode: .chillEpisode
         case .youtubeVideo: .youtubeVideo
+        case .extensionVideo: .extensionVideo
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, url, imdbID, season, episode, id
+        case type, url, imdbID, season, episode, id, extensionID, sourceID
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +40,12 @@ public enum CargoAcquisitionRef: Codable, Equatable, Hashable, Sendable {
             )
         case .youtubeVideo:
             self = .youtubeVideo(id: try container.decode(String.self, forKey: .id))
+        case .extensionVideo:
+            self = .extensionVideo(
+                extensionID: try container.decode(String.self, forKey: .extensionID),
+                sourceID: try container.decode(String.self, forKey: .sourceID),
+                id: try container.decode(String.self, forKey: .id)
+            )
         }
     }
 
@@ -52,6 +60,10 @@ public enum CargoAcquisitionRef: Codable, Equatable, Hashable, Sendable {
             try container.encode(season, forKey: .season)
             try container.encode(episode, forKey: .episode)
         case .youtubeVideo(let id):
+            try container.encode(id, forKey: .id)
+        case .extensionVideo(let extensionID, let sourceID, let id):
+            try container.encode(extensionID, forKey: .extensionID)
+            try container.encode(sourceID, forKey: .sourceID)
             try container.encode(id, forKey: .id)
         }
     }
@@ -99,6 +111,7 @@ public struct CargoSearchHit: Codable, Equatable, Identifiable, Sendable {
         case .release(let url): url
         case .chillEpisode(let imdbID, let season, let episode): "\(imdbID)-\(season)-\(episode)"
         case .youtubeVideo(let id): id
+        case .extensionVideo(let extensionID, let sourceID, let id): "\(extensionID)-\(sourceID)-\(id)"
         }
     }
 }

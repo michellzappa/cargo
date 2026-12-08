@@ -8,6 +8,8 @@ import Foundation
 public enum CargoYouTubeDiscoverPlan {
     /// The ID of the For You row. Apple TV Home shows this row.
     public static let forYouRowID = "for-you"
+    /// The ID of the Live Now row for on-air streams from extension video sources.
+    public static let liveNowRowID = "live-now"
     /// Quota units per day that Discover may spend, out of the 10,000 of the key.
     public static let dailyBudgetUnits = 1_500
     /// The resident refreshes the feeds this often, and when a client asks.
@@ -47,6 +49,15 @@ public enum CargoYouTubeDiscoverPlan {
     public static let trendingCategories: [(id: String?, name: String)] = [
         (nil, "All"), ("10", "Music"), ("1", "Film and Animation"), ("28", "Science and Technology")
     ]
+    /// Extra optional YouTube trending categories (Education 27, News and Politics 25) enabled per resident setting.
+    public static let optionalTrendingCategories: [(id: String, name: String)] = [
+        ("27", "Education"), ("25", "News and Politics")
+    ]
+    public static func trendingCategories(includingExtraIDs extraIDs: Set<String>) -> [(id: String?, name: String)] {
+        trendingCategories + optionalTrendingCategories
+            .filter { extraIDs.contains($0.id) }
+            .map { (Optional($0.id), $0.name) }
+    }
     public static let followedChannelLimit = 40
     public static let watchedChannelLimit = 10
     public static let featuredTopChannels = 3
@@ -56,16 +67,16 @@ public enum CargoYouTubeDiscoverPlan {
 
 /// Where a candidate comes from.
 public enum CargoDiscoverSource: String, Codable, CaseIterable, Sendable {
-    case following, watched, featured, trending, seed
+    case following, watched, featured, trending, seed, extensionSource
 
     public enum Group: String, Sendable { case known, adjacent, new }
 
-    /// Following and Watched are known, Featured is adjacent, Trending and Seeds are new.
+    /// Following and Watched are known, Featured is adjacent, Trending, Seeds and Extension Sources are new.
     public var group: Group {
         switch self {
         case .following, .watched: .known
         case .featured: .adjacent
-        case .trending, .seed: .new
+        case .trending, .seed, .extensionSource: .new
         }
     }
 
@@ -74,6 +85,7 @@ public enum CargoDiscoverSource: String, Codable, CaseIterable, Sendable {
         switch self {
         case .following: 1.0
         case .watched: 0.8
+        case .extensionSource: 0.7
         case .featured: 0.6
         case .seed: 0.5
         case .trending: 0.4
@@ -81,7 +93,7 @@ public enum CargoDiscoverSource: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// One video that a source offers, with what `videos.list` told about it.
+/// One video that a source offers, with what `videos.list` or an extension video source told about it.
 public struct CargoDiscoverCandidate: Codable, Equatable, Identifiable, Sendable {
     public let videoID: String
     public let title: String
@@ -91,7 +103,7 @@ public struct CargoDiscoverCandidate: Codable, Equatable, Identifiable, Sendable
     public let durationSeconds: Int?
     public let viewCount: Int?
     public let thumbnailURL: String?
-    /// True for a live or upcoming video. Those follow the live work (#303), and Discover drops them for now.
+    /// True for a live or upcoming video. Extension live streams surface in the Live Now row.
     public let isLive: Bool
     public var source: CargoDiscoverSource
     /// A boosted seed doubles its source weight.
@@ -102,14 +114,35 @@ public struct CargoDiscoverCandidate: Codable, Equatable, Identifiable, Sendable
     public var seedID: String?
     /// When the resident read the video data. It reuses data younger than a day.
     public let fetchedAt: Date
+    /// Present for items from an extension video source. Nil for YouTube items.
+    public let extensionID: String?
+    public let videoSourceID: String?
+    public let videoSourceName: String?
+    /// Evergreen items and back-catalog sources bypass the 60-day max age limit.
+    public var evergreen: Bool
+    public var allowBackCatalog: Bool
+    /// Minimum duration floor carried from a seed or video source.
+    public var minDurationSeconds: Int?
 
-    public var id: String { videoID }
+    public var id: String { trackingID }
+
+    public var isExtensionVideo: Bool { extensionID != nil && videoSourceID != nil }
+
+    /// Unique candidate/exclusion key (`extvideo:...` for extension sources, raw ID for YouTube).
+    public var trackingID: String {
+        if let extensionID, let videoSourceID {
+            return CargoExtensionVideoPlayID.id(extensionID: extensionID, sourceID: videoSourceID, videoID: videoID)
+        }
+        return videoID
+    }
 
     public init(
         videoID: String, title: String, channelID: String?, channelTitle: String?, publishedAt: Date,
         durationSeconds: Int?, viewCount: Int?, thumbnailURL: String?, isLive: Bool = false,
         source: CargoDiscoverSource, boosted: Bool = false, viaChannelID: String? = nil, seedID: String? = nil,
-        fetchedAt: Date = Date()
+        fetchedAt: Date = Date(),
+        extensionID: String? = nil, videoSourceID: String? = nil, videoSourceName: String? = nil,
+        evergreen: Bool = false, allowBackCatalog: Bool = false, minDurationSeconds: Int? = nil
     ) {
         self.videoID = videoID
         self.title = title
@@ -125,13 +158,88 @@ public struct CargoDiscoverCandidate: Codable, Equatable, Identifiable, Sendable
         self.viaChannelID = viaChannelID
         self.seedID = seedID
         self.fetchedAt = fetchedAt
+        self.extensionID = extensionID
+        self.videoSourceID = videoSourceID
+        self.videoSourceName = videoSourceName
+        self.evergreen = evergreen
+        self.allowBackCatalog = allowBackCatalog
+        self.minDurationSeconds = minDurationSeconds.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case videoID, title, channelID, channelTitle, publishedAt, durationSeconds, viewCount, thumbnailURL
+        case isLive, source, boosted, viaChannelID, seedID, fetchedAt
+        case extensionID, videoSourceID, videoSourceName, evergreen, allowBackCatalog, minDurationSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            videoID: try c.decode(String.self, forKey: .videoID),
+            title: try c.decode(String.self, forKey: .title),
+            channelID: try c.decodeIfPresent(String.self, forKey: .channelID),
+            channelTitle: try c.decodeIfPresent(String.self, forKey: .channelTitle),
+            publishedAt: try c.decode(Date.self, forKey: .publishedAt),
+            durationSeconds: try c.decodeIfPresent(Int.self, forKey: .durationSeconds),
+            viewCount: try c.decodeIfPresent(Int.self, forKey: .viewCount),
+            thumbnailURL: try c.decodeIfPresent(String.self, forKey: .thumbnailURL),
+            isLive: try c.decodeIfPresent(Bool.self, forKey: .isLive) ?? false,
+            source: try c.decode(CargoDiscoverSource.self, forKey: .source),
+            boosted: try c.decodeIfPresent(Bool.self, forKey: .boosted) ?? false,
+            viaChannelID: try c.decodeIfPresent(String.self, forKey: .viaChannelID),
+            seedID: try c.decodeIfPresent(String.self, forKey: .seedID),
+            fetchedAt: try c.decodeIfPresent(Date.self, forKey: .fetchedAt) ?? Date(),
+            extensionID: try c.decodeIfPresent(String.self, forKey: .extensionID),
+            videoSourceID: try c.decodeIfPresent(String.self, forKey: .videoSourceID),
+            videoSourceName: try c.decodeIfPresent(String.self, forKey: .videoSourceName),
+            evergreen: try c.decodeIfPresent(Bool.self, forKey: .evergreen) ?? false,
+            allowBackCatalog: try c.decodeIfPresent(Bool.self, forKey: .allowBackCatalog) ?? false,
+            minDurationSeconds: try c.decodeIfPresent(Int.self, forKey: .minDurationSeconds)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(videoID, forKey: .videoID)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(channelID, forKey: .channelID)
+        try c.encodeIfPresent(channelTitle, forKey: .channelTitle)
+        try c.encode(publishedAt, forKey: .publishedAt)
+        try c.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try c.encodeIfPresent(viewCount, forKey: .viewCount)
+        try c.encodeIfPresent(thumbnailURL, forKey: .thumbnailURL)
+        try c.encode(isLive, forKey: .isLive)
+        try c.encode(source, forKey: .source)
+        try c.encode(boosted, forKey: .boosted)
+        try c.encodeIfPresent(viaChannelID, forKey: .viaChannelID)
+        try c.encodeIfPresent(seedID, forKey: .seedID)
+        try c.encode(fetchedAt, forKey: .fetchedAt)
+        try c.encodeIfPresent(extensionID, forKey: .extensionID)
+        try c.encodeIfPresent(videoSourceID, forKey: .videoSourceID)
+        try c.encodeIfPresent(videoSourceName, forKey: .videoSourceName)
+        if evergreen { try c.encode(true, forKey: .evergreen) }
+        if allowBackCatalog { try c.encode(true, forKey: .allowBackCatalog) }
+        try c.encodeIfPresent(minDurationSeconds, forKey: .minDurationSeconds)
     }
 
     /// The video as a search hit, so every screen uses the one result row.
     public var hit: CargoSearchHit {
-        CargoSearchHit(
+        if let extensionID, let videoSourceID {
+            return CargoSearchHit(
+                sourceID: "ext:\(extensionID):\(videoSourceID)",
+                title: title,
+                artworkURL: thumbnailURL,
+                ref: .extensionVideo(extensionID: extensionID, sourceID: videoSourceID, id: videoID),
+                channel: channelTitle,
+                durationSeconds: durationSeconds,
+                publishedAt: Self.isoText(publishedAt),
+                isLive: isLive ? true : nil
+            )
+        }
+        return CargoSearchHit(
             sourceID: "youtube", title: title, artworkURL: thumbnailURL, ref: .youtubeVideo(id: videoID),
-            channel: channelTitle, durationSeconds: durationSeconds, publishedAt: Self.isoText(publishedAt)
+            channel: channelTitle, durationSeconds: durationSeconds, publishedAt: Self.isoText(publishedAt),
+            isLive: isLive ? true : nil
         )
     }
 
@@ -268,7 +376,7 @@ public struct CargoYouTubeDiscoverBudget: Codable, Equatable, Sendable {
 public struct CargoYouTubeDiscoverItem: Codable, Equatable, Identifiable, Sendable {
     public let hit: CargoSearchHit
     public let channelID: String?
-    /// The source label: `following`, `watched`, `featured`, `trending` or `seed`.
+    /// The source label: `following`, `watched`, `featured`, `trending`, `seed`, or `extensionSource`.
     public let source: String
 
     public var id: String { hit.id }
@@ -285,9 +393,14 @@ public struct CargoYouTubeDiscoverItem: Codable, Equatable, Identifiable, Sendab
 
     public var row: CargoYouTubeResultRow? { CargoYouTubeResultRow(hit: hit) }
     public var videoID: String? {
-        if case .youtubeVideo(let id) = hit.ref { return id }
-        return nil
+        switch hit.ref {
+        case .youtubeVideo(let id): return id
+        case .extensionVideo(_, _, let id): return id
+        case .release, .chillEpisode: return nil
+        }
     }
+
+    public var playID: String? { row?.playID }
 }
 
 public struct CargoYouTubeDiscoverRow: Codable, Equatable, Identifiable, Sendable {
@@ -326,11 +439,15 @@ public struct CargoYouTubeDiscoverState: Codable, Equatable, Sendable {
         self.note = note
     }
 
-    /// The same state without the video that the person hid.
+    /// The same state without the video that the person hid (by raw videoID or `extvideo:` playID).
     public func hiding(videoID: String) -> CargoYouTubeDiscoverState {
         CargoYouTubeDiscoverState(
             rows: rows.map { row in
-                CargoYouTubeDiscoverRow(id: row.id, title: row.title, items: row.items.filter { $0.videoID != videoID })
+                CargoYouTubeDiscoverRow(
+                    id: row.id,
+                    title: row.title,
+                    items: row.items.filter { $0.videoID != videoID && $0.playID != videoID }
+                )
             }.filter { !$0.items.isEmpty },
             refreshedAt: refreshedAt, unitsUsed: unitsUsed, unitsBudget: unitsBudget, note: note
         )
@@ -376,12 +493,16 @@ public struct CargoYouTubeFeedbackRequest: Codable, Equatable, Sendable {
 
 /// The mix. A pure function: the same candidates, signals and clock give the same rows.
 public enum CargoDiscoverRanker {
-    /// A video is in the mix when it is not a Short, not live, young enough and not excluded.
+    /// A video is in the mix when it meets duration floors, is not live, young enough (or evergreen), and not excluded.
     /// `excluded` holds the videos mz watched, the videos in the Library and the hidden videos.
     public static func isEligible(_ candidate: CargoDiscoverCandidate, now: Date, excluded: Set<String>) -> Bool {
-        if excluded.contains(candidate.videoID) { return false }
+        if excluded.contains(candidate.trackingID) || excluded.contains(candidate.videoID) { return false }
         if candidate.isLive { return false }
-        if let seconds = candidate.durationSeconds, seconds <= CargoYouTubeDiscoverPlan.shortsMaxSeconds { return false }
+        if let seconds = candidate.durationSeconds {
+            if seconds <= CargoYouTubeDiscoverPlan.shortsMaxSeconds { return false }
+            if let minDuration = candidate.minDurationSeconds, seconds < minDuration { return false }
+        }
+        if candidate.evergreen || candidate.allowBackCatalog { return true }
         let limit = candidate.source == .trending
             ? CargoYouTubeDiscoverPlan.trendingMaxAgeDays : CargoYouTubeDiscoverPlan.maxAgeDays
         return ageDays(candidate.publishedAt, now: now) <= limit
@@ -441,7 +562,7 @@ public enum CargoDiscoverRanker {
         let affinity = affinities(signals, now: now)
         let factors = channelFactors(signals)
         let scored = pool.map { (candidate: $0, score: score($0, affinity: affinity, factors: factors, now: now)) }
-            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.candidate.videoID < $1.candidate.videoID }
+            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.candidate.trackingID < $1.candidate.trackingID }
         func group(_ group: CargoDiscoverSource.Group) -> [CargoDiscoverCandidate] {
             scored.filter { $0.candidate.source.group == group }.map(\.candidate)
         }
@@ -458,10 +579,10 @@ public enum CargoDiscoverRanker {
         var taken = Set<String>()
         func take(_ list: [CargoDiscoverCandidate], _ limit: Int) -> [CargoDiscoverCandidate] {
             var picked: [CargoDiscoverCandidate] = []
-            for candidate in list where picked.count < limit && !taken.contains(candidate.videoID) {
+            for candidate in list where picked.count < limit && !taken.contains(candidate.trackingID) {
                 guard channelUse[candidate.channelKey, default: 0] < CargoYouTubeDiscoverPlan.maxPerChannelInFirst20 else { continue }
                 channelUse[candidate.channelKey, default: 0] += 1
-                taken.insert(candidate.videoID)
+                taken.insert(candidate.trackingID)
                 picked.append(candidate)
             }
             return picked
@@ -477,10 +598,10 @@ public enum CargoDiscoverRanker {
         if chosen.count < shared {
             chosen += take(scored.map(\.candidate), shared - chosen.count)
         }
-        let takenIDs = Set(chosen.map(\.videoID))
-        var explorePool = new.filter { !takenIDs.contains($0.videoID) }
-        let order = Dictionary(uniqueKeysWithValues: scored.enumerated().map { ($0.element.candidate.videoID, $0.offset) })
-        var remaining = chosen.sorted { (order[$0.videoID] ?? 0) < (order[$1.videoID] ?? 0) }
+        let takenIDs = Set(chosen.map(\.trackingID))
+        var explorePool = new.filter { !takenIDs.contains($0.trackingID) }
+        let order = Dictionary(uniqueKeysWithValues: scored.enumerated().map { ($0.element.candidate.trackingID, $0.offset) })
+        var remaining = chosen.sorted { (order[$0.trackingID] ?? 0) < (order[$1.trackingID] ?? 0) }
 
         var result: [CargoDiscoverCandidate] = []
         var perChannel: [String: Int] = [:]
@@ -531,7 +652,7 @@ public enum CargoDiscoverRanker {
         let factors = channelFactors(signals)
         func scored(_ list: [CargoDiscoverCandidate]) -> [CargoDiscoverCandidate] {
             list.map { ($0, score($0, affinity: affinity, factors: factors, now: now)) }
-                .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.videoID < $1.0.videoID }.map(\.0)
+                .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.trackingID < $1.0.trackingID }.map(\.0)
         }
         let limit = CargoYouTubeDiscoverPlan.rowCount
         var rows: [CargoYouTubeDiscoverRow] = []
@@ -542,6 +663,10 @@ public enum CargoDiscoverRanker {
         add(CargoYouTubeDiscoverPlan.forYouRowID, "For You", forYou(
             candidates: candidates, signals: signals, excluded: excluded, now: now, random: random
         ))
+        let liveNow = deduplicated(candidates.filter {
+            $0.isLive && $0.source == .extensionSource && !blocked.contains($0.trackingID) && !blocked.contains($0.videoID)
+        }).sorted { $0.title < $1.title }
+        add(CargoYouTubeDiscoverPlan.liveNowRowID, "Live Now", liveNow)
         add("following", "New from Following", eligible.filter { $0.source == .following }
             .sorted { $0.publishedAt > $1.publishedAt })
         let top = affinity.filter { $0.value > 0 && (factors[$0.key] ?? 1) >= 0.5 }
@@ -553,6 +678,21 @@ public enum CargoDiscoverRanker {
         }
         add("trending", "Trending", eligible.filter { $0.source == .trending })
         add("picked", "Picked for You", scored(eligible.filter { $0.source == .seed }))
+
+        var extensionOrder: [(key: String, extID: String, srcID: String, title: String)] = []
+        var seenExtensionKeys = Set<String>()
+        for candidate in eligible where candidate.source == .extensionSource {
+            guard let extID = candidate.extensionID, let srcID = candidate.videoSourceID else { continue }
+            let key = "\(extID):\(srcID)"
+            if seenExtensionKeys.insert(key).inserted {
+                let title = candidate.videoSourceName ?? candidate.channelTitle ?? srcID
+                extensionOrder.append((key: key, extID: extID, srcID: srcID, title: title))
+            }
+        }
+        for entry in extensionOrder {
+            let items = eligible.filter { $0.extensionID == entry.extID && $0.videoSourceID == entry.srcID }
+            add("ext-\(entry.extID)-\(entry.srcID)", entry.title, scored(items))
+        }
         return rows
     }
 
@@ -561,13 +701,13 @@ public enum CargoDiscoverRanker {
         var best: [String: CargoDiscoverCandidate] = [:]
         var order: [String] = []
         for candidate in list {
-            if let held = best[candidate.videoID] {
+            if let held = best[candidate.trackingID] {
                 let heldWeight = held.source.weight * (held.boosted ? 2 : 1)
                 let weight = candidate.source.weight * (candidate.boosted ? 2 : 1)
-                if weight > heldWeight { best[candidate.videoID] = candidate }
+                if weight > heldWeight { best[candidate.trackingID] = candidate }
             } else {
-                best[candidate.videoID] = candidate
-                order.append(candidate.videoID)
+                best[candidate.trackingID] = candidate
+                order.append(candidate.trackingID)
             }
         }
         return order.compactMap { best[$0] }

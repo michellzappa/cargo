@@ -436,10 +436,10 @@ final class CargoDiscoverBrowser {
         let orderedStreamers = splitStreamers.mine + splitStreamers.others
         let streamerItems = orderedStreamers.map { item(.streamer(providerID: $0.providerID, name: $0.name)) }
         if !streamerItems.isEmpty { groups.append(.init(title: "Streamers", items: streamerItems)) }
-        // One group per extension, named after it. With no extension there is no group.
-        for summary in extensions ?? [] {
-            let items = CargoRemoteSnapshot.extensionCatalogSources([summary], kind: kind).map(item)
-            if !items.isEmpty { groups.append(.init(title: summary.name, items: items)) }
+        // Extension catalogs grouped by declared group, falling back to the extension name.
+        for group in CargoRemoteSnapshot.groupedExtensionCatalogSources(extensions ?? [], kind: kind) {
+            let items = group.sources.map(item)
+            if !items.isEmpty { groups.append(.init(title: group.title, items: items)) }
         }
         if source.isBrowse { groups.append(.init(title: "Browse", items: [item(source)])) }
         return groups

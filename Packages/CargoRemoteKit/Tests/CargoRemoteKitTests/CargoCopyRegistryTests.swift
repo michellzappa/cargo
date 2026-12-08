@@ -47,6 +47,25 @@ final class CargoCopyRegistryTests: XCTestCase {
         XCTAssertNil(CargoTitleLine.rating(0))
         XCTAssertEqual(CargoTitleLine.watched(at: nil), "Watched")
         XCTAssertTrue(CargoTitleLine.watched(at: Date(timeIntervalSince1970: 0)).hasPrefix("Watched "))
+        let episodeHit = CargoIMDbLiteSearchHit(
+            tmdbID: 1,
+            imdbID: nil,
+            mediaType: .tv,
+            title: "NOVA",
+            year: 2024,
+            overview: nil,
+            posterURL: nil,
+            tmdbRating: 8.2,
+            libraryItemID: nil,
+            isWatchlisted: false,
+            episodeTitle: "Decoding the Universe",
+            season: 51,
+            episode: 4
+        )
+        XCTAssertEqual(
+            CargoTitleLine.hit(episodeHit),
+            "TV Show · 2024 · TMDB 8.2 · S51E4 · Decoding the Universe"
+        )
     }
 
     // MARK: Empty states

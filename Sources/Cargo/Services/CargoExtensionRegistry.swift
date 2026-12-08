@@ -31,6 +31,7 @@ enum CargoExtensionRegistryError: LocalizedError, Equatable, Sendable {
     case extensionNotFound(String)
     case extensionDisabled(String)
     case catalogNotFound(String)
+    case videoSourceNotFound(String)
     case actionNotFound(String)
     case capabilityUnsupported(String)
     case invalidRequest(String)
@@ -41,6 +42,7 @@ enum CargoExtensionRegistryError: LocalizedError, Equatable, Sendable {
         case .extensionNotFound(let id): "Cargo has no extension with the ID \(id). Run cargoctl extensions."
         case .extensionDisabled(let id): "The extension \(id) is off."
         case .catalogNotFound(let id): "The extension has no catalog \(id)."
+        case .videoSourceNotFound(let id): "The extension has no video source \(id)."
         case .actionNotFound(let id): "The extension has no title action \(id)."
         case .capabilityUnsupported(let detail), .invalidRequest(let detail): detail
         case .persistenceFailed(let detail): "Cargo could not save the extensions: \(detail)"
@@ -246,6 +248,79 @@ final class CargoExtensionRegistry {
     }
 
     // MARK: - Capabilities
+
+    /// Enabled online video sources declared by extensions.
+    func enabledVideoSources() -> [CargoRemoteVideoSourceSummary] {
+        CargoRemoteSnapshot.extensionVideoSources(summaries())
+    }
+
+    func fetchVideoFeed(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoFeedRequest
+    ) async throws -> CargoExtensionVideoFeedResponse {
+        let (context, source) = try await readyVideoSource(extensionID: extensionID, sourceID: sourceID)
+        return try await client.fetchVideoFeed(
+            baseURL: context.baseURL, token: context.token, sourceID: source.id, request: request
+        )
+    }
+
+    func searchVideo(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoSearchRequest
+    ) async throws -> CargoExtensionVideoFeedResponse {
+        let (context, source) = try await readyVideoSource(extensionID: extensionID, sourceID: sourceID)
+        guard source.supportsSearch else {
+            throw CargoExtensionRegistryError.capabilityUnsupported("\(source.name) does not support search.")
+        }
+        guard !request.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CargoExtensionRegistryError.invalidRequest("Enter a search query first.")
+        }
+        return try await client.searchVideo(
+            baseURL: context.baseURL, token: context.token, sourceID: source.id, request: request
+        )
+    }
+
+    func fetchVideoChannel(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoChannelRequest
+    ) async throws -> CargoExtensionVideoChannelResponse {
+        let (context, source) = try await readyVideoSource(extensionID: extensionID, sourceID: sourceID)
+        guard source.supportsChannels else {
+            throw CargoExtensionRegistryError.capabilityUnsupported("\(source.name) does not offer channel pages.")
+        }
+        guard CargoExtensionProtocol.isValidIdentifier(request.channelID) else {
+            throw CargoExtensionRegistryError.invalidRequest("Choose a valid channel first.")
+        }
+        return try await client.fetchVideoChannel(
+            baseURL: context.baseURL, token: context.token, sourceID: source.id, request: request
+        )
+    }
+
+    func resolveVideo(
+        extensionID: String, sourceID: String, videoID: String
+    ) async throws -> (source: CargoExtensionVideoSource, response: CargoExtensionVideoResolveResponse) {
+        let (context, source) = try await readyVideoSource(extensionID: extensionID, sourceID: sourceID)
+        guard source.supportsStream else {
+            throw CargoExtensionRegistryError.capabilityUnsupported("\(source.name) does not support streaming.")
+        }
+        guard CargoExtensionProtocol.isValidIdentifier(videoID) else {
+            throw CargoExtensionRegistryError.invalidRequest("The video ID is not valid.")
+        }
+        let resolved = try await client.resolveVideo(
+            baseURL: context.baseURL, token: context.token, sourceID: source.id, videoID: videoID
+        )
+        return (source: source, response: resolved)
+    }
+
+    private func readyVideoSource(
+        extensionID: String, sourceID: String
+    ) async throws -> (ReadyContext, CargoExtensionVideoSource) {
+        let context = try await readyExtension(id: extensionID)
+        guard CargoExtensionProtocol.isValidIdentifier(sourceID) else {
+            throw CargoExtensionRegistryError.invalidRequest("\(sourceID) is not a valid video source ID.")
+        }
+        guard let source = context.manifest.capabilities.videoSources.first(where: { $0.id == sourceID }) else {
+            throw CargoExtensionRegistryError.videoSourceNotFound(sourceID)
+        }
+        return (context, source)
+    }
 
     func fetchCatalog(
         extensionID: String, catalogID: String, request: CargoExtensionCatalogRequest
@@ -481,6 +556,7 @@ final class CargoExtensionRegistry {
             lastCheckedAt: state?.lastCheckedAt,
             lastError: state?.lastError,
             catalogs: manifest?.capabilities.catalogs ?? [],
+            videoSources: manifest?.capabilities.videoSources ?? [],
             titleActions: manifest?.capabilities.titleActions ?? [],
             supportsJobs: manifest?.capabilities.jobs?.enabled ?? false,
             hooks: manifest?.capabilities.hooks ?? []

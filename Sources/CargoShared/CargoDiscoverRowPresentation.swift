@@ -23,7 +23,7 @@ struct CargoDiscoverRowPresentation: Equatable, Sendable {
     let synopsis: String?
     let status: CargoDiscoverRowStatus?
 
-    /// The metadata line is `CargoTitleLine.hit`: kind, year, rating, new season, then "Watched <date>"
+    /// The metadata line is `CargoTitleLine.hit`: kind, year, rating, episode label, new season, then "Watched <date>"
     /// when `state` says the title is watched.
     init(hit: CargoIMDbLiteSearchHit, isSaved: Bool, state: CargoTitleState? = nil) {
         metadata = CargoTitleLine.hit(hit, state: state)

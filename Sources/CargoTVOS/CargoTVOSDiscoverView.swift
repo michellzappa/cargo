@@ -419,10 +419,10 @@ struct CargoTVOSHitGrid: View {
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: CargoTVOSTheme.rowSpacing) {
-            ForEach(hits) { hit in
+            ForEach(hits, id: \.rowKey) { hit in
                 CargoTVOSHitPoster(hit: hit)
                     .onAppear {
-                        if hit.id == hits.last?.id { onLastAppear?() }
+                        if hit.rowKey == hits.last?.rowKey { onLastAppear?() }
                     }
             }
         }
@@ -444,7 +444,7 @@ struct CargoTVOSHitPoster: View {
     var body: some View {
         NavigationLink(value: CargoTVOSTitleRoute(hit: hit)) { content }
         .buttonStyle(.borderless)
-        .cargoFocusItem(hit.id)
+        .cargoFocusItem(hit.rowKey)
         .contextMenu { CargoTVOSHitActions(hit: hit) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
@@ -453,7 +453,7 @@ struct CargoTVOSHitPoster: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             CargoTVOSArtwork(
-                url: CargoTVOSTheme.imageURL(hit.posterURL, width: "w500"),
+                url: CargoTVOSTheme.imageURL(hit.stillURL ?? hit.posterURL, width: "w500"),
                 symbol: hit.mediaType == .movie ? "film" : "tv"
             )
             .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
@@ -466,7 +466,7 @@ struct CargoTVOSHitPoster: View {
                 Text(hit.title)
                     .font(.cargoCardTitle)
                     .cargoTitleLines()
-                let caption = [hit.year.map(String.init), hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
+                let caption = [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
                 if !caption.isEmpty {
                     Text(caption)
                         .font(.cargoMetadata)
@@ -496,6 +496,7 @@ struct CargoTVOSHitPoster: View {
         var parts = [hit.title]
         if let year = hit.year { parts.append(String(year)) }
         parts.append(hit.mediaType.noun)
+        if let label = hit.episodeLabel { parts.append(label) }
         if let label = hit.newSeasonLabel { parts.append(label) }
         if let badge = stage.badge { parts.append(badge.text) }
         return parts.joined(separator: ", ")

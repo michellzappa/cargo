@@ -24,11 +24,17 @@ public struct CargoYouTubeSeed: Codable, Equatable, Identifiable, Sendable {
     public var weight: CargoYouTubeSeedWeight
     /// The last day the seed counts, in the Pacific day of the quota. Nil means no end.
     public var until: Date?
+    /// Optional minimum duration floor in seconds for videos from this seed.
+    public var minDurationSeconds: Int?
+    /// True to keep items older than the 60-day Discover window.
+    public var allowBackCatalog: Bool
     public let createdAt: Date
 
     public init(
         id: String = UUID().uuidString.lowercased(), kind: CargoYouTubeSeedKind, value: String, title: String? = nil,
-        weight: CargoYouTubeSeedWeight = .normal, until: Date? = nil, createdAt: Date = Date()
+        weight: CargoYouTubeSeedWeight = .normal, until: Date? = nil,
+        minDurationSeconds: Int? = nil, allowBackCatalog: Bool = false,
+        createdAt: Date = Date()
     ) {
         self.id = id
         self.kind = kind
@@ -36,7 +42,41 @@ public struct CargoYouTubeSeed: Codable, Equatable, Identifiable, Sendable {
         self.title = title ?? value
         self.weight = weight
         self.until = until
+        self.minDurationSeconds = minDurationSeconds.flatMap { $0 > 0 ? $0 : nil }
+        self.allowBackCatalog = allowBackCatalog
         self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, value, title, weight, until, minDurationSeconds, allowBackCatalog, createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            kind: try c.decode(CargoYouTubeSeedKind.self, forKey: .kind),
+            value: try c.decode(String.self, forKey: .value),
+            title: try c.decodeIfPresent(String.self, forKey: .title),
+            weight: try c.decodeIfPresent(CargoYouTubeSeedWeight.self, forKey: .weight) ?? .normal,
+            until: try c.decodeIfPresent(Date.self, forKey: .until),
+            minDurationSeconds: try c.decodeIfPresent(Int.self, forKey: .minDurationSeconds),
+            allowBackCatalog: try c.decodeIfPresent(Bool.self, forKey: .allowBackCatalog) ?? false,
+            createdAt: try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(value, forKey: .value)
+        try c.encode(title, forKey: .title)
+        try c.encode(weight, forKey: .weight)
+        try c.encodeIfPresent(until, forKey: .until)
+        try c.encodeIfPresent(minDurationSeconds, forKey: .minDurationSeconds)
+        if allowBackCatalog { try c.encode(true, forKey: .allowBackCatalog) }
+        try c.encode(createdAt, forKey: .createdAt)
     }
 
     public var isBoosted: Bool { weight == .boost }
@@ -47,10 +87,15 @@ public struct CargoYouTubeSeed: Codable, Equatable, Identifiable, Sendable {
         return now <= CargoYouTubeQuota.nextReset(after: until)
     }
 
-    /// `Topic · Boost · until Dec 31, 2026`
+    /// `Topic · Boost · 20+ min · Back catalog · until Dec 31, 2026`
     public var summary: String {
         var parts = [kind.rawValue.prefix(1).uppercased() + kind.rawValue.dropFirst()]
         if isBoosted { parts.append("Boost") }
+        if let minDurationSeconds {
+            let mins = max(1, minDurationSeconds / 60)
+            parts.append("\(mins)+ min")
+        }
+        if allowBackCatalog { parts.append("Back catalog") }
         if let until, let text = CargoYouTubeText.date(CargoDiscoverCandidate.isoText(until)) { parts.append("until \(text)") }
         return parts.joined(separator: " · ")
     }
@@ -166,10 +211,14 @@ public struct CargoYouTubeSeedRequest: Codable, Equatable, Sendable {
     public let until: String?
     /// `edit`: remove the end date.
     public let clearUntil: Bool?
+    public let minDurationSeconds: Int?
+    public let clearMinDuration: Bool?
+    public let allowBackCatalog: Bool?
 
     public init(
         action: Action, text: String? = nil, id: String? = nil, weight: CargoYouTubeSeedWeight? = nil,
-        until: String? = nil, clearUntil: Bool? = nil
+        until: String? = nil, clearUntil: Bool? = nil,
+        minDurationSeconds: Int? = nil, clearMinDuration: Bool? = nil, allowBackCatalog: Bool? = nil
     ) {
         self.action = action
         self.text = text
@@ -177,5 +226,8 @@ public struct CargoYouTubeSeedRequest: Codable, Equatable, Sendable {
         self.weight = weight
         self.until = until
         self.clearUntil = clearUntil
+        self.minDurationSeconds = minDurationSeconds
+        self.clearMinDuration = clearMinDuration
+        self.allowBackCatalog = allowBackCatalog
     }
 }

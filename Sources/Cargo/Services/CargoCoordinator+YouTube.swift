@@ -26,11 +26,59 @@ extension CargoCoordinator {
         await CargoYouTubeTools.fullStatus(keySet: youtubeKeySet)
     }
 
-    /// Searches YouTube through the `youtube` searcher in the registry.
+    /// Searches YouTube and enabled searchable extension video sources.
     func youtubeSearch(query: String) async throws -> CargoYouTubeSearchState {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hits = try await sources.searcher(id: "youtube").search(query: trimmed)
+        if CargoYouTubeLink.videoID(from: trimmed) != nil {
+            let hits = try await sources.searcher(id: "youtube").search(query: trimmed)
+            return CargoYouTubeSearchState(query: trimmed, hits: hits)
+        }
+        let searchableSources = extensionRegistry.enabledVideoSources().filter { $0.source.supportsSearch }
+        var hits: [CargoSearchHit] = []
+        var youtubeError: Error?
+        if youtubeQuickStatus().isReady || searchableSources.isEmpty {
+            do {
+                hits = try await sources.searcher(id: "youtube").search(query: trimmed)
+            } catch {
+                youtubeError = error
+            }
+        }
+        if !trimmed.isEmpty, !searchableSources.isEmpty {
+            hits += await Self.searchExtensionVideoSources(
+                registry: extensionRegistry,
+                sources: searchableSources,
+                query: trimmed
+            )
+        }
+        if hits.isEmpty, let youtubeError { throw youtubeError }
         return CargoYouTubeSearchState(query: trimmed, hits: hits)
+    }
+
+    private nonisolated static func searchExtensionVideoSources(
+        registry: CargoExtensionRegistry,
+        sources: [CargoRemoteVideoSourceSummary],
+        query: String
+    ) async -> [CargoSearchHit] {
+        await withTaskGroup(of: [CargoSearchHit].self) { group in
+            for summary in sources {
+                group.addTask {
+                    let req = CargoExtensionVideoSearchRequest(query: query, limit: 25)
+                    guard let response = try? await registry.searchVideo(
+                        extensionID: summary.extensionID,
+                        sourceID: summary.source.id,
+                        request: req
+                    ) else {
+                        return []
+                    }
+                    return response.items.map { $0.searchHit(extensionID: summary.extensionID, sourceID: summary.source.id) }
+                }
+            }
+            var collected: [CargoSearchHit] = []
+            for await extHits in group {
+                collected += extHits
+            }
+            return collected
+        }
     }
 
     /// The details of one video, from the cache or `videos.list` (1 unit).

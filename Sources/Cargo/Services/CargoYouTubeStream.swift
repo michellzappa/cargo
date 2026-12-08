@@ -22,6 +22,12 @@ struct CargoYouTubeStream: Equatable, Sendable {
     /// True when the audio is AAC (YouTube `m4a` or `mp4a`). The segmenter then copies the audio
     /// frames instead of encoding them again, so the segments join without a click.
     var audioIsAAC = false
+    /// True for a stream resolved by a cargo.ext.v1 extension video source.
+    var isExtensionStream = false
+    /// True when an HLS stream should be proxied by playlist/segment instead of segmented by ffmpeg.
+    var useHLSProxy = false
+
+    var isHLSProxy: Bool { isLive || useHLSProxy }
 }
 
 enum CargoYouTubeResolveError: LocalizedError, Equatable, Sendable {

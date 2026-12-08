@@ -23,6 +23,49 @@ public enum CargoYouTubePlayID {
     public static func isYouTube(_ playID: String) -> Bool { playID.hasPrefix(prefix) }
 }
 
+/// The ID a screen sends to play a stream resolved by an extension video source through the resident.
+/// Form: `extvideo:<extensionID>:<sourceID>:<videoID>`. None of those identifiers may contain `:` or spaces.
+public enum CargoExtensionVideoPlayID {
+    public static let prefix = "extvideo:"
+
+    public struct Target: Equatable, Hashable, Sendable {
+        public let extensionID: String
+        public let sourceID: String
+        public let videoID: String
+
+        public init(extensionID: String, sourceID: String, videoID: String) {
+            self.extensionID = extensionID
+            self.sourceID = sourceID
+            self.videoID = videoID
+        }
+    }
+
+    public static func id(extensionID: String, sourceID: String, videoID: String) -> String {
+        "\(prefix)\(extensionID):\(sourceID):\(videoID)"
+    }
+
+    public static func target(from playID: String) -> Target? {
+        guard playID.hasPrefix(prefix) else { return nil }
+        let suffix = String(playID.dropFirst(prefix.count))
+        let parts = suffix.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3,
+              CargoExtensionProtocol.isValidIdentifier(parts[0]),
+              CargoExtensionProtocol.isValidIdentifier(parts[1]),
+              CargoExtensionProtocol.isValidIdentifier(parts[2]) else {
+            return nil
+        }
+        return Target(extensionID: parts[0], sourceID: parts[1], videoID: parts[2])
+    }
+
+    public static func isExtensionVideo(_ playID: String) -> Bool {
+        playID.hasPrefix(prefix)
+    }
+
+    public static func isAnyStreamPlayID(_ playID: String) -> Bool {
+        CargoYouTubePlayID.isYouTube(playID) || isExtensionVideo(playID)
+    }
+}
+
 /// The deep link that opens a YouTube video page in the iPhone app:
 /// `cargo://youtube/video/<id>`. The Share extension builds it. The app routes it.
 public enum CargoYouTubeDeepLink {

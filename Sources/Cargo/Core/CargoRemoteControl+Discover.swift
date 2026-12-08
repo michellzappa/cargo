@@ -229,8 +229,27 @@ extension CargoRemoteController {
                 let item = wanted[index]
                 next += 1
                 group.addTask {
-                    let hit = try? await provider.discoverHit(for: item)
-                    return (index, hit.map { CargoDiscoverListEntry(hit: $0, genreNames: nil) })
+                    guard let base = try? await provider.discoverHit(for: item) else { return (index, nil) }
+                    let enriched = CargoIMDbLiteSearchHit(
+                        tmdbID: base.tmdbID,
+                        imdbID: base.imdbID,
+                        mediaType: base.mediaType,
+                        title: base.title,
+                        year: base.year,
+                        overview: base.overview,
+                        posterURL: base.posterURL,
+                        tmdbRating: base.tmdbRating,
+                        libraryItemID: base.libraryItemID,
+                        isWatchlisted: base.isWatchlisted,
+                        returningSeason: base.returningSeason,
+                        episodeTitle: item.episodeTitle,
+                        season: item.season,
+                        episode: item.episode,
+                        stillURL: item.stillURL,
+                        runtimeMinutes: item.runtimeMinutes,
+                        airDate: item.airDate
+                    )
+                    return (index, CargoDiscoverListEntry(hit: enriched, genreNames: nil))
                 }
             }
             for _ in 0..<limit { start() }
@@ -239,8 +258,8 @@ extension CargoRemoteController {
                 start()
             }
         }
-        var seen = Set<Int>()
-        return wanted.indices.compactMap { matched[$0] }.filter { seen.insert($0.hit.tmdbID).inserted }
+        var seen = Set<String>()
+        return wanted.indices.compactMap { matched[$0] }.filter { seen.insert($0.hit.rowKey).inserted }
     }
 
     /// The series in the Library that TMDB lists as returning, with a season the Library does not hold (#408).

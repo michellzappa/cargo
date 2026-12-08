@@ -36,6 +36,20 @@ protocol CargoRemoteExtensionsProviding: AnyObject {
     ) async throws -> CargoExtensionJobActionResponse
 }
 
+@MainActor
+protocol CargoRemoteExtensionVideoProviding: AnyObject {
+    func extensionVideoFeed(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoFeedRequest
+    ) async throws -> CargoExtensionVideoFeedResponse
+    func searchExtensionVideo(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoSearchRequest
+    ) async throws -> CargoExtensionVideoFeedResponse
+    func extensionVideoChannel(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoChannelRequest
+    ) async throws -> CargoExtensionVideoChannelResponse
+    func validateExtensionVideoPlay(target: CargoExtensionVideoPlayID.Target) throws
+}
+
 extension CargoRemoteController: CargoRemoteExtensionsProviding {
     func listExtensions() -> [CargoRemoteExtensionSummary] {
         coordinator.extensionRegistry.summaries()
@@ -115,6 +129,7 @@ extension CargoRemoteController: CargoRemoteExtensionsProviding {
             switch error {
             case .extensionNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the extension \(id)")
             case .catalogNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the catalog \(id)")
+            case .videoSourceNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the video source \(id)")
             case .actionNotFound(let id): throw CargoRemoteAPIError.commandTargetNotFound("the title action \(id)")
             case .capabilityUnsupported, .invalidRequest:
                 throw CargoRemoteAPIError.badRequest(error.errorDescription ?? "The extension cannot do that.")
@@ -129,6 +144,50 @@ extension CargoRemoteController: CargoRemoteExtensionsProviding {
             case .invalidManifest, .redirectBlocked, .responseTooLarge, .httpError, .malformedResponse, .transport:
                 throw CargoRemoteAPIError.commandFailed(message)
             }
+        }
+    }
+}
+
+extension CargoRemoteController: CargoRemoteExtensionVideoProviding {
+    func extensionVideoFeed(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoFeedRequest
+    ) async throws -> CargoExtensionVideoFeedResponse {
+        let registry = coordinator.extensionRegistry
+        return try await translatingExtensionErrors {
+            try await registry.fetchVideoFeed(extensionID: extensionID, sourceID: sourceID, request: request)
+        }
+    }
+
+    func searchExtensionVideo(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoSearchRequest
+    ) async throws -> CargoExtensionVideoFeedResponse {
+        let registry = coordinator.extensionRegistry
+        return try await translatingExtensionErrors {
+            try await registry.searchVideo(extensionID: extensionID, sourceID: sourceID, request: request)
+        }
+    }
+
+    func extensionVideoChannel(
+        extensionID: String, sourceID: String, request: CargoExtensionVideoChannelRequest
+    ) async throws -> CargoExtensionVideoChannelResponse {
+        let registry = coordinator.extensionRegistry
+        return try await translatingExtensionErrors {
+            try await registry.fetchVideoChannel(extensionID: extensionID, sourceID: sourceID, request: request)
+        }
+    }
+
+    func validateExtensionVideoPlay(target: CargoExtensionVideoPlayID.Target) throws {
+        guard let summary = coordinator.extensionRegistry.summaries().first(where: { $0.id == target.extensionID }) else {
+            throw CargoRemoteAPIError.commandTargetNotFound("the extension \(target.extensionID)")
+        }
+        guard summary.enabled && summary.online else {
+            throw CargoRemoteAPIError.playbackUnavailable("The extension \(summary.name) is offline.")
+        }
+        guard let source = summary.videoSources.first(where: { $0.id == target.sourceID }) else {
+            throw CargoRemoteAPIError.commandTargetNotFound("the video source \(target.sourceID)")
+        }
+        guard source.supportsStream else {
+            throw CargoRemoteAPIError.badRequest("\(source.name) does not support streaming.")
         }
     }
 }
