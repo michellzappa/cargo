@@ -47,6 +47,8 @@ Your resident Control API listens on loopback (`127.0.0.1:39817`) by default. To
    An opened link always asks first. The question names the Mac the link points to, and the Mac you are paired with now. **Cancel** keeps the current pairing. An Apple TV that opens a pairing link asks the same question.
 3. On a second Mac, you can also click **Find servers** under **Connect to another Cargo** to discover reachable Cargo residents on your Tailscale network, then paste a token.
 
+   While a Mac is a client, **Sources**, **Library**, **Automation** and **Playback** in Settings show a line that names the resident. Those settings belong to the resident: change them on that Mac.
+
 > **Warning:** Each pairing link or token belongs to one new device. Share it only with a trusted device of your own.
 
 ### Pair an Apple TV
