@@ -388,3 +388,34 @@ extension CargoRemoteDiskUsage {
     /// "400 GB free", short.
     public var freeShort: String { CargoDiskText.freeShort(availableBytes) }
 }
+
+/// The words of the Put.io Files, Inbox, History and search rows (cargo#439). The apps never write them.
+public enum CargoRowText {
+    public static let folder = "Folder"
+    public static let notTracked = "Not tracked by Cargo"
+    public static let destinationUnavailable = "Destination unavailable"
+    public static let reviewManually = "Review manually"
+
+    public static let library = "Library"
+    public static let watchlist = "Watchlist"
+
+    /// "→ Movies/Dune (2021)". Never an absolute path: the path relative to the library root, else the last
+    /// two components.
+    public static func destination(_ path: String, libraryRoot: String? = nil) -> String {
+        var text = path
+        if let root = libraryRoot, !root.isEmpty {
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            if text.hasPrefix(prefix) { text = String(text.dropFirst(prefix.count)) }
+        }
+        if text.hasPrefix("/") || text.hasPrefix("~") {
+            text = text.split(separator: "/").suffix(2).joined(separator: "/")
+        }
+        return "→ \(text)"
+    }
+
+    /// "Review manually · No year in the name", or "Review manually" when no reason is known.
+    public static func reviewManually(reason: String?) -> String {
+        guard let reason, !reason.isEmpty else { return reviewManually }
+        return reviewManually + CargoTitleLine.separator + reason
+    }
+}

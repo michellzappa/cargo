@@ -772,7 +772,8 @@ final class FilesPageViewController: PageViewController {
             let open = RowAction(title: "Open Folder") { [weak self] in
                 self?.run { [weak self] in try await self?.coordinator.openRemoteFolder(remoteFolderID: folder.id) }
             }
-            return ListRow(id: "folder-\(folder.id)", title: folder.name, details: ["Folder"],
+            let line = CargoPutIOFileRowPresentation(kind: .folder, sizeBytes: 0)
+            return ListRow(id: "folder-\(folder.id)", title: folder.name, details: [line.detail],
                            primaryAction: open, menuActions: [open])
         }
         let rows = state.remoteFiles.filter { $0.isMediaFile && !coordinator.undoQueue.hides(.putIOFile($0.id)) }.map { file -> ListRow in
@@ -781,13 +782,9 @@ final class FilesPageViewController: PageViewController {
                 .max { $0.updatedAt < $1.updatedAt }
             let deleted = state.deletedRemoteFileIDs.contains(file.id)
 
-            let badge: StatusBadge? = if deleted {
-                .deleted
-            } else if let job {
-                job.status.badge
-            } else {
-                nil
-            }
+            let line = CargoPutIOFileRowPresentation(
+                kind: .media, sizeBytes: file.sizeBytes, jobBadge: job?.status.badge, isDeleted: deleted
+            )
 
             let syncTitle: String = switch job?.status {
             case nil: "Sync"
@@ -826,11 +823,8 @@ final class FilesPageViewController: PageViewController {
             return ListRow(
                 id: String(file.id),
                 title: file.displayPath,
-                details: [
-                    "\(file.type.displayName) · \(Formatters.bytes(file.sizeBytes))",
-                    job?.errorMessage
-                ].compactMap { $0 },
-                badge: badge,
+                details: [line.detail, job?.errorMessage].compactMap { $0 },
+                badge: line.badge,
                 progress: job.map { $0.status == .downloading ? $0.progress : nil } ?? nil,
                 primaryAction: sync,
                 menuActions: [
@@ -855,11 +849,12 @@ final class FilesPageViewController: PageViewController {
             ) { [weak self] in
                 self?.runWithUndo(.putIOFile(archive.id)) { _ = try await $0.deleteRemoteFile(remoteFileID: archive.id) }
             }
+            let line = CargoPutIOFileRowPresentation(kind: .archive, sizeBytes: archive.sizeBytes, extractionRequested: requested)
             return ListRow(
                 id: "archive-\(archive.id)",
                 title: archive.displayPath,
-                details: ["Archive · \(Formatters.bytes(archive.sizeBytes))"],
-                badge: requested ? .extracting : .archive,
+                details: [line.detail],
+                badge: line.badge,
                 primaryAction: extract,
                 menuActions: [extract, copyAction("Copy Name", archive.name), delete]
             )
@@ -963,11 +958,15 @@ final class InboxPageViewController: PageViewController {
                         }
                     }
                 ] : []
+                let line = CargoInboxRowPresentation.job(
+                    destination: job.destination, libraryRoot: state.settings.libraryRootPath,
+                    errorMessage: job.errorMessage, badge: job.status.badge
+                )
                 return ListRow(
                     id: job.id.uuidString,
                     title: displayName,
-                    details: [job.destination ?? "Destination not chosen", job.errorMessage].compactMap { $0 },
-                    badge: job.status.badge,
+                    details: line.lines + [line.error].compactMap { $0 },
+                    badge: line.badge,
                     progress: job.status == .downloading ? job.progress : nil,
                     thumbnail: job.posterURL.flatMap(URL.init(string:))
                         ?? LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata),
@@ -999,21 +998,16 @@ final class InboxPageViewController: PageViewController {
                 let organize = RowAction(title: "Organize", isEnabled: exists && destination != nil) { [weak self] in
                     self?.organize(entry: entry)
                 }
-                let badge: StatusBadge = if !exists {
-                    .fileMissing
-                } else if destination == nil {
-                    .needsReview
-                } else {
-                    CargoPipelineStep.inInbox.label
-                }
+                let line = CargoInboxRowPresentation.waiting(
+                    destination: destination, libraryRoot: state.settings.libraryRootPath,
+                    canOrganize: destination != nil, reason: preview.explanation,
+                    isTracked: entry.job != nil, exists: exists
+                )
                 return ListRow(
                     id: entry.sourceURL.path,
                     title: LibraryOrganizer.displayTitle(for: entry.name),
-                    details: [
-                        destination.map { "→ \($0)" } ?? "Review manually · \(preview.explanation)",
-                        entry.job == nil ? "Not tracked by Cargo" : nil
-                    ].compactMap { $0 },
-                    badge: badge,
+                    details: line.lines,
+                    badge: line.badge,
                     thumbnail: LibraryOrganizer.posterURL(
                         for: entry.name,
                         library: state.libraryItems,
@@ -1048,11 +1042,12 @@ final class InboxPageViewController: PageViewController {
             .prefix(10)
             .map { job in
                 let displayName = LibraryOrganizer.displayTitle(for: job.name)
+                let line = CargoInboxRowPresentation.organized(destination: job.destination, libraryRoot: state.settings.libraryRootPath)
                 return ListRow(
                     id: "organized-\(job.id.uuidString)",
                     title: displayName,
-                    details: [job.destination ?? "Destination unavailable"],
-                    badge: CargoPipelineStep.completed.label,
+                    details: line.lines,
+                    badge: line.badge,
                     thumbnail: job.posterURL.flatMap(URL.init(string:))
                         ?? LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata),
                     menuActions: [revealAction(job.destination), copyAction("Copy Name", displayName)]
@@ -1408,7 +1403,6 @@ final class WatchlistPageViewController: PageViewController {
             let search = RowAction(title: CargoTitleMenu.search.title) {
                 self.coordinator.requestChillSearch(query: chillQuery)
             }
-            let added = item.addedAt.map { "Added \(Formatters.date.string(from: $0))" } ?? item.id
             let meta = state.metadata[item.id]
             let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.openWatchlistTitle(item) }
             let personal = item.personalTitle(metadata: meta)
@@ -1424,8 +1418,10 @@ final class WatchlistPageViewController: PageViewController {
             }
             return ListRow(
                 id: item.id,
-                title: item.year.map { "\(item.title) (\($0))" } ?? item.title,
-                details: [[item.titleType, added].compactMap { $0 }.joined(separator: " · ")],
+                title: item.title,
+                details: [CargoWatchlistRowLine.imported(
+                    year: item.year, titleType: item.titleType, addedAt: item.addedAt, imdbID: item.id
+                )],
                 badge: progress(for: item, state: state).rowBadge,
                 thumbnail: meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal, inLibrary: state.libraryItem(matching: item) != nil),
@@ -2657,13 +2653,17 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
             return reviewSections()
         case .activity:
             let rows = state.history.prefix(200).map { entry in
-                ListRow(
+                let line = CargoHistoryRowPresentation(
+                    title: entry.title, detail: entry.detail, date: entry.date,
+                    kind: CargoRemoteHistoryKind(rawValue: entry.kind.rawValue) ?? .info
+                )
+                return ListRow(
                     id: entry.id.uuidString,
                     title: entry.title,
-                    titleColor: Self.color(for: entry.kind),
-                    details: ["\(Formatters.dateTime.string(from: entry.date)) · \(entry.detail)"],
-                    badge: Self.badge(for: entry.kind),
-                    menuActions: [copyAction("Copy Entry", "\(entry.title) · \(entry.detail)")]
+                    titleColor: line.titleTone?.color,
+                    details: [[Formatters.dateTime.string(from: entry.date), line.detail].filter { !$0.isEmpty }.joined(separator: CargoTitleLine.separator)],
+                    badge: line.badge,
+                    menuActions: [copyAction("Copy Entry", line.copyText)]
                 )
             }
             return [ListSection(rows: rows)]
@@ -2796,21 +2796,6 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         }
     }
 
-    private static func color(for kind: CargoHistoryKind) -> NSColor? {
-        switch kind {
-        case .info, .success: nil
-        case .warning, .failure: Theme.accentColor
-        }
-    }
-
-    private static func badge(for kind: CargoHistoryKind) -> StatusBadge? {
-        switch kind {
-        case .info: nil
-        case .success: .ok
-        case .warning: .warning
-        case .failure: CargoPipelineStep.failed.label
-        }
-    }
 }
 
 extension ListRow {

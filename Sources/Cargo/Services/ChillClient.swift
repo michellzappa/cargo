@@ -112,9 +112,6 @@ struct ChillReleaseInfo: Codable, Equatable, Sendable {
         complete = values.decodeBool(.complete)
     }
 
-    var displayTraits: String {
-        [resolution, quality, codec, hdr].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
 }
 
 struct ChillSearchResult: Codable, Equatable, Identifiable, Sendable {
@@ -150,12 +147,6 @@ struct ChillSearchResult: Codable, Equatable, Identifiable, Sendable {
         source = container.decodeString(.source)
         uploadedAt = container.decodeString(.uploadedAt)
         releaseInfo = try container.decodeIfPresent(ChillReleaseInfo.self, forKey: .releaseInfo)
-    }
-
-    var displayTraits: String {
-        let traits = releaseInfo?.displayTraits ?? ""
-        let availability = "\(seeders) seeders · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
-        return [indexer, traits, availability].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var releaseTitle: String {

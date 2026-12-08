@@ -785,3 +785,156 @@ extension CargoReleaseDisplay {
         return parts.joined(separator: CargoTitleLine.separator)
     }
 }
+
+// MARK: - Put.io Files
+
+/// One Put.io Files row on Mac and iPhone: the detail line and the badge. A row never shows a folder path.
+public struct CargoPutIOFileRowPresentation: Equatable, Sendable {
+    public enum Kind: Sendable { case folder, media, archive }
+
+    /// "Folder", or the size of a media file or an archive.
+    public let detail: String
+    /// A deleted file, else the badge of its Library sync job. An archive says Archive, or Extracting.
+    public let badge: CargoStatusLabel?
+
+    public init(
+        kind: Kind, sizeBytes: Int64, jobBadge: CargoStatusLabel? = nil,
+        isDeleted: Bool = false, extractionRequested: Bool = false
+    ) {
+        switch kind {
+        case .folder:
+            detail = CargoRowText.folder
+            badge = nil
+        case .media:
+            detail = CargoDiskText.bytes(sizeBytes)
+            badge = isDeleted ? .deleted : jobBadge
+        case .archive:
+            detail = CargoDiskText.bytes(sizeBytes)
+            badge = extractionRequested ? .extracting : .archive
+        }
+    }
+}
+
+// MARK: - Inbox
+
+/// One Inbox row: its detail lines, its error and its badge. Mac and iPhone show the same row.
+/// The destination is the display path the Mac resident knows. A remote client has none and passes nil.
+public struct CargoInboxRowPresentation: Equatable, Sendable {
+    /// "→ destination", "Review manually · reason", "Not tracked by Cargo".
+    public let lines: [String]
+    /// The failure of a sync job, shown under the lines.
+    public let error: String?
+    public let badge: CargoStatusLabel
+
+    private init(lines: [String], error: String? = nil, badge: CargoStatusLabel) {
+        self.lines = lines
+        self.error = error
+        self.badge = badge
+    }
+
+    /// A sync job that runs or waits. It shows a line only when it has a destination.
+    public static func job(
+        destination: String?, libraryRoot: String? = nil, errorMessage: String?, badge: CargoStatusLabel
+    ) -> Self {
+        Self(
+            lines: destination.map { [CargoRowText.destination($0, libraryRoot: libraryRoot)] } ?? [],
+            error: errorMessage.flatMap { $0.isEmpty ? nil : $0 }, badge: badge
+        )
+    }
+
+    /// A file that waits in the Inbox. `canOrganize` is true when Cargo can name it. `exists` is false when
+    /// the file left the folder.
+    public static func waiting(
+        destination: String?, libraryRoot: String? = nil, canOrganize: Bool, reason: String?, isTracked: Bool,
+        exists: Bool = true
+    ) -> Self {
+        var lines: [String] = []
+        if let destination {
+            lines.append(CargoRowText.destination(destination, libraryRoot: libraryRoot))
+        } else if !canOrganize {
+            lines.append(CargoRowText.reviewManually(reason: reason))
+        }
+        if !isTracked { lines.append(CargoRowText.notTracked) }
+        let badge: CargoStatusLabel = if !exists {
+            .fileMissing
+        } else if !canOrganize {
+            .needsReview
+        } else {
+            CargoPipelineStep.inInbox.label
+        }
+        return Self(lines: lines, badge: badge)
+    }
+
+    /// A file Cargo organized.
+    public static func organized(destination: String?, libraryRoot: String? = nil) -> Self {
+        Self(
+            lines: [destination.map { CargoRowText.destination($0, libraryRoot: libraryRoot) }
+                ?? CargoRowText.destinationUnavailable],
+            badge: CargoPipelineStep.completed.label
+        )
+    }
+}
+
+// MARK: - History (Activity)
+
+/// One Activity row: the date and detail line, the badge and the tone of the title.
+public struct CargoHistoryRowPresentation: Equatable, Sendable {
+    /// The exact time of the entry. The Mac formats it, the iPhone shows it relative.
+    public let date: Date
+    /// The entry detail text.
+    public let detail: String
+    /// "Title · detail", for Copy Entry.
+    public let copyText: String
+    /// Nothing for info, OK for success, Warning, Failed.
+    public let badge: CargoStatusLabel?
+    /// The title tone: nil for info and success, else the tone of the kind.
+    public let titleTone: CargoStatusTone?
+
+    public init(title: String, detail: String, date: Date, kind: CargoRemoteHistoryKind) {
+        self.date = date
+        self.detail = detail
+        copyText = detail.isEmpty ? title : title + CargoTitleLine.separator + detail
+        switch kind {
+        case .info:
+            badge = nil
+            titleTone = nil
+        case .success:
+            badge = .ok
+            titleTone = nil
+        case .warning:
+            badge = .warning
+            titleTone = .warning
+        case .failure:
+            badge = CargoPipelineStep.failed.label
+            titleTone = .failure
+        }
+    }
+}
+
+// MARK: - Search window
+
+/// The second line of a Mac search window result.
+public enum CargoSearchHitLine {
+    /// The first result: it opens Discover.
+    public static var findReleases: String { CargoTitleMenu.findReleases.title }
+
+    /// "Library · Movie".
+    public static func library(noun: String) -> String { CargoRowText.library + CargoTitleLine.separator + noun }
+
+    /// "Watchlist · On Watchlist".
+    public static func watchlist(status: CargoStatusLabel) -> String { CargoRowText.watchlist + CargoTitleLine.separator + status.text }
+}
+
+// MARK: - Imported Watchlist rows
+
+/// The subtitle of a row from the imported IMDb list: year, then the IMDb title type, then any extras.
+public enum CargoWatchlistRowLine {
+    /// "2022 · TV Series · Added 3 Dec 2026". With no year, type or date it falls back to the IMDb ID.
+    public static func imported(
+        year: Int?, titleType: String?, addedAt: Date? = nil, imdbID: String? = nil, extras: [String?] = []
+    ) -> String {
+        let added = addedAt.map { "Added " + CargoTitleLine.date($0) }
+        let line = CargoTitleLine.metadata(noun: nil, year: year, extras: [titleType, added] + extras)
+        return line.isEmpty ? (imdbID ?? "") : line
+    }
+}
