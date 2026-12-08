@@ -167,7 +167,7 @@ final class DiscoverBrowserTests: XCTestCase {
     func testNewFiltersChipsSavedViewsCustomNetworksAndMyServicesSplit() {
         let browser = makeBrowser()
         browser.setRegion("NL")
-        browser.setMyServices([CargoMyService(providerID: 337, name: "Disney+", logoURL: nil)])
+        browser.setMyServices([CargoMyService(providerID: 337, name: "Disney+")])
         browser.setStreamers([
             CargoDiscoverStreamer(providerID: 8, name: "Netflix", logoURL: nil),
             CargoDiscoverStreamer(providerID: 337, name: "Disney+", logoURL: nil)
