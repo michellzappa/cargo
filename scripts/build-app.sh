@@ -138,7 +138,7 @@ chmod +x "$HOME/.local/bin/cargo-mcp"
 printf '%s (version %s, build %s, %s)\n' "$target" "$version" "$build" "$commit"
 
 # Open the new build and wait until the resident answers.
-open "$target"
+open -g "$target"
 for _ in {1..60}; do
   if "$target/Contents/MacOS/Cargo" --cli status >/dev/null 2>&1; then
     print "Cargo runs again and answers cargoctl status."
