@@ -696,8 +696,15 @@ struct CargoTitleDetailView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(enrichment?.title ?? detail.title)
-                            .font(.title2.weight(.bold))
+                        CargoTitleHeading(
+                            logoURL: enrichment?.logoURL,
+                            title: enrichment?.title ?? detail.title,
+                            maxWidth: 280,
+                            maxHeight: 64
+                        ) {
+                            Text(enrichment?.title ?? detail.title)
+                                .font(.title2.weight(.bold))
+                        }
                         if let originalTitle = presentation?.displayOriginalTitle,
                            originalTitle.caseInsensitiveCompare(detail.title) != .orderedSame {
                             Text(originalTitle)

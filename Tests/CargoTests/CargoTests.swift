@@ -182,6 +182,7 @@ final class CargoTests: XCTestCase {
         XCTAssertEqual(movie.imdbID, "tt9990101")
         XCTAssertEqual(movie.tagline, "Every frame matters.")
         XCTAssertEqual(movie.backdropURL, "https://image.tmdb.org/t/p/w1280/movie-backdrop.jpg")
+        XCTAssertEqual(movie.logoURL, "https://image.tmdb.org/t/p/w500/logo-en.png")
         XCTAssertEqual(movie.status, "Released")
         XCTAssertEqual(movie.releaseDate, "2024-05-17")
         XCTAssertEqual(movie.originalTitle, "Film Fixtura")
@@ -2652,7 +2653,7 @@ private final class IMDbLiteProviderFixtureProtocol: URLProtocol {
             json = #"{"total_pages":2,"results":[{"id":2,"title":"Ranked First"},{"id":1,"title":"Ranked Second"}]}"#
         case "/3/tv/25" where values.contains(URLQueryItem(
             name: "append_to_response",
-            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations"
+            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images"
         )):
             let cast = (1...13).map { id in
                 #"{"id":\#(id),"name":"Actor \#(id)","roles":[{"character":"Lead"},{"character":"Guest"}]}"#
@@ -2687,12 +2688,17 @@ private final class IMDbLiteEnrichedFixtureProtocol: URLProtocol {
         switch url.path {
         case "/3/movie/101" where values.contains(URLQueryItem(
             name: "append_to_response",
-            value: "credits,external_ids,release_dates,videos,watch/providers,recommendations"
+            value: "credits,external_ids,release_dates,videos,watch/providers,recommendations,images"
         )):
             json = #"""
             {
               "id":101,
               "title":"Fixture Movie",
+              "images":{"logos":[
+                {"file_path":"/logo-fr.png","iso_639_1":"fr","vote_average":9},
+                {"file_path":"/logo-en.svg","iso_639_1":"en","vote_average":8},
+                {"file_path":"/logo-en.png","iso_639_1":"en","vote_average":5}
+              ]},
               "original_title":"Film Fixtura",
               "original_language":"fr",
               "origin_country":["FR"],
@@ -2751,7 +2757,7 @@ private final class IMDbLiteEnrichedFixtureProtocol: URLProtocol {
             """#
         case "/3/tv/202" where values.contains(URLQueryItem(
             name: "append_to_response",
-            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations"
+            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images"
         )):
             json = #"""
             {

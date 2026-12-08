@@ -70,6 +70,10 @@ final class DiscoverDetailViewController: NSViewController {
     private let synopsisSkeleton = TitleDetailSkeleton(height: 52, widths: [0, 0, 144], vertical: true)
     private let castSkeleton = TitleDetailSkeleton(height: 86, widths: [58, 58, 58])
     private let titleLabel = Theme.label(style: .pageTitle, wraps: true)
+    /// The TMDB clear logo, shown in place of `titleLabel` when it reads on the page (cargo#499).
+    private let logoView = NSImageView()
+    private var logoTask: Task<Void, Never>?
+    private var logoURL: URL?
     private let originalTitleLabel = Theme.label(style: .caption, color: .secondaryLabelColor, wraps: true)
     private let taglineLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
     private let metadataLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
@@ -158,6 +162,7 @@ final class DiscoverDetailViewController: NSViewController {
         triviaTask?.cancel()
         connectionsTask?.cancel()
         openConnectionTask?.cancel()
+        logoTask?.cancel()
     }
 
     override func loadView() {
@@ -291,6 +296,15 @@ final class DiscoverDetailViewController: NSViewController {
         backdropView.addGestureRecognizer(trailerClick)
 
         titleLabel.font = .systemFont(ofSize: 26, weight: .bold)
+        logoView.imageScaling = .scaleProportionallyDown
+        logoView.imageAlignment = .alignLeft
+        logoView.isHidden = true
+        logoView.setAccessibilityRole(.staticText)
+        logoView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            logoView.heightAnchor.constraint(equalToConstant: 72),
+            logoView.widthAnchor.constraint(equalToConstant: 360)
+        ])
         originalTitleLabel.isHidden = true
         originalTitleLabel.preferredMaxLayoutWidth = 520
 
@@ -314,6 +328,7 @@ final class DiscoverDetailViewController: NSViewController {
         provenanceLabel.preferredMaxLayoutWidth = 520
 
         let copyStack = NSStackView(views: [
+            logoView,
             titleLabel,
             originalTitleLabel,
             taglineLabel,
@@ -790,6 +805,27 @@ final class DiscoverDetailViewController: NSViewController {
         castSkeleton.isHidden = !isLoading
     }
 
+    /// Shows the clear logo in place of the title text when it reads on this appearance.
+    private func applyLogo(_ url: URL?, title: String) {
+        guard url != logoURL else { return }
+        logoURL = url
+        logoTask?.cancel()
+        logoView.isHidden = true
+        titleLabel.isHidden = false
+        guard let url else { return }
+        logoTask = Task { @MainActor [weak self] in
+            guard let logo = await CargoTitleLogoLoader.shared.logo(at: url), !Task.isCancelled, let self else { return }
+            let isDark = self.view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            guard logo.isLegible(onDarkBackground: isDark) else { return }
+            let image = NSImage(cgImage: logo.image, size: NSSize(width: logo.image.width, height: logo.image.height))
+            self.logoView.image = image
+            self.logoView.setAccessibilityLabel(title)
+            self.logoView.toolTip = title
+            self.logoView.isHidden = false
+            self.titleLabel.isHidden = true
+        }
+    }
+
     private var isSeries: Bool {
         imdbLiteTitle.map { $0.mediaType == "tv" } ?? (seed.kind == .series)
     }
@@ -798,6 +834,7 @@ final class DiscoverDetailViewController: NSViewController {
         let presentation = CargoTitlePresentation(title: loaded)
         titleLabel.stringValue = loaded.title
         contextLabel.stringValue = (isSeries ? CargoIMDbLiteMediaType.tv : .movie).noun
+        applyLogo(loaded.logoURL.flatMap(URL.init(string:)), title: loaded.title)
 
         if let url = loaded.backdropURL.flatMap(URL.init(string:)) {
             loadPoster(url, into: backdropView)

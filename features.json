@@ -341,6 +341,19 @@
       "notes": "Every platform plays it from the title artwork, which carries a Watch Trailer capsule. No menu lists it. Apple TV streams it through the resident like Play now, so it shows only while YouTube is set up on the Mac."
     },
     {
+      "id": "title-logo",
+      "name": "Clear logo in place of the title text",
+      "area": "Title page",
+      "owner": "CargoTitleLogo (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "The resident picks the TMDB logo (English, then no language, PNG only) and sends logoURL with the title. A page shows the text when the logo would not read on its background."
+    },
+    {
       "id": "title-ratings",
       "name": "Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic",
       "area": "Title page",
