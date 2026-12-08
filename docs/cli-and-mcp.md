@@ -114,6 +114,7 @@ The reference extensions are:
 - `cargoctl devices`, `devices paired`, `devices revoke <id>`: inspect devices and revoke per-device tokens (`devices paired` also shows the failed sign-ins)
 - `cargoctl streams`, `playback check <library-id> [--season <n> --episode <n>] [--legacy]`, `playback errors`, `playback report [--since 7d]`: inspect live delivery, decode health, and session stall reports. `playback check` plays as a current iPhone or Apple TV, which decodes HEVC, Dolby Vision and Dolby Digital. `--legacy` plays as an older client that copies only H.264.
 - `cargoctl markers <library-id> [--season <n> --episode <n>] [--fresh]`: inspect Skip Intro and Skip Credits segments
+- `cargoctl subtitles search <library-id> [--season <n> --episode <n>] [--lang <code>]` and `subtitles get <library-id> <file-id> [...]`: search OpenSubtitles for one movie or episode file (release name, hash or name match, downloads, file ID), then get one result. The resident saves it next to the media file as `<name>.<code>.srt`. The language defaults to the subtitle setting
 - `cargoctl players`, `players commands`, `player <screen-name-or-id> <action>`, `handoff <from> <to>`, `wake <screen-name-or-id>`: inspect screens, control playback (`play ITEM [S E] [AT]` using a Library ID, IMDb ID, typed TMDB key, or title name, defaulting to next unwatched episode or resume point and returning candidates when multiple match; plus `pause`, `resume`, `seek`, `skip`, `subtitle`, `off`, `audio`, `next`, `stop`, `sleep`), view command receipts, and wake Apple TVs
 - `cargoctl pairing`, `pairing approve <code>`, `pairing deny <code>`, `screens`: manage Apple TV pairing requests and wake links
 - `cargoctl theater share|update|revoke|remove` and `theater funnel status|enable|disable`: manage expiring Theater links and Tailscale Funnel
@@ -166,7 +167,7 @@ Available tools:
 - **Library and clean-up:** `cargo_library`, `cargo_shelves`, `cargo_disk`, `cargo_cleanup`, `cargo_health`, `cargo_trash`
 - **Acquisition, Following, and Calendar:** `cargo_get`, `cargo_search_releases`, `cargo_send_release`, `cargo_transfer`, `cargo_inbox`, `cargo_subscriptions`, `cargo_ledger`, `cargo_calendar`
 - **Extensions:** `cargo_extensions`, `cargo_jobs`
-- **Playback, screens, and pairing:** `cargo_streams`, `cargo_playback`, `cargo_markers`, `cargo_players`, `cargo_player_commands`, `cargo_player`, `cargo_handoff`, `cargo_pairing`, `cargo_paired_devices`, `cargo_screens`, `cargo_wake`
+- **Playback, screens, and pairing:** `cargo_streams`, `cargo_playback`, `cargo_markers`, `cargo_subtitles`, `cargo_players`, `cargo_player_commands`, `cargo_player`, `cargo_handoff`, `cargo_pairing`, `cargo_paired_devices`, `cargo_screens`, `cargo_wake`
 - **Theater:** `cargo_theater`
 - **Settings, direct commands, and logs:** `cargo_settings`, `cargo_refresh`, `cargo_command`, `cargo_local`, `cargo_putio`, `cargo_logs`
 

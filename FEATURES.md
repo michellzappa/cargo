@@ -111,6 +111,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Pick the subtitle and audio track in the player | ◐ | ✓ | ✓ | – | cargo#126 |
 | Start with subtitles on and remember the choice | – | ✓ | ✓ | – | cargo#212 |
 | Fetch subtitles from OpenSubtitles | ✓ | – | – | ✓ |  |
+| Search and get a subtitle from the player | – | ✓ | ✓ | ✓ | Search Subtitles in the iPhone player's Subtitles menu and in the Apple TV transport bar (the system owns that Subtitles menu). The resident searches OpenSubtitles (hash match first, then name) in the subtitle setting language or another one, and saves the pick next to the media file as <name>.<code>.srt. The player opens a new session at the same position with that language selected. cargoctl subtitles search\|get and cargo_subtitles do the same. The Mac has no in-app player (cargo#126). |
 | Correct subtitle sync automatically | ○ | – | – | ○ | cargo#158 |
 | Skip Intro and Skip Credits | – | ✓ | ✓ | – | cargo#208 |
 | Sleep timer | ✓ | ✓ | ✓ | ✓ |  |

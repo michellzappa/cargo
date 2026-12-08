@@ -213,6 +213,7 @@ list holds the reason.
 | The Apple TV title menu has no Follow, and the Apple TV has no Watchlist list, only the Watchlist menu action. | Apple TV | The Apple TV job is to watch. Curation is the iPhone job, and the Apple TV client model has no subscription command. |
 | Discover on the Apple TV has no genre, year or rating filters, no company or people pages, and only the IMDb Top 250 chart. | Apple TV | Forms and long chart lists are slow with a remote. Curation is the iPhone job. |
 | Recent searches show only on the Apple TV. | Apple TV | Typing with a remote is slow. On a keyboard the person types again. |
+| Search Subtitles is an item in the Apple TV transport bar, and an entry in the iPhone player's own Subtitles menu. | Apple TV, iPhone | The tvOS system player owns its Subtitles menu and takes no custom items. The iPhone player draws its own menu. |
 | Import from Link is not on the Apple TV. | Apple TV | The Apple TV has no browser to share a link from. |
 | Theater links, the Inbox, History, Health, disk and logs are not on the Apple TV. | Apple TV | They manage the library. The Apple TV job is to watch. |
 | Clients never transcode, organize or verify files. | iPhone, Apple TV | The resident does the work. Clients only play. |

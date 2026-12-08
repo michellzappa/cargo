@@ -118,6 +118,35 @@ final class CLICommandTests: XCTestCase {
         XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_settings", input: ["action": "secret"]))
     }
 
+    func testSubtitlesCommandParsesSearchAndGet() throws {
+        XCTAssertEqual(
+            try CargoCLI.subtitleCommand(from: ["search", "movie:1"]),
+            .search(CargoSubtitleSearchRequest(target: CargoSubtitleTarget(libraryItemID: "movie:1")))
+        )
+        XCTAssertEqual(
+            try CargoCLI.subtitleCommand(from: ["search", "show:2", "--season", "1", "--episode", "3", "--lang", "NL"]),
+            .search(CargoSubtitleSearchRequest(
+                target: CargoSubtitleTarget(libraryItemID: "show:2", season: 1, episode: 3), language: "nl"
+            ))
+        )
+        XCTAssertEqual(
+            try CargoCLI.subtitleCommand(from: ["get", "movie:1", "42", "--lang", "en"]),
+            .get(CargoSubtitleGetRequest(target: CargoSubtitleTarget(libraryItemID: "movie:1"), fileID: 42, language: "en"))
+        )
+        XCTAssertThrowsError(try CargoCLI.subtitleCommand(from: []))
+        XCTAssertThrowsError(try CargoCLI.subtitleCommand(from: ["get", "movie:1"]))
+        XCTAssertThrowsError(try CargoCLI.subtitleCommand(from: ["get", "movie:1", "x"]))
+        XCTAssertThrowsError(try CargoCLI.subtitleCommand(from: ["search", "show:2", "--season", "1"]))
+        XCTAssertThrowsError(try CargoCLI.subtitleCommand(from: ["search", "movie:1", "--lang"]))
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_subtitles", input: [
+                "action": "get", "id": "show:2", "fileID": 42, "season": 1, "episode": 3, "language": "en"
+            ]),
+            ["subtitles", "get", "show:2", "42", "--season", "1", "--episode", "3", "--lang", "en"]
+        )
+        XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_subtitles", input: ["action": "get", "id": "movie:1"]))
+    }
+
     func testTriviaCommandTakesOneIMDbIDAndRefresh() throws {
         XCTAssertEqual(try CargoCLI.triviaRequest(from: ["TT0111161"]), CargoTitleTriviaRequest(imdbID: "tt0111161"))
         XCTAssertEqual(

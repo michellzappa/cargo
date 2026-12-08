@@ -799,6 +799,19 @@
       }
     },
     {
+      "id": "play-subtitles-search",
+      "name": "Search and get a subtitle from the player",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoSubtitleSearch, CargoSubtitleSearchView, /v1/subtitles/search, /v1/subtitles/get",
+      "notes": "Search Subtitles in the iPhone player's Subtitles menu and in the Apple TV transport bar (the system owns that Subtitles menu). The resident searches OpenSubtitles (hash match first, then name) in the subtitle setting language or another one, and saves the pick next to the media file as <name>.<code>.srt. The player opens a new session at the same position with that language selected. cargoctl subtitles search|get and cargo_subtitles do the same. The Mac has no in-app player (cargo#126)."
+    },
+    {
       "id": "play-subtitle-sync",
       "name": "Correct subtitle sync automatically",
       "area": "Playback",

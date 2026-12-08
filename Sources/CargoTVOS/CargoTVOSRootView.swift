@@ -95,6 +95,9 @@ private struct CargoTVOSPlayerCover: View {
                 },
                 onPlayNext: { Task { await model.playNextEpisode() } },
                 onRecover: { position in await model.recoverPlayback(from: controller, at: position) },
+                subtitleSearch: CargoSubtitleSearch.canSearch(libraryItemID: controller.itemID) && !session.isLiveStream
+                    ? model.subtitleSearchService(for: controller) : nil,
+                onReload: { position in await model.reloadPlayback(from: controller, at: position) },
                 onFinish: { await model.closePlayback(session) },
                 onClose: { model.stopPlayback(sessionID: session.id) }
             )

@@ -733,7 +733,33 @@ final class CargoTVOSClientModel {
     /// `position`. The player stays on screen: the cover keys on the session,
     /// so only the player view inside it changes. Returns false when the
     /// resident refuses a new session. The old player then shows its failure.
-    func recoverPlayback(from old: CargoTVOSPlayerController, at position: Double) async -> Bool {
+    /// The subtitle search of the open player (cargo#481), on the resident of the session.
+    func subtitleSearchService(for controller: CargoTVOSPlayerController) -> CargoSubtitleSearchService {
+        let sessionID = controller.session.id
+        let target = CargoSubtitleTarget(playbackSessionID: sessionID)
+        return CargoSubtitleSearchService(
+            search: { [weak self] language in
+                guard let api = self?.playbackConnections[sessionID]?.api ?? self?.api else {
+                    throw CargoRemoteAPIClient.ClientError.invalidResponse
+                }
+                return try await api.searchSubtitles(target, language: language)
+            },
+            get: { [weak self] fileID, language in
+                guard let api = self?.playbackConnections[sessionID]?.api ?? self?.api else {
+                    throw CargoRemoteAPIClient.ClientError.invalidResponse
+                }
+                return try await api.getSubtitle(target, fileID: fileID, language: language)
+            }
+        )
+    }
+
+    /// A new session at `position` for a subtitle the resident just saved (cargo#481).
+    /// A running HLS stream cannot add a track. This is not a recovery.
+    func reloadPlayback(from old: CargoTVOSPlayerController, at position: Double) async -> Bool {
+        await recoverPlayback(from: old, at: position, countsAsRecovery: false)
+    }
+
+    func recoverPlayback(from old: CargoTVOSPlayerController, at position: Double, countsAsRecovery: Bool = true) async -> Bool {
         guard let api, let connection = playbackConnections[old.session.id],
               playerController === old else { return false }
         guard let session = try? await api.createPlaybackSession(
@@ -748,8 +774,9 @@ final class CargoTVOSClientModel {
         controller.onFailure = old.onFailure
         controller.onHealth = old.onHealth
         controller.sleepTimer = old.sleepTimer
-        controller.recoveries = old.recoveries + 1
+        controller.recoveries = old.recoveries + (countsAsRecovery ? 1 : 0)
         controller.isReconnecting = true
+        controller.isAddingSubtitles = !countsAsRecovery
         // A new live session has its own window. It starts at the live edge.
         playbackStartPosition = position > 0 && !session.isLiveStream ? position : nil
         playerController = controller
