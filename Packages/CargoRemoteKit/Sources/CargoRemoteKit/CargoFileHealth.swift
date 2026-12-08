@@ -291,8 +291,10 @@ public enum CargoFileHealth {
         files: [CargoHealthFileInput], references: [String: CargoFileHealthReference],
         expectations: CargoHealthExpectations, waiting: Int, now: Date
     ) -> CargoFileHealthReport {
-        let findings = files.flatMap { findings(for: $0, reference: references[$0.libraryItemID], expectations: expectations) }
-            .sorted { lhs, rhs in
+        // `Self.` and the types: the local `findings` shadows the static function, which the Xcode 26 compiler
+        // in the release workflow cannot resolve.
+        let findings: [CargoHealthFinding] = files.flatMap { Self.findings(for: $0, reference: references[$0.libraryItemID], expectations: expectations) }
+            .sorted { (lhs: CargoHealthFinding, rhs: CargoHealthFinding) in
                 if lhs.title != rhs.title { return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending }
                 return lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
             }
