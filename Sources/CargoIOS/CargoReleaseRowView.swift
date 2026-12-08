@@ -23,7 +23,7 @@ struct CargoReleaseRowView: View {
                             .font(.caption2.weight(chip.kind == .plain ? .medium : .bold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .foregroundStyle(chip.kind == .plain ? Color.secondary : Color.black)
+                            .foregroundStyle(foreground(chip.kind))
                             .background(background(chip.kind), in: Capsule())
                     }
                 }
@@ -34,18 +34,25 @@ struct CargoReleaseRowView: View {
                 if let size = CargoReleaseDisplay.sizeText(release) { stat(nil, size, width: 70) }
                 if let age = CargoReleaseDisplay.ageText(release.uploadedAt) { stat(nil, age, width: 36) }
                 Spacer(minLength: 8)
+                // A finger-sized gold button. The text is black on gold in every state.
                 Button(action: onSend) {
-                    if let symbol = state.symbolName {
-                        Label(state.title, systemImage: symbol)
-                    } else {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.mini)
-                            Text(state.title)
+                    Group {
+                        if let symbol = state.symbolName {
+                            Label(state.title, systemImage: symbol)
+                        } else {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small).tint(.black)
+                                Text(state.title)
+                            }
                         }
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .frame(minWidth: 72, minHeight: 36)
                 }
                 .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .tint(.cargoAccent)
+                .controlSize(.large)
                 .disabled(!state.canSend)
                 .accessibilityValue(state.accessibilityValue)
             }
@@ -56,11 +63,19 @@ struct CargoReleaseRowView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// The resolution chip is neutral, in bold. Only HDR or Dolby Vision has a colour.
     private func background(_ kind: CargoReleaseDisplay.ChipKind) -> Color {
         switch kind {
-        case .resolution: .yellow
         case .highlight: .orange
-        case .plain: Color.secondary.opacity(0.15)
+        case .resolution, .plain: Color.secondary.opacity(0.15)
+        }
+    }
+
+    private func foreground(_ kind: CargoReleaseDisplay.ChipKind) -> Color {
+        switch kind {
+        case .resolution: .primary
+        case .highlight: .black
+        case .plain: .secondary
         }
     }
 

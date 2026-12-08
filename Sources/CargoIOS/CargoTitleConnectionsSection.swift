@@ -21,7 +21,7 @@ struct CargoTitleConnectionsSection: View {
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let connections, !connections.isEmpty {
                 content(connections)
             } else if isLoading {

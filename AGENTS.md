@@ -529,7 +529,7 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   the page again after it filters.
 - `CargoTitleMenu` is the one title menu: names, order and groups for every
   platform. `CargoTitleMenu.sections(for:supported:)` returns the sections:
-  primary (Play, Resume, Get), Open, Watch Status (a submenu with Watchlist,
+  primary (Play, Resume, Search), Open, Watch Status (a submenu with Watchlist,
   Watched, Not Interested and Log Another Watch for a watched movie) and more
   (Share in Theater, Follow, Keep Forever, Trash). Every platform renders
   the sections with a separator between them and lists only the actions it can
@@ -556,12 +556,13 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
 - A title page shows one action row from `CargoTitleMenu.pageRow` on every platform: the
   primary button, the Watch Status button, then one More menu. The primary button is Play or
   Resume for a title in the Library, named with what plays (`CargoNextUp.playTitle`, such as
-  "Resume S2 E4"). Else it is Get, and after a send it shows the transfer stage until Play
+  "Resume S2 E4"). Else it is Search (it opens the release search; a release row has Get), and after a send it shows the transfer stage until Play
   replaces it, while the page stays open (`snapshot.pageState(for:title:year:)` adds the
   stage). The Watch Status button is a bookmark (`bookmark.fill` when the title is on the
   Watchlist, watched or Not Interested, `CargoTitleMenu.watchStatusSymbol`) whose menu holds
   every watch action (`CargoTitlePageRow.watchStatus`). The More menu holds no watch action and
-  lists the page extras (Start Over, Find Releases) first. Never add a flat button or a "+" for
+  lists the page extras (Start Over, Find Releases) first. A page hides the More button when its
+  menu has no item. Never add a flat button or a "+" for
   a title action to a page. The one exception is the Keep button on the
   Leaving Soon line (see Watched clean-up).
 - The title artwork is the one trailer entry point on Mac, iPhone and Apple TV: a button with
@@ -694,7 +695,8 @@ Shared words and rules live in one registry in CargoRemoteKit. The apps only ren
     (`freeLine`, `usedLine`, `freeShort`) for Put.io and the Library volume alike.
   - Action names outside the title menu come from `CargoTitleMenu`: `open` for every row that
     opens a title, `trash`, `get` (a release row too), `findReleases`, `follow(isFollowed:)`
-    (a YouTube channel too).
+    (a YouTube channel too). `get` names a button that sends one thing (a release row, a
+    YouTube video); `search` names the title button that opens the release search.
 - A new shared word goes into the registry and its unit tests (`CargoCopyRegistryTests`).
 - List rows and list controls: `CargoRowRegistry.swift`. Each list has one pure
   presentation type, and Mac, iPhone and Apple TV only render it:

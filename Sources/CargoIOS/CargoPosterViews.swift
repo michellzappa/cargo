@@ -1053,7 +1053,18 @@ struct CargoTitleDetailView: View {
             return CargoTitleMenu.pageRow(for: state, supported: supported, playTitle: playTitle)
         }
         let showGet = canFindReleases && !hasLibraryTitle
-        let showMore = state != nil || (hasLibraryTitle && canFindReleases)
+        // The More button shows only when its menu has an item.
+        let showMore: Bool = state.map { state in
+            let supported = CargoTitleMenuView.supported(
+                handled: Set(pageHandlers(canFindReleases: canFindReleases).keys), hasWatchlistHit: watchlistHit != nil,
+                canFollow: seriesSubscriptionAction != nil, showsRewatch: true, canShare: theaterItem != nil
+            )
+            return !CargoTitleMenu.pageRow(
+                for: state, supported: supported,
+                extensionActions: model.snapshot?.titleExtensionActions(for: state) ?? [],
+                cleanup: model.snapshot?.libraryCleanup
+            ).more.isEmpty
+        } ?? (hasLibraryTitle && canFindReleases)
 
         if target != nil || showGet || row?.watchStatus != nil || showMore {
             HStack(spacing: 8) {
@@ -1075,7 +1086,7 @@ struct CargoTitleDetailView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityHint("Play appears here when the title is in your Library")
                 } else if showGet {
-                    let get = row?.primary?.action == .get ? row?.primary ?? CargoTitleMenu.get : CargoTitleMenu.get
+                    let get = row?.primary?.action == .get ? row?.primary ?? CargoTitleMenu.search : CargoTitleMenu.search
                     Button(action: findReleases) {
                         Label(get.title, systemImage: get.symbolName)
                             .font(.subheadline.weight(.semibold))

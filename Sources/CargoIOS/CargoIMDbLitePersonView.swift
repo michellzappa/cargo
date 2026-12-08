@@ -366,9 +366,6 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                     if results.results.isEmpty {
                         ContentUnavailableView(CargoEmptyState.make(.releases).title, systemImage: CargoEmptyState.make(.releases).symbol, description: Text(query))
                     } else {
-                        Text(([results.status, CargoReleaseDisplay.topPickReason(results.results)].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · "))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
                         ForEach(results.results) { result in
                             CargoReleaseRowView(release: result, state: sendState(result)) { confirmSend(result) }
                                 .padding(.vertical, 2)

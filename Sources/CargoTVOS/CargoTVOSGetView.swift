@@ -218,7 +218,7 @@ struct CargoTVOSGetTitleView: View {
                 personal: hit.personalTitle,
                 state: model.pageState(for: hit),
                 watchlist: { saved in Task { await model.setOnWatchlist(hit, saved: saved) } },
-                fallbackPrimary: CargoTitleMenu.get
+                fallbackPrimary: CargoTitleMenu.search
             ) { item in
                 primaryButton(item)
                     .focused($focus, equals: .primary)
@@ -541,12 +541,6 @@ struct CargoTVOSReleaseListView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Releases for \(request.query)").font(.cargoHero)
-            if let releases, !releases.isEmpty {
-                let count = releases.count == 1 ? "1 release" : "\(releases.count) releases"
-                Text([count, CargoReleaseDisplay.topPickReason(releases)].compactMap { $0 }.joined(separator: "  ·  "))
-                    .font(.cargoMetadata)
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 

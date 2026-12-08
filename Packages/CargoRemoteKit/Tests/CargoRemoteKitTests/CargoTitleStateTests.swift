@@ -316,12 +316,12 @@ final class CargoTitleStateTests: XCTestCase {
         var state = CargoTitleState(ref: try XCTUnwrap(series(95396, nil).ref))
         XCTAssertEqual(
             CargoTitleMenu.items(for: state).map(\.title),
-            ["Get", "Open", "Add to Watchlist", "Mark Watched", "Not Interested", "Follow"]
+            ["Search", "Open", "Add to Watchlist", "Mark Watched", "Not Interested", "Follow"]
         )
         state.isWatched = true
         state.series = CargoSeriesProgress(isFollowed: true)
         XCTAssertEqual(
-            CargoTitleMenu.items(for: state).map(\.title), ["Get", "Open", "Mark Unwatched", "Unfollow"]
+            CargoTitleMenu.items(for: state).map(\.title), ["Search", "Open", "Mark Unwatched", "Unfollow"]
         )
         state.isWatched = false
         state.isNotInterested = true
@@ -378,7 +378,7 @@ final class CargoTitleStateTests: XCTestCase {
         let page = CargoTitleMenu.pageActions(
             for: state, supported: [.get, .watchlist, .watched, .findReleases, .startOver, .watchTrailer]
         )
-        XCTAssertEqual(page.primary?.title, "Get")
+        XCTAssertEqual(page.primary?.title, "Search")
         XCTAssertEqual(page.more.map(\.kind), [.watchStatus])
         XCTAssertFalse(page.more.flatMap(\.items).map(\.action).contains(.watchTrailer))
     }
@@ -652,7 +652,7 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(ready.watchStatus?.items.first?.title, "Remove from Watchlist", "a saved title keeps Remove")
 
         state.stage = .failed(message: nil)
-        XCTAssertEqual(CargoTitleMenu.pageRow(for: state, supported: supported).primary?.title, "Get")
+        XCTAssertEqual(CargoTitleMenu.pageRow(for: state, supported: supported).primary?.title, "Search")
 
         var imported = CargoTitleState(ref: try XCTUnwrap(movie(949, nil).ref))
         imported.onWatchlist = true
@@ -717,7 +717,7 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .search))
         XCTAssertTrue(CargoTitleVisibility.isVisible(state, in: .library))
         // A dismissed title can go on the Watchlist again as a Cargo save.
-        XCTAssertEqual(CargoTitleMenu.items(for: state).first?.title, "Get")
+        XCTAssertEqual(CargoTitleMenu.items(for: state).first?.title, "Search")
         XCTAssertTrue(CargoTitleMenu.items(for: state).map(\.title).contains("Add to Watchlist"))
     }
 

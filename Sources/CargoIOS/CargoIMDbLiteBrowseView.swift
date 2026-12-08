@@ -535,7 +535,7 @@ struct CargoIMDbLiteBrowseView: View {
         )
         // A series in the Library has no Get in its menu, so a Returning row names the season to get.
         if let season = hit.returningSeason {
-            Button("Get Season \(season)", systemImage: "arrow.down.circle") { startReleaseSearch(for: hit) }
+            Button("Search Season \(season)", systemImage: "magnifyingglass") { startReleaseSearch(for: hit) }
         }
     }
 

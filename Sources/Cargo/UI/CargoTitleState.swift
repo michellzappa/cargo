@@ -106,7 +106,7 @@ extension CargoCoordinator {
         supported.subtract([.open, .trash, .startOver, .watchTrailer])
         guard let title, var state = titleState(for: title) else {
             // No identity yet: the page can still offer Get.
-            return CargoMacTitlePageActions(primary: CargoTitleMenu.get, isWorking: false, watchStatus: nil, more: [])
+            return CargoMacTitlePageActions(primary: CargoTitleMenu.search, isWorking: false, watchStatus: nil, more: [])
         }
         if state.libraryItemIDs.isEmpty, let libraryItemID { state.libraryItemIDs = [libraryItemID] }
         if state.stage == .none { state.stage = stage }
