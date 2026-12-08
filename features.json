@@ -251,7 +251,8 @@
         "ios": "ships",
         "tv": "ships",
         "cli": "ships"
-      }
+      },
+      "notes": "iPhone and iPad: the Search tab (iOS 26 search role) in the tab bar, in the sidebar on iPad, with the Titles, People and Companies scopes and the Movies, TV and YouTube pills; Discover has no search field. Mac searches in the Discover toolbar, Apple TV in its Search tab."
     },
     {
       "id": "search-people-companies",
@@ -1608,7 +1609,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Search scope Titles | YouTube on Mac Discover, iPhone Discover and Apple TV Search. It shows only when the resident has the key and the tools."
+      "notes": "Search scope Titles | YouTube on Mac Discover, the iPhone Search tab and Apple TV Search. It shows only when the resident has the key and the tools."
     },
     {
       "id": "youtube-get",
