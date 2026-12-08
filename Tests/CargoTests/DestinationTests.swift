@@ -11,7 +11,7 @@ final class DestinationTests: XCTestCase {
         return decoder
     }
 
-    private func decodeEnvelope<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    private func decodeEnvelope<T: Codable & Sendable>(_ type: T.Type, from data: Data) throws -> T {
         let envelope = try DestinationTests.makeDecoder().decode(CargoAPIEnvelope<T>.self, from: data)
         return try XCTUnwrap(envelope.data)
     }
