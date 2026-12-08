@@ -103,7 +103,7 @@ final class CargoTitleConnectionsTests: XCTestCase {
         XCTAssertNil(CargoTitleConnectionsRequest(imdbID: "tmdb:movie:603").validIMDbID)
     }
 
-    func testPreviewShowsAFewItemsPerGroupAndShowAllShowsEveryItem() {
+    func testItemCountCountsEveryGroup() {
         let items = (1...5).map { CargoConnectionItem(imdbID: "tt000000\($0)", title: "Title \($0)") }
         let connections = CargoTitleConnections(
             imdbID: "tt0080684",
@@ -114,15 +114,10 @@ final class CargoTitleConnectionsTests: XCTestCase {
             fetchedAt: Date(), sourceURL: CargoTitleConnections.sourceURL(imdbID: "tt0080684")
         )
         XCTAssertEqual(connections.itemCount, 6)
-        XCTAssertTrue(connections.hasMore)
-        XCTAssertEqual(connections.showAllTitle, "Show All 6")
-        XCTAssertEqual(connections.shownGroups(showAll: false).map(\.items.count), [3, 1])
-        XCTAssertEqual(connections.shownGroups(showAll: true).map(\.items.count), [5, 1])
         let failed = CargoTitleConnections(
             imdbID: "tt0080684", groups: [], fetchedAt: Date(), sourceURL: "", reason: "IMDb did not load."
         )
         XCTAssertTrue(failed.isEmpty)
-        XCTAssertFalse(failed.hasMore)
     }
 
     func testDiscoverHitFromAConnectedTitle() throws {

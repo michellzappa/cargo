@@ -407,7 +407,7 @@ segment 0. Audio that is not AAC is still encoded per segment and can click. You
 
 ## Title trivia
 
-The title page Trivia section (Mac, iPhone, Apple TV) reads `POST /v1/titles/trivia`
+The title page Trivia row and its page (Mac, iPhone, Apple TV, `CargoTitleSubpage`) read `POST /v1/titles/trivia`
 (`CargoTitleTriviaRequest`, answer `CargoTitleTrivia`). A plain HTTP GET of the IMDb
 trivia page gets a JavaScript challenge (202, empty body), so `CargoIMDbTriviaService`
 loads the page in one hidden `WKWebView` with the default user agent, one title at a
