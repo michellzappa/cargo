@@ -5,6 +5,17 @@ import XCTest
 
 @MainActor
 final class DestinationTests: XCTestCase {
+    nonisolated private static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    private func decodeEnvelope<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        let envelope = try DestinationTests.makeDecoder().decode(CargoAPIEnvelope<T>.self, from: data)
+        return try XCTUnwrap(envelope.data)
+    }
+
     private final class StubDestinationExtension: @unchecked Sendable {
         var capturedRequests: [CargoDestinationPageRequest] = []
         let manifestJSON: String
@@ -18,7 +29,7 @@ final class DestinationTests: XCTestCase {
             case "/manifest":
                 return json(200, manifestJSON)
             case "/destinations/arte":
-                let decoded = (try? JSONDecoder.iso8601.decode(CargoDestinationPageRequest.self, from: request.body))
+                let decoded = (try? DestinationTests.makeDecoder().decode(CargoDestinationPageRequest.self, from: request.body))
                     ?? CargoDestinationPageRequest()
                 capturedRequests.append(decoded)
                 if decoded.collectionID == "science" {
@@ -201,13 +212,26 @@ final class DestinationTests: XCTestCase {
 
         let coordinator = CargoCoordinator(store: CargoStore(stateURL: directory.appendingPathComponent("state.json")))
         coordinator.extensionRegistry = coordinator.makeExtensionRegistry(tokenStore: MemoryTokenStore())
-        coordinator.state.myServices = [CargoMyService(providerID: 8, name: "Netflix", logoURL: nil)]
-        coordinator.state.customTVNetworks = [CargoTVNetwork(id: 14, name: "PBS", originCountry: "US", logoURL: nil)]
+        coordinator.state.myServices = [CargoMyService(providerID: 8, name: "Netflix")]
+        coordinator.state.customTVNetworks = [CargoTVNetwork(id: 14, name: "PBS")]
         coordinator.state.savedDiscoverViews = [
             CargoSavedDiscoverView(id: "docs-view", name: "Space Docs", query: CargoDiscoverQuery(kind: .tv), pinnedOnHome: true)
         ]
         coordinator.state.personalCatalog.viewingHistory = [
-            CargoViewingEvent(title: CargoPersonalTitle.youtube(id: "arte-v-watched", title: "Quantum Horizon"))
+            CargoViewingEvent(
+                id: UUID(),
+                title: CargoPersonalTitle(
+                    mediaType: .all,
+                    tmdbID: nil,
+                    imdbID: nil,
+                    title: "Quantum Horizon",
+                    year: nil,
+                    youtubeID: "arte-v-watched"
+                ),
+                episode: nil,
+                watchedAt: Date(),
+                source: .playback
+            )
         ]
 
         _ = try await coordinator.extensionRegistry.register(urlString: richBase, token: nil, allowNonLoopback: false)
@@ -235,7 +259,7 @@ final class DestinationTests: XCTestCase {
         // 1. GET /v1/discover/destinations lists declared, zero-boilerplate default, video, saved view, streamer, network.
         let listResponse = await call(method: "GET", path: "/v1/discover/destinations")
         XCTAssertEqual(listResponse.statusCode, 200)
-        let list = try JSONDecoder.iso8601.decode(CargoDestinationListResponse.self, from: listResponse.body)
+        let list = try decodeEnvelope(CargoDestinationListResponse.self, from: listResponse.body)
         let ids = Set(list.destinations.map(\.id))
         XCTAssertTrue(ids.contains("ext:docportal:arte"))
         XCTAssertTrue(ids.contains("ext:zeroext:default"))
@@ -251,7 +275,7 @@ final class DestinationTests: XCTestCase {
             body: #"{"collectionID":"science","facets":{"topic":"science"},"sort":"featured","query":"quantum"}"#
         )
         XCTAssertEqual(extPageResponse.statusCode, 200)
-        let extPage = try JSONDecoder.iso8601.decode(CargoDestinationPage.self, from: extPageResponse.body)
+        let extPage = try decodeEnvelope(CargoDestinationPage.self, from: extPageResponse.body)
         XCTAssertEqual(extPage.destination?.id, "ext:docportal:arte")
         XCTAssertEqual(extPage.breadcrumbs.count, 2)
         let item = try XCTUnwrap(extPage.sections.first?.items.first)
@@ -269,7 +293,7 @@ final class DestinationTests: XCTestCase {
             body: #"{"destinationID":"ext:docportal:arte"}"#
         )
         XCTAssertEqual(unifiedExtResponse.statusCode, 200)
-        let unifiedExt = try JSONDecoder.iso8601.decode(CargoDestinationPage.self, from: unifiedExtResponse.body)
+        let unifiedExt = try decodeEnvelope(CargoDestinationPage.self, from: unifiedExtResponse.body)
         XCTAssertEqual(unifiedExt.sections.map(\.type), [.hero, .tiles, .channels])
         XCTAssertEqual(unifiedExt.surpriseItem()?.id, "hero-1")
 
@@ -280,7 +304,7 @@ final class DestinationTests: XCTestCase {
             body: #"{"destinationID":"ext:zeroext:default"}"#
         )
         XCTAssertEqual(zeroRootResponse.statusCode, 200)
-        let zeroRoot = try JSONDecoder.iso8601.decode(CargoDestinationPage.self, from: zeroRootResponse.body)
+        let zeroRoot = try decodeEnvelope(CargoDestinationPage.self, from: zeroRootResponse.body)
         XCTAssertEqual(zeroRoot.sections.first(where: { $0.type == .shelf })?.seeAllCollectionID, "vid:openfeed")
         XCTAssertEqual(zeroRoot.surpriseItem()?.videoHit?.title, "Open Astronomy Talk")
 
@@ -290,7 +314,7 @@ final class DestinationTests: XCTestCase {
             body: #"{"destinationID":"ext:zeroext:default","collectionID":"vid:openfeed"}"#
         )
         XCTAssertEqual(zeroDrillResponse.statusCode, 200)
-        let zeroDrill = try JSONDecoder.iso8601.decode(CargoDestinationPage.self, from: zeroDrillResponse.body)
+        let zeroDrill = try decodeEnvelope(CargoDestinationPage.self, from: zeroDrillResponse.body)
         XCTAssertEqual(zeroDrill.sections.first?.type, .grid)
         XCTAssertEqual(zeroDrill.sections.first?.items.first?.title, "Open Astronomy Talk")
 
@@ -301,7 +325,7 @@ final class DestinationTests: XCTestCase {
             body: #"{"destinationID":"video","collectionID":"src:zeroext:openfeed"}"#
         )
         XCTAssertEqual(videoPortalResponse.statusCode, 200)
-        let videoPortal = try JSONDecoder.iso8601.decode(CargoDestinationPage.self, from: videoPortalResponse.body)
+        let videoPortal = try decodeEnvelope(CargoDestinationPage.self, from: videoPortalResponse.body)
         XCTAssertEqual(videoPortal.sections.first?.items.first?.title, "Open Astronomy Talk")
 
         let missingResponse = await call(
