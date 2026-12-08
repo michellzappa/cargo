@@ -1032,24 +1032,24 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             hasVideoSources: coordinator.dashboardHasVideoDiscover
         )
         guard pills.indices.contains(sender.selectedSegment) else { return }
+        // The search text stays, and the new pill searches it at once (#482).
+        // The switch to YouTube counts as a submit.
+        let text = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard case .kind(let kind) = pills[sender.selectedSegment] else {
-            select(scope: .youtube)
+            guard scope != .youtube else { return }
+            select(scope: .youtube, keepingText: true)
+            if !text.isEmpty { searchLookup(text: text, debounce: false) }
             return
         }
-        if scope == .youtube {
-            let kindChanged = kind != browser.kind
-            if kindChanged { browser.setKind(kind) }
-            select(scope: .titles)
-            if kindChanged {
-                if browser.streamers[kind] == nil { loadStreamers(for: kind) }
-                reloadTitlesFromBrowser()
-            }
-            return
+        let kindChanged = kind != browser.kind
+        let textChanged = text != browser.searchText
+        if kindChanged {
+            browser.setKind(kind)
+            if browser.streamers[kind] == nil { loadStreamers(for: kind) }
         }
-        guard kind != browser.kind else { return }
-        browser.setKind(kind)
-        if browser.streamers[kind] == nil { loadStreamers(for: kind) }
-        reloadTitlesFromBrowser()
+        if textChanged { browser.searchText = text }
+        if scope == .youtube { select(scope: .titles, keepingText: true) }
+        if kindChanged || textChanged { reloadTitlesFromBrowser() }
     }
 
     @objc private func chooseSource(_ sender: NSMenuItem) {
@@ -1088,13 +1088,14 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         select(scope: scopes[sender.indexOfSelectedItem])
     }
 
-    private func select(scope choice: CargoDiscoverScope) {
+    /// `keepingText` leaves the search field as it is: a pill switch keeps the one Discover query.
+    private func select(scope choice: CargoDiscoverScope, keepingText: Bool = false) {
         guard choice != scope else { return }
         if isLoading, scope == .titles, titleResults.isEmpty { hasRequestedTitles = false }
         closeTitleCard()
         clearSelectedPerson()
         scope = choice
-        searchField.stringValue = scope == .titles ? browser.searchText : ""
+        if !keepingText { searchField.stringValue = scope == .titles ? browser.searchText : "" }
         lookup.clear()
         if scope == .titles { loadInitialTitlesIfAvailable() }
         if scope == .youtube { loadDiscoverRows(refresh: false) }
