@@ -88,3 +88,47 @@ struct CargoReleaseRowView: View {
         .frame(minWidth: width, alignment: .trailing)
     }
 }
+
+/// The filter and sort of a release list: one menu for every Find Releases list on the iPhone. The
+/// choices come from `CargoReleaseFilter` and `CargoReleaseSort`. The menu shows only the resolutions
+/// that the results hold.
+struct CargoReleaseListMenu: View {
+    let available: [CargoReleaseFilter]
+    @Binding var filter: CargoReleaseFilter
+    @Binding var sort: CargoReleaseSort
+
+    /// The filters of these results, and the filter in use. A filter that the results lack falls back to All.
+    static func filters(for results: [CargoRemoteSearchResult]) -> [CargoReleaseFilter] {
+        CargoReleaseFilter.available(in: results) { $0.releaseInfo?.resolution ?? "" }
+    }
+
+    /// Filter first, then sort. Best keeps the ranked order.
+    static func shown(
+        _ results: [CargoRemoteSearchResult], filter: CargoReleaseFilter, sort: CargoReleaseSort
+    ) -> [CargoRemoteSearchResult] {
+        let active = filters(for: results).contains(filter) ? filter : .all
+        return sort.ordered(
+            active.filtered(results) { $0.releaseInfo?.resolution ?? "" },
+            seeders: { $0.seeders }, size: { $0.size }, uploadedAt: { $0.uploadedAt }
+        )
+    }
+
+    var body: some View {
+        Menu {
+            if available.count > 1 {
+                Picker("Resolution", selection: $filter) {
+                    ForEach(available) { option in Text(option.title).tag(option) }
+                }
+                .pickerStyle(.inline)
+            }
+            Picker("Sort by", selection: $sort) {
+                ForEach(CargoReleaseSort.allCases) { option in Text(option.title).tag(option) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+        }
+        .accessibilityLabel("Filter and sort")
+        .accessibilityValue("\(filter.title), \(sort.title)")
+    }
+}

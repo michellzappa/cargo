@@ -143,6 +143,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Get: find releases in Chill and send one to Put.io | ✓ | ✓ | ✓ | ✓ | Apple TV centers search progress in the results area. |
+| Filter and sort releases by resolution, seeders, size and date | ✓ | ✓ | ✓ | – | The filter and sort reset when the list closes. cargoctl get ranks and picks, so it has no filter. |
 | Get a season or an episode | ✓ | ✓ | ✓ | ✓ |  |
 | Follow a Get until it lands in the Library | ✓ | ✓ | ✓ | ✓ |  |
 

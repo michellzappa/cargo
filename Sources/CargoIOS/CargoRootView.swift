@@ -1948,6 +1948,8 @@ private struct CargoWatchlistReleaseView: View {
     @State private var sentID: String?
     @State private var selectedDetail: CargoTitleDetail?
     @State private var confirmation: CargoRowConfirmation?
+    @State private var releaseFilter = CargoReleaseFilter.all
+    @State private var releaseSort = CargoReleaseSort.best
 
     let item: CargoRemoteWatchlistItem
     let query: String
@@ -1960,7 +1962,7 @@ private struct CargoWatchlistReleaseView: View {
                     if results.isEmpty && error == nil {
                         CargoEmptyStateView(.releases)
                     }
-                    ForEach(results) { release in
+                    ForEach(CargoReleaseListMenu.shown(results, filter: releaseFilter, sort: releaseSort)) { release in
                         CargoReleaseRowView(release: release, state: sendState(release)) { confirmSend(release) }
                         .padding(.vertical, 4)
                         .contextMenu {
@@ -1979,6 +1981,13 @@ private struct CargoWatchlistReleaseView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }.disabled(isSubmitting)
+                }
+                if let results, !results.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        CargoReleaseListMenu(
+                            available: CargoReleaseListMenu.filters(for: results), filter: $releaseFilter, sort: $releaseSort
+                        )
+                    }
                 }
             }
             .interactiveDismissDisabled(isSubmitting)

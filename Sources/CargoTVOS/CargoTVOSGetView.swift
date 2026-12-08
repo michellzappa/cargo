@@ -481,6 +481,8 @@ struct CargoTVOSReleaseListView: View {
     @State private var sendingID: String?
     @State private var sentID: String?
     @State private var requestIDs: [String: UUID] = [:]
+    @State private var releaseFilter = CargoReleaseFilter.all
+    @State private var releaseSort = CargoReleaseSort.best
     @FocusState private var focusedID: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -513,13 +515,14 @@ struct CargoTVOSReleaseListView: View {
                                 .cargoSecondaryButtonStyle()
                         }
                     } else if !releases.isEmpty {
+                        filterRow(for: releases)
                         // The stacked rows at accessibility sizes have no columns.
                         if !typeSize.isAccessibilitySize {
                             CargoTVOSReleaseColumnHeader()
                                 .padding(.horizontal, 24)
                         }
                     }
-                    ForEach(releases) { release in
+                    ForEach(shown(releases)) { release in
                         releaseButton(release)
                     }
                 } else if error == nil {
@@ -536,6 +539,50 @@ struct CargoTVOSReleaseListView: View {
         .scrollClipDisabled()
         .cargoScreenBackground()
         .task(id: request) { await load() }
+    }
+
+    private func resolution(_ release: CargoRemoteSearchResult) -> String { release.releaseInfo?.resolution ?? "" }
+
+    /// The filter, then the sort, over the ranked list. A resolution the list lacks falls back to All.
+    private func shown(_ releases: [CargoRemoteSearchResult]) -> [CargoRemoteSearchResult] {
+        let available = CargoReleaseFilter.available(in: releases, resolution: resolution)
+        let active = available.contains(releaseFilter) ? releaseFilter : .all
+        return releaseSort.ordered(
+            active.filtered(releases, resolution: resolution),
+            seeders: { $0.seeders }, size: { $0.size }, uploadedAt: { $0.uploadedAt }
+        )
+    }
+
+    /// One pill per resolution in the list, and the sort menu.
+    private func filterRow(for releases: [CargoRemoteSearchResult]) -> some View {
+        let available = CargoReleaseFilter.available(in: releases, resolution: resolution)
+        let active = available.contains(releaseFilter) ? releaseFilter : .all
+        return HStack(spacing: 20) {
+            if available.count > 1 {
+                ForEach(available) { option in
+                    Button {
+                        releaseFilter = option
+                    } label: {
+                        if option == active {
+                            Label(option.title, systemImage: "checkmark")
+                        } else {
+                            Text(option.title)
+                        }
+                    }
+                    .cargoSecondaryButtonStyle()
+                    .accessibilityAddTraits(option == active ? .isSelected : [])
+                }
+            }
+            Spacer()
+            Menu {
+                Picker("Sort by", selection: $releaseSort) {
+                    ForEach(CargoReleaseSort.allCases) { option in Text(option.title).tag(option) }
+                }
+            } label: {
+                Label("Sort: \(releaseSort.title)", systemImage: "arrow.up.arrow.down")
+            }
+        }
+        .focusSection()
     }
 
     private var header: some View {
