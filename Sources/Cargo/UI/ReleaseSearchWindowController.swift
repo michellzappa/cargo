@@ -50,6 +50,19 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
     }()
     private lazy var searchButton = barButton("Search", action: #selector(search))
 
+    /// The filter and the sort last for the life of the window. Both come from the shared release types.
+    private var releaseFilter = CargoReleaseFilter.all
+    private var releaseSort = CargoReleaseSort.best
+    private var availableFilters: [CargoReleaseFilter] = [.all]
+    private lazy var filterPopup: NSPopUpButton = {
+        let popup = modernFilterPopup(width: 110)
+        popup.target = self
+        popup.action = #selector(filterChanged(_:))
+        popup.toolTip = "Resolution"
+        popup.setAccessibilityLabel("Resolution")
+        return popup
+    }()
+
     override var subtitle: String { coordinator.dashboardChillSearchStatus }
 
     override var emptyState: EmptyState {
@@ -70,10 +83,22 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
     }
 
     override func leadingAccessoryView() -> NSView? {
-        let stack = NSStackView(views: [searchField, searchButton])
+        let stack = NSStackView(views: [searchField, searchButton, filterPopup])
         stack.orientation = .horizontal
         stack.spacing = 8
         return stack
+    }
+
+    override func accessoryView() -> NSView? {
+        sortPullDown(
+            options: CargoReleaseSort.allCases.map { ($0.rawValue, $0.title) },
+            current: { [weak self] in self?.releaseSort.rawValue ?? "" },
+            onPick: { [weak self] raw in
+                guard let self, let next = CargoReleaseSort(rawValue: raw) else { return }
+                self.releaseSort = next
+                self.reload()
+            }
+        )
     }
 
     override func refreshAccessories() {
@@ -83,6 +108,19 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
         searchButton.isEnabled = coordinator.dashboardIsChillConnected
             && !searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         view.window?.subtitle = subtitle
+        filterPopup.removeAllItems()
+        for option in availableFilters {
+            filterPopup.addItem(withTitle: option.title)
+            filterPopup.lastItem?.representedObject = option.id
+        }
+        if let index = availableFilters.firstIndex(of: releaseFilter) { filterPopup.selectItem(at: index) }
+        filterPopup.isHidden = availableFilters.count < 2
+    }
+
+    @objc private func filterChanged(_ sender: NSPopUpButton) {
+        guard let id = sender.selectedItem?.representedObject as? String, let next = CargoReleaseFilter(id: id) else { return }
+        releaseFilter = next
+        reload()
     }
 
     override func listActions() -> [RowAction] {
@@ -98,7 +136,15 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
     }
 
     override func sections() -> [ListSection] {
-        let rows = coordinator.dashboardChillSearchResults.map { result -> ListRow in
+        let results = coordinator.dashboardChillSearchResults
+        availableFilters = CargoReleaseFilter.available(in: results, resolution: { $0.releaseInfo?.resolution ?? "" })
+        // A new search can drop the chosen resolution. Fall back to All.
+        if !availableFilters.contains(releaseFilter) { releaseFilter = .all }
+        let shown = releaseSort.ordered(
+            releaseFilter.filtered(results, resolution: { $0.releaseInfo?.resolution ?? "" }),
+            seeders: { $0.seeders }, size: { $0.size }, uploadedAt: { $0.uploadedAt }
+        )
+        let rows = shown.map { result -> ListRow in
             let canSend = coordinator.dashboardIsChillConnected && coordinator.dashboardIsConnected && !result.link.isEmpty
             let send = RowAction(
                 title: CargoTitleMenu.get.title,

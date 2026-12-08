@@ -1073,6 +1073,19 @@
       "notes": "Apple TV centers search progress in the results area."
     },
     {
+      "id": "get-release-filter",
+      "name": "Filter and sort releases by resolution, seeders, size and date",
+      "area": "Get and releases",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "owner": "CargoReleaseFilter and CargoReleaseSort (CargoRemoteKit)",
+      "notes": "The filter and sort reset when the list closes. cargoctl get ranks and picks, so it has no filter."
+    },
+    {
       "id": "get-season",
       "name": "Get a season or an episode",
       "area": "Get and releases",

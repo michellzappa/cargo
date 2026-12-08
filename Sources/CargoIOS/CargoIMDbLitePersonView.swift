@@ -349,11 +349,22 @@ struct CargoIMDbLiteChillSearchResultsView: View {
     @State private var confirmation: CargoRowConfirmation?
     @State private var sendingID: String?
     @State private var sentID: String?
+    @State private var releaseFilter = CargoReleaseFilter.all
+    @State private var releaseSort = CargoReleaseSort.best
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
-                Text("Releases for \(query)")
-                    .font(.title3.weight(.semibold))
+                HStack {
+                    Text("Releases for \(query)")
+                        .font(.title3.weight(.semibold))
+                    Spacer()
+                    if let results, !results.results.isEmpty {
+                        CargoReleaseListMenu(
+                            available: CargoReleaseListMenu.filters(for: results.results),
+                            filter: $releaseFilter, sort: $releaseSort
+                        )
+                    }
+                }
                 if let error {
                     ContentUnavailableView {
                         Label("Couldn’t search Chill", systemImage: "magnifyingglass")
@@ -366,7 +377,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                     if results.results.isEmpty {
                         ContentUnavailableView(CargoEmptyState.make(.releases).title, systemImage: CargoEmptyState.make(.releases).symbol, description: Text(query))
                     } else {
-                        ForEach(results.results) { result in
+                        ForEach(CargoReleaseListMenu.shown(results.results, filter: releaseFilter, sort: releaseSort)) { result in
                             CargoReleaseRowView(release: result, state: sendState(result)) { confirmSend(result) }
                                 .padding(.vertical, 2)
                             Divider()

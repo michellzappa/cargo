@@ -340,4 +340,61 @@ final class CargoRowRegistryTests: XCTestCase {
         XCTAssertEqual(filter.ordered(["a", "c", "b"], id: { $0 }, leavingSoon: leaving), ["b", "a", "c"])
         XCTAssertEqual(CargoLibraryFilter().ordered(["a", "c", "b"], id: { $0 }, leavingSoon: leaving), ["a", "c", "b"])
     }
+
+    // MARK: Releases
+
+    private struct Release {
+        let name: String
+        let resolution: String
+        let seeders: Int64
+        let size: Int64
+        let uploadedAt: String
+    }
+
+    private let releases = [
+        Release(name: "a", resolution: "1080p", seeders: 10, size: 5, uploadedAt: "2026-01-02T00:00:00Z"),
+        Release(name: "b", resolution: "2160p", seeders: 10, size: 9, uploadedAt: ""),
+        Release(name: "c", resolution: "720p", seeders: 50, size: 5, uploadedAt: "2026-03-01T00:00:00Z"),
+        Release(name: "d", resolution: "", seeders: 1, size: 7, uploadedAt: "2026-03-01T00:00:00Z")
+    ]
+
+    private func sorted(_ sort: CargoReleaseSort) -> [String] {
+        sort.ordered(releases, seeders: \.seeders, size: \.size, uploadedAt: \.uploadedAt).map(\.name)
+    }
+
+    func testReleaseResolutionMapping() {
+        XCTAssertEqual(CargoReleaseResolution(resolution: "2160p"), .uhd)
+        XCTAssertEqual(CargoReleaseResolution(resolution: "4K"), .uhd)
+        XCTAssertEqual(CargoReleaseResolution(resolution: " 1080p "), .fullHD)
+        XCTAssertEqual(CargoReleaseResolution(resolution: "720p"), .hd)
+        XCTAssertEqual(CargoReleaseResolution(resolution: "480p"), .sd)
+        XCTAssertEqual(CargoReleaseResolution(resolution: "576p"), .sd)
+        XCTAssertEqual(CargoReleaseResolution(resolution: "SD"), .sd)
+        XCTAssertNil(CargoReleaseResolution(resolution: ""))
+        XCTAssertNil(CargoReleaseResolution(resolution: "HDTV"))
+    }
+
+    func testReleaseFilterAvailableHoldsOnlyTheResultsResolutions() {
+        let available = CargoReleaseFilter.available(in: releases, resolution: \.resolution)
+        XCTAssertEqual(available.map(\.title), ["All", "2160p", "1080p", "720p"])
+        XCTAssertEqual(CargoReleaseFilter.available(in: [Release](), resolution: \.resolution), [.all])
+        let unknown = [Release(name: "x", resolution: "", seeders: 0, size: 0, uploadedAt: "")]
+        XCTAssertEqual(CargoReleaseFilter.available(in: unknown, resolution: \.resolution), [.all])
+    }
+
+    func testReleaseFilterKeepsOrderAndDropsOthers() {
+        XCTAssertEqual(CargoReleaseFilter.all.filtered(releases, resolution: \.resolution).map(\.name), ["a", "b", "c", "d"])
+        XCTAssertEqual(CargoReleaseFilter.resolution(.fullHD).filtered(releases, resolution: \.resolution).map(\.name), ["a"])
+        XCTAssertEqual(CargoReleaseFilter(id: "uhd"), .resolution(.uhd))
+        XCTAssertEqual(CargoReleaseFilter(id: "all"), .all)
+        XCTAssertNil(CargoReleaseFilter(id: "nope"))
+    }
+
+    func testReleaseSortsKeepTiesInIncomingOrder() {
+        XCTAssertEqual(sorted(.best), ["a", "b", "c", "d"])
+        XCTAssertEqual(sorted(.seeders), ["c", "a", "b", "d"])
+        XCTAssertEqual(sorted(.size), ["b", "d", "a", "c"])
+        XCTAssertEqual(sorted(.date), ["c", "d", "a", "b"])
+        XCTAssertEqual(CargoReleaseSort.allCases.map(\.title), ["Best", "Seeders", "Size", "Date"])
+    }
 }

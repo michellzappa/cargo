@@ -367,6 +367,116 @@ public enum CargoWatchlistSort: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Releases
+
+/// The resolution groups of a release list. A group has one title.
+public enum CargoReleaseResolution: String, CaseIterable, Identifiable, Sendable {
+    case uhd, fullHD, hd, sd
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .uhd: "2160p"
+        case .fullHD: "1080p"
+        case .hd: "720p"
+        case .sd: "SD"
+        }
+    }
+
+    /// Reads the `releaseInfo.resolution` text: 2160p and 4K are `uhd`, 480p, 576p and SD are `sd`.
+    /// Empty or unknown text gives nil.
+    public init?(resolution: String) {
+        switch resolution.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "2160p", "4k": self = .uhd
+        case "1080p": self = .fullHD
+        case "720p": self = .hd
+        case "480p", "576p", "sd": self = .sd
+        default: return nil
+        }
+    }
+}
+
+/// The resolution filter of a release list on Mac, iPhone and Apple TV.
+public enum CargoReleaseFilter: Hashable, Identifiable, Sendable {
+    case all
+    case resolution(CargoReleaseResolution)
+
+    public var id: String {
+        switch self {
+        case .all: "all"
+        case .resolution(let value): value.rawValue
+        }
+    }
+
+    public init?(id: String) {
+        if id == "all" {
+            self = .all
+        } else if let value = CargoReleaseResolution(rawValue: id) {
+            self = .resolution(value)
+        } else {
+            return nil
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .all: "All"
+        case .resolution(let value): value.title
+        }
+    }
+
+    /// All, then only the resolutions that the results hold, in the order 2160p, 1080p, 720p, SD.
+    public static func available<Item>(in items: [Item], resolution: (Item) -> String) -> [CargoReleaseFilter] {
+        let held = Set(items.compactMap { CargoReleaseResolution(resolution: resolution($0)) })
+        return [.all] + CargoReleaseResolution.allCases.filter { held.contains($0) }.map { .resolution($0) }
+    }
+
+    /// Keeps the incoming order. A release with an unknown resolution shows only under All.
+    public func filtered<Item>(_ items: [Item], resolution: (Item) -> String) -> [Item] {
+        switch self {
+        case .all: items
+        case .resolution(let wanted): items.filter { CargoReleaseResolution(resolution: resolution($0)) == wanted }
+        }
+    }
+}
+
+/// The sorts of a release list on Mac, iPhone and Apple TV.
+public enum CargoReleaseSort: String, CaseIterable, Identifiable, Sendable {
+    case best, seeders, size, date
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .best: "Best"
+        case .seeders: "Seeders"
+        case .size: "Size"
+        case .date: "Date"
+        }
+    }
+
+    /// Best keeps the incoming order (`CargoReleaseRanking`). Seeders: most first. Size: largest first.
+    /// Date: newest first, undated last. A tie keeps the incoming order.
+    public func ordered<Item>(
+        _ items: [Item], seeders: (Item) -> Int64, size: (Item) -> Int64, uploadedAt: (Item) -> String
+    ) -> [Item] {
+        if self == .best { return items }
+        let keyed = items.enumerated().map { entry in
+            (offset: entry.offset, item: entry.element, seeders: seeders(entry.element), size: size(entry.element),
+             date: CargoReleaseDisplay.parseDate(uploadedAt(entry.element)) ?? .distantPast)
+        }
+        return keyed.sorted { left, right in
+            switch self {
+            case .best: return left.offset < right.offset
+            case .seeders: return left.seeders == right.seeders ? left.offset < right.offset : left.seeders > right.seeders
+            case .size: return left.size == right.size ? left.offset < right.offset : left.size > right.size
+            case .date: return left.date == right.date ? left.offset < right.offset : left.date > right.date
+            }
+        }.map(\.item)
+    }
+}
+
 // MARK: - Library
 
 /// A narrower look inside a Library tab or shelf: the "Show Only" choice on Mac and iPhone.
