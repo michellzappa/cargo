@@ -850,7 +850,32 @@ class CargoPage: SettingsForm {
     func build() {}
     func refresh() {}
 
+    private var residentNoticeLabel: NSTextField?
+    private var residentNoticeRow: NSGridRow?
+
+    /// Adds a line at the top of a page whose settings belong to the resident.
+    /// It shows only while this Mac is a client. Call it first in `build()`.
+    func addResidentNotice() {
+        let label = SettingsForm.label("", font: .systemFont(ofSize: 11), color: .systemOrange, wraps: true)
+        label.preferredMaxLayoutWidth = SettingsForm.labelColumnWidth + 14 + SettingsForm.contentWidth
+        fullWidthRow(label)
+        residentNoticeLabel = label
+        residentNoticeRow = grid.row(at: grid.numberOfRows - 1)
+        refreshResidentNotice()
+    }
+
+    private func refreshResidentNotice() {
+        guard let label = residentNoticeLabel, let row = residentNoticeRow else { return }
+        let client = coordinator.isRemoteClientMode
+        row.isHidden = !client
+        if client {
+            let name = coordinator.remoteClientSession.presence?.residentName ?? "the resident"
+            label.stringValue = "These settings belong to \(name). Change them on that Mac."
+        }
+    }
+
     @objc private func coordinatorDidChange() {
+        refreshResidentNotice()
         refresh()
     }
 
@@ -988,6 +1013,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     private var checkingYouTube = false
 
     override func build() {
+        addResidentNotice()
         section("Put.io (optional)")
         row("Status", putIOAccountLabel)
         row(nil, [connectPutIOButton, disconnectPutIOButton])
@@ -1343,6 +1369,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
     }
 
     override func build() {
+        addResidentNotice()
         section("Local library")
         // Pop-up path control: shows the chosen folder, click to choose, drop a folder to set.
         libraryPath.pathStyle = .popUp
@@ -1929,6 +1956,7 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
     private let osStatusLabel = SettingsForm.caption("")
 
     override func build() {
+        addResidentNotice()
         section("Conversion tools")
         row("FFmpeg", ffmpegLabel)
         row("FFprobe", ffprobeLabel)
@@ -2019,6 +2047,7 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
     private let cleanupDaysField = SettingsForm.textField(placeholder: "30", width: 70)
 
     override func build() {
+        addResidentNotice()
         useAvailableSettingsWidth()
         section("Background cycle")
         let toggles: [(String, WritableKeyPath<CargoSettings, Bool>)] = [
