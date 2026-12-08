@@ -18,11 +18,22 @@ extension CargoCoordinator {
     func collectExtensionVideoCandidates(now: Date = Date()) async -> [CargoDiscoverCandidate] {
         let sources = extensionRegistry.enabledVideoSources()
         guard !sources.isEmpty else { return [] }
-        var collected: [CargoDiscoverCandidate] = []
+        return await Self.fetchExtensionVideoCandidates(
+            registry: extensionRegistry,
+            sources: sources,
+            now: now
+        )
+    }
+
+    private nonisolated static func fetchExtensionVideoCandidates(
+        registry: CargoExtensionRegistry,
+        sources: [CargoRemoteVideoSourceSummary],
+        now: Date
+    ) async -> [CargoDiscoverCandidate] {
         await withTaskGroup(of: [CargoDiscoverCandidate].self) { group in
             for summary in sources {
-                group.addTask { @MainActor [extensionRegistry] in
-                    guard let response = try? await extensionRegistry.fetchVideoFeed(
+                group.addTask {
+                    guard let response = try? await registry.fetchVideoFeed(
                         extensionID: summary.extensionID,
                         sourceID: summary.source.id,
                         request: CargoExtensionVideoFeedRequest()
@@ -55,11 +66,12 @@ extension CargoCoordinator {
                     }
                 }
             }
+            var collected: [CargoDiscoverCandidate] = []
             for await items in group {
                 collected += items
             }
+            return collected
         }
-        return collected
     }
 
     /// The videos that Discover never offers: watched, and in the Library.
