@@ -163,11 +163,13 @@ enum CargoVODPlanner {
 
     /// The ffmpeg arguments that make one segment.
     ///
-    /// Video starts on the keyframe and stops after `packetCount` packets.
-    /// Copied audio packets cross the segment edge, so the cut is moved by half
-    /// a packet. A packet whose start lies before the edge by more than half a
-    /// packet goes to the earlier segment. All others go to the later segment.
-    /// No packet is lost or doubled. `-output_ts_offset` keeps source
+    /// `CargoSegmentCut` (CargoRemoteKit) sets the edges: video starts on the
+    /// keyframe and stops after `packetCount` packets, and copied audio is cut
+    /// half a packet before each keyframe, so the end of one segment is the
+    /// start of the next and no audio packet is lost or doubled (cargo#483).
+    /// The video limit is a bit-stream filter, never `-frames:v`: that flag
+    /// stops the output at the end of the last video frame and drops the audio
+    /// packet that crosses the edge. `-output_ts_offset` keeps source
     /// timestamps plus `timestampOffsetSeconds`.
     static func ffmpegArguments(
         source: String,
@@ -179,9 +181,17 @@ enum CargoVODPlanner {
         videoTag: String = "hvc1",
         keepsDolbyVision: Bool = false
     ) -> [String] {
-        let seek = max(0, segment.seekTime - audioFrame / 2)
-        // `-t` counts from `-ss`. The end edge lies half a packet after the next keyframe.
-        let length = segment.mediaLength + (audioFrame > 0 ? audioFrame - 0.0005 : 0)
+        let cut = CargoSegmentCut(
+            keyframe: segment.seekTime,
+            nextKeyframe: segment.packetCount == nil ? nil : segment.seekTime + segment.mediaLength,
+            mediaLength: segment.mediaLength,
+            videoPackets: segment.packetCount,
+            audioFrame: audioFrame
+        )
+        let seek = cut.seek
+        // `-t` counts from `-ss`. The end edge is the start edge of the next segment.
+        let length = cut.length
+        var videoFilters: [String] = []
         var args = [
             "-hide_banner", "-loglevel", "error", "-y",
             "-ss", String(format: "%.6f", seek),
@@ -197,7 +207,7 @@ enum CargoVODPlanner {
             // opens with a 1-byte NAL (length 00 00 00 01) looks like it. Then
             // the segment has raw length prefixes and no SPS/PPS, and AVPlayer
             // fails with CoreMediaErrorDomain -12971.
-            args += ["-bsf:v", "h264_mp4toannexb"]
+            videoFilters.append("h264_mp4toannexb")
         case .fmp4:
             // AVPlayer plays HEVC only with the hvc1 sample entry (dvh1 for
             // Dolby Vision profile 5). This also retags an hev1 or dvhe source.
@@ -208,8 +218,11 @@ enum CargoVODPlanner {
                 args += ["-strict", "unofficial"]
             }
         }
-        if let packets = segment.packetCount {
-            args += ["-frames:v", String(packets)]
+        if let limit = cut.videoLimitFilter {
+            videoFilters.append(limit)
+        }
+        if !videoFilters.isEmpty {
+            args += ["-bsf:v", videoFilters.joined(separator: ",")]
         }
         if copyAudio {
             args += ["-c:a", "copy"]

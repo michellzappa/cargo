@@ -366,6 +366,14 @@ file it settled is not tried again until Cargo restarts or the file changes.
 `cargoctl status` shows its progress under `keyframeScan`
 (`/v1/diagnostics/keyframes`).
 
+A copied segment run never uses `-frames:v` (cargo#483). It turns on
+ffmpeg's sync queue, which ends the output at the end of the last video frame
+and drops each audio packet that crosses the next key frame: about every second
+join lost one audio packet, and an open-GOP HEVC file lost up to 200 ms of audio
+per join. `CargoSegmentCut` (CargoRemoteKit) sets `-ss` and `-t` so one segment
+ends where the next starts, on a half millisecond, and limits the video with
+`-bsf:v noise=drop=trunc(n/N)`.
+
 H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
