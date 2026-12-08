@@ -327,8 +327,13 @@ extension CargoTVOSClientModel {
 
     /// Watchlist titles that are in the Library.
     var watchlistLibraryItems: [CargoRemoteLibraryItem] {
-        watchlistHits.compactMap { hit in
-            if case .ready(let id) = stage(for: hit), !isTrashQueued(id) { return libraryItem(id: id) }
+        let pending = snapshot?.pendingLibraryTrash ?? []
+        return watchlistHits.compactMap { hit in
+            if case .ready(let id) = stage(for: hit),
+               !isTrashQueued(id),
+               CargoTitleVisibility.isVisibleInLibrary(itemID: id, pendingLibraryTrash: pending) {
+                return libraryItem(id: id)
+            }
             return nil
         }
     }

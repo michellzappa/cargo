@@ -282,3 +282,43 @@ public struct CargoRemotePlayerWithdrawal: Codable, Equatable, Sendable {
         self.removed = removed
     }
 }
+
+/// Where Now Playing opens when the person wants to read about what plays.
+public enum CargoNowPlayingDestination: Equatable, Hashable, Sendable {
+    case title(libraryItemID: String)
+    case youtubeVideo(videoID: String)
+
+    /// The menu item that opens the page, on Mac and iPhone.
+    public var openTitle: String {
+        switch self {
+        case .title: "Open Title Page"
+        case .youtubeVideo: "Open Video Page"
+        }
+    }
+}
+
+extension CargoRemotePlayerState {
+    /// The title or video page for what plays on this screen, or nil when nothing
+    /// playable with a page is active (idle/ended, missing item, or a local non-YouTube video).
+    public func pageDestination(
+        libraryLookup: (String) -> (isVideo: Bool, videoID: String?)?
+    ) -> CargoNowPlayingDestination? {
+        guard [.playing, .paused, .loading].contains(status), let id = libraryItemID else { return nil }
+        if let videoID = CargoYouTubePlayID.videoID(from: id) {
+            return .youtubeVideo(videoID: videoID)
+        }
+        guard let item = libraryLookup(id) else { return nil }
+        if item.isVideo {
+            return item.videoID.map { .youtubeVideo(videoID: $0) }
+        }
+        return .title(libraryItemID: id)
+    }
+
+    /// Resolves the destination against the wire library list.
+    public func pageDestination(in library: [CargoRemoteLibraryItem]) -> CargoNowPlayingDestination? {
+        pageDestination { id in
+            guard let item = library.first(where: { $0.id == id }) else { return nil }
+            return (item.kind == .video, item.videoID)
+        }
+    }
+}

@@ -3,11 +3,11 @@ import AppKit
 /// Lays out controls or chips within the width assigned by the parent.
 @MainActor
 final class CargoWrappingView: NSView {
-    private let items: [NSView]
+    private var items: [NSView]
     private let horizontalSpacing: CGFloat
     private let verticalSpacing: CGFloat
     private let edgeInsets: NSEdgeInsets
-    private let trailingItem: NSView?
+    private var trailingItem: NSView?
 
     init(
         views: [NSView], horizontalSpacing: CGFloat = 6, verticalSpacing: CGFloat = 6,
@@ -38,6 +38,20 @@ final class CargoWrappingView: NSView {
         let widthChanged = abs(bounds.width - newSize.width) > 0.5
         super.setFrameSize(newSize)
         if widthChanged { refreshLayout() }
+    }
+
+    /// Replaces the laid-out controls when dynamic entries (such as shelves) change.
+    func replaceViews(_ views: [NSView], trailingItem: NSView? = nil) {
+        for item in items where !views.contains(where: { $0 === item }) {
+            item.removeFromSuperview()
+        }
+        items = views
+        self.trailingItem = trailingItem
+        for item in items where item.superview !== self {
+            item.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(item)
+        }
+        refreshLayout()
     }
 
     /// Call after visibility or fitting sizes change.

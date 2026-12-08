@@ -1162,6 +1162,50 @@ final class CargoClientModel {
         return snapshot?.library.first { $0.id == id }?.metadata?.posterURL
     }
 
+    func nowPlayingDestination(for player: CargoRemotePlayerState) -> CargoNowPlayingDestination? {
+        player.pageDestination(in: snapshot?.library ?? [])
+    }
+
+    func titleDetail(for item: CargoRemoteLibraryItem) -> CargoTitleDetail {
+        let metadata = item.metadata
+        // The page shows the file name on its own line (#275). It never shows the folder path.
+        let metadataLine = [
+            item.kind == .show && item.seasonCount > 1 ? "\(item.seasonCount) seasons" : nil,
+            ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+
+        return CargoTitleDetail(
+            id: "library-\(item.id)",
+            title: item.title,
+            subtitle: CargoLibraryRowPresentation.detail(item),
+            posterURL: metadata?.posterURL,
+            rating: metadata?.rating,
+            ratingSource: metadata == nil ? nil : "TMDB",
+            overview: metadata?.overview,
+            metadataLine: metadataLine,
+            action: nil,
+            subscribeSeries: item.kind == .show && metadata?.mediaType == "tv"
+                ? seriesSubscribeAction(
+                    imdbID: metadata?.imdbID ?? (item.id.hasPrefix("tt") ? item.id : nil),
+                    tmdbID: metadata?.tmdbID,
+                    title: item.title,
+                    year: item.year
+                )
+                : nil,
+            episodes: item.kind == .show && metadata?.mediaType == "tv"
+                ? item.episodes.keys.sorted().flatMap { season in
+                    item.episodes[season, default: []].sorted().map { episode in
+                        CargoTitleDetailEpisode(libraryItemID: item.id, season: season, episode: episode)
+                    }
+                }
+                : [],
+            imdbLiteKey: metadata.map { "tmdb:\($0.mediaType):\($0.tmdbID)" },
+            libraryItemID: item.id
+        )
+    }
+
     /// Position now. It moves forward by local time while the screen plays.
     func position(of player: CargoRemotePlayerState, at date: Date = Date()) -> Double {
         var base = player.positionSeconds

@@ -248,13 +248,17 @@ private final class CargoSearchViewController: NSViewController, NSSearchFieldDe
         guard isViewLoaded else { return }
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let state = coordinator.dashboardState
-        results = CargoSearchIndex.results(for: query, state: state) { item in
+        let pendingTrash = coordinator.dashboardPendingLibraryTrash
+        results = CargoSearchIndex.results(
+            for: query, state: state, pendingLibraryTrash: pendingTrash
+        ) { item in
             coordinator.dashboardWatchlistProgress(for: item, state: state).badge
         }
         tableView.reloadData()
         tableView.deselectAll(nil)
-        let movieCount = coordinator.state.libraryItems.filter { $0.kind == .movie }.count
-        let showCount = coordinator.state.libraryItems.filter { $0.kind == .show }.count
+        let visibleLibrary = coordinator.visibleDashboardLibraryItems
+        let movieCount = visibleLibrary.filter { $0.kind == .movie }.count
+        let showCount = visibleLibrary.filter { $0.kind == .show }.count
         let watchlistCount = coordinator.state.imdbWatchlistItems.count
         catalogueLabel.stringValue = "\(movieCount) movies · \(showCount) TV shows · \(watchlistCount) watchlist"
         if query.isEmpty {
@@ -354,7 +358,10 @@ private final class CargoSearchResultCell: NSTableCellView {
 
 @MainActor
 private enum CargoSearchIndex {
-    static func results(for query: String, state: CargoState, watchlistStatus: (IMDbWatchlistItem) -> CargoStatusLabel) -> [CargoSearchResult] {
+    static func results(
+        for query: String, state: CargoState, pendingLibraryTrash: [CargoLibraryTrashRequest] = [],
+        watchlistStatus: (IMDbWatchlistItem) -> CargoStatusLabel
+    ) -> [CargoSearchResult] {
         let normalizedQuery = normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
         let tokens = normalizedQuery.split(separator: " ").map(String.init)
@@ -372,7 +379,8 @@ private enum CargoSearchIndex {
         ))
 
         results += state.libraryItems.filter { item in
-            matches([item.title, item.displayTitle, item.relativePath, item.year.map(String.init) ?? ""])
+            CargoTitleVisibility.isVisibleInLibrary(itemID: item.id, pendingLibraryTrash: pendingLibraryTrash)
+                && matches([item.title, item.displayTitle, item.relativePath, item.year.map(String.init) ?? ""])
         }.map { item in
             CargoSearchResult(
                 title: item.displayTitle,

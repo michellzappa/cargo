@@ -86,7 +86,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ | Mac and iPhone have the same filter menu: Hide Watched and Show Only (Incomplete, Unmatched, Leaving Soon, Health). The Mac keeps its Movies, TV Shows and shelf pop-up next to it. Every Library row has one detail line and one badge order from CargoLibraryRowPresentation, and never a folder path. |
+| Browse the Library: Movies, TV Shows and filters | ✓ | ✓ | ✓ | ✓ | Mac and iPhone have the same filter menu: Hide Watched and Show Only (Incomplete, Unmatched, Leaving Soon, Health). The Mac and iPhone pick Movies, TV Shows or a shelf with capsule pills; the selected yellow pill has black text and icons. Every Library row has one detail line and one badge order from CargoLibraryRowPresentation, and never a folder path. |
 | Same list filters and sorts on Mac and iPhone (Following, Watchlist, Theater) | ✓ | ✓ | – | – | Following: All, Series, Feeds, with Upcoming, Following and Feeds sections. Watchlist: All, Wanted, On Put.io, In Inbox, In Library, On my services, Not on my services; sorts Recently Added, Year, Title, Status. Theater: All, Active, Ended. Apple TV has no such lists. |
 | Poster-shaped placeholders during the first load of Library and Discover | ✓ | ✓ | ✓ | – | A refresh keeps the loaded cards. Empty and error states stay distinct. The Mac Library reads the local state and the Apple TV opens with a snapshot, so neither Library has a first load: Mac renders it in Discover, Apple TV in Discover rows and grids, iPhone in Library and Discover. |
 | Browse shelves | ✓ | ✓ | ✓ | ✓ |  |
@@ -126,7 +126,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ |  |
+| Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ | Now Playing on Mac and iPhone links directly to the playing title or YouTube video page. |
 | Play on an Apple TV by default while Cargo is open there, with a remote bar | – | ✓ | ✓ | – |  |
 | Remote: pick the subtitle and audio track of a screen | ✓ | ✓ | – | ✓ | cargo#217 |
 | Play a title on a Cargo screen | ✓ | ✓ | – | ✓ | The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). cargoctl player play and cargo_player take a title name or key; a series plays its next unwatched episode at its resume point (CargoNextUp). A name with more than one match returns the candidates. cargo#301 |
@@ -175,7 +175,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Leaving Soon notice and badges | ✓ | ✓ | ✓ | ✓ |  |
 | Clean-up rules and Run Now | ✓ | – | – | ✓ | cargoctl settings set cleanup.enabled and cleanup.wait-days change the rules. |
 | Move a Library title to the Trash, with Undo | ✓ | ✓ | ✓ | ✓ |  |
-| Pending Trash list | ✓ | ✓ | – | ✓ |  |
+| Pending Trash list | ✓ | ✓ | – | ✓ | Pending-trash titles (including those held by Theater links) stay hidden from Library, Continue Watching, Leaving Soon, and Top Shelf until cancelled. |
 
 ## My services
 

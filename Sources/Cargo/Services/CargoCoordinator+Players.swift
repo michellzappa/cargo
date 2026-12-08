@@ -110,10 +110,34 @@ extension CargoCoordinator {
         runPlayerAction(.stop, on: screen)
     }
 
+    /// The title or video page for what plays on `screen`, if it has one.
+    func nowPlayingDestination(for screen: CargoRemotePlayerState) -> CargoNowPlayingDestination? {
+        let items = dashboardState.libraryItems
+        return screen.pageDestination { id in
+            guard let item = items.first(where: { $0.id == id }) else { return nil }
+            return (item.kind == .video, item.videoID)
+        }
+    }
+
+    /// Asks the dashboard window to open the title or video page for Now Playing.
+    func requestNowPlayingDestination(_ destination: CargoNowPlayingDestination) {
+        NotificationCenter.default.post(
+            name: .cargoNowPlayingDestinationRequested,
+            object: self,
+            userInfo: ["destination": destination]
+        )
+    }
+
     /// The Now Playing controls that follow the play/pause line, for the
     /// status menu and the sidebar menu.
     func nowPlayingMenuItems(for screen: CargoRemotePlayerState) -> [NSMenuItem] {
         var items: [NSMenuItem] = []
+        if let destination = nowPlayingDestination(for: screen) {
+            items.append(CargoClosureMenuItem(title: destination.openTitle) { [weak self] in
+                self?.requestNowPlayingDestination(destination)
+            })
+            items.append(.separator())
+        }
         func add(_ title: String, _ action: CargoRemotePlayerAction) {
             items.append(CargoClosureMenuItem(title: title) { [weak self] in self?.runPlayerAction(action, on: screen) })
         }

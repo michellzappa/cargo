@@ -14,30 +14,16 @@ struct CargoIMDbLitePersonView: View {
     @State private var loadError: String?
     @State private var searchWithin = ""
     @State private var mediaType: CargoIMDbLiteMediaType = .all
-    @State private var creditType: CreditType = .all
+    @State private var creditType: CargoPersonCreditRoleFilter = .all
     @State private var sort: CreditSort = .newest
+    @State private var biographyExpanded = false
     @State private var releaseSearchQuery: String?
     @State private var openingPlayback: CargoPlaybackRequest?
-
-    private enum CreditType: String, CaseIterable, Identifiable {
-        case all
-        case acting
-        case crew
-
-        var id: Self { self }
-
-        var title: String {
-            switch self {
-            case .all: "All"
-            case .acting: "Acting"
-            case .crew: "Crew"
-            }
-        }
-    }
 
     private enum CreditSort: String, CaseIterable, Identifiable {
         case newest
         case oldest
+        case rating
         case title
 
         var id: Self { self }
@@ -46,41 +32,29 @@ struct CargoIMDbLitePersonView: View {
             switch self {
             case .newest: "Newest"
             case .oldest: "Oldest"
+            case .rating: "Highest Rated"
             case .title: "Title A–Z"
             }
         }
     }
 
-    private var visibleCredits: [CargoIMDbLitePersonCredit] {
-        let query = searchWithin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let filtered = (person?.credits ?? []).filter { credit in
-            let mediaMatches = mediaType == .all || credit.title.mediaType == mediaType
-            let roleMatches: Bool
-            switch creditType {
-            case .all: roleMatches = credit.isActing || credit.isCrew
-            case .acting: roleMatches = credit.isActing
-            case .crew: roleMatches = credit.isCrew
-            }
-            let searchValues = [credit.title.title] + credit.actingRoles + credit.crewJobs
-            let searchMatches = query.isEmpty || searchValues.contains { $0.localizedLowercase.contains(query) }
-            return mediaMatches && roleMatches && searchMatches
-        }
-
-        return filtered.sorted { lhs, rhs in
-            switch sort {
-            case .newest:
-                let leftYear = lhs.title.year ?? Int.min
-                let rightYear = rhs.title.year ?? Int.min
-                if leftYear != rightYear { return leftYear > rightYear }
-            case .oldest:
-                let leftYear = lhs.title.year ?? Int.max
-                let rightYear = rhs.title.year ?? Int.max
-                if leftYear != rightYear { return leftYear < rightYear }
-            case .title:
-                let comparison = lhs.title.title.localizedStandardCompare(rhs.title.title)
-                if comparison != .orderedSame { return comparison == .orderedAscending }
-            }
-            return lhs.title.title.localizedStandardCompare(rhs.title.title) == .orderedAscending
+    private var visibleRows: [CargoPersonCreditRow] {
+        let filtered = CargoPersonCreditRow.filter(
+            person?.credits ?? [],
+            mediaType: mediaType,
+            roleFilter: creditType,
+            query: searchWithin
+        )
+        let rows = filtered.map { CargoPersonCreditRow(credit: $0, roleFilter: creditType) }
+        switch sort {
+        case .newest:
+            return CargoPersonCreditRow.sort(rows, by: .year, ascending: false)
+        case .oldest:
+            return CargoPersonCreditRow.sort(rows, by: .year, ascending: true)
+        case .rating:
+            return CargoPersonCreditRow.sort(rows, by: .rating, ascending: false)
+        case .title:
+            return CargoPersonCreditRow.sort(rows, by: .title, ascending: true)
         }
     }
 
@@ -133,37 +107,58 @@ struct CargoIMDbLitePersonView: View {
     }
 
     private func personHeader(_ person: CargoIMDbLitePerson) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 16) {
-                CargoIMDbLiteProfileImage(urlString: person.profileURL ?? profileURL, width: 112)
-                VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
+                CargoIMDbLiteProfileImage(urlString: person.profileURL ?? profileURL, width: 84)
+                VStack(alignment: .leading, spacing: 6) {
                     Text(person.name)
                         .font(.title2.weight(.bold))
                     Text("\(person.credits.count) credits")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    Button("Browse titles", systemImage: "square.grid.2x2") {
+                        model.requestedDiscoverSource = .person(id: id, name: person.name)
+                        dismiss()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!model.isConnected)
                 }
                 Spacer(minLength: 0)
             }
-            Button("Browse titles", systemImage: "square.grid.2x2") {
-                model.requestedDiscoverSource = .person(id: id, name: person.name)
-                dismiss()
-            }
-            .buttonStyle(.bordered)
-            .disabled(!model.isConnected)
             if let biography = person.biography?.trimmingCharacters(in: .whitespacesAndNewlines), !biography.isEmpty {
-                Text(biography)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(biography)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(biographyExpanded ? nil : 4)
+                        .textSelection(.enabled)
+                    if biography.count > 220 {
+                        Button(biographyExpanded ? "Show less" : "Show more") {
+                            biographyExpanded.toggle()
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.cargoAccent)
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
     }
 
     private var filmographyControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Filmography")
-                .font(.title3.weight(.semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Filmography")
+                    .font(.title3.weight(.semibold))
+                Spacer()
+                if !(person?.credits.isEmpty ?? true) {
+                    Text("\(visibleRows.count) titles")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
             Picker("Media type", selection: $mediaType) {
                 ForEach([CargoIMDbLiteMediaType.all, .movie, .tv]) { type in
                     Text(type.title).tag(type)
@@ -172,7 +167,7 @@ struct CargoIMDbLitePersonView: View {
             .pickerStyle(.segmented)
             HStack(spacing: 10) {
                 Picker("Credit type", selection: $creditType) {
-                    ForEach(CreditType.allCases) { type in
+                    ForEach(CargoPersonCreditRoleFilter.allCases) { type in
                         Text(type.title).tag(type)
                     }
                 }
@@ -198,53 +193,99 @@ struct CargoIMDbLitePersonView: View {
         if credits.isEmpty {
             CargoEmptyStateView(.credits)
                 .frame(maxWidth: .infinity, minHeight: 150)
-        } else if visibleCredits.isEmpty {
+        } else if visibleRows.isEmpty {
             CargoEmptyStateView(.credits, CargoEmptyContext(isFiltered: true))
                 .frame(maxWidth: .infinity, minHeight: 150)
         } else {
-            Text("\(visibleCredits.count) titles")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-            ForEach(visibleCredits) { credit in
-                VStack(alignment: .leading, spacing: 8) {
-                    NavigationLink {
-                        CargoTitleDetailView(
-                            detail: detail(for: credit.title),
-                            embedsNavigationStack: false
-                        ) { action in
-                            handleTitleAction(action)
-                        }
-                    } label: {
-                        CargoMediaLine(
-                            title: credit.title.title,
-                            subtitle: titleSubtitle(credit.title),
-                            details: [
-                                roleDescription(for: credit),
-                                CargoDiscoverRowPresentation.shortSynopsis(credit.title.overview),
-                            ].compactMap { $0 },
-                            posterURL: credit.title.posterURL,
-                            marks: model.titleMarks(
-                                for: credit.title.personalTitle, inLibrary: credit.title.libraryItemID != nil
-                            )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    if let libraryItem = libraryItem(for: credit.title) {
-                        Button {
-                            model.requestedLibraryItem = libraryItem
-                        } label: {
-                            Label("Open in Library", systemImage: "film.stack")
-                                .font(.caption2.weight(.medium))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                let lastID = visibleRows.last?.id
+                ForEach(visibleRows) { row in
+                    creditRow(row)
+                    if row.id != lastID {
+                        Divider().padding(.leading, 42)
                     }
                 }
-                .padding(.vertical, 6)
-                .contextMenu { creditMenu(credit.title) }
-                Divider()
             }
         }
+    }
+
+    private func creditRow(_ row: CargoPersonCreditRow) -> some View {
+        let credit = row.credit
+        let marks = model.titleMarks(for: credit.title.personalTitle, inLibrary: isInVisibleLibrary(credit.title))
+        return NavigationLink {
+            CargoTitleDetailView(
+                detail: detail(for: credit.title),
+                embedsNavigationStack: false
+            ) { action in
+                handleTitleAction(action)
+            }
+        } label: {
+            HStack(alignment: .center, spacing: 10) {
+                CargoPosterImage(
+                    urlString: credit.title.posterURL,
+                    cornerRadius: 5,
+                    aspect: 2.0 / 3.0,
+                    placeholderSize: 14
+                )
+                .frame(width: 32, height: 48)
+                .clipped()
+                .overlay(alignment: .topTrailing) {
+                    CargoTitleMarks(marks: marks, size: 13).padding(1.5)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(credit.title.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        HStack(spacing: 6) {
+                            if let rating = credit.title.tmdbRating, rating > 0 {
+                                HStack(spacing: 2) {
+                                    Image(systemName: "star.fill")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.yellow)
+                                    Text(row.ratingText)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Text(row.yearText)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 32, alignment: .trailing)
+                        }
+                        .monospacedDigit()
+                        .layoutPriority(1)
+                    }
+
+                    HStack(spacing: 6) {
+                        Text(row.typeLabel)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                        if !row.roleText.isEmpty {
+                            Text(row.roleText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { creditMenu(credit.title) }
     }
 
     private func loadPerson() async {
@@ -258,6 +299,7 @@ struct CargoIMDbLitePersonView: View {
         }
         person = nil
         loadError = nil
+        biographyExpanded = false
         do {
             let loaded = try await model.imdbLitePerson(id: id)
             guard !Task.isCancelled else { return }
@@ -292,6 +334,11 @@ struct CargoIMDbLitePersonView: View {
 
     @ViewBuilder
     private func creditMenu(_ hit: CargoIMDbLiteSearchHit) -> some View {
+        if let item = libraryItem(for: hit) {
+            Button("Open in Library", systemImage: "film.stack") {
+                model.requestedLibraryItem = item
+            }
+        }
         CargoTitleMenuView(
             title: hit.personalTitle, hit: hit,
             handlers: [
@@ -303,26 +350,13 @@ struct CargoIMDbLitePersonView: View {
         )
     }
 
-    private func titleSubtitle(_ hit: CargoIMDbLiteSearchHit) -> String {
-        CargoTitleLine.metadata(noun: hit.mediaType.noun, year: hit.year, extras: [CargoTitleLine.rating(hit.tmdbRating)])
-    }
-
-    private func roleDescription(for credit: CargoIMDbLitePersonCredit) -> String? {
-        var values: [String] = []
-        if creditType != .crew && credit.isActing {
-            let roles = credit.actingRoles.isEmpty ? "Acting" : "Acting · \(credit.actingRoles.joined(separator: ", "))"
-            values.append(roles)
-        }
-        if creditType != .acting && credit.isCrew {
-            let jobs = credit.crewJobs.isEmpty ? "Crew" : "Crew · \(credit.crewJobs.joined(separator: ", "))"
-            values.append(jobs)
-        }
-        return values.isEmpty ? nil : values.joined(separator: "  /  ")
+    private func isInVisibleLibrary(_ hit: CargoIMDbLiteSearchHit) -> Bool {
+        libraryItem(for: hit) != nil || (model.snapshot == nil && hit.libraryItemID != nil)
     }
 
     private func libraryItem(for hit: CargoIMDbLiteSearchHit) -> CargoRemoteLibraryItem? {
         guard let id = hit.libraryItemID else { return nil }
-        return model.snapshot?.library.first { $0.id == id }
+        return model.snapshot?.visibleLibrary.first { $0.id == id }
     }
 
     private func handleTitleAction(_ action: CargoTitleDetailAction) {

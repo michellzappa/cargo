@@ -44,12 +44,15 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private var selectedPerson: CargoIMDbLitePerson?
     private var selectedPersonName: String?
+    private var personMediaType: CargoIMDbLiteMediaType = .all
+    private var personRoleFilter: CargoPersonCreditRoleFilter = .all
 
     private var isLoading = false
     private var loadError: String?
     private var activeTask: Task<Void, Never>?
 
     private var posterGridController: PosterGridViewController?
+    private var personTableController: PersonFilmographyTableController?
 
     /// The YouTube rows for an empty search. They load when the scope opens. Refresh reads the feeds again.
     private var discoverState: CargoYouTubeDiscoverState?
@@ -120,6 +123,14 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return field
     }()
 
+    private lazy var personMediaSegment = modernFilterSegments(
+        labels: CargoIMDbLiteMediaType.allCases.map(\.title),
+        action: #selector(personMediaChanged(_:))
+    )
+    private lazy var personRoleSegment = modernFilterSegments(
+        labels: CargoPersonCreditRoleFilter.allCases.map(\.title),
+        action: #selector(personRoleChanged(_:))
+    )
     private lazy var viewModeSegment: NSSegmentedControl = viewModeToggle(selected: viewMode.rawValue, action: #selector(viewModeChanged(_:)))
 
     deinit {
@@ -143,7 +154,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     override func headerAccessories() -> [NSView]? {
         [
-            destinationsButton, kindSegment, scopePicker, searchField, sourcePopup, filterButton, viewModeSegment, resetFilterButton,
+            destinationsButton, kindSegment, scopePicker, searchField, sourcePopup, filterButton,
+            personMediaSegment, personRoleSegment, viewModeSegment, resetFilterButton,
             browsePersonButton, chipsStack, freshnessLabel, paginationLabel, retryTitlesButton
         ]
     }
@@ -165,6 +177,20 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             grid.view.bottomAnchor.constraint(equalTo: list.view.bottomAnchor)
         ])
 
+        let personTable = PersonFilmographyTableController()
+        personTableController = personTable
+        personTable.onOpen = { [weak self] hit in self?.showDetail(for: hit) }
+        personTable.menuProvider = { [weak self] hit in self?.titleMenuActions(for: hit) ?? [] }
+        addChild(personTable)
+        personTable.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(personTable.view)
+        NSLayoutConstraint.activate([
+            personTable.view.leadingAnchor.constraint(equalTo: list.view.leadingAnchor),
+            personTable.view.trailingAnchor.constraint(equalTo: list.view.trailingAnchor),
+            personTable.view.topAnchor.constraint(equalTo: list.view.topAnchor),
+            personTable.view.bottomAnchor.constraint(equalTo: list.view.bottomAnchor)
+        ])
+
         lookup.onChange = { [weak self] in self?.reload() }
         reload()
         loadInitialTitlesIfAvailable()
@@ -176,6 +202,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     override var subtitle: String {
         if let person = selectedPerson {
+            let visibleCount = filteredCredits(for: person).count
+            if visibleCount != person.credits.count {
+                return "\(person.name) · \(visibleCount) of \(person.credits.count) credits"
+            }
             return "\(person.name) · \(person.credits.count) credits"
         }
         if let selectedPersonName, isLoading {
@@ -216,7 +246,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             )
         }
         if let person = selectedPerson {
-            return EmptyState(.credits, CargoEmptyContext(query: person.name))
+            return EmptyState(.credits, CargoEmptyContext(isFiltered: !person.credits.isEmpty, query: person.name))
         }
         if scope != .titles {
             return EmptyState(
@@ -255,7 +285,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     override func reload() {
         syncDashboardState()
-        guard let posterGridController else {
+        guard let posterGridController, let personTableController else {
             super.reload()
             return
         }
@@ -263,6 +293,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let showingGrid = shouldShowPosterGrid
         list.emptyState = emptyState
         posterGridController.emptyState = emptyState
+        personTableController.emptyState = emptyState
         // The first load of a title list shows poster placeholders (#269). YouTube results are 16:9, not posters.
         let posterRows = sections.reduce(0) { $0 + $1.rows.count }
         let phase = CargoPosterPlaceholders.phase(
@@ -270,7 +301,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         )
         posterGridController.placeholderCount = scope == .titles && !showsDiscoverRows && selectedPerson == nil
             ? (phase.isPlaceholder ? CargoPosterPlaceholders.gridCount : 0) : 0
-        if showingGrid, scope == .youtube {
+        if shouldShowPersonTable, let person = selectedPerson {
+            personTableController.apply(personTableEntries(for: person))
+        } else if showingGrid, scope == .youtube {
             // YouTube keeps its Discover rows as titled sections of 16:9 cards.
             posterGridController.apply(sections: sections)
         } else if showingGrid {
@@ -314,7 +347,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     override func refreshAccessories() {
         refreshScopePicker()
         let isTitlesMode = scope == .titles
-        let inPersonDetail = selectedPerson != nil || selectedPersonName != nil
+        let hasPerson = selectedPerson != nil
+        let inPersonDetail = hasPerson || selectedPersonName != nil
         destinationsButton.isHidden = availableDestinations.isEmpty && coordinator.dashboardDestinations.isEmpty
         kindSegment.isHidden = !isTitlesMode && scope != .youtube
         scopePicker.isHidden = scope == .youtube
@@ -324,7 +358,11 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         filterButton.isHidden = !isTitlesMode
         let activeFilters = browser.chips.filter { $0.kind != .source }.count
         filterButton.title = activeFilters == 0 ? "Filters" : "Filters (\(activeFilters))"
-        browsePersonButton.isHidden = selectedPerson == nil
+        personMediaSegment.isHidden = !hasPerson
+        personMediaSegment.selectedSegment = CargoIMDbLiteMediaType.allCases.firstIndex(of: personMediaType) ?? 0
+        personRoleSegment.isHidden = !hasPerson
+        personRoleSegment.selectedSegment = CargoPersonCreditRoleFilter.allCases.firstIndex(of: personRoleFilter) ?? 0
+        browsePersonButton.isHidden = !hasPerson
         freshnessLabel.stringValue = cachedAt.map(CargoDiscoverBrowser.cacheLabel(fetchedAt:)) ?? ""
         freshnessLabel.isHidden = !isTitlesMode || cachedAt == nil
         viewModeSegment.isHidden = !isTitlesMode && scope != .youtube && !inPersonDetail
@@ -341,8 +379,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     override func sections() -> [ListSection] {
         if let person = selectedPerson {
-            let rows = person.credits.map { credit -> ListRow in
-                titleRow(for: credit.title, extraDetail: roleSummary(for: credit))
+            let rows = filteredCredits(for: person).map { credit -> ListRow in
+                let role = CargoPersonCreditRow.roleText(for: credit, filter: personRoleFilter)
+                return titleRow(for: credit.title, extraDetail: role.isEmpty ? nil : role)
             }
             return [ListSection(title: "\(person.name) · Filmography", rows: rows)]
         }
@@ -385,6 +424,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         return [ListSection(title: browser.heading, rows: rows)]
     }
 
+    private var shouldShowPersonTable: Bool {
+        selectedPerson != nil && viewMode == .list
+    }
+
     private var shouldShowPosterGrid: Bool {
         if scope != .titles && scope != .youtube && selectedPerson == nil { return false }
         return viewMode == .posters
@@ -396,10 +439,12 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     }
 
     private func updatePresentation() {
-        guard let posterGridController else { return }
-        let showingGrid = !showsTitleCard && shouldShowPosterGrid
-        list.view.isHidden = showsTitleCard || showingGrid
+        guard let posterGridController, let personTableController else { return }
+        let showingPersonTable = !showsTitleCard && shouldShowPersonTable
+        let showingGrid = !showsTitleCard && !showingPersonTable && shouldShowPosterGrid
+        list.view.isHidden = showsTitleCard || showingGrid || showingPersonTable
         posterGridController.view.isHidden = !showingGrid
+        personTableController.view.isHidden = !showingPersonTable
         schedulePaginationCheck()
     }
 
@@ -498,7 +543,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         }
     }
 
-    private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
+    private func titleMenuActions(for hit: CargoIMDbLiteSearchHit) -> [RowAction] {
         let chillQuery = CargoReleaseRanking.query(title: hit.title, year: hit.year, season: hit.returningSeason)
         let openDetails = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
             self?.showDetail(for: hit)
@@ -506,12 +551,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let get = RowAction(title: CargoTitleMenu.search.title) { [weak self] in
             self?.coordinator.requestChillSearch(query: chillQuery)
         }
-        let isSaved = coordinator.isIMDbLiteBookmarked(hit)
-        let personal = hit.personalTitle
-
-        let libraryItem = coordinator.dashboardState.libraryItems.first { $0.id == hit.libraryItemID }
+        let libraryItem = coordinator.visibleDashboardLibraryItems.first { $0.id == hit.libraryItemID }
         var menu = coordinator.titleMenu(
-            for: personal, hit: hit, libraryItemID: libraryItem?.id,
+            for: hit.personalTitle, hit: hit, libraryItemID: libraryItem?.id,
             supplied: [.open: [openDetails], .get: [get], .play: coordinator.playRowActions(libraryItem)]
         )
         if let season = hit.returningSeason {
@@ -520,18 +562,47 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
                 self?.coordinator.requestChillSearch(query: chillQuery)
             })
         }
-        if let libraryID = hit.libraryItemID,
-           let item = coordinator.dashboardState.libraryItems.first(where: { $0.id == libraryID }),
-           let root = coordinator.libraryRootURL() {
+        if let libraryItem, let root = coordinator.libraryRootURL() {
             menu.append(RowAction(title: "Reveal in Library") {
-                NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(item.relativePath)])
+                NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(libraryItem.relativePath)])
             })
         }
+        return menu
+    }
+
+    /// A title in the trash queue is not in the Library for the marks.
+    private func titleMarks(for hit: CargoIMDbLiteSearchHit, state: CargoTitleState?) -> [CargoTitleMark] {
+        let inLibrary = hit.libraryItemID.map { !coordinator.isPendingLibraryTrash(itemID: $0) } ?? false
+        return CargoTitleMark.marks(for: state, inLibrary: inLibrary)
+    }
+
+    private func filteredCredits(for person: CargoIMDbLitePerson) -> [CargoIMDbLitePersonCredit] {
+        CargoPersonCreditRow.filter(person.credits, mediaType: personMediaType, roleFilter: personRoleFilter)
+    }
+
+    private func personTableEntries(for person: CargoIMDbLitePerson) -> [PersonFilmographyTableController.Entry] {
+        filteredCredits(for: person).map { credit in
+            let state = coordinator.titleState(for: credit.title.personalTitle)
+            return PersonFilmographyTableController.Entry(
+                row: CargoPersonCreditRow(credit: credit, roleFilter: personRoleFilter),
+                marks: titleMarks(for: credit.title, state: state),
+                watchedNote: CargoTitleLine.watched(state)
+            )
+        }
+    }
+
+    private func titleRow(for hit: CargoIMDbLiteSearchHit, extraDetail: String? = nil) -> ListRow {
+        let openDetails = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
+            self?.showDetail(for: hit)
+        }
+        let isSaved = coordinator.isIMDbLiteBookmarked(hit)
+        let personal = hit.personalTitle
+        let menu = titleMenuActions(for: hit)
 
         let isListMode = !shouldShowPosterGrid
         let state = coordinator.titleState(for: personal)
         let presentation = CargoDiscoverRowPresentation(hit: hit, isSaved: isSaved, state: state)
-        let marks = CargoTitleMark.marks(for: state, inLibrary: hit.libraryItemID != nil)
+        let marks = titleMarks(for: hit, state: state)
         var details = [presentation.metadata]
         if let extraDetail, !extraDetail.isEmpty {
             if isListMode {
@@ -552,17 +623,6 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             primaryAction: openDetails,
             menuActions: menu
         )
-    }
-
-    private func roleSummary(for credit: CargoIMDbLitePersonCredit) -> String? {
-        var values: [String] = []
-        if credit.isActing {
-            values.append(credit.actingRoles.isEmpty ? "Acting" : credit.actingRoles.joined(separator: ", "))
-        }
-        if credit.isCrew {
-            values.append(credit.crewJobs.isEmpty ? "Crew" : credit.crewJobs.joined(separator: ", "))
-        }
-        return values.isEmpty ? nil : values.joined(separator: " / ")
     }
 
     func showDetail(for hit: CargoIMDbLiteSearchHit) {
@@ -661,12 +721,28 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         loadPerson(id: id, name: name)
     }
 
+    private func resetPersonFilters() {
+        personMediaType = .all
+        personRoleFilter = .all
+        personTableController?.resetSort()
+    }
+
+    private func clearSelectedPerson() {
+        activeTask?.cancel()
+        selectedPerson = nil
+        selectedPersonName = nil
+        isLoading = false
+        loadError = nil
+        resetPersonFilters()
+    }
+
     private func loadPerson(id: Int, name: String) {
         activeTask?.cancel()
         selectedPerson = nil
         selectedPersonName = name
         loadError = nil
         isLoading = true
+        resetPersonFilters()
         reload()
 
         activeTask = Task { @MainActor [weak self] in
@@ -707,8 +783,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         closeTitleCard()
         scope = .titles
         scopePicker.selectItem(at: CargoDiscoverScope.titles.rawValue)
-        selectedPerson = nil
-        selectedPersonName = nil
+        clearSelectedPerson()
         lookup.clear()
     }
 
@@ -1016,12 +1091,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     private func select(scope choice: CargoDiscoverScope) {
         guard choice != scope else { return }
         if isLoading, scope == .titles, titleResults.isEmpty { hasRequestedTitles = false }
-        activeTask?.cancel()
-        isLoading = false
         closeTitleCard()
-        selectedPerson = nil
-        selectedPersonName = nil
-        loadError = nil
+        clearSelectedPerson()
         scope = choice
         searchField.stringValue = scope == .titles ? browser.searchText : ""
         lookup.clear()
@@ -1377,6 +1448,22 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         alert.runModal()
     }
 
+    @objc private func personMediaChanged(_ sender: NSSegmentedControl) {
+        let index = min(max(sender.selectedSegment, 0), CargoIMDbLiteMediaType.allCases.count - 1)
+        let selected = CargoIMDbLiteMediaType.allCases[index]
+        guard selected != personMediaType else { return }
+        personMediaType = selected
+        reload()
+    }
+
+    @objc private func personRoleChanged(_ sender: NSSegmentedControl) {
+        let index = min(max(sender.selectedSegment, 0), CargoPersonCreditRoleFilter.allCases.count - 1)
+        let selected = CargoPersonCreditRoleFilter.allCases[index]
+        guard selected != personRoleFilter else { return }
+        personRoleFilter = selected
+        reload()
+    }
+
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
         viewMode = ViewMode(rawValue: sender.selectedSegment) ?? .posters
         reload()
@@ -1384,11 +1471,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     @objc private func backToPeople() {
         closeTitleCard()
-        activeTask?.cancel()
-        selectedPerson = nil
-        selectedPersonName = nil
-        isLoading = false
-        loadError = nil
+        clearSelectedPerson()
         reload()
     }
 
@@ -1405,11 +1488,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     private func searchLookup(text: String, debounce: Bool) {
         if selectedPersonName != nil || selectedPerson != nil {
-            activeTask?.cancel()
-            selectedPerson = nil
-            selectedPersonName = nil
-            isLoading = false
-            loadError = nil
+            clearSelectedPerson()
         }
         lookup.search(scope: scope, text: text, debounce: debounce) { [weak coordinator] scope, query, page in
             guard let coordinator else { throw CancellationError() }
@@ -1421,6 +1500,32 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             }
             return .init(companies: try await coordinator.imdbLiteCompanies(query: query), query: query)
         }
+    }
+
+    func showPersonForTesting(_ person: CargoIMDbLitePerson, asList: Bool = true) {
+        scope = .people
+        scopePicker.selectItem(at: CargoDiscoverScope.people.rawValue)
+        activeTask?.cancel()
+        loadError = nil
+        isLoading = false
+        selectedPerson = person
+        selectedPersonName = person.name
+        resetPersonFilters()
+        viewMode = asList ? .list : .posters
+        viewModeSegment.selectedSegment = viewMode.rawValue
+        reload()
+    }
+
+    var isShowingPersonTableForTesting: Bool {
+        personTableController?.view.isHidden == false
+    }
+
+    var isShowingPosterGridForTesting: Bool {
+        posterGridController?.view.isHidden == false
+    }
+
+    var isShowingListForTesting: Bool {
+        !list.view.isHidden
     }
 
     func controlTextDidChange(_ notification: Notification) {

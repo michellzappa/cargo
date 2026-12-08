@@ -9,12 +9,15 @@ extension CargoCoordinator {
     /// The clean-up report of the resident's own state.
     func libraryCleanupReport(now: Date = Date()) -> CargoCleanupReport {
         let shelves = state.settings.shelves
-        let items = state.libraryItems.map { item in
-            CargoCleanupLibraryItem(
-                id: item.id, title: item.displayTitle, personalTitle: item.personalTitle(metadata: state.metadata[item.id]),
-                episodes: item.episodes, isOnKeptShelf: CargoShelf.keepsTitles(shelfID: item.shelfID, shelves: shelves)
-            )
-        }
+        let pendingIDs = Set(state.libraryTrashQueue.map(\.display.libraryItemID))
+        let items = state.libraryItems
+            .filter { !pendingIDs.contains($0.id) }
+            .map { item in
+                CargoCleanupLibraryItem(
+                    id: item.id, title: item.displayTitle, personalTitle: item.personalTitle(metadata: state.metadata[item.id]),
+                    episodes: item.episodes, isOnKeptShelf: CargoShelf.keepsTitles(shelfID: item.shelfID, shelves: shelves)
+                )
+            }
         return CargoLibraryCleanup.evaluate(
             items: items, catalog: state.personalCatalog, settings: state.settings.libraryCleanup, now: now,
             libraryAvailable: watchlistLibraryAvailable

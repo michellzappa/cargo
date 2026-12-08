@@ -551,7 +551,7 @@
         "cli": "ships"
       },
       "owner": "CargoLibraryFilter, CargoLibraryCheck, CargoLibraryRowPresentation (CargoRemoteKit)",
-      "notes": "Mac and iPhone have the same filter menu: Hide Watched and Show Only (Incomplete, Unmatched, Leaving Soon, Health). The Mac keeps its Movies, TV Shows and shelf pop-up next to it. Every Library row has one detail line and one badge order from CargoLibraryRowPresentation, and never a folder path."
+      "notes": "Mac and iPhone have the same filter menu: Hide Watched and Show Only (Incomplete, Unmatched, Leaving Soon, Health). The Mac and iPhone pick Movies, TV Shows or a shelf with capsule pills; the selected yellow pill has black text and icons. Every Library row has one detail line and one badge order from CargoLibraryRowPresentation, and never a folder path."
     },
     {
       "id": "list-filters",
@@ -925,7 +925,8 @@
         "ios": "ships",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "Now Playing on Mac and iPhone links directly to the playing title or YouTube video page."
     },
     {
       "id": "remote-tv-default",
@@ -1288,7 +1289,8 @@
         "ios": "ships",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "Pending-trash titles (including those held by Theater links) stay hidden from Library, Continue Watching, Leaving Soon, and Top Shelf until cancelled."
     },
     {
       "id": "services-mine",

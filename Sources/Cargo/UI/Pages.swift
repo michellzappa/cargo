@@ -11,7 +11,7 @@ extension CargoNavigationDestination {
         case .discover: 0
         case .watchlist:
             coordinator.dashboardIMDbLiteBookmarks.count + coordinator.dashboardState.imdbWatchlistItems.count
-        case .library: coordinator.dashboardState.libraryItems.count
+        case .library: coordinator.visibleDashboardLibraryItems.count
         case .subscriptions: coordinator.dashboardState.subscriptions.count
         case .transfers: coordinator.dashboardState.transfers.count
         case .activity: coordinator.dashboardExternalJobs.filter { $0.state.isActive }.count
@@ -190,6 +190,92 @@ final class ModernPillPopupButton: NSPopUpButton {
     }
 }
 
+/// A capsule shelf button matching the iOS shelf pills, with black text and icon on the selected yellow pill.
+@MainActor
+final class CargoShelfPillButton: NSButton {
+    let key: String
+    private let labelText: String
+    private let symbolName: String
+
+    var isSelected = false {
+        didSet {
+            guard isSelected != oldValue else { return }
+            state = isSelected ? .on : .off
+            setAccessibilityValue(isSelected ? 1 : 0)
+            updateAppearance()
+        }
+    }
+
+    init(key: String, title: String, symbolName: String, target: AnyObject?, action: Selector?) {
+        self.key = key
+        self.labelText = title
+        self.symbolName = symbolName
+        super.init(frame: .zero)
+        self.title = title
+        translatesAutoresizingMaskIntoConstraints = false
+        isBordered = false
+        setButtonType(.momentaryChange)
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        wantsLayer = true
+        layer?.cornerRadius = 15
+        layer?.borderWidth = 1
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+        setAccessibilityRole(.radioButton)
+        setAccessibilityLabel(title)
+        setAccessibilityValue(0)
+        self.target = target
+        self.action = action
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize {
+        let base = super.intrinsicContentSize
+        return NSSize(width: ceil(base.width) + 24, height: 30)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let fillColor: NSColor = isSelected
+                ? Theme.selectedIconBackground
+                : NSColor.labelColor.withAlphaComponent(0.08)
+            let borderColor: NSColor = isSelected
+                ? Theme.selectedIconBackground
+                : NSColor.separatorColor.withAlphaComponent(0.30)
+            let foreground: NSColor = isSelected ? .black : .labelColor
+
+            layer?.backgroundColor = fillColor.cgColor
+            layer?.borderColor = borderColor.cgColor
+
+            let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+            self.font = font
+            attributedTitle = NSAttributedString(
+                string: labelText,
+                attributes: [
+                    .font: font,
+                    .foregroundColor: foreground
+                ]
+            )
+            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [foreground]))
+            image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(symbolConfig)
+            invalidateIntrinsicContentSize()
+        }
+    }
+}
+
 /// Base for every content page: owns a list table, re-renders on coordinator changes.
 @MainActor
 class PageViewController: NSViewController {
@@ -198,11 +284,13 @@ class PageViewController: NSViewController {
     let list = ListTableViewController()
     private var header: CargoWrappingView?
     private var headerAccessoryViews: [NSView] = []
+    private var headerTrailing: NSView?
     private var titleCard: NSViewController?
     private let titleCardHost = CargoTitleCardHostView()
     var showsTitleCard: Bool { titleCard != nil }
     /// Called when the views that Tab visits change, so the window relinks the key view loop (#185).
     var onKeyViewsChanged: (() -> Void)?
+    var headerHorizontalSpacing: CGFloat { 12 }
 
     /// The views Tab visits in this page, in order: the header controls, then the content.
     /// Hidden views stay in the list. AppKit skips them.
@@ -240,11 +328,12 @@ class PageViewController: NSViewController {
         view.addSubview(list.view)
         var top = view.topAnchor
         let trailing = accessoryView()
+        headerTrailing = trailing
         let accessories = headerAccessories() ?? [leadingAccessoryView(), trailing].compactMap { $0 }
         headerAccessoryViews = accessories
         if !accessories.isEmpty {
             let bar = CargoWrappingView(
-                views: accessories, horizontalSpacing: 12, verticalSpacing: 8,
+                views: accessories, horizontalSpacing: headerHorizontalSpacing, verticalSpacing: 8,
                 edgeInsets: .init(top: 12, left: 20, bottom: 10, right: 20), trailingItem: trailing
             )
             header = bar
@@ -293,6 +382,15 @@ class PageViewController: NSViewController {
 
     func refreshHeaderLayout() {
         header?.refreshLayout()
+    }
+
+    /// Replaces the header controls when dynamic entries (such as shelves) change.
+    func updateHeaderAccessories(_ views: [NSView], trailing: NSView? = nil) {
+        let resolvedTrailing = trailing ?? headerTrailing
+        headerTrailing = resolvedTrailing
+        headerAccessoryViews = views
+        header?.replaceViews(views, trailingItem: resolvedTrailing)
+        onKeyViewsChanged?()
     }
 
     func openTitleCard(_ seed: DiscoverTitle) {
@@ -1589,8 +1687,10 @@ final class LibraryPageViewController: PageViewController {
             reload()
         }
     }
-    private var tabControl: NSPopUpButton?
-    private var tabControlSignature: [String] = []
+    private var pillButtons: [CargoShelfPillButton] = []
+    private var pillSignature: [String] = []
+
+    override var headerHorizontalSpacing: CGFloat { 8 }
 
     /// The sort of a video shelf (cargo#346): Newest, Oldest, Unwatched, Longest.
     private var videoSort = CargoVideoShelfSort(stored: UserDefaults.standard.string(forKey: "cargo.library.videoSort")) {
@@ -1635,7 +1735,7 @@ final class LibraryPageViewController: PageViewController {
         onChange: { [weak self] in self?.libraryFilter = $0 }
     )
 
-    /// The pop-up lists the shelves: Movies, TV Shows, then each custom shelf.
+    /// The shelf pills list Movies, TV Shows, then each custom shelf.
     private func shelfMenuEntries() -> [(key: String, title: String, symbol: String)] {
         var entries: [(String, String, String)] = [
             ("movies", Tab.movies.label, CargoShelf.moviesSymbol), ("shows", Tab.shows.label, CargoShelf.tvSymbol)
@@ -1649,47 +1749,38 @@ final class LibraryPageViewController: PageViewController {
         return tab.storedName
     }
 
-    private func syncTabControl() {
-        guard let control = tabControl else { return }
-        // A removed shelf falls back to Movies.
-        if let id = selectedShelfID, !libraryShelves.contains(where: { $0.id == id }) { selectedShelfID = nil }
+    private func rebuildShelfPillsIfNeeded(updateHeader: Bool) {
         let entries = shelfMenuEntries()
         let signature = entries.map { $0.key + "|" + $0.title + "|" + $0.symbol }
-        if signature != tabControlSignature {
-            tabControlSignature = signature
-            control.removeAllItems()
-            for entry in entries {
-                control.addItem(withTitle: entry.title)
-                control.lastItem?.representedObject = entry.key
-                control.lastItem?.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
-            }
+        guard signature != pillSignature else { return }
+        pillSignature = signature
+        pillButtons = entries.map { entry in
+            let pill = CargoShelfPillButton(
+                key: entry.key, title: entry.title, symbolName: entry.symbol,
+                target: self, action: #selector(shelfPillClicked(_:))
+            )
+            pill.isSelected = entry.key == selectedKey
+            return pill
         }
-        if let index = control.menu?.items.firstIndex(where: { ($0.representedObject as? String) == selectedKey }) {
-            control.selectItem(at: index)
+        if updateHeader {
+            updateHeaderAccessories([clearSearchButton] + pillButtons + [trailingControls], trailing: trailingControls)
+        }
+    }
+
+    private func syncShelfPills() {
+        // A removed shelf falls back to Movies.
+        if let id = selectedShelfID, !libraryShelves.contains(where: { $0.id == id }) { selectedShelfID = nil }
+        rebuildShelfPillsIfNeeded(updateHeader: true)
+        clearSearchButton.isHidden = searchQuery.isEmpty
+        for pill in pillButtons {
+            pill.isSelected = pill.key == selectedKey
         }
     }
 
     override func headerAccessories() -> [NSView]? {
-        [leadingAccessoryView(), accessoryView()].compactMap { $0 }
-    }
-
-    override func leadingAccessoryView() -> NSView? {
-        let control = NSPopUpButton(frame: .zero, pullsDown: false)
-        control.controlSize = .regular
-        control.target = self
-        control.action = #selector(tabChanged(_:))
-        control.toolTip = "Shelf"
-        control.setAccessibilityLabel("Shelf")
-        control.setContentHuggingPriority(.required, for: .horizontal)
-        tabControl = control
-        tabControlSignature = []
-        syncTabControl()
-        let stack = NSStackView(views: [clearSearchButton, control])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 10
+        rebuildShelfPillsIfNeeded(updateHeader: false)
         clearSearchButton.isHidden = searchQuery.isEmpty
-        return stack
+        return [clearSearchButton] + pillButtons + [trailingControls]
     }
 
     @objc private func clearSearch() {
@@ -1716,8 +1807,8 @@ final class LibraryPageViewController: PageViewController {
         showDetail(for: item, metadata: coordinator.dashboardState.metadata[item.id])
     }
 
-    @objc private func tabChanged(_ sender: NSPopUpButton) {
-        guard let key = sender.selectedItem?.representedObject as? String else { return }
+    @objc private func shelfPillClicked(_ sender: CargoShelfPillButton) {
+        let key = sender.key
         if key.hasPrefix("shelf:") {
             selectedShelfID = String(key.dropFirst("shelf:".count))
         } else {
@@ -1805,7 +1896,7 @@ final class LibraryPageViewController: PageViewController {
     }
 
     override var subtitle: String {
-        let items = coordinator.dashboardState.libraryItems
+        let items = coordinator.visibleDashboardLibraryItems
         guard !items.isEmpty else { return "" }
         let movies = items.filter { $0.kind == .movie }.count
         let shows = items.filter { $0.kind == .show }
@@ -1907,7 +1998,7 @@ final class LibraryPageViewController: PageViewController {
     /// The videos on the shelf on screen, when the shelf holds only videos (YouTube, Practice). Nil otherwise.
     private var selectedShelfVideos: [LibraryItem]? {
         guard let shelfID = selectedShelfID else { return nil }
-        let items = coordinator.dashboardState.libraryItems.filter {
+        let items = coordinator.visibleDashboardLibraryItems.filter {
             $0.shelfID == shelfID && !coordinator.undoQueue.hides(.libraryTrash($0.id))
         }
         guard !items.isEmpty, items.allSatisfy({ $0.kind == .video }) else { return nil }
@@ -1952,7 +2043,7 @@ final class LibraryPageViewController: PageViewController {
         reload()
     }
 
-    override func accessoryView() -> NSView? {
+    private lazy var trailingControls: NSView = {
         let popup = sortPullDown(
             dynamicOptions: { [weak self] in self?.sortOptions() ?? [] },
             current: { [weak self] in self?.currentSortKey() ?? "" },
@@ -1963,10 +2054,14 @@ final class LibraryPageViewController: PageViewController {
         stack.alignment = .centerY
         stack.spacing = 10
         return stack
+    }()
+
+    override func accessoryView() -> NSView? {
+        trailingControls
     }
 
     override func refreshAccessories() {
-        syncTabControl()
+        syncShelfPills()
         syncChannelControl()
         viewModeControl.selectedSegment = viewMode.rawValue
         pendingTrashButton.isHidden = coordinator.dashboardPendingLibraryTrash.isEmpty
@@ -2178,8 +2273,10 @@ final class LibraryPageViewController: PageViewController {
         let health = coordinator.dashboardFileHealth
         let leaving = coordinator.dashboardLibraryCleanup?.leavingSoon(at: now) ?? []
         let leavingIDs = Set(leaving.map(\.id))
+        let pending = coordinator.dashboardPendingLibraryTrash
         return state.libraryItems.filter { item in
             guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
+            guard CargoTitleVisibility.isVisibleInLibrary(itemID: item.id, pendingLibraryTrash: pending) else { return false }
             guard searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item) else { return false }
             let inScope: Bool
             if let shelfID = selectedShelfID {
