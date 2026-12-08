@@ -7,12 +7,15 @@ enum CargoStreamMode: String, Codable, Sendable {
     case direct
     case remux
     case transcode
+    /// YouTube's own HLS, relayed by the resident with no ffmpeg (cargo#495).
+    case youtubeRelay = "youtube-relay"
 
     var label: String {
         switch self {
         case .direct: "Direct file"
         case .remux: "Remux to HLS"
         case .transcode: "Transcode to HLS"
+        case .youtubeRelay: "YouTube relay"
         }
     }
 }
@@ -27,7 +30,8 @@ struct CargoStreamInfo: Codable, Equatable, Sendable {
     var videoCodec: String?
     var sourceBitsPerSecond: Double?
     /// How the resident serves the file: mode, codecs and what the client
-    /// decodes (`CargoPlaybackSessionRecord.streamPlanText`). Nil for YouTube.
+    /// decodes (`CargoPlaybackSessionRecord.streamPlanText`). `youtube-relay` for a relayed
+    /// YouTube video, nil for any other YouTube stream.
     var plan: String? = nil
 }
 

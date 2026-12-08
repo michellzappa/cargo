@@ -157,6 +157,129 @@ final class YouTubeStreamTests: XCTestCase {
         XCTAssertNil(missing)
     }
 
+    /// The HLS formats of a normal video, hand made from the `yt-dlp -J` answer of a real trailer.
+    private static let relayFormats = """
+    {"format_id":"233","url":"https://m/a48","ext":"mp4","vcodec":"none","protocol":"m3u8_native"},
+    {"format_id":"234","url":"https://m/a128","ext":"mp4","vcodec":"none","protocol":"m3u8_native"},
+    {"format_id":"232","url":"https://m/v720","ext":"mp4","vcodec":"avc1.64001F","acodec":"none","width":1280,"height":720,"tbr":2486.9,"protocol":"m3u8_native"},
+    {"format_id":"270","url":"https://m/v1080","ext":"mp4","vcodec":"avc1.640028","acodec":"none","width":1920,"height":1080,"tbr":4394.2,"protocol":"m3u8_native"},
+    {"format_id":"614","url":"https://m/v1080-vp9","ext":"mp4","vcodec":"vp09.00.40.08","acodec":"none","width":1920,"height":1080,"tbr":2076.2,"protocol":"m3u8_native"},
+    {"format_id":"140","url":"https://a/audio","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","abr":129.5,"tbr":129.5,"protocol":"https"},
+    {"format_id":"137","url":"https://a/v1080","ext":"mp4","vcodec":"avc1.640028","acodec":"none","width":1920,"height":1080,"tbr":4300.0,"protocol":"https"}
+    """
+
+    func testAVideoWithYouTubeHLSGetsTheRelayWithTheSegmenterAsFallback() throws {
+        let stream = try CargoYouTubeFormats.select(from: Self.sample(formats: Self.relayFormats), videoID: "dQw4w9WgXcQ")
+        XCTAssertTrue(stream.isRelay)
+        XCTAssertTrue(stream.isHLSProxy)
+        XCTAssertFalse(stream.isLive)
+        XCTAssertEqual(stream.videoURL.absoluteString, "https://m/v1080")
+        XCTAssertEqual(stream.audioURL?.absoluteString, "https://m/a128")
+        XCTAssertEqual(stream.durationSeconds, 212)
+        XCTAssertEqual(stream.height, 1080)
+        XCTAssertEqual(stream.bitsPerSecond, 4_394_200)
+
+        let segmented = try XCTUnwrap(stream.segmented())
+        XCTAssertFalse(segmented.isRelay)
+        XCTAssertFalse(segmented.isHLSProxy)
+        XCTAssertEqual(segmented.videoURL.absoluteString, "https://a/v1080")
+        XCTAssertEqual(segmented.audioURL?.absoluteString, "https://a/audio")
+        XCTAssertEqual(segmented.durationSeconds, 212)
+    }
+
+    func testAMuxedHLSFormatAloneKeepsTheSegmenter() throws {
+        // The default sample has only a muxed 144p HLS format: no relay.
+        let stream = try CargoYouTubeFormats.select(from: Self.sample(), videoID: "dQw4w9WgXcQ")
+        XCTAssertFalse(stream.isRelay)
+        XCTAssertNil(stream.segmentedFallback)
+    }
+
+    func testARelayWithNoProgressiveFormatHasNoFallback() throws {
+        let formats = """
+        {"format_id":"234","url":"https://m/a128","ext":"mp4","vcodec":"none","protocol":"m3u8_native"},
+        {"format_id":"270","url":"https://m/v1080","ext":"mp4","vcodec":"avc1.640028","acodec":"none","width":1920,"height":1080,"tbr":4394.2,"protocol":"m3u8_native"}
+        """
+        let stream = try CargoYouTubeFormats.select(from: Self.sample(formats: formats), videoID: "dQw4w9WgXcQ")
+        XCTAssertTrue(stream.isRelay)
+        XCTAssertNil(stream.segmented())
+    }
+
+    func testAFinishedPlaylistIsComplete() {
+        let base = URL(string: "https://m.example/pl/video.m3u8")!
+        let vod = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:5.005,\nhttps://m.example/s0\n#EXT-X-ENDLIST\n"
+        let finished = CargoYouTubeLive.rewrite(vod, base: base, track: "v", sessionID: "S1")
+        XCTAssertTrue(finished.isComplete)
+        XCTAssertTrue(finished.text.contains("#EXT-X-ENDLIST"))
+        XCTAssertEqual(finished.segments["live-v-0.seg"]?.absoluteString, "https://m.example/s0")
+        let live = CargoYouTubeLive.rewrite("#EXTM3U\n#EXTINF:2.0,\ns1\n", base: base, track: "v", sessionID: "S1")
+        XCTAssertFalse(live.isComplete)
+    }
+
+    func testSegmentContentTypeReplacesOctetStream() {
+        XCTAssertEqual(CargoYouTubeLive.segmentContentType(name: "live-v-3.seg", upstream: "application/octet-stream"), "video/mp2t")
+        XCTAssertEqual(CargoYouTubeLive.segmentContentType(name: "live-a-3.seg", upstream: "application/octet-stream"), "audio/aac")
+        XCTAssertEqual(CargoYouTubeLive.segmentContentType(name: "live-v-init.mp4", upstream: nil), "video/mp4")
+        XCTAssertEqual(CargoYouTubeLive.segmentContentType(name: "live-v-3.seg", upstream: "video/mp4"), "video/mp4")
+    }
+
+    func testRelaySessionKeepsTheLengthAndEverySegmentName() async throws {
+        let stream = try CargoYouTubeFormats.select(from: Self.sample(formats: Self.relayFormats), videoID: "dQw4w9WgXcQ")
+        let store = CargoPlaybackSessionStore(
+            youtubeResolver: { _ in stream },
+            youtubeToolCheck: {},
+            youtubeSegmentMaker: { _, _, _, _ in
+                XCTFail("the relay runs no ffmpeg")
+                return .failed
+            },
+            liveFetch: { url, _ in
+                if url.host == "m" {
+                    var lines = ["#EXTM3U", "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-TARGETDURATION:6"]
+                    for index in 0..<700 { lines += ["#EXTINF:5.005,", "https://g/\(url.path.dropFirst())/s\(index)"] }
+                    lines.append("#EXT-X-ENDLIST")
+                    return CargoYouTubeLiveResponse(data: Data(lines.joined(separator: "\n").utf8), status: 200, contentType: nil)
+                }
+                return CargoYouTubeLiveResponse(data: Data([7]), status: 200, contentType: "application/octet-stream")
+            }
+        )
+        let session = try await store.createYouTube(videoID: "dQw4w9WgXcQ")
+        XCTAssertEqual(session.durationSeconds, 212)
+        XCTAssertNotEqual(session.isLive, true)
+        let found = await store.record(for: session.id)
+        let record = try XCTUnwrap(found)
+        XCTAssertEqual(record.youtube?.isRelay, true)
+        XCTAssertNil(record.hlsPlan)
+        let masterText = await store.liveMasterPlaylist(for: session.id)
+        let master = try XCTUnwrap(masterText)
+        XCTAssertTrue(master.contains("BANDWIDTH=4394200"))
+        XCTAssertTrue(master.contains("live-a.m3u8"))
+        let video = await store.livePlaylist(for: session.id, track: "v")
+        XCTAssertTrue(try XCTUnwrap(video).contains("#EXT-X-ENDLIST"))
+        _ = await store.livePlaylist(for: session.id, track: "a")
+        // More names than the live limit: the first segment still answers after both playlists.
+        let first = await store.liveSegment(for: session.id, name: "live-v-0.seg")
+        XCTAssertEqual(first?.data, Data([7]))
+        XCTAssertEqual(first?.contentType, "video/mp2t")
+        let audio = await store.liveSegment(for: session.id, name: "live-a-699.seg")
+        XCTAssertEqual(audio?.contentType, "audio/aac")
+    }
+
+    func testARelayThatDoesNotAnswerFallsBackToTheSegmenter() async throws {
+        let stream = try CargoYouTubeFormats.select(from: Self.sample(formats: Self.relayFormats), videoID: "dQw4w9WgXcQ")
+        let store = CargoPlaybackSessionStore(
+            youtubeResolver: { _ in stream },
+            youtubeToolCheck: {},
+            liveFetch: { _, _ in CargoYouTubeLiveResponse(data: Data(), status: 403, contentType: nil) }
+        )
+        let session = try await store.createYouTube(videoID: "dQw4w9WgXcQ")
+        let found = await store.record(for: session.id)
+        let record = try XCTUnwrap(found)
+        XCTAssertEqual(record.youtube?.isRelay, false)
+        XCTAssertEqual(record.youtube?.videoURL.absoluteString, "https://a/v1080")
+        XCTAssertNotNil(record.hlsPlan)
+        let text = await store.hlsPlaylist(for: session.id)
+        XCTAssertTrue(try XCTUnwrap(text).contains("seg_00000.ts"))
+    }
+
     func testRefusesUpcomingAndLoginOnlyVideos() {
         for status in ["is_upcoming"] {
             XCTAssertThrowsError(try CargoYouTubeFormats.select(from: Self.sample(liveStatus: status), videoID: "dQw4w9WgXcQ")) {

@@ -125,6 +125,8 @@ Audio decides the mode only for `direct`. Elsewhere it changes how the audio is 
 
 Every HLS mode serves a master playlist with one variant. The variant names its codecs (`CODECS`) and its dynamic range (`VIDEO-RANGE`), so AVPlayer picks the decoder and the HDR or Dolby Vision path before it loads a segment. `CargoHLSVariant` in CargoRemoteKit makes the names from the `ffprobe` profile, level, color transfer and Dolby Vision record. `direct` has no playlist. A YouTube stream has no `CODECS`.
 
+YouTube **Play now** uses its own mode, `youtube-relay`: the resident relays YouTube's HLS (H.264 up to 1080p, AAC audio) to the screen with no FFmpeg, because the YouTube URLs work only from the resident's address. A video without YouTube HLS gets FFmpeg segments instead.
+
 | Mode | `CODECS` video | `CODECS` audio | `VIDEO-RANGE` |
 |---|---|---|---|
 | `vod-hls`, `hls` | `avc1` from the source profile and level, like `avc1.640029` | The copied codec (`mp4a.40.2`, `ac-3`, `ec-3`, `mp4a.40.34`) or `mp4a.40.2` for AAC stereo | From the source transfer: `PQ`, `HLG` or `SDR` |

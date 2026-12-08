@@ -1105,8 +1105,10 @@ final class CargoRemoteAPIRouter {
         let probe = record.probe
         let bitrate = probe.durationSeconds.flatMap { $0 > 0 ? Double(probe.fileSizeBytes) * 8 / $0 : nil }
         let mode: CargoStreamMode = record.mode == .direct ? .direct
+            : record.youtube?.isRelay == true ? .youtubeRelay
             : (record.youtube?.isHLSProxy == true || (record.copiesVideo && record.youtube == nil) ? .remux : .transcode)
-        let plan = record.youtube == nil ? record.streamPlanText : nil
+        let plan = record.youtube == nil ? record.streamPlanText
+            : record.youtube?.isRelay == true ? CargoStreamMode.youtubeRelay.rawValue : nil
         streamMetrics.register(
             session: session.id,
             info: CargoStreamInfo(
@@ -1190,7 +1192,7 @@ final class CargoRemoteAPIRouter {
             sourceBitsPerSecond: stream?.info.sourceBitsPerSecond,
             buildsThrottled: buildThrottle?.throttledCount ?? 0
         )
-        // The stream mode (direct, vod-hls, vod-hls-fmp4, vod-hls-dovi, hls, transcode) goes with every line.
+        // The stream mode (direct, vod-hls, vod-hls-fmp4, vod-hls-dovi, hls, transcode, youtube-relay) goes with every line.
         let title = stream.map { stream in
             let mode = stream.info.plan?.split(separator: " ").first.map(String.init) ?? stream.info.mode.rawValue
             return "\(stream.info.client) \(stream.info.title) [\(mode)]"
