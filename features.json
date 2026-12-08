@@ -205,7 +205,7 @@
       "name": "Discover list view that compares titles",
       "area": "Discover",
       "surfaces": {
-        "mac": "planned",
+        "mac": "ships",
         "ios": "ships",
         "tv": "no",
         "cli": "no"
@@ -779,7 +779,7 @@
       "surfaces": {
         "mac": "no",
         "ios": "ships",
-        "tv": "planned",
+        "tv": "ships",
         "cli": "no"
       },
       "refs": [
@@ -817,8 +817,8 @@
       "area": "Playback",
       "surfaces": {
         "mac": "no",
-        "ios": "planned",
-        "tv": "planned",
+        "ios": "ships",
+        "tv": "ships",
         "cli": "no"
       },
       "refs": [
@@ -1052,7 +1052,7 @@
       "surfaces": {
         "mac": "no",
         "ios": "no",
-        "tv": "partial",
+        "tv": "ships",
         "cli": "no"
       },
       "refs": [

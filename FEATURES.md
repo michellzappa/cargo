@@ -29,7 +29,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Browse TMDB movie collections and franchises | ✓ | ✓ | – | ✓ | Movies only; Apple TV opens collections through Saved Discover Views. |
 | Browse by production company | ✓ | ✓ | – | ✓ |  |
 | Browse people and their filmographies | ✓ | ✓ | – | ✓ |  |
-| Discover list view that compares titles | ○ | ✓ | – | – | cargo#46 |
+| Discover list view that compares titles | ✓ | ✓ | – | – | cargo#46 |
 | Browse by genre | ✓ | ✓ | ✓ | ✓ |  |
 | Declarative destination pages in Discover (extension portals, Video, saved views, services and networks) | ✓ | ✓ | ✓ | ✓ | Each Discover destination renders a spotlight hero, topic tiles with breadcrumb drill-down, horizontal shelves with See All, sub-channels, facet chips, sorts, scoped search, and Surprise picks. Extensions with video sources or catalogs and no declared destinations receive a synthesized default destination. Apple TV shows a conditional Destinations sidebar section alongside Discover. cargoctl discover destinations, discover destination, and extensions destination; MCP cargo_discover_destinations and cargo_discover_destination. cargo#453 |
 
@@ -109,10 +109,10 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Play on this device | ◐ | ✓ | ✓ | – | The Mac opens the file in the default app. cargo#126 |
 | Resume from where you stopped, on any screen | ✓ | ✓ | ✓ | – |  |
 | Pick the subtitle and audio track in the player | ◐ | ✓ | ✓ | – | cargo#126 |
-| Start with subtitles on and remember the choice | – | ✓ | ○ | – | cargo#212 |
+| Start with subtitles on and remember the choice | – | ✓ | ✓ | – | cargo#212 |
 | Fetch subtitles from OpenSubtitles | ✓ | – | – | ✓ |  |
 | Correct subtitle sync automatically | ○ | – | – | ○ | cargo#158 |
-| Skip Intro and Skip Credits | – | ○ | ○ | – | cargo#208 |
+| Skip Intro and Skip Credits | – | ✓ | ✓ | – | cargo#208 |
 | Sleep timer | ✓ | ✓ | ✓ | ✓ |  |
 | Playback recovers after the resident restarts | – | ✓ | ✓ | – | cargo#195 |
 | Playback check, report and player errors | – | – | – | ✓ | cargoctl playback check, errors and report, cargo_playback in MCP. The check plays as a current iPhone or Apple TV; --legacy plays as an older client. The screens report every player failure and stall to the resident. |
@@ -136,7 +136,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | iPhone as a screen that others control | ✓ | ✓ | – | ✓ | cargo#65 |
 | Profiles on Apple TV | – | – | ○ | – | cargo#175 |
 | Soft gold focus glow behind the active title | – | – | ✓ | – | cargo#268 |
-| Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ◐ | – | cargo#209, cargo#201 |
+| Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ✓ | – | cargo#209, cargo#201 |
 
 ## Get and releases
 
