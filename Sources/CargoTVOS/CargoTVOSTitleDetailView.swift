@@ -220,9 +220,17 @@ struct CargoTVOSTitleDetailView: View {
             .focused($focus, equals: .trailer)
 
             VStack(alignment: .leading, spacing: 22) {
-                Text(item.title)
-                    .font(.cargoHero)
-                    .lineLimit(2)
+                CargoTitleHeading(
+                    logoURL: details?.logoURL,
+                    title: item.title,
+                    maxWidth: 720,
+                    maxHeight: 160,
+                    onDarkBackground: true
+                ) {
+                    Text(item.title)
+                        .font(.cargoHero)
+                        .lineLimit(2)
+                }
                 Text(metadataLine)
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)

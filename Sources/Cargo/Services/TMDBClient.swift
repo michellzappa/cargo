@@ -117,8 +117,9 @@ struct TMDBClient: Sendable {
         var details: IMDbLiteDetails = try await get(
             "\(type.rawValue)/\(id)",
             ["append_to_response": type == .tv
-                ? "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations"
-                : "credits,external_ids,release_dates,videos,watch/providers,recommendations"]
+                ? "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images"
+                : "credits,external_ids,release_dates,videos,watch/providers,recommendations,images",
+             "include_image_language": CargoTitleLogo.imageLanguages()]
         )
         guard id == details.id, details.title != nil || details.name != nil else {
             throw ClientError.notFound
@@ -558,11 +559,12 @@ struct TMDBClient: Sendable {
         let videos: VideosEnvelope?
         let watchProviders: WatchProvidersEnvelope?
         let recommendations: IMDbLiteSearchEnvelope?
+        let images: ImagesEnvelope?
         var type: TMDBMetadata.MediaType = .movie
         var imdbID: String?
 
         enum CodingKeys: String, CodingKey {
-            case id, title, name, overview, tagline, status, runtime, credits, genres, networks, seasons, videos, recommendations
+            case id, title, name, overview, tagline, status, runtime, credits, genres, networks, seasons, videos, recommendations, images
             case episodeRunTime = "episode_run_time"
             case numberOfSeasons = "number_of_seasons"
             case releaseDate = "release_date"
@@ -675,6 +677,33 @@ struct TMDBClient: Sendable {
                     case iso3166_1 = "iso_3166_1"
                     case rating
                 }
+            }
+        }
+
+        /// `append_to_response=images`: only the logos are read (cargo#499).
+        struct ImagesEnvelope: Decodable, Sendable {
+            let logos: [Logo]?
+
+            struct Logo: Decodable, Sendable {
+                let filePath: String?
+                let iso639_1: String?
+                let voteAverage: Double?
+                let width: Int?
+
+                enum CodingKeys: String, CodingKey {
+                    case width
+                    case filePath = "file_path"
+                    case iso639_1 = "iso_639_1"
+                    case voteAverage = "vote_average"
+                }
+            }
+
+            var logoURL: String? {
+                CargoTitleLogo.pick((logos ?? []).compactMap { logo in
+                    logo.filePath.map {
+                        CargoTitleLogo.Candidate(filePath: $0, language: logo.iso639_1, voteAverage: logo.voteAverage, width: logo.width)
+                    }
+                })
             }
         }
 
@@ -819,7 +848,8 @@ struct TMDBClient: Sendable {
                 recommendations: recommendationHits?.isEmpty == false ? recommendationHits : nil,
                 seasonSummaries: extractedSeasonSummaries,
                 nextEpisodeToAir: type == .tv ? nextEpisodeToAir?.remoteStub : nil,
-                lastEpisodeToAir: type == .tv ? lastEpisodeToAir?.remoteStub : nil
+                lastEpisodeToAir: type == .tv ? lastEpisodeToAir?.remoteStub : nil,
+                logoURL: images?.logoURL
             )
         }
 

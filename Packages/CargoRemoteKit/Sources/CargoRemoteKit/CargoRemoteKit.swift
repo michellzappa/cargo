@@ -562,6 +562,8 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let seasonSummaries: [CargoIMDbLiteSeasonSummary]?
     public let nextEpisodeToAir: CargoIMDbLiteEpisodeStub?
     public let lastEpisodeToAir: CargoIMDbLiteEpisodeStub?
+    /// The TMDB clear logo (`CargoTitleLogo.pick`). Nil when TMDB has none in English or with no language.
+    public let logoURL: String?
 
     public init(
         tmdbID: Int,
@@ -602,7 +604,8 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         recommendations: [CargoIMDbLiteSearchHit]? = nil,
         seasonSummaries: [CargoIMDbLiteSeasonSummary]? = nil,
         nextEpisodeToAir: CargoIMDbLiteEpisodeStub? = nil,
-        lastEpisodeToAir: CargoIMDbLiteEpisodeStub? = nil
+        lastEpisodeToAir: CargoIMDbLiteEpisodeStub? = nil,
+        logoURL: String? = nil
     ) {
         self.tmdbID = tmdbID
         self.imdbID = imdbID
@@ -643,6 +646,7 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
         self.seasonSummaries = seasonSummaries
         self.nextEpisodeToAir = nextEpisodeToAir
         self.lastEpisodeToAir = lastEpisodeToAir
+        self.logoURL = logoURL
     }
 }
 

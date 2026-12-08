@@ -47,6 +47,7 @@ Title pages also show:
   - **Connections:** IMDb movie connections (Follows, Followed by, References, Spoofs, and so on), grouped by category. Select a connected title to open its page (cached for 7 days on the resident).
   - **Production Companies:** select a company to open its Discover list. On iPhone this works from Discover title pages; elsewhere the page lists the names.
 - **Series status and filenames:** Ended or returning series status, and exact media filenames on Library title pages (`cargoctl library files`).
+- **Title logo:** when TMDB has a clear logo for the title (English or no language), the title page on Mac, iPhone, and Apple TV shows it in place of the title text. A logo that would not read on the page (a black logo in dark mode, a white one in light mode) shows the text instead. VoiceOver reads the title.
 - **Trailers:** the title artwork carries a **Watch Trailer** button on Mac, iPhone, and Apple TV. Click, tap, or select the artwork to play the trailer. Apple TV streams trailers through the resident when YouTube is configured.
 
 ## Watchlist and Import from Link

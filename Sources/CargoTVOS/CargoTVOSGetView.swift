@@ -144,9 +144,17 @@ struct CargoTVOSGetTitleView: View {
             .focused($focus, equals: .trailer)
 
             VStack(alignment: .leading, spacing: 22) {
-                Text(hit.title)
-                    .font(.cargoHero)
-                    .lineLimit(2)
+                CargoTitleHeading(
+                    logoURL: detail?.logoURL,
+                    title: hit.title,
+                    maxWidth: 720,
+                    maxHeight: 160,
+                    onDarkBackground: true
+                ) {
+                    Text(hit.title)
+                        .font(.cargoHero)
+                        .lineLimit(2)
+                }
                 if let tagline = detail?.tagline, !tagline.isEmpty {
                     Text(tagline)
                         .font(.cargoBody.italic())

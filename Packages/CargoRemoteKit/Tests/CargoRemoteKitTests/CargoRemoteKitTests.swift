@@ -424,6 +424,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertEqual(byIMDbID.lastEpisodeToAir, CargoIMDbLiteEpisodeStub(
             seasonNumber: 5, episodeNumber: 11, name: "Parent-Teacher Conference", airDate: "2026-11-18"
         ))
+        XCTAssertEqual(byIMDbID.logoURL, "https://image.tmdb.org/t/p/w500/abbott-logo.png")
 
         let byTMDBID = try await client.imdbLiteTitle(key: "TMDB:TV:125935")
         XCTAssertEqual(byTMDBID.title, "Abbott Elementary")
@@ -443,7 +444,7 @@ final class CargoRemoteKitTests: XCTestCase {
             "originalTitle", "originalLanguage", "originCountries", "certification",
             "voteCount", "rottenTomatoes", "metacritic", "awards",
             "networks", "crew", "trailerURL", "watchProviders",
-            "recommendations", "seasonSummaries", "nextEpisodeToAir", "lastEpisodeToAir"
+            "recommendations", "seasonSummaries", "nextEpisodeToAir", "lastEpisodeToAir", "logoURL"
         ] {
             legacyTitle.removeValue(forKey: optionalKey)
         }
@@ -472,6 +473,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertNil(legacyDecoded.seasonSummaries)
         XCTAssertNil(legacyDecoded.nextEpisodeToAir)
         XCTAssertNil(legacyDecoded.lastEpisodeToAir)
+        XCTAssertNil(legacyDecoded.logoURL)
     }
 
     func testIMDbLiteSeasonPostFixtureAndClientValidation() async throws {
