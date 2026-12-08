@@ -895,28 +895,34 @@ struct CargoIMDbLiteBrowseView: View {
         restartTitleSearch()
     }
 
-    /// Movies and TV set the title kind; YouTube opens the YouTube scope.
+    /// Movies and TV set the title kind; YouTube opens the YouTube scope. The search text stays, and the
+    /// new pill searches it at once (#482). The switch to YouTube counts as a submit.
     private func changePill(_ pill: CargoDiscoverPill) {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         switch pill {
         case .youtube:
-            changeScope(.youtube)
+            guard scope != .youtube else { return }
+            selectionFeedback.play(.tick)
+            lookup.clear()
+            scope = .youtube
+            if !text.isEmpty { requestLookup(debounce: false) }
         case .kind(let kind):
-            if scope == .youtube {
-                let kindChanged = kind != browser.kind
-                if kindChanged { browser.setKind(kind) }
-                changeScope(.titles)
-                if kindChanged { restartTitleSearch() }
-            } else {
-                changeKind(kind)
+            let kindChanged = kind != browser.kind
+            let textChanged = text != browser.searchText
+            guard scope != .titles || kindChanged || textChanged else { return }
+            selectionFeedback.play(.tick)
+            if scope != .titles {
+                lookup.clear()
+                scope = .titles
+            }
+            if kindChanged { browser.setKind(kind) }
+            if textChanged { browser.searchText = text }
+            if kindChanged || textChanged {
+                restartTitleSearch()
+            } else if !hasSearched, !isSearching {
+                requestTitlePage(1)
             }
         }
-    }
-
-    private func changeKind(_ kind: CargoDiscoverKind) {
-        guard kind != browser.kind else { return }
-        selectionFeedback.play(.tick)
-        browser.setKind(kind)
-        restartTitleSearch()
     }
 
     private func selectSource(_ newSource: CargoDiscoverQuerySource) {

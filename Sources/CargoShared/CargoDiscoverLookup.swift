@@ -163,6 +163,7 @@ final class CargoDiscoverLookup {
     func search(scope: CargoDiscoverScope, text: String, debounce: Bool, fetch: @escaping Fetch) {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A YouTube search costs API quota. It runs on submit only, never while the person types.
+        // A switch to the YouTube pill with text in the field counts as a submit (#482).
         if scope == .youtube, debounce {
             if query.isEmpty { clear() }
             return

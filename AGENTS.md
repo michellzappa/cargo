@@ -549,6 +549,8 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   only render it. Get state is `snapshot.youtubeGetState(videoID:)`. The YouTube scope, Get
   and Play now show only while `snapshot.isYouTubeReady` (the key and every tool). A YouTube
   search runs on submit, never while the person types, because each search costs API quota.
+  Discover has one query (#482): a switch between Movies, TV and YouTube keeps the text and
+  searches it at once in the new pill. The switch to YouTube with text counts as a submit.
   A result, a downloaded video and a channel upload open the video page
   (`CargoYouTubeVideoDetail`), and its channel link opens the channel page
   (`CargoYouTubeChannelPage`). These pages use `videos.list`, `channels.list` and

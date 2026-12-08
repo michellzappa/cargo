@@ -573,6 +573,16 @@ struct CargoTVOSSearchView: View {
             .onChange(of: model.hasVideoDiscover) { _, ready in
                 if !ready { scope = .titles }
             }
+            // The query stays when the scope changes (#482). The switch to YouTube counts as a submit.
+            .onChange(of: scope) { _, newScope in
+                if newScope == .youtube, model.hasVideoDiscover, !text.isEmpty, text != videoQuery {
+                    Task { await searchYouTube() }
+                }
+            }
+            // Clearing the field clears every scope.
+            .onChange(of: text) { _, value in
+                if value.isEmpty { clearYouTubeResults() }
+            }
             .cargoScreenBackground()
             .cargoTitleDestination()
             .task(id: "\(text)|\(scope.rawValue)") { await searchRemote() }
@@ -584,7 +594,8 @@ struct CargoTVOSSearchView: View {
         }
     }
 
-    /// YouTube results. A search runs when the person submits it, never while they type: each one costs API quota.
+    /// YouTube results. A search runs when the person submits it or switches to YouTube with text in the field,
+    /// never while they type: each one costs API quota.
     @ViewBuilder
     private var youtubeContent: some View {
         if isSearchingVideos {
@@ -611,6 +622,13 @@ struct CargoTVOSSearchView: View {
         }
     }
 
+    private func clearYouTubeResults() {
+        videos = []
+        videoQuery = ""
+        videoError = nil
+        seedAdded = false
+    }
+
     private func searchYouTube() async {
         let search = text
         guard !search.isEmpty else { return }
@@ -620,8 +638,11 @@ struct CargoTVOSSearchView: View {
         isSearchingVideos = true
         defer { isSearchingVideos = false }
         do {
-            videos = try await model.searchYouTube(search)
+            let found = try await model.searchYouTube(search)
+            guard videoQuery == search else { return }
+            videos = found
         } catch {
+            guard videoQuery == search else { return }
             videos = []
             videoError = error.localizedDescription
         }
