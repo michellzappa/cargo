@@ -147,11 +147,11 @@ struct CargoTVOSTitleDetailView: View {
             isPresented: Binding(get: { notInLibrary != nil }, set: { if !$0 { notInLibrary = nil } })
         ) {
             if let episode = notInLibrary, releaseHit != nil {
-                Button("Get \(CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber))") {
+                Button("Search \(CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber))") {
                     releaseRequest = getRequest(season: episode.seasonNumber, episode: episode.episodeNumber)
                     notInLibrary = nil
                 }
-                Button("Get Season \(episode.seasonNumber)") {
+                Button("Search Season \(episode.seasonNumber)") {
                     releaseRequest = getRequest(season: episode.seasonNumber)
                     notInLibrary = nil
                 }
@@ -393,7 +393,7 @@ struct CargoTVOSTitleDetailView: View {
                             .font(.cargoMetadata)
                             .foregroundStyle(.secondary)
                         if let season = selectedSeason, (item.episodes[season] ?? []).isEmpty, releaseHit != nil {
-                            Button("Get Season \(season)", systemImage: "arrow.down.circle") {
+                            Button("Search Season \(season)", systemImage: "magnifyingglass") {
                                 releaseRequest = getRequest(season: season)
                             }
                             .cargoSecondaryButtonStyle()
@@ -574,12 +574,12 @@ struct CargoTVOSTitleDetailView: View {
             }
             if !available, releaseHit != nil {
                 Button(
-                    "Get \(CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber))",
+                    "Search \(CargoEpisodeCode.text(season: episode.seasonNumber, episode: episode.episodeNumber))",
                     systemImage: "arrow.down.circle"
                 ) {
                     releaseRequest = getRequest(season: episode.seasonNumber, episode: episode.episodeNumber)
                 }
-                Button("Get Season \(episode.seasonNumber)", systemImage: "arrow.down.circle") {
+                Button("Search Season \(episode.seasonNumber)", systemImage: "magnifyingglass") {
                     releaseRequest = getRequest(season: episode.seasonNumber)
                 }
             }

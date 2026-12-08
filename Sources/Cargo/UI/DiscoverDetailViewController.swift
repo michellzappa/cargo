@@ -83,7 +83,7 @@ final class DiscoverDetailViewController: NSViewController {
     /// iPhone and Apple TV (`CargoTitleMenu.pageRow`).
     private lazy var primaryActions = CargoWrappingView(views: [primaryButton, watchStatusButton, moreButton])
     private lazy var actionStack = CargoWrappingView(views: [sendButton, shareEpisodeTheaterButton])
-    private let primaryButton = NSButton(title: "Get", target: nil, action: nil)
+    private let primaryButton = NSButton(title: CargoTitleMenu.search.title, target: nil, action: nil)
     private let moreButton = NSButton(title: "", target: nil, action: nil)
     /// The bookmark button. Its menu holds every watch action of the title.
     private let watchStatusButton = NSButton(title: "", target: nil, action: nil)
@@ -866,6 +866,8 @@ final class DiscoverDetailViewController: NSViewController {
         } else {
             primaryButton.isHidden = true
         }
+        // The More button shows only when its menu has an item.
+        moreButton.isHidden = actions.more.isEmpty
         if let watchStatus = actions.watchStatus {
             watchStatusButton.isHidden = false
             watchStatusButton.image = Theme.symbol(watchStatus.symbolName, pointSize: 13, weight: .medium)

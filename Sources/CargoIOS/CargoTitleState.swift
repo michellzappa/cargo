@@ -124,13 +124,22 @@ struct CargoTitleMenuView: View {
     }
 
     private func supported(for title: CargoPersonalTitle) -> Set<CargoTitleAction> {
+        Self.supported(
+            handled: Set(handlers.keys).union(custom.keys), hasWatchlistHit: hit != nil || title.watchlistHit != nil,
+            canFollow: follow != nil, showsRewatch: showsRewatch, canShare: theaterItem != nil && onShare != nil
+        )
+    }
+
+    /// The actions the menu lists. A title page asks the same question to hide an empty More button.
+    static func supported(
+        handled: Set<CargoTitleAction>, hasWatchlistHit: Bool, canFollow: Bool, showsRewatch: Bool, canShare: Bool
+    ) -> Set<CargoTitleAction> {
         var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep, .extensionAction]
-        supported.formUnion(handlers.keys)
-        supported.formUnion(custom.keys)
-        if hit != nil || title.watchlistHit != nil { supported.insert(.watchlist) }
-        if follow != nil { supported.insert(.follow) }
+        supported.formUnion(handled)
+        if hasWatchlistHit { supported.insert(.watchlist) }
+        if canFollow { supported.insert(.follow) }
         if showsRewatch { supported.insert(.logAnotherWatch) }
-        if theaterItem != nil, onShare != nil { supported.insert(.shareInTheater) }
+        if canShare { supported.insert(.shareInTheater) }
         return supported
     }
 

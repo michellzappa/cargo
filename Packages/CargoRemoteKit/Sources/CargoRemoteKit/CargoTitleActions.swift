@@ -88,8 +88,14 @@ public enum CargoTitleMenu {
     public static let resume = CargoTitleMenuItem(
         action: .play, title: "Resume", symbolName: "play.fill", isDestructive: false
     )
+    /// Get sends one thing to download: a release row or a YouTube video.
     public static let get = CargoTitleMenuItem(
         action: .get, title: "Get", symbolName: "arrow.down.circle", isDestructive: false
+    )
+    /// The primary item of a movie or series that is not in the Library. It opens the release search,
+    /// so it says Search, not Get. A release row in that search has Get.
+    public static let search = CargoTitleMenuItem(
+        action: .get, title: "Search", symbolName: "magnifyingglass", isDestructive: false
     )
     public static let shareInTheater = CargoTitleMenuItem(
         action: .shareInTheater, title: "Share in Theater", symbolName: "person.2.wave.2", isDestructive: false
@@ -245,7 +251,7 @@ public enum CargoTitleMenu {
         if state.isInLibrary {
             primary.append(item(.play, state.canResume ? "Resume" : "Play", "play.fill"))
         } else if supported.contains(.get) {
-            primary.append(get)
+            primary.append(search)
         }
 
         var status: [CargoTitleMenuItem?] = []

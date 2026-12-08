@@ -473,7 +473,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         let openDetails = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
             self?.showDetail(for: hit)
         }
-        let get = RowAction(title: "Get") { [weak self] in
+        let get = RowAction(title: CargoTitleMenu.search.title) { [weak self] in
             self?.coordinator.requestChillSearch(query: chillQuery)
         }
         let isSaved = coordinator.isIMDbLiteBookmarked(hit)
@@ -485,8 +485,8 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             supplied: [.open: [openDetails], .get: [get], .play: coordinator.playRowActions(libraryItem)]
         )
         if let season = hit.returningSeason {
-            // A series in the Library has no Get in its menu, so a Returning row names the season to get.
-            menu.append(RowAction(title: "Get Season \(season)") { [weak self] in
+            // A series in the Library has no Search in its menu, so a Returning row names the season to search.
+            menu.append(RowAction(title: "Search Season \(season)") { [weak self] in
                 self?.coordinator.requestChillSearch(query: chillQuery)
             })
         }

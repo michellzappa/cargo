@@ -660,19 +660,22 @@ private final class ListCellView: NSTableCellView {
     }
 }
 
-/// One release chip in a capsule, coloured by kind as on the iPhone and Apple TV: the resolution
-/// yellow, HDR orange, the rest grey.
+/// One release chip in a capsule, coloured by kind as on the iPhone and Apple TV: HDR orange, the
+/// resolution neutral in bold, the rest grey.
 private final class ReleaseChipView: NSView {
     init(chip: CargoReleaseDisplay.Chip) {
         super.init(frame: .zero)
         let label = Theme.label(chip.text, style: .detail)
         label.font = .systemFont(ofSize: 11, weight: chip.kind == .plain ? .regular : .semibold)
         let tint: NSColor = switch chip.kind {
-        case .resolution: .systemYellow
         case .highlight: .systemOrange
+        case .resolution, .plain: .secondaryLabelColor
+        }
+        label.textColor = switch chip.kind {
+        case .resolution: .labelColor
+        case .highlight: tint
         case .plain: .secondaryLabelColor
         }
-        label.textColor = chip.kind == .plain ? .secondaryLabelColor : tint
         label.translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
         layer?.cornerRadius = 4

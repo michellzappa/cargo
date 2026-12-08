@@ -1361,7 +1361,7 @@ final class WatchlistPageViewController: PageViewController {
             let savedRows = visibleSaved.map { bookmark -> ListRow in
                 let hit = bookmark.title
                 let chillQuery = hit.year.map { "\(hit.title) \($0)" } ?? hit.title
-                let get = RowAction(title: "Get") { [weak self] in
+                let get = RowAction(title: CargoTitleMenu.search.title) { [weak self] in
                     self?.coordinator.requestChillSearch(query: chillQuery)
                 }
                 let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
@@ -1405,7 +1405,7 @@ final class WatchlistPageViewController: PageViewController {
         }
         let rows = sorted(visible, state: state).map { item -> ListRow in
             let chillQuery = item.year.map { "\(item.title) \($0)" } ?? item.title
-            let search = RowAction(title: "Get") {
+            let search = RowAction(title: CargoTitleMenu.search.title) {
                 self.coordinator.requestChillSearch(query: chillQuery)
             }
             let added = item.addedAt.map { "Added \(Formatters.date.string(from: $0))" } ?? item.id
@@ -1463,7 +1463,7 @@ final class WatchlistPageViewController: PageViewController {
                     searchQuery: query, imdbLiteKey: title.key
                 ))
             }
-            let get = RowAction(title: "Get") { [weak self] in
+            let get = RowAction(title: CargoTitleMenu.search.title) { [weak self] in
                 self?.coordinator.requestChillSearch(query: query)
             }
             let date = notInterested ? (entry.notInterestedAt ?? entry.updatedAt) : entry.updatedAt

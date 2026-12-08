@@ -19,7 +19,7 @@ struct CargoTitleTriviaSection: View {
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let trivia, !trivia.items.isEmpty {
                 content(trivia)
             } else if isLoading {
