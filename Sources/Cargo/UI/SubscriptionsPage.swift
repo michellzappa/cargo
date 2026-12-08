@@ -5,15 +5,15 @@ import CargoRemoteKit
 /// episode of a followed series (`CargoCoordinator+EpisodeFetch`); Check Now
 /// runs the same fetch at once.
 final class SubscriptionsPageViewController: PageViewController {
-    private enum Filter: Int {
-        case all, series, feeds
+    private var filter = CargoFollowingFilter(rawValue: UserDefaults.standard.string(forKey: "cargo.following.filter") ?? "") ?? .all {
+        didSet { UserDefaults.standard.set(filter.rawValue, forKey: "cargo.following.filter") }
     }
 
-    private var filter = Filter.all
-
     private lazy var filterControl: NSSegmentedControl = {
-        let control = modernFilterSegments(labels: ["All", "Series", "Feeds"], action: #selector(filterChanged(_:)))
-        control.selectedSegment = filter.rawValue
+        let control = modernFilterSegments(
+            labels: CargoFollowingFilter.allCases.map(\.title), action: #selector(filterChanged(_:))
+        )
+        control.selectedSegment = CargoFollowingFilter.allCases.firstIndex(of: filter) ?? 0
         return control
     }()
 
@@ -50,71 +50,48 @@ final class SubscriptionsPageViewController: PageViewController {
     }
 
     @objc private func filterChanged(_ sender: NSSegmentedControl) {
-        filter = Filter(rawValue: sender.selectedSegment) ?? .all
+        let cases = CargoFollowingFilter.allCases
+        filter = cases.indices.contains(sender.selectedSegment) ? cases[sender.selectedSegment] : .all
         reload()
     }
 
+    /// The sections and rows come from `CargoFollowingList` and the row presentations in CargoRemoteKit.
     override func sections() -> [ListSection] {
-        let subscriptions = coordinator.dashboardState.subscriptions
+        let state = coordinator.dashboardState
+        let subscriptions = state.subscriptions
             .filter { !coordinator.undoQueue.hides(.subscription($0.id)) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        let series = subscriptions.filter { $0.imdbID != nil }
-        let feeds = subscriptions.filter { $0.feedURL != nil }
-        var result: [ListSection] = []
-        let schedule = coordinator.dashboardSubscriptionSchedule
-        let byID = Dictionary(uniqueKeysWithValues: series.map { ($0.id, $0) })
-        let upcoming = schedule.filter { $0.isUpcoming && byID[$0.subscriptionID] != nil }
-        let scheduledIDs = Set(upcoming.map(\.subscriptionID))
-        if filter != .feeds, !upcoming.isEmpty {
-            result.append(ListSection(title: "Upcoming", rows: upcoming.map { scheduleRow($0, subscription: byID[$0.subscriptionID]) }))
+        let byID = Dictionary(subscriptions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ledger = state.episodeLedger.map(CargoRemoteEpisodeLedgerEntry.init)
+        return CargoFollowingList.sections(
+            subscriptions: subscriptions.map(CargoRemoteSubscription.init),
+            schedule: coordinator.dashboardSubscriptionSchedule,
+            filter: filter
+        ).map { section in
+            ListSection(title: section.section.title, rows: section.rows.compactMap { row in
+                guard let subscription = byID[row.id] else { return nil }
+                if let entry = row.schedule { return scheduleRow(entry, subscription: subscription) }
+                return self.row(for: subscription, wire: row.subscription, ledger: ledger)
+            })
         }
-        let remaining = series.filter { !scheduledIDs.contains($0.id) }
-        if filter != .feeds, !remaining.isEmpty {
-            result.append(ListSection(title: "Following", rows: remaining.map { subscription in
-                guard let entry = schedule.first(where: { $0.subscriptionID == subscription.id }) else { return row(for: subscription) }
-                return scheduleRow(entry, subscription: subscription)
-            }))
-        }
-        if filter != .series, !feeds.isEmpty {
-            result.append(ListSection(title: "Feeds", rows: feeds.map(row)))
-        }
-        return result
     }
 
-    private func scheduleRow(_ entry: CargoRemoteSubscriptionSchedule, subscription: Subscription?) -> ListRow {
-        var title = entry.title
-        if let year = entry.year { title += " (\(year))" }
-        var episode = "No upcoming episode reported"
-        if let season = entry.season, let number = entry.episode {
-            episode = CargoEpisodeCode.text(season: season, episode: number)
-            if let episodeTitle = entry.episodeTitle, !episodeTitle.isEmpty { episode += " · \(episodeTitle)" }
-        } else if entry.showStatus?.localizedCaseInsensitiveContains("ended") == true {
-            episode = "No upcoming episode · Ended"
-        }
-        let airDate = entry.airDate ?? "Air date not announced"
-        var details = [episode, "\(entry.status.badge.text) · \(airDate)"]
-        if let updatedAt = entry.scheduleUpdatedAt {
-            let stale = Date().timeIntervalSince(updatedAt) > 6 * 60 * 60
-            details.append("\(stale ? "Stale schedule" : "Updated") \(Formatters.dateTime.string(from: updatedAt))")
-        } else {
-            details.append("Schedule unavailable")
-        }
-        let badge = entry.badge
+    private func scheduleRow(_ entry: CargoRemoteSubscriptionSchedule, subscription: Subscription) -> ListRow {
+        let presentation = CargoScheduleRowPresentation(entry)
         let posterURL = entry.posterURL.flatMap(URL.init(string:))
         let open = seriesAction(
             title: entry.title, year: entry.year, imdbID: entry.imdbID, tmdbID: entry.tmdbID,
             posterURL: posterURL
         )
-        let actions = [open] + (subscription.map(menuActions(for:)) ?? [])
         return ListRow(
             id: "schedule-\(entry.subscriptionID.uuidString)",
-            title: title,
-            details: details,
-            badge: badge,
+            title: presentation.title,
+            details: [presentation.episodeLine, presentation.airDateLine, presentation.freshness.text],
+            badge: presentation.badge,
             thumbnail: posterURL,
             reservesPosterSlot: true,
             primaryAction: open,
-            menuActions: actions
+            menuActions: [open] + menuActions(for: subscription)
         )
     }
 
@@ -127,38 +104,23 @@ final class SubscriptionsPageViewController: PageViewController {
         run { try await self.coordinator.checkSubscriptionsFromDashboard(id: nil) }
     }
 
-    private func row(for subscription: Subscription) -> ListRow {
-        var details: [String] = []
-        var title = subscription.title
+    private func row(
+        for subscription: Subscription, wire: CargoRemoteSubscription, ledger: [CargoRemoteEpisodeLedgerEntry]
+    ) -> ListRow {
+        let presentation = CargoSubscriptionRowPresentation(wire, ledger: ledger)
         let posterURL = coordinator.posterURL(for: subscription)
         let open: RowAction?
         switch subscription.kind {
         case .series(let imdbID, let tmdbID, let name, let year):
             open = seriesAction(title: name, year: year, imdbID: imdbID, tmdbID: tmdbID, posterURL: posterURL)
-            if let year { title += " (\(year))" }
-            details.append("Series · \(subscription.backfill.displayName) · added \(Formatters.date.string(from: subscription.createdAt))")
-        case .feed(_, _, let keywords, let unwanted):
+        case .feed:
             open = nil
-            let backfill = subscription.backfill == .newOnly ? "New items only" : subscription.backfill.displayName
-            var line = "Feed · \(backfill)"
-            if !keywords.isEmpty { line += " · must match \(keywords.joined(separator: ", "))" }
-            if !unwanted.isEmpty { line += " · skips \(unwanted.joined(separator: ", "))" }
-            details.append(line)
         }
-        let ledger = ledgerSummary(for: subscription)
-        let checked = subscription.lastCheckedAt.map { "Last checked \(Formatters.dateTime.string(from: $0))" } ?? "Not checked yet"
-        details.append(ledger.isEmpty ? checked : "\(checked) · \(ledger)")
-        if let error = subscription.lastError, !error.isEmpty {
-            details.append(error)
-        }
-
-        let badge = StatusBadge.following(paused: subscription.paused, lastError: subscription.lastError)
-
         return ListRow(
             id: subscription.id.uuidString,
-            title: title,
-            details: details,
-            badge: badge,
+            title: presentation.title,
+            details: [presentation.detail, presentation.checked.text, presentation.error].compactMap { $0 },
+            badge: presentation.badge,
             thumbnail: posterURL,
             reservesPosterSlot: subscription.tmdbID != nil,
             primaryAction: open,
@@ -175,21 +137,6 @@ final class SubscriptionsPageViewController: PageViewController {
                 externalURL: nil, searchQuery: year.map { "\(title) \($0)" } ?? title, imdbLiteKey: key
             ))
         }
-    }
-
-    /// "4 episodes · 1 sent" from the ledger entries that belong to this subscription.
-    private func ledgerSummary(for subscription: Subscription) -> String {
-        let entries = coordinator.dashboardState.episodeLedger.filter { entry in
-            entry.subscriptionID == subscription.id
-                || (subscription.imdbID.map(EpisodeLedgerEntry.normalizeIMDbID) == EpisodeLedgerEntry.normalizeIMDbID(entry.imdbID))
-        }
-        guard !entries.isEmpty else { return "" }
-        var parts = ["\(entries.count) episode\(entries.count == 1 ? "" : "s")"]
-        let counts = Dictionary(grouping: entries, by: \.state).mapValues(\.count)
-        for state in EpisodeLedgerState.allCases {
-            if let count = counts[state], count > 0 { parts.append("\(count) \(state.displayName.lowercased())") }
-        }
-        return parts.joined(separator: " · ")
     }
 
     private func menuActions(for subscription: Subscription) -> [RowAction] {

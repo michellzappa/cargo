@@ -176,7 +176,7 @@ final class CargoSeasonsEpisodesView: NSView {
         for summary: CargoIMDbLiteSeasonSummary,
         ownedEpisodes: Set<Int>?
     ) -> String {
-        let base = summary.seasonNumber == 0 ? "Specials" : "Season \(summary.seasonNumber)"
+        let base = CargoEpisodeCode.seasonName(summary.seasonNumber)
         if let ownership = episodeOwnership(for: summary, ownedEpisodes: ownedEpisodes) {
             return "\(base) (\(ownership))"
         }
@@ -289,7 +289,9 @@ final class CargoSeasonsEpisodesView: NSView {
         let bodyView: NSView
         if let selectedSeasonNumber, let season = seasonCache[selectedSeasonNumber] {
             if season.episodes.isEmpty {
-                bodyView = makeEmptyStateView(message: "No episodes listed for Season \(selectedSeasonNumber).")
+                bodyView = makeEmptyStateView(
+                    message: CargoEmptyState.make(.seasonEpisodes, CargoEmptyContext(season: selectedSeasonNumber)).title
+                )
             } else {
                 let stack = NSStackView()
                 stack.orientation = .vertical
@@ -323,7 +325,7 @@ final class CargoSeasonsEpisodesView: NSView {
         } else if let error = loadError, error.season == selectedSeasonNumber {
             bodyView = makeErrorView(seasonNumber: error.season, message: error.message)
         } else {
-            bodyView = makeEmptyStateView(message: "Select a season to view episodes.")
+            bodyView = makeEmptyStateView(message: CargoEmptyState.make(.noSeason).title)
         }
 
         contentContainer.addSubview(bodyView)
@@ -342,7 +344,7 @@ final class CargoSeasonsEpisodesView: NSView {
         spinner.translatesAutoresizingMaskIntoConstraints = false
         spinner.startAnimation(nil)
 
-        let label = Theme.label("Loading Season \(seasonNumber)…", style: .detail, color: .secondaryLabelColor)
+        let label = Theme.label(CargoEmptyState.loadingSeason(seasonNumber), style: .detail, color: .secondaryLabelColor)
 
         let stack = NSStackView(views: [spinner, label])
         stack.orientation = .horizontal
@@ -357,7 +359,7 @@ final class CargoSeasonsEpisodesView: NSView {
         let container = SeasonCardView()
 
         let messageLabel = Theme.label(
-            "\(CargoErrorCopy.couldntLoad("Season \(seasonNumber)")): \(message)",
+            "\(CargoErrorCopy.couldntLoad(CargoEpisodeCode.seasonName(seasonNumber))): \(message)",
             style: .detail,
             color: .secondaryLabelColor,
             wraps: true

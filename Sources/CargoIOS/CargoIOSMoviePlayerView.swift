@@ -91,7 +91,7 @@ private struct CargoMoviePlaybackPresentation: ViewModifier {
                     .id(loaded.id)
                 }
             }
-            .alert("Can’t Start Playback", isPresented: Binding(
+            .alert(CargoErrorCopy.cantStartPlayback, isPresented: Binding(
                 get: { error != nil },
                 set: { if !$0 { error = nil } }
             )) {
@@ -246,7 +246,7 @@ struct CargoIOSMoviePlayerView: View {
                     }
             }
             if let failure {
-                ContentUnavailableView("Can’t Start Playback", systemImage: "exclamationmark.triangle", description: Text(failure))
+                ContentUnavailableView(CargoErrorCopy.cantStartPlayback, systemImage: "exclamationmark.triangle", description: Text(failure))
                     .background(Color.black)
             } else if resumeFailed {
                 VStack(spacing: 12) {

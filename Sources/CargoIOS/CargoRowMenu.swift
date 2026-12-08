@@ -2,13 +2,13 @@ import SwiftUI
 import UIKit
 import CargoRemoteKit
 
+/// The detail page of a release: the chips as one line and the numbers, from `CargoReleaseDisplay`.
 func releaseDetails(_ release: CargoRemoteSearchResult) -> CargoTitleDetail {
-    let info = release.releaseInfo
-    let traits = [release.indexer, info?.resolution, info?.quality, info?.source, info?.codec]
-        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    let traits = [CargoReleaseDisplay.sourceLine(release), CargoReleaseDisplay.chipLine(release)]
+        .filter { !$0.isEmpty }.joined(separator: CargoTitleLine.separator)
     return CargoTitleDetail(
         id: "release-\(release.id)", title: release.title, subtitle: traits, posterURL: nil, rating: nil, overview: nil,
-        metadataLine: "\(release.seeders) seeders · \(ByteCountFormatter.string(fromByteCount: release.size, countStyle: .file))",
+        metadataLine: CargoReleaseDisplay.numbersLine(release),
         action: nil, subscribeSeries: nil,
         episodes: [], imdbLiteKey: release.imdbID
     )

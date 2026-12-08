@@ -1099,22 +1099,13 @@ final class WatchlistPageViewController: PageViewController {
 
     private lazy var viewModeControl: NSSegmentedControl = viewModeToggle(selected: viewMode.rawValue, action: #selector(viewModeChanged(_:)))
 
-    enum Sort: String, CaseIterable {
-        case added, year, title, status
-        var label: String {
-            switch self {
-            case .added: "Recently Added"
-            case .year: "Year"
-            case .title: "Title"
-            case .status: "Status"
-            }
-        }
-        static let defaultsKey = "cargo.watchlist.sort"
-    }
+    /// The sorts and the tabs come from `CargoWatchlistSort` and `CargoWatchlistFilter`, as on the iPhone.
+    private static let sortKey = "cargo.watchlist.sort"
+    private static let filterKey = "cargo.watchlist.filter"
 
-    private var sort: Sort = Sort(rawValue: UserDefaults.standard.string(forKey: Sort.defaultsKey) ?? "") ?? .added {
+    private var sort = CargoWatchlistSort(rawValue: UserDefaults.standard.string(forKey: WatchlistPageViewController.sortKey) ?? "") ?? .added {
         didSet {
-            UserDefaults.standard.set(sort.rawValue, forKey: Sort.defaultsKey)
+            UserDefaults.standard.set(sort.rawValue, forKey: Self.sortKey)
             reload()
         }
     }
@@ -1129,25 +1120,9 @@ final class WatchlistPageViewController: PageViewController {
         }
     }
 
-    /// The tabs above the list, by where a title is in the pipeline.
-    enum Filter: Int, CaseIterable {
-        case all, wanted, onPutIO, inLibrary, onMyServices, notOnMyServices
-        var label: String {
-            switch self {
-            case .all: "All"
-            case .wanted: "Wanted"
-            case .onPutIO: "On Put.io"
-            case .inLibrary: "In Library"
-            case .onMyServices: "On My Services"
-            case .notOnMyServices: "Not on My Services"
-            }
-        }
-        static let defaultsKey = "cargo.watchlist.tab"
-    }
-
-    private var filter: Filter = Filter(rawValue: UserDefaults.standard.integer(forKey: Filter.defaultsKey)) ?? .all {
+    private var filter = CargoWatchlistFilter(rawValue: UserDefaults.standard.string(forKey: WatchlistPageViewController.filterKey) ?? "") ?? .all {
         didSet {
-            UserDefaults.standard.set(filter.rawValue, forKey: Filter.defaultsKey)
+            UserDefaults.standard.set(filter.rawValue, forKey: Self.filterKey)
             reload()
         }
     }
@@ -1155,8 +1130,8 @@ final class WatchlistPageViewController: PageViewController {
     override func leadingAccessoryView() -> NSView? {
         let scopeControl = modernFilterSegments(labels: ["To Watch", "Watched", "Not Interested"], action: #selector(scopeChanged(_:)))
         scopeControl.selectedSegment = scope.rawValue
-        let control = modernFilterSegments(labels: Filter.allCases.map(\.label), action: #selector(filterChanged(_:)))
-        control.selectedSegment = filter.rawValue
+        let control = modernFilterSegments(labels: CargoWatchlistFilter.allCases.map(\.title), action: #selector(filterChanged(_:)))
+        control.selectedSegment = CargoWatchlistFilter.allCases.firstIndex(of: filter) ?? 0
         statusFilterControl = control
         control.isHidden = scope != .toWatch
         let stack = NSStackView(views: [clearSearchButton, scopeControl, control])
@@ -1223,14 +1198,15 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     @objc private func filterChanged(_ sender: NSSegmentedControl) {
-        filter = Filter(rawValue: sender.selectedSegment) ?? .all
+        let cases = CargoWatchlistFilter.allCases
+        filter = cases.indices.contains(sender.selectedSegment) ? cases[sender.selectedSegment] : .all
     }
 
     private func sortPopup() -> NSPopUpButton {
         sortPullDown(
-            options: Sort.allCases.map { ($0.rawValue, $0.label) },
+            options: CargoWatchlistSort.allCases.map { ($0.rawValue, $0.title) },
             current: { [weak self] in self?.sort.rawValue ?? "" },
-            onPick: { [weak self] raw in if let next = Sort(rawValue: raw) { self?.sort = next } }
+            onPick: { [weak self] raw in if let next = CargoWatchlistSort(rawValue: raw) { self?.sort = next } }
         )
     }
 
@@ -1303,24 +1279,17 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     private func sorted(_ items: [IMDbWatchlistItem], state: CargoState) -> [IMDbWatchlistItem] {
-        let byTitle: (IMDbWatchlistItem, IMDbWatchlistItem) -> Bool = {
-            $0.title.localizedStandardCompare($1.title) == .orderedAscending
-        }
-        switch sort {
-        case .added:
-            // Newest first, as IMDb shows it; undated items last.
-            return items.sorted { ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast) }
-        case .year:
-            return items.sorted { ($0.year ?? 0, $1.title) > ($1.year ?? 0, $0.title) }
-        case .title:
-            return items.sorted(by: byTitle)
-        case .status:
-            return items.sorted {
-                let a = progress(for: $0, state: state).step.journeyOrder
-                let b = progress(for: $1, state: state).step.journeyOrder
-                return a == b ? byTitle($0, $1) : a < b
-            }
-        }
+        sort.ordered(
+            items, added: { $0.addedAt }, year: { $0.year }, title: { $0.title }, progress: { self.progress(for: $0, state: state) }
+        )
+    }
+
+    /// The progress of a title saved in Cargo, from its title state.
+    private func savedProgress(_ bookmark: CargoIMDbLiteBookmark) -> CargoWatchlistProgress {
+        CargoWatchlistProgress.saved(
+            isInLibrary: bookmark.title.libraryItemID != nil,
+            stage: coordinator.titleState(for: bookmark.title.personalTitle)?.stage
+        )
     }
 
     override var subtitle: String {
@@ -1385,17 +1354,7 @@ final class WatchlistPageViewController: PageViewController {
                 if !coordinator.isVisibleOnWatchlist(bookmark.title.personalTitle) { return false }
                 if coordinator.undoQueue.hides(.leaveToWatch(bookmark.title.personalTitle.listKey)) { return false }
                 let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, bookmark: bookmark)
-                let inLibrary = bookmark.title.libraryItemID != nil
-                switch filter {
-                case .all: return matchesSearch
-                case .wanted: return matchesSearch && !inLibrary
-                case .onPutIO: return false
-                case .inLibrary: return matchesSearch && inLibrary
-                case .onMyServices: return matchesSearch && serviceStatus(of: bookmark) == .onMine
-                case .notOnMyServices:
-                    guard let status = serviceStatus(of: bookmark) else { return false }
-                    return matchesSearch && status != .onMine
-                }
+                return matchesSearch && filter.matches(savedProgress(bookmark), service: serviceStatus(of: bookmark))
             }
         )
         if !visibleSaved.isEmpty {
@@ -1426,6 +1385,7 @@ final class WatchlistPageViewController: PageViewController {
                     id: "saved-\(bookmark.id)",
                     title: hit.year.map { "\(hit.title) (\($0))" } ?? hit.title,
                     details: [savedDetail],
+                    badge: savedProgress(bookmark).rowBadge,
                     thumbnail: hit.posterURL.flatMap(URL.init(string:)),
                     marks: coordinator.titleMarks(for: hit.personalTitle, inLibrary: hit.libraryItemID != nil),
                     primaryAction: open,
@@ -1441,14 +1401,7 @@ final class WatchlistPageViewController: PageViewController {
             if !coordinator.isVisibleOnWatchlist(personal) { return false }
             if coordinator.undoQueue.hides(.leaveToWatch(personal.listKey)) { return false }
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
-            let progress = progress(for: item, state: state)
-            switch filter {
-            case .all: return matchesSearch
-            case .wanted: return matchesSearch && progress == .wanted
-            case .onPutIO: return matchesSearch && progress.isOnItsWay
-            case .inLibrary: return matchesSearch && progress == .inLibrary
-            case .onMyServices, .notOnMyServices: return false
-            }
+            return matchesSearch && filter.matches(progress(for: item, state: state), service: nil)
         }
         let rows = sorted(visible, state: state).map { item -> ListRow in
             let chillQuery = item.year.map { "\(item.title) \($0)" } ?? item.title
@@ -1493,11 +1446,11 @@ final class WatchlistPageViewController: PageViewController {
             !coordinator.undoQueue.hides(.leaveWatched($0.title.listKey))
                 && (searchQuery.isEmpty || $0.title.title.localizedCaseInsensitiveContains(searchQuery))
         }
-        switch sort {
-        case .year: entries.sort { ($0.title.year ?? 0) > ($1.title.year ?? 0) }
-        case .title: entries.sort { $0.title.title.localizedStandardCompare($1.title.title) == .orderedAscending }
-        case .added, .status: break
-        }
+        // The Watched and Not Interested lists have no pipeline, so Status sorts by title.
+        entries = sort.ordered(
+            entries, added: { notInterested ? ($0.notInterestedAt ?? $0.updatedAt) : $0.updatedAt },
+            year: { $0.title.year }, title: { $0.title.title }, progress: { _ in .wanted }
+        )
         return entries.map { entry in
             let title = entry.title
             let poster = (title.posterURL ?? state.knownPoster(for: title)).flatMap(URL.init(string:))
@@ -1530,23 +1483,10 @@ final class WatchlistPageViewController: PageViewController {
     }
 
     private func sortedSaved(_ bookmarks: [CargoIMDbLiteBookmark]) -> [CargoIMDbLiteBookmark] {
-        let byTitle: (CargoIMDbLiteBookmark, CargoIMDbLiteBookmark) -> Bool = {
-            $0.title.title.localizedStandardCompare($1.title.title) == .orderedAscending
-        }
-        switch sort {
-        case .added:
-            return bookmarks.sorted { $0.savedAt > $1.savedAt }
-        case .year:
-            return bookmarks.sorted { ($0.title.year ?? 0, $1.title.title) > ($1.title.year ?? 0, $0.title.title) }
-        case .title:
-            return bookmarks.sorted(by: byTitle)
-        case .status:
-            return bookmarks.sorted {
-                let left = $0.title.libraryItemID == nil ? 0 : 1
-                let right = $1.title.libraryItemID == nil ? 0 : 1
-                return left == right ? byTitle($0, $1) : left < right
-            }
-        }
+        sort.ordered(
+            bookmarks, added: { $0.savedAt }, year: { $0.title.year }, title: { $0.title.title },
+            progress: { self.savedProgress($0) }
+        )
     }
 
     private static func matchesSearch(_ query: String, bookmark: CargoIMDbLiteBookmark) -> Bool {
@@ -1612,23 +1552,22 @@ final class LibraryPageViewController: PageViewController {
         }
     }
 
-    /// The tabs above the list.
+    /// The tabs above the list. Unmatched is a Show Only check of the filter menu (`CargoLibraryCheck`).
     enum Tab: Int, CaseIterable {
-        case movies, shows, unmatched
+        case movies, shows
         var label: String {
             switch self {
             case .movies: "Movies"
             case .shows: "TV Shows"
-            case .unmatched: "Unmatched"
             }
         }
-        /// The old key stored an index that included the removed tabs. The new key stores the name, so an old or unknown value, such as "all", falls back to Movies.
+        /// The old key stored an index that included the removed tabs. The new key stores the name, so an old or
+        /// unknown value, such as "all" or "unmatched", falls back to Movies.
         static let defaultsKey = "cargo.library.tabName"
         var storedName: String {
             switch self {
             case .movies: "movies"
             case .shows: "shows"
-            case .unmatched: "unmatched"
             }
         }
         static func stored(_ name: String?) -> Tab {
@@ -1683,20 +1622,29 @@ final class LibraryPageViewController: PageViewController {
 
     private var libraryShelves: [CargoShelf] { coordinator.dashboardState.settings.shelves }
 
-    /// Unmatched shows only while some local title has no TMDB match.
-    private var hasUnmatched: Bool {
-        guard !coordinator.isRemoteClientMode else { return false }
-        let state = coordinator.dashboardState
-        return state.libraryItems.contains { $0.kind != .video && state.metadata[$0.id] == nil }
+    /// Hide Watched and the Show Only check, the same filter menu as the iPhone (`CargoLibraryFilter`).
+    private var libraryFilter = CargoLibraryFilter(
+        hideWatched: UserDefaults.standard.bool(forKey: "cargo.library.hideWatched"),
+        check: UserDefaults.standard.string(forKey: "cargo.library.check").flatMap(CargoLibraryCheck.init(rawValue:))
+    ) {
+        didSet {
+            UserDefaults.standard.set(libraryFilter.hideWatched, forKey: "cargo.library.hideWatched")
+            UserDefaults.standard.set(libraryFilter.check?.rawValue, forKey: "cargo.library.check")
+            reload()
+        }
     }
 
-    /// The pop-up lists the shelves: Movies, TV Shows, each custom shelf, then Unmatched when it has titles.
+    private lazy var filterButton = LibraryFilterPullDownButton(
+        current: { [weak self] in self?.libraryFilter ?? CargoLibraryFilter() },
+        onChange: { [weak self] in self?.libraryFilter = $0 }
+    )
+
+    /// The pop-up lists the shelves: Movies, TV Shows, then each custom shelf.
     private func shelfMenuEntries() -> [(key: String, title: String, symbol: String)] {
         var entries: [(String, String, String)] = [
             ("movies", Tab.movies.label, CargoShelf.moviesSymbol), ("shows", Tab.shows.label, CargoShelf.tvSymbol)
         ]
         entries += libraryShelves.map { ("shelf:" + $0.id, $0.name, $0.displaySymbol) }
-        if hasUnmatched { entries.append(("unmatched", Tab.unmatched.label, "questionmark.square.dashed")) }
         return entries
     }
 
@@ -1707,16 +1655,14 @@ final class LibraryPageViewController: PageViewController {
 
     private func syncTabControl() {
         guard let control = tabControl else { return }
-        // A removed shelf or an empty Unmatched list falls back to Movies.
+        // A removed shelf falls back to Movies.
         if let id = selectedShelfID, !libraryShelves.contains(where: { $0.id == id }) { selectedShelfID = nil }
-        if selectedShelfID == nil, tab == .unmatched, !hasUnmatched { tab = .movies }
         let entries = shelfMenuEntries()
         let signature = entries.map { $0.key + "|" + $0.title + "|" + $0.symbol }
         if signature != tabControlSignature {
             tabControlSignature = signature
             control.removeAllItems()
             for entry in entries {
-                if entry.key == "unmatched" { control.menu?.addItem(.separator()) }
                 control.addItem(withTitle: entry.title)
                 control.lastItem?.representedObject = entry.key
                 control.lastItem?.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
@@ -1874,6 +1820,7 @@ final class LibraryPageViewController: PageViewController {
 
     override var emptyState: EmptyState {
         EmptyState(.library, CargoEmptyContext(
+            isFiltered: libraryFilter.isActive || !searchQuery.isEmpty,
             isRemote: coordinator.isRemoteClientMode, hasLibraryRoot: coordinator.state.settings.hasLibraryRoot
         ))
     }
@@ -2015,7 +1962,7 @@ final class LibraryPageViewController: PageViewController {
             current: { [weak self] in self?.currentSortKey() ?? "" },
             onPick: { [weak self] raw in self?.pickSort(raw) }
         )
-        let stack = NSStackView(views: [pendingTrashButton, channelControl, viewModeControl, popup])
+        let stack = NSStackView(views: [pendingTrashButton, channelControl, filterButton, viewModeControl, popup])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
@@ -2027,6 +1974,7 @@ final class LibraryPageViewController: PageViewController {
         syncChannelControl()
         viewModeControl.selectedSegment = viewMode.rawValue
         pendingTrashButton.isHidden = coordinator.dashboardPendingLibraryTrash.isEmpty
+        filterButton.refreshFace()
         refreshHeaderLayout()
     }
 
@@ -2156,37 +2104,18 @@ final class LibraryPageViewController: PageViewController {
         func row(_ item: LibraryItem) -> ListRow {
             let meta = state.metadata[item.id]
             let url = root.appendingPathComponent(item.relativePath)
-            let missing = coordinator.missingEpisodes(for: item)
-            var details: [String] = []
-            var badge: StatusBadge?
-            var primary: RowAction?
-            if meta == nil, coordinator.hasTMDBKey, item.kind != .video {
-                let missed = state.metadataMisses[item.id] != nil
-                badge = missed ? .unmatched : .notLookedUp
-            }
-            switch item.kind {
-            case .video:
-                details.append(videoDetail(item))
-            case .movie:
-                let subs = SubtitleService.hasSubtitle(url) ? " · subtitles" : ""
-                details.append("\(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))\(subs)")
-            case .show:
-                details.append("\(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))")
-                if let counts = meta?.episodeCounts, !counts.isEmpty {
-                    // Completeness per season.
-                    if missing.isEmpty {
-                        badge = .complete
-                    } else {
-                        badge = .incomplete
-                        details.append(missing.keys.sorted().map { season in
-                            "Season \(season) · \(item.episodes[season]?.count ?? 0) of \(counts[season] ?? 0)"
-                        }.joined(separator: "  ·  "))
-                        primary = RowAction(title: "Find on Put.io") { [weak self] in
-                            self?.findMissing(for: item)
-                        }
-                    }
-                }
-            }
+            let wire = CargoRemoteLibraryItem(item, metadata: meta)
+            // The detail line, the notes and the badge are the shared Library row (`CargoLibraryRowPresentation`).
+            let presentation = CargoLibraryRowPresentation(
+                wire,
+                pendingTrash: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id },
+                cleanup: cleanup, health: health,
+                lookedUp: coordinator.hasTMDBKey ? state.metadataMisses[item.id] != nil : nil,
+                now: now
+            )
+            let primary: RowAction? = wire.isIncomplete
+                ? RowAction(title: "Find on Put.io") { [weak self] in self?.findMissing(for: item) }
+                : nil
             let reveal = RowAction(title: "Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             let openDetail = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
@@ -2227,21 +2156,12 @@ final class LibraryPageViewController: PageViewController {
             }) }
             menu.append(copyAction("Copy Path", url.path))
             menu.append(contentsOf: shelfMoveActions(for: item))
-            let healthParts = healthParts(for: item, report: health)
-            details.append(contentsOf: healthParts.details)
-            menu.insert(contentsOf: healthParts.actions, at: 0)
-            if let healthBadge = healthParts.badge { badge = healthBadge }
-            if let leaving = cleanup?.badgeLabel(forLibraryItem: item.id, now: now) {
-                badge = leaving
-            }
-            if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
-                badge = pending.status.badge
-            }
+            menu.insert(contentsOf: healthActions(for: item, report: health), at: 0)
             return ListRow(
                 id: item.id,
                 title: item.displayTitle,
-                details: details,
-                badge: badge,
+                details: [presentation.detail] + presentation.notes,
+                badge: presentation.badge,
                 thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
                 isWideThumbnail: item.kind == .video,
                 marks: coordinator.titleMarks(for: personal),
@@ -2249,39 +2169,45 @@ final class LibraryPageViewController: PageViewController {
                 menuActions: menu
             )
         }
-        let visible = state.libraryItems.filter { item in
-            guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
-            let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
-            guard matchesSearch else { return false }
-            if let shelfID = selectedShelfID { return item.shelfID == shelfID }
-            switch tab {
-            case .movies: return item.kind == .movie && item.shelfID == nil
-            case .shows: return item.kind == .show && item.shelfID == nil
-            case .unmatched: return item.kind != .video && state.metadata[item.id] == nil
-            }
-        }
+        let visible = filteredItems(state: state, now: now)
         if selectedShelfID != nil {
-            return shelfSections(sorted(visible), row: row)
+            return shelfSections(ordered(visible), row: row)
         }
-        // Documentaries and other shelves sit apart from fiction.
-        let builtIn = visible.filter { $0.shelfID == nil }
-        let movies = sorted(builtIn.filter { $0.kind == .movie }).map(row)
-        let shows = sorted(builtIn.filter { $0.kind == .show }).map(row)
-        let shelfSections = libraryShelves.compactMap { shelf -> ListSection? in
-            let rows = sorted(visible.filter { $0.shelfID == shelf.id }, shelfID: shelf.id).map(row)
-            return rows.isEmpty ? nil : ListSection(title: shelf.name, rows: rows)
-        }
-        if tab == .movies { return [ListSection(rows: movies)] }
-        if tab == .shows { return [ListSection(rows: shows)] }
-        if tab == .unmatched, movies.isEmpty || shows.isEmpty, shelfSections.isEmpty { return [ListSection(rows: movies + shows)] }
-        return [ListSection(title: "Movies", rows: movies), ListSection(title: "TV Shows", rows: shows)] + shelfSections
+        return [ListSection(rows: ordered(visible).map(row))]
     }
 
-    /// `Channel · 4:05 · size · added date`. The channel and length text are the shared video line.
-    private func videoDetail(_ item: LibraryItem) -> String {
-        let seconds = item.durationSeconds ?? CargoLocalVideoArt.shared.entry(forPath: item.relativePath)?.durationSeconds
-        let length = seconds.map { " · " + CargoYouTubeDuration.clock(seconds: $0) } ?? ""
-        return "\(item.channel ?? "YouTube")\(length) · \(Formatters.bytes(item.sizeBytes)) · added \(Formatters.date.string(from: item.addedAt))"
+    /// The items of the tab or shelf on screen, after the search and the filter menu
+    /// (`CargoLibraryFilter`). Under Leaving Soon the title that leaves first comes first.
+    private func filteredItems(state: CargoState, now: Date) -> [LibraryItem] {
+        let health = coordinator.dashboardFileHealth
+        let leaving = coordinator.dashboardLibraryCleanup?.leavingSoon(at: now) ?? []
+        let leavingIDs = Set(leaving.map(\.id))
+        return state.libraryItems.filter { item in
+            guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
+            guard searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item) else { return false }
+            let inScope: Bool
+            if let shelfID = selectedShelfID {
+                inScope = item.shelfID == shelfID
+            } else {
+                inScope = item.shelfID == nil && item.kind == (tab == .movies ? .movie : .show)
+            }
+            guard inScope else { return false }
+            guard libraryFilter.isActive else { return true }
+            let wire = CargoRemoteLibraryItem(item, metadata: state.metadata[item.id])
+            return libraryFilter.includes(wire, leavingSoonIDs: leavingIDs, health: health) {
+                CargoTitleVisibility.showsWhenHidingWatched(
+                    wire, state: coordinator.titleState(for: wire.personalTitle), catalog: state.personalCatalog
+                )
+            }
+        }
+    }
+
+    /// The Mac sort, or under Leaving Soon the order of the clean-up.
+    private func ordered(_ items: [LibraryItem], shelfID: String? = nil) -> [LibraryItem] {
+        libraryFilter.ordered(
+            sorted(items, shelfID: shelfID), id: \.id,
+            leavingSoon: coordinator.dashboardLibraryCleanup?.leavingSoon(at: Date()) ?? []
+        )
     }
 
     /// YouTube's thumbnail, or for a local video the frame the resident made (a file on this Mac).
@@ -2314,24 +2240,15 @@ final class LibraryPageViewController: PageViewController {
         let cleanup = coordinator.dashboardLibraryCleanup
         let health = coordinator.dashboardFileHealth
         let now = Date()
-        let visible = state.libraryItems.filter { item in
-            guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
-            let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
-            guard matchesSearch else { return false }
-            if let shelfID = selectedShelfID { return item.shelfID == shelfID }
-            switch tab {
-            case .movies: return item.kind == .movie && item.shelfID == nil
-            case .shows: return item.kind == .show && item.shelfID == nil
-            case .unmatched: return false
-            }
-        }
+        let visible = filteredItems(state: state, now: now)
         let remoteRow: (LibraryItem) -> ListRow = { [self] item in
             let meta = state.metadata[item.id]
-            let detail = item.kind == .video
-                ? videoDetail(item)
-                : item.kind == .movie
-                ? "\(CargoIMDbLiteMediaType.movie.noun) · \(Formatters.bytes(item.sizeBytes)) · \(item.relativePath)"
-                : "\(CargoIMDbLiteMediaType.tv.noun) · \(item.seasonCount) season\(item.seasonCount == 1 ? "" : "s") · \(item.episodeCount) episode\(item.episodeCount == 1 ? "" : "s") · \(item.relativePath)"
+            // The same row as Mac local mode and the iPhone (`CargoLibraryRowPresentation`). It never shows a path.
+            let presentation = CargoLibraryRowPresentation(
+                CargoRemoteLibraryItem(item, metadata: meta),
+                pendingTrash: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id },
+                cleanup: cleanup, health: health, now: now
+            )
             let openDetail = RowAction(title: CargoTitleMenu.open.title) { [weak self] in
                 self?.showDetail(for: item, metadata: meta)
             }
@@ -2339,16 +2256,11 @@ final class LibraryPageViewController: PageViewController {
                 self?.shareLibraryItemInTheater(item, singleEpisode: false)
             }
             let personal = item.personalTitle(metadata: meta)
-            let healthParts = healthParts(for: item, report: health)
             return ListRow(
                 id: item.id,
                 title: item.displayTitle,
-                details: [detail] + healthParts.details,
-                badge: coordinator.dashboardPendingLibraryTrash.first { $0.libraryItemID == item.id }
-                    .map { $0.status.badge }
-                    ?? cleanup?.badgeLabel(forLibraryItem: item.id, now: now)
-                    ?? healthParts.badge
-                    ?? (item.kind == .show ? .residentLibrary : nil),
+                details: [presentation.detail] + presentation.notes,
+                badge: presentation.badge,
                 thumbnail: item.kind == .video ? Self.videoThumbnail(item) : meta?.posterURL,
                 isWideThumbnail: item.kind == .video,
                 marks: coordinator.titleMarks(for: personal),
@@ -2364,19 +2276,19 @@ final class LibraryPageViewController: PageViewController {
                         named: [.follow: subscriptionAction(for: meta, personal: personal)]
                     )) + [copyAction("Copy Relative Path", item.relativePath)]
                     + shelfMoveActions(for: item)
-                    + healthParts.actions
+                    + healthActions(for: item, report: health)
             )
         }
         if selectedShelfID != nil {
-            return shelfSections(sorted(visible), row: remoteRow)
+            return shelfSections(ordered(visible), row: remoteRow)
         }
-        return [ListSection(rows: sorted(visible).map(remoteRow))]
+        return [ListSection(rows: ordered(visible).map(remoteRow))]
     }
 
-    /// The file health badge, lines and actions of one library row (#104). The lines show on every row that has findings.
-    private func healthParts(for item: LibraryItem, report: CargoFileHealthReport?) -> (badge: StatusBadge?, details: [String], actions: [RowAction]) {
+    /// The file health actions of one library row (#104). The badge and the lines come from `CargoLibraryRowPresentation`.
+    private func healthActions(for item: LibraryItem, report: CargoFileHealthReport?) -> [RowAction] {
         let findings = report?.findings(forLibraryItem: item.id) ?? []
-        guard !findings.isEmpty else { return (nil, [], []) }
+        guard !findings.isEmpty else { return [] }
         var actions: [RowAction] = []
         if findings.contains(where: { $0.action == .getAnotherRelease }) {
             let query = item.year.map { "\(item.title) \($0)" } ?? item.title
@@ -2388,8 +2300,7 @@ final class LibraryPageViewController: PageViewController {
                 run { try await self.coordinator.requestLibrarySubtitles(for: item) }
             })
         }
-        let lines = Array(findings.prefix(6)).map(\.line) + (findings.count > 6 ? ["\(findings.count - 6) more"] : [])
-        return (report?.badgeLabel(forLibraryItem: item.id), lines, actions)
+        return actions
     }
 
     private static func matchesSearch(_ query: String, item: LibraryItem) -> Bool {
@@ -2590,9 +2501,9 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
         case .diary:
             return EmptyState(.diary)
         case .year:
-            if let reviewFailure { return EmptyState(symbol: "exclamationmark.triangle", title: "No review", detail: reviewFailure) }
-            if review == nil { return EmptyState(symbol: "chart.bar", title: "Loading the review") }
-            return EmptyState(symbol: "chart.bar", title: "No watches in \(reviewYear)")
+            return EmptyState(.yearReview, CargoEmptyContext(
+                year: reviewYear, isLoading: review == nil, failure: reviewFailure
+            ))
         case .activity:
             return EmptyState(.activity)
         }

@@ -5,15 +5,16 @@ import UniformTypeIdentifiers
 /// Dedicated Theater management page: create expiring screening links for any
 /// local media file, copy links, inspect minimal view/download counts, and revoke.
 final class TheaterPageViewController: PageViewController {
-    private enum Filter: Int {
-        case all, active, ended
+    /// All, Active or Ended, the same filter as the iPhone (`CargoTheaterFilter`).
+    private var filter = CargoTheaterFilter(rawValue: UserDefaults.standard.string(forKey: "cargo.theater.filter") ?? "") ?? .all {
+        didSet { UserDefaults.standard.set(filter.rawValue, forKey: "cargo.theater.filter") }
     }
 
-    private var filter = Filter.all
-
     private lazy var filterControl: NSSegmentedControl = {
-        let control = modernFilterSegments(labels: ["All", "Active", "Ended"], action: #selector(filterChanged(_:)))
-        control.selectedSegment = filter.rawValue
+        let control = modernFilterSegments(
+            labels: CargoTheaterFilter.allCases.map(\.title), action: #selector(filterChanged(_:))
+        )
+        control.selectedSegment = CargoTheaterFilter.allCases.firstIndex(of: filter) ?? 0
         return control
     }()
 
@@ -50,7 +51,8 @@ final class TheaterPageViewController: PageViewController {
 
     override var emptyState: EmptyState {
         EmptyState(.theater, CargoEmptyContext(
-            isRemote: coordinator.isRemoteClientMode, canShareFiles: !coordinator.isRemoteClientMode
+            isRemote: coordinator.isRemoteClientMode, activeOnly: filter == .active,
+            canShareFiles: !coordinator.isRemoteClientMode
         ))
     }
 
@@ -107,7 +109,8 @@ final class TheaterPageViewController: PageViewController {
     }
 
     @objc private func filterChanged(_ sender: NSSegmentedControl) {
-        filter = Filter(rawValue: sender.selectedSegment) ?? .all
+        let cases = CargoTheaterFilter.allCases
+        filter = cases.indices.contains(sender.selectedSegment) ? cases[sender.selectedSegment] : .all
         reload()
     }
 
@@ -176,13 +179,7 @@ final class TheaterPageViewController: PageViewController {
             let remoteShares = (coordinator.remoteClientSession.snapshot?.theaterShares ?? [])
                 .filter { !coordinator.undoQueue.hides(.theaterRecord($0.token)) }
                 .sorted { $0.createdAt > $1.createdAt }
-            let filtered = remoteShares.filter { share in
-                switch filter {
-                case .all: return true
-                case .active: return share.status == .active
-                case .ended: return share.status != .active
-                }
-            }
+            let filtered = remoteShares.filter { filter.matches($0.status) }
             return [ListSection(rows: filtered.map { remoteRow(for: $0, now: now) })]
         }
 
@@ -192,50 +189,14 @@ final class TheaterPageViewController: PageViewController {
 
         let filtered = shares.filter { share in
             let exists = coordinator.resolveFileURL(for: share).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
-            let status = share.status(at: now, fileExists: exists)
-            switch filter {
-            case .all: return true
-            case .active: return status == .active
-            case .ended: return status != .active
-            }
+            return filter.matches(share.status(at: now, fileExists: exists).twin())
         }
         return [ListSection(rows: filtered.map { row(for: $0, now: now) })]
     }
 
     private func remoteRow(for share: CargoRemoteTheaterShare, now: Date) -> ListRow {
-        var stats: [String] = []
-        if let maxViews = share.maxFullViews {
-            stats.append("\(share.fullViews)/\(maxViews) full views")
-        } else {
-            stats.append("\(share.fullViews) full view\(share.fullViews == 1 ? "" : "s")")
-        }
-        if let maxUnique = share.maxUniqueViewers {
-            stats.append("\(share.uniqueViewerCount)/\(maxUnique) viewers")
-        } else if share.uniqueViewerCount > 0 {
-            stats.append("\(share.uniqueViewerCount) viewer\(share.uniqueViewerCount == 1 ? "" : "s")")
-        }
-        stats.append(share.allowDownload ? "\(share.downloads) download\(share.downloads == 1 ? "" : "s")" : "Stream only")
-        if share.blockedViewerAttempts > 0 {
-            stats.append("\(share.blockedViewerAttempts) blocked")
-        }
-
-        let expiryLine: String
-        if let expiresAt = share.expiresAt {
-            if now >= expiresAt {
-                expiryLine = "Expired \(Formatters.dateTime.string(from: expiresAt))"
-            } else {
-                let days = max(1, Int(ceil(expiresAt.timeIntervalSince(now) / 86_400)))
-                expiryLine = days == 1 ? "Expires in 1 day" : "Expires in \(days) days"
-            }
-        } else {
-            expiryLine = "No time expiry"
-        }
-
-        var details = [share.shareURL, ([expiryLine] + stats).joined(separator: " · ")]
-        if let subtitle = share.subtitle, !subtitle.isEmpty {
-            details.insert(subtitle, at: 0)
-        }
-
+        // One detail line and the status badge, the same row as the iPhone (`CargoTheaterShareLine`).
+        let details = [CargoTheaterShareLine.detail(share, now: now), share.shareURL]
         let badge = share.status.badge
 
         let copyLink = RowAction(title: "Copy Link") {
@@ -292,47 +253,9 @@ final class TheaterPageViewController: PageViewController {
         let fileExists = fileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         let status = share.status(at: now, fileExists: fileExists)
         let urlString = coordinator.theaterURLString(for: share)
-
-        var stats: [String] = []
-        if let maxViews = share.maxFullViews {
-            stats.append("\(share.fullViews)/\(maxViews) full views")
-        } else {
-            stats.append("\(share.fullViews) full view\(share.fullViews == 1 ? "" : "s")")
-        }
-        if let maxUnique = share.maxUniqueViewers {
-            stats.append("\(share.uniqueViewerHashes.count)/\(maxUnique) viewers")
-        } else if !share.uniqueViewerHashes.isEmpty {
-            stats.append("\(share.uniqueViewerHashes.count) viewer\(share.uniqueViewerHashes.count == 1 ? "" : "s")")
-        }
-        if share.allowDownload {
-            stats.append("\(share.downloads) download\(share.downloads == 1 ? "" : "s")")
-        } else {
-            stats.append("Stream only")
-        }
-        if share.blockedViewerAttempts > 0 {
-            stats.append("\(share.blockedViewerAttempts) blocked")
-        }
-
-        let expiryLine: String
-        if let expiresAt = share.expiresAt {
-            if now >= expiresAt {
-                expiryLine = "Expired \(Formatters.dateTime.string(from: expiresAt))"
-            } else {
-                let days = max(1, Int(ceil(expiresAt.timeIntervalSince(now) / 86_400)))
-                expiryLine = days == 1 ? "Expires in 1 day" : "Expires in \(days) days"
-            }
-        } else {
-            expiryLine = "No time expiry"
-        }
-
-        var details = [
-            urlString,
-            ([expiryLine] + stats).joined(separator: " · ")
-        ]
-        if let subtitle = share.subtitle, !subtitle.isEmpty {
-            details.insert(subtitle, at: 0)
-        }
-
+        // The wire twin gives the same line and badge as remote mode and the iPhone (`CargoTheaterShareLine`).
+        let wire = CargoRemoteTheaterShare(share, shareURL: urlString, fileExists: fileExists)
+        let details = [CargoTheaterShareLine.detail(wire, now: now), urlString]
         let badge = status.badge
 
         let copyLink = RowAction(title: "Copy Link") {

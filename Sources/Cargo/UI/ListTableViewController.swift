@@ -56,6 +56,8 @@ struct ListRow {
     /// and a poster grid whose rows are all wide draws video cards.
     var isWideThumbnail = false
     var marks: [CargoTitleMark] = []
+    /// Release chips (resolution, HDR, codec) under the title, from `CargoReleaseDisplay.chips`.
+    var chips: [CargoReleaseDisplay.Chip] = []
     var primaryAction: RowAction? = nil
     var menuActions: [RowAction] = []
 }
@@ -110,6 +112,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         let summary: String?
         let badge: StatusBadge?
         let marks: [CargoTitleMark]
+        let chips: [CargoReleaseDisplay.Chip]
         let progress: Double?
         let thumbnail: URL?
         let reservesPosterSlot: Bool
@@ -276,6 +279,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                 summary: row.summary,
                 badge: row.badge,
                 marks: row.marks,
+                chips: row.chips,
                 progress: row.progress,
                 thumbnail: row.thumbnail,
                 reservesPosterSlot: row.reservesPosterSlot,
@@ -519,6 +523,7 @@ private final class ListCellView: NSTableCellView {
     private let detailLabels = (0..<3).map { _ in Theme.label(style: .detail, lineBreak: .byTruncatingMiddle) }
     private let summaryLabel = Theme.label(style: .detail, wraps: true)
     private let progressIndicator = CargoProgressBar()
+    private let chipRow = NSStackView()
     private let actionButton = NSButton(title: "", target: nil, action: nil)
     private let textStack = NSStackView()
     private let thumbnailView = CargoPosterArtworkView(cornerRadius: 4, placeholderSize: 14)
@@ -550,6 +555,10 @@ private final class ListCellView: NSTableCellView {
         textStack.spacing = 3
         textStack.translatesAutoresizingMaskIntoConstraints = false
         textStack.addArrangedSubview(titleRow)
+        chipRow.orientation = .horizontal
+        chipRow.spacing = 4
+        chipRow.isHidden = true
+        textStack.addArrangedSubview(chipRow)
         textStack.addArrangedSubview(progressIndicator)
         detailLabels.forEach(textStack.addArrangedSubview)
         summaryLabel.maximumNumberOfLines = 2
@@ -607,6 +616,10 @@ private final class ListCellView: NSTableCellView {
         titleLabel.textColor = row.titleColor ?? Theme.LabelStyle.rowTitle.color
         badgeView.badge = row.badge
 
+        chipRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        row.chips.forEach { chipRow.addArrangedSubview(ReleaseChipView(chip: $0)) }
+        chipRow.isHidden = row.chips.isEmpty
+
         for (index, label) in detailLabels.enumerated() {
             if row.details.indices.contains(index) {
                 label.stringValue = row.details[index]
@@ -645,6 +658,36 @@ private final class ListCellView: NSTableCellView {
     @objc private func performAction(_ sender: Any?) {
         action?.handler()
     }
+}
+
+/// One release chip in a capsule, coloured by kind as on the iPhone and Apple TV: the resolution
+/// yellow, HDR orange, the rest grey.
+private final class ReleaseChipView: NSView {
+    init(chip: CargoReleaseDisplay.Chip) {
+        super.init(frame: .zero)
+        let label = Theme.label(chip.text, style: .detail)
+        label.font = .systemFont(ofSize: 11, weight: chip.kind == .plain ? .regular : .semibold)
+        let tint: NSColor = switch chip.kind {
+        case .resolution: .systemYellow
+        case .highlight: .systemOrange
+        case .plain: .secondaryLabelColor
+        }
+        label.textColor = chip.kind == .plain ? .secondaryLabelColor : tint
+        label.translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        layer?.backgroundColor = tint.withAlphaComponent(0.15).cgColor
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1)
+        ])
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }
 
 extension NSScrollView {

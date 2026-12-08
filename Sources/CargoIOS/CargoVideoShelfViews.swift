@@ -25,7 +25,7 @@ struct CargoVideoLibraryRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             let line = CargoMediaLine(
-                title: item.title, subtitle: item.videoDetailLine, posterURL: item.videoThumbnailURL?.absoluteString,
+                title: item.title, subtitle: CargoLibraryRowPresentation.detail(item), posterURL: item.videoThumbnailURL?.absoluteString,
                 badge: badge, progress: video?.isStarted == true ? video?.progress : nil,
                 marks: video?.isWatched == true ? [.watched] : [], isVideo: true
             )

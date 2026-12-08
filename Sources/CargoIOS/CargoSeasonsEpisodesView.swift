@@ -230,7 +230,7 @@ struct CargoSeasonsEpisodesView: View {
                 }
                 .padding(12)
             } else if metadata != nil {
-                infoCard(message: "No episodes listed for \(seasonName(season)).")
+                infoCard(message: CargoEmptyState.make(.seasonEpisodes, CargoEmptyContext(season: season)).title)
             } else if !model.isConnected {
                 infoCard(message: "Connect to Cargo to load episode details.")
             }
@@ -251,7 +251,7 @@ struct CargoSeasonsEpisodesView: View {
     }
 
     private func seasonName(_ season: Int) -> String {
-        season == 0 ? "Specials" : "Season \(season)"
+        CargoEpisodeCode.seasonName(season)
     }
 
     private func pillTitle(for season: Int) -> String {

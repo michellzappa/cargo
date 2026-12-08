@@ -512,7 +512,7 @@ struct CargoTVOSSearchView: View {
                     idle
                 } else if results.isEmpty, otherTitles.isEmpty, !isSearching {
                     if let remoteError {
-                        ContentUnavailableView("Search Is Not Available", systemImage: "wifi.exclamationmark", description: Text(remoteError))
+                        ContentUnavailableView(CargoErrorCopy.searchUnavailable, systemImage: "wifi.exclamationmark", description: Text(remoteError))
                     } else {
                         ContentUnavailableView.search(text: query)
                     }
@@ -574,7 +574,7 @@ struct CargoTVOSSearchView: View {
         if isSearchingVideos {
             CargoTVOSLoadingState(title: "Searching YouTube…")
         } else if let videoError {
-            ContentUnavailableView("YouTube Search Failed", systemImage: "exclamationmark.triangle", description: Text(videoError))
+            ContentUnavailableView(CargoErrorCopy.youtubeSearchFailed, systemImage: "exclamationmark.triangle", description: Text(videoError))
         } else if videos.isEmpty, videoQuery.isEmpty {
             CargoTVOSDiscoverRows()
         } else if videos.isEmpty {
@@ -784,7 +784,7 @@ struct CargoTVOSTitleRouteView: View {
         } else if let hit = route.hit {
             CargoTVOSGetTitleView(hit: hit)
         } else {
-            ContentUnavailableView("Title Not in Library", systemImage: "film")
+            CargoEmptyStateView(.titleNotInLibrary)
                 .cargoHoldsFocus()
                 .cargoScreenBackground()
         }

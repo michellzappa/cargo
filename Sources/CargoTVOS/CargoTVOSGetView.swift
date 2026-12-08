@@ -550,12 +550,11 @@ struct CargoTVOSReleaseListView: View {
         }
     }
 
-    private func sendState(_ release: CargoRemoteSearchResult) -> CargoTVOSReleaseRow.SendState {
-        if sentID == release.id { return .sent }
-        if sendingID == release.id { return .sending }
-        if release.link.isEmpty || servicesProblem != nil { return .unavailable }
-        if sendingID != nil { return .waiting }
-        return .ready
+    private func sendState(_ release: CargoRemoteSearchResult) -> CargoReleaseSendState {
+        CargoReleaseSendState.state(
+            releaseID: release.id, link: release.link, sendingID: sendingID, sentID: sentID,
+            canSend: servicesProblem == nil
+        )
     }
 
     private func releaseButton(_ release: CargoRemoteSearchResult) -> some View {
@@ -642,24 +641,9 @@ private struct CargoTVOSReleaseColumnHeader: View {
 }
 
 private struct CargoTVOSReleaseRow: View {
-    /// `waiting`: another release is on its way, so this one cannot be sent now.
-    /// `unavailable`: the release has no link, or Chill or Put.io is not connected.
-    enum SendState {
-        case ready, waiting, sending, sent, unavailable
-
-        var accessibilityValue: String {
-            switch self {
-            case .ready: ""
-            case .waiting: "Wait for the other release"
-            case .sending: "Sending"
-            case .sent: "Sent"
-            case .unavailable: "Not available"
-            }
-        }
-    }
-
     let release: CargoRemoteSearchResult
-    let state: SendState
+    /// The words and symbols come from `CargoReleaseSendState`, as on the iPhone.
+    let state: CargoReleaseSendState
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -693,13 +677,7 @@ private struct CargoTVOSReleaseRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var numbersLine: String {
-        var parts = ["\(release.seeders) seeds"]
-        if release.peers > 0 { parts.append("\(release.peers) peers") }
-        if let size = CargoReleaseDisplay.sizeText(release) { parts.append(size) }
-        if let age = CargoReleaseDisplay.ageText(release.uploadedAt) { parts.append(age) }
-        return parts.joined(separator: " · ")
-    }
+    private var numbersLine: String { CargoReleaseDisplay.numbersLine(release) }
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -737,11 +715,7 @@ private struct CargoTVOSReleaseRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var sourceLine: String {
-        [release.indexer, release.source].filter { !$0.isEmpty }
-            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-            .joined(separator: " · ")
-    }
+    private var sourceLine: String { CargoReleaseDisplay.sourceLine(release) }
 
     private func number(_ text: String?, width: CGFloat, strong: Bool = false) -> some View {
         Text(text ?? "")
@@ -757,15 +731,11 @@ private struct CargoTVOSReleaseRow: View {
     private var action: some View {
         switch state {
         case .ready:
-            CargoTVOSReleaseAction(title: "Get", symbol: "arrow.down.circle.fill", style: .accent)
-        case .waiting:
-            CargoTVOSReleaseAction(title: "Get", symbol: "arrow.down.circle", style: .neutral)
-        case .sending:
-            CargoTVOSReleaseAction(title: "Sending", symbol: nil, style: .neutral)
+            CargoTVOSReleaseAction(title: state.title, symbol: state.symbolName, style: .accent)
         case .sent:
-            CargoTVOSReleaseAction(title: "Sent", symbol: "checkmark.circle.fill", style: .neutral, symbolColor: .green)
-        case .unavailable:
-            CargoTVOSReleaseAction(title: "Unavailable", symbol: "nosign", style: .neutral)
+            CargoTVOSReleaseAction(title: state.title, symbol: state.symbolName, style: .neutral, symbolColor: .green)
+        case .waiting, .sending, .unavailable:
+            CargoTVOSReleaseAction(title: state.title, symbol: state.symbolName, style: .neutral)
         }
     }
 }
