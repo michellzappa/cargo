@@ -904,7 +904,7 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func selectSavedView(_ view: CargoSavedDiscoverView) {
-        selectionFeedback += 1
+        selectionFeedback.play(.tick)
         returnToTitles()
         browser.applySavedView(view)
         query = browser.searchText
