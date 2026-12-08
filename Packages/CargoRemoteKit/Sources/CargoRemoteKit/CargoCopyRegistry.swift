@@ -396,8 +396,22 @@ public enum CargoRowText {
     public static let destinationUnavailable = "Destination unavailable"
     public static let reviewManually = "Review manually"
 
-    /// "→ Movies/Dune (2021)".
-    public static func destination(_ path: String) -> String { "→ \(path)" }
+    public static let library = "Library"
+    public static let watchlist = "Watchlist"
+
+    /// "→ Movies/Dune (2021)". Never an absolute path: the path relative to the library root, else the last
+    /// two components.
+    public static func destination(_ path: String, libraryRoot: String? = nil) -> String {
+        var text = path
+        if let root = libraryRoot, !root.isEmpty {
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            if text.hasPrefix(prefix) { text = String(text.dropFirst(prefix.count)) }
+        }
+        if text.hasPrefix("/") || text.hasPrefix("~") {
+            text = text.split(separator: "/").suffix(2).joined(separator: "/")
+        }
+        return "→ \(text)"
+    }
 
     /// "Review manually · No year in the name", or "Review manually" when no reason is known.
     public static func reviewManually(reason: String?) -> String {

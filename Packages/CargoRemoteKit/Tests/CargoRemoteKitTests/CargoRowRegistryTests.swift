@@ -441,21 +441,22 @@ final class CargoRowRegistryTests: XCTestCase {
 
     func testHistoryRows() {
         let date = now.addingTimeInterval(-7_200)
-        let info = CargoHistoryRowPresentation(title: "Sync", detail: "Started", date: date, kind: .info, now: now)
-        XCTAssertEqual(info.detail, CargoRelativeStamp.relative(date, now: now) + " · Started")
+        let info = CargoHistoryRowPresentation(title: "Sync", detail: "Started", date: date, kind: .info)
+        XCTAssertEqual(info.detail, "Started")
+        XCTAssertEqual(info.date, date)
         XCTAssertEqual(info.copyText, "Sync · Started")
         XCTAssertNil(info.badge)
         XCTAssertNil(info.titleTone)
-        let success = CargoHistoryRowPresentation(title: "Sync", detail: "Done", date: date, kind: .success, now: now)
+        let success = CargoHistoryRowPresentation(title: "Sync", detail: "Done", date: date, kind: .success)
         XCTAssertEqual(success.badge, .ok)
         XCTAssertNil(success.titleTone)
-        let warning = CargoHistoryRowPresentation(title: "Sync", detail: "Slow", date: date, kind: .warning, now: now)
+        let warning = CargoHistoryRowPresentation(title: "Sync", detail: "Slow", date: date, kind: .warning)
         XCTAssertEqual(warning.badge, .warning)
         XCTAssertEqual(warning.titleTone, .warning)
-        let failure = CargoHistoryRowPresentation(title: "Sync", detail: "", date: date, kind: .failure, now: now)
+        let failure = CargoHistoryRowPresentation(title: "Sync", detail: "", date: date, kind: .failure)
         XCTAssertEqual(failure.badge, CargoPipelineStep.failed.label)
         XCTAssertEqual(failure.titleTone, .failure)
-        XCTAssertEqual(failure.detail, CargoRelativeStamp.relative(date, now: now))
+        XCTAssertEqual(failure.detail, "")
         XCTAssertEqual(failure.copyText, "Sync")
     }
 
@@ -467,5 +468,24 @@ final class CargoRowRegistryTests: XCTestCase {
         XCTAssertEqual(CargoWatchlistRowLine.imported(year: nil, titleType: "Movie"), "Movie")
         XCTAssertEqual(CargoWatchlistRowLine.imported(year: 2022, titleType: nil, extras: ["Wanted"]), "2022 · Wanted")
         XCTAssertEqual(CargoWatchlistRowLine.imported(year: nil, titleType: nil), "")
+        XCTAssertEqual(CargoWatchlistRowLine.imported(year: nil, titleType: nil, imdbID: "tt1"), "tt1")
+        XCTAssertEqual(
+            CargoWatchlistRowLine.imported(year: 2022, titleType: "Movie", addedAt: now, imdbID: "tt1"),
+            "2022 · Movie · Added " + CargoTitleLine.date(now)
+        )
     }
+
+    func testInboxDestinationIsNeverAbsolute() {
+        let root = "/Volumes/SSD/Library"
+        let inRoot = CargoInboxRowPresentation.organized(destination: root + "/Movies/Dune", libraryRoot: root).lines[0]
+        XCTAssertEqual(inRoot, "→ Movies/Dune")
+        let none = CargoInboxRowPresentation.organized(destination: "/Volumes/SSD/Other/Movies/Dune").lines[0]
+        XCTAssertFalse(none.hasPrefix("→ /"))
+        XCTAssertLessThanOrEqual(none.dropFirst(2).split(separator: "/").count, 2)
+        let job = CargoInboxRowPresentation.job(destination: "/a/b/c/d", errorMessage: nil, badge: .running).lines[0]
+        XCTAssertEqual(job, "→ c/d")
+        let waiting = CargoInboxRowPresentation.waiting(
+            destination: root + "/TV/Show", libraryRoot: root, canOrganize: true, reason: nil, isTracked: true
+        ).lines[0]
+        XCTAssertEqual(waiting, "→ TV/Show")    }
 }

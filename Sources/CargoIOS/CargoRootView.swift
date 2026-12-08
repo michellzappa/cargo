@@ -1843,7 +1843,7 @@ struct CargoWatchlistView: View {
     }
 
     private func subtitle(for item: CargoRemoteWatchlistItem) -> String {
-        CargoWatchlistRowLine.imported(year: item.year, titleType: item.titleType)
+        CargoWatchlistRowLine.imported(year: item.year, titleType: item.titleType, addedAt: item.addedAt, imdbID: item.id)
     }
 
     private func subtitle(for hit: CargoIMDbLiteSearchHit) -> String {
@@ -2756,7 +2756,9 @@ struct CargoHistoryView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(entry.title).font(.headline)
                             .foregroundStyle(line.titleTone?.color ?? .primary)
-                        Text(line.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                        (Text(line.date, style: .relative)
+                            + Text(line.detail.isEmpty ? "" : CargoTitleLine.separator + line.detail))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(3)
                         if let badge = line.badge {
                             Text(badge.text)
                                 .font(.caption2.weight(.semibold))

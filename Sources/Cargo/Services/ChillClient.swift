@@ -112,9 +112,6 @@ struct ChillReleaseInfo: Codable, Equatable, Sendable {
         complete = values.decodeBool(.complete)
     }
 
-    var displayTraits: String {
-        [resolution, quality, codec, hdr].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
 }
 
 struct ChillSearchResult: Codable, Equatable, Identifiable, Sendable {

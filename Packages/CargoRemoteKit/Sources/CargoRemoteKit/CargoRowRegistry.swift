@@ -833,9 +833,11 @@ public struct CargoInboxRowPresentation: Equatable, Sendable {
     }
 
     /// A sync job that runs or waits. It shows a line only when it has a destination.
-    public static func job(destination: String?, errorMessage: String?, badge: CargoStatusLabel) -> Self {
+    public static func job(
+        destination: String?, libraryRoot: String? = nil, errorMessage: String?, badge: CargoStatusLabel
+    ) -> Self {
         Self(
-            lines: destination.map { [CargoRowText.destination($0)] } ?? [],
+            lines: destination.map { [CargoRowText.destination($0, libraryRoot: libraryRoot)] } ?? [],
             error: errorMessage.flatMap { $0.isEmpty ? nil : $0 }, badge: badge
         )
     }
@@ -843,11 +845,12 @@ public struct CargoInboxRowPresentation: Equatable, Sendable {
     /// A file that waits in the Inbox. `canOrganize` is true when Cargo can name it. `exists` is false when
     /// the file left the folder.
     public static func waiting(
-        destination: String?, canOrganize: Bool, reason: String?, isTracked: Bool, exists: Bool = true
+        destination: String?, libraryRoot: String? = nil, canOrganize: Bool, reason: String?, isTracked: Bool,
+        exists: Bool = true
     ) -> Self {
         var lines: [String] = []
         if let destination {
-            lines.append(CargoRowText.destination(destination))
+            lines.append(CargoRowText.destination(destination, libraryRoot: libraryRoot))
         } else if !canOrganize {
             lines.append(CargoRowText.reviewManually(reason: reason))
         }
@@ -863,9 +866,10 @@ public struct CargoInboxRowPresentation: Equatable, Sendable {
     }
 
     /// A file Cargo organized.
-    public static func organized(destination: String?) -> Self {
+    public static func organized(destination: String?, libraryRoot: String? = nil) -> Self {
         Self(
-            lines: [destination.map(CargoRowText.destination) ?? CargoRowText.destinationUnavailable],
+            lines: [destination.map { CargoRowText.destination($0, libraryRoot: libraryRoot) }
+                ?? CargoRowText.destinationUnavailable],
             badge: CargoPipelineStep.completed.label
         )
     }
@@ -875,7 +879,9 @@ public struct CargoInboxRowPresentation: Equatable, Sendable {
 
 /// One Activity row: the date and detail line, the badge and the tone of the title.
 public struct CargoHistoryRowPresentation: Equatable, Sendable {
-    /// "2 hours ago · Sent to Put.io".
+    /// The exact time of the entry. The Mac formats it, the iPhone shows it relative.
+    public let date: Date
+    /// The entry detail text.
     public let detail: String
     /// "Title · detail", for Copy Entry.
     public let copyText: String
@@ -884,9 +890,9 @@ public struct CargoHistoryRowPresentation: Equatable, Sendable {
     /// The title tone: nil for info and success, else the tone of the kind.
     public let titleTone: CargoStatusTone?
 
-    public init(title: String, detail: String, date: Date, kind: CargoRemoteHistoryKind, now: Date = Date()) {
-        let stamp = CargoRelativeStamp.relative(date, now: now)
-        self.detail = detail.isEmpty ? stamp : stamp + CargoTitleLine.separator + detail
+    public init(title: String, detail: String, date: Date, kind: CargoRemoteHistoryKind) {
+        self.date = date
+        self.detail = detail
         copyText = detail.isEmpty ? title : title + CargoTitleLine.separator + detail
         switch kind {
         case .info:
@@ -913,18 +919,22 @@ public enum CargoSearchHitLine {
     public static var findReleases: String { CargoTitleMenu.findReleases.title }
 
     /// "Library · Movie".
-    public static func library(noun: String) -> String { "Library" + CargoTitleLine.separator + noun }
+    public static func library(noun: String) -> String { CargoRowText.library + CargoTitleLine.separator + noun }
 
     /// "Watchlist · On Watchlist".
-    public static func watchlist(status: CargoStatusLabel) -> String { "Watchlist" + CargoTitleLine.separator + status.text }
+    public static func watchlist(status: CargoStatusLabel) -> String { CargoRowText.watchlist + CargoTitleLine.separator + status.text }
 }
 
 // MARK: - Imported Watchlist rows
 
 /// The subtitle of a row from the imported IMDb list: year, then the IMDb title type, then any extras.
 public enum CargoWatchlistRowLine {
-    /// "2022 · TV Series".
-    public static func imported(year: Int?, titleType: String?, extras: [String?] = []) -> String {
-        CargoTitleLine.metadata(noun: nil, year: year, extras: [titleType] + extras)
+    /// "2022 · TV Series · Added 3 Dec 2026". With no year, type or date it falls back to the IMDb ID.
+    public static func imported(
+        year: Int?, titleType: String?, addedAt: Date? = nil, imdbID: String? = nil, extras: [String?] = []
+    ) -> String {
+        let added = addedAt.map { "Added " + CargoTitleLine.date($0) }
+        let line = CargoTitleLine.metadata(noun: nil, year: year, extras: [titleType, added] + extras)
+        return line.isEmpty ? (imdbID ?? "") : line
     }
 }

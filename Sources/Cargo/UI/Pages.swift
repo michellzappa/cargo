@@ -959,7 +959,8 @@ final class InboxPageViewController: PageViewController {
                     }
                 ] : []
                 let line = CargoInboxRowPresentation.job(
-                    destination: job.destination, errorMessage: job.errorMessage, badge: job.status.badge
+                    destination: job.destination, libraryRoot: state.settings.libraryRootPath,
+                    errorMessage: job.errorMessage, badge: job.status.badge
                 )
                 return ListRow(
                     id: job.id.uuidString,
@@ -998,7 +999,8 @@ final class InboxPageViewController: PageViewController {
                     self?.organize(entry: entry)
                 }
                 let line = CargoInboxRowPresentation.waiting(
-                    destination: destination, canOrganize: destination != nil, reason: preview.explanation,
+                    destination: destination, libraryRoot: state.settings.libraryRootPath,
+                    canOrganize: destination != nil, reason: preview.explanation,
                     isTracked: entry.job != nil, exists: exists
                 )
                 return ListRow(
@@ -1040,7 +1042,7 @@ final class InboxPageViewController: PageViewController {
             .prefix(10)
             .map { job in
                 let displayName = LibraryOrganizer.displayTitle(for: job.name)
-                let line = CargoInboxRowPresentation.organized(destination: job.destination)
+                let line = CargoInboxRowPresentation.organized(destination: job.destination, libraryRoot: state.settings.libraryRootPath)
                 return ListRow(
                     id: "organized-\(job.id.uuidString)",
                     title: displayName,
@@ -1417,7 +1419,9 @@ final class WatchlistPageViewController: PageViewController {
             return ListRow(
                 id: item.id,
                 title: item.title,
-                details: [CargoWatchlistRowLine.imported(year: item.year, titleType: item.titleType)],
+                details: [CargoWatchlistRowLine.imported(
+                    year: item.year, titleType: item.titleType, addedAt: item.addedAt, imdbID: item.id
+                )],
                 badge: progress(for: item, state: state).rowBadge,
                 thumbnail: meta?.posterURL,
                 marks: coordinator.titleMarks(for: personal, inLibrary: state.libraryItem(matching: item) != nil),
@@ -2657,7 +2661,7 @@ final class HistoryPageViewController: PageViewController, NSSearchFieldDelegate
                     id: entry.id.uuidString,
                     title: entry.title,
                     titleColor: line.titleTone?.color,
-                    details: [line.detail],
+                    details: [[Formatters.dateTime.string(from: entry.date), line.detail].filter { !$0.isEmpty }.joined(separator: CargoTitleLine.separator)],
                     badge: line.badge,
                     menuActions: [copyAction("Copy Entry", line.copyText)]
                 )
