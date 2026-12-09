@@ -976,8 +976,10 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
     /// video. Nil for a local video, an older download and an older resident.
     public let uploadDate: String?
     public let channelID: String?
+    /// True when the person picked the match with Fix Match. Nil for an automatic match and older residents.
+    public let manualMatch: Bool?
 
-    public init(id: String, kind: CargoRemoteLibraryKind, title: String, year: Int?, relativePath: String, sizeBytes: Int64, addedAt: Date, seasonCount: Int, episodeCount: Int, episodes: [Int: [Int]], metadata: CargoRemoteTitleMetadata? = nil, shelfID: String? = nil, videoID: String? = nil, channel: String? = nil, durationSeconds: Int? = nil, thumbnailURL: String? = nil, uploadDate: String? = nil, channelID: String? = nil) {
+    public init(id: String, kind: CargoRemoteLibraryKind, title: String, year: Int?, relativePath: String, sizeBytes: Int64, addedAt: Date, seasonCount: Int, episodeCount: Int, episodes: [Int: [Int]], metadata: CargoRemoteTitleMetadata? = nil, shelfID: String? = nil, videoID: String? = nil, channel: String? = nil, durationSeconds: Int? = nil, thumbnailURL: String? = nil, uploadDate: String? = nil, channelID: String? = nil, manualMatch: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -996,11 +998,12 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
         self.thumbnailURL = thumbnailURL
         self.uploadDate = uploadDate
         self.channelID = channelID
+        self.manualMatch = manualMatch == true ? true : nil
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, title, year, relativePath, sizeBytes, addedAt, seasonCount, episodeCount, episodes, metadata, shelfID
-        case videoID, channel, durationSeconds, thumbnailURL, uploadDate, channelID
+        case videoID, channel, durationSeconds, thumbnailURL, uploadDate, channelID, manualMatch
     }
 
     /// Older residents omit the season and episode counts, the episode map and the shelf. They decode as empty.
@@ -1024,6 +1027,7 @@ public struct CargoRemoteLibraryItem: Codable, Equatable, Sendable, Identifiable
         thumbnailURL = try values.decodeIfPresent(String.self, forKey: .thumbnailURL)
         uploadDate = try values.decodeIfPresent(String.self, forKey: .uploadDate)
         channelID = try values.decodeIfPresent(String.self, forKey: .channelID)
+        manualMatch = try values.decodeIfPresent(Bool.self, forKey: .manualMatch) == true ? true : nil
     }
 }
 
@@ -2062,6 +2066,12 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case removeShelf(id: String)
     /// Moves a library title to a shelf. A nil shelf means the built-in Movies or TV Shows folder.
     case moveToShelf(libraryItemID: String, shelfID: String?)
+    /// Fix Match: the person picks the TMDB title of a Library title. The resident keeps the pick across rescans
+    /// and relaunches, and never runs the title search for that item again. `mediaType` is `movie` or `tv` and
+    /// must fit the item kind.
+    case setLibraryMatch(libraryItemID: String, tmdbID: Int, mediaType: CargoIMDbLiteMediaType)
+    /// Reset Match: forgets the pick. The next lookup searches by the file title again.
+    case clearLibraryMatch(libraryItemID: String)
     /// Share a Library title (`libraryItemID`) or, on the resident only, a file path (`filePath`).
     case createTheaterShare(filePath: String?, libraryItemID: String?, season: Int?, episode: Int?, title: String?, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
     case updateTheaterShare(idOrToken: String, expiresAfterDays: Int?, maxFullViews: Int?, maxUniqueViewers: Int?, allowDownload: Bool?)
@@ -2098,7 +2108,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case imdbID, tmdbID, year, keywords, unwantedKeywords, backfill, paused, state, onlyIfMissing
         case subscriptionID, profile
         case libraryItemID, idOrToken, expiresAfterDays, maxFullViews, maxUniqueViewers, allowDownload
-        case filePath, shelf, shelfID, videoID, channel, channelID
+        case filePath, shelf, shelfID, videoID, channel, channelID, mediaType
     }
     private enum Kind: String, Codable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash, runLibraryCleanup, fetchLibrarySubtitles
@@ -2108,7 +2118,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
         case checkSubscriptions, getSeason, setSubscriptionQuality
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, matchTheaterShare, refreshTheaterExposure
-        case saveShelf, removeShelf, moveToShelf
+        case saveShelf, removeShelf, moveToShelf, setLibraryMatch, clearLibraryMatch
         case youtubeGet, youtubeFollow, youtubeUnfollow
     }
 
@@ -2166,6 +2176,14 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
                 libraryItemID: try values.decode(String.self, forKey: .libraryItemID),
                 shelfID: try values.decodeIfPresent(String.self, forKey: .shelfID)
             )
+        case .setLibraryMatch:
+            self = .setLibraryMatch(
+                libraryItemID: try values.decode(String.self, forKey: .libraryItemID),
+                tmdbID: try values.decode(Int.self, forKey: .tmdbID),
+                mediaType: try values.decode(CargoIMDbLiteMediaType.self, forKey: .mediaType)
+            )
+        case .clearLibraryMatch:
+            self = .clearLibraryMatch(libraryItemID: try values.decode(String.self, forKey: .libraryItemID))
         case .createTheaterShare:
             self = .createTheaterShare(
                 filePath: try values.decodeIfPresent(String.self, forKey: .filePath),
@@ -2307,6 +2325,14 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try type(.moveToShelf)
             try values.encode(libraryItemID, forKey: .libraryItemID)
             try values.encodeIfPresent(shelfID, forKey: .shelfID)
+        case .setLibraryMatch(let libraryItemID, let tmdbID, let mediaType):
+            try type(.setLibraryMatch)
+            try values.encode(libraryItemID, forKey: .libraryItemID)
+            try values.encode(tmdbID, forKey: .tmdbID)
+            try values.encode(mediaType, forKey: .mediaType)
+        case .clearLibraryMatch(let libraryItemID):
+            try type(.clearLibraryMatch)
+            try values.encode(libraryItemID, forKey: .libraryItemID)
         case .createTheaterShare(let filePath, let id, let season, let episode, let title, let days, let views, let viewers, let download):
             try type(.createTheaterShare)
             try values.encodeIfPresent(filePath, forKey: .filePath)

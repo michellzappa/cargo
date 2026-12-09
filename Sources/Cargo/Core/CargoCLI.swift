@@ -225,6 +225,10 @@ enum CargoCLI {
       library files <library-id>
                                the media file names of one library title: the file of a movie or video, one file per
                                episode of a series. File names only, no folders.
+      library match <library-id> <tmdb-id|imdb-id|link>
+                               Fix Match: set the TMDB title of a library movie or series. A rescan keeps it.
+      library match <library-id> --reset
+                               forget the pick and look the title up by its file title again
       activity [--since <iso-date|12h|3d>] [--warnings]
                                the activity feed (downloads, organizes, failures), newest first. 24 hours by default.
       playback check <library-id> [--season <n> --episode <n>] [--legacy]
@@ -3542,9 +3546,52 @@ enum CargoCLI {
             guard arguments.count == 2 else { throw Failure(message: "Use cargoctl library files <library-id>.") }
             let body = try JSONEncoder().encode(CargoLibraryFilesRequest(libraryItemID: arguments[1]))
             return try await residentData(path: "/v1/library/files", method: "POST", body: body)
+        case "match":
+            return try await libraryMatch(Array(arguments.dropFirst()), library: library)
         default:
-            throw Failure(message: "Use cargoctl library find <text>, library show <library-id> or library files <library-id>.")
+            throw Failure(message: "Use cargoctl library find <text>, library show <library-id>, library files <library-id> or library match <library-id> <tmdb-id|imdb-id|link>.")
         }
+    }
+
+    /// `library match <library-id> <tmdb-id|imdb-id|link>` and `library match <library-id> --reset` (#496).
+    private static func libraryMatch(_ arguments: [String], library: [[String: Any]]) async throws -> Any {
+        let usage = "Use cargoctl library match <library-id> <tmdb-id|imdb-id|link> or library match <library-id> --reset."
+        guard arguments.count == 2 else { throw Failure(message: usage) }
+        let itemID = arguments[0]
+        guard let raw = library.first(where: { $0["id"] as? String == itemID }) else {
+            throw Failure(message: "No library title has that ID. Run cargoctl library find <text>.")
+        }
+        let item = try decoded(CargoRemoteLibraryItem.self, from: raw)
+        guard let kindType = CargoFixMatch.mediaType(for: item.kind) else {
+            throw Failure(message: CargoFixMatch.refusal(pick: .movie, kind: item.kind) ?? usage)
+        }
+        if arguments[1] == "--reset" {
+            _ = try await sendCommand(.clearLibraryMatch(libraryItemID: itemID))
+            return ["ok": true, "reset": itemID]
+        }
+        guard let reference = CargoFixMatch.reference(arguments[1]) else { throw Failure(message: usage) }
+        let tmdbID: Int
+        let mediaType: CargoIMDbLiteMediaType
+        switch reference {
+        case .tmdbID(let id):
+            (tmdbID, mediaType) = (id, kindType)
+        case .tmdb(let type, let id):
+            (tmdbID, mediaType) = (id, type)
+        case .imdb(let id):
+            // TMDB finds the title by its IMDb ID through the same search the sheet uses.
+            let body = try JSONEncoder().encode(CargoIMDbLiteSearchRequest(query: id, mediaType: kindType))
+            let page = try decoded(
+                CargoIMDbLiteSearchPage.self,
+                from: try await residentData(path: "/v1/imdb-lite/search", method: "POST", body: body)
+            )
+            guard let hit = CargoFixMatch.candidates(page.results, for: item.kind).first else {
+                throw Failure(message: CargoFixMatch.noResults)
+            }
+            (tmdbID, mediaType) = (hit.tmdbID, hit.mediaType)
+        }
+        if let reason = CargoFixMatch.refusal(pick: mediaType, kind: item.kind) { throw Failure(message: reason) }
+        _ = try await sendCommand(.setLibraryMatch(libraryItemID: itemID, tmdbID: tmdbID, mediaType: mediaType))
+        return ["ok": true, "libraryItemID": itemID, "key": "tmdb:\(mediaType.rawValue):\(tmdbID)"]
     }
 
     private static func pendingTrashItemIDs(in snapshot: [String: Any]) -> Set<String> {

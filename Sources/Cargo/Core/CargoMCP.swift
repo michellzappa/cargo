@@ -1272,11 +1272,13 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_library",
-            description: "Find library titles by name (find, with ID, kind, path, size and TMDB key), or open one library title (show, with its episodes, title state and file health), or list its media file names (files: the movie or video file, one per episode of a series, no folders). The library ID is what cargo_player play and cargo_playback take.",
+            description: "Find library titles by name (find, with ID, kind, path, size and TMDB key), or open one library title (show, with its episodes, title state and file health), or list its media file names (files: the movie or video file, one per episode of a series, no folders), or fix a wrong or missing TMDB match (match: give ref, a TMDB ID, an IMDb ID, or a TMDB or IMDb link; reset true goes back to the automatic lookup). The library ID is what cargo_player play and cargo_playback take.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["find", "show", "files"]],
+                "action": ["type": "string", "enum": ["find", "show", "files", "match"]],
                 "text": ["type": "string", "description": "Part of the title, for find."],
-                "id": ["type": "string", "description": "Library ID (movie:... or show:...), for show and files."]
+                "id": ["type": "string", "description": "Library ID (movie:... or show:...), for show, files and match."],
+                "ref": ["type": "string", "description": "For match: a TMDB ID, an IMDb ID, or a TMDB or IMDb link."],
+                "reset": ["type": "boolean", "description": "For match: forget the picked match."]
             ]) { $1 },
             required: ["action"],
             arguments: { input in
@@ -1290,8 +1292,15 @@ enum CargoMCP {
                 case "files":
                     guard let id = input["id"] as? String else { throw InvalidArguments(message: "files needs an id.") }
                     return ["library", "files", id]
+                case "match":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "match needs an id.") }
+                    if input["reset"] as? Bool == true { return ["library", "match", id, "--reset"] }
+                    guard let ref = input["ref"] as? String, !ref.isEmpty else {
+                        throw InvalidArguments(message: "match needs ref, or reset true.")
+                    }
+                    return ["library", "match", id, ref]
                 default:
-                    throw InvalidArguments(message: "action is find, show or files.")
+                    throw InvalidArguments(message: "action is find, show, files or match.")
                 }
             }
         ),

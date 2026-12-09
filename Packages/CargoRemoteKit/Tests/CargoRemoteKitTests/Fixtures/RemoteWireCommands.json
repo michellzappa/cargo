@@ -27,6 +27,8 @@
 "removeShelf": {"shelfID":"docs","type":"removeShelf"},
 "moveToShelf": {"libraryItemID":"movie:a","shelfID":"docs","type":"moveToShelf"},
 "moveToShelf_nil": {"libraryItemID":"movie:a","type":"moveToShelf"},
+"setLibraryMatch": {"libraryItemID":"movie:a","mediaType":"movie","tmdbID":603,"type":"setLibraryMatch"},
+"clearLibraryMatch": {"libraryItemID":"movie:a","type":"clearLibraryMatch"},
 "refreshWatchlist": {"type":"refreshWatchlist"},
 "refreshPersonalWatchlist": {"type":"refreshPersonalWatchlist","url":"https:\/\/x.test\/list"},
 "refreshPersonalWatchlist_nil": {"type":"refreshPersonalWatchlist"},
