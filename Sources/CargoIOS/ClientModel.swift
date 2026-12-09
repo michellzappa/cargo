@@ -1,3 +1,4 @@
+import AppIntents
 import CargoRemoteKit
 import Foundation
 import Observation
@@ -77,6 +78,7 @@ final class CargoClientModel {
     @ObservationIgnored private var seekOverrides: [UUID: (seconds: Double, date: Date)] = [:]
     @ObservationIgnored private var fastPollUntil = Date.distantPast
     @ObservationIgnored private var lastHeartbeat = Date.distantPast
+    @ObservationIgnored private var shortcutSignature: Int?
     @ObservationIgnored private var playerErrorTask: Task<Void, Never>?
     @ObservationIgnored private var releaseSendFailureTask: Task<Void, Never>?
 
@@ -1435,6 +1437,7 @@ final class CargoClientModel {
             playerSyncDates[player.screenID] = now
         }
         snapshot = value
+        refreshShortcutParameters(for: value)
         if let remoteURL = value.watchlistURL, !remoteURL.isEmpty, remoteURL != watchlistURL {
             watchlistURL = remoteURL
             UserDefaults.standard.set(remoteURL, forKey: "watchlistURL")
@@ -1447,6 +1450,18 @@ final class CargoClientModel {
         } catch {
             // A cache failure must never make a successful resident request fail.
         }
+    }
+
+    /// Tells Siri which titles and screens exist, so a spoken title matches. It runs only when
+    /// the Library or the screens change, not on each poll.
+    private func refreshShortcutParameters(for value: CargoRemoteSnapshot) {
+        var hasher = Hasher()
+        for item in value.visibleLibrary { hasher.combine(item.id) }
+        for player in value.players { hasher.combine(player.screenID) }
+        let signature = hasher.finalize()
+        guard signature != shortcutSignature else { return }
+        shortcutSignature = signature
+        CargoShortcuts.updateAppShortcutParameters()
     }
 
     private static func readSnapshot(from url: URL) -> CargoRemoteSnapshot? {

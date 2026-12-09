@@ -17,10 +17,11 @@ struct CargoIntentSession {
 
     static func open() throws -> CargoIntentSession {
         let defaults = UserDefaults.standard
-        guard let address = defaults.string(forKey: "residentAddress"),
-              let baseURL = URL(string: address),
-              let token = CargoIOSCredentials().readToken(), !token.isEmpty else {
-            throw Failure(message: "Cargo has no Mac yet. Open Cargo to pair one.")
+        guard let address = defaults.string(forKey: "residentAddress"), let baseURL = URL(string: address) else {
+            throw Failure(message: CargoErrorCopy.noPairedMac)
+        }
+        guard let token = CargoIOSCredentials().readToken(), !token.isEmpty else {
+            throw Failure(message: CargoErrorCopy.pairingLocked)
         }
         let clientID = defaults.string(forKey: "clientID").flatMap(UUID.init)
         return CargoIntentSession(

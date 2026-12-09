@@ -21,7 +21,7 @@ struct PlayTitleIntent: AppIntent {
         let snapshot = try await session.snapshot()
         guard let target = UUID(uuidString: screen.id),
               let item = snapshot.visibleLibrary.first(where: { $0.id == title.id }) else {
-            throw CargoIntentSession.Failure(message: "Couldn\u{2019}t find \(title.name) in the Library.")
+            throw CargoIntentSession.Failure(message: CargoErrorCopy.couldntFind(title.name))
         }
         let action: CargoRemotePlayerAction
         do {
@@ -74,7 +74,7 @@ private enum CargoPlayerControl {
     static func send(_ action: CargoRemotePlayerAction, to screen: CargoScreenEntity) async throws {
         let session = try CargoIntentSession.open()
         guard let target = UUID(uuidString: screen.id) else {
-            throw CargoIntentSession.Failure(message: "Couldn\u{2019}t find \(screen.name).")
+            throw CargoIntentSession.Failure(message: CargoErrorCopy.couldntFind(screen.name))
         }
         let name = session.clientName
         _ = try await session.run {
@@ -118,7 +118,7 @@ struct AddToWatchlistIntent: AppIntent {
         let request = CargoIMDbLiteSearchRequest(query: query)
         let page = try await session.run { try await $0.searchIMDbLite(request) }
         guard let hit = page.results.first else {
-            throw CargoIntentSession.Failure(message: "Couldn\u{2019}t find \(query).")
+            throw CargoIntentSession.Failure(message: CargoErrorCopy.couldntFind(query))
         }
         let name = hit.year.map { "\(hit.title) (\($0))" } ?? hit.title
         if hit.isWatchlisted { return .result(dialog: "\(name) is already on your Watchlist.") }
@@ -134,7 +134,8 @@ struct CargoShortcuts: AppShortcutsProvider {
             intent: PlayTitleIntent(),
             phrases: [
                 "Play \(\.$title) in \(.applicationName)",
-                "Play \(\.$title) with \(.applicationName)"
+                "Play \(\.$title) with \(.applicationName)",
+                "Play a title in \(.applicationName)"
             ],
             shortTitle: "Play Title", systemImageName: "play.fill"
         )
