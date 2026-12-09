@@ -128,6 +128,9 @@ final class CargoCopyRegistryTests: XCTestCase {
             "Can\u{2019}t reach Studio. Check that the Mac is awake and Cargo is open."
         )
         XCTAssertEqual(CargoErrorCopy.couldntLoad("titles"), "Couldn\u{2019}t load titles")
+        XCTAssertEqual(CargoErrorCopy.couldntFind("Dune"), "Couldn\u{2019}t find Dune")
+        XCTAssertEqual(CargoErrorCopy.noPairedMac, "Cargo has no Mac yet. Open Cargo to pair one.")
+        XCTAssertNotEqual(CargoErrorCopy.pairingLocked, CargoErrorCopy.noPairedMac)
         XCTAssertEqual(CargoErrorCopy.retry, "Try Again")
         XCTAssertFalse(CargoErrorCopy.cantReach("x").contains("'"), "UI text uses the curly apostrophe")
     }

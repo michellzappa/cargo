@@ -354,6 +354,15 @@ public enum CargoErrorCopy {
     public static let youtubeSearchFailed = "YouTube search failed"
     /// A player that could not start.
     public static let cantStartPlayback = "Can\u{2019}t start playback"
+    /// Siri or Shortcuts runs before the iPhone has a Mac.
+    public static let noPairedMac = "Cargo has no Mac yet. Open Cargo to pair one."
+    /// The saved pairing exists but the Keychain does not give the token, for example a locked iPhone.
+    public static let pairingLocked = "Cargo can\u{2019}t read its pairing. Unlock your iPhone and try again."
+
+    /// "Couldn’t find Severance".
+    public static func couldntFind(_ thing: String) -> String {
+        "Couldn\u{2019}t find \(thing)"
+    }
 }
 
 // MARK: - Disk lines

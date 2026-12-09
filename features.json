@@ -1818,6 +1818,19 @@
         "cli": "no"
       },
       "notes": "iPhone plays the house vocabulary by name: tick, on, off and tap. Apple TV and the Mac have no haptics. The moments are in docs/haptics.md."
+    },
+    {
+      "id": "siri-shortcuts",
+      "name": "Siri and Shortcuts",
+      "area": "Playback",
+      "owner": "CargoPlayTitle (CargoShared), CargoRemoteAPIClient.tonight (CargoRemoteKit), Sources/CargoIOS/Intents",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "App Intents on iPhone: Play Title, Resume, Pause, What to Watch Tonight and Add to Watchlist, with one App Shortcuts provider for Siri. Each intent runs without opening Cargo, reads the saved pairing, and calls the resident like the iPhone remote does. Title and Screen are entities (Library titles, connected screens). Play uses CargoPlayTitle, the same rule as cargoctl player play. The CLI verbs exist: player play|pause|resume, tonight and the Watchlist change. The Mac has cargoctl and cargo-mcp, and the Apple TV has no Shortcuts app."
     }
   ]
 }

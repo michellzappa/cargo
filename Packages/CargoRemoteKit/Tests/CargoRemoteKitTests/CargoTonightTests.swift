@@ -97,3 +97,62 @@ final class CargoTonightTests: XCTestCase {
         )
     }
 }
+
+private final class TonightFixtureURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var lastBody: [String: Any]?
+    nonisolated(unsafe) static var lastPath: String?
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "tonight.example" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lastPath = request.url?.path
+        var data = request.httpBody
+        if data == nil, let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            var collected = Data()
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                collected.append(buffer, count: count)
+            }
+            stream.close()
+            data = collected
+        }
+        Self.lastBody = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let json = """
+        {"ok":true,"requestID":"r1","data":{"minutes":120,"mood":"light","picks":[{"libraryItemID":"movie:Paddington (2014)","kind":"movie",\
+        "title":"Paddington","year":2014,"runtimeMinutes":95,"genres":["Comedy"],"rating":7.2,"score":3.5,\
+        "reasons":["Fits the time"]}],"consideredCount":4,"tooLongCount":1,"summary":"One pick for 2 hr."}}
+        """
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+extension CargoTonightTests {
+    func testClientPostsTonightRequestAndDecodesThePicks() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TonightFixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = CargoRemoteAPIClient(
+            baseURL: URL(string: "https://tonight.example")!, token: "fixture-token", clientID: UUID(), session: session
+        )
+        let result = try await client.tonight(CargoTonightRequest(minutes: 120, mood: .light, limit: 3))
+        XCTAssertEqual(TonightFixtureURLProtocol.lastPath, "/v1/tonight")
+        XCTAssertEqual(TonightFixtureURLProtocol.lastBody?["minutes"] as? Int, 120)
+        XCTAssertEqual(TonightFixtureURLProtocol.lastBody?["mood"] as? String, "light")
+        XCTAssertEqual(TonightFixtureURLProtocol.lastBody?["limit"] as? Int, 3)
+        XCTAssertEqual(result.picks.map(\.title), ["Paddington"])
+        XCTAssertEqual(result.picks.first?.libraryItemID, "movie:Paddington (2014)")
+        XCTAssertEqual(result.summary, "One pick for 2 hr.")
+    }
+}

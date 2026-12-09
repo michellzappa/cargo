@@ -91,6 +91,17 @@ When Put.io and Chill are connected in **Settings → Sources**:
 - **Handoff and Wake on Play:** Move playback from one screen to another at the same position (`handoff`). Sending `play` to an offline Apple TV linked under **Settings → Devices → Screens** wakes it over Companion and opens Cargo.
 - **Apple TV instant Home and Top Shelf:** Apple TV opens straight into Home from its last saved snapshot. When Cargo sits in the top row of the Apple TV Home Screen, Top Shelf shows up to 20 posters (playing/paused titles, Continue Watching, Recently Added), respecting each shelf's **Show in All and Home** option and reading only a local cache (`topshelf.json`) with no network calls.
 
+## Siri and Shortcuts (iPhone)
+
+The Shortcuts app lists Cargo's actions, and Siri answers to them by name. Each action runs without opening Cargo. It uses the Mac that the iPhone is paired with, so the Mac must be awake and Cargo must run. When it cannot reach the Mac, Siri says so.
+
+- **Play Title:** pick a Library title and a screen. A series plays its next episode and a title resumes where you stopped, the same as `cargoctl player <screen> play`. Say "Play Severance in Cargo", and Siri asks for the screen. In the Shortcuts app the action reads "Play Severance on Living Room".
+- **Resume** and **Pause:** pick a screen. Say "Pause Living Room in Cargo".
+- **What to Watch Tonight:** says the top picks for the time you give (120 minutes by default) and returns them as a list, the same as `cargoctl tonight`. Say "What's on tonight in Cargo".
+- **Add to Watchlist:** finds a title by name in Discover and saves it to the Watchlist.
+
+The Mac has `cargoctl` and `cargo-mcp` for the same jobs, and the Apple TV has no Shortcuts app.
+
 ## Theater (browser screenings)
 
 Theater lets you share a single movie, episode, or folder from your library as a private, expiring web link that plays in any browser without pairing or an app install.
