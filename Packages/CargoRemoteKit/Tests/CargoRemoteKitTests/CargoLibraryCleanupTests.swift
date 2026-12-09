@@ -282,7 +282,7 @@ final class CargoLibraryCleanupTests: XCTestCase {
         )
         var state = CargoTitleState(ref: try XCTUnwrap(heat.ref), libraryItemIDs: [id])
         XCTAssertFalse(CargoTitleMenu.items(for: state).map(\.action).contains(.keep))
-        XCTAssertEqual(CargoTitleMenu.items(for: state, cleanup: cleanup).map(\.title).suffix(2), ["Keep Forever", "Trash"])
+        XCTAssertEqual(CargoTitleMenu.items(for: state, cleanup: cleanup).map(\.title).suffix(3), ["Keep Forever", "Fix Match", "Trash"])
         state.isKept = true
         XCTAssertTrue(CargoTitleMenu.items(for: state).map(\.title).contains("Allow Clean-up"))
         state.libraryItemIDs = []

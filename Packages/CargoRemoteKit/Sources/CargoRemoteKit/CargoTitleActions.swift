@@ -14,6 +14,8 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case shareInTheater
     case follow
     case keep
+    /// Fix Match: pick the TMDB title of a Library movie or series (`CargoFixMatch`).
+    case fixMatch
     case trash
     /// A title action of a cargo.ext.v1 extension (ADR 0004). The menu item carries which one in
     /// `CargoTitleMenuItem.extensionAction`. A platform lists them when `supported` has this case.
@@ -113,6 +115,10 @@ public enum CargoTitleMenu {
     )
     public static let trash = CargoTitleMenuItem(
         action: .trash, title: "Trash", symbolName: "trash", isDestructive: true
+    )
+    /// Opens the Fix Match sheet of a Library movie or series. The sheet also holds Reset Match.
+    public static let fixMatch = CargoTitleMenuItem(
+        action: .fixMatch, title: "Fix Match", symbolName: "arrow.triangle.2.circlepath", isDestructive: false
     )
 
     /// Follow or Unfollow: a series, or a YouTube channel.
@@ -234,6 +240,7 @@ public enum CargoTitleMenu {
     /// - Log Another Watch: a watched movie.
     /// - Share in Theater and Trash: only for a title in the Library.
     /// - Follow: series only. Keep Forever: titles in Leaving Soon.
+    /// - Fix Match: a movie or series in the Library, before Trash.
     /// - Extension actions (`extensionActions`, from `snapshot.titleExtensionActions(for:)`): a title that is
     ///   not in the Library and that no transfer or job moves yet. With no extension the list is empty.
     /// - `supported` removes actions a platform cannot run, such as Trash on Apple TV.
@@ -293,6 +300,7 @@ public enum CargoTitleMenu {
                }) == true {
                 more.append(item(.keep, state.isKept ? "Allow Clean-up" : "Keep Forever", state.isKept ? "pin.slash" : "pin"))
             }
+            more.append(item(.fixMatch, fixMatch.title, fixMatch.symbolName))
             more.append(item(.trash, trash.title, trash.symbolName, destructive: true))
         }
 
