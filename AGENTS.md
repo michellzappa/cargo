@@ -390,7 +390,11 @@ MP4 segments (`seg_NNNNN.m4s`, `init.mp4`, playlist version 7 with
 keeps the source time in `tfdt` (ffprobe shows a shifted pts for these files:
 read `tfdt` and the `trun` offsets, not ffprobe). `-use_editlist 0` and
 `-fflags +bitexact` make every run write the same `moov`, so `CargoFMP4.split`
-keeps the first one as the init segment. H.264 stays in MPEG-TS. A failed
+keeps the first one as the init segment. AC-3 and E-AC-3 audio that starts
+after segment 0 (cargo#491): the muxer cannot write `moov` without an audio
+packet, so each segment that ends before the first audio packet runs with `-an`
+and never writes the init segment, and the first segment with audio writes it
+(`CargoVODPlanner.runsWithoutAudio`, `initSegmentIndex`). H.264 stays in MPEG-TS. A failed
 key-frame scan for HEVC falls back to the transcode.
 
 Dolby Vision copy (cargo#441): the capabilities carry `dolbyVision`

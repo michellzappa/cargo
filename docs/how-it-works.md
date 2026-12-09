@@ -8,7 +8,7 @@ owns:
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoSegmentCut.swift
-verified: 2026-12-08
+verified: 2026-12-09
 ---
 
 # How Cargo works
@@ -84,7 +84,7 @@ The resident reads the first video stream and the first audio stream with `ffpro
 |---|---|
 | `direct` | Sends the file as it is, with byte ranges. No `ffmpeg`. |
 | `vod-hls` | Copies the H.264 video into MPEG-TS HLS segments. Cargo scans the key frames once, then publishes one finished playlist, so the scrub bar and seeking work. |
-| `vod-hls-fmp4` | Copies the HEVC video into fragmented MP4 HLS segments, tagged `hvc1`, with one init segment. Same key frame scan and finished playlist as `vod-hls`. AVPlayer does not play HEVC from MPEG-TS. |
+| `vod-hls-fmp4` | Copies the HEVC video into fragmented MP4 HLS segments, tagged `hvc1`, with one init segment. Same key frame scan and finished playlist as `vod-hls`. AVPlayer does not play HEVC from MPEG-TS. When AC-3 or E-AC-3 audio starts after the first segment, the segments before it have no audio track, and the first segment with audio writes the init segment. |
 | `vod-hls-dovi` | Copies HEVC with its Dolby Vision record into fragmented MP4 HLS segments. Profile 5 is tagged `dvh1`. Profile 8 stays `hvc1`, so a screen that shows only HDR10, SDR or HLG still plays the base layer. Same key frame scan and finished playlist as `vod-hls`. |
 | `hls` | Copies H.264, but `ffmpeg` writes its own playlist. This is the fallback for H.264 when the key frame scan fails or takes more than 40 seconds. |
 | `transcode` | Re-encodes the video to H.264 in 4-second HLS segments, using VideoToolbox and falling back to `libx264`. HEVC and Dolby Vision fall back to it when the key frame scan fails. |
