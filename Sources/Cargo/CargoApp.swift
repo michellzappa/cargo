@@ -302,6 +302,8 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // The key-frame pre-scan waits while a stream plays.
             let metrics = streamMetrics
             Task { await CargoKeyframePrescan.shared.setBusyCheck { !metrics.streams().isEmpty } }
+            // So do the seek previews (cargo#497).
+            Task { await CargoSeekPreviews.shared.setBusyCheck { !metrics.streams().isEmpty } }
             let configuration = CargoHTTPServer.Configuration(
                 host: scope.bindHost,
                 port: CargoHTTPServer.Configuration.defaultPort

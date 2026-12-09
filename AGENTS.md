@@ -282,7 +282,9 @@ mz runs the release cut. Agents never run it, never tag and never change
   (`pushTheaterCacheRoot`). With no library root or an unmounted volume there
   is no index (playback uses the EVENT HLS path, the pre-scan counts the file
   as failed) and no thumbnail or length. `cargoctl disk` shows
-  `vodIndexCache` and `localVideoArtCache` next to `theaterCache`.
+  `vodIndexCache` and `localVideoArtCache` next to `theaterCache`. The seek
+  previews (`<libraryRoot>/.cargo-cache/seek-previews`, `CargoSeekPreviews`)
+  follow the same rule and show as `seekPreviewCache`.
   Posters (`Caches/Cargo/posters`, `theater-posters`), parked subtitles and
   the `$TMPDIR` files stay on the internal disk: they do not grow with the
   library (cargo#377).
@@ -365,6 +367,21 @@ that playback started. A
 file it settled is not tried again until Cargo restarts or the file changes.
 `cargoctl status` shows its progress under `keyframeScan`
 (`/v1/diagnostics/keyframes`).
+
+Seek previews (cargo#497): `CargoSeekPreviews` (resident) makes, on demand,
+one H.264 key frame every 10 s, 320 px wide (`-skip_frame nokey`, `fps`, `-g 1`),
+in one MPEG-TS file per source in `<libraryRoot>/.cargo-cache/seek-previews/<key>`
+(key as the key-frame index; `index.json` holds the byte range of each frame).
+The first HLS play of a file queues it (`queueSeekPreviews` in the router), and
+`cargoctl previews make|status` (MCP `cargo_playback` action `previews`) does it
+by hand. Never a pass over the library. The job waits while a stream plays and
+ends ffmpeg when one starts, like the pre-scan. `CargoPlaybackStreamRoute` adds
+`#EXT-X-I-FRAME-STREAM-INF` to the master playlist of every HLS mode when the
+file has previews, and serves `previews.m3u8` and `previews.ts` (byte ranges).
+The frame times use `CargoVODPlanner.timestampOffsetSeconds`. The rules
+(size, ffmpeg arguments, frame ranges, playlist text) are
+`CargoSeekPreviewPlan` in CargoRemoteKit. `cargoctl disk` shows
+`seekPreviewCache`.
 
 A copied segment run never uses `-frames:v` (cargo#483). It turns on
 ffmpeg's sync queue, which ends the output at the end of the last video frame

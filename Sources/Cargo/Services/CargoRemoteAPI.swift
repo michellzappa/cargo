@@ -593,6 +593,12 @@ final class CargoRemoteAPIRouter {
         case "/v1/playback/markers":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await playbackMarkers(request, requestID: requestID)
+        case CargoSeekPreviewRequest.path:
+            switch request.method {
+            case "GET": return success(await CargoSeekPreviews.shared.status(), requestID: requestID)
+            case "POST": return try await makeSeekPreviews(request, requestID: requestID)
+            default: throw CargoRemoteAPIError.methodNotAllowed
+            }
         case CargoSubtitleSearchRequest.path:
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await searchSubtitles(request, requestID: requestID)
@@ -1014,6 +1020,7 @@ final class CargoRemoteAPIRouter {
             let session = try await playbackSessions.create(from: target, capabilities: payload.capabilities)
             await registerStream(session: session, request: request, clientID: try clientID(from: request))
             await noteOwner(of: session, request: request)
+            await queueSeekPreviews(sessionID: session.id)
             let now = Date()
             playbackWriters = playbackWriters.filter { $0.value.expiresAt > now }
             playbackWriters[target.progressID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
@@ -1278,6 +1285,38 @@ final class CargoRemoteAPIRouter {
         )
         logger.notice("subtitle saved: \(result.fileName, privacy: .public)")
         return success(result, requestID: requestID)
+    }
+
+    /// The first play of a file queues its seek previews (cargo#497). Only a
+    /// Library file that plays through HLS: direct play has no master playlist.
+    /// The job waits until every stream has ended.
+    private func queueSeekPreviews(sessionID: String) async {
+        guard let record = await playbackSessions.record(for: sessionID),
+              record.mode == .hls, record.youtube == nil else { return }
+        let path = CargoSeekPreviews.libraryPath(of: record.fileURL, root: record.scopeRoot)
+        _ = await CargoSeekPreviews.shared.request(record.fileURL, path: path)
+    }
+
+    /// `cargoctl previews make`: queue the seek previews of one movie or episode now.
+    private func makeSeekPreviews(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 4096,
+              let payload = try? decoder.decode(CargoSeekPreviewRequest.self, from: request.body),
+              !payload.libraryItemID.isEmpty,
+              (payload.season == nil) == (payload.episode == nil) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON Library item ID and optional season and episode.")
+        }
+        guard let provider = controller as? CargoRemotePlaybackProviding else {
+            throw CargoRemoteAPIError.playbackUnavailable("The resident cannot play Library files.")
+        }
+        let target: CargoRemotePlaybackTarget
+        do {
+            target = try provider.playbackTarget(itemID: payload.libraryItemID, season: payload.season, episode: payload.episode)
+        } catch let error as CargoPlaybackError {
+            throw CargoRemoteAPIError.badRequest(error.localizedDescription)
+        }
+        defer { if target.didStartSecurityScope { target.scopeRoot.stopAccessingSecurityScopedResource() } }
+        let path = CargoSeekPreviews.libraryPath(of: target.fileURL, root: target.scopeRoot)
+        return success(await CargoSeekPreviews.shared.request(target.fileURL, path: path), requestID: requestID)
     }
 
     private func playbackMarkers(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {

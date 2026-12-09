@@ -532,7 +532,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_disk",
-            description: "The library volume: free and total space, size per shelf, a forecast (\"full in about N weeks\" or \"not filling up\") and the largest titles. The forecast uses the bytes added per day over the last 30 days. Deletes do not lower it. theaterCache, vodIndexCache and localVideoArtCache give the path and size of each cache folder in .cargo-cache on the library volume.",
+            description: "The library volume: free and total space, size per shelf, a forecast (\"full in about N weeks\" or \"not filling up\") and the largest titles. The forecast uses the bytes added per day over the last 30 days. Deletes do not lower it. theaterCache, vodIndexCache, seekPreviewCache and localVideoArtCache give the path and size of each cache folder in .cargo-cache on the library volume.",
             properties: listOptions,
             required: [],
             arguments: { input in ["disk"] + options(input) }
@@ -1325,10 +1325,10 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_playback",
-            description: "Diagnose playback. check opens a real playback session for a library title, makes its first media piece the way a screen gets it, decodes it with ffmpeg and returns the codecs, the stream mode (direct, vod-hls for copied H.264, vod-hls-fmp4 for copied HEVC, vod-hls-dovi for copied Dolby Vision, hls, transcode) as a current iPhone or Apple TV gets it (legacy: as an older client that copies only H.264), the decode problems and the recent player errors for that title. errors lists the last player failures the screens reported, with error domain and code. report sums the finished sessions since a time (default 7 days): start time median and p95, stalls per hour, errors, and the worst sessions.",
+            description: "Diagnose playback. check opens a real playback session for a library title, makes its first media piece the way a screen gets it, decodes it with ffmpeg and returns the codecs, the stream mode (direct, vod-hls for copied H.264, vod-hls-fmp4 for copied HEVC, vod-hls-dovi for copied Dolby Vision, hls, transcode) as a current iPhone or Apple TV gets it (legacy: as an older client that copies only H.264), the decode problems and the recent player errors for that title. errors lists the last player failures the screens reported, with error domain and code. report sums the finished sessions since a time (default 7 days): start time median and p95, stalls per hour, errors, and the worst sessions. previews with an id queues the seek previews of that movie or episode (one frame every 10 s for the Apple TV and iPhone scrubbers; the job runs when no stream plays) and answers ready, queued, making or unavailable; without an id it returns the job status.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["check", "errors", "report"]],
-                "id": ["type": "string", "description": "Library ID, for check."],
+                "action": ["type": "string", "enum": ["check", "errors", "report", "previews"]],
+                "id": ["type": "string", "description": "Library ID, for check and previews."],
                 "since": ["type": "string", "description": "For report: an ISO date or an age such as 24h or 7d."],
                 "season": ["type": "integer", "minimum": 0],
                 "episode": ["type": "integer", "minimum": 1],
@@ -1349,8 +1349,15 @@ enum CargoMCP {
                     }
                     if input["legacy"] as? Bool == true { args.append("--legacy") }
                     return args
+                case "previews":
+                    guard let id = input["id"] as? String else { return ["previews", "status"] }
+                    var args = ["previews", "make", id]
+                    if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
+                        args += ["--season", String(season), "--episode", String(episode)]
+                    }
+                    return args
                 default:
-                    throw InvalidArguments(message: "action is check, errors or report.")
+                    throw InvalidArguments(message: "action is check, errors, report or previews.")
                 }
             }
         ),

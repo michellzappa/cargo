@@ -731,7 +731,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index) and the local video art (local-video-art) in the same folder."
+      "notes": "cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index), the seek previews (seek-previews) and the local video art (local-video-art) in the same folder."
     },
     {
       "id": "library-quality",
@@ -902,6 +902,19 @@
       },
       "owner": "CargoKeyframePrescan and CargoVODHLS (resident)",
       "notes": "The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. The index lives in <library>/.cargo-cache/vod-index. With the library volume unmounted there is no index."
+    },
+    {
+      "id": "play-seek-previews",
+      "name": "Preview frames while seeking, made on demand",
+      "area": "Playback",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoSeekPreviewPlan (CargoRemoteKit), CargoSeekPreviews and CargoPlaybackStreamRoute (resident)",
+      "notes": "The first play of a file through HLS queues it, and cargoctl previews make (cargo_playback action previews) queues one movie or episode. The job runs only when no stream plays and stops when one starts. It makes one H.264 key frame every 10 s, 320 px wide, in <library>/.cargo-cache/seek-previews. The master playlist then names an I-frame playlist and the system scrubber shows the frames. No player code: the Mac has no player, and direct play has no master playlist, so it gets no previews."
     },
     {
       "id": "play-transcode",
