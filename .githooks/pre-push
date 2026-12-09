@@ -1,4 +1,7 @@
 #!/bin/sh
 # Turn on once per clone: git config core.hooksPath .githooks
 # The build part goes to mz-mini through remote-build.
+# git sets GIT_DIR and related variables for a hook. SwiftPM inherits them
+# and checks packages out into the wrong repository (cargo#506).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 exec scripts/verify --changed
