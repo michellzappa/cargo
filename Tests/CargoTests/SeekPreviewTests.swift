@@ -30,7 +30,9 @@ final class SeekPreviewTests: XCTestCase {
         let queued = await previews.request(movie, path: "Fixture.mkv")
         XCTAssertEqual(queued.state, .queued)
         var made: (index: CargoSeekPreviewIndex, media: URL)?
-        for _ in 0..<120 {
+        // Up to 120 s: the CI runner is the mini, and under the load of other
+        // builds ffmpeg took longer than the first 30 s budget.
+        for _ in 0..<480 {
             made = await previews.preview(for: movie)
             if made != nil { break }
             try await Task.sleep(for: .milliseconds(250))
