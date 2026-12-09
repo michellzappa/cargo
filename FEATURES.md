@@ -64,6 +64,12 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Trivia from IMDb | ✓ | ✓ | ✓ | ✓ | A Trivia row on the title page (name and count, CargoTitleSubpage) opens the Trivia page: one section per IMDb category, then the spoilers, hidden until the person asks. The row stays out of the page when there is no trivia. The resident reads the IMDb trivia page in a hidden web view, clicks its see-more buttons so every item loads (up to about 500), and caches it 7 days (1 hour after a failed read). Apple TV shows the page as focusable cards. cargoctl trivia <imdb-id> [--refresh], MCP cargo_title_trivia. Movie connections are the title-connections row. cargo#25 |
 | Movie connections from IMDb | ✓ | ✓ | ✓ | ✓ | A Connections row on the title page (name and count, CargoTitleSubpage) opens the Connections page: IMDb connections (Follows, Followed by, References, Spoofs, and so on) grouped by category. Select a connected title to open its page. The row stays out of the page when there are no connections. The resident reads the IMDb connections page with the same hidden web view as trivia, clicks its see-more buttons so every connection loads (up to about 500), and caches it 7 days (1 hour after a failed read). Apple TV shows the page as focusable cards. cargoctl connections <imdb-id> [--refresh], MCP cargo_title_connections. cargo#370 |
 
+## Library
+
+| Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
+|---|:-:|:-:|:-:|:-:|---|
+| Fix Match for a wrongly matched or unmatched Library title | ✓ | ✓ | – | ✓ | A sheet searches TMDB by the file title, or takes a pasted IMDb or TMDB ID or link. The resident keeps the pick across rescans and relaunches. Reset Match goes back to the automatic lookup. Apple TV has none: see PLAN.md Deliberate differences. |
+
 ## Watchlist
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |

@@ -66,6 +66,7 @@ All `cargoctl` commands output JSON (`cargoctl help` prints the full summary). L
 ### Library, shelves, health, and clean-up
 
 - `cargoctl library find <text>`, `library show <library-id>`, `library files <library-id>`: search library titles, inspect details, or list exact media filenames
+- `cargoctl library match <library-id> <tmdb-id|imdb-id|link>`, `library match <library-id> --reset`: Fix Match. Set the TMDB title of a library movie or series, or forget the pick. A bare number is a TMDB ID of the item's kind. MCP: `cargo_library` action `match` with `ref` or `reset`.
 - `cargoctl disk`: volume free/total space, shelf sizes, growth forecast, largest titles, and the path and size of each cache folder in `<libraryRoot>/.cargo-cache`: `theaterCache` (`theater`), `vodIndexCache` (`vod-index`), `seekPreviewCache` (`seek-previews`) and `localVideoArtCache` (`local-video-art`)
 - `cargoctl shelves`, `shelves add`, `shelves set` (`--symbol`, `--home on|off`, `--keep on|off`, `--sort added|oldest|title|year|default`), `shelves remove`, `shelves move <library-id> <shelf-id|default> [--yes]`: inspect and manage shelves (moves movies, shows, or downloaded YouTube videos to another video shelf; `default` is refused for videos)
 - `cargoctl cleanup [status]`, `cleanup run [--dry-run]`, `cleanup keep <library-id>`, `cleanup unkeep <library-id>`: inspect or run watched clean-up and Keep Forever flags
