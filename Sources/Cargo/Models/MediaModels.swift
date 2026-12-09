@@ -597,6 +597,8 @@ struct CargoState: Codable, Sendable {
     var metadata: [String: TMDBMetadata]
     /// Lookups TMDB had nothing for, and when; retried after a week, not every cycle.
     var metadataMisses: [String: Date]
+    /// Fix Match picks, keyed by library item ID (#496). An item with a pick never runs the title search.
+    var metadataOverrides: [String: CargoMetadataOverride] = [:]
     /// What the transfer and file checks already know, so each problem warns
     /// once: `transfer:ID` warned, `video:ID` transfer seen holding video,
     /// `leftover:ID` Put.io copy kept. Keys drop out when the ID is gone.
@@ -727,6 +729,9 @@ struct CargoState: Codable, Sendable {
         libraryItems = try container.decodeIfPresent([LibraryItem].self, forKey: .libraryItems) ?? []
         metadata = try container.decodeIfPresent([String: TMDBMetadata].self, forKey: .metadata) ?? [:]
         metadataMisses = try container.decodeIfPresent([String: Date].self, forKey: .metadataMisses) ?? [:]
+        metadataOverrides = try container.decodeIfPresent(
+            [String: CargoMetadataOverride].self, forKey: .metadataOverrides
+        ) ?? [:]
         noticeKeys = try container.decodeIfPresent([String].self, forKey: .noticeKeys) ?? []
         seasonNoticeSeen = try container.decodeIfPresent([String: Int].self, forKey: .seasonNoticeSeen) ?? [:]
         subscriptions = try container.decodeIfPresent([Subscription].self, forKey: .subscriptions) ?? []
@@ -796,6 +801,7 @@ struct CargoState: Codable, Sendable {
         case libraryItems
         case metadata
         case metadataMisses
+        case metadataOverrides
         case noticeKeys
         case seasonNoticeSeen
         case subscriptions

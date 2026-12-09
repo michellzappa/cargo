@@ -158,10 +158,15 @@ extension CargoCoordinator {
             }
         }
 
-        // A downloaded video never gets a TMDB match.
+        // A downloaded video never gets a TMDB match. A Fix Match pick reads its title by ID and never
+        // runs the title search (#496).
         for item in state.libraryItems where budget > 0 && item.kind != .video && needsLookup(item.id) {
             let kind: TMDBMetadata.MediaType = item.kind == .movie ? .movie : .tv
-            changed = await store(item.id) { try await client.search(title: item.title, year: item.year, type: kind) } || changed
+            if let pick = state.metadataOverrides[item.id] {
+                changed = await store(item.id) { try await client.metadata(tmdbID: pick.tmdbID, type: pick.mediaType) } || changed
+            } else {
+                changed = await store(item.id) { try await client.search(title: item.title, year: item.year, type: kind) } || changed
+            }
         }
         let watchlistItems = state.imdbWatchlistItems + state.clientWatchlists.values.flatMap(\.items)
         for item in watchlistItems where budget > 0 && item.id.hasPrefix("tt") && needsLookup(item.id) {

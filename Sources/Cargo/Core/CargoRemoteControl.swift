@@ -416,7 +416,11 @@ final class CargoRemoteController: CargoRemoteControlling {
                     posterURL: presentation.posterURL
                 )
             },
-            library: state.libraryItems.map { CargoRemoteLibraryItem($0, metadata: state.metadata[$0.id]) },
+            library: state.libraryItems.map {
+                CargoRemoteLibraryItem(
+                    $0, metadata: state.metadata[$0.id], manualMatch: state.metadataOverrides[$0.id] != nil
+                )
+            },
             shelves: state.settings.shelves,
             watchlist: watchlistItems.map { item in
                 CargoRemoteWatchlistItem(item, metadata: state.metadata[item.id], progress: coordinator.watchlistProgress(for: item))
@@ -876,6 +880,10 @@ final class CargoRemoteController: CargoRemoteControlling {
         case .moveToShelf(let libraryItemID, let shelfID):
             try coordinator.moveLocalLibraryItem(itemID: libraryItemID, shelfID: shelfID)
             await coordinator.scanLibrary()
+        case .setLibraryMatch(let libraryItemID, let tmdbID, let mediaType):
+            try await coordinator.setLocalLibraryMatch(itemID: libraryItemID, tmdbID: tmdbID, mediaType: mediaType)
+        case .clearLibraryMatch(let libraryItemID):
+            try await coordinator.clearLocalLibraryMatch(itemID: libraryItemID)
         case .youtubeGet(let videoID):
             started.jobID = try coordinator.getYouTubeVideo(id: videoID).id
         case .youtubeFollow(let channel):

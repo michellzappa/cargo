@@ -92,7 +92,8 @@ extension CargoRemoteTitleMetadata {
 }
 
 extension CargoRemoteLibraryItem {
-    init(_ item: LibraryItem, metadata: TMDBMetadata? = nil) {
+    /// `manualMatch`: the person picked the match with Fix Match.
+    init(_ item: LibraryItem, metadata: TMDBMetadata? = nil, manualMatch: Bool = false) {
         let localArt = item.kind == .video && item.videoID == nil
             ? CargoLocalVideoArt.shared.entry(forPath: item.relativePath) : nil
         self.init(
@@ -115,7 +116,8 @@ extension CargoRemoteLibraryItem {
             thumbnailURL: item.videoID.map(CargoVideoNaming.thumbnailURL(videoID:))
                 ?? localArt?.thumbnail.map { CargoLocalVideoArt.apiPrefix + $0 },
             uploadDate: item.uploadDate,
-            channelID: item.channelID
+            channelID: item.channelID,
+            manualMatch: manualMatch
         )
     }
 }

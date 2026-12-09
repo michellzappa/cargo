@@ -431,6 +431,11 @@ struct TMDBClient: Sendable {
 
     static func imdbLiteKey(fromSearch query: String) -> CargoIMDbLiteTitleKey? {
         if let key = CargoIMDbLiteTitleKey(query) { return key }
+        // A TMDB link (`themoviedb.org/movie/603-the-matrix`) finds that one title.
+        if case .tmdb(let type, let id) = CargoFixMatch.reference(query),
+           let mediaType = TMDBMetadata.MediaType(rawValue: type.rawValue) {
+            return .tmdb(mediaType, id)
+        }
         guard let url = URLComponents(string: query), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
               ["imdb.com", "www.imdb.com", "m.imdb.com"].contains(url.host?.lowercased() ?? "") else { return nil }
         let segments = url.path.split(separator: "/")
@@ -995,6 +1000,21 @@ struct TMDBClient: Sendable {
             lastEpisodeToAir: show.lastEpisodeToAir,
             fetchedAt: Date()
         )
+    }
+
+    /// Reads one movie by its TMDB ID, in the same shape as a search answer. Fix Match uses it (#496).
+    func movie(tmdbID: Int) async throws -> TMDBMetadata {
+        guard tmdbID > 0 else { throw ClientError.notFound }
+        let movie: Result = try await get("movie/\(tmdbID)", [:])
+        return try await metadata(for: movie, type: .movie)
+    }
+
+    /// The metadata of a Fix Match pick: a movie or a series by its TMDB ID.
+    func metadata(tmdbID: Int, type: TMDBMetadata.MediaType) async throws -> TMDBMetadata {
+        switch type {
+        case .movie: try await movie(tmdbID: tmdbID)
+        case .tv: try await tv(tmdbID: tmdbID)
+        }
     }
 
     /// Search with the year first; if that finds nothing, without it. Among the
