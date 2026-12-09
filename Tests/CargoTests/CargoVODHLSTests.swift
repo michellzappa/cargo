@@ -211,6 +211,47 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertEqual(args[args.firstIndex(of: "-strict")! + 1], "unofficial")
     }
 
+    func testSegmentsBeforeLateAudioRunWithoutAudio() {
+        let segments = CargoVODPlanner.segments(keyframes: keyframes([0, 6.5, 13, 19.5]), totalDuration: 26)
+        // Audio starts at 12.4 s: segment 0 (0 to 6.5 s) ends before it,
+        // segment 1 (6.5 to 13 s) holds the first packet and writes the init.
+        XCTAssertTrue(CargoVODPlanner.runsWithoutAudio(segment: segments[0], firstAudioTime: 12.405))
+        XCTAssertFalse(CargoVODPlanner.runsWithoutAudio(segment: segments[1], firstAudioTime: 12.405))
+        XCTAssertEqual(CargoVODPlanner.initSegmentIndex(segments: segments, firstAudioTime: 12.405), 1)
+        // Audio at 13.5 s: segments 0 and 1 end before it.
+        XCTAssertTrue(CargoVODPlanner.runsWithoutAudio(segment: segments[1], firstAudioTime: 13.5))
+        XCTAssertFalse(CargoVODPlanner.runsWithoutAudio(segment: segments[2], firstAudioTime: 13.5))
+        XCTAssertEqual(CargoVODPlanner.initSegmentIndex(segments: segments, firstAudioTime: 13.5), 2)
+        // Audio from the start, or an unknown start: every run has audio.
+        XCTAssertFalse(CargoVODPlanner.runsWithoutAudio(segment: segments[0], firstAudioTime: nil))
+        XCTAssertEqual(CargoVODPlanner.initSegmentIndex(segments: segments, firstAudioTime: nil), 0)
+        XCTAssertEqual(CargoVODPlanner.initSegmentIndex(segments: segments, firstAudioTime: 0), 0)
+        XCTAssertTrue(CargoVODPlanner.needsFirstAudioPacket(codec: "EAC3"))
+        XCTAssertTrue(CargoVODPlanner.needsFirstAudioPacket(codec: "ac3"))
+        XCTAssertFalse(CargoVODPlanner.needsFirstAudioPacket(codec: "aac"))
+    }
+
+    func testVideoOnlyFragmentedRunMapsNoAudio() {
+        let segments = CargoVODPlanner.segments(keyframes: keyframes([0, 6.5, 13]), totalDuration: 20)
+        let args = CargoVODPlanner.ffmpegArguments(
+            source: "/m/a.mkv", output: "/o/seg_00000.m4s.part", segment: segments[0],
+            copyAudio: true, audioFrame: 0.032, format: .fmp4, withAudio: false
+        )
+        XCTAssertTrue(args.contains("-an"))
+        XCTAssertFalse(args.contains("0:a:0?"))
+        XCTAssertFalse(args.contains("-c:a"))
+        XCTAssertEqual(args[args.firstIndex(of: "-map")! + 1], "0:v:0")
+        XCTAssertEqual(args.filter { $0 == "-map" }.count, 1)
+        XCTAssertEqual(args[args.firstIndex(of: "-movflags")! + 1], CargoVODPlanner.fmp4MovFlags)
+        // A run with audio keeps both maps, video first.
+        let full = CargoVODPlanner.ffmpegArguments(
+            source: "/m/a.mkv", output: "/o/x.part", segment: segments[0],
+            copyAudio: true, audioFrame: 0.032, format: .fmp4
+        )
+        XCTAssertEqual(full.filter { $0 == "-map" }.count, 2)
+        XCTAssertFalse(full.contains("-an"))
+    }
+
     func testFragmentedMP4SplitsAtTheFirstMovieFragment() throws {
         func box(_ type: String, _ payload: Int) -> Data {
             var data = Data()
@@ -237,6 +278,13 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertTrue(CargoFMP4.split(run: run, media: media, initSegment: initSegment))
         XCTAssertEqual(try Data(contentsOf: initSegment), file.prefix(136))
         XCTAssertEqual(try Data(contentsOf: media), file.dropFirst(136))
+
+        // A run with no audio never writes the init segment.
+        let silentInit = folder.appendingPathComponent("silent-init.mp4")
+        let silentMedia = folder.appendingPathComponent("seg_00001.m4s")
+        XCTAssertTrue(CargoFMP4.split(run: run, media: silentMedia, initSegment: silentInit, writesInit: false))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: silentInit.path))
+        XCTAssertEqual(try Data(contentsOf: silentMedia), file.dropFirst(136))
     }
 
     func testProbeReadsBitDepthAndTag() {

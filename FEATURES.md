@@ -100,7 +100,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Per-shelf metadata source | ○ | – | – | ○ | cargo#117 |
 | Smart shelves: tags and rule-based collections | ○ | ○ | ○ | ○ | cargo#116 |
 | File health checks and fixes | ✓ | ✓ | ✓ | ✓ | Apple TV shows one line for an unreadable file. |
-| Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ | cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index) and the local video art (local-video-art) in the same folder. |
+| Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ | cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index), the seek previews (seek-previews) and the local video art (local-video-art) in the same folder. |
 | Quality profiles and quiet upgrades | ○ | – | – | ○ | cargo#103 |
 
 ## Playback
@@ -119,6 +119,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Playback recovers after the resident restarts | – | ✓ | ✓ | – | cargo#195 |
 | Playback check, report and player errors | – | – | – | ✓ | cargoctl playback check, errors and report, cargo_playback in MCP. The check plays as a current iPhone or Apple TV; --legacy plays as an older client. The screens report every player failure and stall to the resident. |
 | First play is seekable without a wait for key frames | – | ✓ | ✓ | ✓ | The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. The index lives in <library>/.cargo-cache/vod-index. With the library volume unmounted there is no index. |
+| Preview frames while seeking, made on demand | – | ✓ | ✓ | ✓ | The first play of a file through HLS queues it, and cargoctl previews make (cargo_playback action previews) queues one movie or episode. The job runs only when no stream plays and stops when one starts. It makes one H.264 key frame every 10 s, 320 px wide, in <library>/.cargo-cache/seek-previews. The master playlist then names an I-frame playlist and the system scrubber shows the frames. No player code: the Mac has no player, and direct play has no master playlist, so it gets no previews. |
 | Remux and transcode with FFmpeg | ✓ | – | – | ✓ | The resident does the work. Clients only play. iPhone and Apple TV send what they decode with the playback request: the resident then copies HEVC and Dolby Vision into fragmented MP4 HLS and lets AC3 and EAC3 in MP4 play direct. The master playlist names the codecs and the dynamic range. An older client gets H.264 copy only. |
 | Live Activity and lock-screen controls | – | ○ | – | – | cargo#124 |
 | Mac widget for Now Playing | ○ | – | – | – | cargo#125 |
