@@ -215,6 +215,7 @@ list holds the reason.
 | Search has its own tab on iPhone and iPad (the iOS 26 search tab, at the bottom or in the sidebar). The Mac keeps the field in the Discover toolbar, and the Apple TV keeps its own Search tab. | iPhone, Mac, Apple TV | The search tab puts the field in thumb reach on the phone. The Mac has no tab bar, and the Apple TV Search tab already holds its search. |
 | Recent searches show only on the Apple TV. | Apple TV | Typing with a remote is slow. On a keyboard the person types again. |
 | Search Subtitles is an item in the Apple TV transport bar, and an entry in the iPhone player's own Subtitles menu. | Apple TV, iPhone | The tvOS system player owns its Subtitles menu and takes no custom items. The iPhone player draws its own menu. |
+| Siri and Shortcuts (App Intents) exist on the iPhone only. | iPhone; not Mac, Apple TV | The Mac has `cargoctl` and `cargo-mcp` for automation, and tvOS has no Shortcuts app. Each intent maps to a CLI verb that exists. |
 | Import from Link is not on the Apple TV. | Apple TV | The Apple TV has no browser to share a link from. |
 | Theater links, the Inbox, History, Health, disk and logs are not on the Apple TV. | Apple TV | They manage the library. The Apple TV job is to watch. |
 | Clients never transcode, organize or verify files. | iPhone, Apple TV | The resident does the work. Clients only play. |

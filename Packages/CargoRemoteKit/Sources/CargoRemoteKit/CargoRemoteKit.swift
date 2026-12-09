@@ -2845,6 +2845,12 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
 
     public func players() async throws -> [CargoRemotePlayerState] { try await get("v1/players") }
 
+    /// What to watch tonight, from the unwatched titles on the SSD (`POST /v1/tonight`, the same
+    /// route as `cargoctl tonight`).
+    public func tonight(_ request: CargoTonightRequest) async throws -> CargoTonightResult {
+        try await post("v1/tonight", body: request)
+    }
+
     /// A controller sends one command to one screen.
     public func sendPlayerCommand(
         target: UUID,

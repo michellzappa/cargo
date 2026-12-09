@@ -1546,7 +1546,7 @@ extension CargoClientModel {
     }
 }
 
-private struct CargoIOSCredentials {
+struct CargoIOSCredentials {
     private let service = "app.cargo.CargoIOS"
     private let account = "resident-token"
 
