@@ -401,7 +401,8 @@ extension CargoCoordinator: TheaterShareStore {
     // MARK: - Cache location
 
     /// Moves the caches that follow the library root to `<libraryRoot>/.cargo-cache`: the Theater
-    /// and playback cache, the key-frame index and the local video art. Keeps them with the library
+    /// and playback cache, the key-frame index and the local video art. The seek previews
+    /// (`CargoSeekPreviews`) get the same root and never had a folder on the internal disk. Keeps them with the library
     /// root. Deletes the old folders on the internal disk and logs the bytes freed.
     func startTheaterCache() {
         drivesTheaterCache = true
@@ -426,6 +427,7 @@ extension CargoCoordinator: TheaterShareStore {
         Task {
             await TheaterMediaEngine.shared.setLibraryRoot(root)
             await CargoVODHLS.shared.setLibraryRoot(root)
+            await CargoSeekPreviews.shared.setLibraryRoot(root)
         }
     }
 

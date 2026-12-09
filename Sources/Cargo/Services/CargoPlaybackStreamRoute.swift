@@ -13,6 +13,8 @@ struct CargoPlaybackStreamRoute: Sendable {
     private static let logger = Logger(subsystem: "app.cargo.Cargo", category: "remote-api")
 
     let sessions: CargoPlaybackSessionStore
+    /// The seek previews (cargo#497). An actor, never the main actor.
+    var previews: CargoSeekPreviews = .shared
 
     /// True for a request that `respond(_:)` answers without the router.
     static func matches(_ request: CargoAPIRequest) -> Bool {
@@ -73,12 +75,28 @@ struct CargoPlaybackStreamRoute: Sendable {
 
         if resource == "master.m3u8" {
             guard record.mode == .hls else { throw CargoRemoteAPIError.notFound }
+            let preview = record.youtube == nil ? await previews.preview(for: record.fileURL) : nil
             return dataResponse(
                 statusCode: 200,
                 requestID: requestID,
-                data: Data(masterPlaylist(for: record).utf8),
+                data: Data(masterPlaylist(for: record, previews: preview?.index).utf8),
                 contentType: "application/vnd.apple.mpegurl"
             )
+        }
+
+        // The I-frame playlist of the seek previews and the one file that holds the frames.
+        if resource == CargoSeekPreviewPlan.playlistName || resource == CargoSeekPreviewPlan.mediaName {
+            guard record.mode == .hls, record.youtube == nil,
+                  let preview = await previews.preview(for: record.fileURL) else {
+                throw CargoRemoteAPIError.notFound
+            }
+            if resource == CargoSeekPreviewPlan.mediaName {
+                return try fileResponse(request, requestID: requestID, fileURL: preview.media, contentType: "video/mp2t")
+            }
+            let text = CargoSeekPreviewPlan.playlist(
+                preview.index, mediaURI: Self.prefix + CargoSeekPreviewPlan.mediaName + "?session=\(record.id)"
+            )
+            return dataResponse(statusCode: 200, requestID: requestID, data: Data(text.utf8), contentType: "application/vnd.apple.mpegurl")
         }
 
         if resource == "playlist.m3u8" {
@@ -172,9 +190,11 @@ struct CargoPlaybackStreamRoute: Sendable {
 
     /// The one variant names its codecs and dynamic range (cargo#441), so
     /// AVPlayer picks the decoder and the HDR or Dolby Vision path before it
-    /// loads a segment.
-    private func masterPlaylist(for record: CargoPlaybackSessionRecord) -> String {
-        var lines = ["#EXTM3U", "#EXT-X-VERSION:3"]
+    /// loads a segment. When the file has seek previews, an I-frame stream
+    /// names them (cargo#497), so the system scrubber shows frames.
+    private func masterPlaylist(for record: CargoPlaybackSessionRecord, previews: CargoSeekPreviewIndex?) -> String {
+        // An I-frame playlist needs version 4.
+        var lines = ["#EXTM3U", previews == nil ? "#EXT-X-VERSION:3" : "#EXT-X-VERSION:4"]
         let variant = record.hlsVariant?.streamInfAttributes ?? ""
         if !record.subtitleTracks.isEmpty {
             for track in record.subtitleTracks {
@@ -191,6 +211,11 @@ struct CargoPlaybackStreamRoute: Sendable {
             lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000\(variant)")
         }
         lines.append("/v1/playback/stream/playlist.m3u8?session=\(record.id)")
+        if let previews {
+            lines.append(CargoSeekPreviewPlan.streamInfLine(
+                previews, uri: Self.prefix + CargoSeekPreviewPlan.playlistName + "?session=\(record.id)"
+            ))
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 

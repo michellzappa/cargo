@@ -68,10 +68,10 @@ enum CargoCLI {
       disk                     library volume: free and total space, size per shelf, a forecast ("full in about N
                                weeks" or "not filling up"), and the largest titles. The forecast uses the bytes added
                                per day over the last 30 days. Deletes do not lower it. --limit <n> sets how many
-                               titles show (20 by default). --grep filters them. theaterCache, vodIndexCache and
-                               localVideoArtCache give the path and size of each cache folder in
-                               <library>/.cargo-cache (Theater and playback, key-frame index, local
-                               video thumbnails).
+                               titles show (20 by default). --grep filters them. theaterCache, vodIndexCache,
+                               seekPreviewCache and localVideoArtCache give the path and size of each cache folder
+                               in <library>/.cargo-cache (Theater and playback, key-frame index, seek previews,
+                               local video thumbnails).
       cleanup [status]         watched clean-up: settings, the titles that are done, and when each leaves the SSD
       cleanup run [--dry-run]  move every due title to the Trash now, through the library trash queue.
                                --dry-run lists the titles and moves nothing.
@@ -233,6 +233,11 @@ enum CargoCLI {
       playback errors          the last player failures the screens reported
       playback report [--since 7d]
                                finished sessions: start time, stalls per hour, errors
+      previews make <library-id> [--season <n> --episode <n>]
+                               queue the seek previews of a movie or episode: one frame every 10 s that the Apple TV
+                               and iPhone scrubbers show. The job runs when no stream plays. The first play of a
+                               file queues it too.
+      previews status          the seek preview job: waiting files, the file in the making, made and failed counts
       markers <library-id> [--season <n> --episode <n>] [--fresh]
                                the Skip Intro markers of a movie or episode: embedded chapters, TheIntroDB.org
                                and IntroDB.app, and the one set a screen gets. --fresh skips the 30-day cache.
@@ -546,6 +551,8 @@ enum CargoCLI {
             return try await activity(Array(arguments.dropFirst()), options: options)
         case "playback":
             return try await handlePlayback(Array(arguments.dropFirst()), options: options)
+        case "previews":
+            return try await handlePreviews(Array(arguments.dropFirst()))
         case "markers":
             return try await handleMarkers(Array(arguments.dropFirst()))
         case "subtitles":
@@ -1233,6 +1240,7 @@ enum CargoCLI {
         let caches: [(key: String, folder: (URL) -> URL)] = [
             ("theaterCache", TheaterMediaEngine.cacheRoot(inLibrary:)),
             ("vodIndexCache", CargoVODHLS.indexDirectory(inLibrary:)),
+            ("seekPreviewCache", CargoSeekPreviews.folder(inLibrary:)),
             ("localVideoArtCache", CargoLocalVideoArt.folder(inLibrary:))
         ]
         for (key, folder) in caches {
@@ -3655,6 +3663,39 @@ enum CargoCLI {
             return try await residentData(path: "/v1/playback/check", method: "POST", body: body, timeout: 300)
         default:
             throw Failure(message: "Use cargoctl playback check <library-id>, playback errors or playback report.")
+        }
+    }
+
+    static let previewsUsage = "Use cargoctl previews make <library-id> [--season <n> --episode <n>], or cargoctl previews status."
+
+    /// Parses `previews make <id> [--season n --episode n]`. Pure, so tests can call it.
+    static func previewRequest(_ arguments: [String]) throws -> CargoSeekPreviewRequest {
+        var rest = arguments[...]
+        guard rest.popFirst() == "make", let itemID = rest.popFirst(), !itemID.hasPrefix("--") else {
+            throw Failure(message: previewsUsage)
+        }
+        var season: Int?
+        var episode: Int?
+        while let flag = rest.popFirst() {
+            guard flag == "--season" || flag == "--episode", let value = rest.popFirst().flatMap(Int.init) else {
+                throw Failure(message: "Unknown or incomplete previews option \(flag).")
+            }
+            if flag == "--season" { season = value } else { episode = value }
+        }
+        guard (season == nil) == (episode == nil) else { throw Failure(message: "Give --season and --episode together.") }
+        return CargoSeekPreviewRequest(libraryItemID: itemID, season: season, episode: episode)
+    }
+
+    /// `previews make <id> [--season n --episode n]` and `previews status`.
+    private static func handlePreviews(_ arguments: [String]) async throws -> Any {
+        switch arguments.first {
+        case "status":
+            return try await residentData(path: CargoSeekPreviewRequest.path)
+        case "make":
+            let body = try encodedBody(try previewRequest(arguments))
+            return try await residentData(path: CargoSeekPreviewRequest.path, method: "POST", body: body)
+        default:
+            throw Failure(message: previewsUsage)
         }
     }
 
