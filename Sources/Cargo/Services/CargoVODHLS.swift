@@ -159,6 +159,8 @@ enum CargoVODPlanner {
 
     /// Tolerance for the audio edge, in seconds. A packet this close to the
     /// end of a segment may fall on either side of the cut.
+    /// Up to this much of the first audio can drop: a segment that ends within
+    /// the margin after the first packet runs without audio.
     static let lateAudioMargin = 0.1
 
     /// True when a fragmented MP4 segment ends before the first audio packet.
@@ -388,6 +390,8 @@ actor CargoVODHLS {
     static let idleLimit: TimeInterval = 30 * 60
     /// How long session creation waits for a scan before it falls back.
     static let scanBudget: TimeInterval = 40
+    /// How long the first-audio probe may run. A timeout counts as "unknown".
+    static let audioProbeBudget: TimeInterval = 10
 
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "vod-hls")
     /// A fixed index folder (tests). Nil in the app: the index follows the library root.
@@ -495,7 +499,7 @@ actor CargoVODHLS {
         // write the init segment of a run with no audio packet (cargo#491).
         var firstAudioTime: Double?
         if format == .fmp4, copiesAudio, CargoVODPlanner.needsFirstAudioPacket(codec: audioCodec),
-           let time = Self.firstAudioTime(source: source, ffprobe: ffprobe),
+           let time = await Self.firstAudioTime(source: source, ffprobe: ffprobe, budget: Self.audioProbeBudget),
            CargoVODPlanner.runsWithoutAudio(segment: segments[0], firstAudioTime: time) {
             firstAudioTime = time
         }
@@ -692,7 +696,14 @@ actor CargoVODHLS {
     }
 
     /// Source time of the first audio packet, or nil when ffprobe cannot read it.
-    nonisolated static func firstAudioTime(source: URL, ffprobe: String) -> Double? {
+    /// The probe runs off the actor and ends its ffprobe after `budget` seconds.
+    nonisolated static func firstAudioTime(source: URL, ffprobe: String, budget: TimeInterval) async -> Double? {
+        await Task.detached(priority: .utility) {
+            probeFirstAudioTime(source: source, ffprobe: ffprobe, budget: budget)
+        }.value
+    }
+
+    private nonisolated static func probeFirstAudioTime(source: URL, ffprobe: String, budget: TimeInterval) -> Double? {
         let process = Process()
         let stdout = Pipe()
         process.executableURL = URL(fileURLWithPath: ffprobe)
@@ -708,6 +719,10 @@ actor CargoVODHLS {
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
+            nonisolated(unsafe) let running = process
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + budget) {
+                if running.isRunning { running.terminate() }
+            }
             let data = stdout.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return nil }
