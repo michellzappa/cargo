@@ -85,6 +85,18 @@ enum CargoYouTubeLive {
         let text: String
         /// The upstream URL of each segment name in the playlist.
         let segments: [String: URL]
+        /// True when the playlist has `EXT-X-ENDLIST`: a video that is not live, so no name leaves it.
+        var isComplete = false
+    }
+
+    /// The content type of a proxied segment. YouTube answers `application/octet-stream`, so the name
+    /// decides then: an init segment is MP4, an audio segment is packed AAC, a video segment MPEG-TS.
+    static func segmentContentType(name: String, upstream: String?) -> String {
+        if let upstream, !upstream.isEmpty, !upstream.lowercased().hasPrefix("application/octet-stream") {
+            return upstream
+        }
+        if name.hasSuffix(".mp4") { return "video/mp4" }
+        return track(ofSegmentName: name) == audio ? "audio/aac" : "video/mp2t"
     }
 
     /// Rewrites a YouTube media playlist: every segment line (and the `EXT-X-MAP` init segment) points
@@ -118,7 +130,11 @@ enum CargoYouTubeLive {
                 output.append(url(name))
             }
         }
-        return Rewrite(text: output.joined(separator: "\n") + "\n", segments: segments)
+        return Rewrite(
+            text: output.joined(separator: "\n") + "\n",
+            segments: segments,
+            isComplete: lines.contains { $0.trimmingCharacters(in: .whitespaces) == "#EXT-X-ENDLIST" }
+        )
     }
 
     /// The most segment names the resident keeps for one session. A player may ask for a segment that

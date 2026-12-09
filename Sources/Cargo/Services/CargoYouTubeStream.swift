@@ -26,8 +26,42 @@ struct CargoYouTubeStream: Equatable, Sendable {
     var isExtensionStream = false
     /// True when an HLS stream should be proxied by playlist/segment instead of segmented by ffmpeg.
     var useHLSProxy = false
+    /// The progressive formats of a relayed video (cargo#495). The session falls back to the ffmpeg
+    /// segmenter with them when YouTube's HLS playlist does not answer at the start.
+    var segmentedFallback: CargoYouTubeSegmentedSource?
 
     var isHLSProxy: Bool { isLive || useHLSProxy }
+
+    /// True for a YouTube video (not live) that the resident relays from YouTube's own HLS: no ffmpeg,
+    /// no encode, no cut (cargo#495).
+    var isRelay: Bool { useHLSProxy && !isLive && !isExtensionStream }
+
+    /// The same video for the ffmpeg segmenter. Nil when YouTube offered no progressive format.
+    func segmented() -> CargoYouTubeStream? {
+        guard isRelay else { return self }
+        guard let source = segmentedFallback else { return nil }
+        return CargoYouTubeStream(
+            videoID: videoID,
+            title: title,
+            durationSeconds: durationSeconds,
+            videoURL: source.videoURL,
+            audioURL: source.audioURL,
+            headers: source.headers,
+            width: source.width,
+            height: source.height,
+            audioIsAAC: source.audioIsAAC
+        )
+    }
+}
+
+/// The formats the ffmpeg segmenter reads, kept next to a relayed stream for the fallback.
+struct CargoYouTubeSegmentedSource: Equatable, Sendable {
+    let videoURL: URL
+    let audioURL: URL?
+    let headers: [String: String]
+    let width: Int?
+    let height: Int?
+    let audioIsAAC: Bool
 }
 
 enum CargoYouTubeResolveError: LocalizedError, Equatable, Sendable {
@@ -61,6 +95,9 @@ enum CargoYouTubeFormats {
     /// The highest video height Play now takes. Above it YouTube serves only VP9 and AV1.
     static let maximumHeight = 1080
 
+    /// Picks the streams of a video. A video with YouTube's own HLS (a video-only H.264 playlist up to
+    /// `maximumHeight` and a separate audio playlist) gets the relay (cargo#495), with the progressive
+    /// formats kept as its fallback. Any other video gets the ffmpeg segmenter.
     static func select(from data: Data, videoID: String) throws -> CargoYouTubeStream {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw CargoYouTubeResolveError.failed("The answer was not JSON.")
@@ -77,6 +114,66 @@ enum CargoYouTubeFormats {
         guard let duration = number(root["duration"]), duration > 0 else {
             throw CargoYouTubeResolveError.unavailable("YouTube gives no length for this video.")
         }
+        let segmented = try? selectSegmented(from: root, videoID: videoID, duration: duration)
+        if var relay = selectRelay(from: root, videoID: videoID, duration: duration) {
+            relay.segmentedFallback = segmented.map {
+                CargoYouTubeSegmentedSource(
+                    videoURL: $0.videoURL, audioURL: $0.audioURL, headers: $0.headers,
+                    width: $0.width, height: $0.height, audioIsAAC: $0.audioIsAAC
+                )
+            }
+            return relay
+        }
+        guard let segmented else { throw CargoYouTubeResolveError.noFormat }
+        return segmented
+    }
+
+    /// The relay streams of a video that is not live: the best video-only H.264 HLS playlist up to
+    /// `maximumHeight` and the audio playlist with the highest format ID. Nil when one of them is missing.
+    static func selectRelay(from root: [String: Any], videoID: String, duration: Double) -> CargoYouTubeStream? {
+        let formats = (root["formats"] as? [[String: Any]] ?? []).filter { format in
+            guard let url = format["url"] as? String, URL(string: url) != nil else { return false }
+            return (format["protocol"] as? String ?? "").hasPrefix("m3u8")
+        }
+        func codec(_ format: [String: Any], _ key: String) -> String {
+            (format[key] as? String)?.lowercased() ?? "none"
+        }
+        func height(_ format: [String: Any]) -> Int { number(format["height"]).map(Int.init) ?? 0 }
+        func rate(_ format: [String: Any]) -> Double { number(format["tbr"]) ?? 0 }
+        var video: [String: Any]?
+        for format in formats where codec(format, "vcodec").hasPrefix("avc1") && codec(format, "acodec") == "none"
+            && height(format) > 0 && height(format) <= maximumHeight {
+            if let current = video, (height(current), rate(current)) >= (height(format), rate(format)) { continue }
+            video = format
+        }
+        var audio: [String: Any]?
+        for format in formats where codec(format, "vcodec") == "none" && height(format) == 0 {
+            let id = Int(format["format_id"] as? String ?? "") ?? 0
+            if let current = audio, (Int(current["format_id"] as? String ?? "") ?? 0) >= id { continue }
+            audio = format
+        }
+        guard let video, let audio,
+              let videoURL = (video["url"] as? String).flatMap(URL.init(string:)),
+              let audioURL = (audio["url"] as? String).flatMap(URL.init(string:)) else { return nil }
+        let headers = (video["http_headers"] as? [String: Any] ?? root["http_headers"] as? [String: Any] ?? [:])
+            .compactMapValues { $0 as? String }
+        return CargoYouTubeStream(
+            videoID: videoID,
+            title: (root["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? videoID,
+            durationSeconds: duration,
+            videoURL: videoURL,
+            audioURL: audioURL,
+            headers: headers,
+            width: number(video["width"]).map(Int.init),
+            height: height(video),
+            bitsPerSecond: rate(video) > 0 ? Int(rate(video) * 1000) : nil,
+            audioIsAAC: true,
+            useHLSProxy: true
+        )
+    }
+
+    /// The progressive streams of a video for the ffmpeg segmenter.
+    static func selectSegmented(from root: [String: Any], videoID: String, duration: Double) throws -> CargoYouTubeStream {
         let formats = (root["formats"] as? [[String: Any]] ?? []).filter { format in
             guard let url = format["url"] as? String, URL(string: url) != nil else { return false }
             let proto = format["protocol"] as? String ?? "https"

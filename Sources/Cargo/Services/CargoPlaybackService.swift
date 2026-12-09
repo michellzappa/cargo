@@ -186,12 +186,22 @@ actor CargoPlaybackSessionStore {
     }
 
     /// Starts a YouTube stream (Play now). The resident reads the video with
-    /// yt-dlp, then serves it as a finished HLS playlist of fixed segments that
-    /// ffmpeg makes on demand. The title and length come from yt-dlp.
+    /// yt-dlp. When YouTube offers its own HLS, the resident relays it: it
+    /// rewrites YouTube's playlists and fetches each segment for the player,
+    /// with no ffmpeg (cargo#495). Else, or when YouTube's playlist does not
+    /// answer at the start, it serves a finished HLS playlist of fixed
+    /// segments that ffmpeg makes on demand. The title and length come from yt-dlp.
     func createYouTube(videoID: String) async throws -> CargoRemotePlaybackSession {
         try youtubeToolCheck()
-        let stream = try await youtubeResolver(videoID)
+        var stream = try await youtubeResolver(videoID)
         if stream.isLive { return createLiveYouTube(stream: stream, videoID: videoID) }
+        if stream.isRelay, await !relayAnswers(stream) {
+            guard let segmented = stream.segmented() else {
+                throw CargoYouTubeResolveError.unavailable("YouTube did not answer for this video.")
+            }
+            stream = segmented
+        }
+        if stream.isRelay { return await createRelayYouTube(stream: stream, videoID: videoID) }
         guard let plan = CargoHLSPlan(duration: stream.durationSeconds) else {
             throw CargoYouTubeResolveError.unavailable("YouTube gives no length for this video.")
         }
@@ -325,6 +335,50 @@ actor CargoPlaybackSessionStore {
         )
     }
 
+    /// True when YouTube answers the video playlist of a relayed stream with a playlist.
+    private func relayAnswers(_ stream: CargoYouTubeStream) async -> Bool {
+        guard let response = await liveFetch(stream.videoURL, stream.headers),
+              (200..<300).contains(response.status) else { return false }
+        return response.data.starts(with: Data("#EXTM3U".utf8))
+    }
+
+    /// A relayed video has a length, so the player can seek, but no plan: the resident serves a master
+    /// playlist and proxies YouTube's media playlists and segments, like a live stream.
+    private func createRelayYouTube(stream: CargoYouTubeStream, videoID: String) async -> CargoRemotePlaybackSession {
+        let probe = TheaterMediaProbe(
+            durationSeconds: stream.durationSeconds,
+            fileSizeBytes: 0,
+            containerFormat: "mp4",
+            videoCodec: "h264",
+            audioCodec: "aac",
+            audioChannels: 2,
+            width: stream.width,
+            height: stream.height,
+            embeddedSubtitles: []
+        )
+        let skipSegments = await sponsorSegments(videoID, nil)
+        let target = CargoRemotePlaybackTarget(
+            libraryItemID: CargoYouTubePlayID.id(forVideo: videoID),
+            season: nil,
+            episode: nil,
+            title: stream.title,
+            fileURL: URL(fileURLWithPath: "/dev/null"),
+            scopeRoot: URL(fileURLWithPath: "/dev/null"),
+            didStartSecurityScope: false
+        )
+        return makeSession(
+            target: target,
+            engineToken: TheaterToken.generate(),
+            probe: probe,
+            mode: .hls,
+            tracks: [],
+            hlsTimestampPTS: nil,
+            hlsPlan: nil,
+            youtube: stream,
+            skipSegments: skipSegments
+        )
+    }
+
     /// The master playlist of an HLS proxy session. Nil for any other session.
     func liveMasterPlaylist(for id: String) -> String? {
         guard let record = record(for: id), let stream = record.youtube, stream.isHLSProxy else { return nil }
@@ -351,7 +405,9 @@ actor CargoPlaybackSessionStore {
             if stream.isExtensionStream, !CargoExtensionVideoRelay.arePublicSegmentURLs(result.segments) {
                 return nil
             }
-            liveSegments[id] = CargoYouTubeLive.trimmed((liveSegments[id] ?? [:]).merging(result.segments) { _, new in new })
+            let segments = (liveSegments[id] ?? [:]).merging(result.segments) { _, new in new }
+            // A finished playlist (a relayed video) keeps every name: the player may seek anywhere.
+            liveSegments[id] = result.isComplete ? segments : CargoYouTubeLive.trimmed(segments)
             return result.text
         }
         return nil
@@ -374,8 +430,7 @@ actor CargoPlaybackSessionStore {
                 continue
             }
             guard (200..<300).contains(response.status), !response.data.isEmpty else { return nil }
-            let fallback = name.hasSuffix(".mp4") ? "video/mp4" : "video/mp2t"
-            return (response.data, response.contentType ?? fallback)
+            return (response.data, CargoYouTubeLive.segmentContentType(name: name, upstream: response.contentType))
         }
         return nil
     }
@@ -397,9 +452,15 @@ actor CargoPlaybackSessionStore {
             sessions[id]?.youtube = resolved.stream
             return resolved.stream
         }
-        guard let fresh = try? await youtubeResolver(stale.videoID), fresh.isLive == stale.isLive, sessions[id] != nil else {
+        guard var fresh = try? await youtubeResolver(stale.videoID), fresh.isLive == stale.isLive, sessions[id] != nil else {
             return nil
         }
+        // A segmenter session stays on the segmenter: its playlist is Cargo's own timeline.
+        if !stale.isRelay, fresh.isRelay {
+            guard let segmented = fresh.segmented() else { return nil }
+            fresh = segmented
+        }
+        guard fresh.isRelay == stale.isRelay else { return nil }
         sessions[id]?.youtube = fresh
         return fresh
     }

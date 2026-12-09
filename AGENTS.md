@@ -405,7 +405,18 @@ rather than guess. The resident logs the
 mode of each new stream under `playback-health` ("stream opened"), and every
 stall line names it.
 
-Play now (`CargoYouTubeSegmenter`) makes each HLS segment in its own ffmpeg run.
+Play now relays YouTube's own HLS for a video that is not live (cargo#495).
+`CargoYouTubeFormats.selectRelay` takes the best video-only H.264 HLS playlist up to
+1080p and the audio playlist; the session serves a master playlist and proxies
+YouTube's media playlists and segments like a live stream (`livePlaylist`,
+`liveSegment`), with no ffmpeg. The URLs are bound to the resident's IP address, so
+a screen cannot fetch them itself. A finished playlist (`EXT-X-ENDLIST`) keeps every
+segment name. The stream mode is `youtube-relay`. When YouTube offers no such HLS,
+or its video playlist does not answer at the start, the session falls back to the
+segmenter with the progressive formats (`segmentedFallback`), and a 403 refresh of
+a segmenter session stays on the segmenter.
+
+The segmenter (`CargoYouTubeSegmenter`) makes each HLS segment in its own ffmpeg run.
 The audio is copied AAC (`-c:a copy`), never encoded per segment: a new AAC
 encoder per segment adds a priming frame, and 4 s is not a whole number of AAC
 frames, so each join clicks. `-ss`, `-t` and `-copypriorss:a 0` on the input keep
