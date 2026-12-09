@@ -239,6 +239,11 @@ extension CargoCoordinator {
             return RowAction(title: item.title) { [weak self] in
                 self?.presentExtensionAction(action, title: title)
             }
+        case .fixMatch:
+            guard let itemID = state.libraryItemIDs.first else { return nil }
+            return RowAction(title: item.title) { [weak self] in
+                self?.presentFixMatch(libraryItemID: itemID)
+            }
         default:
             return nil
         }

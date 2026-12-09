@@ -68,6 +68,8 @@ final class CargoClientModel {
     var requestedLocalPlayback: CargoPlaybackRequest?
     /// An extension title action the root view shows in a sheet (ADR 0004).
     var extensionActionRequest: CargoExtensionActionRequest?
+    /// The Library title of the open Fix Match sheet (#496).
+    var fixMatchRequest: CargoFixMatchRequest?
     /// A fixed Default Screen from Settings. Nil means Automatic.
     private(set) var defaultScreenID: UUID?
     private(set) var defaultScreenName: String?
@@ -676,6 +678,36 @@ final class CargoClientModel {
                 return response
             }
         )
+    }
+
+    // MARK: Fix Match (#496)
+
+    /// The transport of the shared Fix Match sheet: the resident's search route and the match commands.
+    var fixMatchService: CargoFixMatchService {
+        CargoFixMatchService(
+            search: { [weak self] request in
+                guard let self else { throw CancellationError() }
+                return try await self.searchIMDbLite(request)
+            },
+            apply: { [weak self] itemID, hit in
+                guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
+                self.updateSnapshot(try await api.execute(.setLibraryMatch(
+                    libraryItemID: itemID, tmdbID: hit.tmdbID, mediaType: hit.mediaType
+                )))
+            },
+            reset: { [weak self] itemID in
+                guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
+                self.updateSnapshot(try await api.execute(.clearLibraryMatch(libraryItemID: itemID)))
+            }
+        )
+    }
+
+    /// Opens the Fix Match sheet for a Library movie or series.
+    func presentFixMatch(libraryItemID: String) {
+        guard let item = snapshot?.library.first(where: { $0.id == libraryItemID }), CargoFixMatch.applies(to: item) else {
+            return
+        }
+        fixMatchRequest = CargoFixMatchRequest(item: item, matchedTitle: nil)
     }
 
     /// Opens the extension action sheet for a title.

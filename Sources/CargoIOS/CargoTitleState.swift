@@ -134,7 +134,7 @@ struct CargoTitleMenuView: View {
     static func supported(
         handled: Set<CargoTitleAction>, hasWatchlistHit: Bool, canFollow: Bool, showsRewatch: Bool, canShare: Bool
     ) -> Set<CargoTitleAction> {
-        var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep, .extensionAction]
+        var supported: Set<CargoTitleAction> = [.dismiss, .watched, .notInterested, .keep, .fixMatch, .extensionAction]
         supported.formUnion(handled)
         if hasWatchlistHit { supported.insert(.watchlist) }
         if canFollow { supported.insert(.follow) }
@@ -159,6 +159,11 @@ struct CargoTitleMenuView: View {
                 CargoLogAnotherWatchButton(title: title, episode: nil)
             case .follow:
                 CargoSeriesSubscriptionMenuAction(action: follow, item: item)
+            case .fixMatch:
+                if let itemID = state.libraryItemIDs.first {
+                    Button(item.title, systemImage: item.symbolName) { model.presentFixMatch(libraryItemID: itemID) }
+                        .disabled(!model.isConnected)
+                }
             case .extensionAction:
                 if let action = item.extensionAction {
                     Button(item.title, systemImage: item.symbolName) {

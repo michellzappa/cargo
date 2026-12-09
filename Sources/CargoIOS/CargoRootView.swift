@@ -246,6 +246,15 @@ struct CargoDashboardView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(item: Binding(
+            get: { model.fixMatchRequest },
+            set: { model.fixMatchRequest = $0 }
+        )) { request in
+            CargoFixMatchView(request: request, service: model.fixMatchService) {
+                model.fixMatchRequest = nil
+            }
+            .presentationDetents([.large])
+        }
         .sheet(isPresented: $showRemote, onDismiss: { remoteInitialDestination = nil }) {
             if let id = model.featuredPlayer?.screenID ?? model.frontTargetScreen?.screenID {
                 CargoRemoteSheet(initialScreenID: id, initialDestination: remoteInitialDestination)
@@ -1139,6 +1148,12 @@ struct CargoLibraryView: View {
             theaterItem: item,
             onShare: { theaterSelection = $0 }
         )
+        // An unmatched title has no title state, so the menu above lists nothing for it. Fix Match still applies.
+        if model.titleState(for: item.personalTitle) == nil, CargoFixMatch.applies(to: item) {
+            let fix = CargoTitleMenu.fixMatch
+            Button(fix.title, systemImage: fix.symbolName) { model.presentFixMatch(libraryItemID: item.id) }
+                .disabled(!model.isConnected)
+        }
         CargoCopyAction(title: "Copy Relative Path", value: item.relativePath)
         }
     }

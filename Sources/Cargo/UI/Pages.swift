@@ -584,6 +584,13 @@ class PageViewController: NSViewController {
         }
     }
 
+    /// Fix Match: the shared sheet that picks the TMDB title of a movie or series.
+    func fixMatchAction(for item: LibraryItem) -> RowAction {
+        RowAction(title: CargoTitleMenu.fixMatch.title) { [weak self] in
+            self?.coordinator.presentFixMatch(libraryItemID: item.id)
+        }
+    }
+
     /// Trash through the undo queue, or Cancel Trash Request while a request waits.
     func trashAction(for item: LibraryItem) -> RowAction {
         if let pending = coordinator.dashboardPendingLibraryTrash.first(where: { $0.libraryItemID == item.id }) {
@@ -2228,7 +2235,7 @@ final class LibraryPageViewController: PageViewController {
                     for: personal, libraryItemID: item.id, cleanup: cleanup,
                     supplied: [
                         .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: theater,
-                        .trash: [trashAction(for: item)]
+                        .fixMatch: [fixMatchAction(for: item)], .trash: [trashAction(for: item)]
                     ],
                     named: [.follow: subscriptionAction(for: meta, personal: personal)]
                 )
@@ -2364,7 +2371,7 @@ final class LibraryPageViewController: PageViewController {
                         for: personal, libraryItemID: item.id, cleanup: cleanup,
                         supplied: [
                             .open: [openDetail], .play: coordinator.playRowActions(item), .shareInTheater: [shareInTheater],
-                            .trash: [trashAction(for: item)]
+                            .fixMatch: [fixMatchAction(for: item)], .trash: [trashAction(for: item)]
                         ],
                         named: [.follow: subscriptionAction(for: meta, personal: personal)]
                     )) + [copyAction("Copy Relative Path", item.relativePath)]
