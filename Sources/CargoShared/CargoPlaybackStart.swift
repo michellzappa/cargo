@@ -4,6 +4,14 @@ import CoreMedia
 
 @MainActor
 enum CargoPlaybackStart {
+    /// Every player seek is exact (cargo#519). With the I-frame stream of the
+    /// seek previews in the master playlist, a paused AVPlayer that seeks with
+    /// a finite tolerance, such as 0.5 s, jumps to the next preview frame,
+    /// loads no segment and never completes the seek. The resume start then
+    /// hung in loading. A zero tolerance completes at once.
+    static let seekTolerance = CMTime.zero
+    static let seekTimeout: Duration = .seconds(20)
+
     static func seek(
         player: AVPlayer,
         item: AVPlayerItem,
@@ -26,7 +34,12 @@ enum CargoPlaybackStart {
             }
         }
         guard !Task.isCancelled, player.currentItem === item else { return false }
-        let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
-        return await player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance)
+        // A seek that never completes ends as a failed resume, not an endless "loading".
+        let watchdog = Task { @MainActor in
+            try? await Task.sleep(for: seekTimeout)
+            if !Task.isCancelled { item.cancelPendingSeeks() }
+        }
+        defer { watchdog.cancel() }
+        return await player.seek(to: target, toleranceBefore: seekTolerance, toleranceAfter: seekTolerance)
     }
 }

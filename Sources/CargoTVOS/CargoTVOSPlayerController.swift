@@ -90,11 +90,10 @@ final class CargoTVOSPlayerController {
         guard let player, isReady, seconds.isFinite else { return }
         var target = max(0, seconds)
         if let duration = durationSeconds, duration > 0 { target = min(target, max(0, duration - 1)) }
-        let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
         _ = await player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
-            toleranceBefore: tolerance,
-            toleranceAfter: tolerance
+            toleranceBefore: CargoPlaybackStart.seekTolerance,
+            toleranceAfter: CargoPlaybackStart.seekTolerance
         )
     }
 
