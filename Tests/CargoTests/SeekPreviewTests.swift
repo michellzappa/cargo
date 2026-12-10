@@ -40,9 +40,15 @@ final class SeekPreviewTests: XCTestCase {
         // 320 px wide with the source aspect.
         XCTAssertTrue((2...3).contains(preview.index.frames.count))
         XCTAssertEqual(preview.index.height, 180)
+        // The files can appear before the actor counts the job as made.
+        var status = await previews.status()
+        for _ in 0..<40 {
+            if status.phase == .idle && status.made == 1 { break }
+            try await Task.sleep(for: .milliseconds(250))
+            status = await previews.status()
+        }
         let again = await previews.request(movie, path: "Fixture.mkv")
         XCTAssertEqual(again.state, .ready)
-        let status = await previews.status()
         XCTAssertEqual(status.made, 1)
         XCTAssertEqual(status.phase, .idle)
 
