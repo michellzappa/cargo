@@ -1014,15 +1014,9 @@ final class DiscoverDetailViewController: NSViewController {
         }
     }
 
-    /// Pause or Play, then the Now Playing controls of the screen.
+    /// The Now Playing controls of the screen.
     private func showScreenMenu(_ screen: CargoRemotePlayerState, from sender: NSButton) {
         let menu = NSMenu()
-        if screen.status != .loading {
-            let playing = screen.status == .playing
-            menu.addItem(CargoClosureMenuItem(title: playing ? "Pause" : "Play") { [weak self] in
-                self?.coordinator.runPlayerAction(playing ? .pause : .resume, on: screen)
-            })
-        }
         coordinator.nowPlayingMenuItems(for: screen).forEach(menu.addItem)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
     }

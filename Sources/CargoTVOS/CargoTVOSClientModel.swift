@@ -647,14 +647,14 @@ final class CargoTVOSClientModel {
         episode.map { "\(itemID):\($0.label)" } ?? itemID
     }
 
-    /// Plays from a click on the TV. A second click while the first start
-    /// is in flight does nothing. `startAt: 0` starts over.
     /// The other screen that plays the title now, for its title page.
     func playingScreen(for state: CargoTitleState) -> CargoRemotePlayerState? {
         guard isConnected else { return nil }
         return CargoScreenList.playingScreen(for: state, among: snapshot?.players ?? [], excluding: clientID)
     }
 
+    /// Plays from a click on the TV. A second click while the first start
+    /// is in flight does nothing. `startAt: 0` starts over.
     func play(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, startAt: Double? = nil) async {
         guard pendingPlaybackKey == nil else { return }
         pendingPlaybackKey = Self.playbackKey(itemID: item.id, episode: episode)
