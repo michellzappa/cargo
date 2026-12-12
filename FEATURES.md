@@ -52,6 +52,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Title page with credits, seasons and episodes | ✓ | ✓ | ✓ | ✓ | A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite. |
+| Title page shows the screen that plays the title | ✓ | ✓ | ✓ | – | Playing on or Paused on a screen replaces Play or Resume. On Mac and iPhone it opens the controls of that screen. On Apple TV it plays the same episode here from the live point. cargoctl players already lists what each screen plays. |
 | Library title pages show the media file name, per episode for a series | ✓ | ✓ | ✓ | ✓ | File names only, never a folder path. Discover lists never show them. cargoctl library files lists them. |
 | One title menu: Play, Get, Watch Status and More | ✓ | ✓ | ✓ | – | On a title page the Watch Status actions sit under the bookmark button; row menus keep them in a Watch Status submenu. Apple TV lists fewer actions. cargoctl has its own commands. |
 | Title marks: Library, Watchlist, watched, Not Interested | ✓ | ✓ | ✓ | ✓ |  |

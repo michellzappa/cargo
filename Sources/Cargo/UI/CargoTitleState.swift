@@ -9,6 +9,8 @@ struct CargoMacTitlePageActions {
     /// The Watch Status button: its bookmark symbol and its menu. Nil hides the button.
     let watchStatus: (symbolName: String, actions: [RowAction])?
     let more: [RowAction]
+    /// The screen the primary button names. The button then opens the controls of that screen.
+    var playingOn: CargoRemotePlayerState? = nil
 }
 
 /// The stamp of the state a title index was built from.
@@ -112,7 +114,8 @@ extension CargoCoordinator {
         if state.stage == .none { state.stage = stage }
         let row = CargoTitleMenu.pageRow(
             for: state, supported: supported, playTitle: playTitle,
-            extensionActions: titleExtensionActions(for: state), cleanup: dashboardLibraryCleanup
+            extensionActions: titleExtensionActions(for: state), cleanup: dashboardLibraryCleanup,
+            playingOn: CargoScreenList.playingScreen(for: state, among: screenPlayers, excluding: nil)
         )
         var supplied: [CargoTitleAction: [RowAction]] = [:]
         for item in row.more.flatMap(\.items) {
@@ -126,7 +129,8 @@ extension CargoCoordinator {
         }
         return CargoMacTitlePageActions(
             primary: row.primary, isWorking: row.isWorking, watchStatus: watchStatus,
-            more: rowActions(row.more, title: title, state: state, hit: hit, supplied: supplied)
+            more: rowActions(row.more, title: title, state: state, hit: hit, supplied: supplied),
+            playingOn: row.playingOn
         )
     }
 

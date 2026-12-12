@@ -96,6 +96,8 @@ final class DiscoverDetailViewController: NSViewController {
     private lazy var trailerClick = NSClickGestureRecognizer(target: self, action: #selector(openTrailer))
     /// What the primary button does, from `CargoTitleMenu.pageRow`.
     private var primaryAction: CargoTitleAction = .get
+    /// What the screens held at the last check. Screen state posts no coordinator change.
+    private var screenHoldings: [String] = []
     private let sectionsStack = NSStackView()
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
     private let cleanupLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
@@ -256,6 +258,26 @@ final class DiscoverDetailViewController: NSViewController {
         )
         loadMetadata()
         loadRatings()
+        watchScreens()
+    }
+
+    /// The primary button names the screen that plays the title, so it follows the screens. The loop
+    /// ends when the page goes away.
+    private func watchScreens() {
+        Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else { return }
+                guard view.window?.isVisible == true else { continue }
+                let holdings = coordinator.screenPlayers.map {
+                    "\($0.screenID)|\($0.screenName)|\($0.status.rawValue)|\($0.inFront)|\($0.libraryItemID ?? "")"
+                }
+                guard holdings != screenHoldings else { continue }
+                screenHoldings = holdings
+                refreshPrimaryAction()
+                primaryActions.refreshLayout()
+            }
+        }
     }
 
     private func configureHero() {
@@ -973,6 +995,11 @@ final class DiscoverDetailViewController: NSViewController {
     @objc private func runPrimaryAction(_ sender: NSButton) {
         switch primaryAction {
         case .play, .open:
+            // Another screen holds the title: the button is its remote.
+            if let screen = pageActions.playingOn {
+                showScreenMenu(screen, from: sender)
+                return
+            }
             guard let item = matchingLibraryItem(metadata: tmdbMetadata) else { return }
             let next = coordinator.nextUp(for: item)
             if item.kind == .show {
@@ -985,6 +1012,19 @@ final class DiscoverDetailViewController: NSViewController {
         default:
             searchReleases()
         }
+    }
+
+    /// Pause or Play, then the Now Playing controls of the screen.
+    private func showScreenMenu(_ screen: CargoRemotePlayerState, from sender: NSButton) {
+        let menu = NSMenu()
+        if screen.status != .loading {
+            let playing = screen.status == .playing
+            menu.addItem(CargoClosureMenuItem(title: playing ? "Pause" : "Play") { [weak self] in
+                self?.coordinator.runPlayerAction(playing ? .pause : .resume, on: screen)
+            })
+        }
+        coordinator.nowPlayingMenuItems(for: screen).forEach(menu.addItem)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
     }
 
     @objc private func showWatchStatusMenu(_ sender: NSButton) {
