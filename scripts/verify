@@ -135,6 +135,32 @@ cheap_checks() {
 # --- the build ---------------------------------------------------------------------
 xcbuild() { xcodebuild "$@" -project Cargo.xcodeproj -derivedDataPath build/DerivedData CARGO_COMMIT="$commit" CODE_SIGNING_ALLOWED=NO -quiet; }
 
+# Mac tests with a result bundle. On failure, print each failed test case with
+# its message, so the CI log names the test (cargo#514). The print never
+# changes the status: the function returns the status of the tests.
+mac_tests() {
+  local bundle=build/TestResults/Mac.xcresult status=0
+  rm -rf "$bundle"
+  xcbuild test -scheme Cargo -resultBundlePath "$bundle" || status=$?
+  if ((status != 0)); then
+    echo "verify: failed Mac tests" >&2
+    xcrun xcresulttool get test-results tests --path "$bundle" --format json 2>/dev/null | node -e '
+      let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
+        const walk = (n, out) => {
+          if (n.nodeType === "Test Case" && n.result === "Failed") {
+            const msgs = (n.children || []).filter(c => c.nodeType === "Failure Message").map(c => c.name);
+            out.push(n.name + ": " + (msgs.join(" | ") || "no failure message"));
+          }
+          (n.children || []).forEach(c => walk(c, out));
+        };
+        const out = [];
+        (JSON.parse(s).testNodes || []).forEach(n => walk(n, out));
+        console.error(out.length ? out.join("\n") : "(no failed test case in the result bundle)");
+      });' || true
+  fi
+  return "$status"
+}
+
 build_here() {
   local build
   { read -r build; read -r commit; } < <(./scripts/build-number.sh)
@@ -142,7 +168,7 @@ build_here() {
   # The build stops at the first failure: the mini's time is shared.
   brun "xcodegen" "fix project.yml" xcodegen generate --quiet &&
   brun "Mac Debug build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Debug &&
-  brun "Mac tests" "see the failing test" xcbuild test -scheme Cargo &&
+  brun "Mac tests" "see the failing test above" mac_tests &&
   brun "CargoRemoteKit tests" "see the failing test" swift test --package-path Packages/CargoRemoteKit &&
   # Release is what ships; -O and strict concurrency can fail where Debug passes.
   brun "Mac Release build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Release &&
