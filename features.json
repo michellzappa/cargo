@@ -1622,7 +1622,8 @@
         "ios": "no",
         "tv": "ships",
         "cli": "no"
-      }
+      },
+      "notes": "Movies and shows show as posters. A YouTube video shows with its thumbnail in the 16:9 shape. A local video does not show."
     },
     {
       "id": "mcp-tools",

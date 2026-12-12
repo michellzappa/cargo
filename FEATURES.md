@@ -232,7 +232,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Apple TV Top Shelf: what you watch and what is new | – | – | ✓ | – |  |
+| Apple TV Top Shelf: what you watch and what is new | – | – | ✓ | – | Movies and shows show as posters. A YouTube video shows with its thumbnail in the 16:9 shape. A local video does not show. |
 
 ## cargo-mcp
 
