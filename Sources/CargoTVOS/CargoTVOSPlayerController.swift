@@ -43,6 +43,9 @@ final class CargoTVOSPlayerController {
     @ObservationIgnored var onFailure: ((CargoPlaybackErrorReport) -> Void)?
     /// Sends the player's buffer, rate and stalls to the resident. The model sets it.
     @ObservationIgnored var onHealth: ((CargoPlaybackHealthReport) -> Void)?
+    /// Runs a remote `useSubtitle` command: the player view saves the language and
+    /// opens a new session at the current position. The player view sets it.
+    @ObservationIgnored var onUseSubtitle: ((String) -> Void)?
     @ObservationIgnored private var healthMonitor: CargoPlaybackHealthMonitor?
 
     /// Starts the health reports for the current player and sets its read-ahead.
@@ -229,5 +232,9 @@ extension CargoTVOSPlayerController: CargoScreenPlayer {
             failure: failure,
             sleepTimer: sleepTimer
         )
+    }
+
+    func useSubtitle(language: String) {
+        onUseSubtitle?(language)
     }
 }

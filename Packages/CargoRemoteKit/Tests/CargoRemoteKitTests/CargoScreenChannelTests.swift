@@ -14,6 +14,7 @@ private final class FakePlayer: CargoScreenPlayer {
     func selectSubtitle(trackID: String?) { calls.append("subtitle \(trackID ?? "off")") }
     func selectAudio(trackID: String) { calls.append("audio \(trackID)") }
     func setSleepTimer(_ setting: CargoSleepTimerSetting) { calls.append("sleep \(setting.title)") }
+    func useSubtitle(language: String) { calls.append("use subtitle \(language)") }
 }
 
 @MainActor
@@ -94,6 +95,20 @@ final class CargoScreenChannelTests: XCTestCase {
         host.player = FakePlayer()
         await channel.run(command(.nextEpisode))
         XCTAssertEqual(channel.currentError, CargoScreenChannel.noNextEpisode)
+        XCTAssertTrue(host.calls.isEmpty)
+    }
+
+    func testUseSubtitleRunsOnThePlayerAndReportsAnErrorWithoutOne() async {
+        let host = FakeHost()
+        let channel = CargoScreenChannel(clientID: UUID(), platform: "tvOS", defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        channel.host = host
+        await channel.run(command(.useSubtitle(language: "pt-br")))
+        XCTAssertEqual(channel.currentError, CargoScreenChannel.noPlayerForSubtitle)
+
+        let player = FakePlayer()
+        host.player = player
+        await channel.run(command(.useSubtitle(language: "en")))
+        XCTAssertEqual(player.calls, ["use subtitle en"])
         XCTAssertTrue(host.calls.isEmpty)
     }
 

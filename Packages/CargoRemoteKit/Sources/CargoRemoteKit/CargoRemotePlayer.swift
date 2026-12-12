@@ -150,13 +150,16 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
     case stop
     /// Sets, replaces or clears the screen's sleep timer.
     case sleepTimer(CargoSleepTimerSetting)
+    /// Saves an OpenSubtitles language code as the screen's subtitle choice,
+    /// then opens a new session for the same item at the current position.
+    case useSubtitle(language: String)
 
     private enum Kind: String, Codable {
-        case play, pause, resume, seek, skip, setSubtitle, setAudio, nextEpisode, stop, sleepTimer
+        case play, pause, resume, seek, skip, setSubtitle, setAudio, nextEpisode, stop, sleepTimer, useSubtitle
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, libraryItemID, season, episode, startAt, seconds, trackID, timer
+        case type, libraryItemID, season, episode, startAt, seconds, trackID, timer, language
     }
 
     public init(from decoder: Decoder) throws {
@@ -178,6 +181,7 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
         case .nextEpisode: self = .nextEpisode
         case .stop: self = .stop
         case .sleepTimer: self = .sleepTimer(try c.decode(CargoSleepTimerSetting.self, forKey: .timer))
+        case .useSubtitle: self = .useSubtitle(language: try c.decode(String.self, forKey: .language))
         }
     }
 
@@ -209,6 +213,9 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
         case .sleepTimer(let setting):
             try c.encode(Kind.sleepTimer, forKey: .type)
             try c.encode(setting, forKey: .timer)
+        case .useSubtitle(let language):
+            try c.encode(Kind.useSubtitle, forKey: .type)
+            try c.encode(language, forKey: .language)
         }
     }
 }

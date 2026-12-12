@@ -497,7 +497,9 @@ running HLS session cannot add a rendition, so the player saves the language as 
 opens a new session at the same position through the recovery path (`onReload`, not counted in
 `maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts Search Subtitles in
 the transport bar, because the system owns its Subtitles menu. `cargoctl subtitles search|get` and MCP
-`cargo_subtitles` read the same routes.
+`cargo_subtitles` read the same routes. The iPhone remote searches by the Library ID, season and episode of
+the screen's player state and sends the player command `useSubtitle(language)`; the screen saves the language
+and reloads through the same path (#523, `cargoctl player <screen> use-subtitle <code>`).
 
 ## Digest and tonight
 

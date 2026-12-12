@@ -1659,6 +1659,9 @@ final class CargoRemoteAPIRouter {
             guard !id.isEmpty, id.count <= 256 else { throw invalid }
         case .sleepTimer(let setting):
             if case .minutes(let value) = setting, !(1...600).contains(value) { throw invalid }
+        case .useSubtitle(let language):
+            guard language.count <= 32,
+                  CargoPlaybackSubtitlePreference.languageCode(from: language) != nil else { throw invalid }
         case .pause, .resume, .nextEpisode, .stop:
             break
         }
