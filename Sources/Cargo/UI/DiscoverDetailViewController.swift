@@ -524,6 +524,15 @@ final class DiscoverDetailViewController: NSViewController {
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             sectionsStack.addArrangedSubview(label)
             label.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
+            // The format of the file (#531), from the file health probe. A video has none.
+            if let formatLine = coordinator.libraryFiles(itemID: libraryItem.id)?.titleFormatLine {
+                let formatLabel = Theme.label(
+                    formatLine, style: .detail, color: .secondaryLabelColor, lineBreak: .byTruncatingTail, wraps: false
+                )
+                formatLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                sectionsStack.addArrangedSubview(formatLabel)
+                formatLabel.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
+            }
         }
 
         if isSeries {
@@ -532,7 +541,9 @@ final class DiscoverDetailViewController: NSViewController {
                !summaries.isEmpty {
                 let ownedEpisodesBySeason = (libraryItem?.episodes ?? [:])
                     .mapValues(Set.init)
-                let episodeFileNames = libraryItem.flatMap { coordinator.libraryFiles(itemID: $0.id)?.episodeFileNames } ?? [:]
+                let libraryFiles = libraryItem.flatMap { coordinator.libraryFiles(itemID: $0.id) }
+                let episodeFileNames = libraryFiles?.episodeFileNames ?? [:]
+                let episodeFormatLines = libraryFiles?.formatLines ?? [:]
                 let resolvedTMDBID = loaded.tmdbID > 0 ? loaded.tmdbID : (metadata?.tmdbID ?? 0)
                 let showTitle = loaded.title.isEmpty ? seed.title : loaded.title
                 let seasonsView = CargoSeasonsEpisodesView(
@@ -542,6 +553,7 @@ final class DiscoverDetailViewController: NSViewController {
                     nextEpisode: loaded.nextEpisodeToAir,
                     ownedEpisodesBySeason: ownedEpisodesBySeason,
                     episodeFileNames: episodeFileNames,
+                    episodeFormatLines: episodeFormatLines,
                     coordinator: coordinator,
                     personalTitle: personalTitle,
                     onSearchEpisode: { [weak self] query in

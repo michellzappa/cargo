@@ -57,16 +57,19 @@ public struct CargoFileProbe: Codable, Equatable, Sendable {
     public var audioLanguages: [String]
     /// One tag per embedded subtitle stream.
     public var subtitleLanguages: [String]
+    /// Resolution, codecs and range (#531). Nil for a probe that predates it or came from AVFoundation.
+    public var format: CargoMediaFormat?
 
     public init(
         readable: Bool, durationSeconds: Double? = nil, videoStreams: Int = 0,
-        audioLanguages: [String] = [], subtitleLanguages: [String] = []
+        audioLanguages: [String] = [], subtitleLanguages: [String] = [], format: CargoMediaFormat? = nil
     ) {
         self.readable = readable
         self.durationSeconds = durationSeconds
         self.videoStreams = videoStreams
         self.audioLanguages = audioLanguages
         self.subtitleLanguages = subtitleLanguages
+        self.format = format
     }
 
     public static let unreadable = CargoFileProbe(readable: false)

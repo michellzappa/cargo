@@ -303,6 +303,19 @@
       "notes": "File names only, never a folder path. Discover lists never show them. cargoctl library files lists them."
     },
     {
+      "id": "title-media-format",
+      "name": "Library title pages show the resolution and format of the file",
+      "area": "Title page",
+      "owner": "CargoMediaFormat (CargoRemoteKit), resident /v1/library/files",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Movies and episodes, from the file health probe. Videos show no format."
+    },
+    {
       "id": "title-menu",
       "name": "One title menu: Play, Get, Watch Status and More",
       "area": "Title page",

@@ -23,8 +23,8 @@ struct CargoTVOSTitleDetailView: View {
     @State private var releaseRequest: CargoTVOSReleaseRequest?
     /// True from a trailer start until its player closes, so focus can go back to the artwork.
     @State private var trailerStarted = false
-    /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
-    @State private var episodeFileNames: [String: String] = [:]
+    /// The files of this Library title (#275): the file names and their format lines (#531).
+    @State private var libraryFiles: CargoLibraryFiles?
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case primary, trailer }
@@ -126,10 +126,11 @@ struct CargoTVOSTitleDetailView: View {
             }
         }
         .task(id: "\(item.id)#\(item.episodeCount)#\(model.isConnected)") {
-            // The file name of each episode on the SSD (#275). The resident sends file names, never paths.
-            guard item.kind == .show, model.isConnected,
+            // The file of a movie and of each episode on the SSD (#275), with its format (#531). The resident sends
+            // file names, never paths. A video has no format.
+            guard item.kind != .video, model.isConnected,
                   let files = try? await model.libraryFiles(libraryItemID: item.id), !Task.isCancelled else { return }
-            episodeFileNames = files.episodeFileNames
+            libraryFiles = files
         }
         .task(id: SeasonLoad(
             tmdbID: item.metadata?.tmdbID,
@@ -241,6 +242,12 @@ struct CargoTVOSTitleDetailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                }
+                if item.kind == .movie, let formatLine = libraryFiles?.titleFormatLine {
+                    Text(formatLine)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 if !ratings.isEmpty {
                     CargoRatingChipsView(ratings: ratings, style: .tv)
@@ -508,8 +515,8 @@ struct CargoTVOSTitleDetailView: View {
         }
         let watched = model.isWatched(item, episode: key)
         let pending = model.pendingPlaybackKey == CargoTVOSClientModel.playbackKey(itemID: item.id, episode: key)
-        let fileName = available
-            ? episodeFileNames[CargoLibraryFiles.episodeKey(season: key.season, episode: key.episode)] : nil
+        let fileName = available ? libraryFiles?.fileName(season: key.season, episode: key.episode) : nil
+        let formatLine = available ? libraryFiles?.formatLine(season: key.season, episode: key.episode) : nil
         // The season line counts what the Library holds, so an episode names only what a press does.
         // The Watched icon on the still replaces a "Watched" line.
         let detail: String = {
@@ -565,6 +572,12 @@ struct CargoTVOSTitleDetailView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .accessibilityLabel(CargoLibraryFiles.line(fileName))
+                    }
+                    if let formatLine {
+                        Text(formatLine)
+                            .font(.cargoMetadata)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
