@@ -68,7 +68,7 @@ struct CargoTVOSYouTubeVideoPage: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text(detail.title)
                     .font(.cargoHero)
-                    .lineLimit(3)
+                    .lineLimit(2)
                 if let channel = detail.channelTitle {
                     if let channelID = detail.channelID {
                         NavigationLink(value: CargoTVOSYouTubeChannelRoute(channel: channelID)) {

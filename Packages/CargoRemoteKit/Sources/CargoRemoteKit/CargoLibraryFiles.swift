@@ -69,9 +69,10 @@ public struct CargoLibraryFiles: Codable, Equatable, Sendable {
         return name.isEmpty || name == "/" ? nil : name
     }
 
-    /// The file name of a movie or a video, from the Library item. Nil for a series: its files are per episode.
+    /// The file name of a movie or a local video, from the Library item. Nil for a series, whose files are per
+    /// episode, and for a YouTube video, whose page shows no file name.
     public static func titleFileName(of item: CargoRemoteLibraryItem) -> String? {
-        item.kind == .show ? nil : fileName(ofPath: item.relativePath)
+        item.kind == .show || item.videoID != nil ? nil : fileName(ofPath: item.relativePath)
     }
 
     /// The file name of one episode. The first file wins when one episode has two files.

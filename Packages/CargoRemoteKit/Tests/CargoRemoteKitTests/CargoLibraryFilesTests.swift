@@ -2,10 +2,11 @@ import XCTest
 @testable import CargoRemoteKit
 
 final class CargoLibraryFilesTests: XCTestCase {
-    private func item(_ kind: CargoRemoteLibraryKind, path: String) -> CargoRemoteLibraryItem {
+    private func item(_ kind: CargoRemoteLibraryKind, path: String, videoID: String? = nil) -> CargoRemoteLibraryItem {
         CargoRemoteLibraryItem(
             id: "\(kind.rawValue):X", kind: kind, title: "X", year: 2020, relativePath: path,
-            sizeBytes: 1, addedAt: Date(timeIntervalSince1970: 0), seasonCount: 0, episodeCount: 0, episodes: [:]
+            sizeBytes: 1, addedAt: Date(timeIntervalSince1970: 0), seasonCount: 0, episodeCount: 0, episodes: [:],
+            videoID: videoID
         )
     }
 
@@ -17,9 +18,10 @@ final class CargoLibraryFilesTests: XCTestCase {
         XCTAssertEqual(CargoLibraryFiles.line("Heat (1995).mkv"), "File: Heat (1995).mkv")
     }
 
-    func testTitleFileNameIsForMoviesAndVideosOnly() {
+    func testTitleFileNameIsForMoviesAndLocalVideosOnly() {
         XCTAssertEqual(CargoLibraryFiles.titleFileName(of: item(.movie, path: "Movies/Heat (1995).mkv")), "Heat (1995).mkv")
-        XCTAssertEqual(CargoLibraryFiles.titleFileName(of: item(.video, path: "YouTube/Chan/Talk [id].mp4")), "Talk [id].mp4")
+        XCTAssertEqual(CargoLibraryFiles.titleFileName(of: item(.video, path: "Practice/Scales.mp4")), "Scales.mp4")
+        XCTAssertNil(CargoLibraryFiles.titleFileName(of: item(.video, path: "YouTube/Chan/Talk [id].mp4", videoID: "id")))
         XCTAssertNil(CargoLibraryFiles.titleFileName(of: item(.show, path: "TV Shows/Lost (2004)")))
     }
 
