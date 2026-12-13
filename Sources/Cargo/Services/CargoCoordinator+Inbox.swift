@@ -53,11 +53,16 @@ extension CargoCoordinator {
             return .saved(saved, source: "Put.io")
         }
         if force { try? FileManager.default.removeItem(at: SubtitleService.sidecarURL(for: video)) }
-        let outcome = await subtitles.fetchFromOpenSubtitles(
-            for: video,
-            language: state.settings.subtitleLanguage,
-            credentials: openSubtitlesCredentials
-        )
+        let outcome: SubtitleService.Outcome
+        if let openSubtitlesFetch {
+            outcome = await openSubtitlesFetch(video)
+        } else {
+            outcome = await subtitles.fetchFromOpenSubtitles(
+                for: video,
+                language: state.settings.subtitleLanguage,
+                credentials: openSubtitlesCredentials
+            )
+        }
         switch outcome {
         case .saved(let url, let source):
             recordHistory(kind: .success, title: "Subtitle saved", detail: "\(url.lastPathComponent) · \(source)")

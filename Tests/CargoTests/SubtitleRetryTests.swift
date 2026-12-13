@@ -4,7 +4,7 @@ import XCTest
 
 /// The automatic subtitle of Inbox files and the daily retry (#527).
 final class SubtitleRetryTests: XCTestCase {
-    /// With no OpenSubtitles account the subtitle step ends in a History line, with no network call.
+    /// A stub stands for OpenSubtitles with no account, so the test reads no Keychain and calls no network.
     @MainActor
     func testOrganizingAnInboxFileRunsTheSubtitleStep() async throws {
         let directory = FileManager.default.temporaryDirectory
@@ -20,13 +20,24 @@ final class SubtitleRetryTests: XCTestCase {
         var state = store.snapshot()
         state.settings = CargoSettings(libraryRootPath: libraryRoot.path)
         try store.replace(with: state)
-        let coordinator = CargoCoordinator(store: store, client: UnconfiguredPutIOClient())
+        let coordinator = CargoCoordinator(
+            store: store,
+            client: UnconfiguredPutIOClient(),
+            chillClient: UnconfiguredChillClient(),
+            youtubeKeySet: false
+        )
+        let fetches = SubtitleFetchRecorder()
+        coordinator.openSubtitlesFetch = { video in
+            fetches.videos.append(video)
+            return .noCredentials
+        }
 
-        try coordinator.organizeInboxFile(at: source)
+        let destination = try coordinator.organizeInboxFile(at: source)
 
         for _ in 0..<100 where !coordinator.state.history.contains(where: { $0.title == "No subtitle" }) {
             try await Task.sleep(for: .milliseconds(20))
         }
+        XCTAssertEqual(fetches.videos, [destination])
         let line = try XCTUnwrap(coordinator.state.history.first { $0.title == "No subtitle" })
         XCTAssertEqual(line.detail, "Untracked Movie (2026).mp4: OpenSubtitles is not set up")
     }
@@ -68,4 +79,9 @@ final class SubtitleRetryTests: XCTestCase {
 
         XCTAssertEqual(picked.map(\.lastPathComponent), (0..<CargoSubtitleRetryPlan.cap).map { "\($0).mkv" })
     }
+}
+
+@MainActor
+private final class SubtitleFetchRecorder {
+    var videos: [URL] = []
 }

@@ -2444,6 +2444,8 @@ final class CargoTests: XCTestCase {
         let store = CargoStore(stateURL: stateURL)
         var state = store.snapshot()
         state.settings = CargoSettings(libraryRootPath: libraryRoot.path)
+        // The subtitle step would run after the test ends, with no sidecar left to stop it.
+        state.settings.automaticSubtitlesEnabled = false
         try store.replace(with: state)
 
         let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())

@@ -40,13 +40,13 @@ extension CargoCoordinator {
     /// Searches OpenSubtitles again for recent movie and episode files with no subtitle.
     /// Put.io is not asked: Cargo deletes the remote copy after the download.
     func retryMissingSubtitles() async {
-        // The date comes first, so most cycles never read the password from the Keychain.
+        // The password comes from the Keychain, so it is read last and most cycles never read it.
         let now = Date()
         if let last = lastSubtitleRetryAt, now.timeIntervalSince(last) < CargoSubtitleRetryPlan.interval { return }
         guard state.settings.automaticSubtitlesEnabled,
-              openSubtitlesCredentials.isComplete,
               watchlistLibraryAvailable == true,
-              let root = libraryRootURL() else { return }
+              let root = libraryRootURL(),
+              openSubtitlesCredentials.isComplete else { return }
         lastSubtitleRetryAt = now
 
         let items = state.libraryItems.filter { $0.kind != .video }
