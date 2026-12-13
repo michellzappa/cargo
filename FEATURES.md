@@ -137,6 +137,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ | Now Playing on Mac and iPhone links directly to the playing title or YouTube video page. |
+| Now Playing shows the cast of the playing title | – | ✓ | – | – | Series cast for an episode: the resident has no per-episode cast. A tap opens the person page. |
 | Play on an Apple TV by default while Cargo is open there, with a remote bar | – | ✓ | ✓ | – |  |
 | Remote: pick the subtitle and audio track of a screen | ✓ | ✓ | – | ✓ | cargo#217 |
 | Play a title on a Cargo screen | ✓ | ✓ | – | ✓ | The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). cargoctl player play and cargo_player take a title name or key; a series plays its next unwatched episode at its resume point (CargoNextUp). A name with more than one match returns the candidates. cargo#301 |
