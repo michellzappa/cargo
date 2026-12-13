@@ -17,7 +17,6 @@ struct CargoTVOSTitleDetailView: View {
     @State private var loadingSeason: Int?
     @State private var seasonRetry = 0
     @State private var failedSeasons: Set<Int> = []
-    @State private var showOverview = false
     @State private var availability: CargoTitleAvailability?
     @State private var notInLibrary: CargoIMDbLiteEpisode?
     @State private var releaseRequest: CargoTVOSReleaseRequest?
@@ -141,7 +140,6 @@ struct CargoTVOSTitleDetailView: View {
                 await load(season: selectedSeason)
             }
         }
-        .sheet(isPresented: $showOverview) { overviewSheet }
         .navigationDestination(item: $releaseRequest) { request in
             if let releaseHit { CargoTVOSReleaseListView(hit: releaseHit, request: request) }
         }
@@ -231,6 +229,12 @@ struct CargoTVOSTitleDetailView: View {
                         .font(.cargoHero)
                         .lineLimit(2)
                 }
+                if let tagline = details?.tagline, !tagline.isEmpty {
+                    Text(tagline)
+                        .font(.cargoBody.italic())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Text(metadataLine)
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
@@ -250,22 +254,22 @@ struct CargoTVOSTitleDetailView: View {
                     CargoProviderChipsView(chips: availability.chips(), style: .tv, opensLinks: false)
                 }
                 if let overview {
-                    Button {
-                        showOverview = true
-                    } label: {
-                        Text(overview)
-                            .font(.cargoBody)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: 1100, alignment: .leading)
-                    }
-                    .buttonStyle(.card)
-                    .accessibilityHint("Shows the full description")
+                    Text(overview)
+                        .font(.cargoBody)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: 1100, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let metadata = item.metadata,
                    let provenance = model.snapshot?.provenance(forKey: "tmdb:\(metadata.mediaType):\(metadata.tmdbID)") {
                     Text(provenance.line)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if let cast = details?.cast, !cast.isEmpty {
+                    Text("With " + cast.prefix(5).map(\.name).joined(separator: ", "))
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -360,29 +364,6 @@ struct CargoTVOSTitleDetailView: View {
         let base = next.playTitle(isSeries: item.kind == .show)
         guard let position = next.resumePosition else { return base }
         return "\(base) at \(CargoTVOSFormat.clock(position))"
-    }
-
-    private var overviewSheet: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            Text(item.title)
-                .font(.cargoSection)
-            if let tagline = details?.tagline, !tagline.isEmpty {
-                Text(tagline)
-                    .font(.cargoBody.italic())
-                    .foregroundStyle(.secondary)
-            }
-            if let overview {
-                Text(overview)
-                    .font(.cargoBody)
-            }
-            if let cast = details?.cast, !cast.isEmpty {
-                Text("With " + cast.prefix(5).map(\.name).joined(separator: ", "))
-                    .font(.cargoMetadata)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: 1200, alignment: .leading)
-        .padding(60)
     }
 
     // MARK: Seasons and episodes
