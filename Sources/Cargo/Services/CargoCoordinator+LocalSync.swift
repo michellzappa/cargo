@@ -401,9 +401,7 @@ extension CargoCoordinator {
             title: "Organized",
             detail: "\(job.name) → \(destinationURL.path)"
         )
-        if state.settings.automaticSubtitlesEnabled {
-            Task { await self.attachSubtitle(to: destinationURL, remoteFileID: job.remoteFileID) }
-        }
+        attachSubtitleAfterOrganize(to: destinationURL, remoteFileID: job.remoteFileID)
         return destinationURL
     }
 }

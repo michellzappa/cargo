@@ -2107,6 +2107,8 @@ final class CargoTests: XCTestCase {
         let store = CargoStore(stateURL: stateURL)
         var state = store.snapshot()
         state.settings = CargoSettings(libraryRootPath: libraryRoot.path, imdbWatchlistURL: "")
+        // The subtitle step runs in its own task and would add a History line at any point.
+        state.settings.automaticSubtitlesEnabled = false
         state.seenRemoteMediaFileIDs = [previousTransfer.id]
         state.remoteMediaBaselineEstablished = true
         try store.replace(with: state)

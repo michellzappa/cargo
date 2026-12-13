@@ -29,7 +29,7 @@ final class SubtitleService {
         video.deletingPathExtension().appendingPathExtension("srt")
     }
 
-    static func hasSubtitle(_ video: URL) -> Bool {
+    nonisolated static func hasSubtitle(_ video: URL) -> Bool {
         let base = video.deletingPathExtension()
         let directory = video.deletingLastPathComponent()
         let stem = base.lastPathComponent

@@ -130,6 +130,8 @@ final class CargoCoordinator {
     var episodeListReadAt: [UUID: Date] = [:]
     /// True while the episode fetch runs, so the cycle and Check now never send at the same time.
     var episodeFetchRunning = false
+    /// When the daily subtitle retry last ran. Memory only.
+    var lastSubtitleRetryAt: Date?
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
     var libraryTrashTask: Task<Void, Never>?
     let remotePresenceRegistry = CargoRemotePresenceRegistry()
@@ -1049,6 +1051,7 @@ final class CargoCoordinator {
         await scanLibrary()
         markDownloadedEpisodes()
         refreshInboxListing()
+        await retryMissingSubtitles()
         if state.settings.automaticTransferCleanEnabled,
            state.transfers.contains(where: { [.completed, .seeding].contains($0.status) }) {
             do {
