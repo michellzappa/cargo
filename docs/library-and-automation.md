@@ -63,7 +63,7 @@ When Cargo downloads a completed video from Put.io:
 Any program can hand a video to Cargo through `_Inbox`:
 
 1. Write the file as `<name>.part` and rename it to its final name when it is complete. Cargo ignores `.part` files.
-2. Put subtitles beside the video: `<same-stem>.srt`, `<same-stem>.vtt`, `<same-stem>.<lang>.srt` or `<same-stem>.<lang>.vtt` (one or two short labels, such as `en`, `pt-BR` or `en.forced`). When Cargo organizes the video, the subtitles move with it and take its new name (`Movie (2001).en.srt`). A subtitle never overwrites a file that is already there.
+2. Put subtitles beside the video: `<same-stem>.srt`, `<same-stem>.vtt`, `<same-stem>.<lang>.srt` or `<same-stem>.<lang>.vtt` (one or two short labels, such as `en`, `pt-BR` or `en.forced`). When Cargo organizes the video, the subtitles move with it and take its new name (`Movie (2001).en.srt`). A subtitle never overwrites a file that is already there. A video with no subtitle beside it gets the automatic subtitle after Cargo organizes it (see **Fetch subtitles after organizing** below).
 3. Run `cargoctl inbox scan` (or the `cargo_inbox` tool with `action: scan`, or `POST /v1/inbox/scan` with the resident token) to make Cargo look now instead of waiting for the next cycle. The answer lists the files that Cargo organized, the files that wait for review and the files that failed. With **Organize and rename Inbox media** off, the scan only reports.
 
 If a file waiting in `_Inbox` is unwanted or cannot be matched, you can **Skip** it in Mac, iPhone, or via `cargoctl inbox skip <id>`, which moves the waiting file to macOS Trash and removes its Inbox entry.
@@ -78,7 +78,8 @@ If a file waiting in `_Inbox` is unwanted or cannot be matched, you can **Skip**
 4. **Delete Put.io file after verified local copy:** Remove the remote file (and any empty Put.io parent folders) only after local verification passes. Remember that items in Put.io's Trash still count against your Put.io storage quota until you empty Put.io Trash under **Settings → Sources**.
 5. **Remove Inbox sidecars and empty folders:** Clean up ignored non-video files (`.nfo`, samples, archives) and empty nested folders in `_Inbox` once no video files or subfolders remain inside them. `_Inbox` itself is preserved.
 6. **Clear finished transfers from Put.io after each cycle:** Clean completed entries from Put.io's transfer list.
-7. **Fetch subtitles after organizing:** Save Put.io's subtitle for the file if present, otherwise search OpenSubtitles through EasySubs (file hash first, filename second). A subtitle miss or error never fails an import.
+7. **Fetch subtitles after organizing:** Save Put.io's subtitle for the file if present, otherwise search OpenSubtitles through EasySubs (file hash first, filename second). This applies to downloads and to files from `_Inbox`. A subtitle miss or error never fails an import. History says **No subtitle** for a file that got none, also when OpenSubtitles is not set up.
+   - **Daily retry:** a new episode often has no subtitle yet. Once a day, Cargo searches OpenSubtitles again for movie and episode files added in the last 14 days that have no subtitle, at most 10 files per run, newest first. The retry needs OpenSubtitles set up and the library volume online. The first cycle after Cargo starts also runs it.
 
 ## Undo instead of pop-up dialogs
 

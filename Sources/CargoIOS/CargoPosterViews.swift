@@ -488,6 +488,10 @@ struct CargoTitleDetailView: View {
     @State private var theaterSelection: CargoTheaterShareSelection?
     /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
     @State private var episodeFileNames: [String: String] = [:]
+    /// Format lines of the episodes (#531), keyed by `CargoLibraryFiles.episodeKey`.
+    @State private var episodeFormatLines: [String: String] = [:]
+    /// The format line of a movie file (#531).
+    @State private var titleFormatLine: String?
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -651,12 +655,21 @@ struct CargoTitleDetailView: View {
             // The file name of each episode on the SSD (#275). The resident sends file names, never paths.
             guard model.isConnected else { return }
             var names: [String: String] = [:]
+            var formats: [String: String] = [:]
             for id in episodeFileItemIDs {
                 guard let files = try? await model.libraryFiles(libraryItemID: id), !Task.isCancelled else { continue }
                 names.merge(files.episodeFileNames) { current, _ in current }
+                formats.merge(files.formatLines) { current, _ in current }
             }
             guard !Task.isCancelled else { return }
             episodeFileNames = names
+            episodeFormatLines = formats
+        }
+        .task(id: movieFormatTaskID) {
+            // The format of a movie file (#531), from the resident's file health probe. A video has none.
+            guard model.isConnected, let item = resolvedLibraryItem, item.kind == .movie,
+                  let files = try? await model.libraryFiles(libraryItemID: item.id), !Task.isCancelled else { return }
+            titleFormatLine = files.titleFormatLine
         }
         .cargoPlayback($openingPlayback)
         .sheet(item: $theaterSelection) { CargoTheaterShareSheet(selection: $0) }
@@ -666,6 +679,11 @@ struct CargoTitleDetailView: View {
     private var episodeFileItemIDs: [String] {
         var seen = Set<String>()
         return libraryEpisodes.map(\.libraryItemID).filter { seen.insert($0).inserted }
+    }
+
+    private var movieFormatTaskID: String {
+        let movieID = resolvedLibraryItem.flatMap { $0.kind == .movie ? $0.id : nil } ?? ""
+        return "\(movieID)#\(model.isConnected)"
     }
 
     private var episodeFilesTaskID: String {
@@ -733,6 +751,12 @@ struct CargoTitleDetailView: View {
                                 .lineLimit(2)
                                 .truncationMode(.middle)
                                 .textSelection(.enabled)
+                            if let titleFormatLine {
+                                Text(titleFormatLine)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                     }
 
@@ -815,6 +839,7 @@ struct CargoTitleDetailView: View {
                             nextEpisode: enrichment?.nextEpisodeToAir,
                             libraryEpisodes: localEpisodes,
                             episodeFileNames: episodeFileNames,
+                            episodeFormatLines: episodeFormatLines,
                             preferredSeason: resolvedLibraryItem.flatMap { model.snapshot?.nextUp(for: $0).episode?.season },
                             personalTitle: personalTitle,
                             isOpeningPlayback: openingPlayback != nil,

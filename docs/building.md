@@ -49,7 +49,7 @@ xcodebuild build -project Cargo.xcodeproj -scheme CargoTVOS -sdk appletvsimulato
 
 ## Apple TV Top Shelf architecture
 
-The Top Shelf row displays up to 20 posters: titles playing or paused on any Cargo screen, then Continue Watching, then Recently Added, using `cargo://title?id=` and `cargo://play?id=` deep links.
+The Top Shelf row displays up to 20 titles: titles playing or paused on any Cargo screen, then Continue Watching, then Recently Added, using `cargo://title?id=` and `cargo://play?id=` deep links. A movie or show appears as a poster. A YouTube video appears with its thumbnail in the 16:9 shape. A local video does not appear: its thumbnail is on the resident over plain HTTP, and the extension holds no token.
 
 - Each time the `CargoTVOS` snapshot refreshes, it writes `topshelf.json` inside `Library/Caches` in the App Group container (`group.app.cargo.CargoTVOS`) and asks tvOS to reload Top Shelf. (tvOS permits writes under `Library/Caches` only, not the container root.)
 - The `CargoTVOSTopShelf` extension uses XcodeGen type `app-extension` (linking `_NSExtensionMain`; `tv-app-extension` links legacy `_TVExtensionMain`, which tvOS 26 ignores). It reads only `topshelf.json`, makes no network requests, and holds no token. If the cache is empty, tvOS displays the static Top Shelf asset.

@@ -86,4 +86,71 @@ final class CargoTopShelfTests: XCTestCase {
         XCTAssertEqual(cache.items.map(\.section), [.continueWatching, .recentlyAdded])
         XCTAssertNil(cache.items[0].backdropURL)
     }
+
+    // MARK: Videos
+
+    private let now = Date()
+    private let thumbnail = "https://i.ytimg.com/vi/abc/hqdefault.jpg"
+
+    private func video(thumbnailURL: String) -> CargoRemoteLibraryItem {
+        CargoRemoteLibraryItem(
+            id: "video:Clip", kind: .video, title: "Clip", year: nil, relativePath: "YouTube/Clip.mp4",
+            sizeBytes: 1, addedAt: now, seasonCount: 0, episodeCount: 0, episodes: [:],
+            videoID: "abc", thumbnailURL: thumbnailURL
+        )
+    }
+
+    private func snapshot(
+        library: [CargoRemoteLibraryItem], playbackProgress: [CargoRemotePlaybackProgress] = []
+    ) -> CargoRemoteSnapshot {
+        CargoRemoteSnapshot(
+            generatedAt: now, lastUpdated: now,
+            putIO: CargoRemoteConnection(connected: true, status: "OK"),
+            chill: CargoRemoteConnection(connected: true, status: "OK"),
+            appleTV: nil, disk: nil, remoteFolderID: 0, remoteFolderName: "Root", canGoBackRemoteFolder: false,
+            transfers: [], files: [], mediaFiles: [], syncJobs: [], library: library,
+            watchlist: [], history: [],
+            chillSearch: CargoRemoteSearchState(query: "", status: "", results: []),
+            watchlistStatus: "", watchlistURL: nil, playbackProgress: playbackProgress
+        )
+    }
+
+    func testRecentVideoShowsWithItsThumbnail() {
+        let cache = CargoTopShelfCache(snapshot: snapshot(library: [video(thumbnailURL: thumbnail)]), now: now)
+        let items = cache.items(in: .recentlyAdded)
+        XCTAssertEqual(items.map(\.libraryItemID), ["video:Clip"])
+        XCTAssertEqual(items.first?.isVideo, true)
+        XCTAssertEqual(items.first?.posterURL.absoluteString, thumbnail)
+    }
+
+    func testVideoWithSavedProgressIsInContinueWatching() {
+        let progress = CargoRemotePlaybackProgress(
+            libraryItemID: "video:Clip", season: nil, episode: nil,
+            positionSeconds: 90, durationSeconds: 600, updatedAt: now
+        )
+        let cache = CargoTopShelfCache(
+            snapshot: snapshot(library: [video(thumbnailURL: thumbnail)], playbackProgress: [progress]), now: now
+        )
+        XCTAssertEqual(cache.items(in: .continueWatching).map(\.libraryItemID), ["video:Clip"])
+        XCTAssertEqual(cache.items.first?.isVideo, true)
+    }
+
+    func testLocalVideoThumbnailStaysOut() {
+        let previous = CargoResidentAddress.baseURL
+        CargoResidentAddress.baseURL = URL(string: "http://mini.example.ts.net:39817")
+        defer { CargoResidentAddress.baseURL = previous }
+        let local = video(thumbnailURL: "/v1/library/thumbnails/abc.jpg")
+        XCTAssertTrue(CargoTopShelfCache(snapshot: snapshot(library: [local]), now: now).items.isEmpty)
+    }
+
+    func testCacheWithoutVideoFlagDecodes() throws {
+        let json = """
+        {"updatedAt":"2026-01-01T00:00:00Z","items":[
+        {"libraryItemID":"a","title":"A","posterURL":"https://x/a.jpg","section":"recentlyAdded"}]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let cache = try decoder.decode(CargoTopShelfCache.self, from: Data(json.utf8))
+        XCTAssertEqual(cache.items.first?.isVideo, false)
+    }
 }

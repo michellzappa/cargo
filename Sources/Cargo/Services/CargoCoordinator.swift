@@ -130,6 +130,11 @@ final class CargoCoordinator {
     var episodeListReadAt: [UUID: Date] = [:]
     /// True while the episode fetch runs, so the cycle and Check now never send at the same time.
     var episodeFetchRunning = false
+    /// When the daily subtitle retry last ran. Memory only.
+    var lastSubtitleRetryAt: Date?
+    /// Replaces the OpenSubtitles step of `attachSubtitle`. Only tests set it, so they read
+    /// no password from the Keychain and call no network.
+    var openSubtitlesFetch: (@MainActor (URL) async -> SubtitleService.Outcome)?
     var libraryTrashPlans: [UUID: CargoPreparedLibraryTrash] = [:]
     var libraryTrashTask: Task<Void, Never>?
     let remotePresenceRegistry = CargoRemotePresenceRegistry()
@@ -253,7 +258,8 @@ final class CargoCoordinator {
     init(
         store: CargoStore = CargoStore(),
         client: PutIOClient? = nil,
-        chillClient: ChillClient? = nil
+        chillClient: ChillClient? = nil,
+        youtubeKeySet: Bool? = nil
     ) {
         self.store = store
         if let client {
@@ -274,7 +280,12 @@ final class CargoCoordinator {
         } else {
             self.chillClient = UnconfiguredChillClient()
         }
-        self.youtubeKeySet = keychain.readYouTubeKey()?.isEmpty == false
+        // A test passes the answer, so it reads no Keychain.
+        if let youtubeKeySet {
+            self.youtubeKeySet = youtubeKeySet
+        } else {
+            self.youtubeKeySet = keychain.readYouTubeKey()?.isEmpty == false
+        }
         self.state = store.snapshot()
         self.knownScreens = CargoKnownScreens(screens: self.state.knownScreens)
         self.pairedDevices = CargoPairedDevices(state: self.state.pairedDevices)
@@ -1049,6 +1060,7 @@ final class CargoCoordinator {
         await scanLibrary()
         markDownloadedEpisodes()
         refreshInboxListing()
+        await retryMissingSubtitles()
         if state.settings.automaticTransferCleanEnabled,
            state.transfers.contains(where: { [.completed, .seeding].contains($0.status) }) {
             do {

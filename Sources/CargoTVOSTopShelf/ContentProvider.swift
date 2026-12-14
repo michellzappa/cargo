@@ -26,11 +26,15 @@ final class ContentProvider: TVTopShelfContentProvider {
         completionHandler(collections.isEmpty ? nil : TVTopShelfSectionedContent(sections: collections))
     }
 
-    /// A title with a backdrop uses the 16:9 shape. Any other title uses the poster shape.
+    /// A video uses its thumbnail in the 16:9 shape, in both rows. A Continue Watching title
+    /// with a backdrop uses the 16:9 shape too. Any other title uses the poster shape.
     private static func item(_ entry: CargoTopShelfItem) -> TVTopShelfSectionedItem {
         let item = TVTopShelfSectionedItem(identifier: entry.id)
         item.title = entry.displayTitle
-        if entry.section == .continueWatching, let backdrop = entry.backdropURL {
+        if entry.isVideo {
+            item.imageShape = .hdtv
+            item.setImageURL(entry.posterURL, for: [.screenScale1x, .screenScale2x])
+        } else if entry.section == .continueWatching, let backdrop = entry.backdropURL {
             item.imageShape = .hdtv
             item.setImageURL(backdrop, for: [.screenScale1x, .screenScale2x])
         } else {
