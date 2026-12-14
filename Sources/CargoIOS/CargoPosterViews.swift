@@ -1121,6 +1121,7 @@ struct CargoTitleDetailView: View {
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .tint(.primary)
                     .accessibilityLabel(CargoTitleMenu.watchStatusTitle)
                 }
 
@@ -1139,6 +1140,7 @@ struct CargoTitleDetailView: View {
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .tint(.primary)
                     .accessibilityLabel("More Title Actions")
                 }
             }
@@ -1311,6 +1313,7 @@ struct CargoWatchedControl: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(style == .card ? .roundedRectangle(radius: 12) : .automatic)
+        .tint(.primary)
         .controlSize(style == .row ? .small : .regular)
         .disabled(!model.isConnected)
         .cargoHaptics(watchedFeedback)

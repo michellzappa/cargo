@@ -162,6 +162,7 @@ struct CargoYouTubeVideoPage: View {
                 .frame(minWidth: 34, minHeight: 34)
         }
         .buttonStyle(.glass)
+        .tint(.primary)
         .accessibilityLabel("More")
     }
 }

@@ -142,10 +142,12 @@ extension View {
             .tint(CargoTVOSTheme.accent)
     }
 
-    /// The capsule for every other action.
+    /// The capsule for every other action. Uses a neutral tint so only the primary
+    /// button takes the app accent yellow.
     func cargoSecondaryButtonStyle() -> some View {
         buttonStyle(.glass)
             .buttonBorderShape(.capsule)
+            .tint(.primary)
     }
 
     /// The near-black background behind a whole screen.
