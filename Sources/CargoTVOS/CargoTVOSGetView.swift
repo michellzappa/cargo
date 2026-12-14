@@ -17,7 +17,6 @@ struct CargoTVOSGetTitleView: View {
     @State private var detail: CargoIMDbLiteTitle?
     @State private var availability: CargoTitleAvailability?
     @State private var releaseRequest: CargoTVOSReleaseRequest?
-    @State private var showOverview = false
     /// True from a trailer start until its player closes, so focus can go back to the artwork.
     @State private var trailerStarted = false
     @FocusState private var focus: Focus?
@@ -86,7 +85,6 @@ struct CargoTVOSGetTitleView: View {
         .navigationDestination(item: $releaseRequest) { request in
             CargoTVOSReleaseListView(hit: hit, request: request)
         }
-        .sheet(isPresented: $showOverview) { overviewSheet }
         .task(id: hit.id) {
             if let loaded = try? await model.titleDetail(key: hit.id), loaded.tmdbID == hit.tmdbID {
                 detail = loaded
@@ -173,16 +171,12 @@ struct CargoTVOSGetTitleView: View {
                     CargoProviderChipsView(chips: availability.chips(), style: .tv, opensLinks: false)
                 }
                 if let overview {
-                    Button { showOverview = true } label: {
-                        Text(overview)
-                            .font(.cargoBody)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: 1100, alignment: .leading)
-                    }
-                    .buttonStyle(.card)
-                    .accessibilityHint("Shows the full description")
+                    Text(overview)
+                        .font(.cargoBody)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: 1100, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let provenance = model.snapshot?.provenance(forKey: hit.id) {
                     Text(provenance.line)
@@ -462,18 +456,6 @@ struct CargoTVOSGetTitleView: View {
             .scrollIndicators(.hidden)
         }
         .focusSection()
-    }
-
-    private var overviewSheet: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            Text(hit.title).font(.cargoSection)
-            if let tagline = detail?.tagline, !tagline.isEmpty {
-                Text(tagline).font(.cargoBody.italic()).foregroundStyle(.secondary)
-            }
-            if let overview { Text(overview).font(.cargoBody) }
-        }
-        .frame(maxWidth: 1200, alignment: .leading)
-        .padding(60)
     }
 }
 
