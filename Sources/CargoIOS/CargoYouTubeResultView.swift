@@ -138,6 +138,7 @@ struct CargoYouTubeGetButton: View {
             .frame(minWidth: 96, minHeight: 34)
         }
         .buttonStyle(.glass)
+        .tint(.primary)
         .controlSize(.regular)
         .disabled(!state.canGet || isStarting || !model.isConnected)
         .animation(.default, value: working)
