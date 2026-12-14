@@ -634,11 +634,12 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   (`CargoLibraryFiles.titleFileName(of:)`, from `relativePath`), and one line under each
   episode row of a series. Episode names come from `POST /v1/library/files`
   (`CargoLibraryFiles`, `cargoctl library files`). Only the last path component leaves the
-  resident, never a folder. Discover lists never show a file name. Under the file name, a movie
-  and each episode show the format line `CargoMediaFormat.line` ("4K · HEVC · Dolby Vision ·
-  Dolby Digital Plus 5.1", #531). It comes from the file health cache (`CargoFileProbe.format`,
-  keyed by `fileHealthKey(of:root:)`), never from a probe on page open. A video has none. The
-  web Theater uses the same `CargoMediaFormat.resolutionLabel`.
+  resident, never a folder. Discover lists never show a file name. A YouTube video (an item with a
+  `videoID`) shows none on any page. A local video on a video shelf keeps its file name. Under the
+  file name, a movie and each episode show the format line `CargoMediaFormat.line` ("4K · HEVC ·
+  Dolby Vision · Dolby Digital Plus 5.1", #531). It comes from the file health cache
+  (`CargoFileProbe.format`, keyed by `fileHealthKey(of:root:)`), never from a probe on page open. A
+  video has none. The web Theater uses the same `CargoMediaFormat.resolutionLabel`.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
 - A poster view takes its first-load state from `CargoPosterPlaceholders.phase`: poster-shaped
   placeholders in the row or grid, the cards (a refresh keeps them), the empty state, or the

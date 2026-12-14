@@ -300,7 +300,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "File names only, never a folder path. Discover lists never show them. cargoctl library files lists them."
+      "notes": "File names only, never a folder path. Discover lists never show them. A YouTube video shows no file name. cargoctl library files lists them."
     },
     {
       "id": "title-media-format",

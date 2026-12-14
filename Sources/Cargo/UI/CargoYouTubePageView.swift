@@ -130,7 +130,7 @@ private struct CargoYouTubeVideoPageView: View {
         CargoYouTubeThumbnail(url: detail.thumbnail)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 10))
-        Text(detail.title).font(.title2.weight(.semibold)).textSelection(.enabled)
+        Text(detail.title).font(.title2.weight(.semibold)).lineLimit(2).textSelection(.enabled)
         if let channel = detail.channelTitle {
             if let channelID = detail.channelID {
                 Button(channel) { openChannel(channelID) }.buttonStyle(.link)
@@ -143,15 +143,6 @@ private struct CargoYouTubeVideoPageView: View {
             Text(detail.metaLine).font(.callout).foregroundStyle(.secondary)
         }
         actions(detail)
-        if let item = coordinator.libraryVideo(videoID: videoID),
-           let fileName = CargoLibraryFiles.fileName(ofPath: item.relativePath) {
-            Text(CargoLibraryFiles.line(fileName))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-        }
         if !detail.description.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(detail.description)

@@ -54,6 +54,7 @@ struct CargoYouTubeVideoPage: View {
         .clipped()
         Text(detail.title)
             .font(.title3.weight(.semibold))
+            .lineLimit(2)
             .textSelection(.enabled)
         if let channel = detail.channelTitle {
             if let channelID = detail.channelID {
