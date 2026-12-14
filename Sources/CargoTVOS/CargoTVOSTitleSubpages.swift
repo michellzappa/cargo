@@ -172,7 +172,7 @@ struct CargoTVOSTriviaPage: View {
             .padding(28)
             .frame(maxWidth: .infinity, minHeight: Self.cardHeight, maxHeight: Self.cardHeight, alignment: .topLeading)
         }
-        .buttonStyle(.card)
+        .cargoFocusTileButtonStyle()
         .accessibilityLabel(item.isSpoiler ? "Spoiler. Select to show it." : item.text)
     }
 }
@@ -223,7 +223,7 @@ struct CargoTVOSConnectionsPage: View {
             .padding(24)
             .frame(maxWidth: .infinity, minHeight: Self.cardHeight, maxHeight: Self.cardHeight, alignment: .topLeading)
         }
-        .buttonStyle(.card)
+        .cargoFocusTileButtonStyle()
         .disabled(isOpening)
         .accessibilityLabel(item.line)
         .accessibilityHint("Opens the title page.")
@@ -263,7 +263,7 @@ struct CargoTVOSCompaniesPage: View {
                             .padding(28)
                             .frame(maxWidth: .infinity, minHeight: 140, alignment: .leading)
                     }
-                    .buttonStyle(.card)
+                    .cargoFocusTileButtonStyle()
                 }
             }
             .focusSection()
