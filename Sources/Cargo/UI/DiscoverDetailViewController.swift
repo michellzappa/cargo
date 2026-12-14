@@ -98,6 +98,7 @@ final class DiscoverDetailViewController: NSViewController {
     private var primaryAction: CargoTitleAction = .get
     /// What the screens held at the last check. Screen state posts no coordinator change.
     private var screenHoldings: [String] = []
+    private var screenWatchTask: Task<Void, Never>?
     private let sectionsStack = NSStackView()
     private let shareEpisodeTheaterButton = NSButton(title: "Share Episode…", target: nil, action: nil)
     private let cleanupLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
@@ -165,6 +166,7 @@ final class DiscoverDetailViewController: NSViewController {
         connectionsTask?.cancel()
         openConnectionTask?.cancel()
         logoTask?.cancel()
+        screenWatchTask?.cancel()
     }
 
     override func loadView() {
@@ -264,7 +266,8 @@ final class DiscoverDetailViewController: NSViewController {
     /// The primary button names the screen that plays the title, so it follows the screens. The loop
     /// ends when the page goes away.
     private func watchScreens() {
-        Task { @MainActor [weak self] in
+        screenWatchTask?.cancel()
+        screenWatchTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
@@ -546,6 +549,15 @@ final class DiscoverDetailViewController: NSViewController {
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             sectionsStack.addArrangedSubview(label)
             label.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
+            // The format of the file (#531), from the file health probe. A video has none.
+            if let formatLine = coordinator.libraryFiles(itemID: libraryItem.id)?.titleFormatLine {
+                let formatLabel = Theme.label(
+                    formatLine, style: .detail, color: .secondaryLabelColor, lineBreak: .byTruncatingTail, wraps: false
+                )
+                formatLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                sectionsStack.addArrangedSubview(formatLabel)
+                formatLabel.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
+            }
         }
 
         if isSeries {
@@ -554,7 +566,9 @@ final class DiscoverDetailViewController: NSViewController {
                !summaries.isEmpty {
                 let ownedEpisodesBySeason = (libraryItem?.episodes ?? [:])
                     .mapValues(Set.init)
-                let episodeFileNames = libraryItem.flatMap { coordinator.libraryFiles(itemID: $0.id)?.episodeFileNames } ?? [:]
+                let libraryFiles = libraryItem.flatMap { coordinator.libraryFiles(itemID: $0.id) }
+                let episodeFileNames = libraryFiles?.episodeFileNames ?? [:]
+                let episodeFormatLines = libraryFiles?.formatLines ?? [:]
                 let resolvedTMDBID = loaded.tmdbID > 0 ? loaded.tmdbID : (metadata?.tmdbID ?? 0)
                 let showTitle = loaded.title.isEmpty ? seed.title : loaded.title
                 let seasonsView = CargoSeasonsEpisodesView(
@@ -564,6 +578,7 @@ final class DiscoverDetailViewController: NSViewController {
                     nextEpisode: loaded.nextEpisodeToAir,
                     ownedEpisodesBySeason: ownedEpisodesBySeason,
                     episodeFileNames: episodeFileNames,
+                    episodeFormatLines: episodeFormatLines,
                     coordinator: coordinator,
                     personalTitle: personalTitle,
                     onSearchEpisode: { [weak self] query in

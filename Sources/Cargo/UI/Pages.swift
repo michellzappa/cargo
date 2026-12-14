@@ -1063,6 +1063,14 @@ final class InboxPageViewController: PageViewController {
                         }
                     }
                 ] : []
+                let organize: RowAction? = coordinator.isRemoteClientMode && job.status == .needsReview
+                    ? RowAction(title: "Organize") { [weak self] in
+                        self?.run { [weak self] in
+                            guard let self else { return }
+                            _ = try await coordinator.organizeLocalJobRouted(jobID: job.id)
+                        }
+                    }
+                    : nil
                 let line = CargoInboxRowPresentation.job(
                     destination: job.destination, libraryRoot: state.settings.libraryRootPath,
                     errorMessage: job.errorMessage, badge: job.status.badge
@@ -1075,12 +1083,32 @@ final class InboxPageViewController: PageViewController {
                     progress: job.status == .downloading ? job.progress : nil,
                     thumbnail: job.posterURL.flatMap(URL.init(string:))
                         ?? LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata),
-                    menuActions: [copyAction("Copy Name", displayName), revealAction(job.destination)] + skip
+                    primaryAction: organize,
+                    menuActions: [organize].compactMap { $0 }
+                        + [copyAction("Copy Name", displayName), revealAction(job.destination)] + skip
                 )
             }
 
         if coordinator.isRemoteClientMode {
-            return [ListSection(title: "Resident downloads", rows: downloading)]
+            // Files in the resident's Inbox with no job. Read only: Organize and Skip need a job.
+            let otherFiles = (coordinator.remoteClientSession.snapshot?.inboxItems ?? [])
+                .filter { $0.jobID == nil }
+                .map { item -> ListRow in
+                    let line = CargoInboxRowPresentation.waiting(
+                        destination: nil, canOrganize: item.canOrganize, reason: nil, isTracked: false
+                    )
+                    return ListRow(
+                        id: "inbox-item-\(item.id)",
+                        title: item.title,
+                        details: line.lines + [item.name],
+                        badge: line.badge,
+                        menuActions: [copyAction("Copy Name", item.name)]
+                    )
+                }
+            return [
+                ListSection(title: "Resident downloads", rows: downloading),
+                ListSection(title: otherFiles.isEmpty ? nil : "Other Files", rows: otherFiles)
+            ]
         }
 
         let pendingByDestination = state.localJobs

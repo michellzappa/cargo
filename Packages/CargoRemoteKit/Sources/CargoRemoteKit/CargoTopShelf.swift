@@ -214,7 +214,7 @@ public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     public let season: Int?
     public let episode: Int?
-    /// A TMDB https poster URL.
+    /// A TMDB poster, or the thumbnail of a video.
     public let posterURL: URL
     /// A 16:9 https backdrop URL, or nil. The snapshot has no backdrop for
     /// library items yet, so the app writes nil and the Top Shelf shows posters.
@@ -222,12 +222,15 @@ public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
     /// 0...1, or nil for a title with no progress bar.
     public let progress: Double?
     public var section: CargoTopShelfSection
+    /// A video. Its image is a 16:9 thumbnail.
+    public let isVideo: Bool
 
     public var id: String { libraryItemID }
 
     public init(
         libraryItemID: String, title: String, season: Int? = nil, episode: Int? = nil, posterURL: URL,
-        backdropURL: URL? = nil, progress: Double? = nil, section: CargoTopShelfSection = .continueWatching
+        backdropURL: URL? = nil, progress: Double? = nil, section: CargoTopShelfSection = .continueWatching,
+        isVideo: Bool = false
     ) {
         self.libraryItemID = libraryItemID
         self.title = title
@@ -237,6 +240,7 @@ public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
         self.backdropURL = backdropURL
         self.progress = progress
         self.section = section
+        self.isVideo = isVideo
     }
 
     /// An old cache has no `section` and no `backdropURL`. An item with a
@@ -252,6 +256,7 @@ public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
         progress = try values.decodeIfPresent(Double.self, forKey: .progress)
         section = try values.decodeIfPresent(CargoTopShelfSection.self, forKey: .section)
             ?? (progress == nil ? .recentlyAdded : .continueWatching)
+        isVideo = try values.decodeIfPresent(Bool.self, forKey: .isVideo) ?? false
     }
 
     /// The title with the episode label, for example "Severance - S2 E4".
@@ -263,7 +268,7 @@ public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
     func withoutBackdrop() -> Self {
         Self(
             libraryItemID: libraryItemID, title: title, season: season, episode: episode, posterURL: posterURL,
-            backdropURL: nil, progress: progress, section: section
+            backdropURL: nil, progress: progress, section: section, isVideo: isVideo
         )
     }
 
@@ -317,8 +322,11 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
 
     public init(snapshot: CargoRemoteSnapshot, now: Date = Date()) {
         func item(_ library: CargoRemoteLibraryItem, season: Int?, episode: Int?, progress: Double?) -> CargoTopShelfItem? {
-            guard let url = library.metadata?.posterURL.flatMap(URL.init(string:)) else { return nil }
-            return CargoTopShelfItem(libraryItemID: library.id, title: library.title, season: season, episode: episode, posterURL: url, progress: progress)
+            // A video has no TMDB poster. Its art is the thumbnail.
+            let isVideo = library.kind == .video
+            let art = isVideo ? library.videoThumbnailURL : library.metadata?.posterURL.flatMap(URL.init(string:))
+            guard let url = art else { return nil }
+            return CargoTopShelfItem(libraryItemID: library.id, title: library.title, season: season, episode: episode, posterURL: url, progress: progress, isVideo: isVideo)
         }
         let libraryByID = Dictionary(snapshot.library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let playing = snapshot.players

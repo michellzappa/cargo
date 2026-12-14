@@ -193,7 +193,8 @@ extension CargoCoordinator {
     }
 
     @discardableResult
-    func organizeLocalJobRouted(jobID: UUID) async throws -> URL {
+    func organizeLocalJobRouted(jobID: UUID) async throws -> URL? {
+        if try await executeRemoteIfNeeded(.organizeLocalJob(id: jobID)) { return nil }
         var shelf: CargoShelf?
         if let name = state.localJobs.first(where: { $0.id == jobID })?.name {
             shelf = await shelfForNewFile(named: name)

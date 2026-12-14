@@ -316,6 +316,19 @@
       "notes": "File names only, never a folder path. Discover lists never show them. cargoctl library files lists them."
     },
     {
+      "id": "title-media-format",
+      "name": "Library title pages show the resolution and format of the file",
+      "area": "Title page",
+      "owner": "CargoMediaFormat (CargoRemoteKit), resident /v1/library/files",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Movies and episodes, from the file health probe. Videos show no format."
+    },
+    {
       "id": "title-menu",
       "name": "One title menu: Play, Get, Watch Status and More",
       "area": "Title page",
@@ -836,7 +849,8 @@
         "ios": "no",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "The resident gets a subtitle after it organizes a download or an _Inbox file, when Fetch subtitles after organizing is on. Once a day it searches OpenSubtitles again for up to 10 movie and episode files added in the last 14 days that have no subtitle. History says when OpenSubtitles is not set up."
     },
     {
       "id": "play-subtitles-search",
@@ -994,6 +1008,19 @@
         "cli": "ships"
       },
       "notes": "Now Playing on Mac and iPhone links directly to the playing title or YouTube video page."
+    },
+    {
+      "id": "remote-now-playing-cast",
+      "name": "Now Playing shows the cast of the playing title",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "no",
+        "ios": "ships",
+        "tv": "no",
+        "cli": "no"
+      },
+      "owner": "CargoTitlePresentation (CargoShared)",
+      "notes": "Series cast for an episode: the resident has no per-episode cast. A tap opens the person page."
     },
     {
       "id": "remote-tv-default",
@@ -1635,7 +1662,8 @@
         "ios": "no",
         "tv": "ships",
         "cli": "no"
-      }
+      },
+      "notes": "Movies and shows show as posters. A YouTube video shows with its thumbnail in the 16:9 shape. A local video does not show."
     },
     {
       "id": "mcp-tools",

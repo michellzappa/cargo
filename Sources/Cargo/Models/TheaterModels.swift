@@ -334,12 +334,9 @@ struct TheaterMediaProbe: Equatable, Sendable {
         audioCodec == "aac" && (audioChannels ?? 2) <= 2
     }
 
+    /// The shared rule (`CargoMediaFormat`), so the web Theater and the title pages agree.
     var resolutionLabel: String? {
-        guard let height else { return nil }
-        if height >= 2000 { return "4K" }
-        if height >= 1000 { return "1080p" }
-        if height >= 700 { return "720p" }
-        return "\(height)p"
+        CargoMediaFormat.resolutionLabel(width: width, height: height)
     }
 }
 
