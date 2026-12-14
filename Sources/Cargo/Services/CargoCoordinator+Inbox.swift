@@ -37,6 +37,13 @@ extension CargoCoordinator {
         }
     }
 
+    /// The automatic subtitle step for a file that Cargo just organized. It does nothing when
+    /// "Fetch subtitles after organizing" is off, and it never delays the organize step.
+    func attachSubtitleAfterOrganize(to video: URL, remoteFileID: Int?) {
+        guard state.settings.automaticSubtitlesEnabled else { return }
+        Task { await self.attachSubtitle(to: video, remoteFileID: remoteFileID) }
+    }
+
     /// Parked Put.io subtitle if there is one, else OpenSubtitles. Records the outcome.
     @discardableResult
     func attachSubtitle(to video: URL, remoteFileID: Int?, force: Bool = false) async -> SubtitleService.Outcome {
@@ -46,17 +53,24 @@ extension CargoCoordinator {
             return .saved(saved, source: "Put.io")
         }
         if force { try? FileManager.default.removeItem(at: SubtitleService.sidecarURL(for: video)) }
-        let outcome = await subtitles.fetchFromOpenSubtitles(
-            for: video,
-            language: state.settings.subtitleLanguage,
-            credentials: openSubtitlesCredentials
-        )
+        let outcome: SubtitleService.Outcome
+        if let openSubtitlesFetch {
+            outcome = await openSubtitlesFetch(video)
+        } else {
+            outcome = await subtitles.fetchFromOpenSubtitles(
+                for: video,
+                language: state.settings.subtitleLanguage,
+                credentials: openSubtitlesCredentials
+            )
+        }
         switch outcome {
         case .saved(let url, let source):
             recordHistory(kind: .success, title: "Subtitle saved", detail: "\(url.lastPathComponent) · \(source)")
         case .notFound(let reason):
             recordHistory(kind: .warning, title: "No subtitle", detail: "\(video.lastPathComponent): \(reason)")
-        case .noCredentials, .alreadyPresent:
+        case .noCredentials:
+            recordHistory(kind: .warning, title: "No subtitle", detail: "\(video.lastPathComponent): OpenSubtitles is not set up")
+        case .alreadyPresent:
             break
         }
         return outcome
@@ -67,18 +81,21 @@ extension CargoCoordinator {
         guard let root = libraryRootURL() else { return (0, 0) }
         let accessing = root.startAccessingSecurityScopedResource()
         defer { if accessing { root.stopAccessingSecurityScopedResource() } }
-        let url = root.appendingPathComponent(item.relativePath)
-        var videos: [URL] = []
-        if item.kind == .movie {
-            videos = [url]
-        } else if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            videos = enumerator.allObjects.compactMap { $0 as? URL }.filter { LibraryOrganizer.isMediaFile(named: $0.lastPathComponent) }
-        }
         var saved = 0, failed = 0
-        for video in videos where !SubtitleService.hasSubtitle(video) {
+        for video in Self.videoFiles(of: item, root: root) where !SubtitleService.hasSubtitle(video) {
             if case .saved = await attachSubtitle(to: video, remoteFileID: nil) { saved += 1 } else { failed += 1 }
         }
         return (saved, failed)
+    }
+
+    /// The video files of one library item: the file of a movie, else every video in its folder.
+    nonisolated static func videoFiles(of item: LibraryItem, root: URL) -> [URL] {
+        let url = root.appendingPathComponent(item.relativePath)
+        if item.kind == .movie { return [url] }
+        guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            return []
+        }
+        return enumerator.allObjects.compactMap { $0 as? URL }.filter { LibraryOrganizer.isMediaFile(named: $0.lastPathComponent) }
     }
 
     @discardableResult
@@ -135,6 +152,7 @@ extension CargoCoordinator {
             title: "Organized",
             detail: "\(normalizedSourceURL.lastPathComponent) → \(destinationURL.path)"
         )
+        attachSubtitleAfterOrganize(to: destinationURL, remoteFileID: nil)
         return destinationURL
     }
 

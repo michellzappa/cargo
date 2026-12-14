@@ -80,6 +80,25 @@ final class StreamMetricsTests: XCTestCase {
         XCTAssertTrue(tracker.takeFinished().isEmpty)
     }
 
+    /// A pause longer than the idle limit ends the stream. The stream after
+    /// the pause is the same session: it must not count the pause as its start time.
+    func testStreamAfterAPauseHasNoStartTime() {
+        var tracker = CargoStreamTracker()
+        tracker.register(session: "s1", info: info(), now: t0)
+        var key = tracker.begin(session: "s1", remote: nil, now: t0.addingTimeInterval(1))
+        tracker.add(bytes: 500, key: key, now: t0.addingTimeInterval(1))
+        tracker.end(key: key, now: t0.addingTimeInterval(1))
+        _ = tracker.snapshots(now: t0.addingTimeInterval(30))
+        key = tracker.begin(session: "s1", remote: nil, now: t0.addingTimeInterval(1200))
+        tracker.add(bytes: 500, key: key, now: t0.addingTimeInterval(1200))
+        tracker.end(key: key, now: t0.addingTimeInterval(1200))
+        _ = tracker.snapshots(now: t0.addingTimeInterval(1230))
+        let records = tracker.takeFinished()
+        XCTAssertEqual(records.map(\.id), ["s1", "s1"])
+        XCTAssertEqual(records.first?.startSeconds ?? -1, 1, accuracy: 0.001)
+        XCTAssertNil(records.last?.startSeconds)
+    }
+
     func testStreamWithoutSessionLeavesNoRecord() {
         var tracker = CargoStreamTracker()
         let key = tracker.begin(session: nil, remote: "100.64.0.9", now: t0)

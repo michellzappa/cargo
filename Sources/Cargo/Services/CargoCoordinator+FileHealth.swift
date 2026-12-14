@@ -106,8 +106,11 @@ extension CargoCoordinator {
             changed = true
         }
         var pending: [(HealthFile, URL)] = []
+        // Only ffprobe reads the format. Without it, an old entry stays as it is, so the pass does not probe it again.
+        let readsFormat = TheaterMediaEngine.ffprobePath() != nil
         for file in all {
-            if var entry = state.fileHealth[file.path], entry.matches(sizeBytes: file.size, modifiedAt: file.modifiedAt) {
+            if var entry = state.fileHealth[file.path], entry.matches(sizeBytes: file.size, modifiedAt: file.modifiedAt),
+               !(readsFormat && Self.needsFormatProbe(entry.probe)) {
                 if entry.sidecarLanguages != file.sidecarLanguages {
                     entry.sidecarLanguages = file.sidecarLanguages
                     state.fileHealth[file.path] = entry
@@ -165,14 +168,25 @@ extension CargoCoordinator {
         } else if let enumerator = manager.enumerator(at: base, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
             urls = enumerator.allObjects.compactMap { $0 as? URL }.filter { LibraryOrganizer.isMediaFile(named: $0.lastPathComponent) }
         }
-        let rootPath = root.resolvingSymlinksInPath().path
         return urls.compactMap { url in
             guard let values = try? url.resourceValues(forKeys: Set(keys)), let size = values.fileSize,
                   let modified = values.contentModificationDate else { return nil }
-            let resolved = url.resolvingSymlinksInPath().path
-            let path = resolved.hasPrefix(rootPath + "/") ? String(resolved.dropFirst(rootPath.count + 1)) : item.relativePath
+            let path = fileHealthKey(of: url, root: root) ?? item.relativePath
             return HealthFile(path: path, size: Int64(size), modifiedAt: modified, sidecarLanguages: sidecarLanguages(of: url))
         }
+    }
+
+    /// The key of one file in `state.fileHealth`: its path relative to the library root, after symlinks. Nil when
+    /// the file is not inside the root. The health pass and the Library files (#531) use this one rule.
+    nonisolated static func fileHealthKey(of url: URL, root: URL) -> String? {
+        let rootPath = root.resolvingSymlinksInPath().path
+        let resolved = url.resolvingSymlinksInPath().path
+        return resolved.hasPrefix(rootPath + "/") ? String(resolved.dropFirst(rootPath.count + 1)) : nil
+    }
+
+    /// A readable video probe from before #531 has no format. The pass probes it once more to fill it.
+    nonisolated static func needsFormatProbe(_ probe: CargoFileProbe) -> Bool {
+        probe.readable && probe.videoStreams > 0 && probe.format == nil
     }
 
     /// `Name.en.srt` gives "en". `Name.srt` gives "und", because the file does not say.

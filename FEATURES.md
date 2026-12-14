@@ -53,6 +53,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | Title page with credits, seasons and episodes | ✓ | ✓ | ✓ | ✓ | A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite. |
 | Library title pages show the media file name, per episode for a series | ✓ | ✓ | ✓ | ✓ | File names only, never a folder path. Discover lists never show them. cargoctl library files lists them. |
+| Library title pages show the resolution and format of the file | ✓ | ✓ | ✓ | ✓ | Movies and episodes, from the file health probe. Videos show no format. |
 | One title menu: Play, Get, Watch Status and More | ✓ | ✓ | ✓ | – | On a title page the Watch Status actions sit under the bookmark button; row menus keep them in a Watch Status submenu. Apple TV lists fewer actions. cargoctl has its own commands. |
 | Title marks: Library, Watchlist, watched, Not Interested | ✓ | ✓ | ✓ | ✓ |  |
 | Watch Trailer from the title artwork | ✓ | ✓ | ✓ | – | Every platform plays it from the title artwork, which carries a Watch Trailer capsule. No menu lists it. Apple TV streams it through the resident like Play now, so it shows only while YouTube is set up on the Mac. |
@@ -117,7 +118,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Resume from where you stopped, on any screen | ✓ | ✓ | ✓ | – |  |
 | Pick the subtitle and audio track in the player | ◐ | ✓ | ✓ | – | cargo#126 |
 | Start with subtitles on and remember the choice | – | ✓ | ✓ | – | cargo#212 |
-| Fetch subtitles from OpenSubtitles | ✓ | – | – | ✓ |  |
+| Fetch subtitles from OpenSubtitles | ✓ | – | – | ✓ | The resident gets a subtitle after it organizes a download or an _Inbox file, when Fetch subtitles after organizing is on. Once a day it searches OpenSubtitles again for up to 10 movie and episode files added in the last 14 days that have no subtitle. History says when OpenSubtitles is not set up. |
 | Search and get a subtitle from the player | – | ✓ | ✓ | ✓ | Search Subtitles in the Subtitles menu of the iPhone player and of the iPhone remote, and in the Apple TV transport bar (the system owns that Subtitles menu). The resident searches OpenSubtitles (hash match first, then name) in the subtitle setting language or another one, and saves the pick next to the media file as <name>.<code>.srt. The player opens a new session at the same position with that language selected. The iPhone remote searches the Library file a screen plays and sends useSubtitle, so the screen does the same (cargo#523). cargoctl subtitles search\|get, cargoctl player <screen> use-subtitle <code>, cargo_subtitles and cargo_player do the same. The Mac has no in-app player (cargo#126). |
 | Correct subtitle sync automatically | ○ | – | – | ○ | cargo#158 |
 | Skip Intro and Skip Credits | – | ✓ | ✓ | – | cargo#208 |
@@ -137,6 +138,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ | Now Playing on Mac and iPhone links directly to the playing title or YouTube video page. |
+| Now Playing shows the cast of the playing title | – | ✓ | – | – | Series cast for an episode: the resident has no per-episode cast. A tap opens the person page. |
 | Play on an Apple TV by default while Cargo is open there, with a remote bar | – | ✓ | ✓ | – |  |
 | Remote: pick the subtitle and audio track of a screen | ✓ | ✓ | – | ✓ | The iPhone remote also searches subtitles: Search Subtitles at the bottom of its Subtitles menu searches the Library file the screen plays, and the screen reloads with the pick at the same position (useSubtitle, cargo#523). The Mac status menu remote has no search; cargoctl subtitles and cargoctl player <screen> use-subtitle <code> cover it. cargo#217 |
 | Play a title on a Cargo screen | ✓ | ✓ | – | ✓ | The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). cargoctl player play and cargo_player take a title name or key; a series plays its next unwatched episode at its resume point (CargoNextUp). A name with more than one match returns the candidates. cargo#301 |
@@ -232,7 +234,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Apple TV Top Shelf: what you watch and what is new | – | – | ✓ | – |  |
+| Apple TV Top Shelf: what you watch and what is new | – | – | ✓ | – | Movies and shows show as posters. A YouTube video shows with its thumbnail in the 16:9 shape. A local video does not show. |
 
 ## cargo-mcp
 

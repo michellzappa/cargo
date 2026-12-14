@@ -11,17 +11,23 @@ public struct CargoLibraryFile: Codable, Equatable, Sendable, Identifiable {
     public let episode: Int?
     public let fileName: String
     public let sizeBytes: Int64?
+    /// Resolution, codecs and range (#531), from the resident's file health probe. Nil for a video, for a file the
+    /// probe has not read yet, and from an older resident.
+    public let format: CargoMediaFormat?
 
     public var id: String {
         guard let season, let episode else { return fileName }
         return CargoLibraryFiles.episodeKey(season: season, episode: episode) + "|" + fileName
     }
 
-    public init(season: Int? = nil, episode: Int? = nil, fileName: String, sizeBytes: Int64? = nil) {
+    public init(
+        season: Int? = nil, episode: Int? = nil, fileName: String, sizeBytes: Int64? = nil, format: CargoMediaFormat? = nil
+    ) {
         self.season = season
         self.episode = episode
         self.fileName = fileName
         self.sizeBytes = sizeBytes
+        self.format = format
     }
 }
 
@@ -79,6 +85,11 @@ public struct CargoLibraryFiles: Codable, Equatable, Sendable {
         files.first { $0.season == season && $0.episode == episode }?.fileName
     }
 
+    /// The format line of one episode (#531): the same file as `fileName(season:episode:)`.
+    public func formatLine(season: Int, episode: Int) -> String? {
+        files.first { $0.season == season && $0.episode == episode }?.format?.line
+    }
+
     /// Episode file names keyed by `episodeKey(season:episode:)`. The first file wins.
     public var episodeFileNames: [String: String] {
         var result: [String: String] = [:]
@@ -86,6 +97,25 @@ public struct CargoLibraryFiles: Codable, Equatable, Sendable {
             guard let season = file.season, let episode = file.episode else { continue }
             let key = Self.episodeKey(season: season, episode: episode)
             if result[key] == nil { result[key] = file.fileName }
+        }
+        return result
+    }
+
+    /// The format line of a movie or a video: its first file. Nil when the resident sent no format.
+    public var titleFormatLine: String? {
+        files.first { $0.season == nil }?.format?.line
+    }
+
+    /// Episode format lines (`CargoMediaFormat.line`) keyed by `episodeKey(season:episode:)`. The first file of an
+    /// episode wins, as in `episodeFileNames`, so the name and the format describe the same file.
+    public var formatLines: [String: String] {
+        var seen: Set<String> = []
+        var result: [String: String] = [:]
+        for file in files {
+            guard let season = file.season, let episode = file.episode else { continue }
+            let key = Self.episodeKey(season: season, episode: episode)
+            guard seen.insert(key).inserted else { continue }
+            if let line = file.format?.line { result[key] = line }
         }
         return result
     }

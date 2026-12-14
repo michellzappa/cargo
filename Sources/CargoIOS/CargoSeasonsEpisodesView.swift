@@ -44,6 +44,8 @@ struct CargoSeasonsEpisodesView: View {
     let libraryEpisodes: [CargoTitleDetailEpisode]
     /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
     var episodeFileNames: [String: String] = [:]
+    /// Format lines of the episodes (#531), keyed by `CargoLibraryFiles.episodeKey`.
+    var episodeFormatLines: [String: String] = [:]
     let preferredSeason: Int?
     let personalTitle: CargoPersonalTitle?
     let isOpeningPlayback: Bool
@@ -195,14 +197,14 @@ struct CargoSeasonsEpisodesView: View {
                     ForEach(episodes) { episode in
                         let libraryID = local.first { $0.episode == episode.episodeNumber }?.libraryItemID
                             ?? episode.libraryItemID
+                        let fileKey = CargoLibraryFiles.episodeKey(season: episode.seasonNumber, episode: episode.episodeNumber)
                         CargoEpisodeRow(
                             showTitle: showTitle,
                             episode: episode,
                             isConnected: model.isConnected,
                             localLibraryID: libraryID,
-                            fileName: libraryID == nil ? nil : episodeFileNames[CargoLibraryFiles.episodeKey(
-                                season: episode.seasonNumber, episode: episode.episodeNumber
-                            )],
+                            fileName: libraryID == nil ? nil : episodeFileNames[fileKey],
+                            formatLine: libraryID == nil ? nil : episodeFormatLines[fileKey],
                             personalTitle: personalTitle,
                             isOpeningPlayback: isOpeningPlayback,
                             onPlay: onPlay,
@@ -305,6 +307,7 @@ private struct CargoEpisodeRow: View {
     let isConnected: Bool
     let localLibraryID: String?
     let fileName: String?
+    let formatLine: String?
     let personalTitle: CargoPersonalTitle?
     let isOpeningPlayback: Bool
     let onPlay: (CargoPlaybackRequest) -> Void
@@ -373,6 +376,13 @@ private struct CargoEpisodeRow: View {
                             .lineLimit(2)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
+                    }
+
+                    if let formatLine {
+                        Text(formatLine)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
                 }
             }
