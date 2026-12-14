@@ -103,7 +103,8 @@ the same connection.
 - **Commands:** `play(itemID, season?, episode?, startAt?)`, `pause`,
   `resume`, `seek(seconds)`, `skip(seconds)`, `setSubtitle(trackID|off)`,
   `setAudio(trackID)`, `nextEpisode`, `stop`, `sleepTimer(15|30|60 min |
-  endOfItem | off)`.
+  endOfItem | off)`, `useSubtitle(language)` (save the language as the
+  subtitle choice and open the item again at the same position, cargo#523).
 - **Latency target:** a command shows on a screen in less than 500 ms on the
   local network.
 - **Progress:** screens keep sending progress through the existing

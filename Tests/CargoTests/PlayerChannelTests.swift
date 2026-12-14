@@ -32,6 +32,8 @@ final class PlayerChannelTests: XCTestCase {
         )
         XCTAssertThrowsError(try CargoCLI.parsePlayerAction(["seek"]))
         XCTAssertThrowsError(try CargoCLI.parsePlayerAction(["dance"]))
+        XCTAssertEqual(try CargoCLI.parsePlayerAction(["use-subtitle", "pt-br"]), .useSubtitle(language: "pt-br"))
+        XCTAssertThrowsError(try CargoCLI.parsePlayerAction(["use-subtitle"]))
     }
 
     func testCommandsExpireSixtySecondsAfterIssueAndAreDropped() throws {

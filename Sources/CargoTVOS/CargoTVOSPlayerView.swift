@@ -269,7 +269,10 @@ struct CargoTVOSPlayerView: View {
                 }
             }
         }
-        .task(id: session.id) { await preparePlayer() }
+        .task(id: session.id) {
+            controller.onUseSubtitle = { useSubtitle(language: $0) }
+            await preparePlayer()
+        }
         .task(id: session.id) {
             try? await Task.sleep(for: Self.openingDelay)
             if !Task.isCancelled { showsOpening = true }
@@ -309,6 +312,7 @@ struct CargoTVOSPlayerView: View {
         }
         .onDisappear {
             recoveryTask?.cancel()
+            controller.onUseSubtitle = nil
             let report = checkpointPosition()
             let didComplete = completed
             controller.stopHealthMonitor()
@@ -338,7 +342,13 @@ struct CargoTVOSPlayerView: View {
     /// track, so a new session at the same position carries it. The saved choice of
     /// language makes the new player select it.
     private func useSavedSubtitle(_ saved: CargoSubtitleGetResult) {
-        controller.preferSubtitleLanguage(saved.language)
+        useSubtitle(language: saved.language)
+    }
+
+    /// The one copy of the reload for a new subtitle: the search sheet and the
+    /// remote `useSubtitle` command (cargo#523) both call it.
+    private func useSubtitle(language: String) {
+        controller.preferSubtitleLanguage(language)
         let position = controller.positionSeconds
         reloadingForSubtitle = true
         showsSubtitleSearch = false

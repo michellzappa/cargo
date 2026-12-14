@@ -516,6 +516,22 @@ final class CargoClientModel {
         )
     }
 
+    /// The subtitle search for what a screen plays (cargo#523). The remote does not know
+    /// the screen's session, so it searches by the Library item, season and episode.
+    func subtitleSearchService(forScreen player: CargoRemotePlayerState) -> CargoSubtitleSearchService {
+        let target = CargoSubtitleTarget(libraryItemID: player.libraryItemID, season: player.season, episode: player.episode)
+        return CargoSubtitleSearchService(
+            search: { [weak self] language in
+                guard let api = self?.api else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+                return try await api.searchSubtitles(target, language: language)
+            },
+            get: { [weak self] fileID, language in
+                guard let api = self?.api else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+                return try await api.getSubtitle(target, fileID: fileID, language: language)
+            }
+        )
+    }
+
     func libraryItemID(forPlayback session: CargoRemotePlaybackSession) -> String? {
         playbackConnections[session.id]?.target.itemID
     }

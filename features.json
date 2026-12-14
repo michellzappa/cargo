@@ -313,7 +313,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "File names only, never a folder path. Discover lists never show them. cargoctl library files lists them."
+      "notes": "File names only, never a folder path. Discover lists never show them. A YouTube video shows no file name. cargoctl library files lists them."
     },
     {
       "id": "title-media-format",
@@ -863,7 +863,7 @@
         "cli": "ships"
       },
       "owner": "CargoSubtitleSearch, CargoSubtitleSearchView, /v1/subtitles/search, /v1/subtitles/get",
-      "notes": "Search Subtitles in the iPhone player's Subtitles menu and in the Apple TV transport bar (the system owns that Subtitles menu). The resident searches OpenSubtitles (hash match first, then name) in the subtitle setting language or another one, and saves the pick next to the media file as <name>.<code>.srt. The player opens a new session at the same position with that language selected. cargoctl subtitles search|get and cargo_subtitles do the same. The Mac has no in-app player (cargo#126)."
+      "notes": "Search Subtitles in the Subtitles menu of the iPhone player and of the iPhone remote, and in the Apple TV transport bar (the system owns that Subtitles menu). The resident searches OpenSubtitles (hash match first, then name) in the subtitle setting language or another one, and saves the pick next to the media file as <name>.<code>.srt. The player opens a new session at the same position with that language selected. The iPhone remote searches the Library file a screen plays and sends useSubtitle, so the screen does the same (cargo#523). cargoctl subtitles search|get, cargoctl player <screen> use-subtitle <code>, cargo_subtitles and cargo_player do the same. The Mac has no in-app player (cargo#126)."
     },
     {
       "id": "play-subtitle-sync",
@@ -1044,6 +1044,7 @@
         "tv": "no",
         "cli": "ships"
       },
+      "notes": "The iPhone remote also searches subtitles: Search Subtitles at the bottom of its Subtitles menu searches the Library file the screen plays, and the screen reloads with the pick at the same position (useSubtitle, cargo#523). The Mac status menu remote has no search; cargoctl subtitles and cargoctl player <screen> use-subtitle <code> cover it.",
       "refs": [
         "cargo#217"
       ]

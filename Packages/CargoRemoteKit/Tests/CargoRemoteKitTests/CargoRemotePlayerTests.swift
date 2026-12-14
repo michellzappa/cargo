@@ -84,13 +84,22 @@ final class CargoRemotePlayerTests: XCTestCase {
             (.stop, #"{"type":"stop"}"#),
             (.sleepTimer(.minutes(30)), #"{"timer":{"minutes":30,"mode":"minutes"},"type":"sleepTimer"}"#),
             (.sleepTimer(.endOfItem), #"{"timer":{"mode":"endOfItem"},"type":"sleepTimer"}"#),
-            (.sleepTimer(.off), #"{"timer":{"mode":"off"},"type":"sleepTimer"}"#)
+            (.sleepTimer(.off), #"{"timer":{"mode":"off"},"type":"sleepTimer"}"#),
+            (.useSubtitle(language: "en"), #"{"language":"en","type":"useSubtitle"}"#)
         ]
         for (action, expected) in fixtures {
             let data = try encoder.encode(action)
             XCTAssertEqual(String(decoding: data, as: UTF8.self), expected)
             XCTAssertEqual(try decoder.decode(CargoRemotePlayerAction.self, from: data), action)
         }
+    }
+
+    func testUseSubtitleEncodesTheLanguageAndRoundTrips() throws {
+        let action = CargoRemotePlayerAction.useSubtitle(language: "en")
+        let data = try encoder.encode(action)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), #"{"language":"en","type":"useSubtitle"}"#)
+        XCTAssertEqual(try decoder.decode(CargoRemotePlayerAction.self, from: data), action)
+        XCTAssertThrowsError(try decoder.decode(CargoRemotePlayerAction.self, from: Data(#"{"type":"useSubtitle"}"#.utf8)))
     }
 
     func testUnknownActionTypeFailsToDecode() {

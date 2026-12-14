@@ -1063,14 +1063,15 @@ enum CargoMCP {
             description: "Send one player command to a screen by name or ID. The screen takes it within a second or the command expires after 60 s. Read the result with cargo_players, and the delivery with cargo_player_commands.",
             properties: [
                 "screen": ["type": "string", "description": "Screen name or ID from cargo_players."],
-                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "sleep"]],
+                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "sleep", "use-subtitle"]],
                 "item": ["type": "string", "description": "For play: a Library ID (movie:... / show:...), an IMDb ID, a typed TMDB key or a title name. Without season and episode a series plays its next unwatched episode and a title resumes at its saved position. A name that matches more than one title sends nothing and returns the candidates."],
                 "season": ["type": "integer", "minimum": 1, "description": "Season for play, with episode."],
                 "episode": ["type": "integer", "minimum": 1, "description": "Episode for play, with season."],
                 "start_at": ["type": "string", "description": "Start time for play, in seconds, mm:ss or h:mm:ss."],
                 "seconds": ["type": "string", "description": "Time for seek (seconds, mm:ss or h:mm:ss) or offset for skip (negative goes back)."],
                 "track": ["type": "string", "description": "Track ID for subtitle or audio. Use off for subtitle to hide subtitles."],
-                "timer": ["type": "string", "description": "For sleep: minutes (1 to 600), end for the end of the episode, or off."]
+                "timer": ["type": "string", "description": "For sleep: minutes (1 to 600), end for the end of the episode, or off."],
+                "language": ["type": "string", "description": "OpenSubtitles language code for use-subtitle, such as en or pt-br."]
             ],
             required: ["screen", "action"],
             arguments: { input in
@@ -1102,6 +1103,9 @@ enum CargoMCP {
                 case "sleep":
                     guard let timer = text("timer") else { throw InvalidArguments(message: "sleep requires timer.") }
                     args += ["sleep", timer]
+                case "use-subtitle":
+                    guard let language = text("language") else { throw InvalidArguments(message: "use-subtitle requires language.") }
+                    args += ["use-subtitle", language]
                 case "pause", "resume", "next", "stop":
                     args.append(action)
                 default:

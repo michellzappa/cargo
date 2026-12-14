@@ -497,7 +497,9 @@ running HLS session cannot add a rendition, so the player saves the language as 
 opens a new session at the same position through the recovery path (`onReload`, not counted in
 `maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts Search Subtitles in
 the transport bar, because the system owns its Subtitles menu. `cargoctl subtitles search|get` and MCP
-`cargo_subtitles` read the same routes.
+`cargo_subtitles` read the same routes. The iPhone remote searches by the Library ID, season and episode of
+the screen's player state and sends the player command `useSubtitle(language)`; the screen saves the language
+and reloads through the same path (#523, `cargoctl player <screen> use-subtitle <code>`).
 
 ## Digest and tonight
 
@@ -637,11 +639,12 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   (`CargoLibraryFiles.titleFileName(of:)`, from `relativePath`), and one line under each
   episode row of a series. Episode names come from `POST /v1/library/files`
   (`CargoLibraryFiles`, `cargoctl library files`). Only the last path component leaves the
-  resident, never a folder. Discover lists never show a file name. Under the file name, a movie
-  and each episode show the format line `CargoMediaFormat.line` ("4K · HEVC · Dolby Vision ·
-  Dolby Digital Plus 5.1", #531). It comes from the file health cache (`CargoFileProbe.format`,
-  keyed by `fileHealthKey(of:root:)`), never from a probe on page open. A video has none. The
-  web Theater uses the same `CargoMediaFormat.resolutionLabel`.
+  resident, never a folder. Discover lists never show a file name. A YouTube video (an item with a
+  `videoID`) shows none on any page. A local video on a video shelf keeps its file name. Under the
+  file name, a movie and each episode show the format line `CargoMediaFormat.line` ("4K · HEVC ·
+  Dolby Vision · Dolby Digital Plus 5.1", #531). It comes from the file health cache
+  (`CargoFileProbe.format`, keyed by `fileHealthKey(of:root:)`), never from a probe on page open. A
+  video has none. The web Theater uses the same `CargoMediaFormat.resolutionLabel`.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
 - A poster view takes its first-load state from `CargoPosterPlaceholders.phase`: poster-shaped
   placeholders in the row or grid, the cards (a refresh keeps them), the empty state, or the
