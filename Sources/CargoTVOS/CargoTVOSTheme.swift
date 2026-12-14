@@ -190,33 +190,74 @@ struct CargoTVOSArtwork: View {
     }
 }
 
-private struct CargoTVOSFocusGlow<Artwork: Shape>: ViewModifier {
+private struct CargoTVOSFocusGlow<Artwork: InsettableShape>: ViewModifier {
     let artwork: Artwork
     @Environment(\.isFocused) private var isFocused
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let lineWidth: CGFloat = contrast == .increased ? 6 : 4
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.2)
         content
+            .overlay {
+                artwork
+                    .strokeBorder(CargoTVOSTheme.accent, lineWidth: lineWidth)
+                    .opacity(isFocused ? 1 : 0)
+                    .animation(animation, value: isFocused)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .background {
                 artwork
                     .fill(CargoTVOSTheme.accent)
                     .blur(radius: contrast == .increased ? 14 : 22)
                     .opacity(isFocused ? (contrast == .increased ? 0.95 : 0.7) : 0)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isFocused)
+                    .animation(animation, value: isFocused)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
     }
 }
 
+private struct CargoTVOSFocusTileSurface: ViewModifier {
+    @Environment(\.isFocused) private var isFocused
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.white.opacity(0.06), in: CargoTVOSTheme.artworkShape)
+            .overlay {
+                CargoTVOSTheme.artworkShape
+                    .strokeBorder(.white.opacity(isFocused ? 0 : 0.12), lineWidth: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(.hoverEffect, CargoTVOSTheme.artworkShape)
+            .cargoFocusedArtwork()
+    }
+}
+
+private struct CargoTVOSFocusTileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(CargoTVOSFocusTileSurface())
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
 extension View {
-    func cargoFocusGlow<Artwork: Shape>(_ artwork: Artwork) -> some View {
+    func cargoFocusGlow<Artwork: InsettableShape>(_ artwork: Artwork) -> some View {
         modifier(CargoTVOSFocusGlow(artwork: artwork))
     }
 
     func cargoFocusedArtwork() -> some View {
         cargoFocusGlow(CargoTVOSTheme.artworkShape).hoverEffect(.highlight)
+    }
+
+    /// A focusable text tile for title subpages (Trivia, Connections, Production Companies)
+    /// using the shared accent yellow outline and glow without a gray platter (cargo#542).
+    func cargoFocusTileButtonStyle() -> some View {
+        buttonStyle(CargoTVOSFocusTileButtonStyle())
     }
 }
 
