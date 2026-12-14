@@ -317,6 +317,10 @@ struct CargoRemoteSheet: View {
     @State private var didApplyInitialDestination = false
     @State private var dragPosition: Double?
     @State private var haptic = CargoHapticPulse()
+    /// Cast and crew of the title that the selected screen plays (cargo#526).
+    @State private var credits: [CargoTitleCreditSection] = []
+    /// False while a pushed page covers Now Playing. The sheet then stays open when playback stops.
+    @State private var isRootShown = true
 
     init(initialScreenID: UUID, initialDestination: CargoNowPlayingDestination? = nil) {
         _selectedID = State(initialValue: initialScreenID)
@@ -338,7 +342,12 @@ struct CargoRemoteSheet: View {
                     .pickerStyle(.segmented)
                 }
                 if let player, active.contains(where: { $0.screenID == player.screenID }) {
-                    content(player)
+                    ScrollView(.vertical) {
+                        VStack(spacing: 20) { content(player) }
+                            .frame(maxWidth: .infinity)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    stopButton(player)
                 } else if let player {
                     idleContent(player)
                 } else {
@@ -353,6 +362,8 @@ struct CargoRemoteSheet: View {
                 }
             }
             .padding(20)
+            .onAppear { isRootShown = true }
+            .onDisappear { isRootShown = false }
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -386,11 +397,12 @@ struct CargoRemoteSheet: View {
             }
         }
         .onDisappear { model.remoteSheetOpen = false }
+        .task(id: player?.libraryItemID) { await loadCredits() }
         .onChange(of: model.activePlayers.isEmpty) { _, empty in
-            if empty, model.frontTargetScreen == nil, path.isEmpty { dismiss() }
+            if empty, model.frontTargetScreen == nil, path.isEmpty, isRootShown { dismiss() }
         }
         .onChange(of: model.frontTargetScreen?.screenID) { _, id in
-            if id == nil, model.activePlayers.isEmpty, path.isEmpty { dismiss() }
+            if id == nil, model.activePlayers.isEmpty, path.isEmpty, isRootShown { dismiss() }
         }
         .onChange(of: model.activePlayers.map(\.screenID)) { _, ids in
             if !ids.contains(selectedID), let first = ids.first { selectedID = first }
@@ -453,7 +465,7 @@ struct CargoRemoteSheet: View {
         let destination = model.nowPlayingDestination(for: player)
         let header = VStack(spacing: 4) {
             CargoPosterImage(urlString: model.posterURL(for: player), cornerRadius: 12)
-                .frame(maxHeight: 260)
+                .frame(height: 260)
             HStack(spacing: 4) {
                 Text(player.title ?? "Now Playing")
                     .font(.title3.weight(.semibold))
@@ -519,12 +531,33 @@ struct CargoRemoteSheet: View {
             }
             .buttonStyle(.bordered)
         }
-        Spacer(minLength: 0)
+        if let cast = credits.first {
+            CargoPersonStrip(
+                title: cast.title,
+                members: cast.members,
+                seeAllTitle: player.title,
+                allSections: credits
+            )
+        }
+    }
+
+    /// Stop stays below the scrolling content, so the cast never pushes it off the screen.
+    private func stopButton(_ player: CargoRemotePlayerState) -> some View {
         Button("Stop", systemImage: "stop.fill", role: .destructive) {
             haptic.play(.tap)
             Task { await model.command(.stop, to: player) }
         }
         .buttonStyle(.bordered)
+    }
+
+    /// A video has no TMDB or IMDb title, so it shows no cast.
+    private func loadCredits() async {
+        credits = []
+        guard model.isConnected, let id = player?.libraryItemID,
+              let item = model.snapshot?.library.first(where: { $0.id == id }),
+              item.kind != .video, let key = item.personalTitle?.key,
+              let title = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
+        credits = CargoTitlePresentation(title: title).creditSections
     }
 
     private func subtitle(_ player: CargoRemotePlayerState) -> String {
