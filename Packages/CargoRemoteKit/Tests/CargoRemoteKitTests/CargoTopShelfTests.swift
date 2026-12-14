@@ -123,15 +123,32 @@ final class CargoTopShelfTests: XCTestCase {
         XCTAssertEqual(items.first?.posterURL.absoluteString, thumbnail)
     }
 
-    func testVideoWithSavedProgressIsInContinueWatching() {
+    func testYouTubeVideoWithSavedProgressStaysOutOfHomeContinueWatching() {
         let progress = CargoRemotePlaybackProgress(
             libraryItemID: "video:Clip", season: nil, episode: nil,
             positionSeconds: 90, durationSeconds: 600, updatedAt: now
         )
-        let cache = CargoTopShelfCache(
-            snapshot: snapshot(library: [video(thumbnailURL: thumbnail)], playbackProgress: [progress]), now: now
+        let snap = snapshot(library: [video(thumbnailURL: thumbnail)], playbackProgress: [progress])
+        XCTAssertTrue(snap.continueWatching.isEmpty)
+        let cache = CargoTopShelfCache(snapshot: snap, now: now)
+        XCTAssertTrue(cache.items(in: .continueWatching).isEmpty)
+        XCTAssertEqual(cache.items(in: .recentlyAdded).map(\.libraryItemID), ["video:Clip"])
+    }
+
+    func testLocalVideoWithSavedProgressStaysInContinueWatching() {
+        let localVideo = CargoRemoteLibraryItem(
+            id: "video:HomeClip", kind: .video, title: "Home Clip", year: nil, relativePath: "Videos/HomeClip.mp4",
+            sizeBytes: 1, addedAt: now, seasonCount: 0, episodeCount: 0, episodes: [:],
+            videoID: nil, thumbnailURL: thumbnail
         )
-        XCTAssertEqual(cache.items(in: .continueWatching).map(\.libraryItemID), ["video:Clip"])
+        let progress = CargoRemotePlaybackProgress(
+            libraryItemID: "video:HomeClip", season: nil, episode: nil,
+            positionSeconds: 90, durationSeconds: 600, updatedAt: now
+        )
+        let snap = snapshot(library: [localVideo], playbackProgress: [progress])
+        XCTAssertEqual(snap.continueWatching.map(\.libraryItem.id), ["video:HomeClip"])
+        let cache = CargoTopShelfCache(snapshot: snap, now: now)
+        XCTAssertEqual(cache.items(in: .continueWatching).map(\.libraryItemID), ["video:HomeClip"])
         XCTAssertEqual(cache.items.first?.isVideo, true)
     }
 
