@@ -8,14 +8,16 @@ import Foundation
 extension CargoCoordinator {
     private static let lastScreenKey = "lastPlayScreenID"
 
-    /// Screens to play on: online Apple TVs by name, then iPhones whose
-    /// player is open (`CargoScreenList`).
-    var playScreens: [CargoRemotePlayerState] {
-        let players = isRemoteClientMode
+    /// The state of every screen: from the snapshot in client mode, else from the registry.
+    var screenPlayers: [CargoRemotePlayerState] {
+        isRemoteClientMode
             ? (remoteClientSession.snapshot?.players ?? [])
             : (playerRegistry?.players() ?? [])
-        return CargoScreenList.targets(players)
     }
+
+    /// Screens to play on: online Apple TVs by name, then iPhones whose
+    /// player is open (`CargoScreenList`).
+    var playScreens: [CargoRemotePlayerState] { CargoScreenList.targets(screenPlayers) }
 
     /// The last screen used if it is online, else the first online screen.
     var currentPlayScreen: CargoRemotePlayerState? {

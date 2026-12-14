@@ -486,6 +486,8 @@ struct CargoTitleDetailView: View {
     @State private var showingTrailer = false
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var theaterSelection: CargoTheaterShareSelection?
+    /// The screen whose remote this page shows. The page presents it, because the page is often a sheet.
+    @State private var remoteScreen: CargoRemotePlayerState?
     /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
     @State private var episodeFileNames: [String: String] = [:]
     /// Format lines of the episodes (#531), keyed by `CargoLibraryFiles.episodeKey`.
@@ -673,6 +675,10 @@ struct CargoTitleDetailView: View {
         }
         .cargoPlayback($openingPlayback)
         .sheet(item: $theaterSelection) { CargoTheaterShareSheet(selection: $0) }
+        .sheet(item: $remoteScreen) { screen in
+            CargoRemoteSheet(initialScreenID: screen.screenID)
+                .presentationDetents([.large])
+        }
     }
 
     /// The Library series items whose episodes this page lists, primary first.
@@ -1062,7 +1068,9 @@ struct CargoTitleDetailView: View {
             if canFindReleases { supported.insert(.get) }
             if watchlistHit != nil { supported.insert(.watchlist) }
             let playTitle = target.map { $0.next.playTitle(isSeries: $0.item.kind == .show) }
-            return CargoTitleMenu.pageRow(for: state, supported: supported, playTitle: playTitle)
+            return CargoTitleMenu.pageRow(
+                for: state, supported: supported, playTitle: playTitle, playingOn: model.playingScreen(for: state)
+            )
         }
         let showGet = canFindReleases && !hasLibraryTitle
         // The More button shows only when its menu has an item.
@@ -1080,7 +1088,16 @@ struct CargoTitleDetailView: View {
 
         if target != nil || showGet || row?.watchStatus != nil || showMore {
             HStack(spacing: 8) {
-                if let target {
+                if let screen = row?.playingOn, let primary = row?.primary {
+                    Button { remoteScreen = screen } label: {
+                        Label(primary.title, systemImage: primary.symbolName)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .accessibilityHint("Opens the remote for \(screen.screenName)")
+                } else if let target {
                     CargoPlayButton(
                         itemID: target.item.id, season: target.next.episode?.season, episode: target.next.episode?.episode,
                         style: .card, busy: openingPlayback != nil,

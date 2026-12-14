@@ -112,6 +112,18 @@ public enum CargoScreenList {
         let listed = players.filter { $0.screenID != id && isPlayTarget($0) }
         return listed.filter { $0.platform == "tvOS" } + listed.filter { $0.platform != "tvOS" }
     }
+
+    /// The screen that holds the title now, for its title page: the first of `targets` that plays,
+    /// pauses or loads one of its Library files with its app in front. `excluding` is the asking device.
+    public static func playingScreen(
+        for state: CargoTitleState, among players: [CargoRemotePlayerState], excluding screenID: UUID?
+    ) -> CargoRemotePlayerState? {
+        targets(players, excluding: screenID).first { player in
+            guard player.inFront, [.playing, .paused, .loading].contains(player.status),
+                  let itemID = player.libraryItemID else { return false }
+            return state.libraryItemIDs.contains(itemID)
+        }
+    }
 }
 
 extension CargoRemoteSnapshot {

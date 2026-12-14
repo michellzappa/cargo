@@ -332,8 +332,13 @@ struct CargoTVOSTitleDetailView: View {
 
     private var actions: some View {
         let next = model.nextUp(for: item)
-        let key = CargoTVOSClientModel.playbackKey(itemID: item.id, episode: next.episode)
-        let canPlay = item.kind != .show || next.episode != nil
+        // While another screen plays the title, the main button plays its episode here from its live point.
+        let playing = libraryState.flatMap { model.playingScreen(for: $0) }
+        let episode = playing.flatMap { screen in
+            screen.season.flatMap { season in screen.episode.map { CargoEpisodeKey(season: season, episode: $0) } }
+        } ?? next.episode
+        let key = CargoTVOSClientModel.playbackKey(itemID: item.id, episode: episode)
+        let canPlay = item.kind != .show || episode != nil
         // `CargoTitleMenu.pageRow` decides when the Watchlist button and menu item show.
         let watchlist: ((Bool) -> Void)? = item.personalTitle?.watchlistHit == nil ? nil : { saved in
             Task { await model.setOnWatchlist(item, saved: saved) }
@@ -346,13 +351,15 @@ struct CargoTVOSTitleDetailView: View {
             state: libraryState,
             watchlist: watchlist,
             playTitle: primaryLabel(next),
+            playingOn: playing,
             fallbackPrimary: CargoTitleMenu.play,
             startOver: startOver,
             // The title hides in every list at once, so its page closes too.
             trash: (item: item, onQueued: { dismiss() })
         ) { primary in
             Button {
-                Task { await model.play(item, episode: next.episode) }
+                let startAt = playing.map { CargoHandoff.estimatedPosition(of: $0, at: Date()) }
+                Task { await model.play(item, episode: episode, startAt: startAt) }
             } label: {
                 if model.pendingPlaybackKey == key {
                     ProgressView()

@@ -179,12 +179,23 @@ public enum CargoTitleMenu {
         return isSet ? "bookmark.fill" : "bookmark"
     }
 
+    /// The symbol of the primary button while another screen holds the title.
+    public static let playingSymbol = "play.tv"
+
+    /// The primary button while another screen holds the title: "Playing on Living Room", or
+    /// "Paused on Living Room".
+    public static func playingTitle(on screen: CargoRemotePlayerState) -> String {
+        "\(screen.status == .paused ? "Paused" : "Playing") on \(screen.screenName)"
+    }
+
     /// The action row of a title page on every platform, in this order: the primary button, the
     /// Watch Status button, and one More menu. One route per `CargoTitleRef` shows this row.
     ///
     /// - Primary: Play or Resume for a title in the Library, with `playTitle` when the page knows
     ///   what plays ("Resume S2 E4"). Else the live transfer stage while Cargo moves the title
     ///   ("Transferring 40%"), else Get. The page keeps the same button through the whole change.
+    ///   With `playingOn` (`CargoScreenList.playingScreen`), Play or Resume becomes "Playing on <screen>"
+    ///   and `CargoTitlePageRow.playingOn` is set, so the page decides what the tap does.
     /// - Watch Status: one bookmark button with a menu that holds every watch action of the title
     ///   (the Watch Status section of `sections(for:supported:)`). A title in the Library gets no
     ///   Add to Watchlist. A saved title in the Library keeps Remove from Watchlist.
@@ -192,7 +203,8 @@ public enum CargoTitleMenu {
     public static func pageRow(
         for state: CargoTitleState, supported: Set<CargoTitleAction>, playTitle: String? = nil,
         extensionActions: [CargoTitleExtensionAction] = [],
-        cleanup: @autoclosure () -> CargoCleanupReport? = nil
+        cleanup: @autoclosure () -> CargoCleanupReport? = nil,
+        playingOn: CargoRemotePlayerState? = nil
     ) -> CargoTitlePageRow {
         let page = pageActions(
             for: state, supported: supported, extensionActions: extensionActions, cleanup: cleanup()
@@ -201,7 +213,13 @@ public enum CargoTitleMenu {
         var isWorking = false
         var owned = state.isInLibrary
         if case .ready = state.stage { owned = true }
-        if let current = primary, current.action == .play, let playTitle, !playTitle.isEmpty {
+        var shownPlayingOn: CargoRemotePlayerState?
+        if let playingOn, primary?.action == .play {
+            shownPlayingOn = playingOn
+            primary = CargoTitleMenuItem(
+                action: .play, title: playingTitle(on: playingOn), symbolName: playingSymbol, isDestructive: false
+            )
+        } else if let current = primary, current.action == .play, let playTitle, !playTitle.isEmpty {
             primary = CargoTitleMenuItem(action: .play, title: playTitle, symbolName: current.symbolName, isDestructive: false)
         } else if !state.isInLibrary, case .ready = state.stage, supported.contains(.play) {
             // The Library has the file, but no ID links it to the title yet.
@@ -228,7 +246,9 @@ public enum CargoTitleMenu {
                 kind: .watchStatus, title: watchStatusTitle, symbolName: watchStatusSymbol(for: state), items: items
             )
         }
-        return CargoTitlePageRow(primary: primary, isWorking: isWorking, watchStatus: watchStatus, more: more)
+        return CargoTitlePageRow(
+            primary: primary, isWorking: isWorking, watchStatus: watchStatus, more: more, playingOn: shownPlayingOn
+        )
     }
 
     /// The sections for a title, in menu order: primary (Play, Resume or Get), open, Watch Status
@@ -344,15 +364,18 @@ public struct CargoTitlePageRow: Equatable, Sendable {
     public let watchStatus: CargoTitleMenuSection?
     /// The More menu.
     public let more: [CargoTitleMenuSection]
+    /// The screen the primary button names. Set only while the button reads "Playing on" or "Paused on".
+    public let playingOn: CargoRemotePlayerState?
 
     public init(
         primary: CargoTitleMenuItem?, isWorking: Bool = false, watchStatus: CargoTitleMenuSection? = nil,
-        more: [CargoTitleMenuSection] = []
+        more: [CargoTitleMenuSection] = [], playingOn: CargoRemotePlayerState? = nil
     ) {
         self.primary = primary
         self.isWorking = isWorking
         self.watchStatus = watchStatus
         self.more = more
+        self.playingOn = playingOn
     }
 }
 

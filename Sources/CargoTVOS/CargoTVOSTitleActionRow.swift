@@ -38,6 +38,8 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     var watchlist: ((_ saved: Bool) -> Void)?
     /// The name of the main button when the page knows what plays ("Resume at 1:02:13").
     var playTitle: String?
+    /// The other screen that plays the title. The main button then names it.
+    var playingOn: CargoRemotePlayerState?
     /// The main button while the page has no title state yet.
     let fallbackPrimary: CargoTitleMenuItem
     /// Nil hides Start Over.
@@ -51,6 +53,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     init(
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
+        playingOn: CargoRemotePlayerState? = nil,
         fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
         @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary, @ViewBuilder extra: () -> Extra
@@ -59,6 +62,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         self.state = state
         self.watchlist = watchlist
         self.playTitle = playTitle
+        self.playingOn = playingOn
         self.fallbackPrimary = fallbackPrimary
         self.startOver = startOver
         self.trash = trash
@@ -111,7 +115,8 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         return CargoTitleMenu.pageRow(
             for: state, supported: supported, playTitle: playTitle,
             extensionActions: model.snapshot?.titleExtensionActions(for: state) ?? [],
-            cleanup: model.snapshot?.libraryCleanup
+            cleanup: model.snapshot?.libraryCleanup,
+            playingOn: playingOn
         )
     }
 
@@ -183,12 +188,13 @@ extension CargoTVOSTitleActionRow where Extra == EmptyView {
     init(
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
+        playingOn: CargoRemotePlayerState? = nil,
         fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
         @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary
     ) {
         self.init(
-            personal: personal, state: state, watchlist: watchlist, playTitle: playTitle,
+            personal: personal, state: state, watchlist: watchlist, playTitle: playTitle, playingOn: playingOn,
             fallbackPrimary: fallbackPrimary, startOver: startOver, trash: trash,
             primary: primary, extra: { EmptyView() }
         )

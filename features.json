@@ -290,6 +290,19 @@
       "notes": "A single regular season needs no picker. Episode lists and ownership counts stay visible. cargoctl reads the same data with imdb-lite."
     },
     {
+      "id": "title-page-playing",
+      "name": "Title page shows the screen that plays the title",
+      "area": "Title page",
+      "owner": "CargoTitleMenu.pageRow, CargoScreenList.playingScreen",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "Playing on or Paused on a screen replaces Play or Resume. On Mac and iPhone it opens the controls of that screen. On Apple TV it plays the same episode here from the live point. cargoctl players already lists what each screen plays."
+    },
+    {
       "id": "title-file-name",
       "name": "Library title pages show the media file name, per episode for a series",
       "area": "Title page",

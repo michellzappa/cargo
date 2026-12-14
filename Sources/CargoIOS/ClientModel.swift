@@ -1146,6 +1146,12 @@ final class CargoClientModel {
             .map { CargoPlayScreen(target: .screen($0.screenID), name: $0.screenName) }
     }
 
+    /// The other screen that plays the title now, for its title page.
+    func playingScreen(for state: CargoTitleState) -> CargoRemotePlayerState? {
+        guard isConnected else { return nil }
+        return CargoScreenList.playingScreen(for: state, among: snapshot?.players ?? [], excluding: clientID)
+    }
+
     var playTargets: [CargoPlayScreen] {
         var list = [CargoPlayScreen(target: .thisDevice, name: deviceName)]
         list += onlineScreens

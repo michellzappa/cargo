@@ -622,6 +622,9 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   menu has no item. Never add a flat button or a "+" for
   a title action to a page. The one exception is the Keep button on the
   Leaving Soon line (see Watched clean-up).
+  While another screen holds a Library title (`CargoScreenList.playingScreen`), the primary button reads
+  "Playing on <screen>" or "Paused on <screen>" (`row.playingOn`): the tap opens that screen's controls on
+  Mac and iPhone, and on Apple TV plays the same episode here from the screen's live point.
 - The title artwork is the one trailer entry point on Mac, iPhone and Apple TV: a button with
   the Watch Trailer capsule (`CargoTrailerPlay.item`) and the label "Play trailer"
   (`CargoTrailerPlay.accessibilityLabel`). No menu lists the trailer. Apple TV has no web view:
