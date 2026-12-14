@@ -823,7 +823,8 @@
         "ios": "no",
         "tv": "no",
         "cli": "ships"
-      }
+      },
+      "notes": "The resident gets a subtitle after it organizes a download or an _Inbox file, when Fetch subtitles after organizing is on. Once a day it searches OpenSubtitles again for up to 10 movie and episode files added in the last 14 days that have no subtitle. History says when OpenSubtitles is not set up."
     },
     {
       "id": "play-subtitles-search",
