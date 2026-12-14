@@ -62,11 +62,18 @@ extension CargoRemoteSnapshot {
     /// Up Next entries stay this long after the last finished episode.
     public static let upNextWindow: TimeInterval = 30 * 86_400
 
+    /// True when a library item belongs in home Continue Watching and Top Shelf Continue Watching.
+    /// YouTube videos stay out; they resume from the YouTube shelf's own Continue Watching row (cargo#535).
+    public static func showsInHomeContinueWatching(_ item: CargoRemoteLibraryItem) -> Bool {
+        item.videoID?.isEmpty ?? true
+    }
+
     /// Saved positions and Up Next episodes, most recent first, one entry per title.
     public var continueWatching: [CargoContinueWatchingEntry] {
         let since = Date().addingTimeInterval(-Self.upNextWindow)
         return visibleLibrary
             .compactMap { item -> CargoContinueWatchingEntry? in
+                guard Self.showsInHomeContinueWatching(item) else { return nil }
                 let next = nextUp(for: item)
                 if next.progress != nil { return .init(libraryItem: item, nextUp: next) }
                 guard item.kind == .show, next.episode != nil, let date = next.date, date > since else { return nil }
