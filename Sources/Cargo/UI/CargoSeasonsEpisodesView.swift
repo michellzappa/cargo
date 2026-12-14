@@ -13,6 +13,8 @@ final class CargoSeasonsEpisodesView: NSView {
     private let ownedEpisodesBySeason: [Int: Set<Int>]
     /// File names of the episodes on the SSD, keyed by `CargoLibraryFiles.episodeKey`.
     private let episodeFileNames: [String: String]
+    /// Format lines of the episodes (#531), keyed by `CargoLibraryFiles.episodeKey`.
+    private let episodeFormatLines: [String: String]
     private let coordinator: CargoCoordinator
     private let personalTitle: CargoPersonalTitle?
     private let onSearchEpisode: (String) -> Void
@@ -37,6 +39,7 @@ final class CargoSeasonsEpisodesView: NSView {
         nextEpisode: CargoIMDbLiteEpisodeStub?,
         ownedEpisodesBySeason: [Int: Set<Int>],
         episodeFileNames: [String: String] = [:],
+        episodeFormatLines: [String: String] = [:],
         coordinator: CargoCoordinator,
         personalTitle: CargoPersonalTitle?,
         onSearchEpisode: @escaping (String) -> Void,
@@ -48,6 +51,7 @@ final class CargoSeasonsEpisodesView: NSView {
         self.nextEpisode = nextEpisode
         self.ownedEpisodesBySeason = ownedEpisodesBySeason
         self.episodeFileNames = episodeFileNames
+        self.episodeFormatLines = episodeFormatLines
         self.coordinator = coordinator
         self.personalTitle = personalTitle
         self.onSearchEpisode = onSearchEpisode
@@ -304,13 +308,13 @@ final class CargoSeasonsEpisodesView: NSView {
 
                 for episode in season.episodes {
                     let isOwnedInLibrary = ownedEpisodesBySeason[episode.seasonNumber]?.contains(episode.episodeNumber) ?? false
+                    let fileKey = CargoLibraryFiles.episodeKey(season: episode.seasonNumber, episode: episode.episodeNumber)
                     let row = EpisodeRowView(
                         showTitle: showTitle,
                         episode: episode,
                         isOwnedInLibrary: isOwnedInLibrary,
-                        fileName: isOwnedInLibrary ? episodeFileNames[CargoLibraryFiles.episodeKey(
-                            season: episode.seasonNumber, episode: episode.episodeNumber
-                        )] : nil,
+                        fileName: isOwnedInLibrary ? episodeFileNames[fileKey] : nil,
+                        formatLine: isOwnedInLibrary ? episodeFormatLines[fileKey] : nil,
                         onSearchEpisode: onSearchEpisode,
                         onPlayEpisode: onPlayEpisode,
                         watchedControl: watchedControl(for: episode)
@@ -575,6 +579,7 @@ private final class EpisodeRowView: NSView {
         episode: CargoIMDbLiteEpisode,
         isOwnedInLibrary: Bool,
         fileName: String?,
+        formatLine: String?,
         onSearchEpisode: @escaping (String) -> Void,
         onPlayEpisode: ((String, Int, Int, NSView) -> Void)?,
         watchedControl: CargoWatchedButton?
@@ -591,7 +596,7 @@ private final class EpisodeRowView: NSView {
         let stillView = EpisodeStillView()
         stillView.load(episode.stillURL)
 
-        let middleStack = makeMiddleStack(episode: episode, fileName: fileName)
+        let middleStack = makeMiddleStack(episode: episode, fileName: fileName, formatLine: formatLine)
         let trailingStack = makeTrailingStack(
             showTitle: showTitle,
             episode: episode,
@@ -635,7 +640,7 @@ private final class EpisodeRowView: NSView {
         layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.42).cgColor
     }
 
-    private func makeMiddleStack(episode: CargoIMDbLiteEpisode, fileName: String?) -> NSStackView {
+    private func makeMiddleStack(episode: CargoIMDbLiteEpisode, fileName: String?, formatLine: String?) -> NSStackView {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -705,6 +710,16 @@ private final class EpisodeRowView: NSView {
             fileLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             stack.addArrangedSubview(fileLabel)
             fileLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        if let formatLine {
+            let formatLabel = Theme.label(
+                formatLine, style: .detail, color: .tertiaryLabelColor, lineBreak: .byTruncatingTail, wraps: false
+            )
+            formatLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            formatLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            stack.addArrangedSubview(formatLabel)
+            formatLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
 
         return stack

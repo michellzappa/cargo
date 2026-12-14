@@ -74,22 +74,59 @@ enum CargoFileProber {
         var video = 0
         var audio: [String] = []
         var subtitles: [String] = []
+        var videoStream: [String: Any]?
+        var firstAudio: [String: Any]?
+        var defaultAudio: [String: Any]?
         for stream in streams {
             let tags = stream["tags"] as? [String: Any]
             let language = (tags?["language"] as? String) ?? (tags?["LANGUAGE"] as? String) ?? "und"
+            let disposition = stream["disposition"] as? [String: Any]
             switch stream["codec_type"] as? String {
             case "video":
                 // A cover picture is not a video track.
-                if ((stream["disposition"] as? [String: Any])?["attached_pic"] as? Int) == 1 { continue }
+                if (disposition?["attached_pic"] as? Int) == 1 { continue }
                 video += 1
+                if videoStream == nil { videoStream = stream }
                 if duration == nil { duration = (stream["duration"] as? String).flatMap(Double.init) }
-            case "audio": audio.append(language)
+            case "audio":
+                audio.append(language)
+                if firstAudio == nil { firstAudio = stream }
+                if defaultAudio == nil, (disposition?["default"] as? Int) == 1 { defaultAudio = stream }
             case "subtitle": subtitles.append(language)
             default: break
             }
         }
         return CargoFileProbe(
-            readable: true, durationSeconds: duration, videoStreams: video, audioLanguages: audio, subtitleLanguages: subtitles
+            readable: true, durationSeconds: duration, videoStreams: video, audioLanguages: audio, subtitleLanguages: subtitles,
+            format: mediaFormat(video: videoStream, audio: defaultAudio ?? firstAudio)
         )
+    }
+
+    /// The format of the first video stream and the default audio stream (#531). The range and Dolby Vision rules
+    /// are the ones `TheaterMediaEngine` uses. Nil when the file has neither stream.
+    static func mediaFormat(video: [String: Any]?, audio: [String: Any]?) -> CargoMediaFormat? {
+        guard video != nil || audio != nil else { return nil }
+        var format = CargoMediaFormat()
+        if let video {
+            format.width = (video["width"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+            format.height = (video["height"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+            format.videoCodec = (video["codec_name"] as? String)?.lowercased()
+            format.bitDepth = TheaterMediaEngine.bitDepth(
+                pixelFormat: video["pix_fmt"] as? String,
+                profile: video["profile"] as? String,
+                bitsPerRawSample: video["bits_per_raw_sample"] as? String
+            )
+            let sideData = video["side_data_list"] as? [[String: Any]] ?? []
+            let record = sideData.first { $0["dv_profile"] is Int }
+            format.dolbyVisionProfile = record?["dv_profile"] as? Int
+            format.dynamicRange = CargoDynamicRange.from(
+                colorTransfer: video["color_transfer"] as? String, hasDolbyVision: record != nil
+            )
+        }
+        if let audio {
+            format.audioCodec = (audio["codec_name"] as? String)?.lowercased()
+            format.audioChannels = (audio["channels"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+        }
+        return format
     }
 }

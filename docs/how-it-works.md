@@ -8,7 +8,7 @@ owns:
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoSegmentCut.swift
-verified: 2026-12-09
+verified: 2026-12-13
 ---
 
 # How Cargo works
