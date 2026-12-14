@@ -150,7 +150,8 @@ public struct CargoSubtitleGetResult: Codable, Equatable, Sendable {
 /// The rules every surface shares: the sidecar name, and the words of the menus,
 /// the result rows and the states. The apps only render them.
 public enum CargoSubtitleSearch {
-    /// The menu item in the player's Subtitles menu (iPhone) and the transport bar (Apple TV).
+    /// The menu item in the Subtitles menu of the iPhone player and the iPhone remote,
+    /// and in the transport bar (Apple TV).
     public static let menuTitle = "Search Subtitles\u{2026}"
     /// The transport bar item on Apple TV, which has no room for the ellipsis menu style.
     public static let transportTitle = "Search Subtitles"

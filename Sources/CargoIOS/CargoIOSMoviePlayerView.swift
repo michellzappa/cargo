@@ -546,7 +546,13 @@ struct CargoIOSMoviePlayerView: View {
     /// track, so a new session at the same position carries it. The saved choice of
     /// language makes the new player select it.
     private func useSavedSubtitle(_ saved: CargoSubtitleGetResult) {
-        if let code = CargoPlaybackSubtitlePreference.languageCode(from: saved.language) {
+        useSubtitle(language: saved.language)
+    }
+
+    /// The one copy of the reload for a new subtitle: the search sheet and the
+    /// remote `useSubtitle` command (cargo#523) both call it.
+    private func useSubtitle(language: String) {
+        if let code = CargoPlaybackSubtitlePreference.languageCode(from: language) {
             subtitlePreferenceValue = CargoPlaybackSubtitlePreference.language(code).storageValue
         }
         let position = player?.currentTime().seconds ?? playhead
@@ -682,6 +688,7 @@ struct CargoIOSMoviePlayerView: View {
         bridge.onSubtitle = { trackID in selectSubtitle(trackID: trackID) }
         bridge.onAudio = { trackID in selectAudio(trackID: trackID) }
         bridge.onSleepTimer = { setting in sleepTimer = CargoSleepTimer(setting, now: Date()) }
+        bridge.onUseSubtitle = { language in useSubtitle(language: language) }
         bridge.onPlay = { next in await onReplace(next) }
         bridge.onClose = { onClose() }
         model.attachScreenPlayer(bridge)
@@ -1016,6 +1023,7 @@ final class CargoIOSScreenPlayer: CargoScreenPlayer {
     var onSubtitle: @MainActor (String?) -> Void = { _ in }
     var onAudio: @MainActor (String) -> Void = { _ in }
     var onSleepTimer: @MainActor (CargoSleepTimerSetting) -> Void = { _ in }
+    var onUseSubtitle: @MainActor (String) -> Void = { _ in }
     var onPlay: @MainActor (CargoPlaybackRequest) async -> Bool = { _ in false }
     var onClose: @MainActor () -> Void = {}
 
@@ -1028,6 +1036,7 @@ final class CargoIOSScreenPlayer: CargoScreenPlayer {
     func selectSubtitle(trackID: String?) { onSubtitle(trackID) }
     func selectAudio(trackID: String) { onAudio(trackID) }
     func setSleepTimer(_ setting: CargoSleepTimerSetting) { onSleepTimer(setting) }
+    func useSubtitle(language: String) { onUseSubtitle(language) }
 
     /// Opens another title in this player. False: refused.
     func play(_ request: CargoPlaybackRequest) async -> Bool { await onPlay(request) }
@@ -1043,6 +1052,7 @@ final class CargoIOSScreenPlayer: CargoScreenPlayer {
         onSubtitle = { _ in }
         onAudio = { _ in }
         onSleepTimer = { _ in }
+        onUseSubtitle = { _ in }
         onPlay = { _ in false }
         onClose = {}
     }

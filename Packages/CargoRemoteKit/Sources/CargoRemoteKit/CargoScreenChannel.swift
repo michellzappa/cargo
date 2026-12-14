@@ -68,6 +68,9 @@ public protocol CargoScreenPlayer: AnyObject {
     func selectSubtitle(trackID: String?)
     func selectAudio(trackID: String)
     func setSleepTimer(_ setting: CargoSleepTimerSetting)
+    /// Saves an OpenSubtitles language code as the subtitle choice, then opens
+    /// a new session for the same item at the current position.
+    func useSubtitle(language: String)
 }
 
 /// The app that owns a screen: the Apple TV model or the iPhone model.
@@ -126,6 +129,7 @@ extension CargoRemoteSnapshot {
 public final class CargoScreenChannel {
     public static let noPlayerForSleepTimer = "Nothing is playing. Start a title to set a sleep timer."
     public static let noNextEpisode = "No next episode."
+    public static let noPlayerForSubtitle = "Nothing is playing. Start a title to add subtitles."
     /// A command failure shows in the player state this long.
     public static let errorSeconds: TimeInterval = 6
     /// A playing screen posts its state at least this often.
@@ -284,6 +288,12 @@ public final class CargoScreenChannel {
                 player.setSleepTimer(setting)
             } else {
                 reportError(Self.noPlayerForSleepTimer)
+            }
+        case let .useSubtitle(language):
+            if let player {
+                player.useSubtitle(language: language)
+            } else {
+                reportError(Self.noPlayerForSubtitle)
             }
         }
         report(force: true)

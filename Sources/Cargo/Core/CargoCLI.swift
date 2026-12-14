@@ -188,12 +188,16 @@ enum CargoCLI {
       players                  the player state of every connected screen
       players commands         the player commands of the last minutes, oldest first: screen, sender and status
                                (pending, delivered, or expired when the screen did not take it in 60 s)
-      player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop>
+      player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop
+                               | sleep M | use-subtitle CODE>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
                                ITEM is a Library ID, an IMDb ID, a typed TMDB key or a title name ("Severance").
                                Without S E a series plays its next unwatched episode, and a title starts at its
                                saved position. A name that matches more than one title returns the candidates.
                                sleep takes minutes (1 to 600), end (end of the episode) or off.
+                               use-subtitle takes an OpenSubtitles language code (en, pt-br): the screen saves it as its
+                               subtitle choice and opens the title again at the same position. Get the file first with
+                               cargoctl subtitles get.
       handoff <from> <to>      move what one screen plays to another at the same position, then stop the source
                                The command expires after 60 s if the screen does not take it.
       pairing                  the screens that wait for approval, each with its 6-digit code
@@ -1552,8 +1556,13 @@ enum CargoCLI {
                 throw Failure(message: "sleep needs minutes (1 to 600), end, or off.")
             }
             return .sleepTimer(setting)
+        case "use-subtitle":
+            guard rest.count == 1, !rest[0].isEmpty else {
+                throw Failure(message: "use-subtitle needs an OpenSubtitles language code, such as en or pt-br.")
+            }
+            return .useSubtitle(language: rest[0])
         default:
-            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, stop, or sleep.")
+            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, stop, sleep, or use-subtitle.")
         }
     }
 

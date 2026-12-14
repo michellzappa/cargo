@@ -317,6 +317,8 @@ struct CargoRemoteSheet: View {
     @State private var didApplyInitialDestination = false
     @State private var dragPosition: Double?
     @State private var haptic = CargoHapticPulse()
+    /// The screen whose file the subtitle search sheet searches (cargo#523).
+    @State private var subtitleSearchScreen: CargoRemotePlayerState?
     /// Cast and crew of the title that the selected screen plays (cargo#526).
     @State private var credits: [CargoTitleCreditSection] = []
     /// False while a pushed page covers Now Playing. The sheet then stays open when playback stops.
@@ -389,6 +391,17 @@ struct CargoRemoteSheet: View {
         }
         .presentationDragIndicator(.visible)
         .cargoHaptics(haptic)
+        .sheet(item: $subtitleSearchScreen) { screen in
+            CargoSubtitleSearchView(
+                service: model.subtitleSearchService(forScreen: screen),
+                onSaved: { saved, _ in
+                    // The screen saves the language and opens the title again at the same position.
+                    Task { await model.command(.useSubtitle(language: saved.language), to: screen) }
+                    subtitleSearchScreen = nil
+                },
+                onCancel: { subtitleSearchScreen = nil }
+            )
+        }
         .onAppear {
             model.remoteSheetOpen = true
             if !didApplyInitialDestination, let initialDestination {
@@ -622,6 +635,13 @@ struct CargoRemoteSheet: View {
                     send(.setSubtitle(trackID: track.id), player)
                 } label: {
                     Label(track.label, systemImage: player.subtitleTrackID == track.id ? "checkmark" : "")
+                }
+            }
+            if player.libraryItemID.map(CargoSubtitleSearch.canSearch(libraryItemID:)) == true {
+                Divider()
+                Button(CargoSubtitleSearch.menuTitle, systemImage: CargoSubtitleSearch.symbol) {
+                    haptic.play(.tap)
+                    subtitleSearchScreen = player
                 }
             }
         } label: {
