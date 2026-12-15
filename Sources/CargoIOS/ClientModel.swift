@@ -79,7 +79,6 @@ final class CargoClientModel {
     @ObservationIgnored private var playerSyncDates: [UUID: Date] = [:]
     @ObservationIgnored private var seekOverrides: [UUID: (seconds: Double, date: Date)] = [:]
     @ObservationIgnored private var fastPollUntil = Date.distantPast
-    @ObservationIgnored private var lastHeartbeat = Date.distantPast
     @ObservationIgnored private var shortcutSignature: Int?
     @ObservationIgnored private var playerErrorTask: Task<Void, Never>?
     @ObservationIgnored private var releaseSendFailureTask: Task<Void, Never>?
@@ -96,6 +95,7 @@ final class CargoClientModel {
     private(set) var presence: CargoRemotePresence?
     private var eventRevision: UInt64?
     private var pollTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
     private var restoreAttempted = false
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var connectionAttempt = UUID()
@@ -249,7 +249,6 @@ final class CargoClientModel {
         api = nil
         presence = nil
         eventRevision = nil
-        lastHeartbeat = .distantPast
         if clearSnapshot { snapshot = nil }
         connectionState = .connecting
         lastError = nil
@@ -328,8 +327,7 @@ final class CargoClientModel {
     func disconnectByUser() async {
         userDisconnected = true
         connectionAttempt = UUID()
-        pollTask?.cancel()
-        pollTask = nil
+        stopPolling()
         let previousAPI = api
         api = nil
         presence = nil
@@ -1059,9 +1057,15 @@ final class CargoClientModel {
         if active {
             startPolling(immediately: true)
         } else {
-            pollTask?.cancel()
-            pollTask = nil
+            stopPolling()
         }
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
     }
 
     private var pollInterval: Duration {
@@ -1072,15 +1076,36 @@ final class CargoClientModel {
         return .seconds(5)
     }
 
+    /// Two loops. The events loop long-polls the resident (`wait`), so a change shows at once.
+    /// An older resident ignores `wait`: the loop then pauses `pollInterval` between calls
+    /// (`CargoEventLongPoll.pause`). The heartbeat loop keeps the presence lease alive.
     private func startPolling(immediately: Bool = false) {
         guard isActive, !userDisconnected, hasSavedResident, pollTask == nil else { return }
         pollTask = Task { [weak self] in
             if immediately { await self?.checkConnection() }
             while !Task.isCancelled {
-                guard let interval = self?.pollInterval else { return }
-                try? await Task.sleep(for: interval)
+                guard let self else { return }
+                if self.api == nil {
+                    try? await Task.sleep(for: self.pollInterval)
+                    guard !Task.isCancelled else { return }
+                    await self.checkConnection()
+                    continue
+                }
+                let started = Date()
+                let changed = await self.pollOnce(wait: CargoEventLongPoll.waitSeconds)
+                let pause = CargoEventLongPoll.pause(
+                    afterAnswerIn: Date().timeIntervalSince(started),
+                    changed: changed,
+                    fallback: TimeInterval(self.pollInterval.components.seconds)
+                )
+                if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
+            }
+        }
+        heartbeatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(14))
                 guard !Task.isCancelled, let self else { return }
-                await self.checkConnection()
+                await self.heartbeat()
             }
         }
     }
@@ -1093,42 +1118,52 @@ final class CargoClientModel {
         }
     }
 
-    private func pollOnce() async {
-        guard let api, !pollInFlight else { return }
+    private func heartbeat() async {
+        guard let api else { return }
+        do {
+            let currentPresence: CargoRemotePresence
+            do {
+                currentPresence = try await api.heartbeatPresence(clientID: clientID)
+            } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
+                let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: Self.presencePlatform)
+                currentPresence = try await api.registerPresence(registration)
+                guard self.api === api, !Task.isCancelled else { return }
+                eventRevision = nil
+            }
+            guard self.api === api, !Task.isCancelled else { return }
+            presence = currentPresence
+        } catch {
+            guard self.api === api, !Task.isCancelled else { return }
+            await failIfUnreachable(error, api: api, message: "Connection lost: \(error.localizedDescription)")
+        }
+    }
+
+    /// Reads the event feed once and applies a change. Returns `true` for a change, `false` for none
+    /// and `nil` when the call failed or did not run. `wait` holds the call at the resident.
+    @discardableResult
+    private func pollOnce(wait: Int? = nil) async -> Bool? {
+        guard let api, !pollInFlight else { return nil }
         pollInFlight = true
         defer { pollInFlight = false }
         do {
-            if Date().timeIntervalSince(lastHeartbeat) >= 14 {
-                let currentPresence: CargoRemotePresence
-                do {
-                    currentPresence = try await api.heartbeatPresence(clientID: clientID)
-                } catch CargoRemoteAPIClient.ClientError.api(let error) where error.code == "presence_peer_not_found" {
-                    let registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: Self.presencePlatform)
-                    currentPresence = try await api.registerPresence(registration)
-                    guard self.api === api, !Task.isCancelled else { return }
-                    eventRevision = nil
-                }
-                guard self.api === api, !Task.isCancelled else { return }
-                presence = currentPresence
-                lastHeartbeat = Date()
-            }
-            guard self.api === api, !Task.isCancelled else { return }
-            let event = try await api.events(since: eventRevision)
-            guard self.api === api, !Task.isCancelled else { return }
+            let event = try await api.events(since: eventRevision, wait: wait)
+            guard self.api === api, !Task.isCancelled else { return nil }
             eventRevision = event.revision
             if event.changed {
                 if let eventSnapshot = event.snapshot {
                     updateSnapshot(eventSnapshot)
                 } else {
                     let updated = try await api.snapshot()
-                    guard self.api === api, !Task.isCancelled else { return }
+                    guard self.api === api, !Task.isCancelled else { return nil }
                     updateSnapshot(updated)
                 }
             }
             markConnected()
+            return event.changed
         } catch {
-            guard self.api === api, !Task.isCancelled else { return }
+            guard self.api === api, !Task.isCancelled else { return nil }
             await failIfUnreachable(error, api: api, message: "Connection lost: \(error.localizedDescription)")
+            return nil
         }
     }
 

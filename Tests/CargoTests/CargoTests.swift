@@ -1849,6 +1849,80 @@ final class CargoTests: XCTestCase {
     }
 
     @MainActor
+    func testEventLongPollHoldsUntilAChangeOrTheTimeEnds() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoLongPollTests-\(UUID().uuidString)", isDirectory: true)
+        let store = CargoStore(stateURL: directory.appendingPathComponent("state.json"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let feed = CargoRemoteEventFeed()
+        let controller = CargoRemoteController(coordinator: CargoCoordinator(store: store))
+        let router = CargoRemoteAPIRouter(controller: controller, token: "test-token", eventFeed: feed)
+
+        func eventResponse(_ uri: String) async -> CargoAPIResponse {
+            await router.handle(
+                CargoAPIRequest(method: "GET", uri: uri, headers: ["authorization": "Bearer test-token"], body: Data())
+            )
+        }
+        func data(_ response: CargoAPIResponse) throws -> [String: Any] {
+            XCTAssertEqual(response.statusCode, 200)
+            let envelope = try XCTUnwrap(try JSONSerialization.jsonObject(with: response.body) as? [String: Any])
+            return try XCTUnwrap(envelope["data"] as? [String: Any])
+        }
+
+        // No change: the answer comes at the end of the wait with `changed: false`.
+        let started = Date()
+        let idle = try data(await eventResponse("/v1/events?since=0&wait=1"))
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.9)
+        XCTAssertEqual(idle["changed"] as? Bool, false)
+        XCTAssertNil(idle["snapshot"])
+
+        // A publish during the wait ends it at once, with the snapshot.
+        let held = Task { @MainActor in await eventResponse("/v1/events?since=0&wait=20") }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let publishedAt = Date()
+        feed.publish()
+        let woken = try data(await held.value)
+        XCTAssertLessThan(Date().timeIntervalSince(publishedAt), 2)
+        XCTAssertEqual(woken["revision"] as? Int, 1)
+        XCTAssertEqual(woken["changed"] as? Bool, true)
+        XCTAssertNotNil(woken["snapshot"])
+
+        // A client that is behind gets the answer at once, and a call with no wait never holds.
+        let behind = Date()
+        let late = try data(await eventResponse("/v1/events?since=0&wait=20"))
+        XCTAssertEqual(late["changed"] as? Bool, true)
+        let noWait = try data(await eventResponse("/v1/events?since=1"))
+        XCTAssertEqual(noWait["changed"] as? Bool, false)
+        XCTAssertLessThan(Date().timeIntervalSince(behind), 2)
+
+        // A bad wait is a 400, like a bad since.
+        let bad = await eventResponse("/v1/events?since=1&wait=soon")
+        XCTAssertEqual(bad.statusCode, 400)
+        let negative = await eventResponse("/v1/events?since=1&wait=-3")
+        XCTAssertEqual(negative.statusCode, 400)
+    }
+
+    @MainActor
+    func testEventFeedWaiterEndsOnCancelAndOnPublish() async {
+        let feed = CargoRemoteEventFeed()
+        let cancelled = Task { @MainActor in await feed.waitForChange(after: 0, timeout: 30) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        let started = Date()
+        cancelled.cancel()
+        await cancelled.value
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+
+        let first = Task { @MainActor in await feed.waitForChange(after: 0, timeout: 30) }
+        let second = Task { @MainActor in await feed.waitForChange(after: 0, timeout: 30) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        feed.publish()
+        await first.value
+        await second.value
+        XCTAssertEqual(feed.revision, 1)
+    }
+
+    @MainActor
     func testRemoteAPIClientReadsAndCommandsAgainstHTTPServer() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CargoClientAPITests-\(UUID().uuidString)", isDirectory: true)

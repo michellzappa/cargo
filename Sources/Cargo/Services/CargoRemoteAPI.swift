@@ -62,9 +62,40 @@ struct CargoAPIResponse: Sendable {
 @MainActor
 final class CargoRemoteEventFeed {
     private(set) var revision: UInt64 = 0
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var timers: [UUID: Task<Void, Never>] = [:]
 
     func publish() {
         revision &+= 1
+        for id in Array(waiters.keys) { resumeWaiter(id) }
+    }
+
+    /// Returns when the revision differs from `after`, when `timeout` seconds pass, or when the
+    /// calling task is cancelled. It returns at once when the revision already differs.
+    func waitForChange(after: UInt64, timeout: TimeInterval) async {
+        guard revision == after, timeout > 0 else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if Task.isCancelled || revision != after {
+                    continuation.resume()
+                    return
+                }
+                waiters[id] = continuation
+                timers[id] = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                    self?.resumeWaiter(id)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resumeWaiter(id) }
+        }
+    }
+
+    /// Resumes one waiter once. A second call for the same ID does nothing.
+    private func resumeWaiter(_ id: UUID) {
+        timers.removeValue(forKey: id)?.cancel()
+        waiters.removeValue(forKey: id)?.resume()
     }
 
     func event(since: UInt64?, snapshot: CargoRemoteSnapshot?) -> CargoRemoteEvent {
@@ -485,7 +516,7 @@ final class CargoRemoteAPIRouter {
             return success(currentSnapshot(clientID: clientID), requestID: requestID)
         case "/v1/events":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
-            return try events(request, requestID: requestID, clientID: clientID)
+            return try await events(request, requestID: requestID, clientID: clientID)
         case "/v1/presence":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(presenceRegistry.snapshot(), requestID: requestID)
@@ -1420,15 +1451,27 @@ final class CargoRemoteAPIRouter {
         return success(try await controller.search(query: query), requestID: requestID)
     }
 
-    private func events(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) throws -> CargoAPIResponse {
+    private func events(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {
+        let items = URLComponents(string: "http://cargo.local\(request.uri)")?.queryItems
         let since: UInt64?
-        if let value = URLComponents(string: "http://cargo.local\(request.uri)")?.queryItems?.first(where: { $0.name == "since" })?.value {
+        if let value = items?.first(where: { $0.name == "since" })?.value {
             guard let parsed = UInt64(value) else {
                 throw CargoRemoteAPIError.badRequest("The since value must be an unsigned integer.")
             }
             since = parsed
         } else {
             since = nil
+        }
+        var wait = 0
+        if let value = items?.first(where: { $0.name == "wait" })?.value {
+            guard let parsed = Int(value), parsed >= 0 else {
+                throw CargoRemoteAPIError.badRequest("The wait value must be a whole number of seconds.")
+            }
+            wait = min(parsed, CargoEventLongPoll.waitSeconds)
+        }
+        // A long poll holds only a request that has nothing new. No `wait` answers at once.
+        if let since, wait > 0, since == eventFeed.revision {
+            await eventFeed.waitForChange(after: since, timeout: TimeInterval(wait))
         }
         // An unchanged revision carries no snapshot, so do not build one.
         let snapshot = since == eventFeed.revision ? nil : currentSnapshot(clientID: clientID)
@@ -2372,6 +2415,7 @@ final class CargoRemoteClientSession {
     /// Whether the resident answers. The session stays set while the link is down.
     private(set) var link: CargoLinkPhase = .connected
     private var heartbeatTask: Task<Void, Never>?
+    private var eventsTask: Task<Void, Never>?
     private var eventRevision: UInt64?
     private lazy var registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "macOS")
 
@@ -2398,6 +2442,7 @@ final class CargoRemoteClientSession {
 
     deinit {
         heartbeatTask?.cancel()
+        eventsTask?.cancel()
     }
 
     func connect(baseURLString: String, token: String, clientName: String? = nil) async {
@@ -2511,6 +2556,8 @@ final class CargoRemoteClientSession {
     func disconnect() async {
         heartbeatTask?.cancel()
         heartbeatTask = nil
+        eventsTask?.cancel()
+        eventsTask = nil
         if let client, presence != nil {
             _ = try? await client.unregisterPresence(clientID: clientID)
         }
@@ -2522,8 +2569,12 @@ final class CargoRemoteClientSession {
         notifyChange()
     }
 
+    /// Two loops. The heartbeat keeps the presence lease alive every 15 s. The events loop long-polls
+    /// the resident (`wait`), so a change shows at once. An older resident ignores `wait`: the loop
+    /// then pauses the old 15 s between calls (`CargoEventLongPoll.pause`).
     private func startHeartbeat() {
         heartbeatTask?.cancel()
+        eventsTask?.cancel()
         heartbeatTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
@@ -2537,7 +2588,22 @@ final class CargoRemoteClientSession {
                         self.presence = try await client.registerPresence(self.registration)
                         self.eventRevision = nil
                     }
-                    let event = try await client.events(since: self.eventRevision)
+                    self.status = "Connected to \(self.presence?.residentName ?? "Cargo")"
+                    self.link = .connected
+                } catch {
+                    await self.noteFailure(error, client: client)
+                }
+                self.notifyChange()
+            }
+        }
+        eventsTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, let client = self.client else { return }
+                let started = Date()
+                var changed: Bool?
+                do {
+                    let event = try await client.events(since: self.eventRevision, wait: CargoEventLongPoll.waitSeconds)
+                    guard !Task.isCancelled, self.client === client else { return }
                     self.eventRevision = event.revision
                     if event.changed {
                         if let eventSnapshot = event.snapshot {
@@ -2546,21 +2612,30 @@ final class CargoRemoteClientSession {
                             self.snapshot = try await client.snapshot()
                         }
                     }
+                    changed = event.changed
                     self.status = "Connected to \(self.presence?.residentName ?? "Cargo")"
                     self.link = .connected
                 } catch {
-                    // One failed request is not an outage: confirm with health checks.
-                    let outage = await client.confirmOutage(after: error)
-                    guard !Task.isCancelled, self.client === client else { return }
-                    if outage {
-                        self.status = "Connection lost: \(error.localizedDescription)"
-                        self.link = .down
-                    } else {
-                        self.link = .connected
-                    }
+                    await self.noteFailure(error, client: client)
                 }
                 self.notifyChange()
+                let pause = CargoEventLongPoll.pause(
+                    afterAnswerIn: Date().timeIntervalSince(started), changed: changed, fallback: 15
+                )
+                if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
             }
+        }
+    }
+
+    /// One failed request is not an outage: confirm with health checks.
+    private func noteFailure(_ error: Error, client: CargoRemoteAPIClient) async {
+        let outage = await client.confirmOutage(after: error)
+        guard !Task.isCancelled, self.client === client else { return }
+        if outage {
+            status = "Connection lost: \(error.localizedDescription)"
+            link = .down
+        } else {
+            link = .connected
         }
     }
 

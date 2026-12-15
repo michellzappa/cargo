@@ -61,6 +61,7 @@ final class CargoTVOSClientModel {
     private var api: CargoRemoteAPIClient?
     private(set) var presence: CargoRemotePresence?
     private var pollTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
     private var playbackConnections: [String: PlaybackConnection] = [:]
     private let clientID: UUID
     private let credentials = CargoTVOSCredentials()
@@ -533,6 +534,8 @@ final class CargoTVOSClientModel {
     func forgetResident() async {
         pollTask?.cancel()
         pollTask = nil
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
         screen.disconnect()
         playbackSession = nil
         playerController = nil
@@ -898,9 +901,13 @@ final class CargoTVOSClientModel {
         return true
     }
 
+    /// Two loops. The heartbeat keeps the presence lease alive every 30 s. The events loop long-polls
+    /// the resident (`wait`), so a change shows at once. An older resident ignores `wait`: the loop
+    /// then pauses the old 30 s between calls (`CargoEventLongPoll.pause`).
     private func startPolling() {
         pollTask?.cancel()
-        pollTask = Task { @MainActor [weak self] in
+        heartbeatTask?.cancel()
+        heartbeatTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard !Task.isCancelled, let self, let api = self.api else { return }
@@ -911,10 +918,20 @@ final class CargoTVOSClientModel {
                         // The resident restarted and lost its peer registry.
                         _ = await self.reregisterPresence(api)
                     }
-                    let event = try await api.events(since: self.eventRevision)
+                } catch {
+                    await self.noteFailure(error, api: api)
+                }
+            }
+        }
+        pollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, let api = self.api else { return }
+                let started = Date()
+                var changed: Bool?
+                do {
+                    let event = try await api.events(since: self.eventRevision, wait: CargoEventLongPoll.waitSeconds)
                     guard !Task.isCancelled, self.api === api else { return }
                     self.eventRevision = event.revision
-                    var changed = false
                     if event.changed {
                         if let eventSnapshot = event.snapshot {
                             self.snapshot = eventSnapshot
@@ -923,20 +940,27 @@ final class CargoTVOSClientModel {
                             guard !Task.isCancelled, self.api === api else { return }
                             self.snapshot = updated
                         }
-                        changed = true
                     }
+                    changed = event.changed
                     self.lastRefreshAt = Date()
                     self.connectionError = nil
-                    if changed { self.persistSnapshot() }
+                    if event.changed { self.persistSnapshot() }
                 } catch {
-                    // Playback proves the link only if health checks agree: a slow
-                    // snapshot is not an outage.
-                    let outage = await api.confirmOutage(after: error)
-                    guard !Task.isCancelled, self.api === api else { return }
-                    self.connectionError = outage ? error.localizedDescription : nil
+                    await self.noteFailure(error, api: api)
                 }
+                let pause = CargoEventLongPoll.pause(
+                    afterAnswerIn: Date().timeIntervalSince(started), changed: changed, fallback: 30
+                )
+                if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
             }
         }
+    }
+
+    /// Playback proves the link only if health checks agree: a slow snapshot is not an outage.
+    private func noteFailure(_ error: Error, api: CargoRemoteAPIClient) async {
+        let outage = await api.confirmOutage(after: error)
+        guard !Task.isCancelled, self.api === api else { return }
+        connectionError = outage ? error.localizedDescription : nil
     }
 
     // MARK: Discover, search and Get
