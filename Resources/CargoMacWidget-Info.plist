@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CargoAppGroup</key>
-	<string>$(TeamIdentifierPrefix)app.cargo.shared</string>
+	<string>$(CARGO_APP_GROUP)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSExtension</key>

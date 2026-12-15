@@ -32,7 +32,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CargoAppGroup</key>
-	<string>$(TeamIdentifierPrefix)app.cargo.shared</string>
+	<string>$(CARGO_APP_GROUP)</string>
 	<key>CargoCommit</key>
 	<string>$(CARGO_COMMIT)</string>
 	<key>LSMinimumSystemVersion</key>

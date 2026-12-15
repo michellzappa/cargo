@@ -31,7 +31,7 @@ final class CargoNowPlayingWidgetWriter {
     }
 
     /// The App Group container. The identifier comes from the `CargoAppGroup` Info.plist key, which holds
-    /// `$(TeamIdentifierPrefix)app.cargo.shared`, so the entitlement and the code name one group.
+    /// the `CARGO_APP_GROUP` setting of `project.yml`, so the entitlement and the code name one group.
     static func groupContainer(bundle: Bundle = .main) -> URL? {
         guard let group = bundle.object(forInfoDictionaryKey: CargoNowPlayingWidgetSnapshot.appGroupInfoKey) as? String,
               !group.isEmpty, !group.contains("$(") else { return nil }
