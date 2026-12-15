@@ -127,7 +127,8 @@ final class CargoBuildThrottle {
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { continue }
             var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
             let pathLength = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
-            let path = pathLength > 0 ? String(cString: pathBuffer) : ""
+            let path = pathLength > 0
+                ? String(decoding: pathBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) : ""
             let name = path.isEmpty
                 ? withUnsafeBytes(of: info.pbi_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
                 : (path as NSString).lastPathComponent

@@ -76,7 +76,7 @@ public enum CargoTitleLine {
         dateFormatter.string(from: date)
     }
 
-    nonisolated(unsafe) private static let dateFormatter: DateFormatter = {
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
