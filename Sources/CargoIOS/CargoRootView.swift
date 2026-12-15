@@ -659,6 +659,8 @@ struct CargoLibraryView: View {
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var isVisible = false
     @State private var theaterSelection: CargoTheaterShareSelection?
+    /// One row of capsules plus its padding. It scales with Dynamic Type.
+    @ScaledMetric(relativeTo: .subheadline) private var shelfBarHeight: CGFloat = 50
 
     private var pendingTrash: [CargoLibraryTrashRequest] { model.snapshot?.pendingLibraryTrash ?? [] }
     private var shelves: [CargoShelf] { model.snapshot?.shelves ?? [] }
@@ -945,6 +947,9 @@ struct CargoLibraryView: View {
 
     @ViewBuilder
     private var libraryContent: some View {
+        // Filter once per render. Each of these properties runs the full scope filter.
+        let items = visibleItems
+        let folders = visibleFolders
         if viewMode == .posters {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -953,12 +958,12 @@ struct CargoLibraryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if showsLibraryLoadingState {
                         libraryLoadingState
-                    } else if visibleItems.isEmpty {
-                        if visibleFolders.isEmpty { libraryEmptyState }
+                    } else if items.isEmpty {
+                        if folders.isEmpty { libraryEmptyState }
                     } else {
                         // A video has a 16:9 thumbnail, not a poster. Videos list below the poster grid.
                         CargoPosterGrid {
-                            ForEach(visibleItems.filter { $0.kind != .video }) { item in
+                            ForEach(items.filter { $0.kind != .video }) { item in
                                 Button {
                                     selectedDetail = detail(for: item)
                                 } label: {
@@ -975,7 +980,7 @@ struct CargoLibraryView: View {
                             }
                         }
                         // Videos follow the one video shelf layout (cargo#346): a grid for a few, rows for many.
-                        videoShelfPosters(visibleItems.filter { $0.kind == .video })
+                        videoShelfPosters(items.filter { $0.kind == .video })
                     }
                 }
                 .padding()
@@ -987,10 +992,10 @@ struct CargoLibraryView: View {
                 folderRows
                 if showsLibraryLoadingState {
                     libraryLoadingState
-                } else if visibleItems.isEmpty {
-                    if visibleFolders.isEmpty { libraryEmptyState }
+                } else if items.isEmpty {
+                    if folders.isEmpty { libraryEmptyState }
                 } else {
-                    ForEach(visibleItems.filter { $0.kind != .video }) { item in
+                    ForEach(items.filter { $0.kind != .video }) { item in
                         Button {
                             selectedDetail = detail(for: item)
                         } label: {
@@ -1008,7 +1013,7 @@ struct CargoLibraryView: View {
                         .swipeActions(edge: .trailing) { keepSwipe(item) }
                     }
                     // Videos after the titles, in the sections of the video shelf layout.
-                    videoShelfList(visibleItems.filter { $0.kind == .video })
+                    videoShelfList(items.filter { $0.kind == .video })
                 }
             }
         }
@@ -1232,9 +1237,12 @@ struct CargoLibraryView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.vertical, 8)
+            .frame(height: shelfBarHeight)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        // A horizontal ScrollView takes the height it is offered. In a safeAreaBar that made the glass
+        // bar cover a third of the screen. One scaled height keeps it a single row of capsules.
+        .frame(height: shelfBarHeight)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
     private func detail(for item: CargoRemoteLibraryItem) -> CargoTitleDetail {
