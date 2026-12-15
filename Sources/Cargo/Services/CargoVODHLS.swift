@@ -229,6 +229,10 @@ enum CargoVODPlanner {
             // fragments that match the init segment of a run with audio.
             "-map", "0:v:0"
         ] + (withAudio ? ["-map", "0:a:0?"] : []) + [
+            // An MKV with chapters makes the mp4 muxer write a text track that the video and audio
+            // tracks reference (`tref`). AVPlayer rejects such an init segment (CoreMediaErrorDomain
+            // -12862, The Bear S03E01). A segment run needs no chapters.
+            "-map_chapters", "-1",
             "-c:v", "copy"
         ]
         switch format {
