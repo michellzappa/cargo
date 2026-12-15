@@ -73,6 +73,27 @@ To build and install signed companion apps onto paired devices:
 ./scripts/install-tvos.sh <paired-device>
 ```
 
+## Unattended resident checklist
+
+The resident runs for days with nobody at the Mac. Run these checks by hand after a release that changes the
+resident, the remote API or the library volume code. Each check has the command that shows the result.
+
+1. **Launch at login.** Turn it on in Settings, log out and log in. Run `cargoctl status` within a minute: it answers
+   and shows the build you expect.
+2. **A night with no user.** Leave the Mac alone with the screen locked for a night. In the morning, run
+   `cargoctl status` and `cargoctl logs 600`. The log has no crash and no repeated error, and `counts.transfers`
+   and `counts.jobs` moved on.
+3. **Sleep and wake.** Put the Mac to sleep, wake it, then run `cargoctl status` and `cargoctl players`. The resident
+   answers, and a paired screen shows again under `cargoctl devices`.
+4. **Library SSD unmounted and mounted again.** Eject the library volume and run `cargoctl disk`. Mount it again and run
+   `cargoctl disk` again. After the mount, the library volume and the cache sizes show again, and `cargoctl library find <title>`
+   lists titles.
+5. **Rotate the shared token.** Click Rotate on the shared token in Settings > Devices. An old client that uses the shared
+   token gets 401. Run `cargoctl devices paired`: every paired device is still listed, and each one still connects.
+
+The route table that backs these checks is `Tests/CargoTests/RemoteRouteContractTests.swift`. A new route needs a row
+there, or that test fails.
+
 ## Developer notes
 
 - [Working on Cargo (AGENTS.md)](../AGENTS.md): build rules, traps, shared title logic, and feature-map checks
