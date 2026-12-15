@@ -1090,19 +1090,34 @@ final class InboxPageViewController: PageViewController {
             }
 
         if coordinator.isRemoteClientMode {
-            // Files in the resident's Inbox with no job. Read only: Organize and Skip need a job.
+            // Files in the resident's Inbox with no job. The resident resolves the ID to the file.
             let otherFiles = (coordinator.remoteClientSession.snapshot?.inboxItems ?? [])
                 .filter { $0.jobID == nil }
+                .filter { !coordinator.undoQueue.hides(.inboxFile($0.id)) }
                 .map { item -> ListRow in
                     let line = CargoInboxRowPresentation.waiting(
                         destination: nil, canOrganize: item.canOrganize, reason: nil, isTracked: false
                     )
+                    let organize: RowAction? = item.canOrganize
+                        ? RowAction(title: "Organize") { [weak self] in
+                            self?.run { [weak self] in
+                                guard let self else { return }
+                                _ = try await coordinator.organizeInboxItemRouted(id: item.id)
+                            }
+                        }
+                        : nil
+                    let skip = RowAction(title: "Skip", isDestructive: true, isSeparatorBefore: true) { [weak self] in
+                        self?.runWithUndo(.inboxFile(item.id)) { coordinator in
+                            try await coordinator.skipInboxItemRouted(id: item.id)
+                        }
+                    }
                     return ListRow(
                         id: "inbox-item-\(item.id)",
                         title: item.title,
                         details: line.lines + [item.name],
                         badge: line.badge,
-                        menuActions: [copyAction("Copy Name", item.name)]
+                        primaryAction: organize,
+                        menuActions: [organize].compactMap { $0 } + [copyAction("Copy Name", item.name), skip]
                     )
                 }
             return [

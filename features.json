@@ -1235,7 +1235,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). cargoctl inbox lists, organizes, skips and clears failed entries. cargoctl inbox scan (and cargo_inbox scan, POST /v1/inbox/scan) looks at the Inbox now. Subtitle files beside a video (.srt, .vtt) move with it and take its new name."
+      "notes": "Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). A file that no job covers shows under Other Files on iPhone and on a Mac in remote client mode, with Organize and Skip (organizeInboxItem, skipInboxItem; the resident resolves the ID inside _Inbox). cargoctl inbox lists, organizes, skips and clears failed entries; cargoctl inbox files lists the files with no job. cargoctl inbox scan (and cargo_inbox scan, POST /v1/inbox/scan) looks at the Inbox now. Subtitle files beside a video (.srt, .vtt) move with it and take its new name."
     },
     {
       "id": "organize-auto",

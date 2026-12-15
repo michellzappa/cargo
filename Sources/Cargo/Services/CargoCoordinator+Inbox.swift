@@ -110,8 +110,10 @@ extension CargoCoordinator {
             isDirectory: true
         ).standardizedFileURL
         let normalizedSourceURL = sourceURL.standardizedFileURL
-        let inboxPrefix = inboxURL.path.hasSuffix("/") ? inboxURL.path : inboxURL.path + "/"
-        guard normalizedSourceURL.path.hasPrefix(inboxPrefix),
+        // The same check as `skipInboxFile`: the file sits below the Inbox folder after symlinks resolve.
+        let resolvedSourceURL = TheaterPathPolicy.resolved(sourceURL)
+        guard TheaterPathPolicy.isInside(resolvedSourceURL, root: inboxURL),
+              resolvedSourceURL != TheaterPathPolicy.resolved(inboxURL),
               FileManager.default.fileExists(atPath: normalizedSourceURL.path) else {
             throw SettingsError.inboxFileMissing
         }
@@ -253,6 +255,49 @@ extension CargoCoordinator {
                 jobID: jobs[url.path] ?? jobs[path],
                 canOrganize: LibraryOrganizer.preview(for: name, settings: state.settings).relativePath != nil
             )
+        }
+    }
+
+    // MARK: - Items without a job
+
+    /// The file of one Inbox item ID from a client (`organizeInboxItem`, `skipInboxItem`). The ID must be
+    /// well formed and in the current listing, and the file must sit below the Inbox folder after symlinks
+    /// resolve. Throws `inboxFileMissing` otherwise. The path never leaves the resident.
+    func inboxFileURL(forItemID id: String) throws -> URL {
+        guard CargoInboxItemID.isWellFormed(id),
+              remoteInboxItems().contains(where: { $0.id == id }),
+              let rootURL = libraryRootURL() else {
+            throw SettingsError.inboxFileMissing
+        }
+        let inboxURL = rootURL.appendingPathComponent(state.settings.stagingDirectoryName, isDirectory: true)
+        let fileURL = TheaterPathPolicy.resolved(inboxURL.appendingPathComponent(id))
+        guard TheaterPathPolicy.isInside(fileURL, root: inboxURL),
+              fileURL != TheaterPathPolicy.resolved(inboxURL),
+              FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw SettingsError.inboxFileMissing
+        }
+        return fileURL
+    }
+
+    /// Organizes one Inbox item by ID. A tracked file goes through its job, so the job leaves the list.
+    @discardableResult
+    func organizeInboxItemRouted(id: String) async throws -> URL? {
+        if try await executeRemoteIfNeeded(.organizeInboxItem(id: id)) { return nil }
+        let fileURL = try inboxFileURL(forItemID: id)
+        if let jobID = remoteInboxItems().first(where: { $0.id == id })?.jobID {
+            return try await organizeLocalJobRouted(jobID: jobID)
+        }
+        return try await organizeInboxFileRouted(at: fileURL)
+    }
+
+    /// Skips one Inbox item by ID: the file goes to the macOS Trash.
+    func skipInboxItemRouted(id: String) async throws {
+        if try await executeRemoteIfNeeded(.skipInboxItem(id: id)) { return }
+        let fileURL = try inboxFileURL(forItemID: id)
+        if let jobID = remoteInboxItems().first(where: { $0.id == id })?.jobID {
+            try skipInboxJob(jobID: jobID)
+        } else {
+            try skipInboxFile(at: fileURL)
         }
     }
 

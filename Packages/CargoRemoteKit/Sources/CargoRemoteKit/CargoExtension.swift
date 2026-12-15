@@ -1297,6 +1297,18 @@ public struct CargoRemoteExternalJob: Codable, Equatable, Identifiable, Sendable
     }
 }
 
+/// The rule for an Inbox item ID that comes from a client (`organizeInboxItem`, `skipInboxItem`).
+/// An ID is a relative path inside `_Inbox`. The resident also checks it against its own listing and
+/// resolves it inside the Inbox folder. This rule only drops a malformed ID early.
+public enum CargoInboxItemID {
+    /// False for an empty ID, an absolute or home path, a NUL character, and an empty, `.` or `..` component.
+    public static func isWellFormed(_ id: String) -> Bool {
+        guard !id.isEmpty, !id.hasPrefix("/"), !id.hasPrefix("~"), !id.contains("\0") else { return false }
+        return id.split(separator: "/", omittingEmptySubsequences: false)
+            .allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+}
+
 /// One video file in the resident's `_Inbox`. `id` is the path inside the Inbox folder, such as
 /// `Show/Show.S01E02.mkv`. It never holds an absolute path. `jobID` is the waiting job that
 /// `organizeLocalJob` and `skipInboxJob` take, when Cargo tracks the file.

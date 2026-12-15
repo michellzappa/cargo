@@ -409,4 +409,16 @@ final class CargoExtensionTests: XCTestCase {
         XCTAssertEqual(hooks[4].title?.mediaType, .tv)
         XCTAssertEqual(hooks[4].libraryItemID, "show:Night-Show-1968")
     }
+
+    func testInboxItemIDAcceptsARelativePathInsideTheInbox() {
+        XCTAssertTrue(CargoInboxItemID.isWellFormed("Show.S01E02.mkv"))
+        XCTAssertTrue(CargoInboxItemID.isWellFormed("Show/Show.S01E02.mkv"))
+        XCTAssertTrue(CargoInboxItemID.isWellFormed("Show/Season 1/a..b.mkv"))
+    }
+
+    func testInboxItemIDRefusesAPathThatCouldLeaveTheInbox() {
+        for id in ["", "/etc/hosts", "~/x.mkv", "../x.mkv", "a/../x.mkv", "a/./x.mkv", "a//x.mkv", "a/", ".", "..", "a\u{0}b.mkv"] {
+            XCTAssertFalse(CargoInboxItemID.isWellFormed(id), id)
+        }
+    }
 }

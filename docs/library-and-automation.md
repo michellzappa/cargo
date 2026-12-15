@@ -66,7 +66,7 @@ Any program can hand a video to Cargo through `_Inbox`:
 2. Put subtitles beside the video: `<same-stem>.srt`, `<same-stem>.vtt`, `<same-stem>.<lang>.srt` or `<same-stem>.<lang>.vtt` (one or two short labels, such as `en`, `pt-BR` or `en.forced`). When Cargo organizes the video, the subtitles move with it and take its new name (`Movie (2001).en.srt`). A subtitle never overwrites a file that is already there. A video with no subtitle beside it gets the automatic subtitle after Cargo organizes it (see **Fetch subtitles after organizing** below).
 3. Run `cargoctl inbox scan` (or the `cargo_inbox` tool with `action: scan`, or `POST /v1/inbox/scan` with the resident token) to make Cargo look now instead of waiting for the next cycle. The answer lists the files that Cargo organized, the files that wait for review and the files that failed. With **Organize and rename Inbox media** off, the scan only reports.
 
-If a file waiting in `_Inbox` is unwanted or cannot be matched, you can **Skip** it in Mac, iPhone, or via `cargoctl inbox skip <id>`, which moves the waiting file to macOS Trash and removes its Inbox entry.
+If a file waiting in `_Inbox` is unwanted or cannot be matched, you can **Skip** it in Mac, iPhone, or via `cargoctl inbox skip <id>`, which moves the waiting file to macOS Trash and removes its Inbox entry. A file that no job covers (for example one an extension wrote) shows under **Other Files** on the iPhone and on a Mac in remote client mode. Both clients can **Organize** it (when Cargo can name it) and **Skip** it. The resident resolves the file from its ID and refuses any ID that is not in its listing or that resolves outside `_Inbox`.
 
 ## The automation dial
 

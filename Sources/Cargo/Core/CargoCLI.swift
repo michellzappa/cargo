@@ -287,8 +287,10 @@ enum CargoCLI {
                                send one release link to Put.io, such as a link from search-releases.
                                --watchlist follows the Get of that Watchlist title.
       inbox                    the files that wait for organization, download or failed
-      inbox organize <id>      organize one waiting file into the library (its shelf, Movies or TV Shows)
-      inbox skip <id>          move one waiting file to the macOS Trash and remove its entry
+      inbox files              the files in _Inbox that no job covers, such as a file an extension put there
+      inbox organize <id>      organize one waiting file into the library (its shelf, Movies or TV Shows).
+                               The ID is a job UUID, or the id of a file from inbox files
+      inbox skip <id>          move one waiting file to the macOS Trash and remove its entry (same IDs)
       inbox clear-failed       remove the failed entries
       inbox scan               look at the Inbox now and organize what the settings allow
       extensions [list]        the cargo.ext.v1 extensions on the resident: ID, name, online state, catalogs, title
@@ -1875,21 +1877,39 @@ enum CargoCLI {
         return .sendChillRelease(url: link, title: title)
     }
 
-    /// `inbox` lists the files that wait for organization or that failed. `inbox organize <job-id>`
-    /// organizes one into the library. `inbox skip <job-id>` moves its file to the macOS Trash.
-    /// `inbox clear-failed` drops the failed entries. `inbox scan` looks at the Inbox now.
+    /// `inbox` lists the files that wait for organization or that failed. `inbox files` lists the files
+    /// in `_Inbox` that no job covers (an extension put them there). `inbox organize <id>` organizes one
+    /// into the library. `inbox skip <id>` moves its file to the macOS Trash. The ID is a job UUID, or the
+    /// ID of a file with no job, as `inbox files` shows it. `inbox clear-failed` drops the failed
+    /// entries. `inbox scan` looks at the Inbox now.
     private static func handleInbox(_ arguments: [String], options: ListOptions) async throws -> Any? {
         if arguments == ["scan"] {
             // A companion that wrote a file into _Inbox calls this after its atomic rename.
             return try await residentData(path: "/v1/inbox/scan", method: "POST", body: Data("{}".utf8))
         }
-        let jobs = try await residentSnapshot()["syncJobs"] as? [[String: Any]] ?? []
+        let snapshot = try await residentSnapshot()
+        let jobs = snapshot["syncJobs"] as? [[String: Any]] ?? []
+        let otherFiles = (snapshot["inboxItems"] as? [[String: Any]] ?? []).filter { $0["jobID"] == nil }
         switch (arguments.first, arguments.count) {
         case (nil, _):
             return filtered(jobs.filter { $0["status"] as? String != CargoRemoteLocalSyncStatus.completed.rawValue }, options: options)
+        case ("files", 1):
+            return filtered(otherFiles, options: options)
         case ("organize", 2), ("skip", 2):
             guard let id = UUID(uuidString: arguments[1]) else {
-                throw Failure(message: "The Inbox ID is a UUID. Run cargoctl inbox.")
+                // Not a job ID: a file with no job, by the ID that `inbox files` shows.
+                guard let file = otherFiles.first(where: { $0["id"] as? String == arguments[1] }) else {
+                    throw Failure(message: "No Inbox entry has the ID \(arguments[1]). Run cargoctl inbox or cargoctl inbox files.")
+                }
+                if arguments[0] == "skip" {
+                    _ = try await sendCommand(.skipInboxItem(id: arguments[1]))
+                    return ["skipped": file["name"] ?? NSNull(), "next": "The file is in the macOS Trash on the resident."] as [String: Any]
+                }
+                guard file["canOrganize"] as? Bool == true else {
+                    throw Failure(message: "Cargo cannot name \(file["name"] as? String ?? "that file"). Rename it, or skip it.")
+                }
+                _ = try await sendCommand(.organizeInboxItem(id: arguments[1]))
+                return ["organized": file["name"] ?? NSNull(), "next": "Run cargoctl library to see it."] as [String: Any]
             }
             guard let job = jobs.first(where: { ($0["id"] as? String).flatMap(UUID.init(uuidString:)) == id }) else {
                 throw Failure(message: "No Inbox entry has the ID \(arguments[1]). Run cargoctl inbox.")
@@ -1906,7 +1926,7 @@ enum CargoCLI {
         case ("clear-failed", 1):
             return try await sendCommand(.clearFailedJobs)
         default:
-            throw Failure(message: "Use cargoctl inbox, inbox scan, inbox organize <id>, inbox skip <id> or inbox clear-failed.")
+            throw Failure(message: "Use cargoctl inbox, inbox files, inbox scan, inbox organize <id>, inbox skip <id> or inbox clear-failed.")
         }
     }
 
