@@ -255,6 +255,9 @@ enum CargoCLI {
       subtitles get <library-id> <file-id> [--season <n> --episode <n>] [--lang <code>]
                                get one search result. The resident saves it next to the media file as
                                <name>.<code>.srt; every screen shows it on the next play.
+      subtitles best <library-id> [--season <n> --episode <n>] [--lang <code>]
+                               search and get the best result in one step: the first result (exact file match
+                               first, then most downloads). The resident saves it as subtitles get does.
       watched [--since <iso-date|12h|3d>]
                                the viewing history: watched titles and episodes with dates, newest first
       watched set <typed-tmdb-key> [S E] [--unwatched]
@@ -3744,20 +3747,22 @@ enum CargoCLI {
         return try await residentData(path: "/v1/playback/markers", method: "POST", body: body, timeout: 60)
     }
 
-    /// A parsed `subtitles search` or `subtitles get`. Pure, so tests can call it.
+    /// A parsed `subtitles search`, `subtitles get` or `subtitles best`. Pure, so tests can call it.
     enum SubtitleCommand: Equatable {
         case search(CargoSubtitleSearchRequest)
         case get(CargoSubtitleGetRequest)
+        case best(CargoSubtitleBestRequest)
     }
 
     static let subtitlesUsage = "Use cargoctl subtitles search <library-id> [--season <n> --episode <n>] [--lang <code>], "
-        + "or cargoctl subtitles get <library-id> <file-id> [--season <n> --episode <n>] [--lang <code>]."
+        + "cargoctl subtitles get <library-id> <file-id> [--season <n> --episode <n>] [--lang <code>], "
+        + "or cargoctl subtitles best <library-id> [--season <n> --episode <n>] [--lang <code>]."
 
-    /// `subtitles search <id> [...]` and `subtitles get <id> <file-id> [...]`.
+    /// `subtitles search <id> [...]`, `subtitles get <id> <file-id> [...]` and `subtitles best <id> [...]`.
     static func subtitleCommand(from arguments: [String]) throws -> SubtitleCommand {
         var rest = arguments[...]
         let action = rest.popFirst()
-        guard action == "search" || action == "get",
+        guard action == "search" || action == "get" || action == "best",
               let itemID = rest.popFirst(), !itemID.hasPrefix("--") else {
             throw Failure(message: subtitlesUsage)
         }
@@ -3784,6 +3789,7 @@ enum CargoCLI {
         let target = CargoSubtitleTarget(libraryItemID: itemID, season: season, episode: episode)
         guard target.isValid else { throw Failure(message: "Give --season and --episode together.") }
         if let fileID { return .get(CargoSubtitleGetRequest(target: target, fileID: fileID, language: language)) }
+        if action == "best" { return .best(CargoSubtitleBestRequest(target: target, language: language)) }
         return .search(CargoSubtitleSearchRequest(target: target, language: language))
     }
 
@@ -3796,6 +3802,10 @@ enum CargoCLI {
         case .get(let request):
             return try await residentData(
                 path: CargoSubtitleGetRequest.path, method: "POST", body: try encodedBody(request), timeout: 60
+            )
+        case .best(let request):
+            return try await residentData(
+                path: CargoSubtitleBestRequest.path, method: "POST", body: try encodedBody(request), timeout: 60
             )
         }
     }

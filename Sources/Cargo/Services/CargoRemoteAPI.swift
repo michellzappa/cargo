@@ -605,6 +605,9 @@ final class CargoRemoteAPIRouter {
         case CargoSubtitleGetRequest.path:
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await getSubtitle(request, requestID: requestID)
+        case CargoSubtitleBestRequest.path:
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await bestSubtitle(request, requestID: requestID)
         case let path where path.hasPrefix(CargoLocalVideoArt.apiPrefix):
             guard request.method == "GET" || request.method == "HEAD" else { throw CargoRemoteAPIError.methodNotAllowed }
             let name = String(path.dropFirst(CargoLocalVideoArt.apiPrefix.count))
@@ -1284,6 +1287,21 @@ final class CargoRemoteAPIRouter {
             itemID: file.itemID, season: file.season, episode: file.episode, fileID: payload.fileID, language: payload.language
         )
         logger.notice("subtitle saved: \(result.fileName, privacy: .public)")
+        return success(result, requestID: requestID)
+    }
+
+    /// Searches and gets the best result in one call (cargo#525).
+    private func bestSubtitle(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        guard request.body.count <= 2048,
+              let payload = try? decoder.decode(CargoSubtitleBestRequest.self, from: request.body) else {
+            throw CargoRemoteAPIError.badRequest("Expected a JSON subtitle target and an optional language.")
+        }
+        guard let provider = controller as? CargoSubtitleSearching else { throw CargoRemoteAPIError.notFound }
+        let file = try await subtitleFile(payload.target)
+        let result = try await provider.bestSubtitle(
+            itemID: file.itemID, season: file.season, episode: file.episode, language: payload.language
+        )
+        logger.notice("subtitle saved: \(result.saved.fileName, privacy: .public)")
         return success(result, requestID: requestID)
     }
 

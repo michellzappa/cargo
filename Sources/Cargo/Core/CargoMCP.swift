@@ -1396,9 +1396,9 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_subtitles",
-            description: "Search OpenSubtitles for the file of a library movie or episode, or get one result. search returns release names, hash or name match, download counts and file IDs; the language defaults to Cargo's subtitle setting. get downloads one file ID and saves it next to the media file as <name>.<code>.srt, the folder Fetch Subtitles writes to; a file of the same name is replaced, and every screen shows it on the next play. The resident makes every OpenSubtitles call.",
+            description: "Search OpenSubtitles for the file of a library movie or episode, or get one result. search returns release names, hash or name match, download counts and file IDs; the language defaults to Cargo's subtitle setting. get downloads one file ID and saves it next to the media file as <name>.<code>.srt, the folder Fetch Subtitles writes to; a file of the same name is replaced, and every screen shows it on the next play. best searches and gets the first result (exact file matches first, then most downloads) in one step and saves it as get does. The resident makes every OpenSubtitles call.",
             properties: [
-                "action": ["type": "string", "enum": ["search", "get"]],
+                "action": ["type": "string", "enum": ["search", "get", "best"]],
                 "id": ["type": "string", "description": "Library ID (movie:... / show:...)."],
                 "season": ["type": "integer", "minimum": 0],
                 "episode": ["type": "integer", "minimum": 1],
@@ -1407,8 +1407,8 @@ enum CargoMCP {
             ],
             required: ["action", "id"],
             arguments: { input in
-                guard let action = input["action"] as? String, action == "search" || action == "get" else {
-                    throw InvalidArguments(message: "Choose search or get.")
+                guard let action = input["action"] as? String, ["search", "get", "best"].contains(action) else {
+                    throw InvalidArguments(message: "Choose search, get or best.")
                 }
                 guard let id = input["id"] as? String, !id.isEmpty else { throw InvalidArguments(message: "id is required.") }
                 var args = ["subtitles", action, id]

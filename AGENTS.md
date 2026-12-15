@@ -500,6 +500,12 @@ the transport bar, because the system owns its Subtitles menu. `cargoctl subtitl
 `cargo_subtitles` read the same routes. The iPhone remote searches by the Library ID, season and episode of
 the screen's player state and sends the player command `useSubtitle(language)`; the screen saves the language
 and reloads through the same path (#523, `cargoctl player <screen> use-subtitle <code>`).
+Get Best Subtitle (#525) is one tap with no list: `POST /v1/subtitles/best` (`CargoSubtitleBestRequest`) runs the
+search, takes `CargoSubtitleSearch.best(in:)` (the first result: EasySubsKit orders hash matches first, then
+downloads) and gets it. The players call `CargoSubtitleSearchService.best(nil)`, so the resident uses its subtitle
+setting, then `useSubtitle(language:)` with the saved language. It sits before Search Subtitles in the Apple TV
+transport bar and the iPhone player Subtitles menu. The iPhone remote keeps only Search Subtitles.
+`cargoctl subtitles best` and `cargo_subtitles` action `best` read the same route.
 
 ## Digest and tonight
 

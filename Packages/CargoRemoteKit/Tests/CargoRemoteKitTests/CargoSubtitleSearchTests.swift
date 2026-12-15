@@ -35,8 +35,18 @@ final class CargoSubtitleSearchTests: XCTestCase {
         XCTAssertEqual(CargoSubtitleSearch.detailLine(name), "Name match · 1 download")
     }
 
+    func testBestIsTheFirstResult() {
+        XCTAssertNil(CargoSubtitleSearch.best(in: []))
+        let hash = CargoSubtitleCandidate(fileID: 1, releaseName: "A", language: "en", match: .hash, downloads: 3, hearingImpaired: false)
+        let name = CargoSubtitleCandidate(fileID: 2, releaseName: "B", language: "en", match: .name, downloads: 9000, hearingImpaired: false)
+        XCTAssertEqual(CargoSubtitleSearch.best(in: [hash, name]), hash)
+        XCTAssertFalse(CargoSubtitleBestRequest(target: CargoSubtitleTarget()).isValid)
+        XCTAssertTrue(CargoSubtitleBestRequest(target: CargoSubtitleTarget(playbackSessionID: "abc")).isValid)
+    }
+
     func testWordsHaveNoEmDash() {
         let words = [
+            CargoSubtitleSearch.bestTitle, CargoSubtitleSearch.findingBest, CargoSubtitleSearch.noBestResult,
             CargoSubtitleSearch.menuTitle, CargoSubtitleSearch.transportTitle, CargoSubtitleSearch.sheetTitle,
             CargoSubtitleSearch.searching, CargoSubtitleSearch.saving, CargoSubtitleSearch.adding,
             CargoSubtitleSearch.addedBanner(languageName: "English"), CargoSubtitleSearch.addedBanner(languageName: nil),

@@ -11,6 +11,9 @@ import SwiftUI
 struct CargoSubtitleSearchService {
     var search: @MainActor (_ language: String?) async throws -> CargoSubtitleSearchResult
     var get: @MainActor (_ fileID: Int, _ language: String) async throws -> CargoSubtitleGetResult
+    /// Searches and gets the best result in one call (cargo#525). The players call it
+    /// from Get Best Subtitle, with no list. Nil language: the resident's subtitle setting.
+    var best: @MainActor (_ language: String?) async throws -> CargoSubtitleBestResult
 }
 
 /// The language list, then the results. A tap gets one result. `onSaved` gets the
