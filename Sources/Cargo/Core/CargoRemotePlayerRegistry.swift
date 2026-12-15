@@ -31,6 +31,14 @@ final class CargoRemotePlayerRegistry {
     /// Called when player state changes, so the event revision can advance.
     var onChange: (() -> Void)?
 
+    /// A second listener, for the Mac widget writer (#125). The router owns `onChange`.
+    var onPlayersChanged: (() -> Void)?
+
+    private func changed() {
+        onChange?()
+        onPlayersChanged?()
+    }
+
     /// A screen stays suspended after this many seconds without a poll.
     static let suspendedAfterSeconds: TimeInterval = 30
 
@@ -71,7 +79,7 @@ final class CargoRemotePlayerRegistry {
             updatedAt: now
         )
         states[peer.id] = stored
-        onChange?()
+        changed()
         return stored
     }
 
@@ -81,7 +89,7 @@ final class CargoRemotePlayerRegistry {
     func remove(screenID: UUID) -> Bool {
         let removed = states.removeValue(forKey: screenID) != nil
         queues.removeValue(forKey: screenID)
-        if removed { onChange?() }
+        if removed { changed() }
         return removed
     }
 
@@ -116,7 +124,7 @@ final class CargoRemotePlayerRegistry {
         for id in Array((waiters[command.targetScreenID] ?? [:]).keys) {
             finishWaiter(screen: command.targetScreenID, waiter: id, with: command)
         }
-        onChange?()
+        changed()
     }
 
     /// The receipts of recent commands, oldest first. A receipt stays two
@@ -259,6 +267,6 @@ final class CargoRemotePlayerRegistry {
         for id in gone { states.removeValue(forKey: id) }
         for id in queues.keys where !connected.contains(id) && !keepsQueue(id) { queues.removeValue(forKey: id) }
         for id in lastPollAt.keys where !connected.contains(id) { lastPollAt.removeValue(forKey: id) }
-        if !gone.isEmpty { onChange?() }
+        if !gone.isEmpty { changed() }
     }
 }

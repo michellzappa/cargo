@@ -73,6 +73,10 @@ To build and install signed companion apps onto paired devices:
 ./scripts/install-tvos.sh <paired-device>
 ```
 
+## Mac widget
+
+`CargoMacWidget` is a WidgetKit extension (XcodeGen type `app-extension`, embedded in `Cargo`). A WidgetKit extension must be sandboxed, so it cannot reach the resident or its token. The Mac app writes `now-playing.json` into the App Group container `$(TeamIdentifierPrefix)app.cargo.shared` (at most once every 5 seconds, and only when the rows change) and asks WidgetKit to reload. The widget reads that file and makes no request. Both Info.plists carry the group in the `CargoAppGroup` key, so the entitlement and the code name one group. The release workflow signs `Contents/PlugIns` with Developer ID and keeps each extension's entitlements. The Mac app itself stays unsandboxed.
+
 ## Unattended resident checklist
 
 The resident runs for days with nobody at the Mac. Run these checks by hand after a release that changes the

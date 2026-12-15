@@ -265,6 +265,12 @@ mz runs the release cut. Agents never run it, never tag and never change
   screen. The launch screen and `CargoTVOSTheme.background` share the color
   asset `CargoTVBackground` in `Theme.xcassets` (`render-icons` rewrites
   `TVAssets.xcassets`, so the color cannot live there).
+- The Mac Now Playing widget (`CargoMacWidget`, #125) is a sandboxed WidgetKit extension. It reads
+  `now-playing.json` from the App Group `$(TeamIdentifierPrefix)app.cargo.shared` and holds no token and
+  makes no request. The Mac app stays unsandboxed. The rows, the stale limit and the write rules are
+  `CargoNowPlayingWidgetSnapshot` (CargoRemoteKit); `CargoNowPlayingWidgetWriter` writes the file. The group
+  name lives in the `CargoAppGroup` key of both Info.plists: change it in the two plists and the two
+  entitlements together. The file holds no path, URL or token. Never add one.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 - The Theater and playback cache (MP4 copies, HLS and YouTube segments) lives
