@@ -1435,6 +1435,8 @@ final class CargoTests: XCTestCase {
             .enqueueLocalSync(remoteFileID: 99),
             .organizeLocalJob(id: UUID()),
             .skipInboxJob(id: UUID()),
+            .organizeInboxItem(id: "Show/Show.S01E02.mkv"),
+            .skipInboxItem(id: "Show/Show.S01E02.mkv"),
             .refreshWatchlist,
             .refreshPersonalWatchlist(url: "https://www.imdb.com/user/ur123/watchlist/"),
             .clearFailedJobs,
@@ -2421,6 +2423,94 @@ final class CargoTests: XCTestCase {
         XCTAssertThrowsError(try coordinator.skipInboxJob(jobID: UUID()))
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
         XCTAssertEqual(coordinator.state.localJobs.map(\.id), [escaping.id])
+    }
+
+    /// An Inbox item ID from a client resolves only to a file that the listing holds and that stays
+    /// inside `_Inbox` after symlinks resolve (#515).
+    @MainActor
+    func testInboxItemIDResolvesOnlyInsideTheInbox() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoInboxItemTests-\(UUID().uuidString)", isDirectory: true)
+        let libraryRoot = directory.appendingPathComponent("Library", isDirectory: true)
+        let inbox = libraryRoot.appendingPathComponent("_Inbox", isDirectory: true)
+        let show = inbox.appendingPathComponent("Show", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: show, withIntermediateDirectories: true)
+        let inside = show.appendingPathComponent("Show.S01E02.mkv")
+        try Data("inside".utf8).write(to: inside)
+        let outside = libraryRoot.appendingPathComponent("Outside.mkv")
+        try Data("outside".utf8).write(to: outside)
+        try FileManager.default.createSymbolicLink(
+            at: inbox.appendingPathComponent("Link.mkv"), withDestinationURL: outside
+        )
+
+        let store = CargoStore(stateURL: directory.appendingPathComponent("state.json"))
+        var state = store.snapshot()
+        state.settings = CargoSettings(libraryRootPath: libraryRoot.path)
+        state.settings.automaticSubtitlesEnabled = false
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        coordinator.refreshInboxListing()
+        for _ in 0..<100 where coordinator.inboxListing.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        let ids = coordinator.remoteInboxItems().map(\.id)
+        XCTAssertTrue(ids.contains("Show/Show.S01E02.mkv"))
+        XCTAssertEqual(
+            try coordinator.inboxFileURL(forItemID: "Show/Show.S01E02.mkv"),
+            TheaterPathPolicy.resolved(inside)
+        )
+        for id in ["../Outside.mkv", "/etc/hosts", "Show/Missing.mkv", "", "Show/../Show/Show.S01E02.mkv"] {
+            XCTAssertThrowsError(try coordinator.inboxFileURL(forItemID: id), id)
+        }
+        // A symlink in the Inbox that points outside is in the listing and still refused.
+        if ids.contains("Link.mkv") {
+            XCTAssertThrowsError(try coordinator.inboxFileURL(forItemID: "Link.mkv"))
+        }
+        do {
+            try await coordinator.skipInboxItemRouted(id: "Link.mkv")
+            XCTFail("A symlink out of the Inbox must not be skipped")
+        } catch {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inside.path))
+    }
+
+    /// Skip by ID moves the file to the Trash and removes it from the listing (#515).
+    @MainActor
+    func testSkipInboxItemMovesTheFileToTheTrash() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoSkipItemTests-\(UUID().uuidString)", isDirectory: true)
+        let libraryRoot = directory.appendingPathComponent("Library", isDirectory: true)
+        let inbox = libraryRoot.appendingPathComponent("_Inbox", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let file = inbox.appendingPathComponent("Untracked.Movie.2026.mp4")
+        try Data("x".utf8).write(to: file)
+
+        let store = CargoStore(stateURL: directory.appendingPathComponent("state.json"))
+        var state = store.snapshot()
+        state.settings = CargoSettings(libraryRootPath: libraryRoot.path)
+        try store.replace(with: state)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        coordinator.refreshInboxListing()
+        for _ in 0..<100 where coordinator.inboxListing.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(coordinator.remoteInboxItems().map(\.id), ["Untracked.Movie.2026.mp4"])
+
+        try await coordinator.skipInboxItemRouted(id: "Untracked.Movie.2026.mp4")
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        for _ in 0..<100 where !coordinator.inboxListing.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(coordinator.remoteInboxItems().isEmpty)
+        // The ID is gone from the listing, so a second skip is refused.
+        do {
+            try await coordinator.skipInboxItemRouted(id: "Untracked.Movie.2026.mp4")
+            XCTFail("The ID is no longer in the listing")
+        } catch {}
     }
 
     @MainActor

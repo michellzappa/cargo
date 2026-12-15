@@ -2085,7 +2085,7 @@ struct CargoInboxView: View {
 
     /// Files in the Inbox that no job covers, such as a file an extension put there (ADR 0004).
     private var otherFiles: [CargoRemoteInboxItem] {
-        (model.snapshot?.inboxItems ?? []).filter { $0.jobID == nil }
+        (model.snapshot?.inboxItems ?? []).filter { $0.jobID == nil && !model.undoQueue.hides(.inboxFile($0.id)) }
     }
 
     var body: some View {
@@ -2150,8 +2150,26 @@ struct CargoInboxView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                            if item.canOrganize {
+                                Button("Organize") {
+                                    Task { await model.execute(.organizeInboxItem(id: item.id)) }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(!model.isConnected)
+                            }
                         }
-                        .contextMenu { CargoCopyAction(title: "Copy Name", value: item.name) }
+                        .contextMenu {
+                            if item.canOrganize {
+                                Button("Organize", systemImage: "folder") {
+                                    Task { await model.execute(.organizeInboxItem(id: item.id)) }
+                                }
+                                .disabled(!model.isConnected)
+                            }
+                            CargoCopyAction(title: "Copy Name", value: item.name)
+                            Divider()
+                            skipButton(item)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) { skipButton(item) }
                     }
                 }
             }
@@ -2160,6 +2178,14 @@ struct CargoInboxView: View {
             .refreshable { await model.refresh() }
             .navigationTitle("Inbox")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+    }
+
+    /// Skip for a file with no job: the resident resolves the ID to the file and moves it to the Trash.
+    private func skipButton(_ item: CargoRemoteInboxItem) -> some View {
+        Button("Skip", systemImage: "trash", role: .destructive) {
+            model.executeWithUndo(.inboxFile(item.id), command: .skipInboxItem(id: item.id))
+        }
+        .disabled(!model.isConnected)
     }
 
     /// Skip moves the file to the Trash on the resident Mac, after the undo delay.
