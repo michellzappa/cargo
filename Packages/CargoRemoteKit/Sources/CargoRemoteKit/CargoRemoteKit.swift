@@ -2568,11 +2568,18 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     }
     public func snapshot() async throws -> CargoRemoteSnapshot { try await get("v1/state") }
     public func presence() async throws -> CargoRemotePresence { try await get("v1/presence") }
-    public func events(since: UInt64? = nil) async throws -> CargoRemoteEvent {
+    /// Reads the event feed. With `wait` (whole seconds), a resident that knows the long poll holds
+    /// the request until the revision moves or the time ends. An older resident ignores `wait` and
+    /// answers at once. The request timeout grows with `wait`, so the hold never times out the call.
+    public func events(since: UInt64? = nil, wait: Int? = nil) async throws -> CargoRemoteEvent {
         var components = URLComponents(url: baseURL.appendingPathComponent("v1/events"), resolvingAgainstBaseURL: false)
-        if let since { components?.queryItems = [URLQueryItem(name: "since", value: String(since))] }
+        var items: [URLQueryItem] = []
+        if let since { items.append(URLQueryItem(name: "since", value: String(since))) }
+        let seconds = max(wait ?? 0, 0)
+        if seconds > 0 { items.append(URLQueryItem(name: "wait", value: String(seconds))) }
+        if !items.isEmpty { components?.queryItems = items }
         guard let url = components?.url else { throw ClientError.invalidResponse }
-        return try await request(url: url, timeout: 10)
+        return try await request(url: url, timeout: TimeInterval(seconds + 10))
     }
 
     public func registerPresence(_ registration: CargoRemotePresenceRegistration) async throws -> CargoRemotePresence {

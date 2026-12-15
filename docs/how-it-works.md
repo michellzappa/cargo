@@ -21,6 +21,8 @@ One Mac acts as the **resident**. It holds your media drive, your API keys in ma
 
 Your iPhone, your Apple TV, or a second Mac pair with that resident over your local network or Tailscale. None of those screens store provider keys or read the drive directly. The resident handles every external request and streams video to each screen.
 
+A screen learns of a change by long poll. It asks `GET /v1/events?since=<revision>&wait=25`. The resident holds the request until its revision moves or 25 seconds pass, then answers with the new snapshot or with `changed: false`, and the screen asks again. A resident that predates `wait` answers at once, so the screen pauses its old poll interval between calls and never spins. A separate loop keeps the presence lease alive.
+
 ```text
            External services (only what you enable)
            TMDB · OMDb · OpenSubtitles · TheIntroDB / IntroDB

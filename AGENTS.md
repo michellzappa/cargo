@@ -271,6 +271,12 @@ mz runs the release cut. Agents never run it, never tag and never change
   `CargoNowPlayingWidgetSnapshot` (CargoRemoteKit); `CargoNowPlayingWidgetWriter` writes the file. The group
   name lives in the `CargoAppGroup` key of both Info.plists: change it in the two plists and the two
   entitlements together. The file holds no path, URL or token. Never add one.
+- The event feed is a long poll (#474): `GET /v1/events?since=&wait=` (whole seconds, at most 25,
+  `CargoEventLongPoll.waitSeconds`; no `wait` answers at once). `CargoRemoteEventFeed.waitForChange`
+  holds the request on the main actor and `publish()` ends it. The Mac client, the iPhone and the Apple TV
+  run the events loop apart from the presence heartbeat, and pace it with `CargoEventLongPoll.pause`:
+  a no-change answer in under 1 s means the resident ignored `wait`, so the loop sleeps its old interval.
+  The request timeout is `wait + 10`. A new client loop must keep that rule, or it spins on an old resident.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 - The Theater and playback cache (MP4 copies, HLS and YouTube segments) lives
