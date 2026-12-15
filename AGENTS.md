@@ -391,6 +391,12 @@ per join. `CargoSegmentCut` (CargoRemoteKit) sets `-ss` and `-t` so one segment
 ends where the next starts, on a half millisecond, and limits the video with
 `-bsf:v noise=drop=trunc(n/N)`.
 
+A copied segment run drops the source chapters (`-map_chapters -1`, #549). In an MKV with chapters
+the mp4 muxer writes a `text` track into `init.mp4` and links the video and audio tracks to it with
+`tref`. AVPlayer rejects that init segment with CoreMediaErrorDomain -12862 right after it loads
+`init.mp4`, before any segment request. To check an init segment, run the segment's ffmpeg arguments
+on the file and count the `trak` boxes: a video and audio file has two.
+
 H.264 copied into MPEG-TS always uses `-bsf:v h264_mp4toannexb`. Without it,
 an MP4 sample that opens with a 1-byte NAL looks like Annex B, ffmpeg writes
 raw length prefixes, and AVPlayer fails with CoreMediaErrorDomain -12971.
