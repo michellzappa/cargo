@@ -161,6 +161,8 @@ public enum CargoEmptyList: String, CaseIterable, Sendable {
     case titleNotInLibrary
     /// A subtitle search in the player with no result. `failure` carries the resident's reason.
     case subtitleResults
+    /// The Mac widget: no screen plays (#125).
+    case nowPlaying
 }
 
 /// What changes the text of an empty list. Every field is optional, so a list passes only what it knows.
@@ -309,6 +311,8 @@ extension CargoEmptyState {
             return CargoEmptyState("Title not in the Library", nil, "film")
         case .subtitleResults:
             return CargoEmptyState("No subtitles found", context.failure, "captions.bubble")
+        case .nowPlaying:
+            return CargoEmptyState("Nothing playing", nil, "play.rectangle")
         }
     }
 

@@ -140,7 +140,14 @@ final class CargoCoordinator {
     let remotePresenceRegistry = CargoRemotePresenceRegistry()
     let screenPairings = CargoScreenPairingStore()
     /// Set by the app delegate. The Mac reads screens from it on the resident.
-    var playerRegistry: CargoRemotePlayerRegistry?
+    var playerRegistry: CargoRemotePlayerRegistry? {
+        didSet {
+            playerRegistry?.onPlayersChanged = { [weak self] in self?.nowPlayingWidgetWriter?.playersChanged() }
+        }
+    }
+    /// Writes what plays to the Mac widget (#125). Set by the app delegate, so a test never writes to the
+    /// App Group container.
+    var nowPlayingWidgetWriter: CargoNowPlayingWidgetWriter?
     let subtitles = SubtitleService()
     let appleTVPlayback: AppleTVPlaybackService
     /// tvOS screens the resident remembers, persisted in state.json.
@@ -337,6 +344,7 @@ final class CargoCoordinator {
     }
 
     @objc private func remoteClientDidChange() {
+        nowPlayingWidgetWriter?.playersChanged()
         scheduleChangeNotification()
     }
 

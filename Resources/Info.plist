@@ -31,6 +31,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CargoAppGroup</key>
+	<string>$(CARGO_APP_GROUP)</string>
 	<key>CargoCommit</key>
 	<string>$(CARGO_COMMIT)</string>
 	<key>LSMinimumSystemVersion</key>

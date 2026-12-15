@@ -49,6 +49,10 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     # scripts/build-number.sh gives the real commit on the command line.
     CARGO_COMMIT: xcode
+    # The App Group of the Mac app and its widget (#125). Both Info.plists (CargoAppGroup) and both
+    # entitlements read it. It holds the team ID because `build-app.sh` builds unsigned, and
+    # `$(TeamIdentifierPrefix)` is empty then.
+    CARGO_APP_GROUP: 992N457T8D.app.cargo.shared
   configs:
     Debug:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
@@ -85,6 +89,9 @@ targets:
           - NIOCore
           - NIOHTTP1
           - NIOPosix
+      # The Now Playing widget (#125). It reads a file in the App Group.
+      - target: CargoMacWidget
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.cargo.Cargo
@@ -94,6 +101,28 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: CargoAccent
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
         COMBINE_HIDPI_IMAGES: YES
+  # The Mac widget. A WidgetKit extension must be sandboxed, so it reads the Now Playing rows from
+  # `now-playing.json` in the App Group container (`$(CARGO_APP_GROUP)`) that the
+  # Mac app writes. It holds no token and makes no request.
+  CargoMacWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/CargoMacWidget
+      # The gold accent. One asset catalog, one palette.
+      - path: Resources/Theme.xcassets
+        buildPhase: resources
+    dependencies:
+      - package: CargoRemoteKit
+        product: CargoRemoteKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.cargo.Cargo.MacWidget
+        PRODUCT_NAME: CargoMacWidget
+        INFOPLIST_FILE: Resources/CargoMacWidget-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/CargoMacWidget.entitlements
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: CargoAccent
+        SKIP_INSTALL: YES
   CargoTests:
     type: bundle.unit-test
     platform: macOS

@@ -108,7 +108,21 @@ for nested in "$app/Contents/MacOS"/*.dylib "$app/Contents/Frameworks"/*.dylib; 
   [[ -e "$nested" ]] || continue
   codesign --force --sign "$identity" --options runtime "$nested"
 done
-codesign --force --sign "$identity" --entitlements Resources/Cargo.entitlements --options runtime "$app"
+# The build is unsigned, so Xcode did not expand the entitlements. Read the App Group from the built
+# Info.plist (the CARGO_APP_GROUP setting of project.yml) and fill it in. Extensions first, then the app.
+appGroup="$(/usr/libexec/PlistBuddy -c 'Print :CargoAppGroup' "$app/Contents/Info.plist")"
+[[ -n "$appGroup" && "$appGroup" != *'$('* ]] || { print -u2 "The built app has no App Group."; exit 1; }
+renderedEntitlements="$(mktemp -d)"
+trap 'rm -rf -- "$renderedEntitlements"' EXIT
+renderEntitlements() { sed "s|\$(CARGO_APP_GROUP)|$appGroup|g" "$1" > "$2"; }
+for plugin in "$app/Contents/PlugIns"/*.appex; do
+  [[ -e "$plugin" ]] || continue
+  name="$(basename "$plugin" .appex)"
+  renderEntitlements "Resources/$name.entitlements" "$renderedEntitlements/$name.entitlements"
+  codesign --force --sign "$identity" --entitlements "$renderedEntitlements/$name.entitlements" --options runtime "$plugin"
+done
+renderEntitlements Resources/Cargo.entitlements "$renderedEntitlements/Cargo.entitlements"
+codesign --force --sign "$identity" --entitlements "$renderedEntitlements/Cargo.entitlements" --options runtime "$app"
 
 check_playback
 if resident_running; then

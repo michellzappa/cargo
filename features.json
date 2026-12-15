@@ -6,8 +6,10 @@
       "job": "Run Cargo. The resident holds the library and every setting.",
       "paths": [
         "Sources/Cargo/**",
+        "Sources/CargoMacWidget/**",
         "Resources/Info.plist",
-        "Resources/Cargo.entitlements"
+        "Resources/Cargo.entitlements",
+        "Resources/CargoMacWidget*"
       ]
     },
     {
@@ -988,14 +990,11 @@
       "name": "Mac widget for Now Playing",
       "area": "Playback",
       "surfaces": {
-        "mac": "planned",
+        "mac": "ships",
         "ios": "no",
         "tv": "no",
         "cli": "no"
-      },
-      "refs": [
-        "cargo#125"
-      ]
+      }
     },
     {
       "id": "remote-control",

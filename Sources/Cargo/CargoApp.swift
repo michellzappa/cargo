@@ -99,6 +99,9 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             notificationService.post(title: title, body: body)
         }
         coordinator.startTheaterCache()
+        // The Mac widget reads what plays from a file in the App Group (#125).
+        coordinator.nowPlayingWidgetWriter = CargoNowPlayingWidgetWriter { [coordinator] in coordinator.screenPlayers }
+        coordinator.nowPlayingWidgetWriter?.playersChanged()
         if LaunchAtLogin.isEnabled != coordinator.state.settings.launchAtLoginEnabled {
             try? LaunchAtLogin.setEnabled(coordinator.state.settings.launchAtLoginEnabled)
         }

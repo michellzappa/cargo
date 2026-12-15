@@ -185,7 +185,7 @@ it. This map decides; an agent does not choose surfaces case by case.
 | Surface | Job | Owns | Shows, read only | Does not get |
 |---|---|---|---|---|
 | `cargoctl` and cargo-mcp | Every capability | Every command, first | Every state | Nothing is left out |
-| Mac resident (and Mac client) | Run Cargo | Settings for the resident: Put.io, Chill, shelves, services and prices, clean-up, Theater, subscriptions, pairing, extensions. Inbox, History, Health, disk. | Everything | Nothing is left out |
+| Mac resident (and Mac client) | Run Cargo | Settings for the resident: Put.io, Chill, shelves, services and prices, clean-up, Theater, subscriptions, pairing, extensions. Inbox, History, Health, disk. The Now Playing widget (`CargoMacWidget`). | Everything | Nothing is left out |
 | iPhone | Remote and curate | Now Playing and the remote, Handoff, the watchlist, Import from Link and Share, Discover, the Search tab, title pages, Keep Forever | Library, services availability, Leaving Soon, disk summary, health badges | Resident settings that change automation (shelf rules, clean-up rules, service prices) move to the Mac when they are next touched |
 | Apple TV | Watch | Home rows (Continue Watching, Leaving Soon, shelves), Library, Search, Get, the Streaming sidebar section (My services, all services, TV networks), the player, the sleep timer, Keep on Leaving Soon titles, extension catalogs, title actions and the Activity tab (ADR 0004, only while an extension is added) | Provenance and availability lines on title pages, unreadable-file warnings | Settings beyond pairing, imports, Health lists, disk, Theater |
 
