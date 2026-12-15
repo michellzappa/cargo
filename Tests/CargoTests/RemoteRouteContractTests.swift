@@ -396,7 +396,9 @@ final class RemoteRouteContractTests: XCTestCase {
     }
 
     private func decodeSnapshot(_ response: CargoAPIResponse) throws -> CargoRemoteSnapshot {
-        let envelope = try JSONDecoder().decode(CargoAPIEnvelope<CargoRemoteSnapshot>.self, from: response.body)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let envelope = try decoder.decode(CargoAPIEnvelope<CargoRemoteSnapshot>.self, from: response.body)
         return try XCTUnwrap(envelope.data)
     }
 
