@@ -78,5 +78,17 @@ extension CargoCoordinator {
         }
     }
 
+    /// Searches, then gets the best result (cargo#525): one tap, no list. The best
+    /// result is the first one (`CargoSubtitleSearch.best(in:)`). No result fails with
+    /// the reason of the search.
+    func getBestSubtitle(video: URL, title: String, language requested: String?) async throws -> CargoSubtitleBestResult {
+        let search = try await searchSubtitles(video: video, title: title, language: requested)
+        guard let candidate = CargoSubtitleSearch.best(in: search.results) else {
+            throw CargoRemoteAPIError.commandFailed(search.reason ?? CargoSubtitleSearch.noBestResult)
+        }
+        let saved = try await getSubtitle(video: video, fileID: candidate.fileID, language: search.language)
+        return CargoSubtitleBestResult(saved: saved, candidate: candidate)
+    }
+
     static let noOpenSubtitlesAccount = "Add an OpenSubtitles account in Cargo Settings > Playback on the Mac."
 }

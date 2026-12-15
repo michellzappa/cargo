@@ -147,6 +147,35 @@ public struct CargoSubtitleGetResult: Codable, Equatable, Sendable {
     }
 }
 
+/// The body of `POST /v1/subtitles/best` (cargo#525): search, then get the best
+/// result, in one call. The player needs one tap and no list.
+public struct CargoSubtitleBestRequest: Codable, Equatable, Sendable {
+    public var target: CargoSubtitleTarget
+    /// An OpenSubtitles language code. Nil: the Cargo subtitle setting.
+    public var language: String?
+
+    public init(target: CargoSubtitleTarget, language: String? = nil) {
+        self.target = target
+        self.language = language
+    }
+
+    public var isValid: Bool { target.isValid }
+
+    public static let path = "/v1/subtitles/best"
+}
+
+/// The answer of a best-subtitle call: the sidecar the resident saved, and the
+/// search result it took.
+public struct CargoSubtitleBestResult: Codable, Equatable, Sendable {
+    public let saved: CargoSubtitleGetResult
+    public let candidate: CargoSubtitleCandidate
+
+    public init(saved: CargoSubtitleGetResult, candidate: CargoSubtitleCandidate) {
+        self.saved = saved
+        self.candidate = candidate
+    }
+}
+
 /// The rules every surface shares: the sidecar name, and the words of the menus,
 /// the result rows and the states. The apps only render them.
 public enum CargoSubtitleSearch {
@@ -164,6 +193,20 @@ public enum CargoSubtitleSearch {
     /// The player state while the new session opens with the new subtitle.
     public static let adding = "Adding subtitles\u{2026}"
     public static let cancel = "Cancel"
+    /// The one-tap action before Search Subtitles (cargo#525): get the best match, no list.
+    public static let bestTitle = "Get Best Subtitle"
+    public static let bestSymbol = "captions.bubble"
+    /// The player state while the resident searches and saves the best match.
+    public static let findingBest = "Finding the best subtitle\u{2026}"
+    /// The error line when the search has no result and gives no reason.
+    public static let noBestResult = "No subtitle found for this file."
+
+    /// The best match of a search: the first result. The resident orders the list
+    /// (file hash matches first, then name matches, each by downloads), so the
+    /// order is the rule.
+    public static func best(in results: [CargoSubtitleCandidate]) -> CargoSubtitleCandidate? {
+        results.first
+    }
 
     /// True for a Library file. A YouTube stream (Play now) and an extension video have no
     /// file in the Library, so the players hide the search for them.

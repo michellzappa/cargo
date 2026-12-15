@@ -512,6 +512,12 @@ final class CargoClientModel {
                     throw CargoRemoteAPIClient.ClientError.invalidResponse
                 }
                 return try await api.getSubtitle(target, fileID: fileID, language: language)
+            },
+            best: { [weak self] language in
+                guard let api = self?.playbackConnections[session.id]?.api ?? self?.api else {
+                    throw CargoRemoteAPIClient.ClientError.invalidResponse
+                }
+                return try await api.bestSubtitle(target, language: language)
             }
         )
     }
@@ -528,6 +534,10 @@ final class CargoClientModel {
             get: { [weak self] fileID, language in
                 guard let api = self?.api else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
                 return try await api.getSubtitle(target, fileID: fileID, language: language)
+            },
+            best: { [weak self] language in
+                guard let api = self?.api else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
+                return try await api.bestSubtitle(target, language: language)
             }
         )
     }

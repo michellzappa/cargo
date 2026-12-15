@@ -145,6 +145,22 @@ final class CLICommandTests: XCTestCase {
             ["subtitles", "get", "show:2", "42", "--season", "1", "--episode", "3", "--lang", "en"]
         )
         XCTAssertThrowsError(try CargoMCP.cliArguments(forTool: "cargo_subtitles", input: ["action": "get", "id": "movie:1"]))
+        XCTAssertEqual(
+            try CargoCLI.subtitleCommand(from: ["best", "movie:1"]),
+            .best(CargoSubtitleBestRequest(target: CargoSubtitleTarget(libraryItemID: "movie:1")))
+        )
+        XCTAssertEqual(
+            try CargoCLI.subtitleCommand(from: ["best", "show:2", "--season", "1", "--episode", "3", "--lang", "PT-BR"]),
+            .best(CargoSubtitleBestRequest(
+                target: CargoSubtitleTarget(libraryItemID: "show:2", season: 1, episode: 3), language: "pt-br"
+            ))
+        )
+        XCTAssertThrowsError(try CargoCLI.subtitleCommand(from: ["best"]))
+        XCTAssertThrowsError(try CargoCLI.subtitleCommand(from: ["best", "show:2", "--episode", "3"]))
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(forTool: "cargo_subtitles", input: ["action": "best", "id": "movie:1", "language": "en"]),
+            ["subtitles", "best", "movie:1", "--lang", "en"]
+        )
     }
 
     func testTriviaCommandTakesOneIMDbIDAndRefresh() throws {

@@ -2632,6 +2632,14 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         return try await post(String(CargoSubtitleGetRequest.path.dropFirst()), body: request, timeout: 60)
     }
 
+    /// Searches and gets the best result in one call (cargo#525). The resident saves it
+    /// next to the media file. Nil language: the resident's subtitle setting.
+    public func bestSubtitle(_ target: CargoSubtitleTarget, language: String?) async throws -> CargoSubtitleBestResult {
+        let request = CargoSubtitleBestRequest(target: target, language: language)
+        guard request.isValid else { throw ClientError.invalidRequest }
+        return try await post(String(CargoSubtitleBestRequest.path.dropFirst()), body: request, timeout: 60)
+    }
+
     /// One channel and one page of its uploads. Pass the token of the last page to read the next one.
     public func youtubeChannel(_ channel: String, pageToken: String? = nil) async throws -> CargoYouTubeChannelPage {
         guard CargoYouTubeChannelRef(channel) != nil else { throw ClientError.invalidRequest }

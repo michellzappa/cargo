@@ -4,3 +4,5 @@
 "empty": {"fileName":"Movie (2020).mkv","language":"nl","languages":[],"reason":"No subtitle was found in the selected language.","results":[],"title":"Movie"}
 "get": {"fileID":42,"language":"en","target":{"playbackSessionID":"abc123"}}
 "saved": {"fileName":"Movie (2020).en.srt","language":"en","replaced":true}
+"best": {"target":{"libraryItemID":"movie-1"}}
+"bestResult": {"candidate":{"downloads":1234,"fileID":42,"hearingImpaired":false,"language":"en","match":"hash","releaseName":"Movie.2020.1080p.BluRay"},"saved":{"fileName":"Movie (2020).en.srt","language":"en","replaced":false}}
