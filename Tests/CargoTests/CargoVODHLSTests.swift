@@ -191,6 +191,8 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertEqual(args[args.firstIndex(of: "-f")! + 1], "mp4")
         XCTAssertEqual(args[args.firstIndex(of: "-movflags")! + 1], CargoVODPlanner.fmp4MovFlags)
         XCTAssertEqual(args[args.firstIndex(of: "-use_editlist")! + 1], "0")
+        // MKV chapters would become a text track in init.mp4, and AVPlayer rejects it (-12862).
+        XCTAssertEqual(args[args.firstIndex(of: "-map_chapters")! + 1], "-1")
         XCTAssertEqual(args[args.firstIndex(of: "-output_ts_offset")! + 1], "7.483500")
         XCTAssertEqual(args.last, "/o/seg_00001.m4s.part")
         for flag in ["frag_discont", "negative_cts_offsets", "delay_moov", "empty_moov"] {
