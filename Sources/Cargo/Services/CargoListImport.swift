@@ -583,7 +583,7 @@ struct CargoAppleListExtractor: CargoListTitleExtracting {
         do {
             let response = try await session.respond(
                 to: "\(heading)Text:\n\(chunk)", generating: CargoListModelResult.self,
-                options: GenerationOptions(sampling: .greedy)
+                options: GenerationOptions(samplingMode: .greedy)
             )
             return response.content.titles.map { item in
                 CargoExtractedTitle(

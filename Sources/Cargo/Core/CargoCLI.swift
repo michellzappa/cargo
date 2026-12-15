@@ -3667,7 +3667,7 @@ enum CargoCLI {
     private static func handlePlayback(_ arguments: [String], options: ListOptions) async throws -> Any {
         switch arguments.first {
         case "errors":
-            return filtered(try await residentData(path: "/v1/playback/errors"), options: options)
+            return filtered(try await residentData(path: "/v1/playback/errors"), options: options) ?? []
         case "report":
             var since = Date().addingTimeInterval(-7 * 86_400)
             var rest = arguments.dropFirst()
