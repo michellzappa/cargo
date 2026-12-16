@@ -924,7 +924,7 @@
     },
     {
       "id": "play-check",
-      "name": "Playback check, report and player errors",
+      "name": "Playback check, soak, report and player errors",
       "area": "Playback",
       "surfaces": {
         "mac": "no",
@@ -932,7 +932,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "cargoctl playback check, errors and report, cargo_playback in MCP. The check plays as a current iPhone or Apple TV; --legacy plays as an older client. The screens report every player failure and stall to the resident."
+      "notes": "cargoctl playback check, soak, errors and report, cargo_playback in MCP. The check plays as a current iPhone or Apple TV; --legacy plays as an older client. The soak fetches real sessions the way AVPlayer does and times every request (CargoPlaybackSoak). The screens report every player failure and stall to the resident."
     },
     {
       "id": "play-seekable",

@@ -212,6 +212,14 @@ final class AgentToolsTests: XCTestCase {
             try CargoMCP.cliArguments(forTool: "cargo_playback", input: ["action": "report", "since": "24h"]),
             ["playback", "report", "--since", "24h"]
         )
+        XCTAssertEqual(
+            try CargoMCP.cliArguments(
+                forTool: "cargo_playback",
+                input: ["action": "soak", "ids": ["movie:A", "movie:B"], "capabilities": "legacy", "paced": 10]
+            ),
+            ["playback", "soak", "movie:A", "movie:B", "--capabilities", "legacy", "--paced", "10"]
+        )
+        XCTAssertEqual(try CargoMCP.cliArguments(forTool: "cargo_playback", input: ["action": "soak"]), ["playback", "soak"])
     }
 
     func testSinceParsing() {

@@ -30,6 +30,12 @@ Apple TV app, Top Shelf), per the factory
   `~/Applications/Cargo.app` (`--system` for `/Applications`). `--debug`
   builds Debug. It also installs `cargoctl` and `cargo-mcp` to `~/.local/bin`.
   This is for mz's Mac.
+- `scripts/no-spotlight.sh <folder>...` puts a `.metadata_never_index` file in
+  each build output folder, so mdworker and fseventsd do not index build
+  files. `build-app.sh`, `install-ios.sh`, `install-tvos.sh` and the build
+  part of `scripts/verify` call it for `build/` (verify also for
+  `Packages/CargoRemoteKit/.build`). A script that writes a new output
+  folder calls it too. Never put the file on the Library volume.
 - The install quits Cargo, and that stops every stream. Before the build and
   again before the quit, `build-app.sh` reads `cargoctl players` and
   `cargoctl streams`. When a screen plays, it asks in a terminal and refuses
@@ -132,7 +138,7 @@ CI, mz-mini and the laptop build the same code.
   two Top Shelf images) and writes their `Contents.json` files.
 
   ```bash
-  mkdir -p build/icons
+  scripts/no-spotlight.sh build build/icons
   swiftc -swift-version 6 Sources/CargoShared/CargoBrand.swift scripts/render-icons.swift -o build/icons/render-icons
   build/icons/render-icons
   ```
@@ -356,6 +362,25 @@ a known session get a record. `CargoStreamMetrics` keeps the last 1000 in
 `GET /v1/playback/sessions/history`. `CargoPlaybackReport.make` sums them:
 `cargoctl playback report [--since 7d]` and `cargo_playback` action `report`.
 This is the number cargo#196 improves.
+
+`cargoctl playback soak` (MCP `cargo_playback` action `soak`, cargo#196)
+measures the playback path without a screen. It runs in the CLI process:
+it opens each session through `/v1/playback/sessions` (as a screen does,
+with the header `X-Cargo-Soak: 1`) and fetches the stream URLs over
+loopback with no token, as AVPlayer does: the first segments, segments at
+playback speed (`--paced`, 30 s), then seeks to 25, 50 and 90 %. It times
+each request (answer headers and last byte) and flags a request over 2 s
+and one past the 4 s AVPlayer limit. Without IDs it probes Library files in
+the CLI process and takes one title per mode that `CargoStreamPlan` picks
+for `--capabilities appletv|iphone|legacy`; the mode it reports comes from
+the resident's stream list. It refuses while another stream plays and stops
+when one starts. A soak stream shows in `cargoctl streams` and slows builds
+like a screen, but `CargoStreamInfo.isSoak` keeps it out of the playback
+history. The schedule, the playlist reader and the summary are pure and
+live in `CargoPlaybackSoak` (CargoRemoteKit) with unit tests. A stream after
+a pause longer than the idle limit is the same session: only the first
+stream of a session has a start time, and the report joins the runs of
+one session.
 
 `CargoBuildThrottle` puts build processes in `PRIO_DARWIN_BG` while a stream
 plays: `Runner.Worker` under `~/actions-runners`, `xcodebuild`, `swift-build`,
