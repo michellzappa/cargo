@@ -130,7 +130,7 @@ extension CargoRemoteController {
                 await coordinator.verifyChillConnection()
             }
             guard coordinator.isChillConnected else {
-                throw CargoRemoteAPIError.commandFailed("Connect Chill in Settings → Sources")
+                throw CargoRemoteAPIError.commandFailed("Connect Chill in Settings → Accounts and sources")
             }
             let chill = coordinator.chillClient
             do {

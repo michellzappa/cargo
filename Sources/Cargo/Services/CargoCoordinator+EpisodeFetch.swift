@@ -193,7 +193,7 @@ extension CargoCoordinator {
 
         if needsChillVerification { await verifyChillConnection() }
         let blocker: String? = if !isChillConnected {
-            "Connect Chill in Settings, Sources, so Cargo can find episodes."
+            "Connect Chill in Settings, Accounts and sources, so Cargo can find episodes."
         } else if !isConnected {
             "Connect Put.io in Settings, so Cargo can send episodes."
         } else {

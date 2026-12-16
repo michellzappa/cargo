@@ -229,7 +229,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // cargo://pair?url=…&token=… — the resident's pairing link, opened directly.
                 guard let link = CargoPairingLink(parsing: url) else { break }
                 showSettings(nil)
-                settingsWindowController.show(page: 4) // Devices
+                settingsWindowController.show(page: CargoSettingsPage.network.index)
                 devicesPage?.connect(with: link)
             case "open":
                 // cargo://open?page=library

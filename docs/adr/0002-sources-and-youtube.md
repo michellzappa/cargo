@@ -189,7 +189,7 @@ The surfaces follow `standards/every-platform.md`. `cargoctl` first.
   apply as for any YouTube video. A live or upcoming video stays unseen until it is a normal upload.
 - Downloads use the normal YouTube queue. A missing tool or shelf shows as the error of the follow.
 - `cargoctl youtube follow|unfollow|following` and MCP tools `cargo_youtube_follow`, `cargo_youtube_unfollow`,
-  `cargo_youtube_following`. The Mac lists followed channels in Settings > Sources > YouTube.
+  `cargo_youtube_following`. The Mac lists followed channels in Settings > Accounts and sources > YouTube.
 
 ### Share extension (#306)
 
@@ -209,7 +209,7 @@ The surfaces follow `standards/every-platform.md`. `cargoctl` first.
 
 ### Addendum: SponsorBlock (#308)
 
-- On by default. The switch is `youtubeSkipSponsors` in Settings, Sources, YouTube.
+- On by default. The switch is `youtubeSkipSponsors` in Settings, Accounts and sources, YouTube.
 - The resident asks `https://sponsor.ajay.app/api/skipSegments/<first 4 hex characters of sha256(videoID)>`
   for the categories sponsor, selfpromo and interaction and the action type skip. The service never sees the
   video ID. `CargoSponsorBlock` (CargoRemoteKit) holds the request, the parsing and the merge of overlaps.

@@ -257,7 +257,7 @@ mz runs the release cut. Agents never run it, never tag and never change
   caller, public routes included, and Bonjour stays off. A 401 is a failed
   sign-in: `CargoPairedDevices.authFailures` (`CargoAuthFailureLog`) keeps the
   count and the latest 20 (time, peer address, route; never a token or query)
-  in memory. Settings > Devices, `cargoctl status` and `cargoctl devices
+  in memory. Settings > Network and access, `cargoctl status` and `cargoctl devices
   paired` show them. A new scope needs an answer in `acceptsRemoteClients`.
 - Apple TV launch: a paired TV opens Home at once from the last snapshot
   (`CargoTVOSSavedSnapshot`, app Caches, Theater links removed). Home shows the

@@ -77,7 +77,7 @@ extension CargoCoordinator {
             await verifyChillConnection()
         }
         guard isChillConnected else {
-            throw ChillAPIClient.ClientError.requestFailed("Connect Chill in Settings → Sources")
+            throw ChillAPIClient.ClientError.requestFailed("Connect Chill in Settings → Accounts and sources")
         }
         return try await chillClient.search(query: query)
             .sorted {

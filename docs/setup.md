@@ -8,17 +8,17 @@ You do not have to configure every integration on day one. Start with a Mac fold
 |---|---|---|---|
 | **Mac + library folder or SSD** | Required | **Settings → Library** | The resident app, local library index, shelves, watched history, disk tracking |
 | **TMDB v3 API key** | Required for movie/TV metadata | **Settings → Library → TMDB** | Posters, credits, episode counts, Discover, Import from Link matching, genre routing, streaming availability |
-| **iPhone (iOS 26) / 2nd Mac** | Optional | **Settings → Devices** | Curate, Discover, Watchlist, Import from Link, Share sheet, remote control, Handoff, iOS playback |
+| **iPhone (iOS 26) / 2nd Mac** | Optional | **Settings → Devices** and **Network and access** | Curate, Discover, Watchlist, Import from Link, Share sheet, remote control, Handoff, iOS playback |
 | **Apple TV (tvOS 26)** | Optional | **Settings → Devices** | Living-room playback with resume, subtitles, Skip Intro and SponsorBlock, Top Shelf, Home rows, Get |
 | **Tailscale** | Optional | System Tailscale app + **Devices / Theater** | Connect iPhone, second Mac, or Theater links from outside your home network |
 | **FFmpeg and FFprobe** | Optional | `brew install ffmpeg` (**Settings → Playback**) | Stream MKV files on iPhone/Apple TV/Theater, MKV key-frame pre-scan, File Health, local video thumbnails, YouTube |
-| **YouTube API key + `yt-dlp` + `deno`** | Optional | **Settings → Sources → YouTube** + Homebrew | YouTube search, YouTube Discover, video/channel pages, **Play now**, **Get**, channel following, trailers on Apple TV |
+| **YouTube API key + `yt-dlp` + `deno`** | Optional | **Settings → Accounts and sources → YouTube** + Homebrew | YouTube search, YouTube Discover, video/channel pages, **Play now**, **Get**, channel following, trailers on Apple TV |
 | **OMDb API key** | Optional | **Settings → Library → Additional ratings** | IMDb, Rotten Tomatoes, and Metacritic rating chips |
 | **OpenSubtitles account + key** | Optional | **Settings → Playback → Subtitles** | Automatic sidecar subtitle downloads after organizing |
-| **Put.io account** | Optional | **Settings → Sources → Put.io** | Transfers, remote file management, downloading to `_Inbox` |
-| **Chill token** | Optional | **Settings → Sources → Chill** | **Get** release search and Discover movie charts |
-| **IMDb Watchlist URL** | Optional | **Settings → Sources → IMDb Watchlist** | Read-only intake sync from a public IMDb watchlist |
-| **Calendar feed** | Optional | **Settings → Devices → Calendar feed** | Apple Calendar subscription for followed episodes and Watchlist movie digital releases |
+| **Put.io account** | Optional | **Settings → Accounts and sources → Put.io** | Transfers, remote file management, downloading to `_Inbox` |
+| **Chill token** | Optional | **Settings → Accounts and sources → Chill** | **Get** release search and Discover movie charts |
+| **IMDb Watchlist URL** | Optional | **Settings → Accounts and sources → IMDb Watchlist** | Read-only intake sync from a public IMDb watchlist |
+| **Calendar feed** | Optional | **Settings → Network and access → Calendar feed** | Apple Calendar subscription for followed episodes and Watchlist movie digital releases |
 
 ---
 
@@ -35,9 +35,9 @@ At this point, Cargo indexes your local drive, enriches titles with posters and 
 
 ## 2. Pair your other screens
 
-Your resident Control API listens on loopback (`127.0.0.1:39817`) by default. To pair an iPhone, Apple TV, or second Mac, open **Settings → Devices**:
+Your resident Control API listens on loopback (`127.0.0.1:39817`) by default. To pair an iPhone, Apple TV, or second Mac, open **Settings → Network and access** and **Settings → Devices**:
 
-1. Under **Resident API**, set **Network** to **Local network** so devices on your LAN or Tailscale can reach port `39817`. Keep your Mac firewall enabled.
+1. In **Settings → Network and access**, under **Resident API**, set **Network** to **Local network** so devices on your LAN or Tailscale can reach port `39817`. Keep your Mac firewall enabled.
 2. Each paired iPhone and Apple TV gets its own token, listed under **Paired devices**. You can revoke a single device at any time without disturbing other connected devices (revoking immediately closes its active playback sessions). Only a device paired with its own token, the Mac resident, or `cargoctl` can approve or deny new Apple TV pairing requests; if older iPhones still use the shared token, pair them again and click **Rotate…** on the shared token to retire it. After rotating, check **Paired devices** (`cargoctl devices paired`) and revoke any device you do not recognize.
 
 ### Pair an iPhone or second Mac
@@ -45,7 +45,7 @@ Your resident Control API listens on loopback (`127.0.0.1:39817`) by default. To
 1. On the resident Mac, open **Settings → Devices → Pair a device** and click **Copy pairing link**. (If Network is still set to Loopback, Cargo switches it to Local network automatically and builds the `cargo://pair` link using your Tailscale MagicDNS name when available, or your Mac's hostname otherwise.)
 2. Open that `cargo://pair` link on your iPhone (iOS 26) or second Mac, or paste the full link into the **Resident address** field in Cargo's connection screen.
    An opened link always asks first. The question names the Mac the link points to, and the Mac you are paired with now. **Cancel** keeps the current pairing. An Apple TV that opens a pairing link asks the same question.
-3. On a second Mac, you can also click **Find servers** under **Connect to another Cargo** to discover reachable Cargo residents on your Tailscale network, then paste a token.
+3. On a second Mac, you can also click **Find servers** under **Connect to another Cargo** in **Settings → Network and access** to discover reachable Cargo residents on your Tailscale network, then paste a token.
 
    While a Mac is a client, **Sources**, **Library**, **Automation** and **Playback** in Settings show a line that names the resident. Those settings belong to the resident: change them on that Mac.
 
@@ -68,7 +68,7 @@ If you want `Play` commands from your iPhone, Mac, or `cargoctl` to wake a sleep
 
 ### Calendar feed (optional)
 
-Under **Settings → Devices → Calendar feed** (or `cargoctl calendar url`), copy your read-only calendar link and add it in Apple Calendar via **File → New Calendar Subscription…** to see upcoming episodes of followed series and digital releases for Watchlist movies. Use **New link** (`cargoctl calendar rotate`) to replace the URL or **Turn off** (`cargoctl calendar revoke`) to disable it.
+Under **Settings → Network and access → Calendar feed** (or `cargoctl calendar url`), copy your read-only calendar link and add it in Apple Calendar via **File → New Calendar Subscription…** to see upcoming episodes of followed series and digital releases for Watchlist movies. Use **New link** (`cargoctl calendar rotate`) to replace the URL or **Turn off** (`cargoctl calendar revoke`) to disable it.
 
 ---
 
@@ -83,13 +83,13 @@ Add only the pieces you actually use:
   ```
   Cargo detects `ffmpeg` and `ffprobe` automatically and shows `Found` in **Settings → Playback → Conversion tools**. Without them, Cargo cannot remux or transcode MKV files, pre-scan MKV key frames, run File Health checks, generate thumbnails for local video shelves, or play/join YouTube videos.
 - **YouTube (search, Discover, Play now, downloads, and Apple TV trailers):**
-  1. Create a YouTube Data API v3 key in Google Cloud and paste it into **Settings → Sources → YouTube (optional)** (or run `pbpaste | cargoctl youtube key set`).
+  1. Create a YouTube Data API v3 key in Google Cloud and paste it into **Settings → Accounts and sources → YouTube (optional)** (or run `pbpaste | cargoctl youtube key set`).
   2. Install the tools with Homebrew:
      ```sh
      brew install yt-dlp deno ffmpeg
      ```
-  3. Click **Check Again** in **Settings → Sources** (or run `cargoctl youtube status`) to confirm all three tools are found.
-  4. **Skip sponsor segments (SponsorBlock)** is enabled by default in **Settings → Sources → YouTube**. Manage **YouTube Discover** seeds in Settings on Mac, iPhone, or Apple TV (or via `cargoctl youtube seeds`).
+  3. Click **Check Again** in **Settings → Accounts and sources** (or run `cargoctl youtube status`) to confirm all three tools are found.
+  4. **Skip sponsor segments (SponsorBlock)** is enabled by default in **Settings → Accounts and sources → YouTube**. Manage **YouTube Discover** seeds in Settings on Mac, iPhone, or Apple TV (or via `cargoctl youtube seeds`).
 - **Skip Intro and Skip Credits:**
   Cargo checks embedded chapters, `TheIntroDB.org`, and `IntroDB.app` automatically when playback starts. Set **Skip Intro** and **Skip Credits** (`Off`, `Button`, or `Auto`) in **Settings** on each iPhone and Apple TV.
 - **OMDb ratings:**
@@ -97,13 +97,13 @@ Add only the pieces you actually use:
 - **OpenSubtitles (automatic subtitles):**
   In **Settings → Playback → Subtitles**, pick your subtitle language and enter your OpenSubtitles username, password, and API consumer key from **Get a key…**. Cargo checks Put.io subtitles first and falls back to OpenSubtitles (via EasySubs: file hash match first, filename second).
 - **Put.io:**
-  In **Settings → Sources → Put.io**, click **Connect with Put.io…** and sign in through your browser. Authorization returns via `cargo://oauth/callback` and saves your token in Keychain. Choose how often Cargo checks Put.io (from 1 minute upward), and configure automation toggles in **Settings → Automation**.
+  In **Settings → Accounts and sources → Put.io**, click **Connect with Put.io…** and sign in through your browser. Authorization returns via `cargo://oauth/callback` and saves your token in Keychain. Choose how often Cargo checks Put.io (from 1 minute upward), and configure automation toggles in **Settings → Automation**.
 - **Chill:**
-  In **Settings → Sources → Chill**, the Chill card lists three steps. Click **Open Chill…** to get your `chill.institute` CLI token, paste it and click **Save**, and the card tests it. The header says Connected when the test passes, and **Test** runs it again. A saved token never shows again: **Replace** changes it and **Disconnect** removes it. This enables **Get** release search and Discover movie charts.
+  In **Settings → Accounts and sources → Chill**, the Chill card lists three steps. Click **Open Chill…** to get your `chill.institute` CLI token, paste it and click **Save**, and the card tests it. The header says Connected when the test passes, and **Test** runs it again. A saved token never shows again: **Replace** changes it and **Disconnect** removes it. This enables **Get** release search and Discover movie charts.
 - **IMDb Watchlist:**
-  In **Settings → Sources → IMDb Watchlist**, paste a public IMDb watchlist URL (`https://www.imdb.com/user/.../watchlist/`) for a read-only intake sync into Cargo.
+  In **Settings → Accounts and sources → IMDb Watchlist**, paste a public IMDb watchlist URL (`https://www.imdb.com/user/.../watchlist/`) for a read-only intake sync into Cargo.
 - **My services:**
-  In **Settings → Services** (or **Services** on iPhone), choose the streaming services you have in your region. Title pages highlight your services and the Watchlist groups titles by whether they stream on them.
+  In **Settings → My services** (or **Services** on iPhone), choose the streaming services you have in your region. Title pages highlight your services and the Watchlist groups titles by whether they stream on them.
 - **Theater (browser screenings):**
   In **Settings → Theater**, turn on **Run isolated Theater streaming server** (default port `39818`). Leave **Listen on all network interfaces (LAN)** off when exposing `/watch` through **Tailscale Funnel** (`Enable Funnel`) or a reverse proxy such as Caddy, Nginx, or Cloudflare Tunnel (`Custom public URL`). Set default expiry days, max full views, max unique viewers, and download permissions for new links.
 - **Extensions (cargo.ext.v1):**

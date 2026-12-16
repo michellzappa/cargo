@@ -2,7 +2,7 @@ import AppKit
 import CargoRemoteKit
 import HouseKit
 
-/// Settings > Sources > YouTube Discover: the seeds that mz injects into the mix. Add, edit and remove.
+/// Settings > Accounts and sources > YouTube Discover: the seeds that mz injects into the mix. Add, edit and remove.
 /// The list comes from the resident (own or paired). A removal goes through `CargoUndoQueue`.
 @MainActor
 final class YouTubeSeedsView: NSStackView, NSTextFieldDelegate {

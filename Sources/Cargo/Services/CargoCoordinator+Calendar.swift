@@ -164,7 +164,7 @@ extension CargoCoordinator {
         }
         if state.settings.remoteNetworkScope != .localNetwork {
             let reason = state.settings.remoteNetworkScope == .off ? "Remote access is off" : "The resident API listens on this Mac only"
-            notes.append("\(reason). Set Network to Local network in Settings, Devices, so other devices reach the feed.")
+            notes.append("\(reason). Set Network to Local network in Settings, Network and access, so other devices reach the feed.")
         }
         let address = "\(host):\(CargoHTTPServer.Configuration.defaultPort)\(CargoCalendarFeed.path)?token=\(token)"
         notes.append("Anyone with this URL can read the feed. cargoctl calendar rotate gives a new URL, cargoctl calendar revoke turns the feed off.")

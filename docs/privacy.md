@@ -20,7 +20,7 @@ Cargo connects only to the services you configure in Settings or pass directly t
 - **OMDb (`omdbapi.com`), if you add an API key:** Cargo sends IMDb IDs to fetch IMDb, Rotten Tomatoes, and Metacritic ratings.
 - **OpenSubtitles (`api.opensubtitles.com`), if you add an account and API key:** Cargo signs in and, for each video it searches subtitles for, sends the subtitle language, a file hash and byte size, and (if needed) the filename.
 - **YouTube (`googleapis.com`, `youtube.com` RSS/video URLs via `yt-dlp`), if you add a YouTube Data API v3 key:** Cargo uses only your Google Cloud API key and public RSS feeds (`youtube.com/feeds/videos.xml`). It never signs into a Google account and never reads or passes browser cookies to `yt-dlp`. Your YouTube Discover mix and watch signals stay on your resident Mac.
-- **SponsorBlock (`sponsor.ajay.app`), if enabled (on by default when YouTube is active):** Cargo sends only the first 4 characters of a hash of the YouTube video ID so the service never sees which exact video you watch. You can turn this off in **Settings → Sources → YouTube**.
+- **SponsorBlock (`sponsor.ajay.app`), if enabled (on by default when YouTube is active):** Cargo sends only the first 4 characters of a hash of the YouTube video ID so the service never sees which exact video you watch. You can turn this off in **Settings → Accounts and sources → YouTube**.
 - **TheIntroDB.org and IntroDB.app:** When playback starts on a movie or episode, Cargo checks these services by TMDB or IMDb ID (plus season and episode) for intro, recap, credits, and preview timestamps, and caches answers locally for 30 days.
 - **IMDb (`imdb.com` and `api.graphql.imdb.com`):** Title pages can load IMDb trivia through a local hidden web view on the resident (cached 7 days locally) without sending personal data. If you configure a public IMDb watchlist URL, Cargo reads that public list as read-only intake.
 - **Put.io (`api.put.io`), if you connect Put.io:** You sign in through Put.io in your browser (`cargo://oauth/callback`). Cargo reads your account, transfers, and files, submits transfers you request, downloads finished videos, and deletes verified copies if you turn on automatic remote cleanup.
@@ -47,7 +47,7 @@ If you have questions about privacy or want to report a problem, see the [Cargo 
 
 ### Apple TV cannot find or connect to the Mac
 
-- On the Mac resident, open **Settings → Devices → Resident API** and make sure **Network** is set to **Local network** (Apple TV cannot discover a resident set to Loopback only).
+- On the Mac resident, open **Settings → Network and access → Resident API** and make sure **Network** is set to **Local network** (Apple TV cannot discover a resident set to Loopback only).
 - Make sure both devices are on the same local network and the macOS firewall allows incoming connections to Cargo on port `39817`.
 - Approve the 6-digit code in **Settings → Devices → Pending Screens** or scan the QR code with Cargo on a paired iPhone.
 
@@ -59,7 +59,7 @@ If you have questions about privacy or want to report a problem, see the [Cargo 
 ### MKV files fail to play, File Health stays empty, or YouTube fails
 
 - Install conversion and YouTube tools on the resident Mac (`brew install ffmpeg yt-dlp deno`).
-- Check **Settings → Playback → Conversion tools** (`Found` for FFmpeg and FFprobe) and **Settings → Sources → YouTube** (**Check Again**).
+- Check **Settings → Playback → Conversion tools** (`Found` for FFmpeg and FFprobe) and **Settings → Accounts and sources → YouTube** (**Check Again**).
 - If a YouTube download fails with an extractor error, YouTube changed its site format; run `brew upgrade yt-dlp`.
 - If YouTube search stops returning results, check whether the daily 10,000-unit Google Cloud quota was reached (resets at midnight Pacific time).
 
@@ -79,7 +79,7 @@ If you have questions about privacy or want to report a problem, see the [Cargo 
 
 ### Put.io quota looks full even though Cargo cleaned up downloads
 
-- Files deleted manually on Put.io (or moved to Put.io's Trash) still count against your Put.io storage quota until emptied. Open **Settings → Sources** and click **Empty Trash…**.
+- Files deleted manually on Put.io (or moved to Put.io's Trash) still count against your Put.io storage quota until emptied. Open **Settings → Accounts and sources** and click **Empty Trash…**.
 
 ### macOS asks for Keychain permission every time I rebuild Cargo
 
