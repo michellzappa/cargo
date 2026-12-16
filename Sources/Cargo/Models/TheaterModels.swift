@@ -323,6 +323,8 @@ struct TheaterMediaProbe: Equatable, Sendable {
     /// ffprobe `profile` of the audio, like `LC` or `HE-AAC`.
     var audioProfile: String?
     var audioStreams: [TheaterAudioStream] = []
+    /// Interlaced video with each field stored as its own picture (`CargoMediaFacts.isFieldCoded`).
+    var fieldCoded = false
     /// The audio stream a session streams, as its place among the audio streams.
     var audioStreamIndex = 0
 
@@ -355,7 +357,13 @@ struct TheaterMediaProbe: Equatable, Sendable {
 
     /// Whether video can be stream-copied (`-c:v copy`) into HLS MPEG-TS without re-encoding.
     var canCopyVideoIntoHLS: Bool {
-        videoCodec == "h264"
+        videoCodec == "h264" && !fieldCoded
+    }
+
+    /// The filter of a transcode of field-coded video: one frame per field, so
+    /// 50 fields a second stay 50 pictures a second.
+    var deinterlaceArguments: [String] {
+        fieldCoded ? ["-vf", "yadif=1"] : []
     }
 
     /// Whether audio can be stream-copied into HLS without re-encoding.

@@ -447,6 +447,7 @@ actor TheaterMediaEngine {
             var videoLevel: Int?
             var videoTransfer: String?
             var audioProfile: String?
+            var fieldCoded = false
             var width: Int?
             var height: Int?
             var audioCodec: String?
@@ -481,6 +482,11 @@ actor TheaterMediaEngine {
                         videoProfile = stream["profile"] as? String
                         videoLevel = (stream["level"] as? Int).flatMap { $0 > 0 ? $0 : nil }
                         videoTransfer = stream["color_transfer"] as? String
+                        fieldCoded = CargoMediaFacts.isFieldCoded(
+                            fieldOrder: stream["field_order"] as? String,
+                            fieldRate: stream["r_frame_rate"] as? String,
+                            frameRate: stream["avg_frame_rate"] as? String
+                        )
                         let sideData = stream["side_data_list"] as? [[String: Any]] ?? []
                         if let record = sideData.first(where: { $0["dv_profile"] is Int }) {
                             dolbyVisionProfile = record["dv_profile"] as? Int
@@ -547,7 +553,8 @@ actor TheaterMediaEngine {
                 dolbyVisionLevel: dolbyVisionLevel,
                 dolbyVisionCompatibility: dolbyVisionCompatibility,
                 audioProfile: audioProfile,
-                audioStreams: audioStreams
+                audioStreams: audioStreams,
+                fieldCoded: fieldCoded
             )
         } catch {
             return nil
@@ -800,6 +807,7 @@ actor TheaterMediaEngine {
     ) -> Bool {
         var args = ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path,
                     "-map", "0:v:0?", "-map", "0:a:\(probe.audioStreamIndex)?", "-sn", "-dn"]
+        args += probe.deinterlaceArguments
         if probe.canCopyVideoIntoHLS {
             args += ["-c:v", "copy"]
         } else if hardware {
@@ -1105,6 +1113,7 @@ actor TheaterMediaEngine {
             "-map", "0:a:\(probe.audioStreamIndex)?"
         ]
 
+        args += probe.deinterlaceArguments
         if probe.canCopyVideoIntoHLS {
             // See CargoVODPlanner.ffmpegArguments: force the Annex B conversion.
             args += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
