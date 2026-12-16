@@ -399,6 +399,35 @@ public enum CargoPlaybackSoak {
         return name.split(separator: "/").last.map(String.init) ?? name
     }
 
+    /// What Apple's own player did with a title (`--player`). The fetches say
+    /// that the resident answers. Only this says that a screen can play it.
+    public struct PlayerCheck: Codable, Equatable, Sendable {
+        public var passed: Bool
+        /// Why it did not pass: the player's error, or what did not happen.
+        public var reason: String?
+        /// From play to the first second of playback.
+        public var startSeconds: Double?
+        /// What the check left out, when it could not play the whole stream.
+        public var note: String?
+
+        public init(passed: Bool, reason: String?, startSeconds: Double?, note: String? = nil) {
+            self.passed = passed
+            self.reason = reason
+            self.startSeconds = startSeconds
+            self.note = note
+        }
+    }
+
+    /// The media playlist of a master playlist that declares HDR or Dolby
+    /// Vision. A player with no HDR screen drops such a variant before it
+    /// loads one segment, so the check plays the media playlist in its place.
+    /// Nil for any other master.
+    public static func hdrVariant(master: String) -> String? {
+        let marks = ["VIDEO-RANGE=PQ", "VIDEO-RANGE=HLG", "SUPPLEMENTAL-CODECS="]
+        guard marks.contains(where: master.contains) else { return nil }
+        return Playlist.parse(master).variants.first
+    }
+
     /// One soaked title.
     public struct ItemResult: Codable, Equatable, Sendable {
         public var libraryItemID: String
@@ -412,10 +441,13 @@ public enum CargoPlaybackSoak {
         public var summary: Summary
         /// Why the soak of this title stopped early.
         public var stopped: String?
+        /// Set when the soak ran with `--player`. A failed check makes the
+        /// title failing, whatever the fetches say.
+        public var player: PlayerCheck?
 
         public init(
             libraryItemID: String, title: String, plannedMode: String?, mode: String?,
-            durationSeconds: Double?, fetches: [Fetch], stopped: String?
+            durationSeconds: Double?, fetches: [Fetch], stopped: String?, player: PlayerCheck? = nil
         ) {
             self.libraryItemID = libraryItemID
             self.title = title
@@ -424,7 +456,9 @@ public enum CargoPlaybackSoak {
             self.durationSeconds = durationSeconds
             self.fetches = fetches
             self.summary = CargoPlaybackSoak.summarize(fetches)
+            if player?.passed == false { self.summary.verdict = .failing }
             self.stopped = stopped
+            self.player = player
         }
     }
 
@@ -470,6 +504,14 @@ public enum CargoPlaybackSoak {
         if summary.overTimeout > 0 { parts.append("\(summary.overTimeout) past the \(Int(timeoutSeconds)) s player limit") }
         if summary.failed > 0 { parts.append("\(summary.failed) failed") }
         if let stopped = item.stopped { parts.append("stopped: \(stopped)") }
+        if let player = item.player {
+            if player.passed {
+                parts.append("player plays" + (player.startSeconds.map { " in \(seconds($0))" } ?? "")
+                    + (player.note.map { " (\($0))" } ?? ""))
+            } else {
+                parts.append("player failed: \(player.reason ?? "no reason")")
+            }
+        }
         let mode = item.mode ?? item.plannedMode ?? "unknown mode"
         return "\(mode) · \(item.title): \(summary.verdict.rawValue). " + parts.joined(separator: ", ")
     }

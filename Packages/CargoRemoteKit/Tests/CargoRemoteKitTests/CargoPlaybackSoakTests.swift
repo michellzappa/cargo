@@ -161,6 +161,25 @@ final class CargoPlaybackSoakTests: XCTestCase {
         XCTAssertEqual(Soak.resourceName(path: "/v1/playback/stream/media.mp4?session=abc", range: 0...1), "bytes 0-1")
     }
 
+    func testARejectionByThePlayerMakesACleanTitleFailing() {
+        let item = Soak.ItemResult(
+            libraryItemID: "show:x", title: "The Bear", plannedMode: nil, mode: "vod-hls-fmp4", durationSeconds: 1800,
+            fetches: [fetch(.open, "sessions", last: 0.4), fetch(.start, "seg_00000.m4s", last: 0.5)],
+            stopped: nil, player: .init(passed: false, reason: "CoreMediaErrorDomain -12862", startSeconds: nil)
+        )
+        XCTAssertEqual(item.summary.verdict, .failing)
+        XCTAssertTrue(Soak.line(item).hasSuffix("player failed: CoreMediaErrorDomain -12862"))
+    }
+
+    func testOnlyAnHDRMasterHasAMediaPlaylistToFallBackTo() {
+        let tail = "\n/v1/playback/stream/playlist.m3u8?session=a\n"
+        XCTAssertEqual(
+            Soak.hdrVariant(master: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,VIDEO-RANGE=PQ" + tail),
+            "/v1/playback/stream/playlist.m3u8?session=a"
+        )
+        XCTAssertNil(Soak.hdrVariant(master: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,VIDEO-RANGE=SDR" + tail))
+    }
+
     func testLineNamesModeTitleVerdictAndNumbers() {
         let item = Soak.ItemResult(
             libraryItemID: "movie:x", title: "Lady Bird (2017)", plannedMode: "vod-hls", mode: "vod-hls",
