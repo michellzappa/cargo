@@ -1819,7 +1819,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Sources, iPhone Settings and Apple TV Settings list, add, edit and remove seeds. Apple TV has no date picker: its editor sets the end as a span from today. A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove."
+      "notes": "Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Sources and iPhone Settings list, add, edit and remove seeds. The Apple TV adds a seed from a channel page or a search and does not list or edit seeds (see Deliberate differences in PLAN.md). A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove."
     },
     {
       "id": "youtube-captions",

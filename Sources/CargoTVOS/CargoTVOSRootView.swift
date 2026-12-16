@@ -115,69 +115,58 @@ struct CargoTVOSSettingsView: View {
     @AppStorage(CargoTVOSStartOn.storageKey) private var startOn = CargoTVOSStartOn.home
     @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
     @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
+    @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
 
+    /// Three groups (cargo#207). A control is here when it differs per device and a person sets it once.
+    /// What acts on the screen sits next to its action. What the resident owns stays on the Mac.
     var body: some View {
         NavigationStack {
             List {
-                Section("Resident") {
-                    LabeledContent("Name", value: model.residentName ?? "Cargo")
-                    LabeledContent("Address", value: model.residentAddress)
-                    CargoTVOSRefreshButton(title: "Refresh Library")
-                    Button(role: .destructive) {
-                        confirmForget = true
-                    } label: {
-                        Label("Forget Resident", systemImage: "trash")
-                    }
-                }
-                Section("Devices") {
-                    let items = model.deviceList
-                    if items.isEmpty {
-                        Text("No devices yet.").foregroundStyle(.secondary)
-                    }
-                    ForEach(items) { item in
-                        CargoDeviceRow(item: item, iconSize: 64)
-                    }
-                }
-                Section("General") {
+                Section {
+                    TextField("Screen Name", text: $screenNameDraft)
+                        .onSubmit { Task { await model.setScreenName(screenNameDraft) } }
                     Picker("Start On", selection: $startOn) {
                         Text("Home").tag(CargoTVOSStartOn.home)
                         Text("Library").tag(CargoTVOSStartOn.library)
                     }
+                } header: {
+                    Text("This Apple TV")
+                } footer: {
+                    Text("Controllers show the screen name.")
                 }
-                Section("Playback") {
+                Section {
                     Picker("Skip Intro", selection: $skipIntro) {
                         ForEach(CargoSkipMode.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     Picker("Skip Credits", selection: $skipCredits) {
                         ForEach(CargoSkipMode.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    Text("Button shows a button for the length of an intro, recap, preview or the credits. Auto skips it and shows a short notice.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                if model.isYouTubeReady {
-                    Section {
-                        NavigationLink("YouTube Discover Seeds") { CargoTVOSYouTubeSeedsView() }
-                    } footer: {
-                        Text("Topics, channels and playlists that Cargo adds to the Discover mix.")
+                    Picker("Subtitles", selection: $subtitlePreferenceValue) {
+                        Text("System").tag(CargoPlaybackSubtitlePreference.system.storageValue)
+                        Text("Off").tag(CargoPlaybackSubtitlePreference.off.storageValue)
+                        if case .language(let code) = CargoPlaybackSubtitlePreference(storageValue: subtitlePreferenceValue) {
+                            Text(Locale.current.localizedString(forLanguageCode: code) ?? code).tag(subtitlePreferenceValue)
+                        }
                     }
+                } header: {
+                    Text("Playback")
+                } footer: {
+                    Text("Button shows a skip button. Auto skips and shows a short notice. Pick a subtitle language in the player.")
                 }
-                Section("Screen") {
-                    TextField("Screen Name", text: $screenNameDraft)
-                        .onSubmit { Task { await model.setScreenName(screenNameDraft) } }
-                    Text("Controllers show this name.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                Section("Connection") {
+                    LabeledContent(
+                        "Resident",
+                        value: "\(model.residentName ?? "Cargo") \u{00B7} \(model.isConnected ? CargoStatusLabel.connected.text : CargoStatusLabel.cantReach.text)"
+                    )
+                    Button(role: .destructive) {
+                        confirmForget = true
+                    } label: {
+                        Label("Forget Resident", systemImage: "trash")
+                    }
                 }
             }
             .navigationTitle("Settings")
             .cargoBackToHome(atRoot: true)
-            .task {
-                while !Task.isCancelled {
-                    await model.refreshPresence()
-                    try? await Task.sleep(for: .seconds(15))
-                }
-            }
             .onAppear { screenNameDraft = model.screenName }
             .onDisappear { Task { await model.setScreenName(screenNameDraft) } }
             .confirmationDialog("Forget this Cargo resident?", isPresented: $confirmForget) {
