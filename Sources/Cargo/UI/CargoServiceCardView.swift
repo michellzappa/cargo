@@ -22,6 +22,7 @@ final class CargoServiceCardView: NSBox {
         var isEditable = true
     }
 
+    @MainActor
     private final class StepRow {
         let step: CargoServiceStep
         let index: Int
