@@ -2,24 +2,48 @@
 import CargoRemoteKit
 import SwiftUI
 
-// The subtitle search of the players (cargo#481). iPhone opens it from the
-// player's Subtitles menu, Apple TV from the transport bar. The resident
-// searches OpenSubtitles and saves the pick next to the media file. The words
-// come from `CargoSubtitleSearch` in CargoRemoteKit.
+// The one subtitle list of the players (cargo#481): every subtitle of the title by
+// name, then the OpenSubtitles downloads. iPhone opens it from the player's
+// Subtitles menu, Apple TV from the transport bar. The resident searches
+// OpenSubtitles and saves the pick next to the media file. The words come from
+// `CargoSubtitleSearch` in CargoRemoteKit.
 
 /// What the sheet needs from the resident. Each player passes its own client.
 struct CargoSubtitleSearchService {
     var search: @MainActor (_ language: String?) async throws -> CargoSubtitleSearchResult
     var get: @MainActor (_ fileID: Int, _ language: String) async throws -> CargoSubtitleGetResult
-    /// Searches and gets the best result in one call (cargo#525). The players call it
-    /// from Get Best Subtitle, with no list. Nil language: the resident's subtitle setting.
-    var best: @MainActor (_ language: String?) async throws -> CargoSubtitleBestResult
 }
 
-/// The language list, then the results. A tap gets one result. `onSaved` gets the
-/// saved sidecar and the language name; the player then opens the stream again.
+/// One subtitle of the stream in the list: "English SDH" with the file under it.
+struct CargoSubtitleChoice: Identifiable, Equatable {
+    /// `sub-<index>`, the ID of `CargoScreenTracks`.
+    let id: String
+    let title: String
+    let detail: String?
+    let isSelected: Bool
+
+    static func make(names: [String], selectedID: String?) -> [CargoSubtitleChoice] {
+        names.enumerated().map { index, name in
+            let id = "\(CargoScreenTracks.subtitlePrefix)\(index)"
+            let parts = name.components(separatedBy: CargoSubtitleFiles.nameSeparator)
+            return CargoSubtitleChoice(
+                id: id,
+                title: parts[0],
+                detail: parts.count > 1 ? parts.dropFirst().joined(separator: CargoSubtitleFiles.nameSeparator) : nil,
+                isSelected: id == selectedID
+            )
+        }
+    }
+}
+
+/// The subtitles of the title, then the language list and the results. A tap on a
+/// subtitle selects it (`onChoose`, nil is Off). A tap on a result gets it: `onSaved`
+/// gets the saved file and the language name, and the player opens the stream again.
+/// A nil service has nothing to download, and the iPhone remote passes no choices.
 struct CargoSubtitleSearchView: View {
-    let service: CargoSubtitleSearchService
+    var choices: [CargoSubtitleChoice] = []
+    var onChoose: ((String?) -> Void)?
+    let service: CargoSubtitleSearchService?
     let onSaved: (CargoSubtitleGetResult, String?) -> Void
     let onCancel: () -> Void
 
@@ -36,21 +60,33 @@ struct CargoSubtitleSearchView: View {
     var body: some View {
         NavigationStack {
             List {
-                if !languages.isEmpty {
-                    Section {
-                        Picker(CargoSubtitleSearch.languageTitle, selection: Binding(
-                            get: { requested ?? result?.language ?? languages.first?.code ?? "" },
-                            set: { requested = $0 }
-                        )) {
-                            ForEach(languages) { language in
-                                Text(language.name).tag(language.code)
+                if let onChoose, !choices.isEmpty {
+                    Section(CargoSubtitleSearch.availableTitle) {
+                        choiceRow(CargoSubtitleSearch.offTitle, detail: nil, isSelected: !choices.contains(where: \.isSelected)) {
+                            onChoose(nil)
+                        }
+                        ForEach(choices) { choice in
+                            choiceRow(choice.title, detail: choice.detail, isSelected: choice.isSelected) {
+                                onChoose(choice.id)
                             }
                         }
-                        .disabled(saving != nil)
                     }
                 }
-                Section {
-                    content
+                if service != nil {
+                    Section(CargoSubtitleSearch.downloadTitle) {
+                        if !languages.isEmpty {
+                            Picker(CargoSubtitleSearch.languageTitle, selection: Binding(
+                                get: { requested ?? result?.language ?? languages.first?.code ?? "" },
+                                set: { requested = $0 }
+                            )) {
+                                ForEach(languages) { language in
+                                    Text(language.name).tag(language.code)
+                                }
+                            }
+                            .disabled(saving != nil)
+                        }
+                        content
+                    }
                 }
             }
             .navigationTitle(CargoSubtitleSearch.sheetTitle)
@@ -64,6 +100,28 @@ struct CargoSubtitleSearchView: View {
             }
         }
         .task(id: requested) { await load() }
+    }
+
+    private func choiceRow(
+        _ title: String, detail: String?, isSelected: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                    if let detail {
+                        Text(detail)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+                if isSelected { Image(systemName: "checkmark") }
+            }
+        }
+        .disabled(saving != nil)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -105,6 +163,7 @@ struct CargoSubtitleSearchView: View {
     }
 
     private func load() async {
+        guard let service else { return }
         isLoading = true
         failure = nil
         getFailure = nil
@@ -122,7 +181,7 @@ struct CargoSubtitleSearchView: View {
     }
 
     private func get(_ candidate: CargoSubtitleCandidate, language: String) {
-        guard saving == nil else { return }
+        guard saving == nil, let service else { return }
         saving = candidate.fileID
         getFailure = nil
         Task {

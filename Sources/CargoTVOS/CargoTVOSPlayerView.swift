@@ -53,11 +53,6 @@ struct CargoTVOSPlayerView: View {
     @State private var resumesAfterSearch = false
     /// True from a saved subtitle until the new session replaces this player.
     @State private var reloadingForSubtitle = false
-    /// True while Get Best Subtitle waits for the resident (cargo#525).
-    @State private var findingBestSubtitle = false
-    /// The one-line error of Get Best Subtitle. It hides after a few seconds.
-    @State private var bestSubtitleFailure: String?
-
     /// Seconds of the Up Next countdown after the episode ends.
     private static let autoplaySeconds = 10
     /// The HIG asks for the loader only after a short wait.
@@ -112,7 +107,6 @@ struct CargoTVOSPlayerView: View {
                         onCancel: cancelAutoplay,
                         onPlayEpisode: onPlayEpisode,
                         onSetSleepTimer: { controller.setSleepTimer($0) },
-                        onBestSubtitle: bestSubtitleAction,
                         onSearchSubtitles: searchSubtitlesAction
                     )
                     .ignoresSafeArea()
@@ -254,30 +248,6 @@ struct CargoTVOSPlayerView: View {
                 .padding(48)
                 .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
                 .allowsHitTesting(false)
-            } else if findingBestSubtitle {
-                VStack(spacing: 24) {
-                    ProgressView()
-                    Text(CargoSubtitleSearch.findingBest)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(48)
-                .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
-                .allowsHitTesting(false)
-            } else if let bestSubtitleFailure {
-                VStack(spacing: 24) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                    Text(bestSubtitleFailure)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 800)
-                }
-                .padding(48)
-                .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
-                .allowsHitTesting(false)
             } else if controller.isReconnecting {
                 VStack(spacing: 24) {
                     ProgressView()
@@ -355,40 +325,10 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
-    /// The transport bar action, or nil when this title has no search.
+    /// The transport bar action, or nil when this title has no subtitle and no search.
     private var searchSubtitlesAction: (() -> Void)? {
-        guard subtitleSearch != nil, !reloadingForSubtitle, !findingBestSubtitle else { return nil }
+        guard subtitleSearch != nil || !controller.subtitleNames.isEmpty, !reloadingForSubtitle else { return nil }
         return { openSubtitleSearch() }
-    }
-
-    /// Get Best Subtitle (cargo#525), or nil while a best request or a reload runs.
-    private var bestSubtitleAction: (() -> Void)? {
-        guard subtitleSearch != nil, !reloadingForSubtitle, !findingBestSubtitle else { return nil }
-        return { getBestSubtitle() }
-    }
-
-    /// One tap, no list: the resident searches in its subtitle setting language and
-    /// saves the first result. The player then reloads as after a pick in the sheet.
-    private func getBestSubtitle() {
-        guard let subtitleSearch, !findingBestSubtitle, !reloadingForSubtitle else { return }
-        let resumes = player?.timeControlStatus != .paused
-        controller.pause()
-        bestSubtitleFailure = nil
-        findingBestSubtitle = true
-        Task {
-            do {
-                let result = try await subtitleSearch.best(nil)
-                findingBestSubtitle = false
-                useSubtitle(language: result.saved.language)
-            } catch {
-                findingBestSubtitle = false
-                let message = CargoSubtitleSearchView.message(for: error)
-                bestSubtitleFailure = message
-                if resumes { controller.resume() }
-                try? await Task.sleep(for: .seconds(5))
-                if bestSubtitleFailure == message { bestSubtitleFailure = nil }
-            }
-        }
     }
 
     private func openSubtitleSearch() {
@@ -426,8 +366,15 @@ struct CargoTVOSPlayerView: View {
             if resumesAfterSearch, !reloadingForSubtitle { controller.resume() }
             resumesAfterSearch = false
         }) {
-            if let subtitleSearch {
+            if subtitleSearch != nil || !controller.subtitleNames.isEmpty {
                 CargoSubtitleSearchView(
+                    choices: CargoSubtitleChoice.make(
+                        names: controller.subtitleNames, selectedID: controller.selectedSubtitleID
+                    ),
+                    onChoose: { trackID in
+                        controller.selectSubtitle(trackID: trackID)
+                        showsSubtitleSearch = false
+                    },
                     service: subtitleSearch,
                     onSaved: { saved, _ in useSavedSubtitle(saved) },
                     onCancel: { showsSubtitleSearch = false }
@@ -517,9 +464,10 @@ struct CargoTVOSPlayerView: View {
     }
 
     private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
-        let group = try? await asset.loadMediaSelectionGroup(for: .legible)
+        guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return }
+        let names = await CargoScreenTracks.names(of: group)
         guard !Task.isCancelled else { return }
-        if let group { controller.configureSubtitles(group, for: item) }
+        controller.configureSubtitles(group, names: names, for: item)
     }
 
     private func seekAndPlay() async {
@@ -654,8 +602,6 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let onCancel: () -> Void
     let onPlayEpisode: (CargoEpisodeKey) -> Void
     let onSetSleepTimer: (CargoSleepTimerSetting) -> Void
-    /// Gets the best subtitle with one tap (cargo#525). Nil hides the item.
-    let onBestSubtitle: (() -> Void)?
     /// Opens the subtitle search (cargo#481). Nil hides the item.
     let onSearchSubtitles: (() -> Void)?
 
@@ -699,13 +645,7 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
         context.coordinator.playback = playback
         if controller.player !== player { controller.player = player }
         var menuItems: [UIMenuElement] = []
-        // The system owns the Subtitles menu. Get Best Subtitle (cargo#525) and
-        // Search Subtitles (cargo#481) sit next to it as two items: the best match is one tap.
-        if let onBestSubtitle {
-            menuItems.append(UIAction(
-                title: CargoSubtitleSearch.bestTitle, image: UIImage(systemName: CargoSubtitleSearch.bestSymbol)
-            ) { _ in onBestSubtitle() })
-        }
+        // The system owns the Subtitles menu. Search Subtitles (cargo#481) sits next to it.
         if let onSearchSubtitles {
             menuItems.append(UIAction(
                 title: CargoSubtitleSearch.transportTitle, image: UIImage(systemName: CargoSubtitleSearch.symbol)

@@ -179,25 +179,25 @@ public struct CargoSubtitleBestResult: Codable, Equatable, Sendable {
 /// The rules every surface shares: the sidecar name, and the words of the menus,
 /// the result rows and the states. The apps only render them.
 public enum CargoSubtitleSearch {
-    /// The menu item in the Subtitles menu of the iPhone player and the iPhone remote,
-    /// and in the transport bar (Apple TV).
+    /// The menu item of the iPhone remote, which only searches: the screen has the tracks.
     public static let menuTitle = "Search Subtitles\u{2026}"
-    /// The transport bar item on Apple TV, which has no room for the ellipsis menu style.
-    public static let transportTitle = "Search Subtitles"
-    public static let symbol = "text.magnifyingglass"
-    /// The title of the search sheet.
+    /// The item of the players: every subtitle of the title, then the downloads.
+    public static let allTitle = "All Subtitles\u{2026}"
+    /// The same item in the Apple TV transport bar, which takes no ellipsis.
+    public static let transportTitle = "All Subtitles"
+    /// Not a captions symbol: the system Subtitles button has that one.
+    public static let symbol = "text.badge.plus"
+    /// The title of the sheet, and the headers of its two parts.
     public static let sheetTitle = "Subtitles"
+    public static let availableTitle = "On this title"
+    public static let downloadTitle = "Download"
+    public static let offTitle = "Off"
     public static let languageTitle = "Language"
     public static let searching = "Searching OpenSubtitles\u{2026}"
     public static let saving = "Getting the subtitle\u{2026}"
     /// The player state while the new session opens with the new subtitle.
     public static let adding = "Adding subtitles\u{2026}"
     public static let cancel = "Cancel"
-    /// The one-tap action before Search Subtitles (cargo#525): get the best match, no list.
-    public static let bestTitle = "Get Best Subtitle"
-    public static let bestSymbol = "captions.bubble"
-    /// The player state while the resident searches and saves the best match.
-    public static let findingBest = "Finding the best subtitle\u{2026}"
     /// The error line when the search has no result and gives no reason.
     public static let noBestResult = "No subtitle found for this file."
 

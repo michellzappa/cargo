@@ -758,12 +758,6 @@ final class CargoTVOSClientModel {
                     throw CargoRemoteAPIClient.ClientError.invalidResponse
                 }
                 return try await api.getSubtitle(target, fileID: fileID, language: language)
-            },
-            best: { [weak self] language in
-                guard let api = self?.playbackConnections[sessionID]?.api ?? self?.api else {
-                    throw CargoRemoteAPIClient.ClientError.invalidResponse
-                }
-                return try await api.bestSubtitle(target, language: language)
             }
         )
     }

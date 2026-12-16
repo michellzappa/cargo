@@ -8,11 +8,25 @@ enum CargoScreenTracks {
     static let subtitlePrefix = "sub-"
     static let audioPrefix = "aud-"
 
-    static func subtitleTracks(in group: AVMediaSelectionGroup?) -> [CargoRemotePlaybackSubtitleTrack] {
+    /// The name Cargo gave each subtitle in the playlist, such as "English SDH · Movie.en.srt",
+    /// in the order of the group. AVFoundation's `displayName` is the language only.
+    static func names(of group: AVMediaSelectionGroup) async -> [String] {
+        var names: [String] = []
+        for option in group.options {
+            var name: String?
+            for item in option.commonMetadata where item.commonKey == .commonKeyTitle {
+                name = try? await item.load(.stringValue)
+            }
+            names.append(name.flatMap { $0.isEmpty ? nil : $0 } ?? option.displayName)
+        }
+        return names
+    }
+
+    static func subtitleTracks(in group: AVMediaSelectionGroup?, names: [String]) -> [CargoRemotePlaybackSubtitleTrack] {
         (group?.options ?? []).enumerated().map { index, option in
             CargoRemotePlaybackSubtitleTrack(
                 id: "\(subtitlePrefix)\(index)",
-                label: option.displayName,
+                label: names.indices.contains(index) ? names[index] : option.displayName,
                 language: language(of: option),
                 source: .embedded
             )

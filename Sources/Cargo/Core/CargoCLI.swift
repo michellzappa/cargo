@@ -254,7 +254,7 @@ enum CargoCLI {
                                match, downloads, file ID. The language defaults to the subtitle setting.
       subtitles get <library-id> <file-id> [--season <n> --episode <n>] [--lang <code>]
                                get one search result. The resident saves it next to the media file as
-                               <name>.<code>.srt; every screen shows it on the next play.
+                               <name>.<code>.<release>.srt; every screen shows it on the next play.
       subtitles best <library-id> [--season <n> --episode <n>] [--lang <code>]
                                search and get the best result in one step: the first result (exact file match
                                first, then most downloads). The resident saves it as subtitles get does.

@@ -143,10 +143,12 @@ When the resident cannot name one of the codecs (an unknown profile or level, or
 
 | Subtitle | Behavior |
 |---|---|
-| Sidecar `.srt` or `.vtt` next to the video, named like it | Cargo converts SRT to WebVTT and serves it as an HLS track. Any sidecar forces HLS, even for a file that could play `direct`: an MP4 with H.264 and AAC and a sidecar goes to `vod-hls`, and an MP4 with HEVC tagged `hvc1` and a sidecar goes to `vod-hls-fmp4`. A Dolby Vision MP4 with a sidecar goes to `vod-hls-dovi`. |
+| Sidecar `.srt` or `.vtt` of the video (beside it or in `Subs`, see [which files count](discover-and-watching.md)) | Cargo converts SRT to WebVTT and serves it as an HLS track. Any sidecar forces HLS, even for a file that could play `direct`: an MP4 with H.264 and AAC and a sidecar goes to `vod-hls`, and an MP4 with HEVC tagged `hvc1` and a sidecar goes to `vod-hls-fmp4`. A Dolby Vision MP4 with a sidecar goes to `vod-hls-dovi`. |
 | Embedded text track (SubRip, ASS, SSA, WebVTT, `mov_text`) | In HLS, `ffmpeg` extracts it to WebVTT on first request. In `direct`, AVPlayer reads the tracks the MP4 holds. ASS and SSA lose their styling. |
 | Embedded picture track (PGS, VobSub, DVB) | Not offered. Cargo does not burn subtitles into the video. |
 | Sidecar `.ass`, `.ssa` or `.sub` | Not found. Cargo looks only for `.srt` and `.vtt`. |
+
+The playlist names each track with its language and its file name, or "in video". The iPhone and Apple TV players list these names in **All Subtitles**.
 
 If the resident cannot read the first segment time of an `hls` stream, it drops the subtitle tracks of that session.
 
