@@ -13,7 +13,7 @@ final class ServicesPage: CargoPage {
         servicesStack.spacing = 6
         section("My Services")
         row(nil, servicesStack)
-        note("Tick the services you have. Cargo marks them on title pages and in the Watchlist.")
+        info("Tick the services you have. Cargo marks them on title pages and in the Watchlist.")
         row(nil, statusLabel)
         replace(with: [SettingsForm.caption("Loading services…")])
         Task { await loadServices() }
