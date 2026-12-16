@@ -281,6 +281,12 @@ mz runs the release cut. Agents never run it, never tag and never change
   run the events loop apart from the presence heartbeat, and pace it with `CargoEventLongPoll.pause`:
   a no-change answer in under 1 s means the resident ignored `wait`, so the loop sleeps its old interval.
   The request timeout is `wait + 10`. A new client loop must keep that rule, or it spins on an old resident.
+- A service that needs a key or a sign-in uses the service card (#206): `CargoServiceSetup` in
+  CargoRemoteKit holds the steps (Get, Enter, Sign in, Test) and the rules, and the Mac draws it with
+  `CargoServiceCardView`. The page owns the credential and the calls and gives the card the number of
+  steps done. The header word comes from `CargoStatusLabel` (`notSetUp`, `needsAttention`, `connected`,
+  `cantReach`). A secret field is cleared after a save and never filled again. Chill uses it. Put.io,
+  YouTube, OpenSubtitles, TMDB and OMDb follow in later PRs of #206.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 - The Theater and playback cache (MP4 copies, HLS and YouTube segments) lives
