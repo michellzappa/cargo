@@ -1056,10 +1056,14 @@ final class CargoRemoteAPIRouter {
             )
             await registerStream(session: session, request: request, clientID: try clientID(from: request))
             await noteOwner(of: session, request: request)
-            await queueSeekPreviews(sessionID: session.id)
-            let now = Date()
-            playbackWriters = playbackWriters.filter { $0.value.expiresAt > now }
-            playbackWriters[target.progressID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
+            // A soak session is a test, not a viewer: it queues no previews and takes no
+            // saved position from the screen that holds it (cargo#196).
+            if !Self.isSoak(request) {
+                await queueSeekPreviews(sessionID: session.id)
+                let now = Date()
+                playbackWriters = playbackWriters.filter { $0.value.expiresAt > now }
+                playbackWriters[target.progressID] = PlaybackWriter(sessionID: session.id, expiresAt: session.expiresAt)
+            }
             return success(session, requestID: requestID)
         } catch let error as CargoPlaybackError {
             switch error {
@@ -1163,7 +1167,7 @@ final class CargoRemoteAPIRouter {
                 videoCodec: probe.videoCodec,
                 sourceBitsPerSecond: bitrate,
                 plan: plan,
-                isSoak: request.headers[CargoPlaybackSoak.headerName.lowercased()] == "1" ? true : nil
+                isSoak: Self.isSoak(request) ? true : nil
             )
         )
         if let plan {
@@ -1340,6 +1344,10 @@ final class CargoRemoteAPIRouter {
         )
         logger.notice("subtitle saved: \(result.saved.fileName, privacy: .public)")
         return success(result, requestID: requestID)
+    }
+
+    private static func isSoak(_ request: CargoAPIRequest) -> Bool {
+        request.headers[CargoPlaybackSoak.headerName.lowercased()] == "1"
     }
 
     /// The first play of a file queues its seek previews (cargo#497). Only a
