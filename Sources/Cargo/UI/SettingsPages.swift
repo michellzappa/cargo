@@ -973,17 +973,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     private lazy var emptyTrashButton = SettingsForm.button("Empty Trash…", target: self, action: #selector(emptyTrash))
     private let intervalPopup = SettingsForm.popup()
     private var emptyingTrash = false
-    private let chillAccountLabel = SettingsForm.caption("")
-    private let tokenField: NSSecureTextField = {
-        let field = NSSecureTextField()
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        field.placeholderString = "Paste the token from chill.institute"
-        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        return field
-    }()
-    private lazy var saveChillButton = SettingsForm.button("Save & Test", target: self, action: #selector(saveToken))
-    private lazy var disconnectChillButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectChill))
+    private lazy var chillCard: CargoServiceCardView = makeChillCard()
     private let watchlistURLField = SettingsForm.textField(placeholder: "https://www.imdb.com/user/…/watchlist/", width: 300)
     private let watchlistStatusLabel = SettingsForm.caption("")
     private let youtubeStatusLabel = SettingsForm.caption("")
@@ -1030,11 +1020,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         row("Check Put.io every", intervalPopup)
 
         section("Chill (optional)")
-        row("Status", chillAccountLabel)
-        row("Token", [tokenField, saveChillButton, disconnectChillButton])
-        row(nil, SettingsForm.button("Get a token…", target: self, action: #selector(openTokenPage)))
-        note("Chill searches releases and hands the selected link to Put.io. The token is stored in Keychain; Cargo does not manage indexers or files on Chill.")
-        tokenField.delegate = self
+        fullWidthRow(chillCard)
 
         section("YouTube (optional)")
         row("Status", youtubeStatusLabel)
@@ -1087,13 +1073,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
             trashLabel.stringValue = "-"
             emptyTrashButton.isEnabled = false
         }
-        chillAccountLabel.stringValue = coordinator.chillStatus
-        disconnectChillButton.isHidden = !coordinator.isChillConnected
-        if !isEditing(tokenField) {
-            tokenField.stringValue = coordinator.chillStatus.contains("Token saved") || coordinator.isChillConnected
-                ? "••••••••••••••••"
-                : ""
-        }
+        chillCard.update(chillCardStatus())
         if !isEditing(watchlistURLField) { watchlistURLField.stringValue = coordinator.state.settings.imdbWatchlistURL }
         watchlistStatusLabel.stringValue = coordinator.dashboardWatchlistStatus
         refreshYouTube()
@@ -1236,31 +1216,49 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         save { $0.refreshIntervalMinutes = minutes }
     }
 
-    @objc private func openTokenPage() {
-        NSWorkspace.shared.open(URL(string: "https://chill.institute/auth/cli-token")!)
+    /// The Chill card. The credential and every call stay here: the card only draws the steps.
+    private func makeChillCard() -> CargoServiceCardView {
+        let card = CargoServiceCardView(setup: .chill)
+        card.onAction = { [weak self] step, values in
+            guard let self else { return }
+            switch step.kind {
+            case .get, .signIn:
+                NSWorkspace.shared.open(URL(string: "https://chill.institute/auth/cli-token")!)
+            case .enter:
+                do {
+                    try coordinator.saveChillToken(values["token"] ?? "")
+                    Task { await self.coordinator.verifyChillConnection() }
+                } catch {
+                    statusLabel.stringValue = error.localizedDescription
+                }
+            case .test:
+                Task { await self.coordinator.verifyChillConnection() }
+            }
+        }
+        card.onRemove = { [weak self] in
+            guard let self else { return }
+            do {
+                try coordinator.removeChillToken()
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+        }
+        return card
     }
 
-    @objc private func saveToken() {
-        let value = tokenField.stringValue
-        guard !value.hasPrefix("••") else {
-            Task { await coordinator.verifyChillConnection() }
-            return
-        }
-        do {
-            try coordinator.saveChillToken(value)
-            tokenField.stringValue = "••••••••••••••••"
-            Task { await coordinator.verifyChillConnection() }
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
-    }
-
-    @objc private func disconnectChill() {
-        do {
-            try coordinator.removeChillToken()
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
+    /// Steps done: none without a token, the first two with a token that is not checked yet or failed,
+    /// all three once the check passed. In client mode the resident owns the token.
+    private func chillCardStatus() -> CargoServiceCardView.Status {
+        let status = coordinator.chillStatus
+        let connected = coordinator.isChillConnected
+        let hasToken = connected || coordinator.needsChillVerification
+        return CargoServiceCardView.Status(
+            completed: connected ? 3 : (hasToken ? 2 : 0),
+            testFailed: status.hasPrefix("Chill error"),
+            resultLine: hasToken ? status : "",
+            canRemove: hasToken,
+            isEditable: !coordinator.isRemoteClientMode
+        )
     }
 
     @objc private func openWatchlist() {
@@ -1276,9 +1274,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
-        if field === tokenField {
-            saveToken()
-        } else if field === watchlistURLField {
+        if field === watchlistURLField {
             commitWatchlistURL()
         }
     }

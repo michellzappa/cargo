@@ -197,7 +197,7 @@ extension CargoStatusLabel {
         .error, .scheduled, .waitingForRelease, .skipped, .dateNotAnnounced, .ended, .scheduleUnavailable,
         .upcoming, .missing, .expired, .viewsUsed, .revoked, .live, .running, .needsAttention, .following,
         .searching, .sentToPutIO, .onPutIO, .noRelease, .trashWaitingForShares, .trashLibraryUnavailable,
-        .trashBlocked, .trashFailed
+        .trashBlocked, .trashFailed, .notSetUp, .connected, .cantReach
     ]
 
     /// The seeders of a release row: "12 seeders", or No Seeders.

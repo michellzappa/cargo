@@ -99,7 +99,7 @@ Add only the pieces you actually use:
 - **Put.io:**
   In **Settings → Sources → Put.io**, click **Connect with Put.io…** and sign in through your browser. Authorization returns via `cargo://oauth/callback` and saves your token in Keychain. Choose how often Cargo checks Put.io (from 1 minute upward), and configure automation toggles in **Settings → Automation**.
 - **Chill:**
-  In **Settings → Sources → Chill**, click **Get a token…**, paste your `chill.institute` CLI token, and click **Save & Test**. This enables **Get** release search and Discover movie charts.
+  In **Settings → Sources → Chill**, the Chill card lists three steps. Click **Open Chill…** to get your `chill.institute` CLI token, paste it and click **Save**, and the card tests it. The header says Connected when the test passes, and **Test** runs it again. A saved token never shows again: **Replace** changes it and **Disconnect** removes it. This enables **Get** release search and Discover movie charts.
 - **IMDb Watchlist:**
   In **Settings → Sources → IMDb Watchlist**, paste a public IMDb watchlist URL (`https://www.imdb.com/user/.../watchlist/`) for a read-only intake sync into Cargo.
 - **My services:**
