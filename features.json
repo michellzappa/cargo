@@ -1741,7 +1741,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "A Follow button on the channel page on Mac, iPhone and Apple TV. The resident downloads the 5 newest uploads, then checks every 3 hours with one playlistItems.list call per channel (never search.list). A ledger keeps a removed video from coming back. Watched clean-up and Keep Forever apply as for any YouTube video. The Mac lists followed channels in Settings > Sources > YouTube. cargoctl youtube follow, unfollow and following; MCP cargo_youtube_follow, cargo_youtube_unfollow and cargo_youtube_following."
+      "notes": "A Follow button on the channel page on Mac, iPhone and Apple TV. The resident downloads the 5 newest uploads, then checks every 3 hours with one playlistItems.list call per channel (never search.list). A ledger keeps a removed video from coming back. Watched clean-up and Keep Forever apply as for any YouTube video. The Mac lists followed channels in Settings > Accounts and sources > YouTube. cargoctl youtube follow, unfollow and following; MCP cargo_youtube_follow, cargo_youtube_unfollow and cargo_youtube_following."
     },
     {
       "id": "youtube-shelf",
@@ -1819,7 +1819,7 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Sources and iPhone Settings list, add, edit and remove seeds. The Apple TV adds a seed from a channel page or a search and does not list or edit seeds (see Deliberate differences in PLAN.md). A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove."
+      "notes": "Add to Discover on a channel page, Add This Search to Discover on a YouTube search. Mac Settings > Accounts and sources and iPhone Settings list, add, edit and remove seeds. The Apple TV adds a seed from a channel page or a search and does not list or edit seeds (see Deliberate differences in PLAN.md). A topic costs 100 quota units a day. cargoctl youtube seeds, seed add, seed remove, and MCP cargo_youtube_seeds, cargo_youtube_seed_add, cargo_youtube_seed_remove."
     },
     {
       "id": "youtube-captions",
@@ -1845,7 +1845,7 @@
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "On by default, with a switch in Settings, Sources, YouTube. The resident asks sponsor.ajay.app with a 4 character hash prefix, caches per video, and serves the segments in the playback session (Play now and downloaded videos, with a sidecar). The player skips when playback enters a segment and shows a Skipped toast. iPhone has a Back button. Apple TV has no button: a rewind into the segment plays it. Downloads keep the whole file. The Mac has no in-app player, so it sends playback to a screen that skips."
+      "notes": "On by default, with a switch in Settings, Accounts and sources, YouTube. The resident asks sponsor.ajay.app with a 4 character hash prefix, caches per video, and serves the segments in the playback session (Play now and downloaded videos, with a sidecar). The player skips when playback enters a segment and shows a Skipped toast. iPhone has a Back button. Apple TV has no button: a rewind into the segment plays it. Downloads keep the whole file. The Mac has no in-app player, so it sends playback to a screen that skips."
     },
     {
       "id": "skip-intro-markers",

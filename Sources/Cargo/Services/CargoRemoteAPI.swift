@@ -164,7 +164,7 @@ enum CargoRemoteAPIError: Error, Equatable, Sendable {
         case .unauthorized:
             (401, "unauthorized", "A bearer token is required.")
         case .remoteAccessOff:
-            (403, "remote_access_off", "Remote access to this Cargo is off. Turn it on in Settings > Devices on the Mac.")
+            (403, "remote_access_off", "Remote access to this Cargo is off. Turn it on in Settings > Network and access on the Mac.")
         case .badRequest(let message):
             (400, "bad_request", message)
         case .notFound:

@@ -47,7 +47,7 @@ See [michellzappa.com/cargo](https://www.michellzappa.com/cargo) (hosted at [cen
 ## Quick setup
 
 1. Open Cargo on your Mac and pick your library folder plus a TMDB v3 API key in **Settings → Library**.
-2. Open **Settings → Devices**, enable **Local network** if pairing other screens, and use **Copy pairing link** for iPhone/Mac or approve the 6-digit code from your Apple TV.
+2. Open **Settings → Network and access**, enable **Local network** if pairing other screens, then open **Settings → Devices** and use **Copy pairing link** for iPhone/Mac or approve the 6-digit code from your Apple TV.
 3. Install FFmpeg (`brew install ffmpeg`) if your library includes MKV files or you want File Health checks (`brew install yt-dlp deno ffmpeg` for YouTube).
 4. Optionally connect YouTube, Put.io, Chill, OpenSubtitles, My services, Calendar feed, and Theater in Settings.
 

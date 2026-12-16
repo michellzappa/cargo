@@ -52,7 +52,7 @@ struct CargoTVOSPairingView: View {
 
     private var instructions: String {
         if let ticket = pairing.ticket {
-            "Scan the code with Cargo on your iPhone, or enter \(ticket.code) in Cargo on your Mac under Settings, Remote Access."
+            "Scan the code with Cargo on your iPhone, or enter \(ticket.code) in Cargo on your Mac under Settings, Devices."
         } else {
             "Pair this Apple TV with your Mac. Cargo looks for it on your network."
         }
@@ -88,7 +88,7 @@ struct CargoTVOSPairingView: View {
         switch pairing.phase {
         case .searching:
             if pairing.noResidentFound {
-                Text("Cargo cannot find your Mac. On the Mac, open Cargo Settings, then Remote Access, and set Network to Local network. Or use a pairing link.")
+                Text("Cargo cannot find your Mac. On the Mac, open Cargo Settings, then Network and access, and set Network to Local network. Or use a pairing link.")
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 640, alignment: .leading)

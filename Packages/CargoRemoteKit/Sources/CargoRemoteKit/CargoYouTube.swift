@@ -51,7 +51,7 @@ public struct CargoYouTubeStatus: Codable, Equatable, Sendable {
     /// What is missing and how to fix it. Empty when the setup is ready.
     public var fixes: [String] {
         var lines: [String] = []
-        if !keySet { lines.append("Set the YouTube Data API key: cargoctl youtube key set, or Settings > YouTube.") }
+        if !keySet { lines.append("Set the YouTube Data API key: cargoctl youtube key set, or Settings > Accounts and sources.") }
         if let command = installCommand { lines.append("Install the missing tools: \(command)") }
         return lines
     }

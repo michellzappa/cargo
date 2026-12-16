@@ -284,7 +284,7 @@ enum CargoSecretName: String, CaseIterable, Sendable {
 
     var help: String {
         switch self {
-        case .putIOToken: "the Put.io OAuth token. Settings > Sources > Connect also sets it."
+        case .putIOToken: "the Put.io OAuth token. Settings > Accounts and sources > Connect also sets it."
         case .chillToken: "the Chill CLI token"
         case .tmdbKey: "the TMDB v3 API key"
         case .omdbKey: "the OMDb API key"

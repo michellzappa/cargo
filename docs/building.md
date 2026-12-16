@@ -92,7 +92,7 @@ resident, the remote API or the library volume code. Each check has the command 
 4. **Library SSD unmounted and mounted again.** Eject the library volume and run `cargoctl disk`. Mount it again and run
    `cargoctl disk` again. After the mount, the library volume and the cache sizes show again, and `cargoctl library find <title>`
    lists titles.
-5. **Rotate the shared token.** Click Rotate on the shared token in Settings > Devices. An old client that uses the shared
+5. **Rotate the shared token.** Click Rotate on the shared token in Settings > Network and access. An old client that uses the shared
    token gets 401. Run `cargoctl devices paired`: every paired device is still listed, and each one still connects.
 
 The route table that backs these checks is `Tests/CargoTests/RemoteRouteContractTests.swift`. A new route needs a row

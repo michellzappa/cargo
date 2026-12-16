@@ -4,39 +4,103 @@ import EasySubsKit
 import HouseKit
 import ItsytvCore
 
+/// The pages of Mac Settings, in sidebar order, by the job a person does (cargo#206). The sidebar shows
+/// each group title above its first page. Open a page by `index`, never by a number.
+enum CargoSettingsPage: CaseIterable {
+    case general, library, accounts
+    case automation, playback, myServices
+    case devices, network, theater
+    case extensions, diagnostics, about
+
+    var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .library: "Library"
+        case .accounts: "Accounts and sources"
+        case .automation: "Automation"
+        case .playback: "Playback"
+        case .myServices: "My services"
+        case .devices: "Devices"
+        case .network: "Network and access"
+        case .theater: "Theater"
+        case .extensions: "Extensions"
+        case .diagnostics: "Diagnostics"
+        case .about: "About"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .library: "externaldrive"
+        case .accounts: "icloud.and.arrow.down"
+        case .automation: "gearshape.2"
+        case .playback: "play.rectangle"
+        case .myServices: "tv"
+        case .devices: "iphone.and.arrow.forward"
+        case .network: "network"
+        case .theater: "popcorn"
+        case .extensions: "puzzlepiece.extension"
+        case .diagnostics: "waveform.path"
+        case .about: "info.circle"
+        }
+    }
+
+    /// What a person does in the first hour comes first, then what runs without them, then who may
+    /// connect, then the rest.
+    var group: String {
+        switch self {
+        case .general, .library, .accounts: "Start"
+        case .automation, .playback, .myServices: "What runs without you"
+        case .devices, .network, .theater: "Who can connect"
+        case .extensions, .diagnostics, .about: "Maintenance"
+        }
+    }
+}
+
 extension SettingsWindowController {
     static func cargo(
         coordinator: CargoCoordinator,
         diagnostics: CargoDiagnosticsPage,
         devicesPage: ((DevicesPage) -> Void)? = nil
     ) -> SettingsWindowController {
-        let devices = DevicesPage(coordinator: coordinator)
-        devicesPage?(devices)
+        let network = DevicesPage(coordinator: coordinator, part: .network)
+        devicesPage?(network)
         let generalControls = CargoGeneralControls(coordinator: coordinator)
-        return SettingsWindowController(appName: "Cargo", pages: [
-            SettingsPage("Library", symbol: "externaldrive", controller: LibraryPage(coordinator: coordinator)),
-            SettingsPage("Sources", symbol: "icloud.and.arrow.down", controller: SourcesPage(coordinator: coordinator)),
-            SettingsPage("Automation", symbol: "gearshape.2", controller: AutomationPage(coordinator: coordinator)),
-            SettingsPage("Playback", symbol: "play.rectangle", controller: PlaybackPage(coordinator: coordinator)),
-            SettingsPage("Services", symbol: "tv", controller: ServicesPage(coordinator: coordinator)),
-            SettingsPage("Devices", symbol: "network", controller: devices),
-            SettingsPage("Diagnostics", symbol: "waveform.path", controller: diagnostics),
-            SettingsPage("Theater", symbol: "popcorn", controller: TheaterSettingsPage(coordinator: coordinator)),
-            SettingsPage("Extensions", symbol: "puzzlepiece.extension", controller: ExtensionsPage(coordinator: coordinator)),
-            SettingsPage("General", symbol: "gearshape", controller: GeneralPage(
-                launchAtLogin: (
-                    get: { coordinator.state.settings.launchAtLoginEnabled },
-                    set: { value in try? coordinator.updateSettings { $0.launchAtLoginEnabled = value } }
-                ),
-                permissions: [.notifications],
-                extras: { form in generalControls.add(to: form) }
-            )),
-            SettingsPage("About", symbol: "info.circle", controller: AboutPage(
-                appName: "Cargo",
-                tagline: "A movie and TV library for Mac and iPhone.",
-                links: [("GitHub", URL(string: "https://github.com/michellzappa/cargo")!)]
-            ))
-        ])
+        func controller(for page: CargoSettingsPage) -> NSViewController {
+            switch page {
+            case .general:
+                GeneralPage(
+                    launchAtLogin: (
+                        get: { coordinator.state.settings.launchAtLoginEnabled },
+                        set: { value in try? coordinator.updateSettings { $0.launchAtLoginEnabled = value } }
+                    ),
+                    permissions: [.notifications],
+                    extras: { form in generalControls.add(to: form) }
+                )
+            case .library: LibraryPage(coordinator: coordinator)
+            case .accounts: SourcesPage(coordinator: coordinator)
+            case .automation: AutomationPage(coordinator: coordinator)
+            case .playback: PlaybackPage(coordinator: coordinator)
+            case .myServices: ServicesPage(coordinator: coordinator)
+            case .devices: DevicesPage(coordinator: coordinator, part: .devices)
+            case .network: network
+            case .theater: TheaterSettingsPage(coordinator: coordinator)
+            case .extensions: ExtensionsPage(coordinator: coordinator)
+            case .diagnostics: diagnostics
+            case .about:
+                AboutPage(
+                    appName: "Cargo",
+                    tagline: "A movie and TV library for Mac and iPhone.",
+                    links: [("GitHub", URL(string: "https://github.com/michellzappa/cargo")!)]
+                )
+            }
+        }
+        return SettingsWindowController(appName: "Cargo", pages: CargoSettingsPage.allCases.map {
+            SettingsPage($0.title, symbol: $0.symbol, group: $0.group, controller: controller(for: $0))
+        })
     }
 }
 
@@ -98,6 +162,17 @@ private final class CargoGeneralControls: NSObject {
 // MARK: - Devices
 
 final class DevicesPage: CargoPage {
+    /// Settings has two pages from this class (cargo#206). Devices adds, approves and lists devices.
+    /// Network and access decides who may reach the resident and connects this Mac to another Cargo.
+    enum Part { case devices, network }
+
+    private let part: Part
+
+    init(coordinator: CargoCoordinator, part: Part) {
+        self.part = part
+        super.init(coordinator: coordinator)
+    }
+
     private let scopePopup = SettingsForm.popup()
     private let endpointLabel = SettingsForm.caption("")
     private let tokenLabel = SettingsForm.caption("")
@@ -175,68 +250,73 @@ final class DevicesPage: CargoPage {
     private var devicesTimer: Timer?
 
     override func build() {
-        section("Resident API")
-        for scope in CargoRemoteNetworkScope.allCases {
-            scopePopup.addItem(withTitle: scope.displayName)
-            scopePopup.lastItem?.representedObject = scope.rawValue
+        switch part {
+        case .devices:
+            section("Pair a device")
+            row("Pairing link", copyPairingLinkButton)
+            row("Token only", copyTokenButton)
+            note("Each link or token belongs to one new device. Open the link on another Mac or iPhone, or paste it into Cargo's connection screen. Share it only with a trusted device.")
+
+            section("Pending Screens")
+            row("Waiting", pendingScreensStack)
+            row("Add by code", [screenCodeField, approveCodeButton])
+            note("An Apple TV shows a 6-digit code and a QR code when it asks to join. Approve it here, or scan the QR code with Cargo on a paired iPhone. The TV finds this Mac only when Network is Local network.")
+
+            section("Paired devices")
+            row(nil, pairedDevicesStack)
+            note("Each device has its own token. Revoke cuts that device at once and leaves the others connected. Pair it again to bring it back.")
+
+            section("Devices")
+            row(nil, devicesStack)
+            note("Controllers are Macs and iPhones that connect to this resident. Screens are Apple TVs that run Cargo.")
+
+            section("Screens")
+            row(nil, screensStack)
+            note("When a play command targets an offline screen, Cargo wakes the Apple TV chosen here over Companion and opens Cargo on it. Automatic matches the screen name to the Apple TV name. Pair the Apple TV below first.")
+
+            section("Apple TV pairing")
+            coordinator.appleTVPlayback.start()
+            row("Apple TV", [devicePopup, connectButton, refreshButton])
+            row("Status", connectionLabel)
+            row("Pairing PIN", [pinField, submitPINButton])
+            row(nil, disconnectButton)
+            note("Cargo discovers Apple TVs on this Mac's local network. Choose one, tap Connect, then enter the four-digit PIN shown on the TV. Pairing credentials are kept in the system Keychain.")
+            row(nil, statusLabel)
+        case .network:
+            section("Resident API")
+            for scope in CargoRemoteNetworkScope.allCases {
+                scopePopup.addItem(withTitle: scope.displayName)
+                scopePopup.lastItem?.representedObject = scope.rawValue
+            }
+            scopePopup.target = self
+            scopePopup.action = #selector(scopeChanged)
+            row("Network", scopePopup)
+            row("Endpoint", endpointLabel)
+            row("Shared token", [tokenLabel, rotateTokenButton])
+            row("Still in use by", sharedTokenUsersLabel)
+            row("Failed sign-ins", failedSignInsLabel)
+            note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall. Off refuses every other device. Cargo on this Mac and cargoctl keep working. A failed sign-in is a request with a missing or wrong token. Cargo keeps the time, the address and the route, never the token. Devices paired before this version still use the shared token. Pair them again, then rotate the shared token to retire it.")
+
+            section("Calendar feed")
+            row("Feed", [copyCalendarLinkButton, newCalendarLinkButton, turnOffCalendarButton])
+            // Subscribe and Calendar Subscription are Apple Calendar's own menu words, not Cargo terms.
+            note("Subscribe in Apple Calendar (File, New Calendar Subscription) to see episodes of followed series and digital releases of Watchlist movies. The link holds its own read-only token, apart from the device tokens. Anyone with the link can read the titles. New link stops the old one, Turn off stops the feed.") // cargo-lint:allow retired-term
+
+            section("Connect to another Cargo")
+            tailscalePopup.addItem(withTitle: "Tailscale servers…")
+            tailscalePopup.target = self
+            tailscalePopup.action = #selector(tailscaleServerSelected)
+            row("Auto-find", [tailscalePopup, findTailscaleButton])
+            row("Resident address", serverURLField)
+            note("Paste the resident's pairing link here and press Connect; it fills the address and token.")
+            row("Client name", clientNameField)
+            row("Token", [remoteTokenField, connectClientButton, disconnectClientButton])
+            row("Status", clientStatusLabel)
+            row("Clients", clientsLabel)
+            note("This is the same Cargo app in client mode. The resident remains the source of truth and holds Put.io, Chill, metadata, subtitle, and library credentials. This device only needs the resident token and network access; use one resident and as many trusted client devices as needed.")
+            row(nil, statusLabel)
+
         }
-        scopePopup.target = self
-        scopePopup.action = #selector(scopeChanged)
-        row("Network", scopePopup)
-        row("Endpoint", endpointLabel)
-        row("Shared token", [tokenLabel, rotateTokenButton])
-        row("Still in use by", sharedTokenUsersLabel)
-        row("Failed sign-ins", failedSignInsLabel)
-        note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall. Off refuses every other device. Cargo on this Mac and cargoctl keep working. A failed sign-in is a request with a missing or wrong token. Cargo keeps the time, the address and the route, never the token. Devices paired before this version still use the shared token. Pair them again, then rotate the shared token to retire it.")
-
-        section("Pair a device")
-        row("Pairing link", copyPairingLinkButton)
-        row("Token only", copyTokenButton)
-        note("Each link or token belongs to one new device. Open the link on another Mac or iPhone, or paste it into Cargo's connection screen. Share it only with a trusted device.")
-
-        section("Paired devices")
-        row(nil, pairedDevicesStack)
-        note("Each device has its own token. Revoke cuts that device at once and leaves the others connected. Pair it again to bring it back.")
-
-        section("Calendar feed")
-        row("Feed", [copyCalendarLinkButton, newCalendarLinkButton, turnOffCalendarButton])
-        // Subscribe and Calendar Subscription are Apple Calendar's own menu words, not Cargo terms.
-        note("Subscribe in Apple Calendar (File, New Calendar Subscription) to see episodes of followed series and digital releases of Watchlist movies. The link holds its own read-only token, apart from the device tokens. Anyone with the link can read the titles. New link stops the old one, Turn off stops the feed.") // cargo-lint:allow retired-term
-
-        section("Pending Screens")
-        row("Waiting", pendingScreensStack)
-        row("Add by code", [screenCodeField, approveCodeButton])
-        note("An Apple TV shows a 6-digit code and a QR code when it asks to join. Approve it here, or scan the QR code with Cargo on a paired iPhone. The TV finds this Mac only when Network is Local network.")
-
-        section("Devices")
-        row(nil, devicesStack)
-        note("Controllers are Macs and iPhones that connect to this resident. Screens are Apple TVs that run Cargo.")
-
-        section("Screens")
-        row(nil, screensStack)
-        note("When a play command targets an offline screen, Cargo wakes the Apple TV chosen here over Companion and opens Cargo on it. Automatic matches the screen name to the Apple TV name. Pair the Apple TV below first.")
-
-        section("Apple TV pairing")
-        coordinator.appleTVPlayback.start()
-        row("Apple TV", [devicePopup, connectButton, refreshButton])
-        row("Status", connectionLabel)
-        row("Pairing PIN", [pinField, submitPINButton])
-        row(nil, disconnectButton)
-        note("Cargo discovers Apple TVs on this Mac's local network. Choose one, tap Connect, then enter the four-digit PIN shown on the TV. Pairing credentials are kept in the system Keychain.")
-
-        section("Connect to another Cargo")
-        tailscalePopup.addItem(withTitle: "Tailscale servers…")
-        tailscalePopup.target = self
-        tailscalePopup.action = #selector(tailscaleServerSelected)
-        row("Auto-find", [tailscalePopup, findTailscaleButton])
-        row("Resident address", serverURLField)
-        note("Paste the resident's pairing link here and press Connect; it fills the address and token.")
-        row("Client name", clientNameField)
-        row("Token", [remoteTokenField, connectClientButton, disconnectClientButton])
-        row("Status", clientStatusLabel)
-        row("Clients", clientsLabel)
-        note("This is the same Cargo app in client mode. The resident remains the source of truth and holds Put.io, Chill, metadata, subtitle, and library credentials. This device only needs the resident token and network access; use one resident and as many trusted client devices as needed.")
-        row(nil, statusLabel)
 
         NotificationCenter.default.addObserver(
             self,

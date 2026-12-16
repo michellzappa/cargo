@@ -2,7 +2,7 @@ import AppKit
 import CargoRemoteKit
 import HouseKit
 
-/// Settings > Services: the streaming services mz has.
+/// Settings > My services: the streaming services mz has.
 final class ServicesPage: CargoPage {
     private let servicesStack = NSStackView()
     private var controls: [(providerID: Int, name: String, check: NSButton)] = []
