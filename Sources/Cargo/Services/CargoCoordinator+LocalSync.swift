@@ -88,12 +88,21 @@ extension CargoCoordinator {
     func processLocalSync(remoteFileID: Int) async {
         defer { refreshInboxListing() }
         guard let jobIndex = state.localJobs.firstIndex(where: { $0.remoteFileID == remoteFileID }),
-              state.localJobs[jobIndex].status == .queued,
-              LibraryOrganizer.isMediaFile(named: state.localJobs[jobIndex].name) else {
+              state.localJobs[jobIndex].status == .queued else {
             return
         }
 
         let jobName = state.localJobs[jobIndex].name
+
+        // Put.io calls a DVD .vob a video, so it gets a job. Fail it with the
+        // reason: a silent return leaves it at Waiting forever.
+        guard LibraryOrganizer.isMediaFile(named: jobName) else {
+            let type = URL(fileURLWithPath: jobName).pathExtension.uppercased()
+            let message = "Cargo can’t use \(type.isEmpty ? "this file type" : "\(type) files"). Get an MKV or MP4 release."
+            updateLocalJob(at: jobIndex, status: .failed, progress: 0, destination: nil, errorMessage: message)
+            recordHistory(kind: .failure, title: "Download skipped", detail: "\(jobName): \(message)")
+            return
+        }
 
         guard let rootURL = libraryRootURL() else {
             let message: String
