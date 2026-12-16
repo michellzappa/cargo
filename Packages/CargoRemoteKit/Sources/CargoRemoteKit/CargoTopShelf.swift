@@ -314,6 +314,9 @@ public struct CargoTopShelfItem: Codable, Equatable, Identifiable, Sendable {
 public struct CargoTopShelfCache: Codable, Equatable, Sendable {
     public static let maxItems = 20
     public static let recentlyAddedLimit = 12
+    /// tvOS draws the sections side by side in one row, so a long first section
+    /// hides Recently Added off screen.
+    public static let continueWatchingLimit = 2
     public static let appGroup = "group.app.cargo.CargoTVOS"
 
     public var items: [CargoTopShelfItem]
@@ -327,7 +330,8 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
     /// Order: playing or paused titles, Continue Watching, Recently Added. Each
     /// item gets the section of its list. One item per title (the first wins).
     /// Items without an https poster drop out. A backdrop that is not https
-    /// is removed. At most `maxItems`.
+    /// is removed. Continue Watching holds `continueWatchingLimit` titles; a title
+    /// past it may still show as Recently Added. At most `maxItems`.
     public static func ordered(nowPlaying: [CargoTopShelfItem], continueWatching: [CargoTopShelfItem], recentlyAdded: [CargoTopShelfItem]) -> [CargoTopShelfItem] {
         func isHTTPS(_ url: URL) -> Bool { url.scheme?.lowercased() == "https" }
         let staged = (nowPlaying + continueWatching).map { ($0, CargoTopShelfSection.continueWatching) }
@@ -335,6 +339,7 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
         var seen = Set<String>()
         var result: [CargoTopShelfItem] = []
         for (staged, section) in staged {
+            if section == .continueWatching, result.count == continueWatchingLimit { continue }
             guard isHTTPS(staged.posterURL), seen.insert(staged.libraryItemID).inserted else { continue }
             var item = staged
             item.section = section

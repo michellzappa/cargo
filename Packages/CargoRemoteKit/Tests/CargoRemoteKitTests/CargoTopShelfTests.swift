@@ -31,12 +31,16 @@ final class CargoTopShelfTests: XCTestCase {
             recentlyAdded: [item("c"), item("d"), item("e", poster: "http://example.com/e.jpg")]
         )
         XCTAssertEqual(result.map(\.libraryItemID), ["b", "a", "c", "d"])
+        XCTAssertEqual(result.map(\.section), [.continueWatching, .continueWatching, .recentlyAdded, .recentlyAdded])
         XCTAssertEqual(result.first?.episode, 2)
     }
 
     func testCacheLimit() {
         let many = (0..<30).map { item("t\($0)") }
-        XCTAssertEqual(CargoTopShelfCache.ordered(nowPlaying: [], continueWatching: many, recentlyAdded: []).count, 20)
+        XCTAssertEqual(CargoTopShelfCache.ordered(nowPlaying: [], continueWatching: [], recentlyAdded: many).count, 20)
+        let both = CargoTopShelfCache.ordered(nowPlaying: [], continueWatching: many, recentlyAdded: many)
+        XCTAssertEqual(both.filter { $0.section == .continueWatching }.map(\.libraryItemID), ["t0", "t1"])
+        XCTAssertEqual(both.first { $0.section == .recentlyAdded }?.libraryItemID, "t2")
     }
 
     func testCacheStoreRoundTrip() throws {
