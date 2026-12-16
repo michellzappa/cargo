@@ -173,7 +173,10 @@ struct CargoIOSMoviePlayerView: View {
     @State private var healthMonitor: CargoPlaybackHealthMonitor?
     @State private var skipPlayback = CargoSkipPlayback()
     @State private var subtitleGroup: AVMediaSelectionGroup?
-    @State private var subtitleTracks: [CargoIOSSubtitleTrack] = []
+    /// The names of the subtitle group, in its order.
+    @State private var subtitleNames: [String] = []
+    /// The selected subtitle, `sub-<index>`, or nil when subtitles are off.
+    @State private var selectedSubtitle: String?
     @State private var audioGroup: AVMediaSelectionGroup?
     @State private var selectedAudio: AVMediaSelectionOption?
     @State private var ready = false
@@ -343,7 +346,15 @@ struct CargoIOSMoviePlayerView: View {
             resumesAfterSearch = false
         }) {
             CargoSubtitleSearchView(
-                service: model.subtitleSearchService(for: session),
+                choices: CargoSubtitleChoice.make(
+                    names: subtitleNames,
+                    selectedID: CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: player?.currentItem)
+                ),
+                onChoose: { trackID in
+                    selectSubtitle(trackID: trackID)
+                    showsSubtitleSearch = false
+                },
+                service: canSearchSubtitles ? model.subtitleSearchService(for: session) : nil,
                 onSaved: { saved, _ in useSavedSubtitle(saved) },
                 onCancel: { showsSubtitleSearch = false }
             )
@@ -505,7 +516,7 @@ struct CargoIOSMoviePlayerView: View {
         return CargoSubtitleSearch.canSearch(libraryItemID: request.itemID)
     }
 
-    /// System default, Off and the tracks of the stream, then Search Subtitles (cargo#481).
+    /// System default, Off and every subtitle by name, then All Subtitles (cargo#481).
     private func subtitleMenu(_ group: AVMediaSelectionGroup?) -> some View {
         Menu {
             if let group {
@@ -516,15 +527,18 @@ struct CargoIOSMoviePlayerView: View {
                     subtitlePreferenceLabel("Off", selected: subtitlePreference == .off)
                 }
                 .disabled(!group.allowsEmptySelection)
-                ForEach(subtitleTracks) { track in
-                    Button { chooseSubtitlePreference(.language(track.languageCode)) } label: {
-                        subtitlePreferenceLabel(track.title, selected: subtitlePreference == .language(track.languageCode))
+                ForEach(CargoSubtitleChoice.make(names: subtitleNames, selectedID: selectedSubtitle)) { choice in
+                    Button { selectSubtitle(trackID: choice.id) } label: {
+                        subtitlePreferenceLabel(
+                            [choice.title, choice.detail].compactMap { $0 }.joined(separator: CargoSubtitleFiles.nameSeparator),
+                            selected: choice.isSelected && subtitlePreference != .system
+                        )
                     }
                 }
             }
             if canSearchSubtitles {
                 Divider()
-                Button(CargoSubtitleSearch.menuTitle, systemImage: CargoSubtitleSearch.symbol, action: openSubtitleSearch)
+                Button(CargoSubtitleSearch.allTitle, systemImage: CargoSubtitleSearch.symbol, action: openSubtitleSearch)
                     .disabled(!ready || reloadingForSubtitle)
             }
             if UIAccessibility.isClosedCaptioningEnabled {
@@ -554,6 +568,8 @@ struct CargoIOSMoviePlayerView: View {
     private func useSubtitle(language: String) {
         if let code = CargoPlaybackSubtitlePreference.languageCode(from: language) {
             subtitlePreferenceValue = CargoPlaybackSubtitlePreference.language(code).storageValue
+            // A new download comes first in its language. An earlier pick must not win over it.
+            CargoSubtitleChoiceMemory.remember(nil, for: subtitleChoiceKey)
         }
         let position = player?.currentTime().seconds ?? playhead
         reloadingForSubtitle = true
@@ -718,7 +734,7 @@ struct CargoIOSMoviePlayerView: View {
             durationSeconds: duration,
             subtitleTrackID: CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: item),
             audioTrackID: CargoScreenTracks.selectedAudioID(in: audioGroup, item: item),
-            subtitleTracks: CargoScreenTracks.subtitleTracks(in: subtitleGroup),
+            subtitleTracks: CargoScreenTracks.subtitleTracks(in: subtitleGroup, names: subtitleNames),
             audioTracks: CargoScreenTracks.audioTracks(in: audioGroup),
             failure: failure,
             sleepTimer: sleepTimer
@@ -749,6 +765,17 @@ struct CargoIOSMoviePlayerView: View {
         let preference = CargoPlaybackSubtitlePreference.languageCode(from: option.extendedLanguageTag)
             .map(CargoPlaybackSubtitlePreference.language) ?? .system
         subtitlePreferenceValue = preference.storageValue
+        selectedSubtitle = trackID
+        if let index = group.options.firstIndex(of: option), subtitleNames.indices.contains(index) {
+            CargoSubtitleChoiceMemory.remember(subtitleNames[index], for: subtitleChoiceKey)
+        }
+    }
+
+    private var subtitleChoiceKey: String {
+        CargoSubtitleChoiceMemory.key(
+            itemID: request?.itemID ?? model.libraryItemID(forPlayback: session) ?? session.title,
+            season: session.season, episode: session.episode
+        )
     }
 
     private func selectAudio(trackID: String) {
@@ -793,12 +820,21 @@ struct CargoIOSMoviePlayerView: View {
 
     private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
         let group = try? await asset.loadMediaSelectionGroup(for: .legible)
+        var names: [String] = []
+        if let group { names = await CargoScreenTracks.names(of: group) }
         guard !Task.isCancelled else { return }
         subtitleGroup = group
-        subtitleTracks = Self.subtitleTracks(in: group)
+        subtitleNames = names
         if subtitlePreference != .system, let group {
             applySubtitlePreference(subtitlePreference, to: item, in: group, allowAccessibilityOverride: false)
+            // The exact pick for this title wins over the first track of the language.
+            if subtitlePreference != .off, !UIAccessibility.isClosedCaptioningEnabled,
+               let name = CargoSubtitleChoiceMemory.name(for: subtitleChoiceKey),
+               let index = names.firstIndex(of: name), group.options.indices.contains(index) {
+                item.select(group.options[index], in: group)
+            }
         }
+        selectedSubtitle = CargoScreenTracks.selectedSubtitleID(in: group, item: item)
     }
 
     private func checkpointPosition() -> Double? {
@@ -840,6 +876,7 @@ struct CargoIOSMoviePlayerView: View {
         // AVPlayerItem.mediaSelectionDidChangeNotification reports a selection
         // change but not its source. Persist only this explicit menu action.
         subtitlePreferenceValue = preference.storageValue
+        CargoSubtitleChoiceMemory.remember(nil, for: subtitleChoiceKey)
         guard let item = player?.currentItem, let subtitleGroup else { return }
         applySubtitlePreference(
             preference,
@@ -847,6 +884,7 @@ struct CargoIOSMoviePlayerView: View {
             in: subtitleGroup,
             allowAccessibilityOverride: true
         )
+        selectedSubtitle = CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: item)
     }
 
     private func applySubtitlePreference(
@@ -884,19 +922,6 @@ struct CargoIOSMoviePlayerView: View {
             Label(title, systemImage: "checkmark")
         } else {
             Text(title)
-        }
-    }
-
-    private static func subtitleTracks(in group: AVMediaSelectionGroup?) -> [CargoIOSSubtitleTrack] {
-        guard let group else { return [] }
-        var seenLanguages = Set<String>()
-        return group.options.compactMap { option in
-            guard let languageCode = CargoPlaybackSubtitlePreference.languageCode(from: option.extendedLanguageTag),
-                  seenLanguages.insert(languageCode).inserted
-            else {
-                return nil
-            }
-            return CargoIOSSubtitleTrack(languageCode: languageCode, title: option.displayName)
         }
     }
 
@@ -986,13 +1011,6 @@ struct CargoIOSMoviePlayerView: View {
             message: message
         ))
     }
-}
-
-private struct CargoIOSSubtitleTrack: Identifiable {
-    let languageCode: String
-    let title: String
-
-    var id: String { languageCode }
 }
 
 private struct CargoAVKitMoviePlayer: UIViewControllerRepresentable {

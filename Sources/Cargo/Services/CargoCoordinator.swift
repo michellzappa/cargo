@@ -149,6 +149,8 @@ final class CargoCoordinator {
     /// App Group container.
     var nowPlayingWidgetWriter: CargoNowPlayingWidgetWriter?
     let subtitles = SubtitleService()
+    /// The results of the last subtitle searches by file ID, to name a download. Memory only.
+    var subtitleCandidates: [Int: CargoSubtitleCandidate] = [:]
     let appleTVPlayback: AppleTVPlaybackService
     /// tvOS screens the resident remembers, persisted in state.json.
     let knownScreens: CargoKnownScreens

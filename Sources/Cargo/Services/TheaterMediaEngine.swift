@@ -1,4 +1,5 @@
 import CryptoKit
+import CargoRemoteKit
 import Foundation
 import os
 
@@ -506,7 +507,10 @@ actor TheaterMediaEngine {
                         source: .embedded,
                         localPath: nil,
                         streamIndex: index,
-                        originalExtension: "vtt"
+                        originalExtension: "vtt",
+                        detail: "in video",
+                        isHearingImpaired: (stream["disposition"] as? [String: Any])?["hearing_impaired"] as? Int == 1
+                            || title?.uppercased().contains("SDH") == true
                     ))
                 default:
                     break
@@ -549,38 +553,51 @@ actor TheaterMediaEngine {
         return tracks
     }
 
+    /// The subtitle files of a video: beside it and in a Subs folder (`CargoSubtitleFiles`).
+    /// Full tracks come before forced ones, and the newest file before the older ones, so a
+    /// screen that picks by language takes the one the person downloaded last.
     nonisolated static func discoverSidecarSubtitles(for videoURL: URL) -> [TheaterSubtitleTrack] {
         let directory = videoURL.deletingLastPathComponent()
         let stem = videoURL.deletingPathExtension().lastPathComponent
-        let siblings = (try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )) ?? []
+        func contents(_ folder: URL) -> [URL] {
+            (try? FileManager.default.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            )) ?? []
+        }
+        let siblings = contents(directory)
+        let otherVideos = siblings
+            .filter { $0.lastPathComponent != videoURL.lastPathComponent && LibraryOrganizer.isMediaFile(named: $0.lastPathComponent) }
+            .map { $0.deletingPathExtension().lastPathComponent }
+        let folders = siblings.filter { CargoSubtitleFiles.folderNames.contains($0.lastPathComponent.lowercased()) }
+        let matching = (siblings + folders.flatMap(contents)).filter { url in
+            CargoSubtitleFiles.extensions.contains(url.pathExtension.lowercased())
+                && CargoSubtitleFiles.belongs(
+                    subtitle: url.deletingPathExtension().lastPathComponent, toVideo: stem, otherVideos: otherVideos
+                )
+        }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
 
-        let supportedExts: Set<String> = ["srt", "vtt"]
-        let matching = siblings.filter { url in
-            let ext = url.pathExtension.lowercased()
-            guard supportedExts.contains(ext) else { return false }
-            let name = url.deletingPathExtension().lastPathComponent
-            return name == stem || name.hasPrefix(stem + ".")
-        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-
-        return matching.enumerated().map { index, url in
-            let name = url.deletingPathExtension().lastPathComponent
-            let suffix = name.count > stem.count ? String(name.dropFirst(stem.count + 1)) : ""
-            let lang = isoLanguage(from: suffix.isEmpty ? "en" : suffix)
-            let label = suffix.isEmpty ? "Subtitles" : subtitleLabel(language: suffix, title: nil, fallback: suffix.uppercased())
-            return TheaterSubtitleTrack(
+        let found = matching.enumerated().map { index, url in
+            let described = CargoSubtitleFiles.describe(subtitle: url.deletingPathExtension().lastPathComponent, video: stem)
+            let track = TheaterSubtitleTrack(
                 id: "side-\(index)",
-                label: label,
-                language: lang,
+                label: CargoSubtitleFiles.languageLabel(described),
+                language: described.language,
                 source: .sidecar,
                 localPath: url.path,
                 streamIndex: nil,
-                originalExtension: url.pathExtension.lowercased()
+                originalExtension: url.pathExtension.lowercased(),
+                detail: url.lastPathComponent,
+                isHearingImpaired: described.isHearingImpaired
             )
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            return (track: track, forced: described.isForced, modified: modified ?? .distantPast)
         }
+        return found.sorted { first, second in
+            if first.forced != second.forced { return !first.forced }
+            return first.modified > second.modified
+        }.map(\.track)
     }
 
     func webVTTData(for track: TheaterSubtitleTrack, videoURL: URL, token: String, itemIndex: Int = 0) async -> Data? {

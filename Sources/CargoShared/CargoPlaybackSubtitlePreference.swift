@@ -1,5 +1,30 @@
 import Foundation
 
+/// The exact subtitle a person picked for one title, by the name Cargo gave it. The
+/// language preference cannot tell two English tracks apart.
+enum CargoSubtitleChoiceMemory {
+    static let storageKey = "cargo.playback.subtitleChoices"
+    static let limit = 200
+
+    static func key(itemID: String, season: Int?, episode: Int?) -> String {
+        [itemID, season.map(String.init) ?? "", episode.map(String.init) ?? ""].joined(separator: "|")
+    }
+
+    static func name(for key: String, defaults: UserDefaults = .standard) -> String? {
+        (defaults.dictionary(forKey: storageKey) as? [String: String])?[key]
+    }
+
+    /// Nil forgets the pick, so the language preference decides again.
+    static func remember(_ name: String?, for key: String, defaults: UserDefaults = .standard) {
+        var choices = (defaults.dictionary(forKey: storageKey) as? [String: String]) ?? [:]
+        choices[key] = name
+        while choices.count > limit, let other = choices.keys.first(where: { $0 != key }) {
+            choices[other] = nil
+        }
+        defaults.set(choices, forKey: storageKey)
+    }
+}
+
 /// A platform-neutral subtitle preference that iOS and a future tvOS player can share.
 ///
 /// The stored language is a primary BCP 47 language subtag, such as `en` or `fr`.

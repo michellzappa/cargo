@@ -527,10 +527,11 @@ The players search OpenSubtitles through the resident (#481): `POST /v1/subtitle
 `/v1/subtitles/get` (`CargoSubtitleSearch.swift` in CargoRemoteKit, `CargoCoordinator+SubtitleSearch.swift`).
 The target is a playback session or a Library ID with season and episode. The list call is
 `searchSubtitles` in EasySubsKit (`../easysubs`), so a change there merges in that repo first. The pick
-lands next to the media file as `<name>.<code>.srt`; the code must be in `SubtitleLanguage.common`. A
+lands next to the media file as `<name>.<code>[.sdh].<release>.srt` (`CargoSubtitleFiles.downloadName`; the resident
+keeps the release names of the last searches in `subtitleCandidates`); the code must be in `SubtitleLanguage.common`. A
 running HLS session cannot add a rendition, so the player saves the language as its subtitle choice and
 opens a new session at the same position through the recovery path (`onReload`, not counted in
-`maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts Search Subtitles in
+`maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts All Subtitles in
 the transport bar, because the system owns its Subtitles menu. `cargoctl subtitles search|get` and MCP
 `cargo_subtitles` read the same routes. The iPhone remote searches by the Library ID, season and episode of
 the screen's player state and sends the player command `useSubtitle(language)`; the screen saves the language
@@ -540,6 +541,15 @@ and reloads through the same path (#523, `cargoctl player <screen> use-subtitle 
 `cargoctl subtitles best`, `cargo_subtitles` action `best` and old app builds call it. The players have no
 one-tap button: its icon was the system Subtitles icon, and it picked a result without a list. The players
 show the list (Search Subtitles) only. Do not add the button back.
+
+Which files are subtitles of a video, their language and their order are `CargoSubtitleFiles` (CargoRemoteKit,
+pure, unit tested). The master playlist names each rendition "<language> · <file name or in video>".
+AVFoundation's `displayName` and the system Subtitles menu show the language only (plus SDH or Forced from
+CHARACTERISTICS and FORCED), never NAME: checked on 2026-12-16. So the players read NAME from
+`commonMetadata` (`CargoScreenTracks.names`) and show their own list, `CargoSubtitleSearchView`: Off and every
+track, then the downloads. A new label rule needs no player change. The exact pick per title is
+`CargoSubtitleChoiceMemory`; a download forgets it, and the newest file wins its language. Theater viewers get
+`label` only, never `detail`, which holds a file name.
 
 ## Digest and tonight
 

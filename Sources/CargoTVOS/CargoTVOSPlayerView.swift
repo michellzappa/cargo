@@ -325,9 +325,9 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
-    /// The transport bar action, or nil when this title has no search.
+    /// The transport bar action, or nil when this title has no subtitle and no search.
     private var searchSubtitlesAction: (() -> Void)? {
-        guard subtitleSearch != nil, !reloadingForSubtitle else { return nil }
+        guard subtitleSearch != nil || !controller.subtitleNames.isEmpty, !reloadingForSubtitle else { return nil }
         return { openSubtitleSearch() }
     }
 
@@ -366,8 +366,15 @@ struct CargoTVOSPlayerView: View {
             if resumesAfterSearch, !reloadingForSubtitle { controller.resume() }
             resumesAfterSearch = false
         }) {
-            if let subtitleSearch {
+            if subtitleSearch != nil || !controller.subtitleNames.isEmpty {
                 CargoSubtitleSearchView(
+                    choices: CargoSubtitleChoice.make(
+                        names: controller.subtitleNames, selectedID: controller.selectedSubtitleID
+                    ),
+                    onChoose: { trackID in
+                        controller.selectSubtitle(trackID: trackID)
+                        showsSubtitleSearch = false
+                    },
                     service: subtitleSearch,
                     onSaved: { saved, _ in useSavedSubtitle(saved) },
                     onCancel: { showsSubtitleSearch = false }
@@ -457,9 +464,10 @@ struct CargoTVOSPlayerView: View {
     }
 
     private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
-        let group = try? await asset.loadMediaSelectionGroup(for: .legible)
+        guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return }
+        let names = await CargoScreenTracks.names(of: group)
         guard !Task.isCancelled else { return }
-        if let group { controller.configureSubtitles(group, for: item) }
+        controller.configureSubtitles(group, names: names, for: item)
     }
 
     private func seekAndPlay() async {

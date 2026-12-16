@@ -1,9 +1,9 @@
 ---
 id: 2026-12-16-one-subtitle-search
 date: 2026-12-16
-kind: removed
+kind: improved
 platforms: [ios, tv]
 refs: [cargo#525, cargo#481]
 ---
 
-**Subtitles always come with a list.** The players no longer have Get Best Subtitle. Search Subtitles shows every result, and you pick one.
+**Every subtitle in one list.** All Subtitles shows each subtitle file by name and each track in the video, then the downloads. Downloads keep earlier ones. Get Best Subtitle is gone.

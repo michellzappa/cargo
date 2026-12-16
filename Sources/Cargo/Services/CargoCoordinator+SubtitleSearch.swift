@@ -50,17 +50,22 @@ extension CargoCoordinator {
                     hearingImpaired: candidate.hearingImpaired
                 )
             }
+            for candidate in results { subtitleCandidates[candidate.fileID] = candidate }
             return answer(results, reason: results.isEmpty ? OpenSubtitlesError.noMatch.localizedDescription : nil)
         } catch {
             return answer([], reason: error.localizedDescription)
         }
     }
 
-    /// Downloads one result and saves it next to the media file as `<name>.<language>.srt`,
-    /// the folder Fetch Subtitles writes to. Every screen gets it on the next play.
+    /// Downloads one result and saves it next to the media file, the folder Fetch Subtitles
+    /// writes to. Each release gets its own file name. Every screen gets it on the next play.
     func getSubtitle(video: URL, fileID: Int, language requested: String?) async throws -> CargoSubtitleGetResult {
         let language = try subtitleSearchLanguage(requested)
-        guard let name = CargoSubtitleSearch.sidecarName(forMediaFile: video.lastPathComponent, language: language) else {
+        let candidate = subtitleCandidates[fileID]
+        guard let name = CargoSubtitleFiles.downloadName(
+            forMediaFile: video.lastPathComponent, language: language, releaseName: candidate?.releaseName,
+            hearingImpaired: candidate?.hearingImpaired ?? false, fileID: fileID
+        ) else {
             throw CargoRemoteAPIError.badRequest("Cargo cannot name a subtitle for this file.")
         }
         let credentials = openSubtitlesCredentials

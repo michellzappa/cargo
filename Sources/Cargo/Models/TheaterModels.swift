@@ -275,6 +275,10 @@ struct TheaterSubtitleTrack: Codable, Equatable, Identifiable, Sendable {
     /// Stream index inside the video container for embedded text tracks.
     let streamIndex: Int?
     let originalExtension: String
+    /// What tells this track from another of the same language: the file name, or "in video".
+    /// The players show it. Theater viewers never get it.
+    var detail: String? = nil
+    var isHearingImpaired: Bool? = nil
 }
 
 struct TheaterMediaProbe: Equatable, Sendable {

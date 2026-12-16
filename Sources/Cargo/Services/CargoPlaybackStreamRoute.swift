@@ -197,13 +197,18 @@ struct CargoPlaybackStreamRoute: Sendable {
         var lines = ["#EXTM3U", previews == nil ? "#EXT-X-VERSION:3" : "#EXT-X-VERSION:4"]
         let variant = record.hlsVariant?.streamInfAttributes ?? ""
         if !record.subtitleTracks.isEmpty {
-            for track in record.subtitleTracks {
-                let name = track.label
-                    .replacingOccurrences(of: "\\", with: "\\\\")
-                    .replacingOccurrences(of: "\"", with: "\\\"")
+            // AVFoundation shows the language only, so the players read this name for their own list.
+            let names = CargoSubtitleFiles.uniqueNames(record.subtitleTracks.map { track in
+                [track.label, track.detail].compactMap { $0 }.joined(separator: CargoSubtitleFiles.nameSeparator)
+            })
+            for (track, name) in zip(record.subtitleTracks, names) {
+                // This is how a system menu can say "English SDH".
+                let characteristics = track.isHearingImpaired == true
+                    ? ",CHARACTERISTICS=\"public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound\""
+                    : ""
                 let language = track.language.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
                 lines.append(
-                    "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",NAME=\"\(name)\",LANGUAGE=\"\(language)\",DEFAULT=NO,AUTOSELECT=YES,URI=\"/v1/playback/stream/subtitles/\(track.id).m3u8?session=\(record.id)\""
+                    "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",NAME=\"\(name)\",LANGUAGE=\"\(language)\",DEFAULT=NO,AUTOSELECT=YES\(characteristics),URI=\"/v1/playback/stream/subtitles/\(track.id).m3u8?session=\(record.id)\""
                 )
             }
             lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000\(variant),SUBTITLES=\"captions\"")

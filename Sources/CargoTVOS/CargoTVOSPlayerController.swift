@@ -15,6 +15,8 @@ final class CargoTVOSPlayerController {
     let skipPlayback = CargoSkipPlayback()
     var subtitleGroup: AVMediaSelectionGroup?
     var audioGroup: AVMediaSelectionGroup?
+    /// The names of the subtitle group, in its order.
+    var subtitleNames: [String] = []
     var isReady = false
     var completed = false
     var failure: String?
@@ -120,13 +122,18 @@ final class CargoTVOSPlayerController {
         rememberSubtitleSelection(option)
     }
 
-    func configureSubtitles(_ group: AVMediaSelectionGroup, for item: AVPlayerItem) {
+    func configureSubtitles(_ group: AVMediaSelectionGroup, names: [String], for item: AVPlayerItem) {
+        subtitleNames = names
         subtitleGroup = group
         let preference = CargoPlaybackSubtitlePreference(
             storageValue: UserDefaults.standard.string(forKey: CargoPlaybackSubtitlePreference.storageKey)
         )
         if preference == .off, group.allowsEmptySelection {
             item.select(nil, in: group)
+        } else if preference != .off,
+                  let name = CargoSubtitleChoiceMemory.name(for: choiceKey),
+                  let index = names.firstIndex(of: name), group.options.indices.contains(index) {
+            item.select(group.options[index], in: group)
         } else if preference != .off {
             let preferredLanguage: String? = if case let .language(code) = preference { code } else { nil }
             let languages = [preferredLanguage].compactMap { $0 }
@@ -148,6 +155,8 @@ final class CargoTVOSPlayerController {
     /// Saves a language as the subtitle choice, so the next player selects its track.
     func preferSubtitleLanguage(_ tag: String) {
         guard let code = CargoPlaybackSubtitlePreference.languageCode(from: tag) else { return }
+        // A new download comes first in its language. An earlier pick must not win over it.
+        CargoSubtitleChoiceMemory.remember(nil, for: choiceKey)
         UserDefaults.standard.set(
             CargoPlaybackSubtitlePreference.language(code).storageValue, forKey: CargoPlaybackSubtitlePreference.storageKey
         )
@@ -161,6 +170,10 @@ final class CargoTVOSPlayerController {
         } else {
             preference = .off
         }
+        let index = selected.flatMap { subtitleGroup?.options.firstIndex(of: $0) }
+        CargoSubtitleChoiceMemory.remember(
+            index.flatMap { subtitleNames.indices.contains($0) ? subtitleNames[$0] : nil }, for: choiceKey
+        )
         UserDefaults.standard.set(preference.storageValue, forKey: CargoPlaybackSubtitlePreference.storageKey)
     }
 
@@ -170,7 +183,13 @@ final class CargoTVOSPlayerController {
         item.select(option, in: group)
     }
 
-    var subtitleTracks: [CargoRemotePlaybackSubtitleTrack] { CargoScreenTracks.subtitleTracks(in: subtitleGroup) }
+    var subtitleTracks: [CargoRemotePlaybackSubtitleTrack] {
+        CargoScreenTracks.subtitleTracks(in: subtitleGroup, names: subtitleNames)
+    }
+
+    private var choiceKey: String {
+        CargoSubtitleChoiceMemory.key(itemID: itemID, season: session.season, episode: session.episode)
+    }
 
     var audioTracks: [CargoRemotePlayerAudioTrack] { CargoScreenTracks.audioTracks(in: audioGroup) }
 
