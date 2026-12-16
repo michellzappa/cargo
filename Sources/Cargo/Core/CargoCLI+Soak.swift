@@ -115,7 +115,11 @@ extension CargoCLI {
             probes += 1
             let probe = await TheaterMediaEngine.shared.probe(fileURL: url)
             let facts = probe.mediaFacts(pathExtension: url.pathExtension)
-            guard let plan = CargoStreamPlan.decide(facts, capabilities: client.capabilities, ffmpegAvailable: ffmpeg) else {
+            guard let plan = CargoStreamPlan.decide(
+                facts, capabilities: client.capabilities,
+                hasSidecarSubtitles: !TheaterMediaEngine.discoverSidecarSubtitles(for: url).isEmpty,
+                ffmpegAvailable: ffmpeg
+            ) else {
                 continue
             }
             let mode = CargoPlaybackSoak.modeName(plan.video)

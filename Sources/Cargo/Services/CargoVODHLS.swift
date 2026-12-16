@@ -101,13 +101,17 @@ enum CargoVODPlanner {
     /// True when the first play of the file uses the key-frame index: Cargo
     /// copies its video into HLS for an older client (H.264) or for a current
     /// iPhone or Apple TV (H.264, HEVC and Dolby Vision). A native file with sidecar
-    /// subtitles also goes through HLS. The pre-scan does not look for
-    /// sidecars, so it leaves that case to the first play.
-    static func needsKeyframeIndex(pathExtension: String, probe: TheaterMediaProbe) -> Bool {
+    /// subtitles also goes through HLS. The caller says whether the
+    /// file has sidecar subtitles (cargo#196).
+    static func needsKeyframeIndex(
+        pathExtension: String, probe: TheaterMediaProbe, hasSidecarSubtitles: Bool = false
+    ) -> Bool {
         let facts = probe.mediaFacts(pathExtension: pathExtension)
         let clients: [CargoPlaybackCapabilities?] = [nil, .appleDevice]
         return clients.contains { capabilities in
-            let video = CargoStreamPlan.decide(facts, capabilities: capabilities)?.video
+            let video = CargoStreamPlan.decide(
+                facts, capabilities: capabilities, hasSidecarSubtitles: hasSidecarSubtitles
+            )?.video
             return video == .copyTS || video == .copyFMP4 || video == .copyDolbyVision
         }
     }

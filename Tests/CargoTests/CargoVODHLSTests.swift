@@ -157,6 +157,10 @@ final class CargoVODHLSTests: XCTestCase {
         XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(pathExtension: "MKV", probe: probe(video: "h264", audio: "ac3", container: "mkv")))
         // MP4 with H.264 and AAC: direct play.
         XCTAssertFalse(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mp4", probe: probe(video: "h264", audio: "aac", container: "mp4")))
+        // The same file with a subtitle beside it goes through HLS (cargo#196).
+        XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(
+            pathExtension: "mp4", probe: probe(video: "h264", audio: "aac", container: "mp4"), hasSidecarSubtitles: true
+        ))
         // MP4 with H.264 and AC-3: HLS with copied video.
         XCTAssertTrue(CargoVODPlanner.needsKeyframeIndex(pathExtension: "mp4", probe: probe(video: "h264", audio: "ac3", container: "mp4")))
         // HEVC in MKV: copied into fragmented MP4 for a current iPhone or Apple TV.

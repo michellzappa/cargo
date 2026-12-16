@@ -57,7 +57,7 @@ Cargo separates private device control, Apple TV wake, and public browser sharin
 
 You do not need Put.io or Chill to use Cargo.
 
-- **Existing local folders and video shelves:** Choose your media folder in **Settings → Library**. Cargo indexes Movies, TV Shows, and local video shelves without moving or renaming existing files, adds metadata and posters from TMDB (or frame thumbnails and durations for local video shelves), pre-scans MKV key frames, and checks file health in the background.
+- **Existing local folders and video shelves:** Choose your media folder in **Settings → Library**. Cargo indexes Movies, TV Shows, and local video shelves without moving or renaming existing files, adds metadata and posters from TMDB (or frame thumbnails and durations for local video shelves), pre-scans the key frames of each file it has to remux (also an MP4 with a subtitle file), and checks file health in the background.
 - **YouTube and extension video sources:** Search YouTube or browse Cargo's private on-resident **YouTube Discover** mix, stream any video or live stream with **Play now**, **Get** videos to the `YouTube` shelf with thumbnails and captions, or **Follow** channels for new uploads. Registered `cargo.ext.v1` extensions with `videoSources` feed the same Discover mix, Live Now row, search, and resident-relayed **Play now** (HLS proxy, MP4/WebM segmentation, and external WebVTT captions).
 - **Optional Put.io and Chill acquisition:** Find a title in Discover, your Watchlist, or Import from Link, send a release from Chill to Put.io with **Get**, let the resident download and verify it into `_Inbox`, and organize it into your Library with subtitles.
 

@@ -414,7 +414,7 @@ before the first play. The index lives in `<libraryRoot>/.cargo-cache/vod-index`
 and is not there when the library volume is not mounted. After each library scan the coordinator sends every
 video file to it, newest title first. It works one file at a time, skips a
 file with a cached index and a file that plays directly or is transcoded
-(`CargoVODPlanner.needsKeyframeIndex`), and waits while a stream plays. A
+(`CargoVODPlanner.needsKeyframeIndex`; a sidecar subtitle turns a direct file into HLS, so it is scanned), and waits while a stream plays. A
 stream that starts during a scan ends its ffprobe (`backgroundScan`), and the
 file goes back to the front of the queue. The pre-scan never joins a scan
 that playback started. A
