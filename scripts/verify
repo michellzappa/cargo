@@ -140,6 +140,12 @@ xcbuild() { xcodebuild "$@" -project Cargo.xcodeproj -derivedDataPath build/Deri
 # changes the status: the function returns the status of the tests.
 mac_tests() {
   local bundle=build/TestResults/Mac.xcresult status=0
+  # The mz-mini runner is the `ci` user with no login session. It cannot launch the test host
+  # (RunningBoard error 5), so CI there compiles the tests and the pre-push gate runs them.
+  if [[ "${CARGO_VERIFY_COMPILE_ONLY_TESTS:-}" == 1 ]]; then
+    xcbuild build-for-testing -scheme Cargo
+    return
+  fi
   rm -rf "$bundle"
   xcbuild test -scheme Cargo -resultBundlePath "$bundle" || status=$?
   if ((status != 0)); then

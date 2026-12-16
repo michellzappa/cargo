@@ -63,6 +63,10 @@ Hooks, agents and CI call it. Never copy its steps into a workflow.
   mz-mini: xcodegen, the Mac Debug build and tests, the CargoRemoteKit tests,
   the Mac Release build (Release can fail where Debug passes: `-O`, strict
   concurrency), and the iOS and tvOS builds.
+- CI on mz-mini compiles the Mac tests (`build-for-testing`, `CARGO_VERIFY_COMPILE_ONLY_TESTS=1`) and
+  does not run them: the runner is the `ci` user with no login session, and the test host cannot
+  launch there (RunningBoard error 5). The pre-push gate runs the tests. A fork PR runs them on
+  GitHub's Mac.
 - Turn on the hooks once per clone: `git config core.hooksPath .githooks`.
   They need `gitleaks` (`brew install gitleaks`). A missing tool fails.
 - CI: `checks.yml` runs `scripts/verify --only checks` on Linux for every PR
