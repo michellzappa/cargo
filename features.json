@@ -1154,8 +1154,10 @@
       },
       "refs": [
         "cargo#209",
-        "cargo#201"
-      ]
+        "cargo#201",
+        "cargo#291"
+      ],
+      "notes": "Continue Watching lists a title after 30 seconds of play, drops it 2 minutes from the end or after 7 idle days, and brings a show back with a new episode (CargoContinueWatching)."
     },
     {
       "id": "get-release",

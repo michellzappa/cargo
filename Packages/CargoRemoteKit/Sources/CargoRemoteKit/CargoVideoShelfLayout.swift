@@ -43,6 +43,16 @@ public struct CargoVideoShelfVideo: Equatable, Identifiable, Sendable {
 
     /// The video started and can resume.
     public var isStarted: Bool { progress != nil && !isWatched }
+
+    /// The video belongs in the Continue Watching row (`CargoContinueWatching`).
+    public func isContinuing(now: Date) -> Bool {
+        guard isStarted, let progress, let lastPlayedAt,
+              !CargoContinueWatching.isIdle(since: lastPlayedAt, now: now) else { return false }
+        guard let length = durationSeconds.map(Double.init), length > 0 else { return true }
+        let position = progress * length
+        return position >= CargoContinueWatching.minimumSeconds
+            && !CargoContinueWatching.isAtEnd(position: position, duration: length)
+    }
 }
 
 /// The sort and filter bar of a video grid: Newest, Oldest, Unwatched and Longest.
@@ -194,7 +204,7 @@ public enum CargoVideoShelfLayout {
         }
         var sections: [CargoVideoShelfSection<Item>] = []
 
-        let started = pairs.filter(\.video.isStarted)
+        let started = pairs.filter { $0.video.isContinuing(now: now) }
             .sorted { ($0.video.lastPlayedAt ?? .distantPast) > ($1.video.lastPlayedAt ?? .distantPast) }
         if !started.isEmpty {
             sections.append(row(.continueWatching, started))

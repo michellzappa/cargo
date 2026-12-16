@@ -39,6 +39,27 @@ public struct CargoNextUp: Equatable, Sendable {
     public var resumePosition: Double? { progress?.positionSeconds }
 }
 
+/// What Continue Watching lists (cargo#291). A title that leaves the list keeps
+/// its saved position until the end rule says there is nothing left to resume.
+public enum CargoContinueWatching {
+    /// A shorter start does not put a title on the list.
+    public static let minimumSeconds: Double = 30
+    /// The most that may remain in a title that counts as finished.
+    public static let endSeconds: Double = 120
+    /// A title nobody touched for longer leaves the list.
+    public static let idleWindow: TimeInterval = 7 * 86_400
+
+    /// Two minutes or less remain, or a tenth of a short video.
+    public static func isAtEnd(position: Double, duration: Double?) -> Bool {
+        guard let duration, duration > 0 else { return false }
+        return duration - position <= min(endSeconds, duration * 0.1)
+    }
+
+    public static func isIdle(since date: Date, now: Date) -> Bool {
+        now.timeIntervalSince(date) > idleWindow
+    }
+}
+
 /// One entry per title: a saved position, or the next episode after a
 /// finished one (Up Next).
 public struct CargoContinueWatchingEntry: Identifiable, Sendable {
@@ -59,9 +80,6 @@ public struct CargoContinueWatchingEntry: Identifiable, Sendable {
 }
 
 extension CargoRemoteSnapshot {
-    /// Up Next entries stay this long after the last finished episode.
-    public static let upNextWindow: TimeInterval = 30 * 86_400
-
     /// True when a library item belongs in home Continue Watching and Top Shelf Continue Watching.
     /// YouTube videos stay out; they resume from the YouTube shelf's own Continue Watching row (cargo#535).
     public static func showsInHomeContinueWatching(_ item: CargoRemoteLibraryItem) -> Bool {
@@ -69,14 +87,21 @@ extension CargoRemoteSnapshot {
     }
 
     /// Saved positions and Up Next episodes, most recent first, one entry per title.
-    public var continueWatching: [CargoContinueWatchingEntry] {
-        let since = Date().addingTimeInterval(-Self.upNextWindow)
+    public var continueWatching: [CargoContinueWatchingEntry] { continueWatching(now: Date()) }
+
+    /// A start under 30 seconds counts for nothing here. A show comes back to the list
+    /// when a new episode arrives, because the idle time starts again.
+    public func continueWatching(now: Date) -> [CargoContinueWatchingEntry] {
+        let started = playbackProgress.filter { $0.positionSeconds >= CargoContinueWatching.minimumSeconds }
         return visibleLibrary
             .compactMap { item -> CargoContinueWatchingEntry? in
                 guard Self.showsInHomeContinueWatching(item) else { return nil }
-                let next = nextUp(for: item)
-                if next.progress != nil { return .init(libraryItem: item, nextUp: next) }
-                guard item.kind == .show, next.episode != nil, let date = next.date, date > since else { return nil }
+                let next = Self.nextUp(for: item, playbackProgress: started, personalCatalog: personalCatalog)
+                guard next.progress != nil || (item.kind == .show && next.episode != nil), let date = next.date else {
+                    return nil
+                }
+                let touched = item.kind == .show ? max(date, item.addedAt) : date
+                guard !CargoContinueWatching.isIdle(since: touched, now: now) else { return nil }
                 return .init(libraryItem: item, nextUp: next)
             }
             .sorted { ($0.nextUp.date ?? .distantPast) > ($1.nextUp.date ?? .distantPast) }
@@ -99,7 +124,7 @@ extension CargoRemoteSnapshot {
         return personalCatalog.isWatched(title, episode: episode?.personalEpisode)
     }
 
-    /// Saved positions that are valid and not within 30 seconds of the end.
+    /// Saved positions that are valid and not at the end (`CargoContinueWatching.isAtEnd`).
     public func activeProgress(itemID: String) -> [CargoRemotePlaybackProgress] {
         Self.activeProgress(itemID: itemID, in: playbackProgress)
     }
@@ -108,9 +133,7 @@ extension CargoRemoteSnapshot {
         playbackProgress.filter { progress in
             guard progress.libraryItemID == itemID,
                   progress.positionSeconds > 0, progress.positionSeconds <= 86_400 else { return false }
-            if let duration = progress.durationSeconds, duration > 0,
-               progress.positionSeconds >= duration - 30 { return false }
-            return true
+            return !CargoContinueWatching.isAtEnd(position: progress.positionSeconds, duration: progress.durationSeconds)
         }
     }
 
@@ -347,7 +370,7 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
                 }
                 return item(library, season: player.season, episode: player.episode, progress: fraction)
             }
-        let resume = snapshot.continueWatching.compactMap {
+        let resume = snapshot.continueWatching(now: now).compactMap {
             item($0.libraryItem, season: $0.season, episode: $0.episode, progress: $0.fraction ?? ($0.isUpNext ? nil : 0.01))
         }
         // A shelf with Show in All and Home off (Practice) stays out of Recently Added.
