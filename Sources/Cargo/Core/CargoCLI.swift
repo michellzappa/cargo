@@ -3395,13 +3395,17 @@ enum CargoCLI {
 
     // MARK: - Logs
 
+    /// The test host and a build in DerivedData log under the same subsystem, so a test run would
+    /// read as failed sign-ins and a missing library volume of the installed app.
+    static let logPredicate = #"subsystem == "app.cargo.Cargo" AND NOT processImagePath CONTAINS "/Build/Products/""#
+
     private static func logs(minutes: Int) throws -> String {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
         process.arguments = [
             "show", "--last", "\(max(minutes, 1))m", "--info", "--style", "compact",
-            "--predicate", #"subsystem == "app.cargo.Cargo""#
+            "--predicate", logPredicate
         ]
         process.standardOutput = pipe
         try process.run()

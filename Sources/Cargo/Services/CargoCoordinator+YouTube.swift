@@ -8,11 +8,13 @@ extension CargoCoordinator {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw YouTubeKeyError.empty }
         try keychain.saveYouTubeKey(trimmed)
+        forgetServiceCheck(CargoServiceSetup.youtube.id)
         youtubeKeySet = true
     }
 
     func removeYouTubeKey() throws {
         try keychain.deleteYouTubeKey()
+        forgetServiceCheck(CargoServiceSetup.youtube.id)
         youtubeKeySet = false
     }
 

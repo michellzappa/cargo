@@ -18,6 +18,7 @@ extension CargoCoordinator {
 
     func saveOpenSubtitlesPassword(_ password: String) throws {
         try keychain.saveOpenSubtitlesPassword(password)
+        forgetServiceCheck(CargoServiceSetup.openSubtitles.id)
         scheduleChangeNotification()
     }
 

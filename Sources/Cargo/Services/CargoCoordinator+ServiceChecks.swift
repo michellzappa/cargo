@@ -22,13 +22,24 @@ extension CargoCoordinator {
 
     func checkService(_ id: String) async {
         if serviceChecks[id]?.outcome == .running { return }
+        let generation = serviceCheckGenerations[id, default: 0]
         serviceChecks[id] = CargoServiceCheck(outcome: .running, line: "Testing\u{2026}")
+        let result: CargoServiceCheck
         do {
-            let line = try await runServiceCheck(id)
-            serviceChecks[id] = CargoServiceCheck(outcome: .passed, line: line)
+            result = CargoServiceCheck(outcome: .passed, line: try await runServiceCheck(id))
         } catch {
-            serviceChecks[id] = CargoServiceCheck(outcome: .failed, line: error.localizedDescription)
+            result = CargoServiceCheck(outcome: .failed, line: error.localizedDescription)
         }
+        // The credential changed while the test ran: this answer is about the old one.
+        guard generation == serviceCheckGenerations[id, default: 0] else { return }
+        serviceChecks[id] = result
+    }
+
+    /// Call it on every write of a credential, from any caller: Settings, `cargoctl` or a client.
+    /// The result of the old credential goes, and an open Settings page tests the new one.
+    func forgetServiceCheck(_ id: String) {
+        serviceCheckGenerations[id, default: 0] += 1
+        serviceChecks[id] = nil
     }
 
     /// Runs the test once per launch for a service that has a credential and no result yet.

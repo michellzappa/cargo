@@ -232,6 +232,8 @@ final class CargoCoordinator {
     var serviceChecks: [String: CargoServiceCheck] = [:] {
         didSet { scheduleChangeNotification() }
     }
+    /// Counts the credential changes of each service, so a test of an old credential drops its result.
+    var serviceCheckGenerations: [String: Int] = [:]
     var tmdbStatus: String? {
         didSet { scheduleChangeNotification() }
     }
@@ -619,7 +621,10 @@ final class CargoCoordinator {
         if settings.launchAtLoginEnabled != state.settings.launchAtLoginEnabled {
             try LaunchAtLogin.setEnabled(settings.launchAtLoginEnabled)
         }
+        let openSubtitlesChanged = settings.openSubtitlesAPIKey != state.settings.openSubtitlesAPIKey
+            || settings.openSubtitlesUsername != state.settings.openSubtitlesUsername
         state.settings = settings
+        if openSubtitlesChanged { forgetServiceCheck(CargoServiceSetup.openSubtitles.id) }
         state.settings.libraryCleanup.syncActiveSince(now: Date())
         try persist()
     }
