@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 import OSLog
 
@@ -58,6 +59,8 @@ actor CargoKeyframePrescan {
     private struct Stamp: Equatable {
         let size: Int64
         let mtime: Double
+        /// A sidecar subtitle turns a direct file into HLS, so a new one is a change.
+        let hasSidecar: Bool
     }
 
     private let logger = Logger(subsystem: "app.cargo.Cargo", category: "vod-hls")
@@ -150,7 +153,9 @@ actor CargoKeyframePrescan {
             return
         }
         let probe = await mediaEngine.probe(fileURL: file.url)
-        guard CargoVODPlanner.needsKeyframeIndex(pathExtension: file.url.pathExtension, probe: probe) else {
+        guard CargoVODPlanner.needsKeyframeIndex(
+            pathExtension: file.url.pathExtension, probe: probe, hasSidecarSubtitles: stamp.hasSidecar
+        ) else {
             settled[file.url.path] = stamp
             progressValue.skipped += 1
             return
@@ -178,6 +183,9 @@ actor CargoKeyframePrescan {
     private static func stamp(of url: URL) -> Stamp? {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         guard let size = values?.fileSize, let modified = values?.contentModificationDate else { return nil }
-        return Stamp(size: Int64(size), mtime: modified.timeIntervalSince1970)
+        // Only a container that can play direct depends on its sidecars.
+        let hasSidecar = CargoStreamPlan.nativeContainers.contains(url.pathExtension.lowercased())
+            && !TheaterMediaEngine.discoverSidecarSubtitles(for: url).isEmpty
+        return Stamp(size: Int64(size), mtime: modified.timeIntervalSince1970, hasSidecar: hasSidecar)
     }
 }
