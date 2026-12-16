@@ -446,7 +446,8 @@ final class CargoClientModel {
     func startPlayback(_ target: CargoPlaybackRequest) async throws -> CargoRemotePlaybackSession {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         let session = try await api.createPlaybackSession(
-            itemID: target.itemID, season: target.season, episode: target.episode, capabilities: .thisDevice
+            itemID: target.itemID, season: target.season, episode: target.episode, capabilities: .thisDevice,
+            audioTrack: rememberedAudioTrack(for: target)
         )
         guard self.api === api, isConnected else {
             try? await api.revokePlaybackSession(id: session.id)
@@ -456,6 +457,12 @@ final class CargoClientModel {
         return session
     }
 
+    private func rememberedAudioTrack(for target: CargoPlaybackRequest) -> Int? {
+        CargoSessionAudio.rememberedTrack(
+            for: CargoSubtitleChoiceMemory.key(itemID: target.itemID, season: target.season, episode: target.episode)
+        )
+    }
+
     /// Replaces a playback session the resident lost, most often after a
     /// restart (#195). The new session plays the same item. Nil: refused.
     func restartPlayback(_ old: CargoRemotePlaybackSession) async -> CargoRemotePlaybackSession? {
@@ -463,7 +470,8 @@ final class CargoClientModel {
         let api = self.api ?? connection.api
         let target = connection.target
         guard let session = try? await api.createPlaybackSession(
-            itemID: target.itemID, season: target.season, episode: target.episode, capabilities: .thisDevice
+            itemID: target.itemID, season: target.season, episode: target.episode, capabilities: .thisDevice,
+            audioTrack: rememberedAudioTrack(for: target)
         ) else { return nil }
         guard playbackConnections.removeValue(forKey: old.id) != nil else {
             // The player closed while the new session opened.

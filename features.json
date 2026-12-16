@@ -824,6 +824,7 @@
         "tv": "ships",
         "cli": "no"
       },
+      "notes": "A file with more than one audio track has an Audio menu (Apple TV transport bar, iPhone More menu). The HLS stream carries one track, so the player opens a new session at the same position; a direct file uses the tracks AVPlayer reads. Apple TV hides the system Subtitles button: All Subtitles replaces it.",
       "refs": [
         "cargo#126"
       ]
@@ -904,7 +905,8 @@
         "ios": "ships",
         "tv": "ships",
         "cli": "ships"
-      }
+      },
+      "notes": "The Apple TV player has no button for it: set it from the iPhone or Mac remote, or cargoctl."
     },
     {
       "id": "play-recovery",

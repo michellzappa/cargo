@@ -521,6 +521,17 @@ it (`imdb-trivia-v3`), so a parser change that needs a new read raises it. The c
 checked against live IMDb: read `cargoctl connections tt0080684 --refresh` and `cargoctl logs` after a
 change to IMDb.
 
+## Audio tracks
+
+A Cargo HLS stream carries one audio track. The session request names it (`audioTrack`, the place among
+the audio streams, from 0; nil is the first), and the session lists the tracks (`audioTracks`, labels by
+`CargoAudioTracks`) only for an HLS stream of a file with more than one. A direct file has no list:
+AVPlayer picks among the tracks itself, and the resident ignores `audioTrack`. A pick opens a new session
+at the same position, like a new subtitle, and the player keeps it per title (`CargoSessionAudio`).
+`TheaterMediaProbe.selectingAudio` moves the audio facts to the chosen stream, so the plan, the `CODECS`
+and the `-map 0:a:N` of every HLS path follow it. Theater links stream the first track.
+`cargoctl playback check <id> --audio <n>` checks another track.
+
 ## Subtitle search
 
 The players search OpenSubtitles through the resident (#481): `POST /v1/subtitles/search` and
@@ -532,7 +543,8 @@ keeps the release names of the last searches in `subtitleCandidates`); the code 
 running HLS session cannot add a rendition, so the player saves the language as its subtitle choice and
 opens a new session at the same position through the recovery path (`onReload`, not counted in
 `maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts All Subtitles in
-the transport bar, because the system owns its Subtitles menu. `cargoctl subtitles search|get` and MCP
+the transport bar and hides the system Subtitles button with `allowedSubtitleOptionLanguages = ["zxx"]`
+(a filter no track passes: tvOS has no switch for the button). `cargoctl subtitles search|get` and MCP
 `cargo_subtitles` read the same routes. The iPhone remote searches by the Library ID, season and episode of
 the screen's player state and sends the player command `useSubtitle(language)`; the screen saves the language
 and reloads through the same path (#523, `cargoctl player <screen> use-subtitle <code>`).

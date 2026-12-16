@@ -117,13 +117,13 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | Play on this device | ◐ | ✓ | ✓ | – | The Mac opens the file in the default app. cargo#126 |
 | Resume from where you stopped, on any screen | ✓ | ✓ | ✓ | – |  |
-| Pick the subtitle and audio track in the player | ◐ | ✓ | ✓ | – | cargo#126 |
+| Pick the subtitle and audio track in the player | ◐ | ✓ | ✓ | – | A file with more than one audio track has an Audio menu (Apple TV transport bar, iPhone More menu). The HLS stream carries one track, so the player opens a new session at the same position; a direct file uses the tracks AVPlayer reads. Apple TV hides the system Subtitles button: All Subtitles replaces it. cargo#126 |
 | Start with subtitles on and remember the choice | – | ✓ | ✓ | – | cargo#212 |
 | Fetch subtitles from OpenSubtitles | ✓ | – | – | ✓ | The resident gets a subtitle after it organizes a download or an _Inbox file, when Fetch subtitles after organizing is on. Once a day it searches OpenSubtitles again for up to 10 movie and episode files added in the last 14 days that have no subtitle. History says when OpenSubtitles is not set up. |
 | Search and get a subtitle from the player | – | ✓ | ✓ | ✓ | All Subtitles in the iPhone player Subtitles menu and the Apple TV transport bar lists Off and every subtitle of the title by name (each file beside the video or in a Subs folder, and each track in the video), then the OpenSubtitles downloads. Search Subtitles in the iPhone remote downloads only. The system owns its Subtitles menu, which shows languages only. The resident searches OpenSubtitles (hash match first, then name) in the subtitle setting language or another one, and saves the pick next to the media file as <name>.<code>.<release>.srt. The player opens a new session at the same position with that language selected. The iPhone remote searches the Library file a screen plays and sends useSubtitle, so the screen does the same (cargo#523). cargoctl subtitles search\|get\|best (best: the first result in one step, cargo#525), cargoctl player <screen> use-subtitle <code>, cargo_subtitles and cargo_player do the same. The Mac has no in-app player (cargo#126). |
 | Correct subtitle sync automatically | ○ | – | – | ○ | cargo#158 |
 | Skip Intro and Skip Credits | – | ✓ | ✓ | – | cargo#208 |
-| Sleep timer | ✓ | ✓ | ✓ | ✓ |  |
+| Sleep timer | ✓ | ✓ | ✓ | ✓ | The Apple TV player has no button for it: set it from the iPhone or Mac remote, or cargoctl. |
 | Playback recovers after the resident restarts | – | ✓ | ✓ | – | cargo#195 |
 | Playback check, report and player errors | – | – | – | ✓ | cargoctl playback check, errors and report, cargo_playback in MCP. The check plays as a current iPhone or Apple TV; --legacy plays as an older client. The screens report every player failure and stall to the resident. |
 | First play is seekable without a wait for key frames | – | ✓ | ✓ | ✓ | The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. The index lives in <library>/.cargo-cache/vod-index. With the library volume unmounted there is no index. |

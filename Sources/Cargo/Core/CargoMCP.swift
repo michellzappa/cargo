@@ -1345,7 +1345,8 @@ enum CargoMCP {
                 "since": ["type": "string", "description": "For report: an ISO date or an age such as 24h or 7d."],
                 "season": ["type": "integer", "minimum": 0],
                 "episode": ["type": "integer", "minimum": 1],
-                "legacy": ["type": "boolean", "description": "For check: play as an older client that sends no decoder list."]
+                "legacy": ["type": "boolean", "description": "For check: play as an older client that sends no decoder list."],
+                "audio": ["type": "integer", "minimum": 0, "description": "For check: the audio track of the file to stream, from 0."]
             ]) { $1 },
             required: ["action"],
             arguments: { input in
@@ -1360,6 +1361,7 @@ enum CargoMCP {
                     if let season = input["season"] as? Int, let episode = input["episode"] as? Int {
                         args += ["--season", String(season), "--episode", String(episode)]
                     }
+                    if let audio = input["audio"] as? Int { args += ["--audio", String(audio)] }
                     if input["legacy"] as? Bool == true { args.append("--legacy") }
                     return args
                 case "previews":

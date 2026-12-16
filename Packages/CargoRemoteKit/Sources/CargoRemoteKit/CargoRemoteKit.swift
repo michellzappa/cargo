@@ -1040,17 +1040,21 @@ public struct CargoRemotePlaybackSessionRequest: Codable, Equatable, Sendable {
     /// What the player decodes (cargo#433). Nil from older clients and the
     /// resident's own calls: the resident then copies only H.264.
     public let capabilities: CargoPlaybackCapabilities?
+    /// The audio track to stream, as `CargoRemoteAudioTrack.id`. Nil: the first.
+    public let audioTrack: Int?
 
     public init(
         libraryItemID: String,
         season: Int? = nil,
         episode: Int? = nil,
-        capabilities: CargoPlaybackCapabilities? = nil
+        capabilities: CargoPlaybackCapabilities? = nil,
+        audioTrack: Int? = nil
     ) {
         self.libraryItemID = libraryItemID
         self.season = season
         self.episode = episode
         self.capabilities = capabilities
+        self.audioTrack = audioTrack
     }
 }
 
@@ -1222,6 +1226,11 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
     /// True for a live YouTube stream. Such a session has no length, no resume position and no watched
     /// mark. Nil (not sent) for every other session.
     public let isLive: Bool?
+    /// The audio tracks of the file, when an HLS stream of it can carry another one. Nil
+    /// when there is one track, or when the player gets the whole file.
+    public let audioTracks: [CargoRemoteAudioTrack]?
+    /// The track this session streams. Set with `audioTracks`.
+    public let audioTrack: Int?
 
     public init(
         id: String,
@@ -1237,8 +1246,12 @@ public struct CargoRemotePlaybackSession: Codable, Equatable, Identifiable, Send
         audioCodec: String?,
         subtitleTracks: [CargoRemotePlaybackSubtitleTrack],
         skipSegments: [CargoSkipSegment]? = nil,
-        isLive: Bool? = nil
+        isLive: Bool? = nil,
+        audioTracks: [CargoRemoteAudioTrack]? = nil,
+        audioTrack: Int? = nil
     ) {
+        self.audioTracks = audioTracks
+        self.audioTrack = audioTrack
         self.skipSegments = skipSegments?.isEmpty == false ? skipSegments : nil
         self.id = id
         self.title = title
@@ -2761,12 +2774,14 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
         itemID: String,
         season: Int? = nil,
         episode: Int? = nil,
-        capabilities: CargoPlaybackCapabilities? = nil
+        capabilities: CargoPlaybackCapabilities? = nil,
+        audioTrack: Int? = nil
     ) async throws -> CargoRemotePlaybackSession {
         var playback: CargoRemotePlaybackSession = try await post(
             "v1/playback/sessions",
             body: CargoRemotePlaybackSessionRequest(
-                libraryItemID: itemID, season: season, episode: episode, capabilities: capabilities
+                libraryItemID: itemID, season: season, episode: episode, capabilities: capabilities,
+                audioTrack: audioTrack
             )
         )
 

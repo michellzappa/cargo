@@ -281,13 +281,24 @@ struct TheaterSubtitleTrack: Codable, Equatable, Identifiable, Sendable {
     var isHearingImpaired: Bool? = nil
 }
 
+/// One audio stream of a file, in file order.
+struct TheaterAudioStream: Equatable, Sendable {
+    let codec: String?
+    let channels: Int?
+    /// ffprobe `profile`, like `LC` or `HE-AAC`.
+    let profile: String?
+    let language: String?
+    let title: String?
+}
+
 struct TheaterMediaProbe: Equatable, Sendable {
     let durationSeconds: Double?
     let fileSizeBytes: Int64
     let containerFormat: String
     let videoCodec: String?
-    let audioCodec: String?
-    let audioChannels: Int?
+    /// The facts of the audio stream `audioStreamIndex` names.
+    var audioCodec: String?
+    var audioChannels: Int?
     let width: Int?
     let height: Int?
     let embeddedSubtitles: [TheaterSubtitleTrack]
@@ -311,6 +322,20 @@ struct TheaterMediaProbe: Equatable, Sendable {
     var dolbyVisionCompatibility: Int?
     /// ffprobe `profile` of the audio, like `LC` or `HE-AAC`.
     var audioProfile: String?
+    var audioStreams: [TheaterAudioStream] = []
+    /// The audio stream a session streams, as its place among the audio streams.
+    var audioStreamIndex = 0
+
+    /// The same file with another audio stream as the one that plays. An unknown place keeps the first.
+    func selectingAudio(_ index: Int?) -> TheaterMediaProbe {
+        guard let index, index != audioStreamIndex, audioStreams.indices.contains(index) else { return self }
+        var probe = self
+        probe.audioStreamIndex = index
+        probe.audioCodec = audioStreams[index].codec
+        probe.audioChannels = audioStreams[index].channels
+        probe.audioProfile = audioStreams[index].profile
+        return probe
+    }
 
     /// Whether modern desktop and mobile browsers can play this file directly via HTTP Range.
     var isDirectPlayCompatible: Bool {

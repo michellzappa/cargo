@@ -678,7 +678,10 @@ final class CargoTVOSClientModel {
         }
         do {
             let session = try await api.createPlaybackSession(
-                itemID: itemID, season: season, episode: episode, capabilities: .thisDevice
+                itemID: itemID, season: season, episode: episode, capabilities: .thisDevice,
+                audioTrack: CargoSessionAudio.rememberedTrack(
+                    for: CargoSubtitleChoiceMemory.key(itemID: itemID, season: season, episode: episode)
+                )
             )
             guard self.api === api, isConnected else {
                 try? await api.revokePlaybackSession(id: session.id)
@@ -762,18 +765,18 @@ final class CargoTVOSClientModel {
         )
     }
 
-    /// A new session at `position` for a subtitle the resident just saved (cargo#481).
-    /// A running HLS stream cannot add a track. This is not a recovery.
-    func reloadPlayback(from old: CargoTVOSPlayerController, at position: Double) async -> Bool {
-        await recoverPlayback(from: old, at: position, countsAsRecovery: false)
+    /// A new session at `position` for a subtitle the resident just saved (cargo#481) or
+    /// another audio track. A running HLS stream cannot change its tracks. This is not a recovery.
+    func reloadPlayback(from old: CargoTVOSPlayerController, at position: Double, message: String) async -> Bool {
+        await recoverPlayback(from: old, at: position, reloadMessage: message)
     }
 
-    func recoverPlayback(from old: CargoTVOSPlayerController, at position: Double, countsAsRecovery: Bool = true) async -> Bool {
+    func recoverPlayback(from old: CargoTVOSPlayerController, at position: Double, reloadMessage: String? = nil) async -> Bool {
         guard let api, let connection = playbackConnections[old.session.id],
               playerController === old else { return false }
         guard let session = try? await api.createPlaybackSession(
             itemID: connection.itemID, season: connection.season, episode: connection.episode,
-            capabilities: .thisDevice
+            capabilities: .thisDevice, audioTrack: CargoSessionAudio.rememberedTrack(for: old.choiceKey)
         ), self.api === api, playerController === old else { return false }
         playbackConnections.removeValue(forKey: old.session.id)
         playbackConnections[session.id] = PlaybackConnection(
@@ -783,9 +786,9 @@ final class CargoTVOSClientModel {
         controller.onFailure = old.onFailure
         controller.onHealth = old.onHealth
         controller.sleepTimer = old.sleepTimer
-        controller.recoveries = old.recoveries + (countsAsRecovery ? 1 : 0)
+        controller.recoveries = old.recoveries + (reloadMessage == nil ? 1 : 0)
         controller.isReconnecting = true
-        controller.isAddingSubtitles = !countsAsRecovery
+        controller.reloadMessage = reloadMessage
         // A new live session has its own window. It starts at the live edge.
         playbackStartPosition = position > 0 && !session.isLiveStream ? position : nil
         playerController = controller

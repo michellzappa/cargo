@@ -121,7 +121,7 @@ Audio decides the mode only for `direct`. Elsewhere it changes how the audio is 
 | AC3 and EAC3 | `direct` for a client that takes Dolby Digital, otherwise `vod-hls` with the audio copied | Copied | Copied for a client that takes Dolby Digital, otherwise AAC stereo | AAC stereo |
 | DTS, TrueHD, FLAC, Opus, Vorbis, other | `vod-hls`, audio AAC stereo | AAC stereo | AAC stereo | AAC stereo |
 
-"AAC stereo" is AAC at 192 kbit/s with two channels. Apple TV passes AC3 and EAC3 to the receiver. Only the first audio track is mapped in `vod-hls`, `vod-hls-fmp4`, `vod-hls-dovi`, `hls` and `transcode`.
+"AAC stereo" is AAC at 192 kbit/s with two channels. Apple TV passes AC3 and EAC3 to the receiver. `vod-hls`, `vod-hls-fmp4`, `vod-hls-dovi`, `hls` and `transcode` carry one audio track. It is the first track of the file, unless the session request names another (`audioTrack`). The session lists the tracks of such a file (`audioTracks`), and the table above applies to the chosen one. With `direct`, AVPlayer has the whole file and picks among its tracks itself.
 
 ### Master playlist
 
