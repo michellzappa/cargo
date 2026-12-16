@@ -54,4 +54,8 @@ jobs:
           path: easysubs
       - run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Gate (build and tests)
+        # On mz-mini the runner is the ci user with no login session: it cannot launch the Mac test
+        # host, so it compiles the tests and the pre-push gate runs them. GitHub's Mac runs them.
+        env:
+          CARGO_VERIFY_COMPILE_ONLY_TESTS: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
         run: scripts/verify --only build
