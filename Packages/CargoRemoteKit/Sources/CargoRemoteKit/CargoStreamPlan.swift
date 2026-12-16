@@ -67,6 +67,8 @@ public struct CargoMediaFacts: Equatable, Sendable {
     public var dolbyVisionCompatibility: Int?
     /// ffprobe `profile` of the audio, like `LC` or `HE-AAC`.
     public var audioProfile: String?
+    /// Interlaced video with each field stored as its own picture (`isFieldCoded`).
+    public var fieldCoded: Bool
 
     public init(
         container: String,
@@ -81,7 +83,8 @@ public struct CargoMediaFacts: Equatable, Sendable {
         videoTransfer: String? = nil,
         dolbyVisionLevel: Int? = nil,
         dolbyVisionCompatibility: Int? = nil,
-        audioProfile: String? = nil
+        audioProfile: String? = nil,
+        fieldCoded: Bool = false
     ) {
         self.container = container.lowercased()
         self.videoCodec = videoCodec?.lowercased()
@@ -96,6 +99,26 @@ public struct CargoMediaFacts: Equatable, Sendable {
         self.dolbyVisionLevel = dolbyVisionLevel
         self.dolbyVisionCompatibility = dolbyVisionCompatibility
         self.audioProfile = audioProfile
+        self.fieldCoded = fieldCoded
+    }
+
+    /// True for interlaced video that stores each field as its own picture,
+    /// as a broadcast recording does. AVPlayer shows no picture from such a
+    /// stream in HLS. The rule reads ffprobe `field_order`, `r_frame_rate` and
+    /// `avg_frame_rate`: the field rate is twice the frame rate. The flag
+    /// alone is not enough, because files with progressive pictures carry it
+    /// too and play.
+    public static func isFieldCoded(fieldOrder: String?, fieldRate: String?, frameRate: String?) -> Bool {
+        guard let fieldOrder, ["tt", "bb", "tb", "bt"].contains(fieldOrder),
+              let fields = rate(fieldRate), let frames = rate(frameRate) else { return false }
+        return fields >= frames * 1.9
+    }
+
+    /// `25/1` is 25. Nil for `0/0` and for text that is not a ratio.
+    private static func rate(_ ratio: String?) -> Double? {
+        let parts = (ratio ?? "").split(separator: "/").compactMap { Double($0) }
+        guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return nil }
+        return parts[0] / parts[1]
     }
 }
 
@@ -156,7 +179,9 @@ public struct CargoStreamPlan: Equatable, Sendable {
             return CargoStreamPlan(video: .direct, audio: .copy)
         }
         guard ffmpegAvailable else { return nil }
-        if facts.videoCodec == "h264" { return CargoStreamPlan(video: .copyTS) }
+        if facts.videoCodec == "h264" {
+            return CargoStreamPlan(video: facts.fieldCoded ? .transcode : .copyTS)
+        }
         if canCopyDolbyVision(facts, capabilities: caps) {
             return CargoStreamPlan(video: .copyDolbyVision, audio: fmp4Audio(facts, capabilities: caps))
         }

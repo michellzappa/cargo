@@ -8,7 +8,7 @@ owns:
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoSegmentCut.swift
-verified: 2026-12-16
+verified: 2026-12-17
 ---
 
 # How Cargo works
@@ -107,6 +107,7 @@ In `vod-hls`, `vod-hls-fmp4` and `vod-hls-dovi` each segment is its own `ffmpeg`
 | HEVC with Dolby Vision profile 8.1, 8.2 or 8.4 | `vod-hls-dovi` (stays `hvc1`) | `transcode`, or `vod-hls-fmp4` on a screen with HEVC but without Dolby Vision |
 | HEVC with Dolby Vision profile 7 | `vod-hls-fmp4` (base layer only) | `transcode` |
 | Any other video codec (AV1, VP9, MPEG-2, MPEG-4, VC-1) | `transcode` | `transcode` |
+| Interlaced H.264 with each field stored as its own picture (broadcast recordings), when it does not play `direct` | `transcode`, deinterlaced to one picture per field | the same |
 
 10-bit HEVC needs the Main 10 decoder, and HEVC with an unknown bit depth counts as 10-bit. Dolby Vision needs HEVC, Main 10 and Dolby Vision on the screen. Dolby Vision profile 5 has no HDR10 or SDR base layer, so a screen without Dolby Vision gets the transcode (a plain copy would show wrong colors). Profile 8 has an HDR10, SDR or HLG base layer: a screen without Dolby Vision gets that layer as plain HEVC. The Dolby Vision record goes into the init segment only with `ffmpeg -strict unofficial`. A transcode of a 4K HEVC file re-encodes it to H.264 (VideoToolbox at 6 Mbit/s, or `libx264` if that fails). If `ffprobe` is missing, the resident knows only the extension: MP4, M4V and MOV files play `direct`, and every other file goes to `transcode`.
 

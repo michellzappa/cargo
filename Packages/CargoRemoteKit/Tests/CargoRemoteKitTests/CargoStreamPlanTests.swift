@@ -37,6 +37,17 @@ final class CargoStreamPlanTests: XCTestCase {
         XCTAssertEqual(plan(facts("mp4", "h264", audio: "dts"), nil)?.video, .copyTS)
     }
 
+    func testFieldCodedH264IsConvertedAndAFlaggedProgressiveFileIsNot() {
+        XCTAssertTrue(CargoMediaFacts.isFieldCoded(fieldOrder: "tt", fieldRate: "50/1", frameRate: "25/1"))
+        XCTAssertFalse(CargoMediaFacts.isFieldCoded(fieldOrder: "tt", fieldRate: "25/1", frameRate: "2198425/87936"))
+        XCTAssertFalse(CargoMediaFacts.isFieldCoded(fieldOrder: "progressive", fieldRate: "50/1", frameRate: "25/1"))
+        XCTAssertFalse(CargoMediaFacts.isFieldCoded(fieldOrder: "tt", fieldRate: "50/1", frameRate: "0/0"))
+        var broadcast = facts("ts", "h264", audio: "ac3")
+        broadcast.fieldCoded = true
+        XCTAssertEqual(plan(broadcast, apple)?.video, .transcode)
+        XCTAssertEqual(plan(broadcast, nil)?.video, .transcode)
+    }
+
     func testEmptyCapabilitiesMatchAnOlderClient() {
         let none = CargoPlaybackCapabilities()
         for item in [facts("mp4", "h264", audio: "ac3"), facts("mkv", "hevc"), facts("mp4", "hevc", tag: "hvc1")] {

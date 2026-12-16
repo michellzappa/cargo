@@ -356,7 +356,8 @@ extension TheaterMediaProbe {
             videoTransfer: videoTransfer,
             dolbyVisionLevel: dolbyVisionLevel,
             dolbyVisionCompatibility: dolbyVisionCompatibility,
-            audioProfile: audioProfile
+            audioProfile: audioProfile,
+            fieldCoded: fieldCoded
         )
     }
 }
