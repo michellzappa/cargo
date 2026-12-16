@@ -46,7 +46,7 @@ final class CargoSubtitleSearchTests: XCTestCase {
 
     func testWordsHaveNoEmDash() {
         let words = [
-            CargoSubtitleSearch.bestTitle, CargoSubtitleSearch.findingBest, CargoSubtitleSearch.noBestResult,
+            CargoSubtitleSearch.noBestResult,
             CargoSubtitleSearch.menuTitle, CargoSubtitleSearch.transportTitle, CargoSubtitleSearch.sheetTitle,
             CargoSubtitleSearch.searching, CargoSubtitleSearch.saving, CargoSubtitleSearch.adding,
             CargoSubtitleSearch.addedBanner(languageName: "English"), CargoSubtitleSearch.addedBanner(languageName: nil),

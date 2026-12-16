@@ -193,11 +193,6 @@ public enum CargoSubtitleSearch {
     /// The player state while the new session opens with the new subtitle.
     public static let adding = "Adding subtitles\u{2026}"
     public static let cancel = "Cancel"
-    /// The one-tap action before Search Subtitles (cargo#525): get the best match, no list.
-    public static let bestTitle = "Get Best Subtitle"
-    public static let bestSymbol = "captions.bubble"
-    /// The player state while the resident searches and saves the best match.
-    public static let findingBest = "Finding the best subtitle\u{2026}"
     /// The error line when the search has no result and gives no reason.
     public static let noBestResult = "No subtitle found for this file."
 

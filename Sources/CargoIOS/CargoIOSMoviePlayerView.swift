@@ -197,10 +197,6 @@ struct CargoIOSMoviePlayerView: View {
     @State private var resumesAfterSearch = false
     /// True from a saved subtitle until the new session replaces this player.
     @State private var reloadingForSubtitle = false
-    /// True while Get Best Subtitle waits for the resident (cargo#525).
-    @State private var findingBestSubtitle = false
-    /// The one-line error of Get Best Subtitle. It hides after a few seconds.
-    @State private var bestSubtitleFailure: String?
     /// This player as a Cargo screen while it is open (#65).
     @State private var screenPlayer = CargoIOSScreenPlayer()
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey)
@@ -293,18 +289,6 @@ struct CargoIOSMoviePlayerView: View {
                 ProgressView(CargoSubtitleSearch.adding)
                     .padding()
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .allowsHitTesting(false)
-            } else if findingBestSubtitle {
-                ProgressView(CargoSubtitleSearch.findingBest)
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .allowsHitTesting(false)
-            } else if let bestSubtitleFailure {
-                Label(bestSubtitleFailure, systemImage: "exclamationmark.triangle")
-                    .multilineTextAlignment(.center)
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal)
                     .allowsHitTesting(false)
             } else if reconnecting || (recoveries > 0 && !ready) {
                 ProgressView("Reconnecting to \(model.residentDisplayName)…")
@@ -521,8 +505,7 @@ struct CargoIOSMoviePlayerView: View {
         return CargoSubtitleSearch.canSearch(libraryItemID: request.itemID)
     }
 
-    /// System default, Off and the tracks of the stream, then Get Best Subtitle (cargo#525)
-    /// and Search Subtitles (cargo#481).
+    /// System default, Off and the tracks of the stream, then Search Subtitles (cargo#481).
     private func subtitleMenu(_ group: AVMediaSelectionGroup?) -> some View {
         Menu {
             if let group {
@@ -541,10 +524,8 @@ struct CargoIOSMoviePlayerView: View {
             }
             if canSearchSubtitles {
                 Divider()
-                Button(CargoSubtitleSearch.bestTitle, systemImage: CargoSubtitleSearch.bestSymbol, action: getBestSubtitle)
-                    .disabled(!ready || reloadingForSubtitle || findingBestSubtitle)
                 Button(CargoSubtitleSearch.menuTitle, systemImage: CargoSubtitleSearch.symbol, action: openSubtitleSearch)
-                    .disabled(!ready || reloadingForSubtitle || findingBestSubtitle)
+                    .disabled(!ready || reloadingForSubtitle)
             }
             if UIAccessibility.isClosedCaptioningEnabled {
                 Text("iPhone caption settings take priority when playback opens.")
@@ -559,32 +540,6 @@ struct CargoIOSMoviePlayerView: View {
         resumesAfterSearch = isPlaying
         player?.pause()
         showsSubtitleSearch = true
-    }
-
-    /// One tap, no list (cargo#525): the resident searches in its subtitle setting
-    /// language and saves the first result. The player then reloads as after a pick
-    /// in the sheet.
-    private func getBestSubtitle() {
-        guard !findingBestSubtitle, !reloadingForSubtitle else { return }
-        let service = model.subtitleSearchService(for: session)
-        let resumes = isPlaying
-        player?.pause()
-        bestSubtitleFailure = nil
-        findingBestSubtitle = true
-        Task {
-            do {
-                let result = try await service.best(nil)
-                findingBestSubtitle = false
-                useSubtitle(language: result.saved.language)
-            } catch {
-                findingBestSubtitle = false
-                let message = CargoSubtitleSearchView.message(for: error)
-                bestSubtitleFailure = message
-                if resumes { player?.play() }
-                try? await Task.sleep(for: .seconds(5))
-                if bestSubtitleFailure == message { bestSubtitleFailure = nil }
-            }
-        }
     }
 
     /// The resident saved a subtitle next to the file. A running stream cannot add a
