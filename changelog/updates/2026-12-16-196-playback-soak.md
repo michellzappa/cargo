@@ -1,6 +1,6 @@
 ---
-id: 2026-12-08-196-playback-soak
-date: 2026-12-08
+id: 2026-12-16-196-playback-soak
+date: 2026-12-16
 kind: new
 platforms: [mac]
 refs: [cargo#196]
