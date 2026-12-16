@@ -287,6 +287,9 @@ mz runs the release cut. Agents never run it, never tag and never change
   steps done. The header word comes from `CargoStatusLabel` (`notSetUp`, `needsAttention`, `connected`,
   `cantReach`). A secret field is cleared after a save and never filled again. Chill uses it. Put.io,
   YouTube, OpenSubtitles, TMDB and OMDb follow in later PRs of #206.
+- A Mac Settings page keeps a visible `note` only when it says what to do next (paste this key, install
+  that tool, approve this code). Background text goes through `info`, which puts it in a popover behind
+  an info button on the section title (HouseKit `SettingsForm.info`, #206). A new page follows the rule.
 - Settings still uses the deprecated AppKit `SettingsWindowController` and
   `AboutPage`. They do not show the changelog.
 - The Theater and playback cache (MP4 copies, HLS and YouTube segments) lives

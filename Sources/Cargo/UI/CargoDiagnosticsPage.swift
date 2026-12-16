@@ -50,7 +50,7 @@ final class CargoDiagnosticsPage: SettingsForm {
         row("Mac CPU", cpu)
         row("Mac upload", upload)
         row("Last minute", chart)
-        note("Cargo counts everything Cargo does, such as sync and metadata, not only streaming. ffmpeg is its child processes (ffmpeg and ffprobe), and its time is part of the Cargo number. Load counts the processes that run or wait for a core. CPU tops out at 100%, so it can look fine while a load far above the core count means the Mac is swamped. Mac upload includes Cargo and other Ethernet and Wi-Fi traffic.")
+        info("Cargo counts everything Cargo does, such as sync and metadata, not only streaming. ffmpeg is its child processes (ffmpeg and ffprobe), and its time is part of the Cargo number. Load counts the processes that run or wait for a core. CPU tops out at 100%, so it can look fine while a load far above the core count means the Mac is swamped. Mac upload includes Cargo and other Ethernet and Wi-Fi traffic.")
 
         section("Playback")
         row("Streams", streams)
@@ -58,14 +58,14 @@ final class CargoDiagnosticsPage: SettingsForm {
         row("Media transfers", transfers)
         row("Last media delivery", delivery)
         row("Problems", problems)
-        note("A seek or a player closing can interrupt a transfer. Counts are for this Cargo run. The player part of a stream line comes from the screen: the rate it gets, how many seconds it has loaded ahead, and how often it stalled. Cargo logs each stall with the Mac load and its own send rate at that moment.")
+        info("A seek or a player closing can interrupt a transfer. Counts are for this Cargo run. The player part of a stream line comes from the screen: the rate it gets, how many seconds it has loaded ahead, and how often it stalled. Cargo logs each stall with the Mac load and its own send rate at that moment.")
         row("Builds", builds)
         let throttleSwitch = NSButton(
             checkboxWithTitle: "Slow down builds while a stream plays", target: self, action: #selector(toggleBuildThrottle(_:))
         )
         throttleSwitch.state = buildThrottle.isEnabled ? .on : .off
         row("", throttleSwitch)
-        note("While a screen plays, CI jobs, xcodebuild, swift-build and Gradle run at low priority. They go back to normal 30 seconds after the last stream ends. Builds still finish, just slower.")
+        info("While a screen plays, CI jobs, xcodebuild, swift-build and Gradle run at low priority. They go back to normal 30 seconds after the last stream ends. Builds still finish, just slower.")
 
         section("YouTube")
         row("yt-dlp", ytDlp)

@@ -132,7 +132,7 @@ private final class CargoGeneralControls: NSObject {
         form.row("Theme", appearancePopup)
         form.section("Dashboard")
         form.row("Start in", startPagePopup)
-        form.note("Choose the page Cargo opens when the main window appears.")
+        form.info("Choose the page Cargo opens when the main window appears.")
         refresh()
     }
 
@@ -264,15 +264,15 @@ final class DevicesPage: CargoPage {
 
             section("Paired devices")
             row(nil, pairedDevicesStack)
-            note("Each device has its own token. Revoke cuts that device at once and leaves the others connected. Pair it again to bring it back.")
+            info("Each device has its own token. Revoke cuts that device at once and leaves the others connected. Pair it again to bring it back.")
 
             section("Devices")
             row(nil, devicesStack)
-            note("Controllers are Macs and iPhones that connect to this resident. Screens are Apple TVs that run Cargo.")
+            info("Controllers are Macs and iPhones that connect to this resident. Screens are Apple TVs that run Cargo.")
 
             section("Screens")
             row(nil, screensStack)
-            note("When a play command targets an offline screen, Cargo wakes the Apple TV chosen here over Companion and opens Cargo on it. Automatic matches the screen name to the Apple TV name. Pair the Apple TV below first.")
+            info("When a play command targets an offline screen, Cargo wakes the Apple TV chosen here over Companion and opens Cargo on it. Automatic matches the screen name to the Apple TV name. Pair the Apple TV below first.")
 
             section("Apple TV pairing")
             coordinator.appleTVPlayback.start()
@@ -295,12 +295,12 @@ final class DevicesPage: CargoPage {
             row("Shared token", [tokenLabel, rotateTokenButton])
             row("Still in use by", sharedTokenUsersLabel)
             row("Failed sign-ins", failedSignInsLabel)
-            note("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall. Off refuses every other device. Cargo on this Mac and cargoctl keep working. A failed sign-in is a request with a missing or wrong token. Cargo keeps the time, the address and the route, never the token. Devices paired before this version still use the shared token. Pair them again, then rotate the shared token to retire it.")
+            info("Loopback is the safe default. Local network mode listens on all local IPv4 interfaces; keep it behind your Mac firewall. Off refuses every other device. Cargo on this Mac and cargoctl keep working. A failed sign-in is a request with a missing or wrong token. Cargo keeps the time, the address and the route, never the token. Devices paired before this version still use the shared token. Pair them again, then rotate the shared token to retire it.")
 
             section("Calendar feed")
             row("Feed", [copyCalendarLinkButton, newCalendarLinkButton, turnOffCalendarButton])
             // Subscribe and Calendar Subscription are Apple Calendar's own menu words, not Cargo terms.
-            note("Subscribe in Apple Calendar (File, New Calendar Subscription) to see episodes of followed series and digital releases of Watchlist movies. The link holds its own read-only token, apart from the device tokens. Anyone with the link can read the titles. New link stops the old one, Turn off stops the feed.") // cargo-lint:allow retired-term
+            info("Subscribe in Apple Calendar (File, New Calendar Subscription) to see episodes of followed series and digital releases of Watchlist movies. The link holds its own read-only token, apart from the device tokens. Anyone with the link can read the titles. New link stops the old one, Turn off stops the feed.") // cargo-lint:allow retired-term
 
             section("Connect to another Cargo")
             tailscalePopup.addItem(withTitle: "Tailscale servers…")
@@ -313,7 +313,7 @@ final class DevicesPage: CargoPage {
             row("Token", [remoteTokenField, connectClientButton, disconnectClientButton])
             row("Status", clientStatusLabel)
             row("Clients", clientsLabel)
-            note("This is the same Cargo app in client mode. The resident remains the source of truth and holds Put.io, Chill, metadata, subtitle, and library credentials. This device only needs the resident token and network access; use one resident and as many trusted client devices as needed.")
+            info("This is the same Cargo app in client mode. The resident remains the source of truth and holds Put.io, Chill, metadata, subtitle, and library credentials. This device only needs the resident token and network access; use one resident and as many trusted client devices as needed.")
             row(nil, statusLabel)
 
         }
@@ -1087,10 +1087,10 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         section("Put.io (optional)")
         row("Status", putIOAccountLabel)
         row(nil, [connectPutIOButton, disconnectPutIOButton])
-        note("Authorization happens in the browser and returns through cargo://oauth/callback. The token lives in Keychain, never in the state file or logs.")
+        info("Authorization happens in the browser and returns through cargo://oauth/callback. The token lives in Keychain, never in the state file or logs.")
         row("Disk", storageLabel)
         row("Trash", [trashLabel, emptyTrashButton])
-        note("Files Cargo removes after a verified local copy skip the trash. Files you delete by hand go to the trash and still count against your quota until it is emptied.")
+        info("Files Cargo removes after a verified local copy skip the trash. Files you delete by hand go to the trash and still count against your quota until it is emptied.")
         for minutes in CargoSettings.refreshIntervalChoices {
             intervalPopup.addItem(withTitle: minutes == 1 ? "1 minute" : "\(minutes) minutes")
             intervalPopup.lastItem?.tag = minutes
@@ -1112,18 +1112,18 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         row(nil, SettingsForm.button("Check Again", target: self, action: #selector(checkYouTubeTools)))
         row("Followed channels", youtubeFollowsLabel)
         row(nil, [youtubeUnfollowPopup, youtubeUnfollowButton])
-        note("Follow a channel from its page. Cargo downloads its 5 newest uploads and checks every 3 hours. Watched clean-up removes them; Keep Forever exempts a video.")
+        info("Follow a channel from its page. Cargo downloads its 5 newest uploads and checks every 3 hours. Watched clean-up removes them; Keep Forever exempts a video.")
         let skipSponsors = checkbox("Skip sponsor segments (SponsorBlock)", isOn: coordinator.state.settings.youtubeSkipSponsors) { [weak self] value in
             self?.save { $0.youtubeSkipSponsors = value }
         }
         skipSponsorsCheckbox = skipSponsors
-        note("The players skip sponsor, self-promotion and interaction reminder segments and show a Back button. Downloads keep the whole video. Cargo asks sponsor.ajay.app with the first 4 characters of a hash of the video ID, so the service never sees which video you watch. YouTube downloads also fetch captions in your subtitle language.")
+        info("The players skip sponsor, self-promotion and interaction reminder segments and show a Back button. Downloads keep the whole video. Cargo asks sponsor.ajay.app with the first 4 characters of a hash of the video ID, so the service never sees which video you watch. YouTube downloads also fetch captions in your subtitle language.")
         note("YouTube search needs your own YouTube Data API v3 key from Google Cloud. The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
         checkYouTubeTools()
 
         section("YouTube Discover")
         row("Seeds", seedsView)
-        note("A seed is a topic, a channel or a playlist that Cargo adds to the Discover mix. Boost doubles its weight. A topic costs 100 quota units a day. A channel or a playlist costs 8.")
+        info("A seed is a topic, a channel or a playlist that Cargo adds to the Discover mix. Boost doubles its weight. A topic costs 100 quota units a day. A channel or a playlist costs 8.")
         seedsView.reload()
 
         section("IMDb Watchlist (optional)")
@@ -1457,7 +1457,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         libraryPath.action = #selector(libraryPathChanged)
         libraryPath.widthAnchor.constraint(equalToConstant: 300).isActive = true
         row("Library folder", libraryPath)
-        note("Your library folder. Cargo never rearranges it; it only adds into the folders below.")
+        info("Your library folder. Cargo never rearranges it; it only adds into the folders below.")
         for (title, field) in [("Staging folder", stagingField)] {
             field.delegate = self
             row(title, field)
@@ -1470,7 +1470,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         listStack.alignment = .leading
         listStack.spacing = 6
         fullWidthRow(listStack)
-        note("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. When a title fits a shelf with the Music genre and another shelf, a performance (a concert, an opera, a ballet) goes to the Music shelf and a story goes to the other one. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed. Options: turn off Show in All and Home to keep a shelf such as Practice out of the iPhone All list and the Apple TV Home rows. Keep Titles stops watched clean-up on the shelf. The sort sets the order of the shelf in Library on every app.")
+        info("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. When a title fits a shelf with the Music genre and another shelf, a performance (a concert, an opera, a ballet) goes to the Music shelf and a story goes to the other one. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed. Options: turn off Show in All and Home to keep a shelf such as Practice out of the iPhone All list and the Apple TV Home rows. Keep Titles stops watched clean-up on the shelf. The sort sets the order of the shelf in Library on every app.")
 
         section("TMDB")
         tmdbKeyField.delegate = self
@@ -1484,7 +1484,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         let getOMDBKey = SettingsForm.button("Get a key…", target: self, action: #selector(openOMDBSignup))
         row("OMDb API key", [omdbKeyField, getOMDBKey])
         row(nil, omdbStatusLabel)
-        note("Optional. OMDb supplies IMDb, Rotten Tomatoes and Metacritic scores when a title has an IMDb id. The key is stored in Keychain.")
+        info("Optional. OMDb supplies IMDb, Rotten Tomatoes and Metacritic scores when a title has an IMDb id. The key is stored in Keychain.")
 
         row(nil, statusLabel)
     }
@@ -2039,7 +2039,7 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
         note("Cargo finds these tools on its own. They convert formats such as MKV for iPhone playback and Theater. Install them with brew install ffmpeg.")
 
         section("Skip Intro")
-        note("Cargo asks TheIntroDB.org and IntroDB.app for intro, recap, credits and preview times when a movie or episode starts, and keeps each answer 30 days. Chapters named Intro or Credits in the file win. The Mac has no player. Skip Intro and Skip Credits (Off, Button or Auto) are set in Settings on each iPhone and Apple TV. Check one title with cargoctl markers.")
+        info("Cargo asks TheIntroDB.org and IntroDB.app for intro, recap, credits and preview times when a movie or episode starts, and keeps each answer 30 days. Chapters named Intro or Credits in the file win. The Mac has no player. Skip Intro and Skip Credits (Off, Button or Auto) are set in Settings on each iPhone and Apple TV. Check one title with cargoctl markers.")
 
         section("Subtitles")
         for language in SubtitleLanguage.common {
@@ -2141,7 +2141,7 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
             }
             checkboxes.append((control, keyPath))
         }
-        note("Put.io deletion happens only after a verified local copy and skips the trash. Extracted archives are removed the same way. Inbox cleanup removes non-media sidecars only when a nested folder has no media or subfolders left.")
+        info("Put.io deletion happens only after a verified local copy and skips the trash. Extracted archives are removed the same way. Inbox cleanup removes non-media sidecars only when a nested folder has no media or subfolders left.")
 
         section("Library clean-up")
         let cleanup = checkbox("Move watched titles to the Trash", isOn: coordinator.state.settings.libraryCleanup.enabled) { [weak self] value in
@@ -2150,7 +2150,7 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
         checkboxes.append((cleanup, \.libraryCleanup.enabled))
         cleanupDaysField.delegate = self
         row("Wait (days)", cleanupDaysField)
-        note("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline.")
+        info("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline.")
 
         section("Notifications")
         let notifications = checkbox("Send notifications", isOn: coordinator.state.settings.notificationsEnabled) { [weak self] value in
@@ -2217,7 +2217,7 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
         bindAllCheckbox = checkbox("Listen on all network interfaces (LAN)", isOn: coordinator.state.settings.theaterBindAllInterfaces) { [weak self] value in
             self?.save { $0.theaterBindAllInterfaces = value }
         }
-        note("Theater runs on its own HTTP port separate from Cargo's Control API (39817). Keep LAN off when using Tailscale Funnel or a local reverse proxy.")
+        info("Theater runs on its own HTTP port separate from Cargo's Control API (39817). Keep LAN off when using Tailscale Funnel or a local reverse proxy.")
 
         section("Public Links")
         funnelCheckbox = checkbox("Use Tailscale Funnel HTTPS when no custom URL is set", isOn: coordinator.state.settings.theaterUseTailscaleFunnel) { [weak self] value in
@@ -2228,7 +2228,7 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
         customURLField.delegate = self
         row("Custom public URL", customURLField)
         row("Active endpoint", exposureLabel)
-        note("Tailscale Funnel exposes only /watch on port 443 without exposing Cargo's Control API. Set a custom URL if you front Theater with Caddy, Nginx, or Cloudflare Tunnel.")
+        info("Tailscale Funnel exposes only /watch on port 443 without exposing Cargo's Control API. Set a custom URL if you front Theater with Caddy, Nginx, or Cloudflare Tunnel.")
 
         section("Defaults for New Links")
         expiryField.delegate = self
@@ -2240,7 +2240,7 @@ final class TheaterSettingsPage: CargoPage, NSTextFieldDelegate {
         allowDownloadCheckbox = checkbox("Allow viewer to download file and subtitles", isOn: coordinator.state.settings.theaterDefaultAllowDownload) { [weak self] value in
             self?.save { $0.theaterDefaultAllowDownload = value }
         }
-        note("Use 0 for unlimited days, views, or viewers. Full views count once playback reaches 80%. Viewer caps store only a per-share salted hash, never raw IP addresses.")
+        info("Use 0 for unlimited days, views, or viewers. Full views count once playback reaches 80%. Viewer caps store only a per-share salted hash, never raw IP addresses.")
 
         section("Streaming Engine")
         row("ffmpeg", ffmpegLabel)
@@ -2385,7 +2385,7 @@ final class ExtensionsPage: CargoPage {
         section("Extensions")
         row(nil, listStack)
         row(nil, refreshAllButton)
-        note("An extension is a small service on this Mac that adds Discover catalogs, title actions and jobs. Cargo asks it for its manifest and hides all extension screens when there is none.")
+        info("An extension is a small service on this Mac that adds Discover catalogs, title actions and jobs. Cargo asks it for its manifest and hides all extension screens when there is none.")
 
         section("Add an Extension")
         row("Address", urlField)
@@ -2394,7 +2394,7 @@ final class ExtensionsPage: CargoPage {
             self?.allowRemote = value
         }
         row(nil, addButton)
-        note("The address stays on this Mac. The token goes to the Keychain. iPhone and Apple TV never see either. A Mac that connects to another Cargo only lists that Cargo's extensions.")
+        info("The address stays on this Mac. The token goes to the Keychain. iPhone and Apple TV never see either. A Mac that connects to another Cargo only lists that Cargo's extensions.")
         row(nil, statusLabel)
     }
 

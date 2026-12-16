@@ -20,7 +20,7 @@ packages:
   # laptop build the same code; move the pin on purpose.
   HouseKit:
     url: https://github.com/michellzappa/housekit
-    exactVersion: 0.2.4
+    exactVersion: 0.2.5
   EasySubsKit:
     path: ../easysubs
   SwiftNIO:
