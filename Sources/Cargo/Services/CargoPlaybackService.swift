@@ -466,17 +466,19 @@ actor CargoPlaybackSessionStore {
     }
 
     /// `capabilities` is what the client player decodes (cargo#433). Nil keeps
-    /// the rules for older clients: only H.264 is copied.
+    /// the rules for older clients: only H.264 is copied. `audioTrack` picks another
+    /// audio stream of the file for an HLS stream.
     func create(
         from target: CargoRemotePlaybackTarget,
-        capabilities: CargoPlaybackCapabilities? = nil
+        capabilities: CargoPlaybackCapabilities? = nil,
+        audioTrack: Int? = nil
     ) async throws -> CargoRemotePlaybackSession {
         // A downloaded YouTube video carries its video ID in the sidecar. Other files have no segments.
         var skipSegments: [CargoSkipSegment] = []
         if let videoID = CargoVideoSidecar.read(at: CargoVideoSidecar.url(forVideoAt: target.fileURL))?.videoID {
             skipSegments = await sponsorSegments(videoID, target.fileURL)
         }
-        let probe = await mediaEngine.probe(fileURL: target.fileURL)
+        var probe = await mediaEngine.probe(fileURL: target.fileURL)
         if skipSegments.isEmpty {
             skipSegments = await introMarkers(target, probe.durationSeconds)
         }
@@ -491,13 +493,27 @@ actor CargoPlaybackSessionStore {
         // The pure rule lives in CargoStreamPlan (CargoRemoteKit). Theater's
         // browser-oriented WebM check is intentionally broader.
         let hasSidecarTracks = safeTracks.contains { $0.source == .sidecar }
-        let facts = probe.mediaFacts(pathExtension: target.fileURL.pathExtension)
-        guard let plan = CargoStreamPlan.decide(
+        let ffmpegAvailable = TheaterMediaEngine.ffmpegPath() != nil
+        var facts = probe.mediaFacts(pathExtension: target.fileURL.pathExtension)
+        var plan = CargoStreamPlan.decide(
             facts,
             capabilities: capabilities,
             hasSidecarSubtitles: hasSidecarTracks,
-            ffmpegAvailable: TheaterMediaEngine.ffmpegPath() != nil
-        ) else {
+            ffmpegAvailable: ffmpegAvailable
+        )
+        // A player with the whole file picks its own audio. An HLS stream carries one
+        // track, so another one is chosen here and keeps the stream in HLS.
+        if let chosen = plan, chosen.video != .direct, probe.selectingAudio(audioTrack) != probe {
+            probe = probe.selectingAudio(audioTrack)
+            facts = probe.mediaFacts(pathExtension: target.fileURL.pathExtension)
+            plan = CargoStreamPlan.decide(
+                facts,
+                capabilities: capabilities,
+                hasSidecarSubtitles: true,
+                ffmpegAvailable: ffmpegAvailable
+            )
+        }
+        guard let plan else {
             releaseScope(for: target)
             throw CargoPlaybackError.unsupportedFormat(
                 "Cargo cannot play this \(probe.containerFormat.uppercased()) file on iPhone. Install FFmpeg on the resident Mac to remux or transcode it."
@@ -538,6 +554,7 @@ actor CargoPlaybackSessionStore {
                    copyAudio: format == .fmp4 ? plan.audio == .copy : nil,
                    videoTag: videoTag,
                    keepsDolbyVision: keepsDolbyVision,
+                   audioStream: probe.audioStreamIndex,
                    cacheRoot: cacheRoot
                ) {
                 let variant: CargoHLSVariant
@@ -568,7 +585,9 @@ actor CargoPlaybackSessionStore {
                     keepsDolbyVision: keepsDolbyVision
                 )
             }
-            guard await mediaEngine.ensureHLSSession(token: hlsToken, videoURL: target.fileURL) != nil else {
+            guard await mediaEngine.ensureHLSSession(
+                token: hlsToken, videoURL: target.fileURL, audioStream: probe.audioStreamIndex
+            ) != nil else {
                 releaseScope(for: target)
                 throw CargoPlaybackError.unsupportedFormat(
                     "Cargo could not prepare this file for playback. Check the file codecs and FFmpeg on the resident."
@@ -646,7 +665,10 @@ actor CargoPlaybackSessionStore {
             if plan.isKeyframeLayout {
                 return await vodHLS.segmentURL(token: record.engineToken, index: index)
             }
-            return await mediaEngine.hlsSegmentURL(token: record.engineToken, index: index, videoURL: record.fileURL)
+            return await mediaEngine.hlsSegmentURL(
+                token: record.engineToken, index: index, videoURL: record.fileURL,
+                audioStream: record.probe.audioStreamIndex
+            )
         }
         return await mediaEngine.hlsFileURL(token: record.engineToken, name: name)
     }
@@ -794,6 +816,19 @@ actor CargoPlaybackSessionStore {
                 source: track.source == .embedded ? .embedded : .sidecar
             )
         }
+        // Only an HLS stream of a file with more than one track offers a choice here.
+        let audioTracks: [CargoRemoteAudioTrack]? = mode == .hls && probe.audioStreams.count > 1
+            ? probe.audioStreams.enumerated().map { index, stream in
+                CargoRemoteAudioTrack(
+                    id: index,
+                    label: CargoAudioTracks.label(
+                        language: stream.language, title: stream.title,
+                        codec: stream.codec, channels: stream.channels
+                    ),
+                    language: CargoLanguage.code(stream.language)
+                )
+            }
+            : nil
         scheduleExpiry(id: id)
         return CargoRemotePlaybackSession(
             id: id,
@@ -809,7 +844,9 @@ actor CargoPlaybackSessionStore {
             audioCodec: probe.audioCodec,
             subtitleTracks: remoteTracks,
             skipSegments: skipSegments,
-            isLive: youtube?.isLive == true ? true : nil
+            isLive: youtube?.isLive == true ? true : nil,
+            audioTracks: audioTracks,
+            audioTrack: audioTracks == nil ? nil : probe.audioStreamIndex
         )
     }
 
@@ -904,6 +941,8 @@ struct CargoPlaybackCheck: Codable, Sendable {
     /// ffmpeg's decode errors, or why Cargo could not open the item.
     let problems: [String]
     var recentErrors: [CargoPlaybackErrorEntry] = []
+    /// "0 English · Surround 7.1", one per audio track of an HLS stream. `audioCodec` is the streamed one.
+    var audioTracks: [String]? = nil
 
     static func failed(_ request: CargoRemotePlaybackSessionRequest, reason: String) -> CargoPlaybackCheck {
         CargoPlaybackCheck(

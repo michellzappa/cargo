@@ -25,9 +25,9 @@ final class CargoTVOSPlayerController {
     var isReconnecting = false
     /// New sessions this player opened after the resident lost one.
     var recoveries = 0
-    /// True while a new session opens to add a downloaded subtitle (cargo#481).
-    /// The player then says "Adding subtitles" instead of "Reconnecting".
-    var isAddingSubtitles = false
+    /// Set while a new session opens for a downloaded subtitle (cargo#481) or another
+    /// audio track. The player then says this instead of "Reconnecting".
+    var reloadMessage: String?
     var bannerText: String?
     /// The sleep timer of this screen. A new controller starts with none,
     /// unless the model carries a timed one over from the last episode.
@@ -48,6 +48,8 @@ final class CargoTVOSPlayerController {
     /// Runs a remote `useSubtitle` command: the player view saves the language and
     /// opens a new session at the current position. The player view sets it.
     @ObservationIgnored var onUseSubtitle: ((String) -> Void)?
+    /// Streams another listed audio track: the player view opens a new session. The player view sets it.
+    @ObservationIgnored var onUseAudio: ((Int) -> Void)?
     @ObservationIgnored private var healthMonitor: CargoPlaybackHealthMonitor?
 
     /// Starts the health reports for the current player and sets its read-ahead.
@@ -178,6 +180,12 @@ final class CargoTVOSPlayerController {
     }
 
     func selectAudio(trackID: String) {
+        if session.audioTracks != nil {
+            if let track = CargoSessionAudio.track(trackID, in: session), track != session.audioTrack {
+                onUseAudio?(track)
+            }
+            return
+        }
         guard let item = player?.currentItem, let group = audioGroup else { return }
         guard let option = CargoScreenTracks.audioOption(trackID, in: group) else { return }
         item.select(option, in: group)
@@ -187,18 +195,21 @@ final class CargoTVOSPlayerController {
         CargoScreenTracks.subtitleTracks(in: subtitleGroup, names: subtitleNames)
     }
 
-    private var choiceKey: String {
+    var choiceKey: String {
         CargoSubtitleChoiceMemory.key(itemID: itemID, season: session.season, episode: session.episode)
     }
 
-    var audioTracks: [CargoRemotePlayerAudioTrack] { CargoScreenTracks.audioTracks(in: audioGroup) }
+    var audioTracks: [CargoRemotePlayerAudioTrack] {
+        CargoSessionAudio.playerTracks(of: session) ?? CargoScreenTracks.audioTracks(in: audioGroup)
+    }
 
     var selectedSubtitleID: String? {
         CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: player?.currentItem)
     }
 
     var selectedAudioID: String? {
-        CargoScreenTracks.selectedAudioID(in: audioGroup, item: player?.currentItem)
+        CargoSessionAudio.selectedID(of: session)
+            ?? CargoScreenTracks.selectedAudioID(in: audioGroup, item: player?.currentItem)
     }
 
     // MARK: State

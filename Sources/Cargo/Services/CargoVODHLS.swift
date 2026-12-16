@@ -207,7 +207,8 @@ enum CargoVODPlanner {
         format: CargoHLSPlan.SegmentFormat = .mpegTS,
         videoTag: String = "hvc1",
         keepsDolbyVision: Bool = false,
-        withAudio: Bool = true
+        withAudio: Bool = true,
+        audioStream: Int = 0
     ) -> [String] {
         let cut = CargoSegmentCut(
             keyframe: segment.seekTime,
@@ -228,7 +229,7 @@ enum CargoVODPlanner {
             // Video stays track 1 in every run, so a run with no audio writes
             // fragments that match the init segment of a run with audio.
             "-map", "0:v:0"
-        ] + (withAudio ? ["-map", "0:a:0?"] : []) + [
+        ] + (withAudio ? ["-map", "0:a:\(audioStream)?"] : []) + [
             // An MKV with chapters makes the mp4 muxer write a text track that the video and audio
             // tracks reference (`tref`). AVPlayer rejects such an init segment (CoreMediaErrorDomain
             // -12862, The Bear S03E01). A segment run needs no chapters.
@@ -379,6 +380,7 @@ actor CargoVODHLS {
         /// Source time of the first audio packet when it comes after segment 0
         /// and the audio is AC-3 or E-AC-3 in a fragmented MP4. Nil otherwise.
         let firstAudioTime: Double?
+        let audioStream: Int
         /// The segment whose run writes `init.mp4`.
         let initIndex: Int
         let ffmpeg: String
@@ -476,6 +478,7 @@ actor CargoVODHLS {
         copyAudio: Bool? = nil,
         videoTag: String = "hvc1",
         keepsDolbyVision: Bool = false,
+        audioStream: Int = 0,
         cacheRoot: URL
     ) async -> Prepared? {
         pruneIdle()
@@ -503,7 +506,9 @@ actor CargoVODHLS {
         // write the init segment of a run with no audio packet (cargo#491).
         var firstAudioTime: Double?
         if format == .fmp4, copiesAudio, CargoVODPlanner.needsFirstAudioPacket(codec: audioCodec),
-           let time = await Self.firstAudioTime(source: source, ffprobe: ffprobe, budget: Self.audioProbeBudget),
+           let time = await Self.firstAudioTime(
+               source: source, ffprobe: ffprobe, budget: Self.audioProbeBudget, stream: audioStream
+           ),
            CargoVODPlanner.runsWithoutAudio(segment: segments[0], firstAudioTime: time) {
             firstAudioTime = time
         }
@@ -518,6 +523,7 @@ actor CargoVODHLS {
             copyAudio: copiesAudio,
             audioFrame: CargoVODPlanner.audioFrameSeconds(codec: audioCodec, copyAudio: copiesAudio),
             firstAudioTime: firstAudioTime,
+            audioStream: audioStream,
             initIndex: initIndex,
             ffmpeg: ffmpeg,
             lastTouched: Date(),
@@ -651,7 +657,8 @@ actor CargoVODHLS {
                 format: format,
                 videoTag: updated.videoTag,
                 keepsDolbyVision: updated.keepsDolbyVision,
-                withAudio: withAudio
+                withAudio: withAudio,
+                audioStream: updated.audioStream
             )
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
@@ -701,19 +708,23 @@ actor CargoVODHLS {
 
     /// Source time of the first audio packet, or nil when ffprobe cannot read it.
     /// The probe runs off the actor and ends its ffprobe after `budget` seconds.
-    nonisolated static func firstAudioTime(source: URL, ffprobe: String, budget: TimeInterval) async -> Double? {
+    nonisolated static func firstAudioTime(
+        source: URL, ffprobe: String, budget: TimeInterval, stream: Int = 0
+    ) async -> Double? {
         await Task.detached(priority: .utility) {
-            probeFirstAudioTime(source: source, ffprobe: ffprobe, budget: budget)
+            probeFirstAudioTime(source: source, ffprobe: ffprobe, budget: budget, stream: stream)
         }.value
     }
 
-    private nonisolated static func probeFirstAudioTime(source: URL, ffprobe: String, budget: TimeInterval) -> Double? {
+    private nonisolated static func probeFirstAudioTime(
+        source: URL, ffprobe: String, budget: TimeInterval, stream: Int
+    ) -> Double? {
         let process = Process()
         let stdout = Pipe()
         process.executableURL = URL(fileURLWithPath: ffprobe)
         process.arguments = [
             "-v", "error",
-            "-select_streams", "a:0",
+            "-select_streams", "a:\(stream)",
             "-read_intervals", "%+#1",
             "-show_entries", "packet=pts_time",
             "-of", "csv=p=0",

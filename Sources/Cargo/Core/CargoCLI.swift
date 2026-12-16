@@ -235,7 +235,7 @@ enum CargoCLI {
                                forget the pick and look the title up by its file title again
       activity [--since <iso-date|12h|3d>] [--warnings]
                                the activity feed (downloads, organizes, failures), newest first. 24 hours by default.
-      playback check <library-id> [--season <n> --episode <n>] [--legacy]
+      playback check <library-id> [--season <n> --episode <n>] [--audio <n>] [--legacy]
                                open a real playback session as an iPhone or Apple TV, decode its first media piece,
                                report codecs, mode and errors (--legacy: as an older client, H.264 copy only)
       playback errors          the last player failures the screens reported
@@ -3696,6 +3696,7 @@ enum CargoCLI {
             // Dolby Digital). --legacy plays as an
             // older client that sends no decoder list (H.264 copy only).
             var capabilities: CargoPlaybackCapabilities? = .appleDevice
+            var audioTrack: Int?
             while let flag = rest.popFirst() {
                 if flag == "--legacy" {
                     capabilities = nil
@@ -3705,11 +3706,13 @@ enum CargoCLI {
                 switch flag {
                 case "--season": season = value
                 case "--episode": episode = value
+                case "--audio": audioTrack = value
                 default: throw Failure(message: "Unknown playback option \(flag).")
                 }
             }
             let body = try encodedBody(CargoRemotePlaybackSessionRequest(
-                libraryItemID: itemID, season: season, episode: episode, capabilities: capabilities
+                libraryItemID: itemID, season: season, episode: episode, capabilities: capabilities,
+                audioTrack: audioTrack
             ))
             return try await residentData(path: "/v1/playback/check", method: "POST", body: body, timeout: 300)
         default:

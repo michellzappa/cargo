@@ -451,6 +451,7 @@ actor TheaterMediaEngine {
             var height: Int?
             var audioCodec: String?
             var audioChannels: Int?
+            var audioStreams: [TheaterAudioStream] = []
             var embeddedSubs: [TheaterSubtitleTrack] = []
             var coverStreamIndex: Int?
 
@@ -488,6 +489,14 @@ actor TheaterMediaEngine {
                         }
                     }
                 case "audio":
+                    let audioTags = stream["tags"] as? [String: Any]
+                    audioStreams.append(TheaterAudioStream(
+                        codec: codecName,
+                        channels: stream["channels"] as? Int,
+                        profile: stream["profile"] as? String,
+                        language: audioTags?["language"] as? String,
+                        title: audioTags?["title"] as? String
+                    ))
                     if audioCodec == nil {
                         audioCodec = codecName
                         audioChannels = stream["channels"] as? Int
@@ -537,7 +546,8 @@ actor TheaterMediaEngine {
                 videoTransfer: videoTransfer,
                 dolbyVisionLevel: dolbyVisionLevel,
                 dolbyVisionCompatibility: dolbyVisionCompatibility,
-                audioProfile: audioProfile
+                audioProfile: audioProfile,
+                audioStreams: audioStreams
             )
         } catch {
             return nil
@@ -789,7 +799,7 @@ actor TheaterMediaEngine {
         hardware: Bool
     ) -> Bool {
         var args = ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path,
-                    "-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn"]
+                    "-map", "0:v:0?", "-map", "0:a:\(probe.audioStreamIndex)?", "-sn", "-dn"]
         if probe.canCopyVideoIntoHLS {
             args += ["-c:v", "copy"]
         } else if hardware {
@@ -855,7 +865,7 @@ actor TheaterMediaEngine {
 
     // MARK: - On-demand HLS transcoding / remuxing
 
-    func ensureHLSSession(token: String, itemIndex: Int = 0, videoURL: URL) async -> URL? {
+    func ensureHLSSession(token: String, itemIndex: Int = 0, videoURL: URL, audioStream: Int = 0) async -> URL? {
         pruneIdleSessions()
         guard let ffmpeg = Self.ffmpegPath() else { return nil }
 
@@ -873,7 +883,7 @@ actor TheaterMediaEngine {
             return dir
         }
 
-        let probed = await probe(fileURL: videoURL)
+        let probed = await probe(fileURL: videoURL).selectingAudio(audioStream)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         if hlsSessions[sessionKey] == nil {
@@ -952,12 +962,13 @@ actor TheaterMediaEngine {
         itemIndex: Int = 0,
         index: Int,
         videoURL: URL,
+        audioStream: Int = 0,
         timeout: Duration = .seconds(45)
     ) async -> URL? {
         let name = CargoHLSPlan.segmentName(index)
         if let ready = hlsFileURL(token: token, itemIndex: itemIndex, name: name) { return ready }
         guard let ffmpeg = Self.ffmpegPath() else { return nil }
-        let probed = await probe(fileURL: videoURL)
+        let probed = await probe(fileURL: videoURL).selectingAudio(audioStream)
         let key = "\(token):\(itemIndex)"
         guard let directory = cacheDirectory(for: token)?
             .appendingPathComponent("hls-\(itemIndex)", isDirectory: true) else { return nil }
@@ -1091,7 +1102,7 @@ actor TheaterMediaEngine {
         args += [
             "-i", videoURL.path,
             "-map", "0:v:0?",
-            "-map", "0:a:0?"
+            "-map", "0:a:\(probe.audioStreamIndex)?"
         ]
 
         if probe.canCopyVideoIntoHLS {

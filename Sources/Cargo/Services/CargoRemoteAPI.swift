@@ -1051,7 +1051,9 @@ final class CargoRemoteAPIRouter {
                 season: payload.season,
                 episode: payload.episode
             )
-            let session = try await playbackSessions.create(from: target, capabilities: payload.capabilities)
+            let session = try await playbackSessions.create(
+                from: target, capabilities: payload.capabilities, audioTrack: payload.audioTrack
+            )
             await registerStream(session: session, request: request, clientID: try clientID(from: request))
             await noteOwner(of: session, request: request)
             await queueSeekPreviews(sessionID: session.id)
@@ -1269,11 +1271,14 @@ final class CargoRemoteAPIRouter {
             let target = try provider.playbackTarget(
                 itemID: payload.libraryItemID, season: payload.season, episode: payload.episode
             )
-            session = try await playbackSessions.create(from: target, capabilities: payload.capabilities)
+            session = try await playbackSessions.create(
+                from: target, capabilities: payload.capabilities, audioTrack: payload.audioTrack
+            )
         } catch let error as CargoPlaybackError {
             return success(CargoPlaybackCheck.failed(payload, reason: error.localizedDescription), requestID: requestID)
         }
-        let check = await playbackSessions.check(sessionID: session.id)
+        var check = await playbackSessions.check(sessionID: session.id)
+        check.audioTracks = session.audioTracks?.map { "\($0.id) \($0.label)" }
         await playbackSessions.revoke(id: session.id)
         let errors = recentPlaybackErrors.filter { $0.libraryItemID == payload.libraryItemID }.suffix(5)
         return success(check.with(recentErrors: Array(errors.reversed())), requestID: requestID)
