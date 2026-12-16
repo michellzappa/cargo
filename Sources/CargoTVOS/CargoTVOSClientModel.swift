@@ -1275,11 +1275,16 @@ final class CargoTVOSClientModel {
             guard snapshot?.library.contains(where: { $0.id == id }) == true else { return }
             pendingTitleID = id
         case let .play(id, season, episode):
-            guard snapshot?.library.contains(where: { $0.id == id }) == true else {
+            guard let item = snapshot?.library.first(where: { $0.id == id }) else {
                 playbackError = "This title is no longer in your Library."
                 return
             }
-            Task { await startPlayback(itemID: id, season: season, episode: episode) }
+            // A show in Recently Added names no episode. Play what its title page would.
+            if item.kind == .show, season == nil {
+                Task { await playNextUp(item) }
+            } else {
+                Task { await startPlayback(itemID: id, season: season, episode: episode) }
+            }
         }
     }
 

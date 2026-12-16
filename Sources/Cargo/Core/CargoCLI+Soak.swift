@@ -15,15 +15,16 @@ extension CargoCLI {
     }
 
     /// `playback soak [<library-id> ...] [--capabilities appletv|iphone|legacy] [--paced <seconds>]
-    /// [--season <n> --episode <n>]`.
+    /// [--season <n> --episode <n>] [--player]`.
     static func soak(_ arguments: [String]) async throws -> Any {
         var ids: [String] = []
         var client = CargoPlaybackSoak.Client.appletv
         var paced = CargoPlaybackSoak.defaultPacedSeconds
         var season: Int?
         var episode: Int?
+        var player = false
         var rest = arguments[...]
-        let usage = "Use cargoctl playback soak [<library-id> ...] [--capabilities appletv|iphone|legacy] [--paced <seconds>] [--season <n> --episode <n>]."
+        let usage = "Use cargoctl playback soak [<library-id> ...] [--capabilities appletv|iphone|legacy] [--paced <seconds>] [--season <n> --episode <n>] [--player]."
         while let argument = rest.popFirst() {
             switch argument {
             case "--capabilities":
@@ -36,6 +37,8 @@ extension CargoCLI {
                     throw Failure(message: "--paced takes 0 to 3600 seconds.")
                 }
                 paced = value
+            case "--player":
+                player = true
             case "--season", "--episode":
                 guard let value = rest.popFirst().flatMap(Int.init) else { throw Failure(message: "\(argument) needs a number.") }
                 if argument == "--season" { season = value } else { episode = value }
@@ -81,7 +84,7 @@ extension CargoCLI {
                 stopped = "\(playing) started to play"
                 break
             }
-            let item = try await soakItem(target, client: client, paced: paced, http: http)
+            let item = try await soakItem(target, client: client, paced: paced, player: player, http: http)
             items.append(item)
             if let reason = item.stopped, reason.hasSuffix("started to play") {
                 stopped = reason
@@ -153,7 +156,7 @@ extension CargoCLI {
     }
 
     private static func soakItem(
-        _ target: SoakTarget, client: CargoPlaybackSoak.Client, paced: Double, http: SoakHTTP
+        _ target: SoakTarget, client: CargoPlaybackSoak.Client, paced: Double, player: Bool, http: SoakHTTP
     ) async throws -> CargoPlaybackSoak.ItemResult {
         var fetches: [CargoPlaybackSoak.Fetch] = []
         let make = { (mode: String?, duration: Double?, stopped: String?, fetches: [CargoPlaybackSoak.Fetch]) in
@@ -188,7 +191,15 @@ extension CargoCLI {
             return result(mode: nil, duration: nil, stopped: message ?? "The resident did not open a session.")
         }
         http.noteSession(session.id)
-        let item = await soakSession(session, fetches: fetches, paced: paced, http: http, make: make)
+        var item = await soakSession(session, fetches: fetches, paced: paced, http: http, make: make)
+        // The same session, so the check has no effect on progress or history.
+        if player, item.stopped == nil, let url = SoakHTTP.url(path: session.playbackURL) {
+            item = CargoPlaybackSoak.ItemResult(
+                libraryItemID: item.libraryItemID, title: item.title, plannedMode: item.plannedMode,
+                mode: item.mode, durationSeconds: item.durationSeconds, fetches: item.fetches, stopped: nil,
+                player: await CargoApplePlayerCheck.run(url: url)
+            )
+        }
         let revoke = try encodedBody(CargoRemotePlaybackSessionRevocation(id: session.id))
         _ = try? await residentData(path: "/v1/playback/sessions/revoke", method: "POST", body: revoke)
         return item
@@ -296,7 +307,7 @@ private final class SoakHTTP: NSObject, URLSessionDataDelegate, @unchecked Senda
         path: String, method: String = "GET", body: Data? = nil, range: ClosedRange<Int64>? = nil,
         headers: [String: String] = [:], timeout: TimeInterval = 60
     ) async -> Answer {
-        guard let url = URL(string: "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)\(path)") else {
+        guard let url = Self.url(path: path) else {
             return Answer(error: "Bad path \(path)")
         }
         var request = URLRequest(url: url)
@@ -313,6 +324,10 @@ private final class SoakHTTP: NSObject, URLSessionDataDelegate, @unchecked Senda
             }
             session.dataTask(with: request).resume()
         }
+    }
+
+    static func url(path: String) -> URL? {
+        URL(string: "http://127.0.0.1:\(CargoHTTPServer.Configuration.defaultPort)\(path)")
     }
 
     func close() { session.finishTasksAndInvalidate() }

@@ -383,6 +383,16 @@ stream of a session has a start time, and the report joins the runs of
 one session.
 A soak session (`X-Cargo-Soak`) queues no seek previews and takes no progress writer, so a sweep of the
 whole Library changes nothing.
+The fetches do not decode, so they pass a stream that AVPlayer rejects. `--player`
+(`CargoApplePlayerCheck`) also plays the session in AVPlayer on the Mac, muted,
+at the start and after a seek. It rejects the chaptered fMP4 init segment with
+-12862, as the Apple TV does (#549). The check takes the built-in speaker,
+because a default output that stops answering stops AVPlayer too, and it stays
+off the main actor, where `errorLog()` and `currentTime()` can deadlock. The
+Mac is not the Apple TV: a pass does not prove that the TV plays the title.
+A Mac with no HDR screen drops a variant with `VIDEO-RANGE=PQ` before it loads
+a segment (-1002 or -12927). For such a title the check plays the media
+playlist and says so: the master playlist stays unchecked.
 
 `CargoBuildThrottle` puts build processes in `PRIO_DARWIN_BG` while a stream
 plays: `Runner.Worker` under `~/actions-runners`, `xcodebuild`, `swift-build`,

@@ -238,7 +238,7 @@ enum CargoCLI {
       playback check <library-id> [--season <n> --episode <n>] [--audio <n>] [--legacy]
                                open a real playback session as an iPhone or Apple TV, decode its first media piece,
                                report codecs, mode and errors (--legacy: as an older client, H.264 copy only)
-      playback soak [<library-id> ...] [--capabilities appletv|iphone|legacy] [--paced <seconds>]
+      playback soak [<library-id> ...] [--capabilities appletv|iphone|legacy] [--paced <seconds>] [--player]
                                open real playback sessions and fetch them the way AVPlayer does: the first
                                segments, then segments at playback speed (30 s), then seeks to 25, 50 and 90 %.
                                Times each request, flags requests over 2 s and past the 4 s player limit.
