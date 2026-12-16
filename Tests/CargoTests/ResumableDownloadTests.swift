@@ -44,8 +44,10 @@ final class RangeStubProtocol: URLProtocol {
                 client?.urlProtocol(self, didLoad: payload[offset..<next])
                 offset = next
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { [self] in
-                client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            // URLProtocol is not Sendable. Nothing else uses this one after the chunks above.
+            nonisolated(unsafe) let loader = self
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+                loader.client?.urlProtocol(loader, didFailWithError: URLError(.networkConnectionLost))
             }
             return
         }

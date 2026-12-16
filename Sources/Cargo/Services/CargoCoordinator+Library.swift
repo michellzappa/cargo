@@ -13,11 +13,13 @@ extension CargoCoordinator {
     func saveTMDBKey(_ key: String) throws {
         try keychain.saveTMDBKey(key.trimmingCharacters(in: .whitespacesAndNewlines))
         discoverMetadata.removeAll()
+        forgetServiceCheck(CargoServiceSetup.tmdb.id)
         scheduleChangeNotification()
     }
 
     func saveOMDBKey(_ key: String) throws {
         try keychain.saveOMDBKey(key.trimmingCharacters(in: .whitespacesAndNewlines))
+        forgetServiceCheck(CargoServiceSetup.omdb.id)
         scheduleChangeNotification()
     }
 

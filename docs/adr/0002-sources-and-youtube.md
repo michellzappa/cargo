@@ -1,5 +1,5 @@
 ---
-verified: 2026-12-08
+verified: 2026-12-16
 owns:
   - Sources/Cargo/Services/CargoSources.swift
   - Sources/Cargo/Services/YouTubeClient.swift

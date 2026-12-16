@@ -723,7 +723,7 @@ actor CargoVODHLS {
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
-            nonisolated(unsafe) let running = process
+            let running = process
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + budget) {
                 if running.isRunning { running.terminate() }
             }

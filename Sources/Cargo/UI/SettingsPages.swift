@@ -1376,7 +1376,6 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
             case .enter:
                 do {
                     try save(coordinator, values)
-                    coordinator.serviceChecks[setup.id] = nil
                     Task { await self.coordinator.checkService(setup.id) }
                 } catch {
                     statusLabel.stringValue = error.localizedDescription
@@ -1389,7 +1388,6 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
             guard let self else { return }
             do {
                 try remove(coordinator)
-                coordinator.serviceChecks[setup.id] = nil
             } catch {
                 statusLabel.stringValue = error.localizedDescription
             }
