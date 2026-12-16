@@ -1045,9 +1045,7 @@ private final class SettingsCheckbox: NSButton {
 
 /// Optional places Cargo gets media from: Put.io, Chill and an IMDb watchlist.
 final class SourcesPage: CargoPage, NSTextFieldDelegate {
-    private lazy var connectPutIOButton = SettingsForm.button("Connect with Put.io…", target: self, action: #selector(connectPutIO))
-    private lazy var disconnectPutIOButton = SettingsForm.button("Disconnect", target: self, action: #selector(disconnectPutIO))
-    private let putIOAccountLabel = SettingsForm.caption("")
+    private lazy var putIOCard: CargoServiceCardView = makePutIOCard()
     private let storageLabel = SettingsForm.label("")
     private let trashLabel = SettingsForm.label("")
     private lazy var emptyTrashButton = SettingsForm.button("Empty Trash…", target: self, action: #selector(emptyTrash))
@@ -1056,18 +1054,52 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     private lazy var chillCard: CargoServiceCardView = makeChillCard()
     private let watchlistURLField = SettingsForm.textField(placeholder: "https://www.imdb.com/user/…/watchlist/", width: 300)
     private let watchlistStatusLabel = SettingsForm.caption("")
-    private let youtubeStatusLabel = SettingsForm.caption("")
     private var skipSponsorsCheckbox: NSButton?
-    private let youtubeKeyField: NSSecureTextField = {
-        let field = NSSecureTextField()
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        field.placeholderString = "Paste a YouTube Data API v3 key"
-        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        return field
-    }()
-    private lazy var saveYouTubeKeyButton = SettingsForm.button("Save", target: self, action: #selector(saveYouTubeKey))
-    private lazy var removeYouTubeKeyButton = SettingsForm.button("Remove", target: self, action: #selector(removeYouTubeKey))
+    private lazy var youtubeCard: CargoServiceCardView = makeKeyedCard(
+        .youtube,
+        getURL: "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
+        save: { coordinator, values in try coordinator.saveYouTubeKey(values["key"] ?? "") },
+        remove: { try $0.removeYouTubeKey() }
+    )
+    private lazy var openSubtitlesCard: CargoServiceCardView = makeKeyedCard(
+        .openSubtitles,
+        getURL: "https://www.opensubtitles.com/en/consumers",
+        save: { coordinator, values in
+            let key = values["key"] ?? "", username = values["username"] ?? "", password = values["password"] ?? ""
+            if !key.isEmpty || !username.isEmpty {
+                try coordinator.updateSettings {
+                    if !key.isEmpty { $0.openSubtitlesAPIKey = key }
+                    if !username.isEmpty { $0.openSubtitlesUsername = username }
+                }
+            }
+            if !password.isEmpty { try coordinator.saveOpenSubtitlesPassword(password) }
+        },
+        remove: { coordinator in
+            try coordinator.updateSettings {
+                $0.openSubtitlesAPIKey = ""
+                $0.openSubtitlesUsername = ""
+            }
+            try coordinator.saveOpenSubtitlesPassword("")
+        }
+    )
+    private lazy var tmdbCard: CargoServiceCardView = makeKeyedCard(
+        .tmdb,
+        getURL: "https://www.themoviedb.org/settings/api",
+        save: { coordinator, values in
+            try coordinator.saveTMDBKey(values["key"] ?? "")
+            Task { await coordinator.enrichMetadata() }
+        },
+        remove: { try $0.saveTMDBKey("") }
+    )
+    private lazy var omdbCard: CargoServiceCardView = makeKeyedCard(
+        .omdb,
+        getURL: "https://www.omdbapi.com/apikey.aspx",
+        save: { coordinator, values in try coordinator.saveOMDBKey(values["key"] ?? "") },
+        remove: { try $0.saveOMDBKey("") }
+    )
+    private let tmdbStatusLabel = SettingsForm.caption("")
+    /// Rows that belong to the resident. They hide while this Mac is a client.
+    private var residentOnlyRows: [NSGridRow] = []
     private let youtubeToolLabels: [String: NSTextField] = Dictionary(
         uniqueKeysWithValues: CargoYouTubeStatus.toolNames.map { ($0, SettingsForm.caption("")) }
     )
@@ -1085,8 +1117,7 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     override func build() {
         addResidentNotice()
         section("Put.io (optional)")
-        row("Status", putIOAccountLabel)
-        row(nil, [connectPutIOButton, disconnectPutIOButton])
+        fullWidthRow(putIOCard)
         info("Authorization happens in the browser and returns through cargo://oauth/callback. The token lives in Keychain, never in the state file or logs.")
         row("Disk", storageLabel)
         row("Trash", [trashLabel, emptyTrashButton])
@@ -1102,9 +1133,10 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         section("Chill (optional)")
         fullWidthRow(chillCard)
 
+        let youtubeStart = grid.numberOfRows
         section("YouTube (optional)")
-        row("Status", youtubeStatusLabel)
-        row("API key", [youtubeKeyField, saveYouTubeKeyButton, removeYouTubeKeyButton])
+        fullWidthRow(youtubeCard)
+        residentOnlyRows += (youtubeStart..<grid.numberOfRows).map { grid.row(at: $0) }
         for name in CargoYouTubeStatus.toolNames {
             if let label = youtubeToolLabels[name] { row(name, label) }
         }
@@ -1118,13 +1150,28 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         }
         skipSponsorsCheckbox = skipSponsors
         info("The players skip sponsor, self-promotion and interaction reminder segments and show a Back button. Downloads keep the whole video. Cargo asks sponsor.ajay.app with the first 4 characters of a hash of the video ID, so the service never sees which video you watch. YouTube downloads also fetch captions in your subtitle language.")
-        note("YouTube search needs your own YouTube Data API v3 key from Google Cloud. The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
+        info("The key is stored in Keychain, never in the state file or logs. Downloads need yt-dlp, deno and ffmpeg on this Mac.")
         checkYouTubeTools()
 
         section("YouTube Discover")
         row("Seeds", seedsView)
         info("A seed is a topic, a channel or a playlist that Cargo adds to the Discover mix. Boost doubles its weight. A topic costs 100 quota units a day. A channel or a playlist costs 8.")
         seedsView.reload()
+
+        let accountsStart = grid.numberOfRows
+        section("OpenSubtitles (optional)")
+        fullWidthRow(openSubtitlesCard)
+        info("After a file is organized, Cargo saves Put.io's subtitle for it when there is one, else asks OpenSubtitles (the EasySubs engine: hash match first, filename second). The password lives in Keychain. The subtitle language is in Playback.")
+
+        section("TMDB")
+        fullWidthRow(tmdbCard)
+        row(nil, [tmdbStatusLabel, SettingsForm.button("Retry Misses", target: self, action: #selector(retryMisses))])
+        info("Posters, years and episode counts for the Library, Watchlist and Discover. Free for personal use. The key lives in Keychain.")
+
+        section("Additional ratings")
+        fullWidthRow(omdbCard)
+        info("OMDb supplies IMDb, Rotten Tomatoes and Metacritic scores when a title has an IMDb ID. The key lives in Keychain.")
+        residentOnlyRows += (accountsStart..<grid.numberOfRows).map { grid.row(at: $0) }
 
         section("IMDb Watchlist (optional)")
         watchlistURLField.delegate = self
@@ -1136,10 +1183,24 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
     }
 
     override func refresh() {
-        let connected = coordinator.isConnected
-        connectPutIOButton.isHidden = connected
-        disconnectPutIOButton.isHidden = !connected
-        putIOAccountLabel.stringValue = coordinator.putIOStatus
+        let client = coordinator.isRemoteClientMode
+        residentOnlyRows.forEach { $0.isHidden = client }
+        if !client {
+            [CargoServiceSetup.youtube, .openSubtitles, .tmdb, .omdb].forEach { coordinator.checkServiceOnce($0.id) }
+        }
+        putIOCard.update(putIOCardStatus())
+        youtubeCard.update(keyedStatus(.youtube))
+        openSubtitlesCard.update(keyedStatus(.openSubtitles, fieldValues: [
+            "username": coordinator.state.settings.openSubtitlesUsername
+        ]))
+        tmdbCard.update(keyedStatus(.tmdb))
+        omdbCard.update(keyedStatus(.omdb))
+        let hasTMDB = coordinator.hasTMDBKey
+        var tmdbLine = hasTMDB ? "\(coordinator.state.metadata.count) matched" : ""
+        let misses = coordinator.state.metadataMisses.count
+        if misses > 0 { tmdbLine += (tmdbLine.isEmpty ? "" : " · ") + "\(misses) not found" }
+        if let error = coordinator.tmdbStatus { tmdbLine += (tmdbLine.isEmpty ? "" : " · ") + error }
+        tmdbStatusLabel.stringValue = tmdbLine
         intervalPopup.selectItem(withTag: coordinator.state.settings.refreshIntervalMinutes)
         if let disk = coordinator.diskUsage {
             storageLabel.stringValue = CargoDiskText.freeLine(free: disk.availableBytes, total: disk.totalBytes)
@@ -1162,12 +1223,6 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
 
     private func refreshYouTube() {
         let status = coordinator.youtubeQuickStatus()
-        youtubeStatusLabel.stringValue = status.summary
-        youtubeStatusLabel.textColor = status.isReady ? .systemGreen : .secondaryLabelColor
-        removeYouTubeKeyButton.isHidden = !status.keySet
-        if !isEditing(youtubeKeyField) {
-            youtubeKeyField.stringValue = status.keySet ? "••••••••••••••••" : ""
-        }
         for tool in status.tools {
             guard let label = youtubeToolLabels[tool.name] else { continue }
             if tool.found {
@@ -1228,28 +1283,6 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         }
     }
 
-    @objc private func saveYouTubeKey() {
-        let value = youtubeKeyField.stringValue
-        guard !value.hasPrefix("••") else { return }
-        do {
-            try coordinator.saveYouTubeKey(value)
-            youtubeKeyField.stringValue = "••••••••••••••••"
-            statusLabel.stringValue = "YouTube key saved"
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
-    }
-
-    @objc private func removeYouTubeKey() {
-        do {
-            try coordinator.removeYouTubeKey()
-            youtubeKeyField.stringValue = ""
-            statusLabel.stringValue = "YouTube key removed"
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
-    }
-
     @objc private func emptyTrash() {
         guard !emptyingTrash else { return }
         let alert = NSAlert()
@@ -1275,25 +1308,110 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
         }
     }
 
-    @objc private func connectPutIO() {
-        do {
-            NSWorkspace.shared.open(try coordinator.beginPutIOAuthorization())
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
-    }
-
-    @objc private func disconnectPutIO() {
-        do {
-            try coordinator.removePutIOToken()
-        } catch {
-            statusLabel.stringValue = error.localizedDescription
-        }
-    }
-
     @objc private func intervalChanged() {
         let minutes = intervalPopup.selectedTag()
         save { $0.refreshIntervalMinutes = minutes }
+    }
+
+    /// The Put.io card. The sign in goes through the browser and returns by `cargo://oauth/callback`.
+    private func makePutIOCard() -> CargoServiceCardView {
+        let card = CargoServiceCardView(setup: .putIO)
+        card.onAction = { [weak self] step, _ in
+            guard let self else { return }
+            switch step.kind {
+            case .signIn, .get:
+                do {
+                    NSWorkspace.shared.open(try coordinator.beginPutIOAuthorization())
+                } catch {
+                    statusLabel.stringValue = error.localizedDescription
+                }
+            case .test:
+                Task { await self.coordinator.refreshFromPutIO() }
+            case .enter:
+                break
+            }
+        }
+        card.onRemove = { [weak self] in
+            guard let self else { return }
+            do {
+                try coordinator.removePutIOToken()
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+        }
+        return card
+    }
+
+    /// Steps done: none without a token, the sign in with a token that is not checked yet or failed,
+    /// both once the account answered. In client mode the resident owns the token.
+    private func putIOCardStatus() -> CargoServiceCardView.Status {
+        let status = coordinator.putIOStatus
+        let client = coordinator.isRemoteClientMode
+        let connected = client ? coordinator.dashboardIsConnected : coordinator.isConnected
+        let failed = status.hasPrefix("Put.io error")
+        let hasToken = connected || failed || status.hasPrefix("Token saved")
+        return CargoServiceCardView.Status(
+            completed: connected ? 2 : (hasToken ? 1 : 0),
+            testFailed: failed,
+            resultLine: hasToken && !client ? status : "",
+            canRemove: hasToken,
+            isEditable: !client
+        )
+    }
+
+    /// A card for a service with a key (or an account) and a test. The credential and every call stay
+    /// here and in the coordinator: the card only draws the steps.
+    private func makeKeyedCard(
+        _ setup: CargoServiceSetup,
+        getURL: String,
+        save: @escaping @MainActor (CargoCoordinator, [String: String]) throws -> Void,
+        remove: @escaping @MainActor (CargoCoordinator) throws -> Void
+    ) -> CargoServiceCardView {
+        let card = CargoServiceCardView(setup: setup)
+        card.onAction = { [weak self] step, values in
+            guard let self else { return }
+            switch step.kind {
+            case .get, .signIn:
+                if let url = URL(string: getURL) { NSWorkspace.shared.open(url) }
+            case .enter:
+                do {
+                    try save(coordinator, values)
+                    coordinator.serviceChecks[setup.id] = nil
+                    Task { await self.coordinator.checkService(setup.id) }
+                } catch {
+                    statusLabel.stringValue = error.localizedDescription
+                }
+            case .test:
+                Task { await self.coordinator.checkService(setup.id) }
+            }
+        }
+        card.onRemove = { [weak self] in
+            guard let self else { return }
+            do {
+                try remove(coordinator)
+                coordinator.serviceChecks[setup.id] = nil
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+        }
+        return card
+    }
+
+    private func keyedStatus(_ setup: CargoServiceSetup, fieldValues: [String: String] = [:]) -> CargoServiceCardView.Status {
+        let has = coordinator.hasServiceCredential(setup.id)
+        let check = coordinator.serviceChecks[setup.id]
+        return CargoServiceCardView.Status(
+            completed: CargoServiceSetup.keyedCompleted(hasCredential: has, testPassed: check?.passed == true),
+            testFailed: check?.failed == true,
+            resultLine: has ? (check?.line ?? "") : "",
+            canRemove: has,
+            isEditable: !coordinator.isRemoteClientMode,
+            fieldValues: fieldValues
+        )
+    }
+
+    @objc private func retryMisses() {
+        coordinator.retryMetadataMisses()
     }
 
     /// The Chill card. The credential and every call stay here: the card only draws the steps.
@@ -1377,24 +1495,6 @@ final class SourcesPage: CargoPage, NSTextFieldDelegate {
 final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let libraryPath = NSPathControl()
     private let stagingField = SettingsForm.textField(width: 220)
-    private let tmdbKeyField: NSSecureTextField = {
-        let field = NSSecureTextField()
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        field.placeholderString = "v3 API key"
-        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        return field
-    }()
-    private let tmdbStatusLabel = SettingsForm.caption("")
-    private let omdbKeyField: NSSecureTextField = {
-        let field = NSSecureTextField()
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        field.placeholderString = "OMDb API key (optional)"
-        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        return field
-    }()
-    private let omdbStatusLabel = SettingsForm.caption("")
     private let shelfTable = NSTableView()
     private let shelfScroll = NSScrollView()
     private var shelfScrollHeight: NSLayoutConstraint?
@@ -1472,25 +1572,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         fullWidthRow(listStack)
         info("Movies and TV Shows are the built-in shelves. Add a shelf for a special-interest folder, such as Documentaries. A new file whose TMDB match has one of the shelf genres goes to that shelf. When a title fits a shelf with the Music genre and another shelf, a performance (a concert, an opera, a ballet) goes to the Music shelf and a story goes to the other one. Cargo never moves a title that is already in the library. Use Move to Shelf for that. Changing a folder name does not rename the folder on the SSD. A shelf that holds titles cannot be removed. Options: turn off Show in All and Home to keep a shelf such as Practice out of the iPhone All list and the Apple TV Home rows. Keep Titles stops watched clean-up on the shelf. The sort sets the order of the shelf in Library on every app.")
 
-        section("TMDB")
-        tmdbKeyField.delegate = self
-        let getKey = SettingsForm.button("Get a key…", target: self, action: #selector(openTMDBSignup))
-        row("API key", [tmdbKeyField, getKey])
-        row(nil, [tmdbStatusLabel, SettingsForm.button("Retry Misses", target: self, action: #selector(retryMisses))])
-        note("Posters, years and episode counts for the Library and Watchlist. Paste the v3 API key (32 hex characters), not the read access token. Free for personal use; the key lives in Keychain.")
-
-        section("Additional ratings")
-        omdbKeyField.delegate = self
-        let getOMDBKey = SettingsForm.button("Get a key…", target: self, action: #selector(openOMDBSignup))
-        row("OMDb API key", [omdbKeyField, getOMDBKey])
-        row(nil, omdbStatusLabel)
-        info("Optional. OMDb supplies IMDb, Rotten Tomatoes and Metacritic scores when a title has an IMDb id. The key is stored in Keychain.")
-
         row(nil, statusLabel)
-    }
-
-    @objc private func retryMisses() {
-        coordinator.retryMetadataMisses()
     }
 
     private func buildShelfTable() {
@@ -1909,14 +1991,6 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
         }
     }
 
-    @objc private func openTMDBSignup() {
-        NSWorkspace.shared.open(URL(string: "https://www.themoviedb.org/settings/api")!)
-    }
-
-    @objc private func openOMDBSignup() {
-        NSWorkspace.shared.open(URL(string: "https://www.omdbapi.com/apikey.aspx")!)
-    }
-
     override func refresh() {
         let settings = coordinator.state.settings
         libraryPath.url = settings.libraryRootPath.map { URL(fileURLWithPath: $0) }
@@ -1925,17 +1999,6 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
             field.stringValue = value
         }
         refreshShelves(settings)
-        let hasKey = coordinator.hasTMDBKey
-        if !isEditing(tmdbKeyField) { tmdbKeyField.stringValue = hasKey ? "••••••••••••••••" : "" }
-        let enriched = coordinator.state.metadata.count
-        let misses = coordinator.state.metadataMisses.count
-        var status = hasKey ? "Key saved · \(enriched) matched" : "No key"
-        if misses > 0 { status += " · \(misses) not found" }
-        if let error = coordinator.tmdbStatus { status += " · \(error)" }
-        tmdbStatusLabel.stringValue = status
-        let hasOMDBKey = coordinator.hasOMDBKey
-        if !isEditing(omdbKeyField) { omdbKeyField.stringValue = hasOMDBKey ? "••••••••••••••••" : "" }
-        omdbStatusLabel.stringValue = hasOMDBKey ? "Key saved" : "No key · optional"
     }
 
     func pathControl(_ pathControl: NSPathControl, willDisplay openPanel: NSOpenPanel) {
@@ -1967,26 +2030,7 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
-        if field === tmdbKeyField {
-            let value = tmdbKeyField.stringValue
-            guard !value.hasPrefix("••") else { return }
-            do {
-                try coordinator.saveTMDBKey(value)
-                statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
-                Task { await coordinator.enrichMetadata() }
-            } catch {
-                statusLabel.stringValue = error.localizedDescription
-            }
-        } else if field === omdbKeyField {
-            let value = omdbKeyField.stringValue
-            guard !value.hasPrefix("••") else { return }
-            do {
-                try coordinator.saveOMDBKey(value)
-                statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
-            } catch {
-                statusLabel.stringValue = error.localizedDescription
-            }
-        } else if field.superview === shelfTable || shelfTable.row(for: field) >= 0 {
+        if field.superview === shelfTable || shelfTable.row(for: field) >= 0 {
             commitShelfCell(field)
         } else {
             commitDirectoryNames()
@@ -2015,21 +2059,10 @@ final class LibraryPage: CargoPage, NSTextFieldDelegate, NSPathControlDelegate, 
 /// How Cargo plays and prepares files: conversion tools and subtitles.
 /// FFmpeg and FFprobe have no path setting. Cargo finds them on its own, so
 /// this page shows what it found.
-final class PlaybackPage: CargoPage, NSTextFieldDelegate {
+final class PlaybackPage: CargoPage {
     private let ffmpegLabel = SettingsForm.caption("")
     private let ffprobeLabel = SettingsForm.caption("")
     private let languagePopup = SettingsForm.popup()
-    private let osUsernameField = SettingsForm.textField(placeholder: "username", width: 180)
-    private let osAPIKeyField = SettingsForm.textField(placeholder: "API key", width: 300)
-    private let osPasswordField: NSSecureTextField = {
-        let field = NSSecureTextField()
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        field.placeholderString = "password"
-        field.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        return field
-    }()
-    private let osStatusLabel = SettingsForm.caption("")
 
     override func build() {
         addResidentNotice()
@@ -2049,24 +2082,12 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged)
         row("Language", languagePopup)
-        osUsernameField.delegate = self
-        osPasswordField.delegate = self
-        osAPIKeyField.delegate = self
-        row("OpenSubtitles", [osUsernameField, osPasswordField])
-        let getOSKey = SettingsForm.button("Get a key…", target: self, action: #selector(openOpenSubtitles))
-        row("API key", [osAPIKeyField, getOSKey])
-        row(nil, osStatusLabel)
-        note("After a file is organized, Cargo saves Put.io's subtitle for it when there is one, else asks OpenSubtitles (the EasySubs engine: hash match first, filename second). Free account + API consumer key; the password lives in Keychain.")
-
+        info("Cargo saves Put.io's subtitle for a file when there is one, else asks OpenSubtitles. The OpenSubtitles account is in Accounts and sources.")
     }
 
     @objc private func languageChanged() {
         guard let code = languagePopup.selectedItem?.representedObject as? String else { return }
         save { $0.subtitleLanguage = code }
-    }
-
-    @objc private func openOpenSubtitles() {
-        NSWorkspace.shared.open(URL(string: "https://www.opensubtitles.com/en/consumers")!)
     }
 
     override func refresh() {
@@ -2087,31 +2108,6 @@ final class PlaybackPage: CargoPage, NSTextFieldDelegate {
         }
         if let index = languagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == settings.subtitleLanguage }) {
             languagePopup.selectItem(at: index)
-        }
-        if !isEditing(osUsernameField) { osUsernameField.stringValue = settings.openSubtitlesUsername }
-        if !isEditing(osAPIKeyField) { osAPIKeyField.stringValue = settings.openSubtitlesAPIKey }
-        let hasPassword = !(coordinator.openSubtitlesCredentials.password.isEmpty)
-        if !isEditing(osPasswordField) { osPasswordField.stringValue = hasPassword ? "••••••••" : "" }
-        osStatusLabel.stringValue = coordinator.openSubtitlesCredentials.isComplete ? "Ready" : "Put.io subtitles only until username, password and API key are set"
-    }
-
-    func controlTextDidEndEditing(_ notification: Notification) {
-        guard let field = notification.object as? NSTextField else { return }
-        if field === osUsernameField {
-            let value = osUsernameField.stringValue.trimmingCharacters(in: .whitespaces)
-            save { $0.openSubtitlesUsername = value }
-        } else if field === osAPIKeyField {
-            let value = osAPIKeyField.stringValue.trimmingCharacters(in: .whitespaces)
-            save { $0.openSubtitlesAPIKey = value }
-        } else if field === osPasswordField {
-            let value = osPasswordField.stringValue
-            guard !value.hasPrefix("••") else { return }
-            do {
-                try coordinator.saveOpenSubtitlesPassword(value)
-                statusLabel.stringValue = "Saved \(Formatters.time.string(from: Date()))"
-            } catch {
-                statusLabel.stringValue = error.localizedDescription
-            }
         }
     }
 }

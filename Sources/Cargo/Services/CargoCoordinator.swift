@@ -227,6 +227,11 @@ final class CargoCoordinator {
     /// The app sets this to post the digital release notice of a Watchlist movie. It gets a title and a body.
     var onDigitalReleaseNotice: (@MainActor (String, String) -> Void)?
     private var changeNotificationScheduled = false
+    /// The last test of each keyed service (`CargoServiceSetup.id`): running, passed or failed. It lives
+    /// in memory only and holds no key.
+    var serviceChecks: [String: CargoServiceCheck] = [:] {
+        didSet { scheduleChangeNotification() }
+    }
     var tmdbStatus: String? {
         didSet { scheduleChangeNotification() }
     }

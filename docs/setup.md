@@ -7,14 +7,14 @@ You do not have to configure every integration on day one. Start with a Mac fold
 | Piece | Required? | Where to configure | What it unlocks |
 |---|---|---|---|
 | **Mac + library folder or SSD** | Required | **Settings → Library** | The resident app, local library index, shelves, watched history, disk tracking |
-| **TMDB v3 API key** | Required for movie/TV metadata | **Settings → Library → TMDB** | Posters, credits, episode counts, Discover, Import from Link matching, genre routing, streaming availability |
+| **TMDB v3 API key** | Required for movie/TV metadata | **Settings → Accounts and sources → TMDB** | Posters, credits, episode counts, Discover, Import from Link matching, genre routing, streaming availability |
 | **iPhone (iOS 26) / 2nd Mac** | Optional | **Settings → Devices** and **Network and access** | Curate, Discover, Watchlist, Import from Link, Share sheet, remote control, Handoff, iOS playback |
 | **Apple TV (tvOS 26)** | Optional | **Settings → Devices** | Living-room playback with resume, subtitles, Skip Intro and SponsorBlock, Top Shelf, Home rows, Get |
 | **Tailscale** | Optional | System Tailscale app + **Devices / Theater** | Connect iPhone, second Mac, or Theater links from outside your home network |
 | **FFmpeg and FFprobe** | Optional | `brew install ffmpeg` (**Settings → Playback**) | Stream MKV files on iPhone/Apple TV/Theater, MKV key-frame pre-scan, File Health, local video thumbnails, YouTube |
 | **YouTube API key + `yt-dlp` + `deno`** | Optional | **Settings → Accounts and sources → YouTube** + Homebrew | YouTube search, YouTube Discover, video/channel pages, **Play now**, **Get**, channel following, trailers on Apple TV |
-| **OMDb API key** | Optional | **Settings → Library → Additional ratings** | IMDb, Rotten Tomatoes, and Metacritic rating chips |
-| **OpenSubtitles account + key** | Optional | **Settings → Playback → Subtitles** | Automatic sidecar subtitle downloads after organizing |
+| **OMDb API key** | Optional | **Settings → Accounts and sources → Additional ratings** | IMDb, Rotten Tomatoes, and Metacritic rating chips |
+| **OpenSubtitles account + key** | Optional | **Settings → Accounts and sources → OpenSubtitles** | Automatic sidecar subtitle downloads after organizing |
 | **Put.io account** | Optional | **Settings → Accounts and sources → Put.io** | Transfers, remote file management, downloading to `_Inbox` |
 | **Chill token** | Optional | **Settings → Accounts and sources → Chill** | **Get** release search and Discover movie charts |
 | **IMDb Watchlist URL** | Optional | **Settings → Accounts and sources → IMDb Watchlist** | Read-only intake sync from a public IMDb watchlist |
@@ -26,7 +26,7 @@ You do not have to configure every integration on day one. Start with a Mac fold
 
 1. **Install and open Cargo** on a Mac running macOS 14 or later. (If you are building from source, see [Build from source](building.md).)
 2. **Choose your library folder.** Open **Settings → Library** and pick or drop your media folder under **Library folder**. Cargo treats existing folders on that drive as truth and never reorganizes files already there. Leave **Staging folder** as `_Inbox` unless you prefer another name.
-3. **Add a TMDB API key.** In **Settings → Library → TMDB**, click **Get a key…**, create a free personal API key on TMDB, and paste the **v3 API key** (the 32-character hex key, not the longer read access token).
+3. **Add a TMDB API key.** In **Settings → Accounts and sources → TMDB**, click **Open TMDB…**, create a free personal API key on TMDB, paste the **v3 API key** (the 32-character hex key, not the longer read access token) and click **Save**. The card tests the key.
 4. **Configure shelves (optional).** Under **Shelves**, `Movies` and `TV Shows` are built in (and `YouTube` is added by default). Click `+` to add custom shelves, pick an SF Symbol **Icon**, choose **Takes** (`Movies`, `TV Shows`, `Both`, or local `Video`), pick TMDB genres for automatic routing of new files, and configure **Options** (`Show in All and Home`, `Keep Titles`, and per-shelf sort order).
 
 At this point, Cargo indexes your local drive, enriches titles with posters and episode lists, powers Discover and your Watchlist, and tracks disk usage and forecasts.
@@ -93,11 +93,11 @@ Add only the pieces you actually use:
 - **Skip Intro and Skip Credits:**
   Cargo checks embedded chapters, `TheIntroDB.org`, and `IntroDB.app` automatically when playback starts. Set **Skip Intro** and **Skip Credits** (`Off`, `Button`, or `Auto`) in **Settings** on each iPhone and Apple TV.
 - **OMDb ratings:**
-  In **Settings → Library → Additional ratings**, click **Get a key…** and paste an OMDb API key to show IMDb, Rotten Tomatoes, and Metacritic rating chips on title pages.
+  In **Settings → Accounts and sources → Additional ratings**, click **Open OMDb…**, paste an OMDb API key and click **Save** to show IMDb, Rotten Tomatoes, and Metacritic rating chips on title pages.
 - **OpenSubtitles (automatic subtitles):**
-  In **Settings → Playback → Subtitles**, pick your subtitle language and enter your OpenSubtitles username, password, and API consumer key from **Get a key…**. Cargo checks Put.io subtitles first and falls back to OpenSubtitles (via EasySubs: file hash match first, filename second).
+  Pick your subtitle language in **Settings → Playback → Subtitles**. In **Settings → Accounts and sources → OpenSubtitles**, click **Open OpenSubtitles…**, then enter the API consumer key, your username and your password, and click **Save**. The card signs in to test them. Cargo checks Put.io subtitles first and falls back to OpenSubtitles (via EasySubs: file hash match first, filename second).
 - **Put.io:**
-  In **Settings → Accounts and sources → Put.io**, click **Connect with Put.io…** and sign in through your browser. Authorization returns via `cargo://oauth/callback` and saves your token in Keychain. Choose how often Cargo checks Put.io (from 1 minute upward), and configure automation toggles in **Settings → Automation**.
+  In **Settings → Accounts and sources → Put.io**, click **Sign In…** on the Put.io card and sign in through your browser. Authorization returns via `cargo://oauth/callback` and saves your token in Keychain. Choose how often Cargo checks Put.io (from 1 minute upward), and configure automation toggles in **Settings → Automation**.
 - **Chill:**
   In **Settings → Accounts and sources → Chill**, the Chill card lists three steps. Click **Open Chill…** to get your `chill.institute` CLI token, paste it and click **Save**, and the card tests it. The header says Connected when the test passes, and **Test** runs it again. A saved token never shows again: **Replace** changes it and **Disconnect** removes it. This enables **Get** release search and Discover movie charts.
 - **IMDb Watchlist:**

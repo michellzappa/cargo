@@ -90,5 +90,5 @@ extension CargoCoordinator {
         return CargoSubtitleBestResult(saved: saved, candidate: candidate)
     }
 
-    static let noOpenSubtitlesAccount = "Add an OpenSubtitles account in Cargo Settings > Playback on the Mac."
+    static let noOpenSubtitlesAccount = "Add an OpenSubtitles account in Cargo Settings > Accounts and sources on the Mac."
 }

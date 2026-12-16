@@ -20,6 +20,9 @@ final class CargoServiceCardView: NSBox {
         var canRemove = false
         /// False in client mode: the resident owns the credential.
         var isEditable = true
+        /// Saved values of the fields that are not secret, by field ID, such as a username. The card
+        /// fills them in. It never fills a secret field.
+        var fieldValues: [String: String] = [:]
     }
 
     @MainActor
@@ -30,7 +33,7 @@ final class CargoServiceCardView: NSBox {
         let title = SettingsForm.label("", font: .systemFont(ofSize: 12, weight: .semibold))
         let detail = SettingsForm.label("", font: .systemFont(ofSize: 11), color: .secondaryLabelColor, wraps: true)
         let result = SettingsForm.label("", font: .systemFont(ofSize: 11), color: .secondaryLabelColor, wraps: true)
-        let fields: [(CargoServiceField, NSSecureTextField)]
+        let fields: [(CargoServiceField, NSTextField)]
         let fieldStack = NSStackView()
         let action: NSButton
         let replace: NSButton
@@ -41,7 +44,7 @@ final class CargoServiceCardView: NSBox {
             self.step = step
             self.index = index
             fields = step.fields.map { field in
-                let control = NSSecureTextField()
+                let control: NSTextField = field.isSecret ? NSSecureTextField() : NSTextField()
                 control.controlSize = .small
                 control.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
                 control.placeholderString = field.label
@@ -146,6 +149,11 @@ final class CargoServiceCardView: NSBox {
             done += 1
         }
         let clamped = min(max(done, 0), setup.steps.count)
+        for row in rows {
+            for (field, control) in row.fields where !field.isSecret && control.currentEditor() == nil {
+                control.stringValue = status.fieldValues[field.id] ?? ""
+            }
+        }
         badge.badge = setup.status(completed: clamped, testFailed: status.testFailed)
         removeButton.isHidden = !status.canRemove || !status.isEditable
         let tint = NSColor.controlAccentColor
@@ -195,7 +203,7 @@ final class CargoServiceCardView: NSBox {
         onAction?(row.step, values)
         if sent {
             // A saved secret never stays in the field.
-            row.fields.forEach { $0.1.stringValue = "" }
+            row.fields.filter { $0.0.isSecret }.forEach { $0.1.stringValue = "" }
             row.isReplacing = false
         }
         update(last)

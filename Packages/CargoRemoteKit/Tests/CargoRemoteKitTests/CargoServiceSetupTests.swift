@@ -39,4 +39,34 @@ final class CargoServiceSetupTests: XCTestCase {
         XCTAssertFalse(chill.steps.contains { $0.title.isEmpty || $0.detail.isEmpty || $0.actionTitle.isEmpty })
         XCTAssertFalse((chill.steps.map(\.title) + chill.steps.map(\.detail) + [chill.blurb]).contains { $0.contains("\u{2014}") })
     }
+
+    func testEverySetupEndsWithATestAndHasUniqueIDs() {
+        let all = CargoServiceSetup.all
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count)
+        for setup in all {
+            XCTAssertEqual(setup.steps.last?.kind, .test, setup.name)
+            XCTAssertEqual(Set(setup.steps.map(\.id)).count, setup.steps.count, setup.name)
+            XCTAssertFalse(setup.blurb.isEmpty, setup.name)
+        }
+    }
+
+    func testOnlyAnEnterStepHasFields() {
+        for setup in CargoServiceSetup.all {
+            for step in setup.steps {
+                XCTAssertEqual(!step.fields.isEmpty, step.kind == .enter, "\(setup.name) \(step.id)")
+            }
+        }
+    }
+
+    func testOpenSubtitlesKeepsTheUsernameVisible() {
+        let fields = CargoServiceSetup.openSubtitles.steps[1].fields
+        XCTAssertEqual(fields.map(\.id), ["key", "username", "password"])
+        XCTAssertEqual(fields.map(\.isSecret), [true, false, true])
+    }
+
+    func testKeyedServicesCountSteps() {
+        XCTAssertEqual(CargoServiceSetup.keyedCompleted(hasCredential: false, testPassed: true), 0)
+        XCTAssertEqual(CargoServiceSetup.keyedCompleted(hasCredential: true, testPassed: false), 2)
+        XCTAssertEqual(CargoServiceSetup.keyedCompleted(hasCredential: true, testPassed: true), 3)
+    }
 }

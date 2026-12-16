@@ -285,8 +285,12 @@ mz runs the release cut. Agents never run it, never tag and never change
   CargoRemoteKit holds the steps (Get, Enter, Sign in, Test) and the rules, and the Mac draws it with
   `CargoServiceCardView`. The page owns the credential and the calls and gives the card the number of
   steps done. The header word comes from `CargoStatusLabel` (`notSetUp`, `needsAttention`, `connected`,
-  `cantReach`). A secret field is cleared after a save and never filled again. Chill uses it. Put.io,
-  YouTube, OpenSubtitles, TMDB and OMDb follow in later PRs of #206.
+  `cantReach`). A secret field is cleared after a save and never filled again. A field that is not secret, such as
+  the OpenSubtitles username, is filled from `Status.fieldValues`. Put.io, Chill, YouTube, OpenSubtitles,
+  TMDB and OMDb all use it, in Accounts and sources. The Test step of YouTube, OpenSubtitles, TMDB and
+  OMDb is `CargoCoordinator.checkService` (`CargoCoordinator+ServiceChecks.swift`): one real call, the result
+  kept in memory in `serviceChecks`, run once per launch for a saved credential. The YouTube test costs 1 quota
+  unit. The OpenSubtitles test is `OpenSubtitlesClient.verify` in EasySubsKit. In client mode these cards hide.
 - A Mac Settings page keeps a visible `note` only when it says what to do next (paste this key, install
   that tool, approve this code). Background text goes through `info`, which puts it in a popover behind
   an info button on the section title (HouseKit `SettingsForm.info`, #206). A new page follows the rule.
