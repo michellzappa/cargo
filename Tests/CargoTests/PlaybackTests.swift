@@ -142,6 +142,17 @@ final class PlaybackTests: XCTestCase {
         let regular = try await start(season: 1, episode: 1)
         try await report(regular, sequence: 1, position: 7.25)
 
+        // A soak of the same episode does not take the position from the screen (cargo#196).
+        let soak = await router.handle(CargoAPIRequest(
+            method: "POST", uri: "/v1/playback/sessions",
+            headers: ["authorization": "Bearer test-token", CargoPlaybackSoak.headerName.lowercased(): "1"],
+            body: try JSONEncoder().encode(
+                CargoRemotePlaybackSessionRequest(libraryItemID: "show:fixture", season: 1, episode: 1)
+            )
+        ))
+        XCTAssertEqual(soak.statusCode, 200)
+        try await report(regular, sequence: 2, position: 7.25)
+
         let specialID = CargoRemotePlaybackProgress.episodeID(
             libraryItemID: "show:fixture", season: 0, episode: 1
         )

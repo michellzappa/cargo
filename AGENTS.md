@@ -381,6 +381,8 @@ live in `CargoPlaybackSoak` (CargoRemoteKit) with unit tests. A stream after
 a pause longer than the idle limit is the same session: only the first
 stream of a session has a start time, and the report joins the runs of
 one session.
+A soak session (`X-Cargo-Soak`) queues no seek previews and takes no progress writer, so a sweep of the
+whole Library changes nothing.
 
 `CargoBuildThrottle` puts build processes in `PRIO_DARWIN_BG` while a stream
 plays: `Runner.Worker` under `~/actions-runners`, `xcodebuild`, `swift-build`,
