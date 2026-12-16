@@ -318,7 +318,28 @@ extension CargoCoordinator {
               let sourcePath = job.destination else {
             throw SettingsError.inboxFileMissing
         }
+        if removeInboxJobWithoutFile(job, sourceURL: URL(fileURLWithPath: sourcePath)) { return }
         try skipInboxFile(at: URL(fileURLWithPath: sourcePath))
+    }
+
+    /// The file left the Inbox outside Cargo: there is nothing to move, so only the entry goes.
+    /// False while the file exists, or while the Inbox folder is away (unmounted volume).
+    private func removeInboxJobWithoutFile(_ job: LocalSyncJob, sourceURL: URL) -> Bool {
+        guard !FileManager.default.fileExists(atPath: sourceURL.path), let rootURL = libraryRootURL() else {
+            return false
+        }
+        let isAccessingScopedResource = rootURL.startAccessingSecurityScopedResource()
+        defer {
+            if isAccessingScopedResource {
+                rootURL.stopAccessingSecurityScopedResource()
+            }
+        }
+        let inboxURL = rootURL.appendingPathComponent(state.settings.stagingDirectoryName, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: inboxURL.path) else { return false }
+        state.localJobs.removeAll { $0.id == job.id }
+        recordHistory(kind: .info, title: "Skipped", detail: "\(sourceURL.lastPathComponent) was already gone")
+        refreshInboxListing()
+        return true
     }
 
     /// Moves one file inside the Inbox folder to the macOS Trash. The file must

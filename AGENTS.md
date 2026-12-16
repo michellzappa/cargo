@@ -716,6 +716,10 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
 - Discover lists on the clients also filter the loaded rows through
   `CargoTitleVisibility`, so a title that changes state leaves at once.
 
+Continue Watching has one rule set, `CargoContinueWatching` (cargo#291): at least 30 s of play, not within 2 minutes of
+the end (a tenth of a short video), and touched in the last 7 days. A new episode (`addedAt` of the show) restarts the
+7 days. Only the list and the video shelf row apply the 30 s and 7 day rules: `nextUp` and Resume keep the position.
+
 A title is on the Watchlist, watched, or neither, and watched wins. Not
 Interested excludes both: marking it removes the Watchlist entry and clears
 Watched, and marking Watched or adding to the Watchlist clears it. A row that
