@@ -538,3 +538,43 @@ final class CargoRowRegistryTests: XCTestCase {
         ).lines[0]
         XCTAssertEqual(waiting, "→ TV/Show")    }
 }
+
+final class CargoHomeFollowingTests: XCTestCase {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
+
+    private func series(_ name: String, paused: Bool = false) -> CargoRemoteSubscription {
+        CargoRemoteSubscription(
+            id: UUID(), kind: .series(imdbID: "tt" + name, tmdbID: name.count, title: name, year: nil),
+            paused: paused, createdAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+
+    private func entry(_ subscription: CargoRemoteSubscription, airDate: String, ended: Bool = false) -> CargoRemoteSubscriptionSchedule {
+        CargoRemoteSubscriptionSchedule(
+            subscriptionID: subscription.id, imdbID: "tt1", tmdbID: 1, title: "x", year: nil, posterURL: nil,
+            showStatus: ended ? "Ended" : "Returning Series", season: 1, episode: 5, episodeTitle: nil,
+            airDate: airDate, status: .scheduled, paused: false, scheduleUpdatedAt: nil
+        )
+    }
+
+    func testUpcomingFirstThenLatestAiredAndNoPausedSeries() {
+        let later = series("Later"), soon = series("Soon"), old = series("Old"), recent = series("Recent")
+        let paused = series("Paused", paused: true)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 12))!
+        let titles = CargoHomeFollowing.titles(
+            subscriptions: [old, later, recent, paused, soon],
+            schedule: [
+                entry(later, airDate: "2027-01-14"), entry(soon, airDate: "2026-12-18"),
+                entry(old, airDate: "2024-01-01", ended: true), entry(recent, airDate: "2026-12-01"),
+                entry(paused, airDate: "2026-12-18")
+            ],
+            now: now, calendar: calendar, locale: Locale(identifier: "en_GB")
+        )
+        XCTAssertEqual(titles.map(\.hit.title), ["Soon", "Later", "Recent", "Old"])
+        XCTAssertEqual(titles.map(\.line), ["S1 E5 · Tomorrow", "S1 E5 · 14 Jan", "S1 E5", "Ended"])
+    }
+}
