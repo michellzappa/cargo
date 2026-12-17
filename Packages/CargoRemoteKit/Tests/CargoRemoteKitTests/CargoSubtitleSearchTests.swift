@@ -63,6 +63,8 @@ final class CargoSubtitleSearchTests: XCTestCase {
         let name = CargoSubtitleCandidate(fileID: 2, releaseName: "B", language: "en", match: .name, downloads: 9, hearingImpaired: false)
         XCTAssertEqual(CargoSubtitleSearch.resultLabel(hash), "Exact match: A")
         XCTAssertEqual(CargoSubtitleSearch.resultLabel(name), "B")
+        let sdh = CargoSubtitleCandidate(fileID: 3, releaseName: "B", language: "en", match: .name, downloads: 1, hearingImpaired: true)
+        XCTAssertEqual(CargoSubtitleSearch.resultLabel(sdh), "SDH: B")
         XCTAssertEqual(CargoSubtitleSearch.downloadDialogTitle(languageName: "English"), "Download English Subtitles")
         XCTAssertEqual(CargoSubtitleSearch.downloadDialogTitle(languageName: nil), "Download Subtitles")
     }

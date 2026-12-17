@@ -254,8 +254,15 @@ public enum CargoSubtitleSearch {
     /// One row of the Apple TV result sheet, which holds one line. The exact match
     /// comes first in the text, so a long release name cannot cut it off.
     public static func resultLabel(_ candidate: CargoSubtitleCandidate) -> String {
-        if candidate.tried == true { return "\(triedLabel): \(candidate.releaseName)" }
-        return candidate.match == .hash ? "Exact match: \(candidate.releaseName)" : candidate.releaseName
+        var marks: [String] = []
+        if candidate.tried == true {
+            marks.append(triedLabel)
+        } else if candidate.match == .hash {
+            marks.append("Exact match")
+        }
+        // One release often has a hearing impaired version under the same name.
+        if candidate.hearingImpaired { marks.append("SDH") }
+        return marks.isEmpty ? candidate.releaseName : "\(marks.joined(separator: ", ")): \(candidate.releaseName)"
     }
 
     public static let triedLabel = "Tried"
