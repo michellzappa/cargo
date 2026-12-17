@@ -25,7 +25,9 @@ struct CargoTVOSRootView: View {
                 await model.restoreConnection()
             }
         }
-        .modifier(CargoTVOSIdleClock())
+        .onChange(of: model.playbackSession != nil, initial: true) { _, playing in
+            CargoTVOSAmbient.shared.isPlaying = playing
+        }
         // The cover keys on "a player is open", not on the session. A new
         // session (next episode, or a recovery after a resident restart)
         // swaps the player inside the cover and never closes it.
@@ -123,7 +125,6 @@ struct CargoTVOSSettingsView: View {
     @AppStorage(CargoTVOSStartOn.storageKey) private var startOn = CargoTVOSStartOn.home
     @AppStorage(CargoTVOSFocusStyle.storageKey) private var focusStyle = CargoTVOSFocusStyle.both
     @AppStorage(CargoTVOSAmbientSettings.movingKey) private var movingBackground = true
-    @AppStorage(CargoTVOSAmbientSettings.clockKey) private var idleClock = true
     @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
     @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
@@ -147,14 +148,10 @@ struct CargoTVOSSettingsView: View {
                         Text("Moving").tag(true)
                         Text("Plain").tag(false)
                     }
-                    Picker("Clock When Idle", selection: $idleClock) {
-                        Text("On").tag(true)
-                        Text("Off").tag(false)
-                    }
                 } header: {
                     Text("This Apple TV")
                 } footer: {
-                    Text("Controllers show the screen name. The clock replaces the screen saver, except at night.")
+                    Text("Controllers show the screen name.")
                 }
                 Section {
                     Picker("Skip Intro", selection: $skipIntro) {
