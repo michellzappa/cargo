@@ -8,10 +8,9 @@ import SwiftUI
 /// One of My services: a row of its movies and a row of its TV shows, each with See All.
 struct CargoTVOSServiceView: View {
     let service: CargoMyService
-    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 64) {
                     Text(service.name).font(.cargoHero)
@@ -28,7 +27,6 @@ struct CargoTVOSServiceView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }
@@ -41,10 +39,9 @@ struct CargoTVOSServicesView: View {
     @AppStorage("servicesKind") private var kind: CargoDiscoverKind = .movie
     @State private var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
     @State private var error: String?
-    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 64) {
                     Text("Streaming Services").font(.cargoHero)
@@ -81,7 +78,6 @@ struct CargoTVOSServicesView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
             // Loads again when the TV connects: opened on the saved snapshot, the first load failed (#364).
             .task(id: "\(kind)-\(model.isConnected)") {
@@ -132,10 +128,9 @@ struct CargoTVOSServicesView: View {
 /// TV networks by country, from `CargoTVNetworks`. The resident's region and custom networks come first.
 struct CargoTVOSNetworksView: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 64) {
                     Text("TV Networks").font(.cargoHero)
@@ -157,7 +152,6 @@ struct CargoTVOSNetworksView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }

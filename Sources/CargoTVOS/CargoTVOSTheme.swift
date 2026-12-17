@@ -295,34 +295,6 @@ extension View {
     func cargoHoldsFocus() -> some View {
         focusable()
     }
-
-    /// Back at the root of a sidebar tab other than Home goes to Home. Back at the root of Home
-    /// is left to the system, so it still leaves Cargo. `atRoot` is false while the tab has a
-    /// pushed page: the navigation stack closes that page.
-    func cargoBackToHome(atRoot: Bool) -> some View {
-        modifier(CargoTVOSBackToHome(atRoot: atRoot))
-    }
-}
-
-private struct CargoTVOSBackToHomeKey: EnvironmentKey {
-    nonisolated(unsafe) static var defaultValue: (() -> Void)?
-}
-
-extension EnvironmentValues {
-    /// Set by the sidebar while a tab other than Home is selected. Nil on Home.
-    var cargoBackToHome: (() -> Void)? {
-        get { self[CargoTVOSBackToHomeKey.self] }
-        set { self[CargoTVOSBackToHomeKey.self] = newValue }
-    }
-}
-
-private struct CargoTVOSBackToHome: ViewModifier {
-    @Environment(\.cargoBackToHome) private var backToHome
-    let atRoot: Bool
-
-    func body(content: Content) -> some View {
-        content.onExitCommand(perform: atRoot ? backToHome : nil)
-    }
 }
 
 extension CargoRemoteLibraryItem {
