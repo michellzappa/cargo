@@ -33,6 +33,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Cargo uses your approximate location so the background matches your weather and daylight.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Cargo connects to your paired Cargo resident to browse and play your library.</string>
 	<key>NSBonjourServices</key>
