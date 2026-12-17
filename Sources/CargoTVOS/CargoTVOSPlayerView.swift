@@ -26,6 +26,8 @@ struct CargoTVOSPlayerView: View {
     let nextEpisode: CargoEpisodeKey?
     /// The episodes of the current season that are in the Library.
     let seasonEpisodes: [CargoEpisodeKey]
+    /// Reads the titles, stills and text of the season that plays. Nil for a movie or a video.
+    let loadSeason: () async -> CargoIMDbLiteSeason?
     let onPlayEpisode: (CargoEpisodeKey) -> Void
     let onCheckpoint: (Double, Bool) async -> Bool
     let onPlayNext: () -> Void
@@ -39,6 +41,7 @@ struct CargoTVOSPlayerView: View {
     let onFinish: () async -> Void
     let onClose: () -> Void
 
+    @State private var season: CargoIMDbLiteSeason?
     @State private var itemReady = false
     @State private var resumeAttempt = 0
     @State private var resumeFailed = false
@@ -77,7 +80,32 @@ struct CargoTVOSPlayerView: View {
     }
     private var episodeSubtitle: String? {
         guard let season = session.season, let episode = session.episode else { return nil }
-        return "Season \(season), Episode \(episode)"
+        let place = "Season \(season), Episode \(episode)"
+        return [place, episodeDetail?.title].compactMap { $0 }.joined(separator: CargoTitleLine.separator)
+    }
+    /// The metadata of the episode that plays, once the season has loaded.
+    private var episodeDetail: CargoIMDbLiteEpisode? {
+        season?.episodes.first { $0.episodeNumber == session.episode }
+    }
+    /// The Library episodes of the season, with the metadata of each one.
+    private var episodeCards: [CargoIMDbLiteEpisode] {
+        guard let number = session.season else { return [] }
+        let inLibrary = Set(seasonEpisodes.map(\.episode))
+        return CargoIMDbLiteEpisode.seasonEpisodes(
+            season: number, metadata: season?.episodes ?? [], libraryNumbers: Array(inLibrary)
+        )
+        .filter { inLibrary.contains($0.episodeNumber) }
+    }
+    /// The text of the Info tab: the air date and the rating, then the story of the episode or the movie.
+    private var infoDescription: String? {
+        guard let episodeDetail else { return overview }
+        let facts = [
+            episodeDetail.airDate.map { "Aired \($0)" },
+            episodeDetail.tmdbRating.flatMap { $0 > 0 ? "TMDB \($0.formatted(.number.precision(.fractionLength(1))))" : nil }
+        ]
+        .compactMap { $0 }
+        .joined(separator: CargoTitleLine.separator)
+        return [facts, episodeDetail.overview ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     var body: some View {
@@ -95,7 +123,7 @@ struct CargoTVOSPlayerView: View {
                             button.playsNextEpisode && showsUpNext ? nil : button.label
                         },
                         onSkip: { controller.skipPlayback.pressButton() },
-                        episodes: seasonEpisodes,
+                        episodes: episodeCards,
                         currentEpisode: session.season.flatMap { season in
                             session.episode.map { CargoEpisodeKey(season: season, episode: $0) }
                         },
@@ -297,7 +325,8 @@ struct CargoTVOSPlayerView: View {
             autoplayCountdown = nil
             onPlayNext()
         }
-        .task(id: player?.currentItem) {
+        .task(id: session.id) { season = await loadSeason() }
+        .task(id: MetadataKey(item: player?.currentItem, hasEpisode: episodeDetail != nil)) {
             guard let item = player?.currentItem else { return }
             await applyExternalMetadata(to: item)
         }
@@ -412,8 +441,8 @@ struct CargoTVOSPlayerView: View {
         if let episodeSubtitle {
             metadata.append(Self.metadataItem(.iTunesMetadataTrackSubTitle, value: episodeSubtitle as NSString))
         }
-        if let overview, !overview.isEmpty {
-            metadata.append(Self.metadataItem(.commonIdentifierDescription, value: overview as NSString))
+        if let infoDescription, !infoDescription.isEmpty {
+            metadata.append(Self.metadataItem(.commonIdentifierDescription, value: infoDescription as NSString))
         }
         if !genres.isEmpty {
             metadata.append(Self.metadataItem(.quickTimeMetadataGenre, value: genres.joined(separator: ", ") as NSString))
@@ -422,7 +451,7 @@ struct CargoTVOSPlayerView: View {
             metadata.append(Self.metadataItem(.iTunesMetadataContentRating, value: contentRating as NSString))
         }
         item.externalMetadata = metadata
-        guard let artworkURL,
+        guard let artworkURL = CargoTVOSTheme.imageURL(episodeDetail?.stillURL, width: "w780") ?? artworkURL,
               let loaded = try? await URLSession.shared.data(from: artworkURL),
               (loaded.1 as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled else { return }
         let data = loaded.0
@@ -441,6 +470,12 @@ struct CargoTVOSPlayerView: View {
         item.extendedLanguageTag = "und"
         if let dataType { item.dataType = dataType }
         return item
+    }
+
+    /// The player item gets its metadata again when the episode metadata arrives.
+    private struct MetadataKey: Equatable {
+        let item: AVPlayerItem?
+        let hasEpisode: Bool
     }
 
     private func preparePlayer() async {
@@ -599,7 +634,7 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     /// The Skip Intro, Skip Credits or Next Episode button of the markers (#334), or nil.
     let skipButtonTitle: String?
     let onSkip: () -> Void
-    let episodes: [CargoEpisodeKey]
+    let episodes: [CargoIMDbLiteEpisode]
     let currentEpisode: CargoEpisodeKey?
     let onPlayNext: () -> Void
     let onPlayEpisode: (CargoEpisodeKey) -> Void
@@ -618,6 +653,8 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
         var playback: CargoTVOSPlayerController
         /// What the transport bar menus show now. A new menu would close an open one.
         var menuState: [String] = []
+        var episodesTab: UIHostingController<CargoTVOSEpisodesTab>?
+        var shownEpisodes: [CargoIMDbLiteEpisode] = []
 
         init(playback: CargoTVOSPlayerController) {
             self.playback = playback
@@ -642,11 +679,13 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
         controller.appliesPreferredDisplayCriteriaAutomatically = true
         controller.transportBarIncludesTitleView = true
         if episodes.count > 1, currentEpisode != nil {
-            let list = UIHostingController(rootView: CargoTVOSEpisodesTab(
-                episodes: episodes, current: currentEpisode, onPlay: onPlayEpisode
-            ))
-            list.title = "Episodes"
-            controller.customInfoViewControllers = [list]
+            let tab = UIHostingController(rootView: episodesView)
+            tab.title = "Episodes"
+            tab.view.backgroundColor = .clear
+            tab.preferredContentSize = CGSize(width: 0, height: CargoTVOSEpisodesTab.height)
+            context.coordinator.episodesTab = tab
+            context.coordinator.shownEpisodes = episodes
+            controller.customInfoViewControllers = [tab]
         }
         return controller
     }
@@ -654,6 +693,10 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         context.coordinator.playback = playback
         if controller.player !== player { controller.player = player }
+        if let tab = context.coordinator.episodesTab, context.coordinator.shownEpisodes != episodes {
+            context.coordinator.shownEpisodes = episodes
+            tab.rootView = episodesView
+        }
         updateMenus(of: controller, coordinator: context.coordinator)
         var actions: [UIAction] = []
         if let skipButtonTitle {
@@ -668,6 +711,10 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
         }
         guard controller.contextualActions.map(\.title) != actions.map(\.title) else { return }
         controller.contextualActions = actions
+    }
+
+    private var episodesView: CargoTVOSEpisodesTab {
+        CargoTVOSEpisodesTab(episodes: episodes, current: currentEpisode, onPlay: onPlayEpisode)
     }
 
     private func updateMenus(of controller: AVPlayerViewController, coordinator: Coordinator) {
@@ -724,28 +771,66 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     }
 }
 
-/// The Episodes tab: the Library episodes of the season that plays now.
+/// The Episodes tab: the Library episodes of the season that plays now, as a row of stills.
 private struct CargoTVOSEpisodesTab: View {
-    let episodes: [CargoEpisodeKey]
+    static let height: CGFloat = 340
+    private static let cardWidth: CGFloat = 340
+
+    let episodes: [CargoIMDbLiteEpisode]
     let current: CargoEpisodeKey?
     let onPlay: (CargoEpisodeKey) -> Void
 
+    @FocusState private var focused: Int?
+
     var body: some View {
-        List(episodes, id: \.self) { key in
-            Button {
-                onPlay(key)
-            } label: {
-                HStack {
-                    Text("Episode \(key.episode)")
-                    Spacer()
-                    if key == current {
-                        Label("Playing", systemImage: "play.fill")
-                            .labelStyle(.titleAndIcon)
-                            .foregroundStyle(.secondary)
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
+                    ForEach(episodes) { episode in
+                        card(episode).id(episode.episodeNumber)
                     }
                 }
+                .padding(.vertical, 30)
+                .padding(.horizontal, 20)
             }
-            .disabled(key == current)
+            .scrollClipDisabled()
+            .scrollIndicators(.hidden)
+            .defaultFocus($focused, current?.episode)
+            .onAppear {
+                if let current { reader.scrollTo(current.episode, anchor: .center) }
+            }
         }
+    }
+
+    private func card(_ episode: CargoIMDbLiteEpisode) -> some View {
+        let isCurrent = episode.episodeNumber == current?.episode
+        let name = episode.title == "Episode \(episode.episodeNumber)"
+            ? episode.title : "\(episode.episodeNumber). \(episode.title)"
+        return VStack(alignment: .leading, spacing: 14) {
+            // The playing episode keeps its focus place. Selecting it does nothing.
+            Button {
+                if !isCurrent { onPlay(CargoEpisodeKey(season: episode.seasonNumber, episode: episode.episodeNumber)) }
+            } label: {
+                CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(episode.stillURL, width: "w500"), symbol: "tv")
+                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                    .overlay(alignment: .bottomLeading) {
+                        if isCurrent {
+                            Label("Playing", systemImage: "play.fill")
+                                .font(.cargoMetadata)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(.black.opacity(0.7), in: Capsule())
+                                .padding(12)
+                        }
+                    }
+            }
+            .buttonStyle(.card)
+            .focused($focused, equals: episode.episodeNumber)
+            .accessibilityLabel(isCurrent ? "\(name), Playing" : name)
+            Text(name)
+                .font(.cargoMetadata)
+                .lineLimit(1)
+        }
+        .frame(width: Self.cardWidth)
     }
 }
