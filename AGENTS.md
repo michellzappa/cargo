@@ -745,6 +745,8 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   (`CargoFileProbe.format`, keyed by `fileHealthKey(of:root:)`), never from a probe on page open. A
   video has none. The web Theater uses the same `CargoMediaFormat.resolutionLabel`.
 - `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
+- iPhone and Apple TV load every image through `CargoArtworkImage` (CargoShared, #232): one decoded
+  memory cache, one download and decode per URL, off the main thread. Do not use `AsyncImage` there.
 - A poster view takes its first-load state from `CargoPosterPlaceholders.phase`: poster-shaped
   placeholders in the row or grid, the cards (a refresh keeps them), the empty state, or the
   error. Mac (`PosterGridViewController.placeholderCount`), iPhone

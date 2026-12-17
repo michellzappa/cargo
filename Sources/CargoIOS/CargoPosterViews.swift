@@ -3,39 +3,6 @@ import SwiftUI
 import WebKit
 import UIKit
 
-actor CargoPosterImageCache {
-    static let shared = CargoPosterImageCache()
-
-    private let memory = NSCache<NSURL, NSData>()
-
-    func data(for urlString: String?) async -> Data? {
-        guard let urlString,
-              let url = URL(string: urlString),
-              url.scheme == "https" || url.scheme == "http" else {
-            return nil
-        }
-        return await data(for: url)
-    }
-
-    func data(for url: URL) async -> Data? {
-        let key = url as NSURL
-        if let cached = memory.object(forKey: key) {
-            return cached as Data
-        }
-
-        var request = URLRequest(url: url)
-        request.cachePolicy = .returnCacheDataElseLoad
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let response = response as? HTTPURLResponse,
-              200..<300 ~= response.statusCode else {
-            return nil
-        }
-
-        memory.setObject(data as NSData, forKey: key)
-        return data
-    }
-}
-
 struct CargoPosterImage: View {
     let urlString: String?
     var cornerRadius: CGFloat = 12
@@ -44,44 +11,33 @@ struct CargoPosterImage: View {
     var placeholderSymbol = "film.stack"
     var placeholderSize: CGFloat = 28
 
-    @State private var image: UIImage?
-    @State private var loadedURL: String?
-
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
             .fill(.quaternary)
             .aspectRatio(aspect, contentMode: .fit)
             .overlay {
-                if loadedURL == urlString, let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else if urlString != nil, loadedURL != urlString {
-                    LinearGradient(colors: [.clear, .white.opacity(0.06), .clear],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                } else {
-                    Image(systemName: placeholderSymbol)
-                        .font(.system(size: placeholderSize, weight: .light))
-                        .foregroundStyle(.tertiary)
+                CargoArtworkImage(url: urlString.flatMap(URL.init(string:))) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFill()
+                    case .empty where urlString != nil:
+                        LinearGradient(colors: [.clear, .white.opacity(0.06), .clear],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    default:
+                        Image(systemName: placeholderSymbol)
+                            .font(.system(size: placeholderSize, weight: .light))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
             .accessibilityHidden(true)
-            .task(id: urlString) {
-                guard loadedURL != urlString else { return }
-                let data = await CargoPosterImageCache.shared.data(for: urlString)
-                guard !Task.isCancelled else { return }
-                image = data.flatMap { UIImage(data: $0) }
-                loadedURL = urlString
-            }
     }
 }
 
 struct CargoBackdropImage: View {
     let urlString: String?
     var cornerRadius: CGFloat = 14
-
-    @State private var image: UIImage?
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
@@ -90,10 +46,8 @@ struct CargoBackdropImage: View {
             .frame(maxWidth: .infinity)
             .frame(maxHeight: 190)
             .overlay {
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                CargoArtworkImage(url: urlString.flatMap(URL.init(string:))) { phase in
+                    if case .success(let image) = phase { image.resizable().scaledToFill() }
                 }
             }
             .overlay {
@@ -104,11 +58,6 @@ struct CargoBackdropImage: View {
                 )
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-            .task(id: urlString) {
-                image = nil
-                guard let data = await CargoPosterImageCache.shared.data(for: urlString) else { return }
-                image = UIImage(data: data)
-            }
     }
 }
 

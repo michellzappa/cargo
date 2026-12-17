@@ -7,8 +7,8 @@ struct CargoTVOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // AsyncImage reads through the shared URL cache. A larger cache keeps
-        // posters and backdrops when a row scrolls back into view.
+        // The artwork store reads through the shared URL cache. A larger cache keeps
+        // posters and backdrops on disk between launches.
         URLCache.shared = URLCache(memoryCapacity: 96 << 20, diskCapacity: 512 << 20)
     }
 

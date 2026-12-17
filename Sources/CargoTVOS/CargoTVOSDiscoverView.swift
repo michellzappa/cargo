@@ -104,7 +104,7 @@ struct CargoTVOSDiscoverView: View {
                                 NavigationLink(value: CargoTVOSDestinationRoute(id: destination.id, summary: destination)) {
                                     VStack(spacing: 12) {
                                         if let logo = destination.logoURL.flatMap(URL.init(string:)) {
-                                            AsyncImage(url: logo) { phase in
+                                            CargoArtworkImage(url: logo) { phase in
                                                 if case .success(let image) = phase {
                                                     image.resizable().scaledToFit().frame(width: 64, height: 64)
                                                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -330,7 +330,7 @@ struct CargoTVOSTile: View {
         NavigationLink(value: route) {
             VStack(spacing: 12) {
                 if let logoURL {
-                    AsyncImage(url: logoURL) { phase in
+                    CargoArtworkImage(url: logoURL) { phase in
                         if case .success(let image) = phase {
                             image.resizable().scaledToFit().frame(width: 64, height: 64)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -374,6 +374,8 @@ struct CargoTVOSBrowseView: View {
     }
 
     var body: some View {
+        // The filter runs over every loaded title, so it runs once per pass.
+        let hits = self.hits
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 Text(route.title).font(.cargoHero)
@@ -458,7 +460,8 @@ struct CargoTVOSHitGrid: View {
             ForEach(hits, id: \.rowKey) { hit in
                 CargoTVOSHitPoster(hit: hit)
                     .onAppear {
-                        if hit.rowKey == hits.last?.rowKey { onLastAppear?() }
+                        // Two rows before the end, so the next page is there when the focus is.
+                        if hits.suffix(12).contains(where: { $0.rowKey == hit.rowKey }) { onLastAppear?() }
                     }
             }
         }

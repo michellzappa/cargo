@@ -174,13 +174,13 @@ struct CargoTVOSTitleDetailView: View {
         ZStack {
             CargoTVOSTheme.background
             if let url = CargoTVOSTheme.imageURL(details?.backdropURL, width: "w1280") {
-                AsyncImage(url: url) { phase in
+                CargoArtworkImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill()
                     }
                 }
             } else if let poster = item.posterImageURL {
-                AsyncImage(url: poster) { phase in
+                CargoArtworkImage(url: poster) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill().blur(radius: 60).opacity(0.5)
                     }

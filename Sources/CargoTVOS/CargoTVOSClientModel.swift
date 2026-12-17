@@ -139,11 +139,19 @@ final class CargoTVOSClientModel {
     }
 
     var libraryItems: [CargoRemoteLibraryItem] {
-        visibleLibrary.sorted {
+        let source = visibleLibrary
+        if let titleOrder, titleOrder.source == source { return titleOrder.sorted }
+        let sorted = source.sorted {
             let left = $0.title.localizedStandardCompare($1.title)
             return left == .orderedSame ? ($0.year ?? 0) > ($1.year ?? 0) : left == .orderedAscending
         }
+        titleOrder = (source, sorted)
+        return sorted
     }
+
+    /// The last title order. A view reads `libraryItems` many times in one pass, and the
+    /// localized sort of the whole Library is slow on an Apple TV (#232).
+    @ObservationIgnored private var titleOrder: (source: [CargoRemoteLibraryItem], sorted: [CargoRemoteLibraryItem])?
 
     /// The shelves beside Movies and TV Shows. Empty on a resident that has none.
     var shelves: [CargoShelf] { snapshot?.shelves ?? [] }

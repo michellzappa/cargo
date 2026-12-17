@@ -167,7 +167,7 @@ struct CargoTVOSArtwork: View {
             .fill(Color.white.opacity(0.06))
             .overlay {
                 if let url {
-                    AsyncImage(url: url) { phase in
+                    CargoArtworkImage(url: url) { phase in
                         switch phase {
                         case .success(let image):
                             image.resizable().scaledToFill()
