@@ -8,6 +8,8 @@ struct CargoTVOSHomeView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     /// The selection is optional because `TabSection` needs an optional selection.
     @State private var tab: CargoTVOSTab?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var wasInBackground = false
 
     /// The Start On setting ("home" or "library") picks the tab of a launch.
     init() {
@@ -97,6 +99,15 @@ struct CargoTVOSHomeView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .modifier(CargoTVOSSidebarHeader())
+        // Cargo opens on the page, never on the sidebar: at launch, and on a return to the app
+        // that was left with the sidebar open (Back goes through the sidebar).
+        .task { await CargoTVOSPageFocus.take() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasInBackground = true }
+            guard phase == .active, wasInBackground else { return }
+            wasInBackground = false
+            Task { await CargoTVOSPageFocus.take() }
+        }
         .onChange(of: model.pendingTitleID) { _, id in
             if id != nil { tab = .home }
         }
