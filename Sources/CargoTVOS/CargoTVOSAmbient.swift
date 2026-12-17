@@ -343,10 +343,10 @@ private final class CargoTVOSAmbientRenderer {
         // The sun: orange near the horizon, pale when high. Cloud and fog hide the disc and keep a faint glow.
         float4 sun = u[6];
         float away = length((uv - sun.xy) * float2(1.7778, 1.0));
-        float3 warm = mix(float3(1.0, 0.5, 0.2), float3(1.0, 0.95, 0.84), sun.w);
+        float3 warm = mix(float3(1.0, 0.58, 0.24), float3(1.0, 0.96, 0.86), sun.w);
         float open = (1.0 - 0.9 * cloud) * (1.0 - 0.8 * fog) * sun.z;
-        col += warm * (exp(-away * away * 14.0) * 0.26 + exp(-away * 3.5) * 0.16) * max(open, 0.22 * sun.z);
-        col = mix(col, warm, smoothstep(0.062, 0.034, away) * open * 0.9);
+        col += warm * (exp(-away * away * 22.0) * 0.42 + exp(-away * 3.0) * 0.2) * max(open, 0.22 * sun.z);
+        col = mix(col, mix(warm, float3(1.0, 0.97, 0.93), 0.55), smoothstep(0.074, 0.03, away) * open);
         if (wet > 0.0) {
             float drops = rain(uv, clock, 70.0, 6.0) + rain(uv + 0.37, clock, 110.0, 4.5) * 0.6;
             col += float3(0.55, 0.68, 0.85) * drops * wet * 0.4;
