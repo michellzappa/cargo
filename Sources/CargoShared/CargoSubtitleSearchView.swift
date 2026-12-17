@@ -2,9 +2,9 @@
 import CargoRemoteKit
 import SwiftUI
 
-// The one subtitle list of the players (cargo#481): every subtitle of the title by
-// name, then the OpenSubtitles downloads. iPhone opens it from the player's
-// Subtitles menu, Apple TV from the transport bar. The resident searches
+// The subtitles of the players (cargo#481): every subtitle of the title by name,
+// and the OpenSubtitles downloads. iPhone shows them in the sheet below. Apple TV
+// shows them in the Subtitles menu of the transport bar. The resident searches
 // OpenSubtitles and saves the pick next to the media file. The words come from
 // `CargoSubtitleSearch` in CargoRemoteKit.
 
@@ -12,6 +12,12 @@ import SwiftUI
 struct CargoSubtitleSearchService {
     var search: @MainActor (_ language: String?) async throws -> CargoSubtitleSearchResult
     var get: @MainActor (_ fileID: Int, _ language: String) async throws -> CargoSubtitleGetResult
+
+    /// The resident's own message for an API error, else the error text.
+    static func message(for error: Error) -> String {
+        if case CargoRemoteAPIClient.ClientError.api(let apiError) = error { return apiError.message }
+        return error.localizedDescription
+    }
 }
 
 /// One subtitle of the stream in the list: "English SDH" with the file under it.
@@ -36,6 +42,7 @@ struct CargoSubtitleChoice: Identifiable, Equatable {
     }
 }
 
+#if os(iOS)
 /// The subtitles of the title, then the language list and the results. A tap on a
 /// subtitle selects it (`onChoose`, nil is Off). A tap on a result gets it: `onSaved`
 /// gets the saved file and the language name, and the player opens the stream again.
@@ -90,9 +97,7 @@ struct CargoSubtitleSearchView: View {
                 }
             }
             .navigationTitle(CargoSubtitleSearch.sheetTitle)
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(CargoSubtitleSearch.cancel, action: onCancel)
@@ -175,7 +180,7 @@ struct CargoSubtitleSearchView: View {
         } catch {
             guard !Task.isCancelled else { return }
             result = nil
-            failure = Self.message(for: error)
+            failure = CargoSubtitleSearchService.message(for: error)
         }
         isLoading = false
     }
@@ -192,15 +197,10 @@ struct CargoSubtitleSearchView: View {
                 onSaved(saved, name)
             } catch {
                 saving = nil
-                getFailure = Self.message(for: error)
+                getFailure = CargoSubtitleSearchService.message(for: error)
             }
         }
     }
-
-    /// The resident's own message for an API error, else the error text.
-    static func message(for error: Error) -> String {
-        if case CargoRemoteAPIClient.ClientError.api(let apiError) = error { return apiError.message }
-        return error.localizedDescription
-    }
 }
+#endif
 #endif

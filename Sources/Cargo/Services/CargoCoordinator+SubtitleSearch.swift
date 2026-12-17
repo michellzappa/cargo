@@ -26,7 +26,9 @@ extension CargoCoordinator {
 
     /// Searches OpenSubtitles for one media file. No account or a failed call
     /// gives an empty list with a reason, not an error.
-    func searchSubtitles(video: URL, title: String, language requested: String?) async throws -> CargoSubtitleSearchResult {
+    func searchSubtitles(
+        video: URL, title: String, language requested: String?, search: SubtitleSearchTitle? = nil
+    ) async throws -> CargoSubtitleSearchResult {
         let language = try subtitleSearchLanguage(requested)
         func answer(_ results: [CargoSubtitleCandidate], reason: String? = nil) -> CargoSubtitleSearchResult {
             CargoSubtitleSearchResult(
@@ -39,7 +41,9 @@ extension CargoCoordinator {
             return answer([], reason: Self.noOpenSubtitlesAccount)
         }
         do {
-            let found = try await subtitles.searchOpenSubtitles(for: video, language: language, credentials: credentials)
+            let found = try await subtitles.searchOpenSubtitles(
+                for: video, language: language, credentials: credentials, title: search
+            )
             let results = found.map { candidate in
                 CargoSubtitleCandidate(
                     fileID: candidate.fileID,
@@ -86,13 +90,20 @@ extension CargoCoordinator {
     /// Searches, then gets the best result (cargo#525): one tap, no list. The best
     /// result is the first one (`CargoSubtitleSearch.best(in:)`). No result fails with
     /// the reason of the search.
-    func getBestSubtitle(video: URL, title: String, language requested: String?) async throws -> CargoSubtitleBestResult {
-        let search = try await searchSubtitles(video: video, title: title, language: requested)
+    func getBestSubtitle(
+        video: URL, title: String, language requested: String?, search identity: SubtitleSearchTitle? = nil
+    ) async throws -> CargoSubtitleBestResult {
+        let search = try await searchSubtitles(video: video, title: title, language: requested, search: identity)
         guard let candidate = CargoSubtitleSearch.best(in: search.results) else {
             throw CargoRemoteAPIError.commandFailed(search.reason ?? CargoSubtitleSearch.noBestResult)
         }
         let saved = try await getSubtitle(video: video, fileID: candidate.fileID, language: search.language)
         return CargoSubtitleBestResult(saved: saved, candidate: candidate)
+    }
+
+    /// The TMDB ID and episode of a Library file, so a search cannot drift to another show.
+    func subtitleSearchTitle(itemID: String, season: Int?, episode: Int?) -> SubtitleSearchTitle {
+        SubtitleSearchTitle(tmdbID: state.metadata[itemID]?.tmdbID, season: season, episode: episode)
     }
 
     static let noOpenSubtitlesAccount = "Add an OpenSubtitles account in Cargo Settings > Accounts and sources on the Mac."

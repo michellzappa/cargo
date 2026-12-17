@@ -15,7 +15,10 @@ extension CargoRemoteController: CargoSubtitleSearching {
     func searchSubtitles(itemID: String, season: Int?, episode: Int?, language: String?) async throws -> CargoSubtitleSearchResult {
         let target = try subtitleTarget(itemID: itemID, season: season, episode: episode)
         defer { endScope(of: target) }
-        return try await coordinator.searchSubtitles(video: target.fileURL, title: target.title, language: language)
+        return try await coordinator.searchSubtitles(
+            video: target.fileURL, title: target.title, language: language,
+            search: coordinator.subtitleSearchTitle(itemID: target.libraryItemID, season: target.season, episode: target.episode)
+        )
     }
 
     func getSubtitle(itemID: String, season: Int?, episode: Int?, fileID: Int, language: String?) async throws -> CargoSubtitleGetResult {
@@ -27,7 +30,10 @@ extension CargoRemoteController: CargoSubtitleSearching {
     func bestSubtitle(itemID: String, season: Int?, episode: Int?, language: String?) async throws -> CargoSubtitleBestResult {
         let target = try subtitleTarget(itemID: itemID, season: season, episode: episode)
         defer { endScope(of: target) }
-        return try await coordinator.getBestSubtitle(video: target.fileURL, title: target.title, language: language)
+        return try await coordinator.getBestSubtitle(
+            video: target.fileURL, title: target.title, language: language,
+            search: coordinator.subtitleSearchTitle(itemID: target.libraryItemID, season: target.season, episode: target.episode)
+        )
     }
 
     /// The media file with the playback rules: in the Library folder, not a folder itself.

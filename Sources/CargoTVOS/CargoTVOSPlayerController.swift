@@ -17,6 +17,8 @@ final class CargoTVOSPlayerController {
     var audioGroup: AVMediaSelectionGroup?
     /// The names of the subtitle group, in its order.
     var subtitleNames: [String] = []
+    /// Counts the subtitle picks. `AVPlayerItem` is not observable, so the menu reads this.
+    private var subtitlePicks = 0
     var isReady = false
     var completed = false
     var failure: String?
@@ -165,6 +167,7 @@ final class CargoTVOSPlayerController {
     }
 
     private func rememberSubtitleSelection(_ selected: AVMediaSelectionOption?) {
+        subtitlePicks += 1
         let preference: CargoPlaybackSubtitlePreference
         if let selected {
             preference = CargoPlaybackSubtitlePreference.languageCode(from: selected.extendedLanguageTag)
@@ -204,7 +207,8 @@ final class CargoTVOSPlayerController {
     }
 
     var selectedSubtitleID: String? {
-        CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: player?.currentItem)
+        _ = subtitlePicks
+        return CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: player?.currentItem)
     }
 
     var selectedAudioID: String? {

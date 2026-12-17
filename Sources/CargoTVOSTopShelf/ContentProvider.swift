@@ -13,7 +13,7 @@ final class ContentProvider: TVTopShelfContentProvider {
             return
         }
         let sections: [(CargoTopShelfSection, String)] = [
-            (.continueWatching, "Continue Watching"),
+            (.continueWatching, "Continue"),
             (.recentlyAdded, "Recently Added")
         ]
         let collections = sections.compactMap { section, title -> TVTopShelfItemCollection<TVTopShelfSectionedItem>? in

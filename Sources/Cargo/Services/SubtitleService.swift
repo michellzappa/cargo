@@ -52,8 +52,10 @@ final class SubtitleService {
     }
 
     /// Every OpenSubtitles result in `language` for a video, to choose from (cargo#481).
-    func searchOpenSubtitles(for video: URL, language: String, credentials: OpenSubtitlesCredentials) async throws -> [SubtitleCandidate] {
-        try await client.searchSubtitles(for: video, language: language, credentials: credentials)
+    func searchOpenSubtitles(
+        for video: URL, language: String, credentials: OpenSubtitlesCredentials, title: SubtitleSearchTitle? = nil
+    ) async throws -> [SubtitleCandidate] {
+        try await client.searchSubtitles(for: video, language: language, credentials: credentials, title: title)
     }
 
     /// Downloads one result and saves it as `sidecarName` beside the video. A file of the

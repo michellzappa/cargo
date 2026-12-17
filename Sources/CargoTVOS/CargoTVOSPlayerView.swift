@@ -50,8 +50,9 @@ struct CargoTVOSPlayerView: View {
     @State private var showsOpening = false
     @State private var stallStartedAt: Date?
     @State private var recoveryTask: Task<Void, Never>?
-    @State private var showsSubtitleSearch = false
-    @State private var resumesAfterSearch = false
+    /// The open subtitle download, and the line over the video while it works.
+    @State private var subtitleDownload: Task<Void, Never>?
+    @State private var subtitleProgress: String?
     /// Set from a saved subtitle or a picked audio track until the new session replaces this player.
     @State private var reloadingWith: String?
     /// Seconds of the Up Next countdown after the episode ends.
@@ -80,10 +81,6 @@ struct CargoTVOSPlayerView: View {
     }
 
     var body: some View {
-        subtitleSearchSheet(playerBody)
-    }
-
-    private var playerBody: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
@@ -93,7 +90,6 @@ struct CargoTVOSPlayerView: View {
                         player: player,
                         playback: controller,
                         nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
-                        showsCancel: autoplayStarted,
                         skipButtonTitle: controller.skipPlayback.button.flatMap { button in
                             // The Up Next action already plays the next episode.
                             button.playsNextEpisode && showsUpNext ? nil : button.label
@@ -104,14 +100,15 @@ struct CargoTVOSPlayerView: View {
                             session.episode.map { CargoEpisodeKey(season: season, episode: $0) }
                         },
                         onPlayNext: onPlayNext,
-                        onCancel: cancelAutoplay,
                         onPlayEpisode: onPlayEpisode,
                         audioTracks: session.audioTracks ?? [],
                         selectedAudioTrack: session.audioTrack,
                         onSelectAudio: { track in
                             if reloadingWith == nil, track != session.audioTrack { useAudio(track: track) }
                         },
-                        onSearchSubtitles: searchSubtitlesAction
+                        subtitleChoices: subtitleChoices,
+                        onChooseSubtitle: { controller.selectSubtitle(trackID: $0) },
+                        onDownloadSubtitles: downloadSubtitlesAction
                     )
                     .ignoresSafeArea()
                 }
@@ -184,24 +181,21 @@ struct CargoTVOSPlayerView: View {
             // No connection toast covers the video. The stream does not need the
             // control link, and a lost stream shows "Reconnecting" below.
 
-            if let autoplayCountdown, let nextEpisode {
+            if let autoplayCountdown, nextEpisode != nil {
                 VStack {
                     Spacer()
                     HStack {
                         Spacer()
-                        VStack(alignment: .trailing, spacing: 6) {
-                            Text("Next episode in \(autoplayCountdown) s")
-                                .font(.cargoSection)
-                            Text(nextEpisode.label)
-                                .font(.cargoMetadata)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 40)
-                        .padding(.vertical, 24)
-                        .cargoPanel(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                        Text("Next episode in \(autoplayCountdown) s")
+                            .font(.cargoSection)
+                            .padding(.horizontal, 40)
+                            .padding(.vertical, 24)
+                            .cargoPanel(in: Capsule())
                     }
                 }
-                .padding(60)
+                .padding(.horizontal, 60)
+                // Above the system's Play button, which sits in the bottom right corner.
+                .padding(.bottom, 220)
                 .allowsHitTesting(false)
             }
 
@@ -242,7 +236,8 @@ struct CargoTVOSPlayerView: View {
                 }
                 .padding(56)
                 .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
-            } else if let message = reloadingWith ?? (controller.isReconnecting ? controller.reloadMessage : nil) {
+            } else if let message = subtitleProgress ?? reloadingWith
+                        ?? (controller.isReconnecting ? controller.reloadMessage : nil) {
                 VStack(spacing: 24) {
                     ProgressView()
                     Text(message)
@@ -316,6 +311,7 @@ struct CargoTVOSPlayerView: View {
         }
         .onDisappear {
             recoveryTask?.cancel()
+            subtitleDownload?.cancel()
             controller.onUseSubtitle = nil
             let report = checkpointPosition()
             let didComplete = completed
@@ -330,30 +326,42 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
-    /// The transport bar action, or nil when this title has no subtitle and no search.
-    private var searchSubtitlesAction: (() -> Void)? {
-        guard subtitleSearch != nil || !controller.subtitleNames.isEmpty, reloadingWith == nil else { return nil }
-        return { openSubtitleSearch() }
+    /// The tracks of the Subtitles menu. None while a new session opens.
+    private var subtitleChoices: [CargoSubtitleChoice] {
+        guard reloadingWith == nil else { return [] }
+        return CargoSubtitleChoice.make(names: controller.subtitleNames, selectedID: controller.selectedSubtitleID)
     }
 
-    private func openSubtitleSearch() {
-        resumesAfterSearch = player?.timeControlStatus != .paused
+    /// The Download item of the menu, or nil when this title has no search.
+    private var downloadSubtitlesAction: ((UIViewController) -> Void)? {
+        guard let subtitleSearch, reloadingWith == nil else { return nil }
+        return { downloadSubtitles(subtitleSearch, from: $0) }
+    }
+
+    /// The video pauses while the person picks. The resident saves the pick next to the
+    /// file. A running stream cannot add a track, so a new session at the same position
+    /// carries it, and the saved choice of language makes the new player select it.
+    private func downloadSubtitles(_ service: CargoSubtitleSearchService, from presenter: UIViewController) {
+        guard subtitleDownload == nil else { return }
+        let resumes = player?.timeControlStatus != .paused
         controller.pause()
-        showsSubtitleSearch = true
+        subtitleDownload = Task {
+            let download = CargoTVOSSubtitleDownload(service: service, progress: { subtitleProgress = $0 })
+            let saved = await download.run(from: presenter)
+            subtitleDownload = nil
+            guard !Task.isCancelled else { return }
+            if let saved {
+                useSubtitle(language: saved.language)
+            } else if resumes {
+                controller.resume()
+            }
+        }
     }
 
-    /// The resident saved a subtitle next to the file. A running stream cannot add a
-    /// track, so a new session at the same position carries it. The saved choice of
-    /// language makes the new player select it.
-    private func useSavedSubtitle(_ saved: CargoSubtitleGetResult) {
-        useSubtitle(language: saved.language)
-    }
-
-    /// The one copy of the reload for a new subtitle: the search sheet and the
+    /// The one copy of the reload for a new subtitle: the download and the
     /// remote `useSubtitle` command (cargo#523) both call it.
     private func useSubtitle(language: String) {
         controller.preferSubtitleLanguage(language)
-        showsSubtitleSearch = false
         reload(CargoSubtitleSearch.adding)
     }
 
@@ -374,36 +382,6 @@ struct CargoTVOSPlayerView: View {
             reloadingWith = nil
             controller.resume()
         }
-    }
-
-    /// The subtitle search sheet (cargo#481). A separate function keeps the body simple for the type checker.
-    private func subtitleSearchSheet<Content: View>(_ content: Content) -> some View {
-        content.sheet(isPresented: $showsSubtitleSearch, onDismiss: {
-            if resumesAfterSearch, reloadingWith == nil { controller.resume() }
-            resumesAfterSearch = false
-        }) {
-            if subtitleSearch != nil || !controller.subtitleNames.isEmpty {
-                CargoSubtitleSearchView(
-                    choices: CargoSubtitleChoice.make(
-                        names: controller.subtitleNames, selectedID: controller.selectedSubtitleID
-                    ),
-                    onChoose: { trackID in
-                        controller.selectSubtitle(trackID: trackID)
-                        showsSubtitleSearch = false
-                    },
-                    service: subtitleSearch,
-                    onSaved: { saved, _ in useSavedSubtitle(saved) },
-                    onCancel: { showsSubtitleSearch = false }
-                )
-            }
-        }
-    }
-
-    /// Menu or Cancel stops the countdown and closes the player, as today.
-    private func cancelAutoplay() {
-        autoplayStarted = false
-        autoplayCountdown = nil
-        onClose()
     }
 
     /// Offers the next episode in the last 45 seconds, as the TV app does.
@@ -600,32 +578,35 @@ struct CargoTVOSPlayerView: View {
 }
 
 /// `AVPlayerViewController` with no Cargo controls drawn over it. Next
-/// Episode and Cancel are system contextual actions. All Subtitles is a
-/// transport bar item and Audio a transport bar menu. Episodes is a tab in
+/// Episode is a system contextual action, and Back stops its countdown. Subtitles and
+/// Audio are transport bar menus. Episodes is a tab in
 /// the info panel.
 private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
     let playback: CargoTVOSPlayerController
     let nextEpisodeTitle: String?
-    let showsCancel: Bool
     /// The Skip Intro, Skip Credits or Next Episode button of the markers (#334), or nil.
     let skipButtonTitle: String?
     let onSkip: () -> Void
     let episodes: [CargoEpisodeKey]
     let currentEpisode: CargoEpisodeKey?
     let onPlayNext: () -> Void
-    let onCancel: () -> Void
     let onPlayEpisode: (CargoEpisodeKey) -> Void
     /// The audio tracks of the file, when the stream carries one of several.
     let audioTracks: [CargoRemoteAudioTrack]
     let selectedAudioTrack: Int?
     let onSelectAudio: (Int) -> Void
-    /// Opens the subtitle search (cargo#481). Nil hides the item.
-    let onSearchSubtitles: (() -> Void)?
+    /// Every subtitle of the title by name (cargo#481), and the pick. Nil is Off.
+    let subtitleChoices: [CargoSubtitleChoice]
+    let onChooseSubtitle: (String?) -> Void
+    /// Opens the download sheets over the player. Nil hides the item.
+    let onDownloadSubtitles: ((UIViewController) -> Void)?
 
     @MainActor
     final class Coordinator: NSObject, @MainActor AVPlayerViewControllerDelegate {
         var playback: CargoTVOSPlayerController
+        /// What the transport bar menus show now. A new menu would close an open one.
+        var menuState: [String] = []
 
         init(playback: CargoTVOSPlayerController) {
             self.playback = playback
@@ -662,17 +643,7 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         context.coordinator.playback = playback
         if controller.player !== player { controller.player = player }
-        var menuItems: [UIMenuElement] = []
-        // All Subtitles (cargo#481) lists every track, so the system Subtitles button goes away.
-        // AVKit has no switch for the button: a filter that no track passes is the one way.
-        controller.allowedSubtitleOptionLanguages = onSearchSubtitles == nil ? nil : ["zxx"]
-        if let onSearchSubtitles {
-            menuItems.append(UIAction(
-                title: CargoSubtitleSearch.transportTitle, image: UIImage(systemName: CargoSubtitleSearch.symbol)
-            ) { _ in onSearchSubtitles() })
-        }
-        if audioTracks.count > 1 { menuItems.append(audioMenu()) }
-        controller.transportBarCustomMenuItems = menuItems
+        updateMenus(of: controller, coordinator: context.coordinator)
         var actions: [UIAction] = []
         if let skipButtonTitle {
             actions.append(UIAction(title: skipButtonTitle, image: UIImage(systemName: "forward.fill")) { _ in
@@ -684,13 +655,50 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
                 onPlayNext()
             })
         }
-        if showsCancel {
-            actions.append(UIAction(title: "Cancel", image: UIImage(systemName: "xmark")) { _ in
-                onCancel()
-            })
-        }
         guard controller.contextualActions.map(\.title) != actions.map(\.title) else { return }
         controller.contextualActions = actions
+    }
+
+    private func updateMenus(of controller: AVPlayerViewController, coordinator: Coordinator) {
+        let showsSubtitles = !subtitleChoices.isEmpty || onDownloadSubtitles != nil
+        let state = subtitleChoices.map { "\($0.title) \($0.detail ?? "") \($0.isSelected)" }
+            + audioTracks.map { "\($0.id) \($0.label)" }
+            + ["\(selectedAudioTrack ?? -1)", "\(onDownloadSubtitles != nil)"]
+        guard coordinator.menuState != state else { return }
+        coordinator.menuState = state
+        // The Subtitles menu lists every track by name, so the system button goes away.
+        // AVKit has no switch for the button: a filter that no track passes is the one way.
+        controller.allowedSubtitleOptionLanguages = showsSubtitles ? ["zxx"] : nil
+        var items: [UIMenuElement] = []
+        if showsSubtitles { items.append(subtitleMenu(of: controller)) }
+        if audioTracks.count > 1 { items.append(audioMenu()) }
+        controller.transportBarCustomMenuItems = items
+    }
+
+    /// One flat list: AVKit ignores a menu inside a player menu.
+    private func subtitleMenu(of controller: AVPlayerViewController) -> UIMenu {
+        var children: [UIAction] = []
+        if !subtitleChoices.isEmpty {
+            let isOff = !subtitleChoices.contains(where: \.isSelected)
+            children.append(UIAction(title: CargoSubtitleSearch.offTitle, state: isOff ? .on : .off) { _ in
+                onChooseSubtitle(nil)
+            })
+            children += subtitleChoices.map { choice in
+                UIAction(title: choice.title, subtitle: choice.detail, state: choice.isSelected ? .on : .off) { _ in
+                    onChooseSubtitle(choice.id)
+                }
+            }
+        }
+        if let onDownloadSubtitles {
+            children.append(UIAction(
+                title: CargoSubtitleSearch.downloadItem, image: UIImage(systemName: "arrow.down.circle")
+            ) { [weak controller] _ in
+                if let controller { onDownloadSubtitles(controller) }
+            })
+        }
+        return UIMenu(
+            title: CargoSubtitleSearch.sheetTitle, image: UIImage(systemName: "captions.bubble"), children: children
+        )
     }
 
     private func audioMenu() -> UIMenu {

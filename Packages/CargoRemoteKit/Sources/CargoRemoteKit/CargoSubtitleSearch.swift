@@ -183,8 +183,9 @@ public enum CargoSubtitleSearch {
     public static let menuTitle = "Search Subtitles\u{2026}"
     /// The item of the players: every subtitle of the title, then the downloads.
     public static let allTitle = "All Subtitles\u{2026}"
-    /// The same item in the Apple TV transport bar, which takes no ellipsis.
-    public static let transportTitle = "All Subtitles"
+    /// The last item of the Apple TV Subtitles menu, and the last row of its result sheet.
+    public static let downloadItem = "Download\u{2026}"
+    public static let otherLanguage = "Other Language\u{2026}"
     /// Not a captions symbol: the system Subtitles button has that one.
     public static let symbol = "text.badge.plus"
     /// The title of the sheet, and the headers of its two parts.
@@ -222,6 +223,18 @@ public enum CargoSubtitleSearch {
         case .hash: "Exact file match"
         case .name: "Name match"
         }
+    }
+
+    /// The title of the Apple TV result sheet: "Download English Subtitles".
+    public static func downloadDialogTitle(languageName: String?) -> String {
+        guard let languageName, !languageName.isEmpty else { return "Download Subtitles" }
+        return "Download \(languageName) Subtitles"
+    }
+
+    /// One row of the Apple TV result sheet, which holds one line. The exact match
+    /// comes first in the text, so a long release name cannot cut it off.
+    public static func resultLabel(_ candidate: CargoSubtitleCandidate) -> String {
+        candidate.match == .hash ? "Exact match: \(candidate.releaseName)" : candidate.releaseName
     }
 
     /// The detail line of a result row: "Exact file match · 1,234 downloads · Hearing impaired".
