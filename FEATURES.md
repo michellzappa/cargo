@@ -213,7 +213,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Moving background | – | – | ✓ | – | Apple TV: a slow flow of light that follows the time of day and the artwork in focus. Settings turns it off. |
+| Moving background | – | – | ✓ | – | Apple TV: a slow flow of light that follows the time of day, the season, the weather in Amsterdam and the artwork in focus. Settings turns it off. |
 | Resident settings: library folder, keys, Put.io, Chill, automation, notifications | ✓ | – | – | ✓ | cargoctl settings shows only set or not set for a secret. cargo-mcp cannot change a secret. |
 | Settings for this device: start tab and screen name | – | ✓ | ✓ | – |  |
 | Pair a device with a link | ✓ | ✓ | – | ✓ |  |

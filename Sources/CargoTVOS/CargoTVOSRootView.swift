@@ -151,7 +151,7 @@ struct CargoTVOSSettingsView: View {
                 } header: {
                     Text("This Apple TV")
                 } footer: {
-                    Text("Controllers show the screen name.")
+                    Text("Controllers show the screen name. The moving background follows the weather in Amsterdam, from Open-Meteo.com.")
                 }
                 Section {
                     Picker("Skip Intro", selection: $skipIntro) {

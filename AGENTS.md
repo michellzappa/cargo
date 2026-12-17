@@ -534,7 +534,11 @@ checkmark. Never add a `checkmark` label to the selected button only: the rows t
 
 `CargoTVOSAmbient.swift` draws the moving background (every `cargoScreenBackground()`). The Metal
 shader is a source string that compiles on the Apple TV, so no build needs the Metal toolchain: keep it
-that way. A layer draws only while it is on screen, and never during playback. Cargo has no screen saver
+that way. A layer draws only while it is on screen, and never during playback. It follows the time of
+day against sunrise and sunset, the season and the weather. The rules and the fixed place (Amsterdam) are
+`CargoAmbientScenery` in CargoRemoteKit, with tests. The Apple TV reads the weather from Open-Meteo every
+30 minutes. To see a scene at once, launch with `-ambientWeather rain` (`clear`, `cloudy`, `snow`, `fog`)
+and `-ambientDate 2026-07-15T21:00`. Cargo has no screen saver
 of its own: the person removed the idle clock. Leave the tvOS idle timer alone.
 
 ## Title trivia
