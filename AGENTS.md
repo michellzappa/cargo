@@ -767,7 +767,9 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   Dolby Vision · Dolby Digital Plus 5.1", #531). It comes from the file health cache
   (`CargoFileProbe.format`, keyed by `fileHealthKey(of:root:)`), never from a probe on page open. A
   video has none. The web Theater uses the same `CargoMediaFormat.resolutionLabel`.
-- `CargoTitleMark` (poster icons) reads `CargoTitleState` on every platform.
+- `CargoTitleMark` reads `CargoTitleState` on every platform. A poster draws no icon and no "In Library"
+  label on any platform: VoiceOver says the marks. Icons show only on video thumbnails, watched episode stills,
+  the Add Series picker and the Mac filmography table. A title on its way keeps its step badge.
 - iPhone and Apple TV load every image through `CargoArtworkImage` (CargoShared, #232): one decoded
   memory cache, one download and decode per URL, off the main thread. Do not use `AsyncImage` there.
 - A poster view takes its first-load state from `CargoPosterPlaceholders.phase`: poster-shaped

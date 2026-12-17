@@ -1,7 +1,9 @@
 import CargoRemoteKit
 import Foundation
 
-/// The icons in the top right corner of a poster. One registry for Mac, iPhone, iPad and Apple TV.
+/// The marks of a title. One registry for Mac, iPhone, iPad and Apple TV. Posters draw no icons for them: VoiceOver
+/// says them, and they show as icons only on video thumbnails, watched episode stills, the Add Series picker and the
+/// Mac filmography table.
 /// Every platform builds them from `CargoTitleState`, so the same title shows the same marks everywhere.
 /// Watched, Not Interested and On Watchlist exclude each other, in that order.
 enum CargoTitleMark: String, Equatable, Sendable, CaseIterable, Identifiable {

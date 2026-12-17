@@ -771,9 +771,7 @@ struct CargoIMDbLiteBrowseView: View {
                     CargoPosterImage(urlString: hit.stillURL ?? hit.posterURL, cornerRadius: 6)
                         .frame(width: 44, height: 66)
                         .clipped()
-                        .overlay(alignment: .topTrailing) {
-                            CargoTitleMarks(marks: marks(for: hit), size: 16).padding(2)
-                        }
+                        .accessibilityValue(marks(for: hit).map(\.label).joined(separator: ", "))
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(hit.title)
@@ -819,12 +817,9 @@ struct CargoIMDbLiteBrowseView: View {
     }
 
     private func posterTile(_ hit: CargoIMDbLiteSearchHit) -> some View {
-        let openLibrary: (() -> Void)? = libraryItem(for: hit).map { item in
-            { model.requestedLibraryItem = item }
-        }
         return CargoPosterCard(
             title: hit.title, subtitle: subtitle(for: hit), posterURL: hit.stillURL ?? hit.posterURL, marks: marks(for: hit),
-            onOpen: { selectedDetail = detail(for: hit) }, onOpenLibrary: openLibrary
+            onOpen: { selectedDetail = detail(for: hit) }
         )
         .contextMenu { titleMenu(hit) }
     }

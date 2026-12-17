@@ -498,9 +498,6 @@ struct CargoTVOSHitPoster: View {
                 symbol: hit.mediaType == .movie ? "film" : "tv"
             )
             .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-            .overlay(alignment: .topTrailing) {
-                CargoTVOSMarkIcons(marks: model.snapshot?.titleMarks(for: hit.personalTitle) ?? [])
-            }
             .overlay(alignment: .bottomLeading) { badge }
             .cargoFocusedArtwork()
             VStack(alignment: .leading, spacing: 4) {
@@ -522,7 +519,8 @@ struct CargoTVOSHitPoster: View {
 
     @ViewBuilder
     private var badge: some View {
-        if let label = stage.badge {
+        // A title that is here needs no label. A title on its way keeps its step.
+        if let label = stage.badge, !stage.isReady {
             Text(label.text)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(label.tone.color)

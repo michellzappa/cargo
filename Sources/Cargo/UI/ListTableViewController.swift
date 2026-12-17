@@ -56,6 +56,8 @@ struct ListRow {
     /// and a poster grid whose rows are all wide draws video cards.
     var isWideThumbnail = false
     var marks: [CargoTitleMark] = []
+    /// True only where the marks are the point of a poster grid: the Add Series picker.
+    var showsMarks = false
     /// Release chips (resolution, HDR, codec) under the title, from `CargoReleaseDisplay.chips`.
     var chips: [CargoReleaseDisplay.Chip] = []
     var primaryAction: RowAction? = nil
@@ -112,6 +114,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
         let summary: String?
         let badge: StatusBadge?
         let marks: [CargoTitleMark]
+        let showsMarks: Bool
         let chips: [CargoReleaseDisplay.Chip]
         let progress: Double?
         let thumbnail: URL?
@@ -279,6 +282,7 @@ final class ListTableViewController: NSViewController, NSTableViewDataSource, NS
                 summary: row.summary,
                 badge: row.badge,
                 marks: row.marks,
+                showsMarks: row.showsMarks,
                 chips: row.chips,
                 progress: row.progress,
                 thumbnail: row.thumbnail,
@@ -611,6 +615,7 @@ private final class ListCellView: NSTableCellView {
         thumbnailView.isHidden = !showsThumbnail
         // A wide thumbnail fills its 16:9 frame, which also crops the black bars of a 4:3 YouTube image.
         thumbnailView.load(row.thumbnail, asPoster: row.reservesPosterSlot || row.isWideThumbnail)
+        thumbnailView.showsMarkIcons = row.isWideThumbnail || row.showsMarks
         thumbnailView.marks = row.marks
         titleLabel.stringValue = row.title
         titleLabel.textColor = row.titleColor ?? Theme.LabelStyle.rowTitle.color

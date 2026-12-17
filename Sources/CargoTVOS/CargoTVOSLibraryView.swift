@@ -850,7 +850,6 @@ struct CargoTVOSPosterButton: View {
             VStack(alignment: .leading, spacing: 16) {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-                    .overlay(alignment: .topTrailing) { CargoTVOSTitleMarks(item: item) }
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)

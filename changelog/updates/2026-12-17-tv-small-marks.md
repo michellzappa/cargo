@@ -1,10 +1,10 @@
 ---
 id: 2026-12-17-tv-small-marks
 date: 2026-12-17
-kind: fixed
-platforms: [tv]
+kind: improved
+platforms: [mac, ios, tv]
 refs: []
 ---
 
-**Smaller icons on Apple TV posters.** The Watchlist, watched and Library icons no
-longer crowd the small posters.
+**Plain posters.** Posters no longer carry Library, watched or Watchlist icons, or
+an In Library label. The title page still shows the state.

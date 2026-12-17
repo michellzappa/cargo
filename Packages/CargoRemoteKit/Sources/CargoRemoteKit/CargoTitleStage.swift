@@ -17,6 +17,11 @@ public enum CargoTitleStage: Codable, Equatable, Sendable {
     case externalJob(label: String?, progress: Double?, state: CargoExtensionJobState)
 
     /// An SF Symbol for the stage on a title page button.
+    /// The title is in the Library.
+    public var isReady: Bool {
+        if case .ready = self { true } else { false }
+    }
+
     public var symbolName: String {
         switch self {
         case .needsReview: "exclamationmark.circle"

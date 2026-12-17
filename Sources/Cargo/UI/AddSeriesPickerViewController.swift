@@ -190,6 +190,7 @@ final class AddSeriesPickerViewController: NSViewController, NSSearchFieldDelega
             details: [details],
             thumbnail: hit.posterURL.flatMap(URL.init(string:)),
             marks: marks,
+            showsMarks: true,
             primaryAction: open,
             menuActions: [open, follow]
         )

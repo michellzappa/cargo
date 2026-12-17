@@ -55,14 +55,27 @@ final class CargoPosterArtworkView: NSView {
         if isFocused { updateGlow() }
     }
 
-    /// State icons in the top right corner.
+    /// The state of the title. VoiceOver says it. A poster draws no icons, unless `showsMarkIcons` asks.
     var marks: [CargoTitleMark] = [] {
         didSet {
             guard marks != oldValue else { return }
-            markStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            marks.forEach { markStack.addArrangedSubview(markView($0)) }
+            drawMarks()
             setAccessibilityHelp(marks.isEmpty ? nil : marks.map(\.label).joined(separator: ", "))
         }
+    }
+
+    /// True for a video thumbnail (the watched check) and the Add Series picker.
+    var showsMarkIcons = false {
+        didSet {
+            guard showsMarkIcons != oldValue else { return }
+            drawMarks()
+        }
+    }
+
+    private func drawMarks() {
+        markStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard showsMarkIcons else { return }
+        marks.forEach { markStack.addArrangedSubview(markView($0)) }
     }
 
     private func markView(_ mark: CargoTitleMark) -> NSView {

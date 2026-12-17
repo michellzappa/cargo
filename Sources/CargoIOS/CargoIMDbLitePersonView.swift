@@ -230,9 +230,7 @@ struct CargoIMDbLitePersonView: View {
                 )
                 .frame(width: 32, height: 48)
                 .clipped()
-                .overlay(alignment: .topTrailing) {
-                    CargoTitleMarks(marks: marks, size: 13).padding(1.5)
-                }
+                .accessibilityValue(marks.map(\.label).joined(separator: ", "))
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

@@ -444,8 +444,7 @@ struct CargoIOSDestinationPageView: View {
                 posterURL: hit.stillURL ?? hit.posterURL,
                 badge: item.badge,
                 marks: marks,
-                onOpen: { selectedDetail = model.titleDetail(for: hit) },
-                onOpenLibrary: nil
+                onOpen: { selectedDetail = model.titleDetail(for: hit) }
             )
         } else {
             let aspect: CGFloat = layout == .poster ? 2.0 / 3.0 : 16.0 / 9.0
