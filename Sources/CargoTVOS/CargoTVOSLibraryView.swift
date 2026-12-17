@@ -129,7 +129,6 @@ struct CargoTVOSLibraryGridView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let scope: CargoTVOSLibraryScope
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .title
-    @State private var path = NavigationPath()
 
     private var items: [CargoRemoteLibraryItem] {
         let source = sort == .title ? model.libraryItems : model.recentlyAdded
@@ -165,7 +164,7 @@ struct CargoTVOSLibraryGridView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
                     HStack(spacing: 40) {
@@ -349,10 +348,9 @@ extension CargoTVOSClientModel {
 /// Watchlist: saved titles. Titles in the Library first, then the others, then Not Interested.
 struct CargoTVOSWatchlistView: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
                     HStack(spacing: 40) {

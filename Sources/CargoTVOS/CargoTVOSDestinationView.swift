@@ -18,10 +18,9 @@ struct CargoTVOSDestinationChannelTarget: Hashable, Identifiable {
 /// Top-level tab wrapper hosting one destination inside its own NavigationStack on Apple TV (#453).
 struct CargoTVOSDestinationTabView: View {
     let summary: CargoDestinationSummary
-    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             CargoTVOSDestinationPageView(destinationID: summary.id, initialSummary: summary)
                 .cargoScreenBackground()
                 .cargoTitleDestination()

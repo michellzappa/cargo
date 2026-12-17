@@ -30,7 +30,6 @@ struct CargoTVOSDiscoverView: View {
     @State private var genres: [CargoIMDbLiteGenre] = []
     @State private var streamers: [CargoDiscoverKind: [CargoDiscoverStreamer]] = [:]
     @State private var recommendations: [CargoDiscoverKind: CargoDiscoverRecommendationsResponse] = [:]
-    @State private var path = NavigationPath()
 
     private var rows: [(title: String, source: CargoDiscoverQuerySource)] {
         var candidates: [(String, CargoDiscoverQuerySource)] = [
@@ -81,7 +80,7 @@ struct CargoTVOSDiscoverView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 64) {
                     HStack(spacing: 40) {
