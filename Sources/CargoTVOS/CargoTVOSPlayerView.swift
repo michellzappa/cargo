@@ -41,12 +41,16 @@ struct CargoTVOSPlayerView: View {
     let onFinish: () async -> Void
     let onClose: () -> Void
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var season: CargoIMDbLiteSeason?
     @State private var itemReady = false
     @State private var resumeAttempt = 0
     @State private var resumeFailed = false
     @State private var startOver = false
     @State private var lastSavedPosition: Double?
+    /// Held by the view: a timer made in `body` restarts with every redraw and never fires.
+    @State private var checkpointClock = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+    @State private var secondClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var showsUpNext = false
     @State private var autoplayStarted = false
     @State private var autoplayCountdown: Int?
@@ -342,10 +346,14 @@ struct CargoTVOSPlayerView: View {
         .task(id: itemReady ? resumeAttempt : nil) {
             if itemReady, !isReady, failure == nil { await seekAndPlay() }
         }
-        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(checkpointClock) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
         }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+        // The Home button leaves the player on screen: save before the system can end the app.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { checkpoint() }
+        }
+        .onReceive(secondClock) { now in
             updateUpNext()
             watchForStall(now: now)
         }

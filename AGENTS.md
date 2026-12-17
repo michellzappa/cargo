@@ -347,6 +347,10 @@ live stream has a send rate. `cargoctl streams` and the `cargo_streams` MCP tool
 `/v1/diagnostics/streams`. Theater streams (`TheaterHTTPServer`) are not
 tracked.
 
+Both players save the position every 15 s from a timer held in `@State`. Never write
+`.onReceive(Timer.publish(...))` inline: each redraw makes a new timer, so one longer than the redraw
+interval never fires, and the position was saved only on close.
+
 Every player failure on Apple TV and iPhone goes to the resident log. The
 player posts a `CargoPlaybackErrorReport` (message, error domain and code,
 underlying errors, the AVPlayer error log) to `/v1/playback/errors`. The

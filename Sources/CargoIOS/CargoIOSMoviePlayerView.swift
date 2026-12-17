@@ -189,6 +189,9 @@ struct CargoIOSMoviePlayerView: View {
     @State private var startOver = false
     @State private var completed = false
     @State private var lastSavedPosition: Double?
+    /// Held by the view: a timer made in `body` restarts with every redraw and never fires.
+    @State private var checkpointClock = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+    @State private var secondClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var failure: String?
     @State private var controlsVisible = false
     @State private var controlActivity = 0
@@ -407,10 +410,10 @@ struct CargoIOSMoviePlayerView: View {
         .task(id: itemReady ? resumeAttempt : nil) {
             if itemReady, !ready, failure == nil { await seekToStartPosition() }
         }
-        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(checkpointClock) { _ in
             if player?.timeControlStatus == .playing { checkpoint() }
         }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+        .onReceive(secondClock) { now in
             if controlsVisible, !isScrubbing { refreshPlayhead() }
             watchForStall(now: now)
             // The sleep timer pauses this player. The position saves with the next checkpoint.
