@@ -44,6 +44,20 @@ final class CargoSubtitleSearchTests: XCTestCase {
         XCTAssertTrue(CargoSubtitleBestRequest(target: CargoSubtitleTarget(playbackSessionID: "abc")).isValid)
     }
 
+    func testTriedResultsGoLastAndSaySo() throws {
+        let hash = CargoSubtitleCandidate(fileID: 1, releaseName: "A", language: "en", match: .hash, downloads: 3, hearingImpaired: false)
+        let name = CargoSubtitleCandidate(fileID: 2, releaseName: "B", language: "en", match: .name, downloads: 9, hearingImpaired: false)
+        let results = CargoSubtitleSearch.triedLast([hash, name]) { $0.fileID == 1 }
+        XCTAssertEqual(results.map(\.fileID), [2, 1])
+        XCTAssertEqual(results.map(\.tried), [nil, true])
+        XCTAssertEqual(CargoSubtitleSearch.resultLabel(results[1]), "Tried: A")
+        XCTAssertEqual(CargoSubtitleSearch.detailLine(results[1]), "Tried · Exact file match · 3 downloads")
+        // A resident without the field still decodes.
+        let old = try JSONEncoder().encode(name)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("tried"))
+        XCTAssertNil(try JSONDecoder().decode(CargoSubtitleCandidate.self, from: old).tried)
+    }
+
     func testResultSheetWords() {
         let hash = CargoSubtitleCandidate(fileID: 1, releaseName: "A", language: "en", match: .hash, downloads: 3, hearingImpaired: false)
         let name = CargoSubtitleCandidate(fileID: 2, releaseName: "B", language: "en", match: .name, downloads: 9, hearingImpaired: false)

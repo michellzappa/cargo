@@ -75,6 +75,8 @@ public struct CargoSubtitleCandidate: Codable, Equatable, Sendable, Identifiable
     public let match: CargoSubtitleMatch
     public let downloads: Int
     public let hearingImpaired: Bool
+    /// True when this download is already beside the video: the person tried it.
+    public var tried: Bool?
     public var id: Int { fileID }
 
     public init(fileID: Int, releaseName: String, language: String, match: CargoSubtitleMatch, downloads: Int, hearingImpaired: Bool) {
@@ -209,6 +211,24 @@ public enum CargoSubtitleSearch {
         results.first
     }
 
+    /// Marks each result whose download is already beside the video, and puts those
+    /// last, so the first result is one the person has not seen.
+    public static func triedLast(
+        _ results: [CargoSubtitleCandidate], isSaved: (CargoSubtitleCandidate) -> Bool
+    ) -> [CargoSubtitleCandidate] {
+        var fresh: [CargoSubtitleCandidate] = []
+        var tried: [CargoSubtitleCandidate] = []
+        for var candidate in results {
+            if isSaved(candidate) {
+                candidate.tried = true
+                tried.append(candidate)
+            } else {
+                fresh.append(candidate)
+            }
+        }
+        return fresh + tried
+    }
+
     /// True for a Library file. A YouTube stream (Play now) and an extension video have no
     /// file in the Library, so the players hide the search for them.
     public static func canSearch(libraryItemID: String) -> Bool {
@@ -234,12 +254,17 @@ public enum CargoSubtitleSearch {
     /// One row of the Apple TV result sheet, which holds one line. The exact match
     /// comes first in the text, so a long release name cannot cut it off.
     public static func resultLabel(_ candidate: CargoSubtitleCandidate) -> String {
-        candidate.match == .hash ? "Exact match: \(candidate.releaseName)" : candidate.releaseName
+        if candidate.tried == true { return "\(triedLabel): \(candidate.releaseName)" }
+        return candidate.match == .hash ? "Exact match: \(candidate.releaseName)" : candidate.releaseName
     }
 
+    public static let triedLabel = "Tried"
+
     /// The detail line of a result row: "Exact file match · 1,234 downloads · Hearing impaired".
+    /// A tried result starts with "Tried".
     public static func detailLine(_ candidate: CargoSubtitleCandidate, locale: Locale = Locale(identifier: "en_US")) -> String {
-        var parts = [matchLabel(candidate.match)]
+        var parts = candidate.tried == true ? [triedLabel] : []
+        parts.append(matchLabel(candidate.match))
         let count = candidate.downloads.formatted(.number.locale(locale))
         parts.append(candidate.downloads == 1 ? "1 download" : "\(count) downloads")
         if candidate.hearingImpaired { parts.append("Hearing impaired") }

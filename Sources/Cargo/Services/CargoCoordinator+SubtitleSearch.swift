@@ -44,7 +44,7 @@ extension CargoCoordinator {
             let found = try await subtitles.searchOpenSubtitles(
                 for: video, language: language, credentials: credentials, title: search
             )
-            let results = found.map { candidate in
+            let matches = found.map { candidate in
                 CargoSubtitleCandidate(
                     fileID: candidate.fileID,
                     releaseName: candidate.releaseName,
@@ -53,6 +53,13 @@ extension CargoCoordinator {
                     downloads: candidate.downloadCount,
                     hearingImpaired: candidate.hearingImpaired
                 )
+            }
+            let folder = video.deletingLastPathComponent()
+            let results = CargoSubtitleSearch.triedLast(matches) { candidate in
+                CargoSubtitleFiles.downloadName(
+                    forMediaFile: video.lastPathComponent, language: language, releaseName: candidate.releaseName,
+                    hearingImpaired: candidate.hearingImpaired, fileID: candidate.fileID
+                ).map { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) } ?? false
             }
             for candidate in results { subtitleCandidates[candidate.fileID] = candidate }
             return answer(results, reason: results.isEmpty ? OpenSubtitlesError.noMatch.localizedDescription : nil)

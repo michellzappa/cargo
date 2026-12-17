@@ -575,7 +575,7 @@ The players search OpenSubtitles through the resident (#481): `POST /v1/subtitle
 `/v1/subtitles/get` (`CargoSubtitleSearch.swift` in CargoRemoteKit, `CargoCoordinator+SubtitleSearch.swift`).
 The target is a playback session or a Library ID with season and episode. The list call is
 `searchSubtitles` in EasySubsKit (`../easysubs`), so a change there merges in that repo first. The pick
-lands next to the media file as `<name>.<code>[.sdh].<release>.srt` (`CargoSubtitleFiles.downloadName`; the resident
+lands next to the media file (a result whose file is already there is `tried`: marked and listed last, `CargoSubtitleSearch.triedLast`) as `<name>.<code>[.sdh].<release>.srt` (`CargoSubtitleFiles.downloadName`; the resident
 keeps the release names of the last searches in `subtitleCandidates`); the code must be in `SubtitleLanguage.common`. A
 running HLS session cannot add a rendition, so the player saves the language as its subtitle choice and
 opens a new session at the same position through the recovery path (`onReload`, not counted in
