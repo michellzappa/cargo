@@ -209,9 +209,19 @@ private struct CargoTVOSFocusGlow<Artwork: InsettableShape>: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            // A shadow follows the lifted artwork. A blurred shape behind it did not show on the TV.
-            .shadow(color: CargoTVOSTheme.accent.opacity(isFocused ? 0.85 : 0), radius: isFocused ? 28 : 0)
             .animation(animation, value: isFocused)
+    }
+}
+
+/// The light around a focused outline. It goes outside the highlight effect, which clips to the artwork.
+private struct CargoTVOSFocusHalo: ViewModifier {
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: CargoTVOSTheme.accent.opacity(isFocused ? 0.9 : 0), radius: isFocused ? 36 : 0)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isFocused)
     }
 }
 
@@ -242,11 +252,13 @@ private struct CargoTVOSFocusTileButtonStyle: ButtonStyle {
 
 extension View {
     func cargoFocusGlow<Artwork: InsettableShape>(_ artwork: Artwork) -> some View {
-        modifier(CargoTVOSFocusGlow(artwork: artwork))
+        modifier(CargoTVOSFocusGlow(artwork: artwork)).modifier(CargoTVOSFocusHalo())
     }
 
     func cargoFocusedArtwork() -> some View {
-        cargoFocusGlow(CargoTVOSTheme.artworkShape).hoverEffect(.highlight)
+        modifier(CargoTVOSFocusGlow(artwork: CargoTVOSTheme.artworkShape))
+            .hoverEffect(.highlight)
+            .modifier(CargoTVOSFocusHalo())
     }
 
     /// A focusable text tile for title subpages (Trivia, Connections, Production Companies)
