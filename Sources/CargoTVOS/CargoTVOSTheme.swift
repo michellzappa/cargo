@@ -351,17 +351,17 @@ struct CargoTVOSMarkIcons: View {
     @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 36
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             ForEach(marks) { mark in
                 Image(systemName: mark.symbolName)
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: side * 0.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: side, height: side)
                     .background(.black.opacity(0.72), in: Circle())
                     .accessibilityLabel(mark.label)
             }
         }
-        .padding(12)
+        .padding(8)
     }
 }
 
