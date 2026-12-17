@@ -95,10 +95,10 @@ final class CargoTVOSAmbient {
         }
     }
 
-    /// How far the flow has moved. Wind makes it move faster, with no jump when the wind changes.
+    /// How far the flow has moved: very slowly, a little faster in wind, with no jump when the wind changes.
     func flow(wind: Float) -> Float {
         let now = CACurrentMediaTime()
-        phase = (phase + min(1, now - lastMove) * Double(1 + 2 * wind)).truncatingRemainder(dividingBy: 20_000)
+        phase = (phase + min(1, now - lastMove) * 0.14 * Double(1 + 0.5 * wind)).truncatingRemainder(dividingBy: 20_000)
         lastMove = now
         return Float(phase)
     }
@@ -120,7 +120,7 @@ final class CargoTVOSAmbient {
     /// The tint of this frame, eased towards the artwork in focus.
     func tint() -> SIMD3<Float> {
         let now = CACurrentMediaTime()
-        let step = Float(min(1, (now - lastStep) * 1.6))
+        let step = Float(min(1, (now - lastStep) * 0.4))
         lastStep = now
         tintNow += (tintTarget - tintNow) * step
         return tintNow
@@ -311,7 +311,7 @@ private final class CargoTVOSAmbientRenderer {
     static float snow(float2 uv, float T, float cells, float speed) {
         float2 p = float2(uv.x * 1.7778, uv.y) * cells;
         p.y += T * speed;
-        p.x += sin(p.y * 0.7 + T * 0.35) * 0.35;
+        p.x += sin(p.y * 0.7 + T * 0.1) * 0.35;
         float2 c = floor(p), f = fract(p) - 0.5;
         float2 off = float2(hash(c), hash(c + 7.3)) - 0.5;
         return step(0.55, hash(c + 3.7)) * smoothstep(0.13, 0.03, length(f - off * 0.6));
@@ -348,11 +348,11 @@ private final class CargoTVOSAmbientRenderer {
         col += warm * (exp(-away * away * 22.0) * 0.42 + exp(-away * 3.0) * 0.2) * max(open, 0.22 * sun.z);
         col = mix(col, mix(warm, float3(1.0, 0.97, 0.93), 0.55), smoothstep(0.074, 0.03, away) * open);
         if (wet > 0.0) {
-            float drops = rain(uv, clock, 70.0, 6.0) + rain(uv + 0.37, clock, 110.0, 4.5) * 0.6;
+            float drops = rain(uv, clock, 70.0, 1.4) + rain(uv + 0.37, clock, 110.0, 1.0) * 0.6;
             col += float3(0.55, 0.68, 0.85) * drops * wet * 0.4;
         }
         if (white > 0.0) {
-            float flakes = snow(uv, clock, 11.0, 0.55) + snow(uv + 0.21, clock, 19.0, 0.7) * 0.55;
+            float flakes = snow(uv, clock, 11.0, 0.16) + snow(uv + 0.21, clock, 19.0, 0.22) * 0.55;
             col = mix(col, float3(0.92, 0.94, 1.0), saturate(flakes * white * 0.8));
         }
         // A scrim under the rows, strongest at the bottom, so titles stay readable.
