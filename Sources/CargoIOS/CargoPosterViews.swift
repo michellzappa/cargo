@@ -67,18 +67,19 @@ struct CargoPosterCard: View {
     let posterURL: String?
     let badge: String?
     let marks: [CargoTitleMark]
+    /// True only where the marks are the point of the list: the Add Series picker.
+    let showsMarks: Bool
     let onOpen: (() -> Void)?
-    let onOpenLibrary: (() -> Void)?
 
     init(title: String, subtitle: String? = nil, posterURL: String?, badge: String? = nil,
-         marks: [CargoTitleMark] = [], onOpen: (() -> Void)? = nil, onOpenLibrary: (() -> Void)? = nil) {
+         marks: [CargoTitleMark] = [], showsMarks: Bool = false, onOpen: (() -> Void)? = nil) {
         self.title = title
         self.subtitle = subtitle
         self.posterURL = posterURL
         self.badge = badge
         self.marks = marks
+        self.showsMarks = showsMarks
         self.onOpen = onOpen
-        self.onOpenLibrary = onOpenLibrary
     }
 
     var body: some View {
@@ -90,23 +91,12 @@ struct CargoPosterCard: View {
                 content
             }
         }
+        // A poster carries no icons. VoiceOver still says the marks.
+        .accessibilityValue(marks.map(\.label).joined(separator: ", "))
         .overlay(alignment: .topTrailing) {
-            VStack(spacing: 6) {
-                // The Library button replaces the Library icon.
-                CargoTitleMarks(marks: onOpenLibrary == nil ? marks : marks.filter { $0 != .inLibrary })
-                if let onOpenLibrary {
-                    Button(action: onOpenLibrary) {
-                        Image(systemName: "film.stack")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.black)
-                            .frame(width: 44, height: 44)
-                            .background(Color.cargoAccent, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open in Library")
-                }
+            if showsMarks {
+                CargoTitleMarks(marks: marks).padding(6)
             }
-            .padding(6)
         }
     }
 
@@ -287,8 +277,12 @@ struct CargoMediaLine: View {
                 .frame(width: isVideo ? 112 : 56, height: isVideo ? 63 : 84)
                 .clipped()
                 .overlay(alignment: .topTrailing) {
-                    CargoTitleMarks(marks: marks, size: 18).padding(2)
+                    // A video thumbnail keeps its watched check. A poster carries no icons.
+                    if isVideo {
+                        CargoTitleMarks(marks: marks, size: 18).padding(2)
+                    }
                 }
+                .accessibilityValue(marks.map(\.label).joined(separator: ", "))
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)

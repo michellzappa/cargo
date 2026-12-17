@@ -24,8 +24,16 @@ struct CargoTVOSShelvesView: View {
                             }
                         }
                     }
-                    if let forYou = model.visibleDiscoverState?.row(id: CargoYouTubeDiscoverPlan.forYouRowID) {
-                        CargoTVOSDiscoverShelf(row: forYou)
+                    let following = CargoHomeFollowing.titles(
+                        subscriptions: model.snapshot?.subscriptions ?? [],
+                        schedule: model.snapshot?.subscriptionSchedule ?? []
+                    )
+                    if !following.isEmpty {
+                        CargoTVOSShelf(title: CargoStatusLabel.following.text, firstID: following.first?.hit.rowKey) {
+                            ForEach(following) { title in
+                                CargoTVOSHitPoster(hit: title.hit, caption: title.line)
+                            }
+                        }
                     }
                     shelf("On Your Watchlist", items: model.watchlistLibraryItems.filter { model.showsInHome($0) })
                     shelf("Leaving Soon", items: model.leavingSoon)
@@ -56,11 +64,6 @@ struct CargoTVOSShelvesView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoTitleDestination()
-            // A launch from the saved snapshot is ready before it connects. Load again once it connects.
-            .task(id: model.hasVideoDiscover && model.isConnected) {
-                guard model.isConnected else { return }
-                if model.youtubeDiscoverState == nil { await model.loadYouTubeDiscover(refresh: false) }
-            }
         }
         // A Top Shelf item opens its title page here.
         .onChange(of: model.pendingTitleID, initial: true) { _, id in
@@ -847,7 +850,6 @@ struct CargoTVOSPosterButton: View {
             VStack(alignment: .leading, spacing: 16) {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-                    .overlay(alignment: .topTrailing) { CargoTVOSTitleMarks(item: item) }
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)

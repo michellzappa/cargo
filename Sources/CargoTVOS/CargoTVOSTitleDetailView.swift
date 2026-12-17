@@ -214,7 +214,6 @@ struct CargoTVOSTitleDetailView: View {
             ) {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
-                    .overlay(alignment: .topTrailing) { CargoTVOSTitleMarks(item: item) }
             }
             .focused($focus, equals: .trailer)
 

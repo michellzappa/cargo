@@ -374,6 +374,7 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
         posterAspect.isActive = !isVideo
         videoAspect.isActive = isVideo
         posterView.load(row.thumbnail)
+        posterView.showsMarkIcons = isVideo || row.showsMarks
         posterView.marks = row.marks
         action = row.primaryAction
         menuActions = row.menuActions

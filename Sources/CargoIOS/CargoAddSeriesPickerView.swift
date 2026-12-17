@@ -194,6 +194,7 @@ struct CargoAddSeriesPickerView: View {
         return CargoPosterCard(
             title: hit.title, subtitle: subtitle, posterURL: hit.posterURL,
             marks: model.titleMarks(for: hit.personalTitle, inLibrary: hit.libraryItemID != nil, following: subscription != nil),
+            showsMarks: true,
             onOpen: { selectedDetail = model.titleDetail(for: hit) }
         )
         .contextMenu {

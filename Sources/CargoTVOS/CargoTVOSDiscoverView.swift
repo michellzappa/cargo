@@ -477,6 +477,8 @@ struct CargoTVOSHitGrid: View {
 struct CargoTVOSHitPoster: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let hit: CargoIMDbLiteSearchHit
+    /// Replaces the year and episode line, for a row that says something else under the title.
+    var caption: String?
 
     private var stage: CargoTitleStage { model.stage(for: hit) }
 
@@ -496,18 +498,16 @@ struct CargoTVOSHitPoster: View {
                 symbol: hit.mediaType == .movie ? "film" : "tv"
             )
             .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-            .overlay(alignment: .topTrailing) {
-                CargoTVOSMarkIcons(marks: model.snapshot?.titleMarks(for: hit.personalTitle) ?? [])
-            }
             .overlay(alignment: .bottomLeading) { badge }
             .cargoFocusedArtwork()
             VStack(alignment: .leading, spacing: 4) {
                 Text(hit.title)
                     .font(.cargoTileTitle)
                     .cargoTitleLines()
-                let caption = [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
-                if !caption.isEmpty {
-                    Text(caption)
+                let line = caption
+                    ?? [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
+                if !line.isEmpty {
+                    Text(line)
                         .font(.cargoTileMeta)
                         .foregroundStyle(.secondary)
                 }
@@ -519,7 +519,8 @@ struct CargoTVOSHitPoster: View {
 
     @ViewBuilder
     private var badge: some View {
-        if let label = stage.badge {
+        // A title that is here needs no label. A title on its way keeps its step.
+        if let label = stage.badge, !stage.isReady {
             Text(label.text)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(label.tone.color)

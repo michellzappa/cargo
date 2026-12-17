@@ -334,34 +334,23 @@ extension CargoRemoteLibraryItem {
     var fallbackSymbol: String { kind == .video ? "play.rectangle" : kind == .movie ? "film" : "tv" }
 }
 
-/// Watched or On Watchlist, in the top right corner of a poster. The marks
-/// come from `CargoTitleMark`, the registry Mac and iPhone use.
-struct CargoTVOSTitleMarks: View {
-    @Environment(CargoTVOSClientModel.self) private var model
-    let item: CargoRemoteLibraryItem
-
-    var body: some View {
-        CargoTVOSMarkIcons(marks: model.snapshot?.titleMarks(for: item.personalTitle) ?? [])
-    }
-}
-
-/// The round mark icons on a poster corner.
+/// The round mark icon on a watched episode still. Posters carry no icons.
 struct CargoTVOSMarkIcons: View {
     let marks: [CargoTitleMark]
     @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 36
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             ForEach(marks) { mark in
                 Image(systemName: mark.symbolName)
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: side * 0.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: side, height: side)
                     .background(.black.opacity(0.72), in: Circle())
                     .accessibilityLabel(mark.label)
             }
         }
-        .padding(12)
+        .padding(8)
     }
 }
 
