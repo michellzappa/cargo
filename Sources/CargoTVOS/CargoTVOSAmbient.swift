@@ -1,11 +1,12 @@
 import CargoRemoteKit
+import CoreLocation
 import Metal
 import QuartzCore
 import SwiftUI
 import UIKit
 
-// The moving background of Apple TV: a slow flow of light behind every screen. It follows the time of day,
-// the season and the weather (`CargoAmbientScenery`), and takes a little colour from the artwork in focus.
+// The moving background of Apple TV: a slow flow of light behind every screen. It follows the sun, the
+// season and the weather (`CargoAmbientScenery`), and takes a little colour from the artwork in focus.
 // No image and no video: a small fragment shader draws each frame.
 
 /// The setting of the background, per Apple TV.
@@ -38,10 +39,12 @@ final class CargoTVOSAmbient {
         guard let text = UserDefaults.standard.string(forKey: "ambientDate") else { return 0 }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = CargoAmbientScenery.timeZone
+        formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
         return formatter.date(from: text)?.timeIntervalSinceNow ?? 0
     }()
+
+    private let locator = CargoTVOSAmbientLocator()
 
     private struct Reading: Codable {
         var weather: CargoAmbientWeather
@@ -53,6 +56,15 @@ final class CargoTVOSAmbient {
            let reading = try? JSONDecoder().decode(Reading.self, from: data) {
             fetched = (reading.weather, reading.date)
         }
+    }
+
+    /// Where this Apple TV is. The weather of another place is dropped.
+    var place: CargoAmbientPlace {
+        locator.start { [weak self] in
+            self?.fetched = nil
+            self?.nextFetch = .distantPast
+        }
+        return locator.place
     }
 
     /// The moment the background shows.
@@ -69,11 +81,12 @@ final class CargoTVOSAmbient {
     private func fetchWeather() {
         // A failed call tries again in five minutes.
         nextFetch = Date().addingTimeInterval(300)
+        let place = place
         Task {
-            let request = URLRequest(url: CargoAmbientScenery.weatherURL, timeoutInterval: 15)
+            let request = URLRequest(url: CargoAmbientScenery.weatherURL(place), timeoutInterval: 15)
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   (response as? HTTPURLResponse)?.statusCode == 200,
-                  let weather = CargoAmbientWeather.parse(data) else { return }
+                  let weather = CargoAmbientWeather.parse(data), place == locator.place else { return }
             fetched = (weather, Date())
             nextFetch = Date().addingTimeInterval(1800)
             if let data = try? JSONEncoder().encode(Reading(weather: weather, date: Date())) {
@@ -138,6 +151,63 @@ final class CargoTVOSAmbient {
     }
 }
 
+/// The place of this Apple TV, asked once per launch and rounded before it is kept. Amsterdam stands in
+/// until there is a location, and when the person says no.
+@MainActor
+private final class CargoTVOSAmbientLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
+    private static let key = "ambientPlace"
+
+    private(set) var place: CargoAmbientPlace = .amsterdam
+    private var manager: CLLocationManager?
+    private var onMove: () -> Void = {}
+
+    override init() {
+        super.init()
+        if let pair = UserDefaults.standard.array(forKey: Self.key) as? [Double], pair.count == 2 {
+            place = CargoAmbientPlace(latitude: pair[0], longitude: pair[1])
+        }
+    }
+
+    func start(onMove: @escaping () -> Void) {
+        guard manager == nil else { return }
+        self.onMove = onMove
+        let manager = CLLocationManager()
+        manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+        self.manager = manager
+        // The delegate hears of the current permission at once.
+        manager.delegate = self
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        switch manager.authorizationStatus {
+        case .notDetermined: manager.requestWhenInUseAuthorization()
+        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
+        default: move(to: nil)
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        move(to: CargoAmbientPlace(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        NSLog("Cargo ambient location failed: %@", String(describing: error))
+    }
+
+    private func move(to found: CargoAmbientPlace?) {
+        if let found {
+            UserDefaults.standard.set([found.latitude, found.longitude], forKey: Self.key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.key)
+        }
+        let next = found ?? .amsterdam
+        guard next != place else { return }
+        place = next
+        onMove()
+    }
+}
+
 /// The Metal objects, made once. The shader compiles on the Apple TV at the first use, so the build needs
 /// no Metal toolchain. With no Metal device or a failed compile, the plain background stays.
 @MainActor
@@ -173,13 +243,18 @@ private final class CargoTVOSAmbientRenderer {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         let ambient = CargoTVOSAmbient.shared
-        let palette = CargoAmbientScenery.palette(ambient.now)
+        let place = ambient.place
+        let date = ambient.now
+        let palette = CargoAmbientScenery.palette(date, at: place)
+        let sun = CargoAmbientScenery.sun(date, at: place)
+        let spot = sun.screenPosition(at: place)
         let weather = ambient.weather()
         let tint = ambient.tint()
         var values: [SIMD4<Float>] = palette.map { SIMD4($0.x, $0.y, $0.z, 1) }
         values.append(SIMD4(tint.x, tint.y, tint.z, 1))
         values.append(SIMD4(ambient.flow(wind: weather.wind), ambient.time, 0, 0))
         values.append(SIMD4(weather.cloud, weather.rain, weather.snow, weather.fog))
+        values.append(SIMD4(spot.x, spot.y, sun.visibility, max(0, min(1, sun.elevation / 30))))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&values, length: MemoryLayout<SIMD4<Float>>.stride * values.count, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -265,6 +340,13 @@ private final class CargoTVOSAmbientRenderer {
             float mist = 0.4 + 0.45 * fbm(p * 0.8 + float2(T * 0.02, 0.0));
             col = mix(col, pale * 0.9 + 0.05, fog * mist * (1.0 - 0.35 * uv.y));
         }
+        // The sun: orange near the horizon, pale when high. Cloud and fog hide the disc and keep a faint glow.
+        float4 sun = u[6];
+        float away = length((uv - sun.xy) * float2(1.7778, 1.0));
+        float3 warm = mix(float3(1.0, 0.58, 0.24), float3(1.0, 0.96, 0.86), sun.w);
+        float open = (1.0 - 0.9 * cloud) * (1.0 - 0.8 * fog) * sun.z;
+        col += warm * (exp(-away * away * 22.0) * 0.42 + exp(-away * 3.0) * 0.2) * max(open, 0.22 * sun.z);
+        col = mix(col, mix(warm, float3(1.0, 0.97, 0.93), 0.55), smoothstep(0.074, 0.03, away) * open);
         if (wet > 0.0) {
             float drops = rain(uv, clock, 70.0, 6.0) + rain(uv + 0.37, clock, 110.0, 4.5) * 0.6;
             col += float3(0.55, 0.68, 0.85) * drops * wet * 0.4;
