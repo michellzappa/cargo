@@ -547,15 +547,15 @@ struct CargoTVOSTitleDetailView: View {
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(episode.title == "Episode \(episode.episodeNumber)" ? episode.title : "\(episode.episodeNumber). \(episode.title)")
-                        .font(.cargoCardTitle)
+                        .font(.cargoTileTitle)
                         .cargoTitleLines()
                     Text(detail)
-                        .font(.cargoMetadata)
+                        .font(.cargoTileMeta)
                         .foregroundStyle(.secondary)
                         .cargoTitleLines()
                     if let fileName {
                         Text(fileName)
-                            .font(.cargoMetadata)
+                            .font(.cargoTileMeta)
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -563,7 +563,7 @@ struct CargoTVOSTitleDetailView: View {
                     }
                     if let formatLine {
                         Text(formatLine)
-                            .font(.cargoMetadata)
+                            .font(.cargoTileMeta)
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }

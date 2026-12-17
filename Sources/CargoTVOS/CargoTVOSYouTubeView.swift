@@ -191,11 +191,11 @@ struct CargoTVOSVideoCard: View {
                 .cargoFocusedArtwork()
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title)
-                    .font(.cargoCardTitle)
+                    .font(.cargoTileTitle)
                     .cargoTitleLines()
                 if let line = item.videoDetailLine {
                     Text(line)
-                        .font(.cargoMetadata)
+                        .font(.cargoTileMeta)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

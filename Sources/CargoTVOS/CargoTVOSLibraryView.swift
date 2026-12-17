@@ -12,7 +12,7 @@ struct CargoTVOSShelvesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 64) {
+                VStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
                     }
@@ -94,7 +94,7 @@ struct CargoTVOSShelf<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 20) {
             Text(title)
                 .font(.cargoSection)
             ScrollView(.horizontal) {
@@ -124,7 +124,7 @@ enum CargoTVOSLibraryScope: Hashable {
     case shelf(String)
 }
 
-/// One Library tab: the titles of one scope in the HIG 6-column grid, sorted by title or date added.
+/// One Library tab: the titles of one scope in a poster grid, sorted by title or date added.
 struct CargoTVOSLibraryGridView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let scope: CargoTVOSLibraryScope
@@ -245,10 +245,10 @@ struct CargoTVOSFolderGrid: View {
                                 .cargoFocusedArtwork()
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(folder.name)
-                                    .font(.cargoCardTitle)
+                                    .font(.cargoTileTitle)
                                     .cargoTitleLines()
                                 Text(folder.titleCount == 1 ? "1 title" : "\(folder.titleCount) titles")
-                                    .font(.cargoMetadata)
+                                    .font(.cargoTileMeta)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -851,15 +851,15 @@ struct CargoTVOSPosterButton: View {
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
-                        .font(.cargoCardTitle)
+                        .font(.cargoTileTitle)
                         .cargoTitleLines()
                     if let leaving = model.leavingBadge(item) {
                         Text(leaving.text)
-                            .font(.cargoMetadata)
+                            .font(.cargoTileMeta)
                             .foregroundStyle(leaving.tone.color)
                     } else if let year = displayYear {
                         Text(String(year))
-                            .font(.cargoMetadata)
+                            .font(.cargoTileMeta)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -1024,10 +1024,10 @@ private struct CargoTVOSContinueCard: View {
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
-                        .font(.cargoCardTitle)
+                        .font(.cargoTileTitle)
                         .cargoTitleLines()
                     Text(detail)
-                        .font(.cargoMetadata)
+                        .font(.cargoTileMeta)
                         .foregroundStyle(.secondary)
                         .cargoTitleLines()
                 }

@@ -82,7 +82,7 @@ struct CargoTVOSDiscoverView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 64) {
+                LazyVStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
                     HStack(spacing: 40) {
                         Picker("Show", selection: $kind) {
                             ForEach(CargoDiscoverKind.allCases) { Text($0.title).tag($0) }
@@ -116,19 +116,19 @@ struct CargoTVOSDiscoverView: View {
                                             Image(systemName: destination.symbol).font(.title.weight(.light))
                                         }
                                         Text(destination.name)
-                                            .font(.cargoCardTitle)
+                                            .font(.cargoTileTitle)
                                             .multilineTextAlignment(.center)
                                             .lineLimit(2)
                                         if let source = destination.sourceLabel {
                                             Text(source)
-                                                .font(.cargoMetadata)
+                                                .font(.cargoTileMeta)
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
                                         }
                                     }
                                     .padding(16)
-                                    .cargoColumnWidth(.poster)
-                                    .frame(minHeight: 156)
+                                    .cargoColumnWidth(.tile)
+                                    .frame(minHeight: 140)
                                     .cargoFocusGlow(CargoTVOSTheme.artworkShape)
                                 }
                                 .buttonStyle(.card)
@@ -340,13 +340,13 @@ struct CargoTVOSTile: View {
                     Image(systemName: symbol).font(.title.weight(.light))
                 }
                 Text(title)
-                    .font(.cargoCardTitle)
+                    .font(.cargoTileTitle)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
             }
             .padding(16)
-            .cargoColumnWidth(.poster)
-            .frame(minHeight: matchesPoster ? nil : 146)
+            .cargoColumnWidth(matchesPoster ? .poster : .tile)
+            .frame(minHeight: matchesPoster ? nil : 130)
             .aspectRatio(matchesPoster ? CargoTVOSTheme.posterAspect : nil, contentMode: .fit)
             .cargoFocusGlow(CargoTVOSTheme.artworkShape)
         }
@@ -441,7 +441,7 @@ struct CargoTVOSBrowseView: View {
     }
 }
 
-/// Posters of titles in the same 6-column grid as the Library.
+/// Posters of titles in the same grid as the Library.
 struct CargoTVOSHitGrid: View {
     let hits: [CargoIMDbLiteSearchHit]
     var onLastAppear: (() -> Void)?
@@ -503,12 +503,12 @@ struct CargoTVOSHitPoster: View {
             .cargoFocusedArtwork()
             VStack(alignment: .leading, spacing: 4) {
                 Text(hit.title)
-                    .font(.cargoCardTitle)
+                    .font(.cargoTileTitle)
                     .cargoTitleLines()
                 let caption = [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
                 if !caption.isEmpty {
                     Text(caption)
-                        .font(.cargoMetadata)
+                        .font(.cargoTileMeta)
                         .foregroundStyle(.secondary)
                 }
             }

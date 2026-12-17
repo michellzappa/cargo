@@ -103,9 +103,9 @@ private struct CargoTVOSDiscoverCard: View {
                 .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
                 .cargoFocusedArtwork()
             VStack(alignment: .leading, spacing: 4) {
-                Text(row.title).font(.cargoCardTitle).cargoTitleLines()
+                Text(row.title).font(.cargoTileTitle).cargoTitleLines()
                 if !row.detailLine.isEmpty {
-                    Text(row.detailLine).font(.cargoMetadata).foregroundStyle(.secondary).lineLimit(1)
+                    Text(row.detailLine).font(.cargoTileMeta).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
