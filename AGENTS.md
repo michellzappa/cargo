@@ -527,6 +527,9 @@ the frames with a time in `[start, start + length)`, so segments join with no
 gap and no overlap. `-avoid_negative_ts disabled` stops the muxer from shifting
 segment 0. Audio that is not AAC is still encoded per segment and can click. YouTube serves AAC, so this is a fallback.
 
+A menu choice that can be selected uses `CargoMenuChoice` (CargoShared), which draws the system
+checkmark. Never add a `checkmark` label to the selected button only: the rows then indent unevenly.
+
 ## Title trivia
 
 The title page Trivia row and its page (Mac, iPhone, Apple TV, `CargoTitleSubpage`) read `POST /v1/titles/trivia`

@@ -160,6 +160,8 @@ final class CargoCopyRegistryTests: XCTestCase {
         XCTAssertEqual(CargoTitleSubpage.trivia.sourceLine, "From IMDb")
         XCTAssertNil(CargoTitleSubpage.companies.sourceLine)
         XCTAssertEqual(CargoTitleSubpage.showSpoiler, "Show Spoiler")
+        XCTAssertEqual(CargoTitleSubpage.showAllSpoilers, "Show All Spoilers")
+        XCTAssertEqual(CargoTitleSubpage.hideSpoilers, "Hide Spoilers")
         for page in CargoTitleSubpage.allCases {
             XCTAssertFalse(page.title.isEmpty)
             XCTAssertFalse(page.symbol.isEmpty)

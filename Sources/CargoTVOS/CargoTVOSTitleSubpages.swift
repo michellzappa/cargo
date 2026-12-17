@@ -120,12 +120,18 @@ private struct CargoTVOSSubpageScaffold<Content: View>: View {
 struct CargoTVOSTriviaPage: View {
     let trivia: CargoTitleTrivia
     @State private var opened: CargoTriviaItem?
+    @State private var spoilers = CargoSpoilerReveal()
 
     private static let columns = [GridItem(.adaptive(minimum: 620, maximum: 820), spacing: CargoTVOSTheme.itemSpacing)]
     private static let cardHeight: CGFloat = 300
 
     var body: some View {
         CargoTVOSSubpageScaffold(page: .trivia) {
+            if trivia.items.contains(where: \.isSpoiler) {
+                Button(spoilers.toggleTitle, systemImage: spoilers.toggleSymbol) { spoilers.toggleAll() }
+                    .cargoSecondaryButtonStyle()
+                    .focusSection()
+            }
             ForEach(trivia.sections) { section in
                 VStack(alignment: .leading, spacing: 24) {
                     Text(section.name).font(.cargoSection)
@@ -157,7 +163,7 @@ struct CargoTVOSTriviaPage: View {
     private func card(_ item: CargoTriviaItem) -> some View {
         Button { opened = item } label: {
             VStack(alignment: .leading, spacing: 14) {
-                if item.isSpoiler {
+                if spoilers.isHidden(item) {
                     Label(CargoTitleSubpage.showSpoiler, systemImage: "eye.slash")
                         .font(.cargoBody)
                         .foregroundStyle(.secondary)
@@ -173,7 +179,7 @@ struct CargoTVOSTriviaPage: View {
             .frame(maxWidth: .infinity, minHeight: Self.cardHeight, maxHeight: Self.cardHeight, alignment: .topLeading)
         }
         .cargoFocusTileButtonStyle()
-        .accessibilityLabel(item.isSpoiler ? "Spoiler. Select to show it." : item.text)
+        .accessibilityLabel(spoilers.isHidden(item) ? "Spoiler. Select to show it." : item.text)
     }
 }
 

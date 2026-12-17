@@ -494,4 +494,8 @@ public enum CargoTitleSubpage: String, CaseIterable, Identifiable, Hashable, Sen
 
     /// The label of a hidden spoiler on the Trivia page.
     public static let showSpoiler = "Show Spoiler"
+
+    /// The labels of the control that shows or hides every spoiler of the Trivia page.
+    public static let showAllSpoilers = "Show All Spoilers"
+    public static let hideSpoilers = "Hide Spoilers"
 }

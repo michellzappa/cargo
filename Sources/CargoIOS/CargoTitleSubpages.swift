@@ -88,14 +88,14 @@ struct CargoTitleSubpageRows<TitlePage: View>: View {
 /// The Trivia page: one section per IMDb category, then the spoilers, hidden until the person taps them.
 struct CargoTitleTriviaPage: View {
     let trivia: CargoTitleTrivia
-    @State private var revealed: Set<String> = []
+    @State private var spoilers = CargoSpoilerReveal()
 
     var body: some View {
         List {
             ForEach(trivia.sections) { section in
                 Section(section.name) {
                     ForEach(section.items) { item in
-                        row(item)
+                        CargoTriviaRow(item: item, spoilers: $spoilers)
                     }
                 }
             }
@@ -105,13 +105,25 @@ struct CargoTitleTriviaPage: View {
         }
         .navigationTitle(CargoTitleSubpage.trivia.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if trivia.items.contains(where: \.isSpoiler) {
+                Button(spoilers.toggleTitle) {
+                    withAnimation { spoilers.toggleAll() }
+                }
+            }
+        }
     }
+}
 
-    @ViewBuilder
-    private func row(_ item: CargoTriviaItem) -> some View {
-        if item.isSpoiler, !revealed.contains(item.id) {
+/// One trivia item, or its Show Spoiler button.
+struct CargoTriviaRow: View {
+    let item: CargoTriviaItem
+    @Binding var spoilers: CargoSpoilerReveal
+
+    var body: some View {
+        if spoilers.isHidden(item) {
             Button {
-                withAnimation { _ = revealed.insert(item.id) }
+                withAnimation { spoilers.show(item) }
             } label: {
                 Label(CargoTitleSubpage.showSpoiler, systemImage: "eye.slash")
                     .font(.subheadline)

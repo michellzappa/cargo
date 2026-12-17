@@ -86,7 +86,7 @@ private final class SubpageRowButton: NSButton {
 @MainActor
 final class CargoTriviaPageView: NSStackView {
     private let trivia: CargoTitleTrivia
-    private var revealed: Set<String> = []
+    private var spoilers = CargoSpoilerReveal()
     private static let textWidth: CGFloat = 560
 
     init(trivia: CargoTitleTrivia) {
@@ -107,11 +107,18 @@ final class CargoTriviaPageView: NSStackView {
             removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
+        if trivia.items.contains(where: \.isSpoiler) {
+            let toggle = NSButton(title: spoilers.toggleTitle, target: self, action: #selector(toggleSpoilers))
+            toggle.bezelStyle = .rounded
+            toggle.controlSize = .small
+            addArrangedSubview(toggle)
+        }
         for (index, section) in trivia.sections.enumerated() {
             let heading = Theme.label(section.name, style: .sectionHeader)
             addArrangedSubview(heading)
             if index > 0, let previous = arrangedSubviews.dropLast().last { setCustomSpacing(18, after: previous) }
-            for item in section.items {
+            for (place, item) in section.items.enumerated() {
+                if place > 0 { addArrangedSubview(divider()) }
                 addArrangedSubview(row(for: item))
             }
         }
@@ -120,8 +127,16 @@ final class CargoTriviaPageView: NSStackView {
         }
     }
 
+    private func divider() -> NSView {
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        line.widthAnchor.constraint(equalToConstant: Self.textWidth).isActive = true
+        return line
+    }
+
     private func row(for item: CargoTriviaItem) -> NSView {
-        if item.isSpoiler, !revealed.contains(item.id) {
+        if spoilers.isHidden(item) {
             return TriviaRevealButton(itemID: item.id, target: self, action: #selector(revealSpoiler(_:)))
         }
         var views: [NSView] = []
@@ -140,7 +155,13 @@ final class CargoTriviaPageView: NSStackView {
     }
 
     @objc private func revealSpoiler(_ sender: TriviaRevealButton) {
-        revealed.insert(sender.itemID)
+        guard let item = trivia.items.first(where: { $0.id == sender.itemID }) else { return }
+        spoilers.show(item)
+        rebuild()
+    }
+
+    @objc private func toggleSpoilers() {
+        spoilers.toggleAll()
         rebuild()
     }
 }
