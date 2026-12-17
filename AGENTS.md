@@ -66,7 +66,7 @@ Hooks, agents and CI call it. Never copy its steps into a workflow.
   half. `--list` prints the plan.
 - The build part never runs on the laptop. Outside CI it runs
   `remote-build 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build'` on
-  mz-mini: xcodegen, the Mac Debug build and tests, the CargoRemoteKit tests,
+  mz-mini, and on mz-mini itself it builds in place under `build-lock`: xcodegen, the Mac Debug build and tests, the CargoRemoteKit tests,
   the Mac Release build (Release can fail where Debug passes: `-O`, strict
   concurrency), and the iOS and tvOS builds.
 - CI on mz-mini compiles the Mac tests (`build-for-testing`, `CARGO_VERIFY_COMPILE_ONLY_TESTS=1`) and
