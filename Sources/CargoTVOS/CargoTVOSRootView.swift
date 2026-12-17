@@ -86,6 +86,11 @@ private struct CargoTVOSPlayerCover: View {
                 seasonEpisodes: item.map { item in
                     model.libraryEpisodes(of: item).filter { $0.season == controller.session.season }
                 } ?? [],
+                loadSeason: {
+                    guard let tmdbID = item?.metadata?.tmdbID, tmdbID > 0,
+                          let season = controller.session.season else { return nil }
+                    return try? await model.imdbLiteSeason(tmdbID: tmdbID, season: season)
+                },
                 onPlayEpisode: { key in
                     guard let item else { return }
                     Task { await model.play(item, episode: key) }

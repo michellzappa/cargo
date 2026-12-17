@@ -23,6 +23,18 @@ struct CargoTVOSHomeView: View {
         model.destinations.filter { !$0.isBuiltIn || $0.isPinned || $0.id == "video" }
     }
 
+    /// Settings in a section of its own, so it comes last: tvOS draws a tab outside every section
+    /// above all the sections.
+    @TabContentBuilder<CargoTVOSTab?>
+    private var settingsSection: some TabContent<CargoTVOSTab?> {
+        TabSection {
+            Tab("Settings", systemImage: "gearshape.fill", value: CargoTVOSTab.settings) {
+                CargoTVOSSettingsView()
+                    .cargoScreenBackground()
+            }
+        }
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house.fill", value: .home) {
@@ -81,10 +93,7 @@ struct CargoTVOSHomeView: View {
                     }
                 }
             }
-            Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
-                CargoTVOSSettingsView()
-                    .cargoScreenBackground()
-            }
+            settingsSection
         }
         .tabViewStyle(.sidebarAdaptable)
         .modifier(CargoTVOSSidebarHeader())
