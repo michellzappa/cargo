@@ -1136,7 +1136,9 @@ final class InboxPageViewController: PageViewController {
             .map { InboxEntry(sourceURL: $0, job: pendingByDestination[$0.path]) }
             .map { entry -> ListRow in
                 let exists = FileManager.default.fileExists(atPath: entry.sourceURL.path)
-                let preview = LibraryOrganizer.preview(for: entry.name, settings: state.settings)
+                let preview = LibraryOrganizer.preview(
+                    for: entry.name, settings: state.settings, existingShows: state.libraryItems
+                )
                 let destination = preview.relativePath.map { relative in
                     state.settings.libraryRootPath.map {
                         URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent(relative).path

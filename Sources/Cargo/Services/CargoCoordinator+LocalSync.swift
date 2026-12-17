@@ -356,7 +356,9 @@ extension CargoCoordinator {
         }
 
         let job = state.localJobs[jobIndex]
-        let preview = LibraryOrganizer.preview(for: job.name, settings: state.settings, shelf: shelf)
+        let preview = LibraryOrganizer.preview(
+            for: job.name, settings: state.settings, shelf: shelf, existingShows: state.libraryItems
+        )
         guard let relativePath = preview.relativePath else {
             throw SettingsError.ambiguousMedia
         }

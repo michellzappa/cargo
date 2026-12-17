@@ -15,6 +15,8 @@ Movies/Movie Title (2026).mkv
 TV Shows/Series Title (2026)/Season 01/Series Title (2026) - S01E02.mkv
 ```
 
+A new episode goes into the existing folder of the same series when the years agree or one side has no year.
+
 Conservative rules prevent bad guesses:
 
 - **Movies** require a release year in the cleaned filename.
