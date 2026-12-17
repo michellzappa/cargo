@@ -115,6 +115,7 @@ struct CargoTVOSSettingsView: View {
     @State private var confirmForget = false
     @State private var screenNameDraft = ""
     @AppStorage(CargoTVOSStartOn.storageKey) private var startOn = CargoTVOSStartOn.home
+    @AppStorage(CargoTVOSFocusStyle.storageKey) private var focusStyle = CargoTVOSFocusStyle.both
     @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
     @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
@@ -130,6 +131,9 @@ struct CargoTVOSSettingsView: View {
                     Picker("Start On", selection: $startOn) {
                         Text("Home").tag(CargoTVOSStartOn.home)
                         Text("Library").tag(CargoTVOSStartOn.library)
+                    }
+                    Picker("Focus Highlight", selection: $focusStyle) {
+                        ForEach(CargoTVOSFocusStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 } header: {
                     Text("This Apple TV")

@@ -192,33 +192,54 @@ struct CargoTVOSArtwork: View {
     }
 }
 
+/// What marks the focused tile. A setting of this Apple TV.
+enum CargoTVOSFocusStyle: String, CaseIterable {
+    case outline, glow, both
+
+    static let storageKey = "focusStyle"
+
+    var title: String {
+        switch self {
+        case .outline: "Outline"
+        case .glow: "Glow"
+        case .both: "Both"
+        }
+    }
+}
+
 private struct CargoTVOSFocusGlow<Artwork: InsettableShape>: ViewModifier {
     let artwork: Artwork
     @Environment(\.isFocused) private var isFocused
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(CargoTVOSFocusStyle.storageKey) private var style = CargoTVOSFocusStyle.both
 
     func body(content: Content) -> some View {
-        let lineWidth: CGFloat = contrast == .increased ? 6 : 4
+        let lineWidth: CGFloat = contrast == .increased ? 9 : 6
         let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.2)
         content
             .overlay {
                 artwork
                     .strokeBorder(CargoTVOSTheme.accent, lineWidth: lineWidth)
-                    .opacity(isFocused ? 1 : 0)
-                    .animation(animation, value: isFocused)
+                    .opacity(isFocused && style != .glow ? 1 : 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .background {
-                artwork
-                    .fill(CargoTVOSTheme.accent)
-                    .blur(radius: contrast == .increased ? 14 : 22)
-                    .opacity(isFocused ? (contrast == .increased ? 0.95 : 0.7) : 0)
-                    .animation(animation, value: isFocused)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            .animation(animation, value: isFocused)
+    }
+}
+
+/// The light around a focused outline. It goes outside the highlight effect, which clips to the artwork.
+private struct CargoTVOSFocusHalo: ViewModifier {
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(CargoTVOSFocusStyle.storageKey) private var style = CargoTVOSFocusStyle.both
+
+    func body(content: Content) -> some View {
+        let glows = isFocused && style != .outline
+        content
+            .shadow(color: CargoTVOSTheme.accent.opacity(glows ? 0.9 : 0), radius: glows ? 36 : 0)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isFocused)
     }
 }
 
@@ -249,11 +270,13 @@ private struct CargoTVOSFocusTileButtonStyle: ButtonStyle {
 
 extension View {
     func cargoFocusGlow<Artwork: InsettableShape>(_ artwork: Artwork) -> some View {
-        modifier(CargoTVOSFocusGlow(artwork: artwork))
+        modifier(CargoTVOSFocusGlow(artwork: artwork)).modifier(CargoTVOSFocusHalo())
     }
 
     func cargoFocusedArtwork() -> some View {
-        cargoFocusGlow(CargoTVOSTheme.artworkShape).hoverEffect(.highlight)
+        modifier(CargoTVOSFocusGlow(artwork: CargoTVOSTheme.artworkShape))
+            .hoverEffect(.highlight)
+            .modifier(CargoTVOSFocusHalo())
     }
 
     /// A focusable text tile for title subpages (Trivia, Connections, Production Companies)
