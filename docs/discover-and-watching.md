@@ -45,7 +45,7 @@ Title pages also show:
 - **Rating chips:** Separate chips per source (IMDb, Rotten Tomatoes, Metacritic, TMDB).
 - **Streaming chips:** Regional provider logos (with check badges for your services) on titles not yet playable in your Library. Mac and iPhone link to the TMDB watch page; Apple TV is read-only.
 - **Trivia, Connections and Production Companies:** one row each, with a count (for example "Trivia · 42"), in the same place on Mac, iPhone, and Apple TV. A row with no items stays out of the page. Each row opens its own page:
-  - **Trivia:** IMDb trivia, one section per category, then the spoilers, hidden until you show them (cached for 7 days on the resident).
+  - **Trivia:** IMDb trivia, one section per category, then the spoilers, hidden until you show them one at a time or with **Show All Spoilers** (cached for 7 days on the resident).
   - **Connections:** IMDb movie connections (Follows, Followed by, References, Spoofs, and so on), grouped by category. Select a connected title to open its page (cached for 7 days on the resident).
   - **Production Companies:** select a company to open its Discover list. On iPhone this works from Discover title pages; elsewhere the page lists the names.
 - **Series status and filenames:** Ended or returning series status, and exact media filenames on Library title pages (`cargoctl library files`). A YouTube video shows no file name.
