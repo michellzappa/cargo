@@ -774,7 +774,7 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
 /// The Episodes tab: the Library episodes of the season that plays now, as a row of stills.
 private struct CargoTVOSEpisodesTab: View {
     static let height: CGFloat = 340
-    private static let cardWidth: CGFloat = 340
+    private static let cardWidth: CGFloat = 323
 
     let episodes: [CargoIMDbLiteEpisode]
     let current: CargoEpisodeKey?
@@ -816,7 +816,7 @@ private struct CargoTVOSEpisodesTab: View {
                     .overlay(alignment: .bottomLeading) {
                         if isCurrent {
                             Label("Playing", systemImage: "play.fill")
-                                .font(.cargoMetadata)
+                                .font(.cargoTileMeta)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
                                 .background(.black.opacity(0.7), in: Capsule())
@@ -828,7 +828,7 @@ private struct CargoTVOSEpisodesTab: View {
             .focused($focused, equals: episode.episodeNumber)
             .accessibilityLabel(isCurrent ? "\(name), Playing" : name)
             Text(name)
-                .font(.cargoMetadata)
+                .font(.cargoTileMeta)
                 .lineLimit(1)
         }
         .frame(width: Self.cardWidth)

@@ -32,24 +32,29 @@ enum CargoTVOSTheme {
     /// their items by column count instead (`cargoColumnWidth`).
     static let posterWidth: CGFloat = 260
     static let posterHeight: CGFloat = 390
-    static let itemSpacing: CGFloat = 40
-    /// The HIG asks for at least 100 pt between rows of titled items.
-    static let rowSpacing: CGFloat = 100
+    static let itemSpacing: CGFloat = 32
+    /// Between the rows of a grid. Tighter than the HIG asks, because the screen is large and
+    /// the person wants more titles on it.
+    static let rowSpacing: CGFloat = 56
+    /// Between the titled rows of a screen.
+    static let shelfSpacing: CGFloat = 40
     /// Posters are 2:3. Stills and Continue Watching cards are 16:9.
     static let posterAspect: CGFloat = 2.0 / 3.0
     static let landscapeAspect: CGFloat = 16.0 / 9.0
 
     /// The kinds of item that a row or grid sizes by column count.
-    enum ColumnKind { case poster, card, still }
+    enum ColumnKind { case poster, card, still, tile }
 
     /// How many items fit across the screen. The count drops as the text
     /// size grows, so larger text gets larger items.
     static func columns(_ kind: ColumnKind, for size: DynamicTypeSize) -> Int {
         let level = size.isAccessibilitySize ? 2 : size >= .xLarge ? 1 : 0
         switch kind {
-        case .poster: return [6, 5, 4][level]
-        case .card: return [3, 2, 2][level]
-        case .still: return [4, 3, 3][level]
+        case .poster: return [9, 7, 5][level]
+        case .card: return [5, 4, 3][level]
+        case .still: return [5, 4, 3][level]
+        // A tile with a name inside it, such as a streaming service or a genre.
+        case .tile: return [7, 6, 4][level]
         }
     }
 
@@ -72,10 +77,13 @@ enum CargoTVOSTheme {
 /// `metadata`.
 extension Font {
     static let cargoHero = Font.largeTitle.weight(.bold)
-    static let cargoSection = Font.title3.weight(.semibold)
+    static let cargoSection = Font.headline
     static let cargoCardTitle = Font.body.weight(.semibold)
     static let cargoMetadata = Font.callout
     static let cargoBody = Font.body
+    /// The two lines under or inside a tile. Smaller than the rest, to match the small tiles.
+    static let cargoTileTitle = Font.caption.weight(.semibold)
+    static let cargoTileMeta = Font.caption2
 }
 
 /// Sizes an item to its share of the container width, with the column count
@@ -340,7 +348,7 @@ struct CargoTVOSTitleMarks: View {
 /// The round mark icons on a poster corner.
 struct CargoTVOSMarkIcons: View {
     let marks: [CargoTitleMark]
-    @ScaledMetric(relativeTo: .callout) private var side: CGFloat = 46
+    @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 36
 
     var body: some View {
         VStack(spacing: 8) {

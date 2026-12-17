@@ -314,19 +314,19 @@ struct CargoTVOSDestinationPageView: View {
                         Image(systemName: tile.symbol ?? "square.stack")
                             .font(.title.weight(.light))
                         Text(tile.title)
-                            .font(.cargoCardTitle)
+                            .font(.cargoTileTitle)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                         if let subtitle = tile.subtitle {
                             Text(subtitle)
-                                .font(.cargoMetadata)
+                                .font(.cargoTileMeta)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                     }
                     .padding(18)
-                    .cargoColumnWidth(.poster)
-                    .frame(minHeight: 160)
+                    .cargoColumnWidth(.tile)
+                    .frame(minHeight: 140)
                     .cargoFocusGlow(CargoTVOSTheme.artworkShape)
                 }
                 .buttonStyle(.card)
@@ -348,7 +348,7 @@ struct CargoTVOSDestinationPageView: View {
                         Image(systemName: "arrow.right.circle")
                             .font(.title.weight(.light))
                         Text("See All")
-                            .font(.cargoCardTitle)
+                            .font(.cargoTileTitle)
                     }
                     .padding(18)
                     .cargoColumnWidth(section.layout == .poster ? .poster : .still)
@@ -372,18 +372,18 @@ struct CargoTVOSDestinationPageView: View {
                             .frame(width: 120, height: 120)
                             .clipShape(Circle())
                         Text(channel.name)
-                            .font(.cargoCardTitle)
+                            .font(.cargoTileTitle)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                         if let subtitle = channel.subtitle {
                             Text(subtitle)
-                                .font(.cargoMetadata)
+                                .font(.cargoTileMeta)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                     }
                     .padding(18)
-                    .cargoColumnWidth(.poster)
+                    .cargoColumnWidth(.tile)
                     .cargoFocusGlow(CargoTVOSTheme.artworkShape)
                 }
                 .buttonStyle(.card)
@@ -461,11 +461,11 @@ struct CargoTVOSDestinationPageView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         if item.isLive { CargoLiveBadge() }
                         Text(item.title)
-                            .font(.cargoCardTitle)
+                            .font(.cargoTileTitle)
                             .lineLimit(2)
                         if let subtitle = item.subtitle, !subtitle.isEmpty {
                             Text(subtitle)
-                                .font(.cargoMetadata)
+                                .font(.cargoTileMeta)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }

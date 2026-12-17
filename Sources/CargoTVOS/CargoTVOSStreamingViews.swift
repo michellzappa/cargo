@@ -12,7 +12,7 @@ struct CargoTVOSServiceView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 64) {
+                LazyVStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
                     Text(service.name).font(.cargoHero)
                     ForEach(CargoDiscoverKind.allCases) { kind in
                         CargoTVOSDiscoverRow(
@@ -43,7 +43,7 @@ struct CargoTVOSServicesView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 64) {
+                LazyVStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
                     Text("Streaming Services").font(.cargoHero)
                     Picker("Show", selection: $kind) {
                         ForEach(CargoDiscoverKind.allCases) { Text($0.title).tag($0) }
@@ -132,7 +132,7 @@ struct CargoTVOSNetworksView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 64) {
+                LazyVStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
                     Text("TV Networks").font(.cargoHero)
                     ForEach(CargoTVNetworks.withCustom(model.customTVNetworks, region: model.servicesRegion)) { country in
                         CargoTVOSShelf(title: country.name) {
