@@ -28,7 +28,6 @@ struct CargoTVOSServiceView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }
@@ -81,7 +80,6 @@ struct CargoTVOSServicesView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
             // Loads again when the TV connects: opened on the saved snapshot, the first load failed (#364).
             .task(id: "\(kind)-\(model.isConnected)") {
@@ -157,7 +155,6 @@ struct CargoTVOSNetworksView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }

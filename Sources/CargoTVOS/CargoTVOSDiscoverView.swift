@@ -197,7 +197,6 @@ struct CargoTVOSDiscoverView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
             .task(id: model.isConnected) {
                 guard model.isConnected else { return }

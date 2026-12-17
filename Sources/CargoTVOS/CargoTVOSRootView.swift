@@ -168,7 +168,6 @@ struct CargoTVOSSettingsView: View {
                 }
             }
             .navigationTitle("Settings")
-            .cargoBackToHome(atRoot: true)
             .onAppear { screenNameDraft = model.screenName }
             .onDisappear { Task { await model.setScreenName(screenNameDraft) } }
             .confirmationDialog("Forget this Cargo resident?", isPresented: $confirmForget) {

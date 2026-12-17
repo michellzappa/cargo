@@ -24,7 +24,6 @@ struct CargoTVOSDestinationTabView: View {
         NavigationStack(path: $path) {
             CargoTVOSDestinationPageView(destinationID: summary.id, initialSummary: summary)
                 .cargoScreenBackground()
-                .cargoBackToHome(atRoot: path.isEmpty)
                 .cargoTitleDestination()
         }
     }

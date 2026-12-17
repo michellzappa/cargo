@@ -212,7 +212,6 @@ struct CargoTVOSLibraryGridView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoFocusMemory(firstID: items.first?.id)
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }
@@ -388,7 +387,6 @@ struct CargoTVOSWatchlistView: View {
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
             .cargoFocusMemory(firstID: (model.watchlistLibraryItems.first?.id ?? model.watchlistOtherHits.first?.id))
-            .cargoBackToHome(atRoot: path.isEmpty)
             .cargoTitleDestination()
         }
     }
