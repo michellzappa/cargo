@@ -192,11 +192,27 @@ struct CargoTVOSArtwork: View {
     }
 }
 
+/// What marks the focused tile. A setting of this Apple TV.
+enum CargoTVOSFocusStyle: String, CaseIterable {
+    case outline, glow, both
+
+    static let storageKey = "focusStyle"
+
+    var title: String {
+        switch self {
+        case .outline: "Outline"
+        case .glow: "Glow"
+        case .both: "Both"
+        }
+    }
+}
+
 private struct CargoTVOSFocusGlow<Artwork: InsettableShape>: ViewModifier {
     let artwork: Artwork
     @Environment(\.isFocused) private var isFocused
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(CargoTVOSFocusStyle.storageKey) private var style = CargoTVOSFocusStyle.both
 
     func body(content: Content) -> some View {
         let lineWidth: CGFloat = contrast == .increased ? 9 : 6
@@ -205,7 +221,7 @@ private struct CargoTVOSFocusGlow<Artwork: InsettableShape>: ViewModifier {
             .overlay {
                 artwork
                     .strokeBorder(CargoTVOSTheme.accent, lineWidth: lineWidth)
-                    .opacity(isFocused ? 1 : 0)
+                    .opacity(isFocused && style != .glow ? 1 : 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -217,10 +233,12 @@ private struct CargoTVOSFocusGlow<Artwork: InsettableShape>: ViewModifier {
 private struct CargoTVOSFocusHalo: ViewModifier {
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(CargoTVOSFocusStyle.storageKey) private var style = CargoTVOSFocusStyle.both
 
     func body(content: Content) -> some View {
+        let glows = isFocused && style != .outline
         content
-            .shadow(color: CargoTVOSTheme.accent.opacity(isFocused ? 0.9 : 0), radius: isFocused ? 36 : 0)
+            .shadow(color: CargoTVOSTheme.accent.opacity(glows ? 0.9 : 0), radius: glows ? 36 : 0)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isFocused)
     }
 }
