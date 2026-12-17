@@ -2055,9 +2055,9 @@ final class CargoTests: XCTestCase {
     }
 
     func testLibraryOrganizerUsesTheExistingShowFolder() {
-        func show(_ relativePath: String) -> LibraryItem {
+        func show(_ relativePath: String) -> Cargo.LibraryItem {
             let (title, year) = LibraryIndex.titleAndYear(from: (relativePath as NSString).lastPathComponent)
-            return LibraryItem(
+            return Cargo.LibraryItem(
                 id: "show:\(relativePath)", kind: .show, title: title, year: year, relativePath: relativePath,
                 sizeBytes: 1, addedAt: .distantPast, episodes: [1: [1]]
             )
