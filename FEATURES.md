@@ -139,6 +139,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Remote: play, pause, seek and next episode on a screen | ✓ | ✓ | – | ✓ | Now Playing on Mac and iPhone links directly to the playing title or YouTube video page. |
+| Remote: TV volume up, down and mute | ✓ | ✓ | ✓ | ✓ | Volume up and down are presses that the resident sends to a linked Apple TV. Mute mutes the Cargo player of the screen. The iPhone side buttons work while the remote shows a playing screen. |
 | Now Playing shows the cast of the playing title | – | ✓ | – | – | Series cast for an episode: the resident has no per-episode cast. A tap opens the person page. |
 | Play on an Apple TV by default while Cargo is open there, with a remote bar | – | ✓ | ✓ | – |  |
 | Remote: pick the subtitle and audio track of a screen | ✓ | ✓ | – | ✓ | The iPhone remote also searches subtitles: Search Subtitles at the bottom of its Subtitles menu searches the Library file the screen plays, and the screen reloads with the pick at the same position (useSubtitle, cargo#523). The Mac status menu remote has no search; cargoctl subtitles and cargoctl player <screen> use-subtitle <code> cover it. cargo#217 |

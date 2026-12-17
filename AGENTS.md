@@ -658,6 +658,15 @@ Following page, `PosterGridViewController`) and `CargoAddSeriesPickerView`
 `addSeriesSubscription` with the default backfill. The picker shows
 `CargoTitleMark.following`.
 
+## Remote volume
+
+`volume(step:)` and `mute` are player commands (#521). The resident does not queue a volume step
+for an Apple TV: `CargoCompanionWaker.pressVolume` sends one Companion button press through the
+saved Apple TV link, and a TV with no link answers 404. An iPhone screen gets the command and
+changes its own player level. `mute` always goes to the screen, which mutes its `AVPlayer`; the
+state reports `muted` only when it is true. The iPhone side buttons are `CargoVolumeButtons`: iOS
+gives no button event, so it reads the system volume and puts it back.
+
 ## Title logic
 
 One title logic serves every surface. It lives in `CargoRemoteKit`:

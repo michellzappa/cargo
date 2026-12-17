@@ -17,6 +17,8 @@ final class CargoTVOSPlayerController {
     var audioGroup: AVMediaSelectionGroup?
     /// The names of the subtitle group, in its order.
     var subtitleNames: [String] = []
+    /// True while a controller muted this screen.
+    var isMuted = false
     /// Counts the subtitle picks. `AVPlayerItem` is not observable, so the menu reads this.
     private var subtitlePicks = 0
     var isReady = false
@@ -264,8 +266,17 @@ extension CargoTVOSPlayerController: CargoScreenPlayer {
             subtitleTracks: subtitleTracks,
             audioTracks: audioTracks,
             failure: failure,
-            sleepTimer: sleepTimer
+            sleepTimer: sleepTimer,
+            isMuted: isMuted
         )
+    }
+
+    /// The resident presses the TV's own volume button, so no step reaches this screen.
+    func stepVolume(_ step: Int) {}
+
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        player?.isMuted = muted
     }
 
     func useSubtitle(language: String) {

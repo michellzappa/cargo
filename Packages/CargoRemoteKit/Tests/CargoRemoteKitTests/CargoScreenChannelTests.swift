@@ -14,6 +14,8 @@ private final class FakePlayer: CargoScreenPlayer {
     func selectSubtitle(trackID: String?) { calls.append("subtitle \(trackID ?? "off")") }
     func selectAudio(trackID: String) { calls.append("audio \(trackID)") }
     func setSleepTimer(_ setting: CargoSleepTimerSetting) { calls.append("sleep \(setting.title)") }
+    func stepVolume(_ step: Int) { calls.append("volume \(step)") }
+    func setMuted(_ muted: Bool) { calls.append("mute \(muted)") }
     func useSubtitle(language: String) { calls.append("use subtitle \(language)") }
 }
 

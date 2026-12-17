@@ -561,7 +561,7 @@ final class CargoRemoteAPIRouter {
             return success(CargoRemotePlayerWithdrawal(removed: playerRegistry.remove(screenID: peer.id)), requestID: requestID)
         case "/v1/players/commands":
             switch request.method {
-            case "POST": return try postPlayerCommand(request, requestID: requestID, clientID: clientID)
+            case "POST": return try await postPlayerCommand(request, requestID: requestID, clientID: clientID)
             case "GET": return success(playerRegistry.commandReceipts(), requestID: requestID)
             default: throw CargoRemoteAPIError.methodNotAllowed
             }
@@ -1576,7 +1576,7 @@ final class CargoRemoteAPIRouter {
         return success(playerRegistry.update(state, peer: peer), requestID: requestID)
     }
 
-    private func postPlayerCommand(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) throws -> CargoAPIResponse {
+    private func postPlayerCommand(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {
         guard request.body.count <= 8 * 1024 else { throw CargoRemoteAPIError.requestTooLarge }
         let body: CargoRemotePlayerCommandRequest
         do {
@@ -1594,6 +1594,18 @@ final class CargoRemoteAPIRouter {
         }
         let peer = presenceRegistry.peer(id: body.target)
         let known = knownScreens.screen(id: body.target)
+        // The volume of an Apple TV is the TV's own: the resident presses the button.
+        if case .volume(let step) = body.action, let known {
+            guard let waker, let target = known.wakeTarget(devices: waker.wakeDevices) else {
+                throw CargoRemoteAPIError.playerTargetNotLinked(known.name)
+            }
+            let outcome = await waker.pressVolume(up: step > 0, target: target)
+            guard outcome.succeeded else { throw CargoRemoteAPIError.commandFailed(outcome.message) }
+            return success(CargoRemotePlayerCommand(
+                targetScreenID: body.target, issuedByClientID: clientID,
+                issuedByName: body.issuedByName ?? "cargoctl", issuedAt: Date(), action: body.action
+            ), requestID: requestID)
+        }
         let route = CargoKnownScreen.route(
             action: body.action,
             online: peer != nil,
@@ -1737,7 +1749,9 @@ final class CargoRemoteAPIRouter {
         case .useSubtitle(let language):
             guard language.count <= 32,
                   CargoPlaybackSubtitlePreference.languageCode(from: language) != nil else { throw invalid }
-        case .pause, .resume, .nextEpisode, .stop:
+        case .volume(let step):
+            guard step == 1 || step == -1 else { throw invalid }
+        case .pause, .resume, .nextEpisode, .stop, .mute:
             break
         }
     }

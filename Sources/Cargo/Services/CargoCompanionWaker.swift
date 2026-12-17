@@ -31,4 +31,17 @@ final class CargoCompanionWaker: CargoScreenWaking {
         log(outcome.succeeded ? .info : .warning, "Wake of \(screenName) \(outcome.succeeded ? "sent" : "failed")", outcome.message)
         return outcome
     }
+
+    /// In the same queue as a wake, so two presses never fight for the one session.
+    /// A press is not logged to History: one hold of a button sends many.
+    func pressVolume(up: Bool, target: CargoWakeTarget) async -> CargoWakeOutcome {
+        let previous = tail
+        let service = service
+        let task = Task { @MainActor () -> CargoWakeOutcome in
+            _ = await previous?.value
+            return await service.pressVolume(up: up, deviceID: target.deviceID, deviceName: target.deviceName)
+        }
+        tail = task
+        return await task.value
+    }
 }

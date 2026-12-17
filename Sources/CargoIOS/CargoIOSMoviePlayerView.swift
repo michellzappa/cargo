@@ -170,6 +170,8 @@ struct CargoIOSMoviePlayerView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var sleepTimer: CargoSleepTimer?
+    /// Kept here so a new session of the same player stays muted.
+    @State private var isMuted = false
     @State private var player: AVPlayer?
     @State private var healthMonitor: CargoPlaybackHealthMonitor?
     @State private var skipPlayback = CargoSkipPlayback()
@@ -380,6 +382,7 @@ struct CargoIOSMoviePlayerView: View {
             applySubtitleStyle(to: item)
             let newPlayer = AVPlayer(playerItem: item)
             newPlayer.allowsExternalPlayback = false
+            newPlayer.isMuted = isMuted
             // A saved choice must be in place before playback begins.
             if subtitlePreference != .system, !UIAccessibility.isClosedCaptioningEnabled {
                 await loadSubtitles(from: asset, for: item)
@@ -477,6 +480,10 @@ struct CargoIOSMoviePlayerView: View {
                     if !session.isLiveStream {
                         Button("Forward 15 Seconds", systemImage: "goforward.15") { skip(15) }
                     }
+                    Button(
+                        isMuted ? CargoSoundText.unmute : CargoSoundText.mute,
+                        systemImage: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"
+                    ) { setMuted(!isMuted) }
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
@@ -727,6 +734,8 @@ struct CargoIOSMoviePlayerView: View {
         bridge.onSubtitle = { trackID in selectSubtitle(trackID: trackID) }
         bridge.onAudio = { trackID in selectAudio(trackID: trackID) }
         bridge.onSleepTimer = { setting in sleepTimer = CargoSleepTimer(setting, now: Date()) }
+        bridge.onStepVolume = { step in stepVolume(step) }
+        bridge.onMuted = { muted in setMuted(muted) }
         bridge.onUseSubtitle = { language in useSubtitle(language: language) }
         bridge.onPlay = { next in await onReplace(next) }
         bridge.onClose = { onClose() }
@@ -761,8 +770,20 @@ struct CargoIOSMoviePlayerView: View {
             subtitleTracks: CargoScreenTracks.subtitleTracks(in: subtitleGroup, names: subtitleNames),
             audioTracks: CargoSessionAudio.playerTracks(of: session) ?? CargoScreenTracks.audioTracks(in: audioGroup),
             failure: failure,
-            sleepTimer: sleepTimer
+            sleepTimer: sleepTimer,
+            isMuted: isMuted
         )
+    }
+
+    private func setMuted(_ muted: Bool) {
+        isMuted = muted
+        player?.isMuted = muted
+    }
+
+    /// A remote volume step changes the level of this player, not of the iPhone.
+    private func stepVolume(_ step: Int) {
+        guard let player else { return }
+        player.volume = min(max(player.volume + Float(step) * 0.1, 0), 1)
     }
 
     private func remotePause() {
@@ -1069,6 +1090,8 @@ final class CargoIOSScreenPlayer: CargoScreenPlayer {
     var onSubtitle: @MainActor (String?) -> Void = { _ in }
     var onAudio: @MainActor (String) -> Void = { _ in }
     var onSleepTimer: @MainActor (CargoSleepTimerSetting) -> Void = { _ in }
+    var onStepVolume: @MainActor (Int) -> Void = { _ in }
+    var onMuted: @MainActor (Bool) -> Void = { _ in }
     var onUseSubtitle: @MainActor (String) -> Void = { _ in }
     var onPlay: @MainActor (CargoPlaybackRequest) async -> Bool = { _ in false }
     var onClose: @MainActor () -> Void = {}
@@ -1082,6 +1105,8 @@ final class CargoIOSScreenPlayer: CargoScreenPlayer {
     func selectSubtitle(trackID: String?) { onSubtitle(trackID) }
     func selectAudio(trackID: String) { onAudio(trackID) }
     func setSleepTimer(_ setting: CargoSleepTimerSetting) { onSleepTimer(setting) }
+    func stepVolume(_ step: Int) { onStepVolume(step) }
+    func setMuted(_ muted: Bool) { onMuted(muted) }
     func useSubtitle(language: String) { onUseSubtitle(language) }
 
     /// Opens another title in this player. False: refused.
@@ -1098,6 +1123,8 @@ final class CargoIOSScreenPlayer: CargoScreenPlayer {
         onSubtitle = { _ in }
         onAudio = { _ in }
         onSleepTimer = { _ in }
+        onStepVolume = { _ in }
+        onMuted = { _ in }
         onUseSubtitle = { _ in }
         onPlay = { _ in false }
         onClose = {}

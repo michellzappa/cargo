@@ -85,7 +85,9 @@ final class CargoRemotePlayerTests: XCTestCase {
             (.sleepTimer(.minutes(30)), #"{"timer":{"minutes":30,"mode":"minutes"},"type":"sleepTimer"}"#),
             (.sleepTimer(.endOfItem), #"{"timer":{"mode":"endOfItem"},"type":"sleepTimer"}"#),
             (.sleepTimer(.off), #"{"timer":{"mode":"off"},"type":"sleepTimer"}"#),
-            (.useSubtitle(language: "en"), #"{"language":"en","type":"useSubtitle"}"#)
+            (.useSubtitle(language: "en"), #"{"language":"en","type":"useSubtitle"}"#),
+            (.volume(step: -1), #"{"step":-1,"type":"volume"}"#),
+            (.mute(true), #"{"muted":true,"type":"mute"}"#)
         ]
         for (action, expected) in fixtures {
             let data = try encoder.encode(action)

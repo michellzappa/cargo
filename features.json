@@ -1011,6 +1011,18 @@
       "notes": "Now Playing on Mac and iPhone links directly to the playing title or YouTube video page."
     },
     {
+      "id": "remote-volume",
+      "name": "Remote: TV volume up, down and mute",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Volume up and down are presses that the resident sends to a linked Apple TV. Mute mutes the Cargo player of the screen. The iPhone side buttons work while the remote shows a playing screen."
+    },
+    {
       "id": "remote-now-playing-cast",
       "name": "Now Playing shows the cast of the playing title",
       "area": "Remote control and screens",

@@ -14,6 +14,13 @@ private final class FakeWaker: CargoScreenWaking {
         woken.append((target, screenName))
         return .launched(deviceName: target.deviceName)
     }
+
+    private(set) var volumePresses: [Bool] = []
+
+    func pressVolume(up: Bool, target: CargoWakeTarget) async -> CargoWakeOutcome {
+        volumePresses.append(up)
+        return .sent(deviceName: target.deviceName)
+    }
 }
 
 @MainActor
@@ -168,7 +175,17 @@ final class ScreenWakeTests: XCTestCase {
         _ = players.players()
         XCTAssertEqual(players.pending(for: screenID).count, 1)
 
+        // Volume goes to the Apple TV's own button, never to the screen's queue.
+        let (volumeStatus, _) = try await post(#"{"type":"volume","step":1}"#)
+        XCTAssertEqual(volumeStatus, 200)
+        XCTAssertEqual(waker.volumePresses, [true])
+        XCTAssertEqual(players.pending(for: screenID).count, 1)
+        let (badStep, _) = try await post(#"{"type":"volume","step":5}"#)
+        XCTAssertEqual(badStep, 400)
+
         waker.wakeDevices = []
+        let (unlinkedVolume, _) = try await post(#"{"type":"volume","step":-1}"#)
+        XCTAssertEqual(unlinkedVolume, 404)
         let (unlinkedStatus, unlinked) = try await post(#"{"type":"play","libraryItemID":"movie:x"}"#)
         XCTAssertEqual(unlinkedStatus, 404)
         let message = (unlinked["error"] as? [String: Any])?["message"] as? String

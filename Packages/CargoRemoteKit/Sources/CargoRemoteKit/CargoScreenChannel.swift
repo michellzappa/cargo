@@ -24,6 +24,7 @@ public struct CargoScreenPlayerReport: Equatable, Sendable {
     /// The failure the player shows, if any.
     public var failure: String?
     public var sleepTimer: CargoSleepTimer?
+    public var isMuted: Bool
 
     public init(
         status: CargoRemotePlayerStatus,
@@ -38,7 +39,8 @@ public struct CargoScreenPlayerReport: Equatable, Sendable {
         subtitleTracks: [CargoRemotePlaybackSubtitleTrack] = [],
         audioTracks: [CargoRemotePlayerAudioTrack] = [],
         failure: String? = nil,
-        sleepTimer: CargoSleepTimer? = nil
+        sleepTimer: CargoSleepTimer? = nil,
+        isMuted: Bool = false
     ) {
         self.status = status
         self.libraryItemID = libraryItemID
@@ -53,6 +55,7 @@ public struct CargoScreenPlayerReport: Equatable, Sendable {
         self.audioTracks = audioTracks
         self.failure = failure
         self.sleepTimer = sleepTimer
+        self.isMuted = isMuted
     }
 }
 
@@ -71,6 +74,9 @@ public protocol CargoScreenPlayer: AnyObject {
     /// Saves an OpenSubtitles language code as the subtitle choice, then opens
     /// a new session for the same item at the current position.
     func useSubtitle(language: String)
+    /// Changes the player level one step. An Apple TV screen never gets this command.
+    func stepVolume(_ step: Int)
+    func setMuted(_ muted: Bool)
 }
 
 /// The app that owns a screen: the Apple TV model or the iPhone model.
@@ -307,6 +313,10 @@ public final class CargoScreenChannel {
             } else {
                 reportError(Self.noPlayerForSubtitle)
             }
+        case let .volume(step):
+            player?.stepVolume(step)
+        case let .mute(muted):
+            player?.setMuted(muted)
         }
         report(force: true)
     }
@@ -361,6 +371,7 @@ public final class CargoScreenChannel {
                 sleepTimerEndsAt: report.sleepTimer?.endsAt,
                 sleepAtEndOfItem: report.sleepTimer?.atEndOfItem ?? false,
                 inFront: host.screenIsInFront,
+                muted: report.isMuted,
                 updatedAt: now
             )
         } else {
@@ -404,6 +415,7 @@ public final class CargoScreenChannel {
             state.subtitleTrackID ?? "-", state.audioTrackID ?? "-", "\(state.subtitleTracks.count)",
             "\(state.audioTracks.count)", state.errorMessage ?? "",
             "\(state.sleepTimerEndsAt?.timeIntervalSince1970 ?? 0)", "\(state.sleepAtEndOfItem)", "\(state.inFront)",
+            "\(state.isMuted)",
             state.screenName
         ].joined(separator: "|")
     }
