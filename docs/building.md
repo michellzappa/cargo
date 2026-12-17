@@ -27,7 +27,9 @@ git config core.hooksPath .githooks
 Cargo's verification entry point is [scripts/verify](../scripts/verify):
 
 - `scripts/verify --staged`: pre-commit cheap checks (version file, five `Info.plist` version keys, changelog format, feature map, `gitleaks`, and `VERSION` guard)
-- `scripts/verify --changed`: cheap checks + changelog/parity coverage against `origin/main`, plus the build when app code changed
+- `scripts/verify --changed` (pre-push): cheap checks + changelog/parity coverage against `origin/main`, plus the unit tests that the change reaches
+- `scripts/verify --pr` (CI on a pull request): a Debug build and tests of each platform that the change reaches
+- `scripts/verify`: everything, with the Release build (CI on `main`)
 - `scripts/verify --only checks` or `scripts/verify --only build`: run either half (`checks.yml` runs `--only checks` on Linux; `build.yml` runs `--only build` on `mz-mini`)
 
 ## Generate, build, and test

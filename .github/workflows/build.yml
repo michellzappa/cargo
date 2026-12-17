@@ -1,7 +1,8 @@
 name: Build
-# The heavy half of the gate: scripts/verify --only build (xcodegen, Mac Debug
-# build and tests, CargoRemoteKit tests, Mac Release build, iOS and tvOS
-# builds). checks.yml runs the cheap half on Linux.
+# The heavy half of the gate (scripts/verify --only build). checks.yml runs the
+# cheap half on Linux. A pull request gets a Debug build and tests of the
+# platforms that it reaches (--pr). A push to main gets everything: Release,
+# every platform. A draft pull request waits until it is ready.
 on:
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - "LICENSE"
       - ".github/workflows/checks.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**.md"
       - "docs/**"
@@ -35,6 +37,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # A hung worker once held the runner for hours. The default limit is 6 h.
+    timeout-minutes: 60
     # mz's Mac mini (self-hosted runner, label mz-mini): GitHub's hosted Mac
     # runners ran short on 2026-12-01 and main runs failed with "not
     # acquired". A fork's pull request stays on GitHub's Mac.
@@ -58,4 +63,4 @@ jobs:
         # host, so it compiles the tests and the pre-push gate runs them. GitHub's Mac runs them.
         env:
           CARGO_VERIFY_COMPILE_ONLY_TESTS: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
-        run: scripts/verify --only build
+        run: scripts/verify --only build ${{ github.event_name == 'pull_request' && '--pr' || '' }}
