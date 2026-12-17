@@ -158,15 +158,16 @@ extension View {
             .tint(.primary)
     }
 
-    /// The near-black background behind a whole screen.
+    /// The background behind a whole screen: the moving one, or near-black.
     func cargoScreenBackground() -> some View {
-        background(CargoTVOSTheme.background.ignoresSafeArea())
+        background { CargoTVOSBackground().ignoresSafeArea() }
     }
 }
 
 /// A poster, backdrop or still. Callers set the frame. The artwork is flat
 /// content: no glass, no platter.
 struct CargoTVOSArtwork: View {
+    @Environment(\.isFocused) private var isFocused
     let url: URL?
     var symbol: String = "film"
 
@@ -191,6 +192,9 @@ struct CargoTVOSArtwork: View {
             }
             .clipShape(CargoTVOSTheme.artworkShape)
             .contentShape(.hoverEffect, CargoTVOSTheme.artworkShape)
+            .onChange(of: isFocused, initial: true) { _, focused in
+                if focused { CargoTVOSAmbient.shared.focus(url) }
+            }
     }
 
     private var placeholder: some View {

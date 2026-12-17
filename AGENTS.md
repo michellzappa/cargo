@@ -530,6 +530,15 @@ segment 0. Audio that is not AAC is still encoded per segment and can click. You
 A menu choice that can be selected uses `CargoMenuChoice` (CargoShared), which draws the system
 checkmark. Never add a `checkmark` label to the selected button only: the rows then indent unevenly.
 
+## Apple TV background
+
+`CargoTVOSAmbient.swift` draws the moving background (every `cargoScreenBackground()`) and the idle
+clock. The Metal shader is a source string that compiles on the Apple TV, so no build needs the Metal
+toolchain: keep it that way. A layer draws only while it is on screen, and never during playback. To see
+the clock at once, launch with `-ambientIdleSeconds 5`
+(`xcrun devicectl device process launch --device <id> app.cargo.CargoTVOS -- -ambientIdleSeconds 5`).
+The clock holds off the tvOS screen saver from 07:00 to midnight only.
+
 ## Title trivia
 
 The title page Trivia row and its page (Mac, iPhone, Apple TV, `CargoTitleSubpage`) read `POST /v1/titles/trivia`

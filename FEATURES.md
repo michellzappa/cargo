@@ -213,6 +213,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
+| Moving background and idle clock | – | – | ✓ | – | Apple TV: a slow flow of light that follows the time of day and the artwork in focus, and a sky with the time after 3 minutes without input. Settings turns off each one. From midnight to 07:00 tvOS shows its screen saver as usual. |
 | Resident settings: library folder, keys, Put.io, Chill, automation, notifications | ✓ | – | – | ✓ | cargoctl settings shows only set or not set for a secret. cargo-mcp cannot change a secret. |
 | Settings for this device: start tab and screen name | – | ✓ | ✓ | – |  |
 | Pair a device with a link | ✓ | ✓ | – | ✓ |  |
