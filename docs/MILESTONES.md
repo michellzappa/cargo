@@ -53,6 +53,9 @@ few or hundreds of videos (#346), and the YouTube gaps after the first
 release (#309: #387, #390, #391, #392). Left open: nothing. Smart shelves
 (#116) and per-shelf metadata (#117) stay in Later.
 
+Reopened and empty again (2026-12-17): a new season with a year in the
+release name now goes into the series folder that exists (#574, PR #576).
+
 ### CLI and agents (review 2026-12-08, exit test waits for mz)
 
 Delivered: settings through `cargoctl` (#215), Inbox, transfers, Get and
