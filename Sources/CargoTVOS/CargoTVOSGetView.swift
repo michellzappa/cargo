@@ -103,11 +103,11 @@ struct CargoTVOSGetTitleView: View {
         ZStack {
             CargoTVOSTheme.background
             if let url = CargoTVOSTheme.imageURL(detail?.backdropURL, width: "w1280") {
-                AsyncImage(url: url) { phase in
+                CargoArtworkImage(url: url) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFill() }
                 }
             } else if let poster = CargoTVOSTheme.imageURL(hit.posterURL, width: "w500") {
-                AsyncImage(url: poster) { phase in
+                CargoArtworkImage(url: poster) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFill().blur(radius: 60).opacity(0.5) }
                 }
             }
@@ -398,7 +398,7 @@ struct CargoTVOSGetTitleView: View {
                             Button {} label: {
                                 HStack(spacing: 8) {
                                     if let url = CargoTVOSTheme.imageURL(provider.logoURL, width: "w92") {
-                                        AsyncImage(url: url) { phase in
+                                        CargoArtworkImage(url: url) { phase in
                                             if case .success(let image) = phase { image.resizable().scaledToFit() }
                                         }
                                         .frame(width: 36, height: 36)

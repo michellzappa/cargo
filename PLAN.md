@@ -220,6 +220,7 @@ list holds the reason.
 | The Apple TV player has no sleep timer button. The timer is set from the iPhone or Mac remote, or `cargoctl`. The iPhone player has it in its More menu. | Apple TV, iPhone | The Apple TV transport bar holds only what people change while they watch. The Apple TV has its own system sleep. |
 | Siri and Shortcuts (App Intents) exist on the iPhone only. | iPhone; not Mac, Apple TV | The Mac has `cargoctl` and `cargo-mcp` for automation, and tvOS has no Shortcuts app. Each intent maps to a CLI verb that exists. |
 | Import from Link is not on the Apple TV. | Apple TV | The Apple TV has no browser to share a link from. |
+| The Mac has no player for Library files. Play opens them in the default video app, so the Mac has no Continue Here position and no sleep timer. | Mac | The Mac runs the resident; the iPhone and the Apple TV are for watching. A third player doubles the player code (#126). |
 | Theater links, the Inbox, History, Health, disk and logs are not on the Apple TV. | Apple TV | They manage the library. The Apple TV job is to watch. |
 | Clients never transcode, organize or verify files. | iPhone, Apple TV | The resident does the work. Clients only play. |
 | The Top Shelf exists only on the Apple TV. | Apple TV | It is a tvOS system feature. |

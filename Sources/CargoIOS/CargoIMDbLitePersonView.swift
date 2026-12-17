@@ -480,7 +480,6 @@ struct CargoIMDbLiteProfileImage: View {
     let urlString: String?
     var width: CGFloat = 88
 
-    @State private var image: UIImage?
 
     private var safeURL: URL? {
         guard let urlString,
@@ -494,25 +493,18 @@ struct CargoIMDbLiteProfileImage: View {
             RoundedRectangle(cornerRadius: 10)
                 .fill(.quaternary)
 
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "person.fill")
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(.tertiary)
+            CargoArtworkImage(url: safeURL) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .frame(width: width, height: width * 1.5)
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .task(id: urlString) {
-            image = nil
-            guard let url = safeURL,
-                  let data = await CargoPosterImageCache.shared.data(for: url),
-                  !Task.isCancelled else { return }
-            image = UIImage(data: data)
-        }
     }
 }
 

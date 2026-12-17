@@ -417,7 +417,7 @@ struct CargoTVOSDestinationPageView: View {
                     ForEach(section.items) { item in
                         itemView(item, layout: isPoster ? .poster : (section.layout ?? .landscape), browser: browser)
                             .onAppear {
-                                if item.id == section.items.last?.id, section.hasMore {
+                                if section.hasMore, section.items.suffix(12).contains(where: { $0.id == item.id }) {
                                     browser.loadMore(sectionID: section.id)
                                 }
                             }

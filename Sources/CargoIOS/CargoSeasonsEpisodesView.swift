@@ -6,31 +6,23 @@ struct CargoEpisodeStillImage: View {
     let urlString: String?
     var cornerRadius: CGFloat = 8
 
-    @State private var image: UIImage?
-
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius)
                 .fill(.quaternary)
 
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "tv")
-                    .font(.system(size: 22, weight: .light))
-                    .foregroundStyle(.tertiary)
+            CargoArtworkImage(url: urlString.flatMap(URL.init(string:))) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    Image(systemName: "tv")
+                        .font(.system(size: 22, weight: .light))
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .frame(width: 112, height: 63)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-        .task(id: urlString) {
-            image = nil
-            guard let data = await CargoPosterImageCache.shared.data(for: urlString) else { return }
-            guard !Task.isCancelled else { return }
-            image = UIImage(data: data)
-        }
     }
 }
 
