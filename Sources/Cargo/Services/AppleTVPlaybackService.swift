@@ -90,9 +90,38 @@ final class AppleTVPlaybackService {
     /// Companion session), presses the wake button, then launches the app.
     /// Launching an app also wakes a sleeping TV, so the button is a second path.
     func wakeAndLaunchCargo(deviceID: String, deviceName: String) async -> CargoWakeOutcome {
+        switch await connectedDevice(deviceID: deviceID, deviceName: deviceName) {
+        case .failure(let outcome):
+            return outcome.value
+        case .success(let name):
+            manager.pressButton(.wake)
+            try? await Task.sleep(for: .seconds(1))
+            manager.launchApp(bundleID: Self.cargoTVBundleID)
+            return .launched(deviceName: name)
+        }
+    }
+
+    /// One press of the Apple TV's volume button. The TV passes it to the TV or
+    /// receiver, as a press on its own remote does.
+    func pressVolume(up: Bool, deviceID: String, deviceName: String) async -> CargoWakeOutcome {
+        switch await connectedDevice(deviceID: deviceID, deviceName: deviceName) {
+        case .failure(let outcome):
+            return outcome.value
+        case .success(let name):
+            manager.pressButton(up ? .volumeUp : .volumeDown)
+            return .sent(deviceName: name)
+        }
+    }
+
+    private struct ConnectionFailure: Error {
+        let value: CargoWakeOutcome
+    }
+
+    /// The name of the device once the Companion session is open to it.
+    private func connectedDevice(deviceID: String, deviceName: String) async -> Result<String, ConnectionFailure> {
         start()
         guard let device = manager.discoveredDevices.first(where: { $0.id == deviceID }) else {
-            return .deviceNotFound(deviceName)
+            return .failure(ConnectionFailure(value: .deviceNotFound(deviceName)))
         }
         if !(isConnected && manager.connectedDeviceID == device.id) {
             manager.connect(to: device)
@@ -102,17 +131,14 @@ final class AppleTVPlaybackService {
         while true {
             switch manager.connectionStatus {
             case .connected:
-                manager.pressButton(.wake)
-                try? await Task.sleep(for: .seconds(1))
-                manager.launchApp(bundleID: Self.cargoTVBundleID)
-                return .launched(deviceName: device.name)
+                return .success(device.name)
             case .pairing:
-                return .needsPairing(device.name)
+                return .failure(ConnectionFailure(value: .needsPairing(device.name)))
             case .error(let message):
-                return .failed("Companion could not connect to \(device.name): \(message)")
+                return .failure(ConnectionFailure(value: .failed("Companion could not connect to \(device.name): \(message)")))
             default:
                 guard Date() < deadline else {
-                    return .failed("Companion did not connect to \(device.name) within 20 s.")
+                    return .failure(ConnectionFailure(value: .failed("Companion did not connect to \(device.name) within 20 s.")))
                 }
                 try? await Task.sleep(for: .milliseconds(500))
             }

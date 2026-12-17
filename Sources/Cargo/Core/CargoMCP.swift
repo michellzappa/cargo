@@ -1063,7 +1063,7 @@ enum CargoMCP {
             description: "Send one player command to a screen by name or ID. The screen takes it within a second or the command expires after 60 s. Read the result with cargo_players, and the delivery with cargo_player_commands.",
             properties: [
                 "screen": ["type": "string", "description": "Screen name or ID from cargo_players."],
-                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "sleep", "use-subtitle"]],
+                "action": ["type": "string", "enum": ["play", "pause", "resume", "seek", "skip", "subtitle", "audio", "next", "stop", "volume-up", "volume-down", "mute", "unmute", "sleep", "use-subtitle"]],
                 "item": ["type": "string", "description": "For play: a Library ID (movie:... / show:...), an IMDb ID, a typed TMDB key or a title name. Without season and episode a series plays its next unwatched episode and a title resumes at its saved position. A name that matches more than one title sends nothing and returns the candidates."],
                 "season": ["type": "integer", "minimum": 1, "description": "Season for play, with episode."],
                 "episode": ["type": "integer", "minimum": 1, "description": "Episode for play, with season."],
@@ -1103,10 +1103,14 @@ enum CargoMCP {
                 case "sleep":
                     guard let timer = text("timer") else { throw InvalidArguments(message: "sleep requires timer.") }
                     args += ["sleep", timer]
+                case "volume-up":
+                    args += ["volume", "up"]
+                case "volume-down":
+                    args += ["volume", "down"]
                 case "use-subtitle":
                     guard let language = text("language") else { throw InvalidArguments(message: "use-subtitle requires language.") }
                     args += ["use-subtitle", language]
-                case "pause", "resume", "next", "stop":
+                case "pause", "resume", "next", "stop", "mute", "unmute":
                     args.append(action)
                 default:
                     throw InvalidArguments(message: "Unknown player action \(action).")

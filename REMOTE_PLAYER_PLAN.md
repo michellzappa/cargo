@@ -269,7 +269,8 @@ resident that Bonjour cannot reach.
 
 - User profiles. One household shares one progress and history.
 - AirPlay as the transport. Cargo streams to its own player.
-- Volume control. The TV or the HDMI receiver owns volume.
+- A volume level. The TV or the HDMI receiver owns it. The remote sends volume up and down presses
+  through the Apple TV link of the Mac, and mutes the Cargo player (#521).
 - Playing on screens that do not run Cargo.
 
 ## Build order

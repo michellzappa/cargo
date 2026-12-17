@@ -312,6 +312,7 @@ struct CargoRemoteSheet: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     private let initialDestination: CargoNowPlayingDestination?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedID: UUID
     @State private var path = NavigationPath()
     @State private var didApplyInitialDestination = false
@@ -327,6 +328,12 @@ struct CargoRemoteSheet: View {
     init(initialScreenID: UUID, initialDestination: CargoNowPlayingDestination? = nil) {
         _selectedID = State(initialValue: initialScreenID)
         self.initialDestination = initialDestination
+    }
+
+    /// The player on screen in this sheet, only while it plays something.
+    private var playing: CargoRemotePlayerState? {
+        guard let player, model.activePlayers.contains(where: { $0.screenID == player.screenID }) else { return nil }
+        return player
     }
 
     private var player: CargoRemotePlayerState? {
@@ -391,6 +398,15 @@ struct CargoRemoteSheet: View {
         }
         .presentationDragIndicator(.visible)
         .cargoHaptics(haptic)
+        // The side buttons of the iPhone change the volume of the playing screen (#521).
+        .background {
+            if scenePhase == .active, let playing {
+                CargoVolumeButtons { changeVolume($0, playing) }
+                    .frame(width: 1, height: 1)
+                    .opacity(0.02)
+                    .accessibilityHidden(true)
+            }
+        }
         .sheet(item: $subtitleSearchScreen) { screen in
             CargoSubtitleSearchView(
                 service: model.subtitleSearchService(forScreen: screen),
@@ -522,6 +538,7 @@ struct CargoRemoteSheet: View {
             .accessibilityLabel(player.status == .playing ? "Pause" : "Play")
             transport("goforward.30", "Forward 30 seconds") { .skip(seconds: 30) }
         }
+        soundButtons(player)
         HStack(spacing: 12) {
             subtitleMenu(player)
             if !player.audioTracks.isEmpty { audioMenu(player) }
@@ -592,6 +609,29 @@ struct CargoRemoteSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+
+    private func soundButtons(_ player: CargoRemotePlayerState) -> some View {
+        HStack(spacing: 12) {
+            Button(CargoSoundText.volumeDown, systemImage: "speaker.minus.fill") { changeVolume(-1, player) }
+                .labelStyle(.iconOnly)
+            Button(
+                player.isMuted ? CargoSoundText.unmute : CargoSoundText.mute,
+                systemImage: player.isMuted ? "speaker.slash.fill" : "speaker.fill"
+            ) { send(.mute(!player.isMuted), player) }
+            Button(CargoSoundText.volumeUp, systemImage: "speaker.plus.fill") { changeVolume(1, player) }
+                .labelStyle(.iconOnly)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    /// A volume press also ends a mute, as it does on a TV remote.
+    private func changeVolume(_ step: Int, _ player: CargoRemotePlayerState) {
+        haptic.play(.tap)
+        Task {
+            if player.isMuted { await model.command(.mute(false), to: player) }
+            await model.command(.volume(step: step), to: player)
+        }
     }
 
     private func scrubber(_ player: CargoRemotePlayerState) -> some View {

@@ -143,18 +143,23 @@ final class CargoKnownScreens {
 
 enum CargoWakeOutcome: Equatable, Sendable {
     case launched(deviceName: String)
+    /// A button press went to the Apple TV.
+    case sent(deviceName: String)
     case deviceNotFound(String)
     case needsPairing(String)
     case failed(String)
 
     var succeeded: Bool {
-        if case .launched = self { return true }
-        return false
+        switch self {
+        case .launched, .sent: true
+        case .deviceNotFound, .needsPairing, .failed: false
+        }
     }
 
     var message: String {
         switch self {
         case .launched(let name): "Launched Cargo on \(name)."
+        case .sent(let name): "Sent to \(name)."
         case .deviceNotFound(let name): "Apple TV \(name) is not visible on the network."
         case .needsPairing(let name): "Apple TV \(name) is not paired. Pair it in Settings > Devices."
         case .failed(let reason): reason
@@ -168,4 +173,6 @@ protocol CargoScreenWaking: AnyObject {
     /// The Companion devices the waker can see now.
     var wakeDevices: [CargoWakeDevice] { get }
     func wake(_ target: CargoWakeTarget, screenName: String) async -> CargoWakeOutcome
+    /// Presses the Apple TV's volume button once.
+    func pressVolume(up: Bool, target: CargoWakeTarget) async -> CargoWakeOutcome
 }

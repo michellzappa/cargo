@@ -55,9 +55,12 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
     /// True while the screen's app runs in front. The Apple TV app reports false
     /// when it leaves the foreground. Older screens omit it and count as in front.
     public let inFront: Bool
+    /// True while a controller muted the screen's player. Nil when it is not muted.
+    public let muted: Bool?
     public let updatedAt: Date
 
     public var id: UUID { screenID }
+    public var isMuted: Bool { muted == true }
 
     /// The screen's sleep timer, if one runs.
     public var sleepTimer: CargoSleepTimer? {
@@ -68,7 +71,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
     private enum CodingKeys: String, CodingKey {
         case screenID, screenName, platform, status, libraryItemID, title, season, episode
         case positionSeconds, durationSeconds, subtitleTrackID, audioTrackID
-        case subtitleTracks, audioTracks, errorMessage, sleepTimerEndsAt, sleepAtEndOfItem, inFront, updatedAt
+        case subtitleTracks, audioTracks, errorMessage, sleepTimerEndsAt, sleepAtEndOfItem, inFront, muted, updatedAt
     }
 
     public init(
@@ -90,6 +93,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         sleepTimerEndsAt: Date? = nil,
         sleepAtEndOfItem: Bool = false,
         inFront: Bool = true,
+        muted: Bool = false,
         updatedAt: Date
     ) {
         self.screenID = screenID
@@ -110,6 +114,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         self.sleepTimerEndsAt = sleepTimerEndsAt
         self.sleepAtEndOfItem = sleepAtEndOfItem
         self.inFront = inFront
+        self.muted = muted ? true : nil
         self.updatedAt = updatedAt
     }
 
@@ -133,6 +138,7 @@ public struct CargoRemotePlayerState: Codable, Equatable, Identifiable, Sendable
         sleepTimerEndsAt = try c.decodeIfPresent(Date.self, forKey: .sleepTimerEndsAt)
         sleepAtEndOfItem = try c.decodeIfPresent(Bool.self, forKey: .sleepAtEndOfItem) ?? false
         inFront = try c.decodeIfPresent(Bool.self, forKey: .inFront) ?? true
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }
 }
@@ -153,13 +159,20 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
     /// Saves an OpenSubtitles language code as the screen's subtitle choice,
     /// then opens a new session for the same item at the current position.
     case useSubtitle(language: String)
+    /// One step up (1) or down (-1). For an Apple TV the resident presses the TV's
+    /// own volume button over Companion; the screen never gets the command. An
+    /// iPhone screen changes its player level.
+    case volume(step: Int)
+    /// Mutes or unmutes the screen's player.
+    case mute(Bool)
 
     private enum Kind: String, Codable {
         case play, pause, resume, seek, skip, setSubtitle, setAudio, nextEpisode, stop, sleepTimer, useSubtitle
+        case volume, mute
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, libraryItemID, season, episode, startAt, seconds, trackID, timer, language
+        case type, libraryItemID, season, episode, startAt, seconds, trackID, timer, language, step, muted
     }
 
     public init(from decoder: Decoder) throws {
@@ -182,6 +195,8 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
         case .stop: self = .stop
         case .sleepTimer: self = .sleepTimer(try c.decode(CargoSleepTimerSetting.self, forKey: .timer))
         case .useSubtitle: self = .useSubtitle(language: try c.decode(String.self, forKey: .language))
+        case .volume: self = .volume(step: try c.decode(Int.self, forKey: .step))
+        case .mute: self = .mute(try c.decode(Bool.self, forKey: .muted))
         }
     }
 
@@ -216,6 +231,12 @@ public enum CargoRemotePlayerAction: Codable, Equatable, Sendable {
         case .useSubtitle(let language):
             try c.encode(Kind.useSubtitle, forKey: .type)
             try c.encode(language, forKey: .language)
+        case .volume(let step):
+            try c.encode(Kind.volume, forKey: .type)
+            try c.encode(step, forKey: .step)
+        case .mute(let muted):
+            try c.encode(Kind.mute, forKey: .type)
+            try c.encode(muted, forKey: .muted)
         }
     }
 }
@@ -288,6 +309,16 @@ public struct CargoRemotePlayerWithdrawal: Codable, Equatable, Sendable {
     public init(removed: Bool = false) {
         self.removed = removed
     }
+}
+
+/// The words of the sound controls, the same on every surface.
+public enum CargoSoundText {
+    public static let volumeUp = "Volume Up"
+    public static let volumeDown = "Volume Down"
+    public static let mute = "Mute"
+    public static let unmute = "Unmute"
+    /// The label over the video while a controller muted the screen.
+    public static let muted = "Muted"
 }
 
 /// Where Now Playing opens when the person wants to read about what plays.

@@ -189,6 +189,7 @@ enum CargoCLI {
       players commands         the player commands of the last minutes, oldest first: screen, sender and status
                                (pending, delivered, or expired when the screen did not take it in 60 s)
       player <screen-name-or-id> <play ITEM [S E] [AT] | pause | resume | seek S | skip S | subtitle ID | off | audio ID | next | stop
+                               | volume up|down | mute | unmute
                                | sleep M | use-subtitle CODE>
                                send one player command to a screen. Times are seconds, mm:ss or h:mm:ss.
                                ITEM is a Library ID, an IMDb ID, a typed TMDB key or a title name ("Severance").
@@ -1566,6 +1567,11 @@ enum CargoCLI {
             guard rest.count == 1, !rest[0].isEmpty else { throw Failure(message: "audio needs a track ID.") }
             return .setAudio(trackID: rest[0])
         case "next": try noArguments(); return .nextEpisode
+        case "volume":
+            guard rest == ["up"] || rest == ["down"] else { throw Failure(message: "volume needs up or down.") }
+            return .volume(step: rest[0] == "up" ? 1 : -1)
+        case "mute": try noArguments(); return .mute(true)
+        case "unmute": try noArguments(); return .mute(false)
         case "stop": try noArguments(); return .stop
         case "sleep":
             guard rest.count == 1, let setting = CargoSleepTimerSetting(argument: rest[0]) else {
@@ -1578,7 +1584,7 @@ enum CargoCLI {
             }
             return .useSubtitle(language: rest[0])
         default:
-            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, stop, sleep, or use-subtitle.")
+            throw Failure(message: "Unknown player command \(name). Use play, pause, resume, seek, skip, subtitle, off, audio, next, stop, volume, mute, unmute, sleep, or use-subtitle.")
         }
     }
 

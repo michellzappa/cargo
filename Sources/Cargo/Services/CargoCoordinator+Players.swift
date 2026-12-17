@@ -36,6 +36,15 @@ extension CargoCoordinator {
         if case .play = action {
             UserDefaults.standard.set(screen.screenID.uuidString, forKey: Self.lastScreenKey)
         }
+        // The resident presses the Apple TV's volume button itself; the screen gets nothing.
+        if case .volume(let step) = action, !isRemoteClientMode, let known = knownScreens.screen(id: screen.screenID) {
+            guard let target = known.wakeTarget(devices: screenWaker.wakeDevices) else {
+                throw CargoRemoteAPIError.playerTargetNotLinked(known.name)
+            }
+            let outcome = await screenWaker.pressVolume(up: step > 0, target: target)
+            guard outcome.succeeded else { throw CargoRemoteAPIError.commandFailed(outcome.message) }
+            return
+        }
         let command: CargoRemotePlayerCommand
         if isRemoteClientMode {
             guard let client = remoteClientSession.client else { throw CargoRemoteAPIClient.ClientError.invalidResponse }
@@ -146,6 +155,9 @@ extension CargoCoordinator {
         add("Back 10 Seconds", .skip(seconds: -10))
         add("Forward 30 Seconds", .skip(seconds: 30))
         if screen.season != nil { add("Next Episode", .nextEpisode) }
+        add(CargoSoundText.volumeUp, .volume(step: 1))
+        add(CargoSoundText.volumeDown, .volume(step: -1))
+        add(screen.isMuted ? CargoSoundText.unmute : CargoSoundText.mute, .mute(!screen.isMuted))
 
         let sleep = NSMenuItem(title: screen.sleepTimer.map { "Sleep Timer: \($0.label(at: Date()))" } ?? "Sleep Timer", action: nil, keyEquivalent: "")
         let sleepMenu = NSMenu()

@@ -164,6 +164,17 @@ struct CargoTVOSPlayerView: View {
                 .scaleEffect(0.8, anchor: .bottom)
                 .allowsHitTesting(false)
 
+            if controller.isMuted {
+                Label(CargoSoundText.muted, systemImage: "speaker.slash.fill")
+                    .font(.cargoMetadata)
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 16)
+                    .cargoPanel(in: Capsule())
+                    .padding(60)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .allowsHitTesting(false)
+            }
+
             if let banner = controller.bannerText {
                 VStack {
                     Text(banner)
