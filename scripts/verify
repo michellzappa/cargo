@@ -3,9 +3,11 @@
 # (factory standards/gates.md).
 #
 #   scripts/verify --staged        cheap checks on the staged files (pre-commit)
-#   scripts/verify --changed       cheap checks, then the build when the change
-#                                  reaches app code (pre-push, agents)
-#   scripts/verify                 everything (CI)
+#   scripts/verify --changed       cheap checks, then the unit tests that the
+#                                  change reaches (pre-push, agents)
+#   scripts/verify --pr            cheap checks, then a Debug build and tests of
+#                                  each platform that the change reaches (CI on a PR)
+#   scripts/verify                 everything: Release, every platform (CI on main)
 #   scripts/verify --only checks   the cheap checks only (CI on Linux)
 #   scripts/verify --only build    the Xcode build and tests only (CI on mz-mini)
 #   scripts/verify --list          print the changed files and the plan
@@ -16,7 +18,10 @@
 #
 # The build never runs on mz's laptop. Outside CI it goes to mz-mini through
 # remote-build, and on mz-mini itself it builds here under build-lock.
-# CARGO_VERIFY_LOCAL=1 builds here (set by both).
+# CARGO_VERIFY_LOCAL=1 builds here (set by both). CARGO_VERIFY_LEVEL and
+# CARGO_VERIFY_REACH carry the level and the platforms to that inner run.
+# The build caches live outside the checkout, one folder per CI runner
+# (factory standards/mac-builds.md). BUILD_JOBS caps the parallel jobs.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -25,10 +30,11 @@ while (($#)); do
   case "$1" in
     --staged) mode=staged ;;
     --changed) mode=changed ;;
+    --pr) mode=pr ;;
     --list) list=1 mode=changed ;;
     --only) only="${2:?--only takes checks or build}"; shift ;;
     --base) base="${2:?--base takes a ref}"; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "verify: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -54,6 +60,22 @@ changed_files() {
 # Paths that never reach the Xcode build. Anything else does.
 build_reached() {
   grep -vE '(\.md$|^changelog/|^docs/|^\.github/|^\.githooks/|^features\.json$|^release\.json$|^\.gitleaks\.toml$|^scripts/(verify|cut-release\.sh|copy-lint\.mjs|copy-lint\.json|docs-freshness\.mjs)$|^LICENSE$|^Extensions/)' || true
+}
+
+# The path-to-platform map. It reads changed paths and prints the platforms they reach.
+# Shared code, the project file and any unknown path reach every platform.
+platforms() {
+  local f mac="" ios="" tv=""
+  while IFS= read -r f; do
+    case "$f" in
+      "") ;;
+      Sources/Cargo/*|Sources/CargoMacWidget/*|Tests/*) mac=mac ;;
+      Sources/CargoIOS/*|Sources/CargoIOSShare/*|Resources/CargoIOS*) ios=ios ;;
+      Sources/CargoTVOS/*|Sources/CargoTVOSTopShelf/*|Resources/CargoTVOS*|Resources/TVAssets.xcassets/*) tv=tv ;;
+      *) mac=mac ios=ios tv=tv ;;
+    esac
+  done
+  echo $mac $ios $tv
 }
 
 # --- cheap checks -----------------------------------------------------------------
@@ -134,7 +156,21 @@ cheap_checks() {
 }
 
 # --- the build ---------------------------------------------------------------------
-xcbuild() { xcodebuild "$@" -project Cargo.xcodeproj -derivedDataPath build/DerivedData CARGO_COMMIT="$commit" CODE_SIGNING_ALLOWED=NO -quiet; }
+jobs="${BUILD_JOBS:-4}"
+
+# Outside the checkout, so actions/checkout does not delete it. Two runners never share a folder.
+cache_root() {
+  local xcode; xcode="$(xcodebuild -version | awk '/^Build version/ {print $3}')"
+  echo "$HOME/Library/Caches/ci/${RUNNER_NAME:-local}/cargo/${xcode:-unknown}"
+}
+
+xcbuild() {
+  xcodebuild "$@" -project Cargo.xcodeproj -derivedDataPath "$cache/DerivedData" \
+    -clonedSourcePackagesDirPath "$cache/SourcePackages" -jobs "$jobs" \
+    CARGO_COMMIT="$commit" CODE_SIGNING_ALLOWED=NO -quiet
+}
+
+kit_tests() { swift test --package-path Packages/CargoRemoteKit --scratch-path "$cache/swiftpm" -j "$jobs"; }
 
 # Mac tests with a result bundle. On failure, print each failed test case with
 # its message, so the CI log names the test (cargo#514). The print never
@@ -168,40 +204,76 @@ mac_tests() {
   return "$status"
 }
 
-build_here() {
-  local build
-  { read -r build; read -r commit; } < <(./scripts/build-number.sh)
-  step "build $build ($commit)"
-  ./scripts/no-spotlight.sh build Packages/CargoRemoteKit/.build
-  # The build stops at the first failure: the mini's time is shared.
-  brun "xcodegen" "fix project.yml" xcodegen generate --quiet &&
+reaches() { [[ " $reach_platforms " == *" $1 "* ]]; }
+brun() { run "$@"; ((${#failures[@]} == 0)); }
+
+# Every platform, with the Release build. -O and strict concurrency can fail where Debug passes.
+build_full() {
   brun "Mac Debug build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Debug &&
   brun "Mac tests" "see the failing test above" mac_tests &&
-  brun "CargoRemoteKit tests" "see the failing test" swift test --package-path Packages/CargoRemoteKit &&
-  # Release is what ships; -O and strict concurrency can fail where Debug passes.
+  brun "CargoRemoteKit tests" "see the failing test" kit_tests &&
   brun "Mac Release build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Release &&
   brun "iOS build" "see the xcodebuild error" xcbuild build -scheme CargoIOS -sdk iphonesimulator &&
   brun "tvOS build" "see the xcodebuild error" xcbuild build -scheme CargoTVOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' ||
   true
 }
-brun() { run "$@"; ((${#failures[@]} == 0)); }
+
+# A pull request: Debug only, and only the platforms that the change reaches.
+build_pr() {
+  if reaches mac; then
+    brun "Mac Debug build" "see the xcodebuild error" xcbuild build -scheme Cargo -configuration Debug || return 0
+    brun "Mac tests" "see the failing test above" mac_tests || return 0
+  fi
+  brun "CargoRemoteKit tests" "see the failing test" kit_tests || return 0
+  if reaches ios; then
+    brun "iOS build" "see the xcodebuild error" xcbuild build -scheme CargoIOS -configuration Debug -sdk iphonesimulator || return 0
+  fi
+  if reaches tv; then
+    brun "tvOS build" "see the xcodebuild error" xcbuild build -scheme CargoTVOS -configuration Debug -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' || return 0
+  fi
+}
+
+# Before a push: unit tests only, CI builds the apps. The Mac tests stay here, because the
+# mz-mini CI runner compiles them and cannot run them.
+build_changed() {
+  brun "CargoRemoteKit tests" "see the failing test" kit_tests || return 0
+  if reaches mac; then
+    brun "Mac tests" "see the failing test above" mac_tests || return 0
+  fi
+}
+
+build_here() {
+  local build
+  { read -r build; read -r commit; } < <(./scripts/build-number.sh)
+  cache="$(cache_root)"
+  step "build $build ($commit), level $level, platforms: $reach_platforms"
+  ./scripts/no-spotlight.sh build "$cache"
+  # The build stops at the first failure: the mini's time is shared.
+  brun "xcodegen" "fix project.yml" xcodegen generate --quiet || return 0
+  case "$level" in
+    full) build_full ;;
+    pr) build_pr ;;
+    changed) build_changed ;;
+  esac
+}
 
 build() {
   if [[ -n "${CI:-}" || "${CARGO_VERIFY_LOCAL:-}" == 1 ]]; then build_here; return; fi
+  local inner=(CARGO_VERIFY_LOCAL=1 "CARGO_VERIFY_LEVEL=$level" "CARGO_VERIFY_REACH=$reach_platforms")
   # mz-mini is the build Mac and has no remote-build: build here, one heavy build at a time.
   if [[ "$(hostname -s)" == Mini ]]; then
     step "build on this Mac (mz-mini)"
     if [[ -x "$HOME/.local/bin/build-lock" ]]; then
-      CARGO_VERIFY_LOCAL=1 "$HOME/.local/bin/build-lock" "cargo verify" scripts/verify --only build ||
+      "$HOME/.local/bin/build-lock" "cargo verify" env "${inner[@]}" scripts/verify --only build ||
         fail "build. Fix: read the output above"
     else
-      CARGO_VERIFY_LOCAL=1 scripts/verify --only build || fail "build. Fix: read the output above"
+      env "${inner[@]}" scripts/verify --only build || fail "build. Fix: read the output above"
     fi
     return
   fi
   if command -v remote-build >/dev/null; then
     step "build on mz-mini (remote-build)"
-    remote-build 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build' || fail "build on mz-mini. Fix: read the remote-build output"
+    remote-build "$(printf '%q ' "${inner[@]}")scripts/verify --only build" || fail "build on mz-mini. Fix: read the remote-build output"
   else
     fail "build. Fix: remote-build is missing; run 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build' on mz-mini. Never build Swift on the laptop"
   fi
@@ -210,9 +282,19 @@ build() {
 # --- plan -------------------------------------------------------------------------
 files="$(changed_files)"
 reach="$(printf '%s\n' "$files" | build_reached | sed '/^$/d')"
+level="${CARGO_VERIFY_LEVEL:-$mode}"
+reach_platforms="${CARGO_VERIFY_REACH-}"
+if [[ -z "$reach_platforms" ]]; then
+  # A change of the gate itself reaches every platform, so that it proves itself.
+  if [[ "$level" == full ]] || printf '%s\n' "$files" | grep -qxE '(scripts/verify|\.github/workflows/build\.yml)'; then
+    reach_platforms="mac ios tv"
+  else
+    reach_platforms="$(printf '%s\n' "$reach" | platforms)"
+  fi
+fi
 if ((list)); then
   echo "Changed since $(merge_base) (base $base):"; printf '%s\n' "$files" | sed '/^$/d; s/^/  /'
-  if [[ -n "$reach" ]]; then echo "Plan: cheap checks, then the build"; else echo "Plan: cheap checks only"; fi
+  if [[ -n "$reach_platforms" ]]; then echo "Plan: cheap checks, then tests for: $reach_platforms"; else echo "Plan: cheap checks only"; fi
   exit 0
 fi
 
@@ -220,7 +302,7 @@ if [[ "$only" != build ]]; then cheap_checks; fi
 if [[ "$only" != checks && "$mode" != staged ]]; then
   if ((${#failures[@]})); then
     step "the build waits until the cheap checks pass"
-  elif [[ "$mode" == changed && -z "$reach" ]]; then
+  elif [[ -z "$reach_platforms" ]]; then
     step "no change reaches the build"
   else
     build

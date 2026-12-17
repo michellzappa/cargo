@@ -59,16 +59,24 @@ Hooks, agents and CI call it. Never copy its steps into a workflow.
   version keys, changelog format, feature map, copy lint, docs freshness
   (a staged change to owned code must move the doc's `verified`), gitleaks on
   the staged files, and a refusal of a `VERSION` change outside the release cut.
-- `scripts/verify --changed` (pre-push, and an agent before it ships): the
-  same cheap checks, plus changelog coverage and parity against
-  `origin/main`, then the build when the change reaches app code.
-- `scripts/verify`: everything. `--only checks` and `--only build` run one
-  half. `--list` prints the plan.
-- The build part never runs on the laptop. Outside CI it runs
-  `remote-build 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build'` on
-  mz-mini, and on mz-mini itself it builds in place under `build-lock`: xcodegen, the Mac Debug build and tests, the CargoRemoteKit tests,
-  the Mac Release build (Release can fail where Debug passes: `-O`, strict
-  concurrency), and the iOS and tvOS builds.
+- The build part has three levels (factory
+  [mac-builds standard](https://github.com/michellzappa/factory/pull/140), #389):
+
+  | Command | Who | Builds and tests |
+  |---|---|---|
+  | `scripts/verify --changed` | pre-push, an agent | CargoRemoteKit tests; the Mac tests when the change reaches the Mac |
+  | `scripts/verify --pr` | CI on a pull request | A Debug build of each platform that the change reaches, plus the tests |
+  | `scripts/verify` | CI on `main` | Everything: the Mac Release build, iOS and tvOS |
+
+  `platforms()` in `scripts/verify` maps paths to platforms. Shared code, `project.yml` and an
+  unknown path reach every platform, and so does a change to the gate itself.
+- So a compile error of the iPhone or Apple TV app shows on the pull request, not before the push.
+- Never run the full gate on mz-mini by hand: CI runs it. To fix a compile error, build one
+  scheme, Debug.
+- The build part never runs on the laptop. Outside CI it goes to mz-mini with `remote-build`, and
+  on mz-mini it builds in place under `build-lock`.
+- Build caches live outside the checkout, in `~/Library/Caches/ci/<runner>/cargo/<xcode build>`
+  (`local` for a run by hand or by a hook). `BUILD_JOBS` caps the parallel jobs (default 4).
 - CI on mz-mini compiles the Mac tests (`build-for-testing`, `CARGO_VERIFY_COMPILE_ONLY_TESTS=1`) and
   does not run them: the runner is the `ci` user with no login session, and the test host cannot
   launch there (RunningBoard error 5). The pre-push gate runs the tests. A fork PR runs them on
@@ -77,7 +85,9 @@ Hooks, agents and CI call it. Never copy its steps into a workflow.
   They need `gitleaks` (`brew install gitleaks`). A missing tool fails.
 - CI: `checks.yml` runs `scripts/verify --only checks` on Linux for every PR
   and push to `main`. `build.yml` runs `scripts/verify --only build` on
-  mz-mini, and skips a change to docs, the changelog or the feature map only.
+  mz-mini (with `--pr` on a pull request), waits while a pull request is a
+  draft, stops after 60 minutes, and skips a change to docs, the changelog or
+  the feature map only.
 - Copy lint: `scripts/copy-lint.mjs` scans the Swift string literals in
   `Sources/` and `Packages/CargoRemoteKit/Sources/` for an em dash and for the
   retired terms (subscribe, subscription: UI copy says Follow). Rules and the
