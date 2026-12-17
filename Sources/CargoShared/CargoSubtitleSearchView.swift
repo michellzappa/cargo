@@ -83,21 +83,26 @@ struct CargoSubtitleSearchView: View {
                                     Text(language.name).tag(language.code)
                                 }
                             }
+                            // Apple TV draws the default style as one segment per language.
+                            #if os(tvOS)
+                            .pickerStyle(.navigationLink)
+                            #endif
                             .disabled(saving != nil)
                         }
                         content
                     }
                 }
             }
-            .navigationTitle(CargoSubtitleSearch.sheetTitle)
+            // Apple TV closes the sheet with Back. A title and a Cancel button there float over the rows.
             #if os(iOS)
+            .navigationTitle(CargoSubtitleSearch.sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(CargoSubtitleSearch.cancel, action: onCancel)
                 }
             }
+            #endif
         }
         .task(id: requested) { await load() }
     }

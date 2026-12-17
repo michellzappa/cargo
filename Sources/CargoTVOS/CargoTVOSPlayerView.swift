@@ -93,7 +93,6 @@ struct CargoTVOSPlayerView: View {
                         player: player,
                         playback: controller,
                         nextEpisodeTitle: showsUpNext ? nextEpisode.map { "Play \($0.label)" } : nil,
-                        showsCancel: autoplayStarted,
                         skipButtonTitle: controller.skipPlayback.button.flatMap { button in
                             // The Up Next action already plays the next episode.
                             button.playsNextEpisode && showsUpNext ? nil : button.label
@@ -104,7 +103,6 @@ struct CargoTVOSPlayerView: View {
                             session.episode.map { CargoEpisodeKey(season: season, episode: $0) }
                         },
                         onPlayNext: onPlayNext,
-                        onCancel: cancelAutoplay,
                         onPlayEpisode: onPlayEpisode,
                         audioTracks: session.audioTracks ?? [],
                         selectedAudioTrack: session.audioTrack,
@@ -189,19 +187,16 @@ struct CargoTVOSPlayerView: View {
                     Spacer()
                     HStack {
                         Spacer()
-                        VStack(alignment: .trailing, spacing: 6) {
-                            Text("Next episode in \(autoplayCountdown) s")
-                                .font(.cargoSection)
-                            Text(nextEpisode.label)
-                                .font(.cargoMetadata)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 40)
-                        .padding(.vertical, 24)
-                        .cargoPanel(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                        Text("Next episode in \(autoplayCountdown) s")
+                            .font(.cargoSection)
+                            .padding(.horizontal, 40)
+                            .padding(.vertical, 24)
+                            .cargoPanel(in: Capsule())
                     }
                 }
-                .padding(60)
+                .padding(.horizontal, 60)
+                // Above the system's Play button, which sits in the bottom right corner.
+                .padding(.bottom, 220)
                 .allowsHitTesting(false)
             }
 
@@ -399,13 +394,6 @@ struct CargoTVOSPlayerView: View {
         }
     }
 
-    /// Menu or Cancel stops the countdown and closes the player, as today.
-    private func cancelAutoplay() {
-        autoplayStarted = false
-        autoplayCountdown = nil
-        onClose()
-    }
-
     /// Offers the next episode in the last 45 seconds, as the TV app does.
     private func updateUpNext() {
         guard nextEpisode != nil, isReady, failure == nil, let duration = controller.durationSeconds else {
@@ -600,21 +588,19 @@ struct CargoTVOSPlayerView: View {
 }
 
 /// `AVPlayerViewController` with no Cargo controls drawn over it. Next
-/// Episode and Cancel are system contextual actions. All Subtitles is a
+/// Episode is a system contextual action, and Back stops its countdown. All Subtitles is a
 /// transport bar item and Audio a transport bar menu. Episodes is a tab in
 /// the info panel.
 private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
     let playback: CargoTVOSPlayerController
     let nextEpisodeTitle: String?
-    let showsCancel: Bool
     /// The Skip Intro, Skip Credits or Next Episode button of the markers (#334), or nil.
     let skipButtonTitle: String?
     let onSkip: () -> Void
     let episodes: [CargoEpisodeKey]
     let currentEpisode: CargoEpisodeKey?
     let onPlayNext: () -> Void
-    let onCancel: () -> Void
     let onPlayEpisode: (CargoEpisodeKey) -> Void
     /// The audio tracks of the file, when the stream carries one of several.
     let audioTracks: [CargoRemoteAudioTrack]
@@ -682,11 +668,6 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
         if let nextEpisodeTitle {
             actions.append(UIAction(title: nextEpisodeTitle, image: UIImage(systemName: "forward.end.fill")) { _ in
                 onPlayNext()
-            })
-        }
-        if showsCancel {
-            actions.append(UIAction(title: "Cancel", image: UIImage(systemName: "xmark")) { _ in
-                onCancel()
             })
         }
         guard controller.contextualActions.map(\.title) != actions.map(\.title) else { return }
