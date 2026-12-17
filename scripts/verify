@@ -15,7 +15,8 @@
 # PR body with gh when PR_BODY is not set.
 #
 # The build never runs on mz's laptop. Outside CI it goes to mz-mini through
-# remote-build. CARGO_VERIFY_LOCAL=1 builds here (set by that remote command).
+# remote-build, and on mz-mini itself it builds here under build-lock.
+# CARGO_VERIFY_LOCAL=1 builds here (set by both).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -187,6 +188,17 @@ brun() { run "$@"; ((${#failures[@]} == 0)); }
 
 build() {
   if [[ -n "${CI:-}" || "${CARGO_VERIFY_LOCAL:-}" == 1 ]]; then build_here; return; fi
+  # mz-mini is the build Mac and has no remote-build: build here, one heavy build at a time.
+  if [[ "$(hostname -s)" == Mini ]]; then
+    step "build on this Mac (mz-mini)"
+    if [[ -x "$HOME/.local/bin/build-lock" ]]; then
+      CARGO_VERIFY_LOCAL=1 "$HOME/.local/bin/build-lock" "cargo verify" scripts/verify --only build ||
+        fail "build. Fix: read the output above"
+    else
+      CARGO_VERIFY_LOCAL=1 scripts/verify --only build || fail "build. Fix: read the output above"
+    fi
+    return
+  fi
   if command -v remote-build >/dev/null; then
     step "build on mz-mini (remote-build)"
     remote-build 'CARGO_VERIFY_LOCAL=1 scripts/verify --only build' || fail "build on mz-mini. Fix: read the remote-build output"
