@@ -199,26 +199,19 @@ private struct CargoTVOSFocusGlow<Artwork: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let lineWidth: CGFloat = contrast == .increased ? 6 : 4
+        let lineWidth: CGFloat = contrast == .increased ? 9 : 6
         let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.2)
         content
             .overlay {
                 artwork
                     .strokeBorder(CargoTVOSTheme.accent, lineWidth: lineWidth)
                     .opacity(isFocused ? 1 : 0)
-                    .animation(animation, value: isFocused)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .background {
-                artwork
-                    .fill(CargoTVOSTheme.accent)
-                    .blur(radius: contrast == .increased ? 14 : 22)
-                    .opacity(isFocused ? (contrast == .increased ? 0.95 : 0.7) : 0)
-                    .animation(animation, value: isFocused)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            // A shadow follows the lifted artwork. A blurred shape behind it did not show on the TV.
+            .shadow(color: CargoTVOSTheme.accent.opacity(isFocused ? 0.85 : 0), radius: isFocused ? 28 : 0)
+            .animation(animation, value: isFocused)
     }
 }
 

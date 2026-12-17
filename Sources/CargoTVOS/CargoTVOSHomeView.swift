@@ -23,16 +23,32 @@ struct CargoTVOSHomeView: View {
         model.destinations.filter { !$0.isBuiltIn || $0.isPinned || $0.id == "video" }
     }
 
+    /// A sidebar row. The section on screen takes the accent yellow.
+    @ViewBuilder
+    private func sidebarLabel(_ title: String, _ symbol: String, _ value: CargoTVOSTab) -> some View {
+        if tab == value {
+            Label(title, systemImage: symbol).foregroundStyle(CargoTVOSTheme.accent)
+        } else {
+            Label(title, systemImage: symbol)
+        }
+    }
+
     var body: some View {
         TabView(selection: $tab) {
-            Tab("Home", systemImage: "house.fill", value: .home) {
+            Tab(value: CargoTVOSTab.home) {
                 CargoTVOSShelvesView()
+            } label: {
+                sidebarLabel("Home", "house.fill", CargoTVOSTab.home)
             }
-            Tab("Discover", systemImage: "sparkles.tv.fill", value: .discover) {
+            Tab(value: CargoTVOSTab.discover) {
                 CargoTVOSDiscoverView()
+            } label: {
+                sidebarLabel("Discover", "sparkles.tv.fill", CargoTVOSTab.discover)
             }
-            Tab("Watchlist", systemImage: "bookmark.fill", value: .watchlist) {
+            Tab(value: CargoTVOSTab.watchlist) {
                 CargoTVOSWatchlistView()
+            } label: {
+                sidebarLabel("Watchlist", "bookmark.fill", CargoTVOSTab.watchlist)
             }
             Tab(value: .search, role: .search) {
                 CargoTVOSSearchView()
@@ -49,41 +65,57 @@ struct CargoTVOSHomeView: View {
             if !sidebarDestinations.isEmpty {
                 TabSection("Destinations") {
                     ForEach(sidebarDestinations) { destination in
-                        Tab(destination.name, systemImage: destination.symbol, value: CargoTVOSTab.destination(destination.id)) {
+                        Tab(value: CargoTVOSTab.destination(destination.id)) {
                             CargoTVOSDestinationTabView(summary: destination)
+                        } label: {
+                            sidebarLabel(destination.name, destination.symbol, CargoTVOSTab.destination(destination.id))
                         }
                     }
                 }
             }
             TabSection("Streaming") {
                 ForEach(model.myServices) { service in
-                    Tab(service.name, systemImage: "play.tv.fill", value: CargoTVOSTab.service(service.providerID)) {
+                    Tab(value: CargoTVOSTab.service(service.providerID)) {
                         CargoTVOSServiceView(service: service)
+                    } label: {
+                        sidebarLabel(service.name, "play.tv.fill", CargoTVOSTab.service(service.providerID))
                     }
                 }
-                Tab("Services", systemImage: "square.grid.2x2.fill", value: CargoTVOSTab.services) {
+                Tab(value: CargoTVOSTab.services) {
                     CargoTVOSServicesView()
+                } label: {
+                    sidebarLabel("Services", "square.grid.2x2.fill", CargoTVOSTab.services)
                 }
-                Tab("Networks", systemImage: "antenna.radiowaves.left.and.right", value: CargoTVOSTab.networks) {
+                Tab(value: CargoTVOSTab.networks) {
                     CargoTVOSNetworksView()
+                } label: {
+                    sidebarLabel("Networks", "antenna.radiowaves.left.and.right", CargoTVOSTab.networks)
                 }
             }
             TabSection("Library") {
-                Tab("Movies", systemImage: "film.fill", value: CargoTVOSTab.movies) {
+                Tab(value: CargoTVOSTab.movies) {
                     CargoTVOSLibraryGridView(scope: .movies)
+                } label: {
+                    sidebarLabel("Movies", "film.fill", CargoTVOSTab.movies)
                 }
-                Tab("TV Shows", systemImage: "tv.fill", value: CargoTVOSTab.shows) {
+                Tab(value: CargoTVOSTab.shows) {
                     CargoTVOSLibraryGridView(scope: .shows)
+                } label: {
+                    sidebarLabel("TV Shows", "tv.fill", CargoTVOSTab.shows)
                 }
                 ForEach(model.shelves) { shelf in
-                    Tab(shelf.name, systemImage: shelf.displaySymbol, value: CargoTVOSTab.shelf(shelf.id)) {
+                    Tab(value: CargoTVOSTab.shelf(shelf.id)) {
                         CargoTVOSLibraryGridView(scope: .shelf(shelf.id))
+                    } label: {
+                        sidebarLabel(shelf.name, shelf.displaySymbol, CargoTVOSTab.shelf(shelf.id))
                     }
                 }
             }
-            Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
+            Tab(value: CargoTVOSTab.settings) {
                 CargoTVOSSettingsView()
                     .cargoScreenBackground()
+            } label: {
+                sidebarLabel("Settings", "gearshape.fill", CargoTVOSTab.settings)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
