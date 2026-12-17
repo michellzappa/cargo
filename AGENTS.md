@@ -675,7 +675,8 @@ for an Apple TV: `CargoCompanionWaker.pressVolume` sends one Companion button pr
 saved Apple TV link, and a TV with no link answers 404. An iPhone screen gets the command and
 changes its own player level. `mute` always goes to the screen, which mutes its `AVPlayer`; the
 state reports `muted` only when it is true. The iPhone side buttons are `CargoVolumeButtons`: iOS
-gives no button event, so it reads the system volume and puts it back.
+gives no button event, so it reads the system volume and puts it back. The iPhone remote has no on-screen
+volume buttons, and no app has a sleep timer button (`cargoctl` sets one).
 
 ## Title logic
 

@@ -538,13 +538,17 @@ struct CargoPersonStrip: View {
     var previewLimit: Int = 12
     var seeAllTitle: String? = nil
     var allSections: [CargoTitleCreditSection]? = nil
+    /// False inside a foldout, which already shows the name.
+    var showsTitle = true
 
     var body: some View {
         if !members.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(title)
-                        .font(.headline)
+                    if showsTitle {
+                        Text(title)
+                            .font(.headline)
+                    }
                     Spacer()
                     if members.count > previewLimit {
                         NavigationLink("See All") {

@@ -135,19 +135,17 @@ struct CargoTitleTriviaPage: View {
 /// The Connections page: one section per IMDb category (Follows, Followed by, References, and so on).
 /// A tap on a connected title opens its title page.
 struct CargoTitleConnectionsPage<TitlePage: View>: View {
-    @Environment(CargoClientModel.self) private var model
     let connections: CargoTitleConnections
     @ViewBuilder let titlePage: (CargoIMDbLiteSearchHit) -> TitlePage
 
     @State private var openingID: String?
-    @State private var openedHit: CargoIMDbLiteSearchHit?
 
     var body: some View {
         List {
             ForEach(connections.groups) { group in
                 Section(group.name) {
                     ForEach(group.items) { item in
-                        row(item)
+                        CargoConnectionRow(item: item, openingID: $openingID)
                     }
                 }
             }
@@ -157,17 +155,18 @@ struct CargoTitleConnectionsPage<TitlePage: View>: View {
         }
         .navigationTitle(CargoTitleSubpage.connections.title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: Binding(
-            get: { openedHit != nil },
-            set: { if !$0 { openedHit = nil } }
-        )) {
-            if let openedHit { titlePage(openedHit) }
-        }
+        .modifier(CargoConnectionOpener(openingID: $openingID, titlePage: titlePage))
     }
+}
 
-    private func row(_ item: CargoConnectionItem) -> some View {
+/// One connected title. A tap sets `openingID`, and `CargoConnectionOpener` opens it.
+struct CargoConnectionRow: View {
+    let item: CargoConnectionItem
+    @Binding var openingID: String?
+
+    var body: some View {
         Button {
-            open(item)
+            openingID = item.imdbID
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -192,14 +191,32 @@ struct CargoTitleConnectionsPage<TitlePage: View>: View {
         .disabled(openingID != nil)
         .accessibilityHint("Opens the title page.")
     }
+}
 
-    /// Resolves the connected title to a Discover hit and opens it. A title that is not a movie or a show stays closed.
-    private func open(_ item: CargoConnectionItem) {
-        openingID = item.imdbID
-        Task {
-            defer { openingID = nil }
-            if let hit = try? await model.imdbLiteTitle(key: item.imdbID).searchHit { openedHit = hit }
-        }
+/// Resolves the connected title in `openingID` to a Discover hit and opens its page.
+/// A title that is not a movie or a show stays closed.
+struct CargoConnectionOpener<TitlePage: View>: ViewModifier {
+    @Environment(CargoClientModel.self) private var model
+    @Binding var openingID: String?
+    @ViewBuilder let titlePage: (CargoIMDbLiteSearchHit) -> TitlePage
+
+    @State private var openedHit: CargoIMDbLiteSearchHit?
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: openingID) {
+                guard let id = openingID else { return }
+                let hit = try? await model.imdbLiteTitle(key: id).searchHit
+                guard !Task.isCancelled else { return }
+                openingID = nil
+                openedHit = hit
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { openedHit != nil },
+                set: { if !$0 { openedHit = nil } }
+            )) {
+                if let openedHit { titlePage(openedHit) }
+            }
     }
 }
 

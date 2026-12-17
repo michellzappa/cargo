@@ -159,23 +159,6 @@ extension CargoCoordinator {
         add(CargoSoundText.volumeDown, .volume(step: -1))
         add(screen.isMuted ? CargoSoundText.unmute : CargoSoundText.mute, .mute(!screen.isMuted))
 
-        let sleep = NSMenuItem(title: screen.sleepTimer.map { "Sleep Timer: \($0.label(at: Date()))" } ?? "Sleep Timer", action: nil, keyEquivalent: "")
-        let sleepMenu = NSMenu()
-        for choice in CargoSleepTimerSetting.menuChoices {
-            let title = choice == .endOfItem && screen.season == nil ? "End of this movie" : choice.title
-            sleepMenu.addItem(CargoClosureMenuItem(title: title) { [weak self] in
-                self?.runPlayerAction(.sleepTimer(choice), on: screen)
-            })
-        }
-        if screen.sleepTimer != nil {
-            sleepMenu.addItem(.separator())
-            sleepMenu.addItem(CargoClosureMenuItem(title: "Turn Off") { [weak self] in
-                self?.runPlayerAction(.sleepTimer(.off), on: screen)
-            })
-        }
-        sleep.submenu = sleepMenu
-        items.append(sleep)
-
         if !screen.subtitleTracks.isEmpty {
             let tracks: [(String, String?)] = [("Off", nil)] + screen.subtitleTracks.map { ($0.label, $0.id) }
             items.append(trackMenu("Subtitles", tracks: tracks, selectedID: screen.subtitleTrackID) { [weak self] id in
