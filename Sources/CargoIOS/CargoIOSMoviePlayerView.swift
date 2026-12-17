@@ -528,20 +528,16 @@ struct CargoIOSMoviePlayerView: View {
     private func subtitleMenu(_ group: AVMediaSelectionGroup?) -> some View {
         Menu {
             if let group {
-                Button { chooseSubtitlePreference(.system) } label: {
-                    subtitlePreferenceLabel("System default", selected: subtitlePreference == .system)
+                CargoMenuChoice(title: "System default", isSelected: subtitlePreference == .system) {
+                    chooseSubtitlePreference(.system)
                 }
-                Button { chooseSubtitlePreference(.off) } label: {
-                    subtitlePreferenceLabel("Off", selected: subtitlePreference == .off)
-                }
-                .disabled(!group.allowsEmptySelection)
+                CargoMenuChoice(title: "Off", isSelected: subtitlePreference == .off) { chooseSubtitlePreference(.off) }
+                    .disabled(!group.allowsEmptySelection)
                 ForEach(CargoSubtitleChoice.make(names: subtitleNames, selectedID: selectedSubtitle)) { choice in
-                    Button { selectSubtitle(trackID: choice.id) } label: {
-                        subtitlePreferenceLabel(
-                            [choice.title, choice.detail].compactMap { $0 }.joined(separator: CargoSubtitleFiles.nameSeparator),
-                            selected: choice.isSelected && subtitlePreference != .system
-                        )
-                    }
+                    CargoMenuChoice(
+                        title: [choice.title, choice.detail].compactMap { $0 }.joined(separator: CargoSubtitleFiles.nameSeparator),
+                        isSelected: choice.isSelected && subtitlePreference != .system
+                    ) { selectSubtitle(trackID: choice.id) }
                 }
             }
             if canSearchSubtitles {
@@ -609,35 +605,29 @@ struct CargoIOSMoviePlayerView: View {
             if let tracks = session.audioTracks {
                 Menu(CargoAudioTracks.menuTitle, systemImage: CargoAudioTracks.symbol) {
                     ForEach(tracks) { track in
-                        Button {
+                        CargoMenuChoice(title: track.label, isSelected: session.audioTrack == track.id) {
                             useAudio(track: track.id)
-                        } label: {
-                            subtitlePreferenceLabel(track.label, selected: session.audioTrack == track.id)
                         }
                     }
                 }
             } else if let audioGroup, audioGroup.options.count > 1 {
                 Menu(CargoAudioTracks.menuTitle, systemImage: CargoAudioTracks.symbol) {
                     ForEach(audioGroup.options, id: \.self) { option in
-                        Button {
+                        CargoMenuChoice(title: option.displayName, isSelected: selectedAudio == option) {
                             player?.currentItem?.select(option, in: audioGroup)
                             selectedAudio = option
                             controlActivity += 1
-                        } label: {
-                            subtitlePreferenceLabel(option.displayName, selected: selectedAudio == option)
                         }
                     }
                 }
             }
             Menu("Playback Speed", systemImage: "speedometer") {
                 ForEach([Float(0.5), 1, 1.25, 1.5, 2], id: \.self) { speed in
-                    Button {
+                    CargoMenuChoice(title: "\(speed.formatted())×", isSelected: playbackSpeed == speed) {
                         playbackSpeed = speed
                         player?.defaultRate = speed
                         if isPlaying { player?.rate = speed }
                         controlActivity += 1
-                    } label: {
-                        subtitlePreferenceLabel("\(speed.formatted())×", selected: playbackSpeed == speed)
                     }
                 }
             }
@@ -950,15 +940,6 @@ struct CargoIOSMoviePlayerView: View {
                 return
             }
             item.select(option, in: group)
-        }
-    }
-
-    @ViewBuilder
-    private func subtitlePreferenceLabel(_ title: String, selected: Bool) -> some View {
-        if selected {
-            Label(title, systemImage: "checkmark")
-        } else {
-            Text(title)
         }
     }
 

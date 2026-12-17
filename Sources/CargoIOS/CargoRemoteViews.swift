@@ -177,19 +177,19 @@ struct CargoMiniPlayer: View {
             .accessibilityLabel("Now playing on \(player.screenName)")
             .accessibilityHint("Opens the remote")
 
-            if player.status == .loading {
+            if model.status(of: player) == .loading {
                 ProgressView()
             } else {
                 Button {
                     haptic.play(.tap)
-                    Task { await model.command(player.status == .playing ? .pause : .resume, to: player) }
+                    Task { await model.togglePlayPause(player) }
                 } label: {
-                    Image(systemName: player.status == .playing ? "pause.fill" : "play.fill")
+                    Image(systemName: model.status(of: player) == .playing ? "pause.fill" : "play.fill")
                         .font(.title3)
                         .frame(width: 40, height: 36)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(player.status == .playing ? "Pause" : "Play")
+                .accessibilityLabel(model.status(of: player) == .playing ? "Pause" : "Play")
             }
         }
         .padding(.horizontal, 12)
@@ -322,6 +322,8 @@ struct CargoRemoteSheet: View {
     @State private var subtitleSearchScreen: CargoRemotePlayerState?
     /// The title that the selected screen plays, for the cast, trivia and connections foldouts (cargo#526).
     @State private var loadedTitle: CargoIMDbLiteTitle?
+    /// The open foldout. The poster gets small while one is open.
+    @State private var openFold: CargoNowPlayingFold?
     /// False while a pushed page covers Now Playing. The sheet then stays open when playback stops.
     @State private var isRootShown = true
 
@@ -344,14 +346,21 @@ struct CargoRemoteSheet: View {
         NavigationStack(path: $path) {
             VStack(spacing: 20) {
                 if let playing {
-                    ScrollView(.vertical) {
-                        VStack(spacing: 20) {
-                            screenMenu(playing)
-                            content(playing)
+                    // The page fits the screen: the poster takes the room that the controls leave.
+                    // It scrolls only on a screen too short for the controls, as in landscape.
+                    GeometryReader { space in
+                        ScrollView(.vertical) {
+                            VStack(spacing: 16) {
+                                screenMenu(playing)
+                                content(playing)
+                                Spacer(minLength: 0).layoutPriority(-1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: max(space.size.height, openFold == nil ? 540 : 680))
                         }
-                        .frame(maxWidth: .infinity)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollIndicators(.hidden)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
                 } else if let player {
                     if model.activePlayers.count > 1 { screenMenu(player) }
                     idleContent(player)
@@ -400,6 +409,8 @@ struct CargoRemoteSheet: View {
                 CargoVolumeButtons { changeVolume($0, playing) }
                     .frame(width: 1, height: 1)
                     .opacity(0.02)
+                    // Off the screen: its slider draws larger than its frame and showed as a gray dot.
+                    .offset(x: -3000, y: -3000)
                     .accessibilityHidden(true)
             }
         }
@@ -537,11 +548,13 @@ struct CargoRemoteSheet: View {
         let destination = model.nowPlayingDestination(for: player)
         let header = VStack(spacing: 4) {
             CargoPosterImage(urlString: model.posterURL(for: player), cornerRadius: 12)
-                .frame(height: 300)
+                .frame(minHeight: 72, maxHeight: openFold == nil ? 340 : 110)
             HStack(spacing: 4) {
                 Text(player.title ?? "Now Playing")
                     .font(.title3.weight(.semibold))
                     .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if destination != nil {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
@@ -569,7 +582,7 @@ struct CargoRemoteSheet: View {
         transportRow(player)
         toolRow(player)
         if let loadedTitle {
-            CargoNowPlayingFolds(title: loadedTitle)
+            CargoNowPlayingFolds(title: loadedTitle, openFold: $openFold)
         }
     }
 
@@ -582,17 +595,17 @@ struct CargoRemoteSheet: View {
             Spacer()
             Button {
                 haptic.play(.tap)
-                Task { await model.command(player.status == .playing ? .pause : .resume, to: player) }
+                Task { await model.togglePlayPause(player) }
             } label: {
-                if player.status == .loading {
+                if model.status(of: player) == .loading {
                     ProgressView().frame(width: 64, height: 64)
                 } else {
-                    Image(systemName: player.status == .playing ? "pause.circle.fill" : "play.circle.fill")
+                    Image(systemName: model.status(of: player) == .playing ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 64))
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(player.status == .playing ? "Pause" : "Play")
+            .accessibilityLabel(model.status(of: player) == .playing ? "Pause" : "Play")
             Spacer()
             transport("goforward.30", "Forward 30 seconds") { .skip(seconds: 30) }
             Spacer()
@@ -656,6 +669,7 @@ struct CargoRemoteSheet: View {
     /// A video has no TMDB or IMDb title, so it shows no foldouts.
     private func loadTitle() async {
         loadedTitle = nil
+        openFold = nil
         guard model.isConnected, let id = player?.libraryItemID,
               let item = model.snapshot?.library.first(where: { $0.id == id }),
               item.kind != .video, let key = item.personalTitle?.key,
@@ -715,16 +729,12 @@ struct CargoRemoteSheet: View {
 
     private func subtitleMenu(_ player: CargoRemotePlayerState) -> some View {
         Menu {
-            Button {
+            CargoMenuChoice(title: "Off", isSelected: player.subtitleTrackID == nil) {
                 send(.setSubtitle(trackID: nil), player)
-            } label: {
-                Label("Off", systemImage: player.subtitleTrackID == nil ? "checkmark" : "")
             }
             ForEach(player.subtitleTracks) { track in
-                Button {
+                CargoMenuChoice(title: track.label, isSelected: player.subtitleTrackID == track.id) {
                     send(.setSubtitle(trackID: track.id), player)
-                } label: {
-                    Label(track.label, systemImage: player.subtitleTrackID == track.id ? "checkmark" : "")
                 }
             }
             if player.libraryItemID.map(CargoSubtitleSearch.canSearch(libraryItemID:)) == true {
@@ -743,10 +753,8 @@ struct CargoRemoteSheet: View {
     private func audioMenu(_ player: CargoRemotePlayerState) -> some View {
         Menu {
             ForEach(player.audioTracks) { track in
-                Button {
+                CargoMenuChoice(title: track.label, isSelected: player.audioTrackID == track.id) {
                     send(.setAudio(trackID: track.id), player)
-                } label: {
-                    Label(track.label, systemImage: player.audioTrackID == track.id ? "checkmark" : "")
                 }
             }
         } label: {

@@ -78,6 +78,8 @@ final class CargoClientModel {
     private var sessionTarget: CargoPlayTarget?
     @ObservationIgnored private var playerSyncDates: [UUID: Date] = [:]
     @ObservationIgnored private var seekOverrides: [UUID: (seconds: Double, date: Date)] = [:]
+    /// The play state shown right after a tap on Play or Pause, per screen.
+    private var playOverrides: [UUID: CargoPlayPauseOverride] = [:]
     @ObservationIgnored private var fastPollUntil = Date.distantPast
     @ObservationIgnored private var shortcutSignature: Int?
     @ObservationIgnored private var playerErrorTask: Task<Void, Never>?
@@ -1358,8 +1360,12 @@ final class CargoClientModel {
             base = override.seconds
             from = override.date
         }
+        var playing = player.status == .playing
+        if let tap = playOverrides[player.screenID] {
+            (base, from, playing) = (tap.position, tap.date, tap.status == .playing)
+        }
         var value = base
-        if player.status == .playing { value += max(0, date.timeIntervalSince(from)) }
+        if playing { value += max(0, date.timeIntervalSince(from)) }
         if let duration = player.durationSeconds { value = min(value, duration) }
         return max(0, value)
     }
@@ -1379,7 +1385,12 @@ final class CargoClientModel {
             }
             commandNotices.watch(command)
             fastPollUntil = Date().addingTimeInterval(20)
-            if case .seek(let seconds) = action { seekOverrides[screenID] = (seconds, Date()) }
+            if case .seek(let seconds) = action {
+                seekOverrides[screenID] = (seconds, Date())
+                if let tap = playOverrides[screenID] {
+                    playOverrides[screenID] = CargoPlayPauseOverride(status: tap.status, position: seconds, date: Date())
+                }
+            }
             try? await Task.sleep(for: .milliseconds(500))
             if let fresh = try? await api.snapshot() { updateSnapshot(fresh) }
             return true
@@ -1441,6 +1452,24 @@ final class CargoClientModel {
 
     func command(_ action: CargoRemotePlayerAction, to player: CargoRemotePlayerState) async {
         await sendPlayerCommand(action, to: player.screenID, name: player.screenName)
+    }
+
+    /// The play state a remote shows for a screen. A tap on Play or Pause shows at once.
+    func status(of player: CargoRemotePlayerState) -> CargoRemotePlayerStatus {
+        playOverrides[player.screenID]?.status ?? player.status
+    }
+
+    func togglePlayPause(_ player: CargoRemotePlayerState) async {
+        let screenID = player.screenID
+        let pauses = status(of: player) == .playing
+        let tap = CargoPlayPauseOverride(status: pauses ? .paused : .playing, position: position(of: player), date: Date())
+        playOverrides[screenID] = tap
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(CargoPlayPauseOverride.lifetime))
+            if self?.playOverrides[screenID] == tap { self?.playOverrides[screenID] = nil }
+        }
+        let sent = await sendPlayerCommand(pauses ? .pause : .resume, to: screenID, name: player.screenName)
+        if !sent, playOverrides[screenID] == tap { playOverrides[screenID] = nil }
     }
 
     private func showPlayerError(_ message: String) {
@@ -1532,6 +1561,9 @@ final class CargoClientModel {
         let now = Date()
         for player in value.players where previous[player.screenID] != player {
             playerSyncDates[player.screenID] = now
+        }
+        for player in value.players where playOverrides[player.screenID]?.isDone(reported: player.status, now: now) == true {
+            playOverrides[player.screenID] = nil
         }
         snapshot = value
         refreshShortcutParameters(for: value)

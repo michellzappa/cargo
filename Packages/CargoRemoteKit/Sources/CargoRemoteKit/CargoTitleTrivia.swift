@@ -101,6 +101,31 @@ public struct CargoTriviaSection: Equatable, Identifiable, Sendable {
     }
 }
 
+/// Which spoilers of a Trivia page the person can read: one at a time, or every one.
+public struct CargoSpoilerReveal: Equatable, Sendable {
+    public private(set) var showsAll = false
+    private var shown: Set<String> = []
+
+    public init() {}
+
+    public func isHidden(_ item: CargoTriviaItem) -> Bool {
+        item.isSpoiler && !showsAll && !shown.contains(item.id)
+    }
+
+    public mutating func show(_ item: CargoTriviaItem) {
+        shown.insert(item.id)
+    }
+
+    /// Show All Spoilers, or Hide Spoilers, which also hides the ones shown one by one.
+    public mutating func toggleAll() {
+        showsAll.toggle()
+        if !showsAll { shown = [] }
+    }
+
+    public var toggleTitle: String { showsAll ? CargoTitleSubpage.hideSpoilers : CargoTitleSubpage.showAllSpoilers }
+    public var toggleSymbol: String { showsAll ? "eye.slash" : "eye" }
+}
+
 /// The body of `/v1/titles/trivia`.
 public struct CargoTitleTriviaRequest: Codable, Equatable, Sendable {
     public let imdbID: String

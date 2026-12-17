@@ -373,14 +373,8 @@ struct CargoIMDbLiteBrowseView: View {
                         ForEach(browser.networkCountries) { country in
                             Section(country.name) {
                                 ForEach(country.networks) { network in
-                                    Button {
+                                    CargoMenuChoice(title: network.name, isSelected: browser.source == network.source) {
                                         selectSource(network.source)
-                                    } label: {
-                                        if browser.source == network.source {
-                                            Label(network.name, systemImage: "checkmark")
-                                        } else {
-                                            Text(network.name)
-                                        }
                                     }
                                 }
                             }
@@ -414,13 +408,7 @@ struct CargoIMDbLiteBrowseView: View {
 
     @ViewBuilder
     private func sourceButton(_ item: CargoDiscoverSourceItem) -> some View {
-        Button { selectSource(item.source) } label: {
-            if item.isSelected {
-                Label(item.title, systemImage: "checkmark")
-            } else {
-                Text(item.title)
-            }
-        }
+        CargoMenuChoice(title: item.title, isSelected: item.isSelected) { selectSource(item.source) }
     }
 
     private var filtersMenu: some View {

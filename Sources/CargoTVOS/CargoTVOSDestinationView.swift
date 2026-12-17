@@ -149,14 +149,8 @@ struct CargoTVOSDestinationPageView: View {
                     if !browser.availableSorts.isEmpty {
                         Menu {
                             ForEach(browser.availableSorts) { sort in
-                                Button {
+                                CargoMenuChoice(title: sort.label, isSelected: browser.sort == sort.id) {
                                     browser.setSort(sort.id)
-                                } label: {
-                                    if browser.sort == sort.id {
-                                        Label(sort.label, systemImage: "checkmark")
-                                    } else {
-                                        Text(sort.label)
-                                    }
                                 }
                             }
                         } label: {

@@ -15,6 +15,7 @@ struct CargoVolumeButtons: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MPVolumeView {
         let view = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        view.clipsToBounds = true
         context.coordinator.onStep = onStep
         context.coordinator.start(view)
         return view

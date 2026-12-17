@@ -114,12 +114,8 @@ struct CargoAddSeriesPickerView: View {
                 if !picker.isSearching {
                     Menu {
                         ForEach(CargoAddSeriesPicker.sources, id: \.self) { source in
-                            Button { picker.select(source) } label: {
-                                if source == picker.source {
-                                    Label(CargoDiscoverBrowser.sourceTitle(source), systemImage: "checkmark")
-                                } else {
-                                    Text(CargoDiscoverBrowser.sourceTitle(source))
-                                }
+                            CargoMenuChoice(title: CargoDiscoverBrowser.sourceTitle(source), isSelected: source == picker.source) {
+                                picker.select(source)
                             }
                         }
                     } label: {
