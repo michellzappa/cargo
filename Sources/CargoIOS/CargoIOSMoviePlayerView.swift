@@ -603,21 +603,9 @@ struct CargoIOSMoviePlayerView: View {
         }
     }
 
-    /// Sleep timer and Send to for this local player.
+    /// Audio and Send to for this local player.
     private var moreMenu: some View {
         Menu {
-            Menu {
-                ForEach(CargoSleepTimerSetting.menuChoices, id: \.self) { choice in
-                    Button(choice == .endOfItem ? (session.season == nil ? "End of this movie" : choice.title) : choice.title) {
-                        sleepTimer = CargoSleepTimer(choice, now: Date())
-                    }
-                }
-                if sleepTimer != nil {
-                    Button("Turn Off", role: .destructive) { sleepTimer = nil }
-                }
-            } label: {
-                Label(sleepTimer?.label(at: Date()) ?? "Sleep Timer", systemImage: "moon.zzz")
-            }
             if let tracks = session.audioTracks {
                 Menu(CargoAudioTracks.menuTitle, systemImage: CargoAudioTracks.symbol) {
                     ForEach(tracks) { track in

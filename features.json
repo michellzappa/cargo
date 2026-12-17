@@ -901,12 +901,12 @@
       "name": "Sleep timer",
       "area": "Playback",
       "surfaces": {
-        "mac": "ships",
+        "mac": "no",
         "ios": "ships",
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "The Apple TV player has no button for it: set it from the iPhone or Mac remote, or cargoctl."
+      "notes": "No app has a button for it. cargoctl player <screen> sleep sets it, and the iPhone and Apple TV screens run it."
     },
     {
       "id": "play-recovery",
@@ -1020,11 +1020,11 @@
         "tv": "ships",
         "cli": "ships"
       },
-      "notes": "Volume up and down are presses that the resident sends to a linked Apple TV. Mute mutes the Cargo player of the screen. The iPhone side buttons work while the remote shows a playing screen."
+      "notes": "Volume up and down are presses that the resident sends to a linked Apple TV. Mute mutes the Cargo player of the screen. On the iPhone remote the side buttons change the volume while it shows a playing screen, and it has no on-screen volume buttons."
     },
     {
       "id": "remote-now-playing-cast",
-      "name": "Now Playing shows the cast of the playing title",
+      "name": "Now Playing shows cast, trivia and connections of the playing title",
       "area": "Remote control and screens",
       "surfaces": {
         "mac": "no",
@@ -1032,8 +1032,8 @@
         "tv": "no",
         "cli": "no"
       },
-      "owner": "CargoTitlePresentation (CargoShared)",
-      "notes": "Series cast for an episode: the resident has no per-episode cast. A tap opens the person page."
+      "owner": "CargoTitlePresentation (CargoShared), CargoNowPlayingFolds",
+      "notes": "Foldout rows under the controls, closed at first. Cast, trivia and connections are for the whole movie or series: the resident has no per-episode data. Trivia spoilers stay on the Trivia page, hidden until a tap."
     },
     {
       "id": "remote-tv-default",

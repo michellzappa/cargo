@@ -320,8 +320,8 @@ struct CargoRemoteSheet: View {
     @State private var haptic = CargoHapticPulse()
     /// The screen whose file the subtitle search sheet searches (cargo#523).
     @State private var subtitleSearchScreen: CargoRemotePlayerState?
-    /// Cast and crew of the title that the selected screen plays (cargo#526).
-    @State private var credits: [CargoTitleCreditSection] = []
+    /// The title that the selected screen plays, for the cast, trivia and connections foldouts (cargo#526).
+    @State private var loadedTitle: CargoIMDbLiteTitle?
     /// False while a pushed page covers Now Playing. The sheet then stays open when playback stops.
     @State private var isRootShown = true
 
@@ -343,21 +343,17 @@ struct CargoRemoteSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 20) {
-                let active = model.activePlayers
-                if active.count > 1 {
-                    Picker("Screen", selection: $selectedID) {
-                        ForEach(active) { Text($0.screenName).tag($0.screenID) }
-                    }
-                    .pickerStyle(.segmented)
-                }
-                if let player, active.contains(where: { $0.screenID == player.screenID }) {
+                if let playing {
                     ScrollView(.vertical) {
-                        VStack(spacing: 20) { content(player) }
-                            .frame(maxWidth: .infinity)
+                        VStack(spacing: 20) {
+                            screenMenu(playing)
+                            content(playing)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    stopButton(player)
                 } else if let player {
+                    if model.activePlayers.count > 1 { screenMenu(player) }
                     idleContent(player)
                 } else {
                     Text("Nothing is playing.")
@@ -426,7 +422,7 @@ struct CargoRemoteSheet: View {
             }
         }
         .onDisappear { model.remoteSheetOpen = false }
-        .task(id: player?.libraryItemID) { await loadCredits() }
+        .task(id: player?.libraryItemID) { await loadTitle() }
         .onChange(of: model.activePlayers.isEmpty) { _, empty in
             if empty, model.frontTargetScreen == nil, path.isEmpty, isRootShown { dismiss() }
         }
@@ -489,12 +485,59 @@ struct CargoRemoteSheet: View {
         }
     }
 
+    /// The screen this sheet controls. Its menu switches screen, sends the title to another screen
+    /// and continues it on this device.
+    private func screenMenu(_ player: CargoRemotePlayerState) -> some View {
+        Menu {
+            let active = model.activePlayers
+            if active.count > 1 {
+                Picker("Screen", selection: $selectedID) {
+                    ForEach(active) { Text($0.screenName).tag($0.screenID) }
+                }
+            }
+            if playing != nil {
+                let targets = model.handoffTargets(from: player)
+                if !targets.isEmpty {
+                    Section("Send to") {
+                        ForEach(targets) { screen in
+                            Button(screen.name, systemImage: "tv") {
+                                haptic.play(.tap)
+                                Task { await model.move(player, to: screen) }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button("Continue Here", systemImage: model.deviceSymbol) {
+                        haptic.play(.tap)
+                        dismiss()
+                        model.continueHere(player)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "tv")
+                Text(player.screenName).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.quaternary, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .tint(.primary)
+        .accessibilityLabel("Screen: \(player.screenName)")
+    }
+
     @ViewBuilder
     private func content(_ player: CargoRemotePlayerState) -> some View {
         let destination = model.nowPlayingDestination(for: player)
         let header = VStack(spacing: 4) {
             CargoPosterImage(urlString: model.posterURL(for: player), cornerRadius: 12)
-                .frame(height: 260)
+                .frame(height: 300)
             HStack(spacing: 4) {
                 Text(player.title ?? "Now Playing")
                     .font(.title3.weight(.semibold))
@@ -507,9 +550,11 @@ struct CargoRemoteSheet: View {
                 }
             }
             .padding(.top, 8)
-            Text(subtitle(player))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            if let season = player.season, let episode = player.episode {
+                Text(CargoEpisodeCode.text(season: season, episode: episode))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
         if let destination {
             NavigationLink(value: destination) {
@@ -521,8 +566,20 @@ struct CargoRemoteSheet: View {
             header
         }
         scrubber(player)
-        HStack(spacing: 36) {
+        transportRow(player)
+        toolRow(player)
+        if let loadedTitle {
+            CargoNowPlayingFolds(title: loadedTitle)
+        }
+    }
+
+    /// Stop and Next Episode sit at the ends, dimmed, so the three play controls lead.
+    private func transportRow(_ player: CargoRemotePlayerState) -> some View {
+        HStack(spacing: 0) {
+            sideTransport("stop.fill", "Stop") { send(.stop, player) }
+            Spacer()
             transport("gobackward.10", "Back 10 seconds") { .skip(seconds: -10) }
+            Spacer()
             Button {
                 haptic.play(.tap)
                 Task { await model.command(player.status == .playing ? .pause : .resume, to: player) }
@@ -536,67 +593,74 @@ struct CargoRemoteSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(player.status == .playing ? "Pause" : "Play")
+            Spacer()
             transport("goforward.30", "Forward 30 seconds") { .skip(seconds: 30) }
-        }
-        soundButtons(player)
-        HStack(spacing: 12) {
-            subtitleMenu(player)
-            if !player.audioTracks.isEmpty { audioMenu(player) }
-            if player.season != nil {
-                Button("Next Episode", systemImage: "forward.end.fill") {
-                    haptic.play(.tap)
-                    Task { await model.command(.nextEpisode, to: player) }
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .controlSize(.regular)
-        HStack(spacing: 12) {
-            sleepMenu(player)
-            moveMenu(player)
-            Button("Continue Here", systemImage: "iphone") {
-                haptic.play(.tap)
-                dismiss()
-                model.continueHere(player)
-            }
-            .buttonStyle(.bordered)
-        }
-        if let cast = credits.first {
-            CargoPersonStrip(
-                title: cast.title,
-                members: cast.members,
-                seeAllTitle: player.title,
-                allSections: credits
-            )
+            Spacer()
+            // A movie has no next episode. The space stays, so play stays in the middle.
+            sideTransport("forward.end.fill", "Next Episode") { send(.nextEpisode, player) }
+                .opacity(player.season == nil ? 0 : 1)
+                .disabled(player.season == nil)
+                .accessibilityHidden(player.season == nil)
         }
     }
 
-    /// Stop stays below the scrolling content, so the cast never pushes it off the screen.
-    private func stopButton(_ player: CargoRemotePlayerState) -> some View {
-        Button("Stop", systemImage: "stop.fill", role: .destructive) {
+    private func toolRow(_ player: CargoRemotePlayerState) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            subtitleMenu(player).frame(maxWidth: .infinity)
+            if !player.audioTracks.isEmpty {
+                audioMenu(player).frame(maxWidth: .infinity)
+            }
+            Button {
+                send(.mute(!player.isMuted), player)
+            } label: {
+                toolLabel(
+                    player.isMuted ? CargoSoundText.unmute : CargoSoundText.mute,
+                    player.isMuted ? "speaker.slash.fill" : "speaker.fill"
+                )
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+        }
+        .tint(.primary)
+    }
+
+    private func toolLabel(_ title: String, _ icon: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.title3)
+                .frame(height: 26)
+                .foregroundStyle(.primary)
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(minWidth: 64)
+        .contentShape(Rectangle())
+    }
+
+    private func sideTransport(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button {
             haptic.play(.tap)
-            Task { await model.command(.stop, to: player) }
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 22))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 52)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
-    /// A video has no TMDB or IMDb title, so it shows no cast.
-    private func loadCredits() async {
-        credits = []
+    /// A video has no TMDB or IMDb title, so it shows no foldouts.
+    private func loadTitle() async {
+        loadedTitle = nil
         guard model.isConnected, let id = player?.libraryItemID,
               let item = model.snapshot?.library.first(where: { $0.id == id }),
               item.kind != .video, let key = item.personalTitle?.key,
               let title = try? await model.imdbLiteTitle(key: key), !Task.isCancelled else { return }
-        credits = CargoTitlePresentation(title: title).creditSections
-    }
-
-    private func subtitle(_ player: CargoRemotePlayerState) -> String {
-        var parts: [String] = []
-        if let season = player.season, let episode = player.episode {
-            parts.append(CargoEpisodeCode.text(season: season, episode: episode))
-        }
-        parts.append(player.screenName)
-        return parts.joined(separator: " · ")
+        loadedTitle = title
     }
 
     private func transport(_ icon: String, _ label: String, _ action: () -> CargoRemotePlayerAction) -> some View {
@@ -609,20 +673,6 @@ struct CargoRemoteSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-
-    private func soundButtons(_ player: CargoRemotePlayerState) -> some View {
-        HStack(spacing: 12) {
-            Button(CargoSoundText.volumeDown, systemImage: "speaker.minus.fill") { changeVolume(-1, player) }
-                .labelStyle(.iconOnly)
-            Button(
-                player.isMuted ? CargoSoundText.unmute : CargoSoundText.mute,
-                systemImage: player.isMuted ? "speaker.slash.fill" : "speaker.fill"
-            ) { send(.mute(!player.isMuted), player) }
-            Button(CargoSoundText.volumeUp, systemImage: "speaker.plus.fill") { changeVolume(1, player) }
-                .labelStyle(.iconOnly)
-        }
-        .buttonStyle(.bordered)
     }
 
     /// A volume press also ends a mute, as it does on a TV remote.
@@ -685,9 +735,9 @@ struct CargoRemoteSheet: View {
                 }
             }
         } label: {
-            Label("Subtitles", systemImage: "captions.bubble")
+            toolLabel("Subtitles", "captions.bubble")
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
     }
 
     private func audioMenu(_ player: CargoRemotePlayerState) -> some View {
@@ -700,45 +750,9 @@ struct CargoRemoteSheet: View {
                 }
             }
         } label: {
-            Label("Audio", systemImage: "waveform")
+            toolLabel("Audio", "waveform")
         }
-        .buttonStyle(.bordered)
-    }
-
-    private func sleepMenu(_ player: CargoRemotePlayerState) -> some View {
-        Menu {
-            ForEach(CargoSleepTimerSetting.menuChoices, id: \.self) { choice in
-                Button(choice == .endOfItem ? (player.season == nil ? "End of this movie" : choice.title) : choice.title) {
-                    send(.sleepTimer(choice), player)
-                }
-            }
-            if player.sleepTimer != nil {
-                Button("Turn Off", role: .destructive) { send(.sleepTimer(.off), player) }
-            }
-        } label: {
-            TimelineView(.periodic(from: .now, by: 10)) { context in
-                Label(player.sleepTimer?.label(at: context.date) ?? "Sleep Timer", systemImage: "moon.zzz")
-            }
-        }
-        .buttonStyle(.bordered)
-    }
-
-    @ViewBuilder
-    private func moveMenu(_ player: CargoRemotePlayerState) -> some View {
-        let targets = model.handoffTargets(from: player)
-        if !targets.isEmpty {
-            Menu {
-                ForEach(targets) { screen in
-                    Button(screen.name, systemImage: "tv") {
-                        haptic.play(.tap)
-                        Task { await model.move(player, to: screen) }
-                    }
-                }
-            } label: {
-                Label("Send to", systemImage: "arrow.right.circle")
-            }
-            .buttonStyle(.bordered)
-        }
+        .buttonStyle(.plain)
     }
 
     private func send(_ action: CargoRemotePlayerAction, _ player: CargoRemotePlayerState) {
