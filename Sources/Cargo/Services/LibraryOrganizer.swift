@@ -34,7 +34,10 @@ enum LibraryOrganizer {
 
     /// `shelf` replaces the built-in Movies or TV Shows folder. The layout inside
     /// stays the same. A shelf that does not take this kind of media is ignored.
-    static func preview(for fileName: String, settings: CargoSettings, shelf: CargoShelf? = nil) -> LibrarySortPreview {
+    /// An episode goes into the folder in `existingShows` that holds the same series, when exactly one does.
+    static func preview(
+        for fileName: String, settings: CargoSettings, shelf: CargoShelf? = nil, existingShows: [LibraryItem] = []
+    ) -> LibrarySortPreview {
         let safeName = safeFilename(fileName)
         let extensionName = URL(fileURLWithPath: safeName).pathExtension.lowercased()
 
@@ -57,10 +60,15 @@ enum LibraryOrganizer {
             }
 
             let seasonName = String(format: "Season %02d", episode.season)
-            let renamedFile = "\(showName) - \(episode.marker)\(fileExtension(of: safeName))"
+            let base = shelf.flatMap { $0.media.accepts(.show) ? $0.folderName : nil } ?? settings.tvShowsDirectoryName
+            let folders = existingShows
+                .filter { $0.kind == .show && ($0.relativePath as NSString).deletingLastPathComponent == base }
+                .map { (name: ($0.relativePath as NSString).lastPathComponent, title: $0.title, year: $0.year) }
+            let folderName = existingShowFolder(for: showName, in: folders) ?? showName
+            let renamedFile = "\(folderName) - \(episode.marker)\(fileExtension(of: safeName))"
             let relativePath = [
-                shelf.flatMap { $0.media.accepts(.show) ? $0.folderName : nil } ?? settings.tvShowsDirectoryName,
-                showName,
+                base,
+                folderName,
                 seasonName,
                 renamedFile
             ].joined(separator: "/")
@@ -89,6 +97,20 @@ enum LibraryOrganizer {
             relativePath: "\(shelf.flatMap { $0.media.accepts(.movie) ? $0.folderName : nil } ?? settings.moviesDirectoryName)/\(renamedFile)",
             explanation: "Video file without a TV episode marker; release metadata will be removed."
         )
+    }
+
+    /// The one folder that holds the series `showName`: the same title, and the same year or no year on one
+    /// side. Nil with no such folder, and with more than one, because two years can be a remake.
+    static func existingShowFolder(
+        for showName: String, in folders: [(name: String, title: String, year: Int?)]
+    ) -> String? {
+        let (title, year) = LibraryIndex.titleAndYear(from: showName)
+        let wanted = CargoTitleMatch.normalize(title)
+        guard !wanted.isEmpty else { return nil }
+        let matches = folders.filter {
+            CargoTitleMatch.normalize($0.title) == wanted && ($0.year == nil || year == nil || $0.year == year)
+        }
+        return matches.count == 1 ? matches[0].name : nil
     }
 
     /// The same episode or movie, whatever the release: `show:battle of fates|1|1`

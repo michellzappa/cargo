@@ -2054,6 +2054,47 @@ final class CargoTests: XCTestCase {
         XCTAssertNil(subtitle.relativePath)
     }
 
+    func testLibraryOrganizerUsesTheExistingShowFolder() {
+        func show(_ relativePath: String) -> LibraryItem {
+            let (title, year) = LibraryIndex.titleAndYear(from: (relativePath as NSString).lastPathComponent)
+            return LibraryItem(
+                id: "show:\(relativePath)", kind: .show, title: title, year: year, relativePath: relativePath,
+                sizeBytes: 1, addedAt: .distantPast, episodes: [1: [1]]
+            )
+        }
+        func path(_ fileName: String, _ folders: [String], shelf: CargoShelf? = nil) -> String? {
+            LibraryOrganizer.preview(
+                for: fileName, settings: CargoSettings(), shelf: shelf, existingShows: folders.map(show)
+            ).relativePath
+        }
+
+        XCTAssertEqual(
+            path("Adults.2025.S02E01.1080p.WEB.h264-ETHEL.mkv", ["TV Shows/Adults"]),
+            "TV Shows/Adults/Season 02/Adults - S02E01.mkv"
+        )
+        XCTAssertEqual(
+            path("Adults.S03E01.mkv", ["TV Shows/Adults (2025)"]),
+            "TV Shows/Adults (2025)/Season 03/Adults (2025) - S03E01.mkv"
+        )
+        XCTAssertEqual(
+            path("Dune.S01E01.mkv", ["TV Shows/Dune (1984)", "TV Shows/Dune (2021)"]),
+            "TV Shows/Dune/Season 01/Dune - S01E01.mkv"
+        )
+        XCTAssertEqual(
+            path("Dune.2021.S01E01.mkv", ["TV Shows/Dune (1984)"]),
+            "TV Shows/Dune (2021)/Season 01/Dune (2021) - S01E01.mkv"
+        )
+        let docs = CargoShelf(id: "docs", name: "Docs", folderName: "Docs")
+        XCTAssertEqual(
+            path("Planet.Earth.2006.S02E01.mkv", ["Docs/Planet Earth"], shelf: docs),
+            "Docs/Planet Earth/Season 02/Planet Earth - S02E01.mkv"
+        )
+        XCTAssertEqual(
+            path("Planet.Earth.2006.S02E01.mkv", ["Docs/Planet Earth"]),
+            "TV Shows/Planet Earth (2006)/Season 02/Planet Earth (2006) - S02E01.mkv"
+        )
+    }
+
     func testLibraryOrganizerCleansIndexerPrefixesAndReleaseLabels() {
         let movie = "www.UIndex.org    -    Close-Up 1990 Criterion 1080p BluRay x264-OFT"
         XCTAssertEqual(LibraryOrganizer.displayTitle(for: movie), "Close-Up (1990)")

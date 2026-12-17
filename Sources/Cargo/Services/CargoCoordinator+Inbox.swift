@@ -122,7 +122,8 @@ extension CargoCoordinator {
         let preview = LibraryOrganizer.preview(
             for: normalizedSourceURL.lastPathComponent,
             settings: state.settings,
-            shelf: shelf
+            shelf: shelf,
+            existingShows: state.libraryItems
         )
         guard let relativePath = preview.relativePath else {
             throw SettingsError.ambiguousMedia
