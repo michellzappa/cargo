@@ -1505,7 +1505,7 @@
     },
     {
       "id": "tv-ambient",
-      "name": "Moving background and idle clock",
+      "name": "Moving background",
       "area": "Settings and pairing",
       "owner": "CargoTVOSAmbient",
       "surfaces": {
@@ -1514,7 +1514,7 @@
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "Apple TV: a slow flow of light that follows the time of day and the artwork in focus, and a sky with the time after 3 minutes without input. Settings turns off each one. From midnight to 07:00 tvOS shows its screen saver as usual."
+      "notes": "Apple TV: a slow flow of light that follows the time of day, the season, the weather in Amsterdam and the artwork in focus. Settings turns it off."
     },
     {
       "id": "settings-resident",

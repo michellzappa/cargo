@@ -4,23 +4,13 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-// The moving background of Apple TV: a slow flow of light while a person uses the TV, and a sky with a clock
-// when nobody has touched the remote for a while. Both take their colour from the time of day. The flow also
-// takes a little of the artwork in focus. No image and no video: a small fragment shader draws each frame.
+// The moving background of Apple TV: a slow flow of light behind every screen. It follows the time of day,
+// the season and the weather (`CargoAmbientScenery`), and takes a little colour from the artwork in focus.
+// No image and no video: a small fragment shader draws each frame.
 
-/// The settings of the background, per Apple TV.
+/// The setting of the background, per Apple TV.
 enum CargoTVOSAmbientSettings {
     static let movingKey = "ambientBackground"
-    static let clockKey = "ambientClock"
-    /// Seconds without input before the clock shows. A launch argument can shorten it for a check.
-    static let idleSecondsKey = "ambientIdleSeconds"
-    static let defaultIdleSeconds: Double = 180
-    /// From midnight to this hour Cargo lets tvOS show its screen saver and sleep.
-    static let nightEndsAtHour = 7
-}
-
-enum CargoTVOSAmbientScene: Float {
-    case flow, sky
 }
 
 /// What every background view shares, so a new page continues where the last one was.
@@ -30,14 +20,75 @@ final class CargoTVOSAmbient {
 
     /// No frames while a video plays.
     var isPlaying = false
-    /// The idle clock covers the pages, so their flow draws nothing.
-    var isCovered = false
 
     private var tintTarget = SIMD3<Float>(0.45, 0.38, 0.34)
     private var tintNow = SIMD3<Float>(0.45, 0.38, 0.34)
     private var lastStep = CACurrentMediaTime()
+    private var lastMove = CACurrentMediaTime()
     private let start = CACurrentMediaTime()
     private var tints: [URL: SIMD3<Float>] = [:]
+    private var phase = 40.0
+    private var fetched: (weather: CargoAmbientWeather, date: Date)?
+    private var nextFetch = Date.distantPast
+
+    private static let weatherKey = "ambientWeatherReading"
+    /// `-ambientWeather rain` and `-ambientDate 2026-07-15T21:00` show one scene at once.
+    private let forcedWeather = UserDefaults.standard.string(forKey: "ambientWeather").flatMap(CargoAmbientWeather.named)
+    private let dateShift: TimeInterval = {
+        guard let text = UserDefaults.standard.string(forKey: "ambientDate") else { return 0 }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = CargoAmbientScenery.timeZone
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return formatter.date(from: text)?.timeIntervalSinceNow ?? 0
+    }()
+
+    private struct Reading: Codable {
+        var weather: CargoAmbientWeather
+        var date: Date
+    }
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: Self.weatherKey),
+           let reading = try? JSONDecoder().decode(Reading.self, from: data) {
+            fetched = (reading.weather, reading.date)
+        }
+    }
+
+    /// The moment the background shows.
+    var now: Date { Date().addingTimeInterval(dateShift) }
+
+    /// The last reading, while it is under three hours old. Asks for a new one every half hour.
+    func weather() -> CargoAmbientWeather {
+        if let forcedWeather { return forcedWeather }
+        if Date() >= nextFetch { fetchWeather() }
+        guard let fetched, Date().timeIntervalSince(fetched.date) < 3 * 3600 else { return .calm }
+        return fetched.weather
+    }
+
+    private func fetchWeather() {
+        // A failed call tries again in five minutes.
+        nextFetch = Date().addingTimeInterval(300)
+        Task {
+            let request = URLRequest(url: CargoAmbientScenery.weatherURL, timeoutInterval: 15)
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let weather = CargoAmbientWeather.parse(data) else { return }
+            fetched = (weather, Date())
+            nextFetch = Date().addingTimeInterval(1800)
+            if let data = try? JSONEncoder().encode(Reading(weather: weather, date: Date())) {
+                UserDefaults.standard.set(data, forKey: Self.weatherKey)
+            }
+        }
+    }
+
+    /// How far the flow has moved. Wind makes it move faster, with no jump when the wind changes.
+    func flow(wind: Float) -> Float {
+        let now = CACurrentMediaTime()
+        phase = (phase + min(1, now - lastMove) * Double(1 + 2 * wind)).truncatingRemainder(dividingBy: 20_000)
+        lastMove = now
+        return Float(phase)
+    }
 
     /// The artwork in focus lends the flow its colour.
     func focus(_ url: URL?) {
@@ -60,36 +111,6 @@ final class CargoTVOSAmbient {
         lastStep = now
         tintNow += (tintTarget - tintNow) * step
         return tintNow
-    }
-
-    /// The hour of the day with a fraction, such as 17.5.
-    static func hour(_ date: Date = Date(), calendar: Calendar = .current) -> Float {
-        let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
-        return Float(parts.hour ?? 12) + Float(parts.minute ?? 0) / 60 + Float(parts.second ?? 0) / 3600
-    }
-
-    private static let keys: [(hour: Float, colours: [UInt32])] = [
-        (0, [0x05060f, 0x10142b, 0x3a4a8c]),
-        (5, [0x0b1026, 0x2c2346, 0x8a5a8c]),
-        (7, [0x2b3f6e, 0xc4685a, 0xffc27a]),
-        (10, [0x24558f, 0x5f97bd, 0xffe2a8]),
-        (13, [0x1b5a9c, 0x4fa0c4, 0xeaf6ff]),
-        (17, [0x2a4a80, 0xb0785a, 0xffc066]),
-        (19.5, [0x2a1d4a, 0xb8435a, 0xff8a4a]),
-        (21.5, [0x0d1130, 0x3a2458, 0x9a5a9a]),
-        (24, [0x05060f, 0x10142b, 0x3a4a8c])
-    ]
-
-    /// The base, middle and light colour of an hour.
-    static func palette(hour: Float) -> [SIMD3<Float>] {
-        let next = keys.firstIndex { $0.hour > hour } ?? keys.count - 1
-        let low = keys[max(0, next - 1)], high = keys[max(1, next)]
-        let share = max(0, min(1, (hour - low.hour) / (high.hour - low.hour)))
-        return zip(low.colours, high.colours).map { a, b in rgb(a) + (rgb(b) - rgb(a)) * share }
-    }
-
-    private static func rgb(_ value: UInt32) -> SIMD3<Float> {
-        SIMD3(Float(value >> 16 & 0xff), Float(value >> 8 & 0xff), Float(value & 0xff)) / 255
     }
 
     /// The average of a small copy of the image. Coloured pixels count more than grey ones.
@@ -144,7 +165,7 @@ private final class CargoTVOSAmbientRenderer {
         self.queue = queue
     }
 
-    func draw(into layer: CAMetalLayer, scene: CargoTVOSAmbientScene, shade: Float) {
+    func draw(into layer: CAMetalLayer) {
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture
@@ -152,12 +173,13 @@ private final class CargoTVOSAmbientRenderer {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         let ambient = CargoTVOSAmbient.shared
-        let hour = CargoTVOSAmbient.hour()
-        let palette = CargoTVOSAmbient.palette(hour: hour)
+        let palette = CargoAmbientScenery.palette(ambient.now)
+        let weather = ambient.weather()
         let tint = ambient.tint()
         var values: [SIMD4<Float>] = palette.map { SIMD4($0.x, $0.y, $0.z, 1) }
         values.append(SIMD4(tint.x, tint.y, tint.z, 1))
-        values.append(SIMD4(ambient.time + 40, hour, scene.rawValue, shade))
+        values.append(SIMD4(ambient.flow(wind: weather.wind), ambient.time, 0, 0))
+        values.append(SIMD4(weather.cloud, weather.rain, weather.snow, weather.fog))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&values, length: MemoryLayout<SIMD4<Float>>.stride * values.count, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -202,48 +224,58 @@ private final class CargoTVOSAmbientRenderer {
         return value;
     }
 
+    static float rain(float2 uv, float T, float scale, float speed) {
+        float2 g = float2(uv.x * 1.7778 - uv.y * 0.14, uv.y) * float2(scale, scale * 0.09);
+        float column = floor(g.x);
+        float y = g.y + T * speed + hash(float2(column, 3.1)) * 7.0;
+        float drop = step(0.7, hash(float2(column, floor(y))));
+        float fy = fract(y);
+        return drop * smoothstep(0.2, 0.0, abs(fract(g.x) - 0.5)) * smoothstep(0.0, 0.3, fy) * smoothstep(1.0, 0.4, fy);
+    }
+
+    static float snow(float2 uv, float T, float cells, float speed) {
+        float2 p = float2(uv.x * 1.7778, uv.y) * cells;
+        p.y += T * speed;
+        p.x += sin(p.y * 0.7 + T * 0.35) * 0.35;
+        float2 c = floor(p), f = fract(p) - 0.5;
+        float2 off = float2(hash(c), hash(c + 7.3)) - 0.5;
+        return step(0.55, hash(c + 3.7)) * smoothstep(0.13, 0.03, length(f - off * 0.6));
+    }
+
     fragment float4 ambientFragment(Out in [[stage_in]], constant float4 *u [[buffer(0)]]) {
         float2 uv = in.uv;
         float2 p = uv * float2(1.7778, 1.0);
         float3 c0 = u[0].rgb, c1 = u[1].rgb, c2 = u[2].rgb, tint = u[3].rgb;
-        float T = u[4].x, H = u[4].y, scene = u[4].z, shade = u[4].w;
-        float3 col;
-        if (scene < 0.5) {
-            float3 a = mix(c0, tint * 0.28, 0.6), b = mix(c1, tint * 0.75, 0.6), light = mix(c2, tint * 1.25, 0.45);
-            float2 q = float2(fbm(p * 1.3 + T * 0.045), fbm(p * 1.3 + float2(5.2, 1.3) - T * 0.038));
-            float r = fbm(p * 1.1 + 2.2 * q + T * 0.02);
-            col = mix(a, b, smoothstep(0.28, 0.78, r));
-            float band = fbm(float2(p.x * 0.9, p.y * 2.6) + q * 2.2 + float2(T * 0.03, 0.0));
-            col += light * pow(smoothstep(0.46, 0.84, band), 2.0) * 0.75;
-        } else {
-            col = mix(c1, c0, smoothstep(0.12, 0.95, uv.y));
-            bool day = H >= 6.0 && H < 20.0;
-            float along = day ? (H - 6.0) / 14.0 : fmod(H + 4.0, 24.0) / 10.0;
-            float2 body = float2(mix(0.08, 0.92, along) * 1.7778, 0.30 + 0.55 * sin(3.14159 * along));
-            float d = distance(p, body);
-            float night = 1.0 - smoothstep(5.0, 7.5, H) * (1.0 - smoothstep(18.5, 21.0, H));
-            float2 cell = floor(p * 150.0);
-            float star = step(0.9965, hash(cell)) * (0.6 + 0.4 * sin(T * 0.9 + hash(cell + 3.0) * 40.0));
-            col += float3(star) * night * smoothstep(0.25, 0.7, uv.y);
-            if (day) {
-                col += c2 * exp(-d * 5.5) * 0.55;
-                col = mix(col, mix(c2, float3(1.0), 0.5), 1.0 - smoothstep(0.050, 0.055, d));
-            } else {
-                col += float3(0.55, 0.62, 0.85) * exp(-d * 9.0) * 0.35;
-                float moon = (1.0 - smoothstep(0.036, 0.040, d)) * smoothstep(0.030, 0.040, distance(p, body + float2(0.020, 0.012)));
-                col = mix(col, float3(0.93, 0.94, 1.0), moon);
-            }
-            float cloud = smoothstep(0.50, 0.86, fbm(float2(p.x * 1.6 - T * 0.025, p.y * 4.2)));
-            col = mix(col, mix(c1, c2, 0.55) * (1.0 - night * 0.55), cloud * 0.55 * smoothstep(0.22, 0.5, uv.y));
-            for (int i = 0; i < 3; i++) {
-                float k = float(i);
-                float ridge = 0.30 - 0.085 * k + 0.11 * (fbm(float2(p.x * (1.4 + k * 0.7) + k * 7.3 + T * 0.002 * (k + 1.0), k)) - 0.5);
-                col = mix(col, mix(c1, c0, 0.4 + 0.3 * k) * (0.60 - 0.17 * k), 1.0 - smoothstep(ridge, ridge + 0.003, uv.y));
-            }
+        float T = u[4].x, clock = u[4].y;
+        float cloud = u[5].x, wet = u[5].y, white = u[5].z, fog = u[5].w;
+        // The hour and the season lead. The artwork only leans the colour.
+        float3 a = mix(c0, tint * 0.28, 0.35), b = mix(c1, tint * 0.75, 0.35), light = mix(c2, tint * 1.25, 0.25);
+        float2 q = float2(fbm(p * 1.3 + T * 0.045), fbm(p * 1.3 + float2(5.2, 1.3) - T * 0.038));
+        float r = fbm(p * 1.1 + 2.2 * q + T * 0.02);
+        float3 col = mix(a, b, smoothstep(0.28, 0.78, r));
+        float band = fbm(float2(p.x * 0.9, p.y * 2.6) + q * 2.2 + float2(T * 0.03, 0.0));
+        col += light * pow(smoothstep(0.46, 0.84, band), 2.0) * 0.75 * (1.0 - 0.75 * cloud);
+        // Cloud drains the colour and lays soft banks over the flow.
+        float luma = dot(col, float3(0.299, 0.587, 0.114));
+        col = mix(col, float3(luma) * float3(0.94, 0.99, 1.08), cloud * 0.55);
+        float bank = smoothstep(0.42, 0.8, fbm(float2(p.x * 1.2 + T * 0.014, p.y * 2.4) + q));
+        float3 pale = float3(dot(mix(b, light, 0.4), float3(0.333)));
+        col = mix(col, pale, bank * cloud * 0.4);
+        if (fog > 0.0) {
+            float mist = 0.4 + 0.45 * fbm(p * 0.8 + float2(T * 0.02, 0.0));
+            col = mix(col, pale * 0.9 + 0.05, fog * mist * (1.0 - 0.35 * uv.y));
+        }
+        if (wet > 0.0) {
+            float drops = rain(uv, clock, 70.0, 6.0) + rain(uv + 0.37, clock, 110.0, 4.5) * 0.6;
+            col += float3(0.55, 0.68, 0.85) * drops * wet * 0.4;
+        }
+        if (white > 0.0) {
+            float flakes = snow(uv, clock, 11.0, 0.55) + snow(uv + 0.21, clock, 19.0, 0.7) * 0.55;
+            col = mix(col, float3(0.92, 0.94, 1.0), saturate(flakes * white * 0.8));
         }
         // A scrim under the rows, strongest at the bottom, so titles stay readable.
         float under = uv.y < 0.38 ? mix(0.62, 0.16, uv.y / 0.38) : mix(0.16, 0.0, (uv.y - 0.38) / 0.62);
-        col = mix(col, float3(0.031, 0.031, 0.043), under * shade);
+        col = mix(col, float3(0.031, 0.031, 0.043), under);
         col += (hash(in.position.xy) - 0.5) / 128.0;
         return float4(col, 1.0);
     }
@@ -256,8 +288,6 @@ private final class CargoTVOSAmbientLayerView: UIView {
     private var metalLayer: CAMetalLayer? { layer as? CAMetalLayer }
 
     private var link: CADisplayLink?
-    var scene = CargoTVOSAmbientScene.flow
-    var shade: Float = 1
     var animates = true
 
     override init(frame: CGRect) {
@@ -287,8 +317,8 @@ private final class CargoTVOSAmbientLayerView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // The flow is soft, so a small picture scaled up costs little. The sky has thin edges and stars.
-        metalLayer?.drawableSize = scene == .flow ? CGSize(width: 640, height: 360) : CGSize(width: 1280, height: 720)
+        // The flow is soft, so a small picture scaled up costs little.
+        metalLayer?.drawableSize = CGSize(width: 640, height: 360)
         step()
     }
 
@@ -304,23 +334,18 @@ private final class CargoTVOSAmbientLayerView: UIView {
     }
 
     @objc private func step() {
-        let ambient = CargoTVOSAmbient.shared
-        guard !bounds.isEmpty, !ambient.isPlaying, !(ambient.isCovered && scene == .flow), isOnScreen,
+        guard !bounds.isEmpty, !CargoTVOSAmbient.shared.isPlaying, isOnScreen,
               let metalLayer, let renderer = CargoTVOSAmbientRenderer.shared else { return }
-        renderer.draw(into: metalLayer, scene: scene, shade: shade)
+        renderer.draw(into: metalLayer)
     }
 }
 
 struct CargoTVOSAmbientView: UIViewRepresentable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let scene: CargoTVOSAmbientScene
-    var shade: Float = 1
 
     func makeUIView(context: Context) -> UIView {
         let view = CargoTVOSAmbientLayerView(frame: .zero)
         view.backgroundColor = UIColor(CargoTVOSTheme.background)
-        view.scene = scene
-        view.shade = shade
         view.animates = !reduceMotion
         return view
     }
@@ -334,149 +359,9 @@ struct CargoTVOSBackground: View {
 
     var body: some View {
         if isMoving {
-            CargoTVOSAmbientView(scene: .flow)
+            CargoTVOSAmbientView()
         } else {
             CargoTVOSTheme.background
         }
-    }
-}
-
-// MARK: The idle clock
-
-/// Shows the sky and the time after a while with no input. Any button or swipe closes it, and the press does
-/// nothing else. While it may show, Cargo holds off the tvOS screen saver, except at night.
-struct CargoTVOSIdleClock: ViewModifier {
-    @Environment(CargoTVOSClientModel.self) private var model
-    @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(CargoTVOSAmbientSettings.clockKey) private var isOn = true
-    @State private var lastInput = Date()
-    @State private var isShown = false
-
-    private var isPlaying: Bool { model.playbackSession != nil }
-
-    func body(content: Content) -> some View {
-        content
-            .fullScreenCover(isPresented: $isShown) {
-                CargoTVOSClockScreen { close() }
-            }
-            .background(CargoTVOSInputWatcher { lastInput = Date() })
-            .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in
-                lastInput = Date()
-            }
-            .onChange(of: isPlaying, initial: true) { _, playing in
-                CargoTVOSAmbient.shared.isPlaying = playing
-                lastInput = Date()
-                if playing { isShown = false }
-            }
-            .onChange(of: isShown) { _, shown in CargoTVOSAmbient.shared.isCovered = shown }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { lastInput = Date() } else { isShown = false }
-            }
-            .task(id: "\(isOn) \(isPlaying) \(scenePhase == .active)") { await watch() }
-    }
-
-    private func close() {
-        lastInput = Date()
-        isShown = false
-    }
-
-    private func watch() async {
-        let stored = UserDefaults.standard.double(forKey: CargoTVOSAmbientSettings.idleSecondsKey)
-        let limit = stored > 0 ? stored : CargoTVOSAmbientSettings.defaultIdleSeconds
-        while !Task.isCancelled {
-            let isDay = Calendar.current.component(.hour, from: Date()) >= CargoTVOSAmbientSettings.nightEndsAtHour
-            let mayShow = isOn && isDay && !isPlaying && scenePhase == .active
-            // The video player manages the idle timer itself.
-            if !isPlaying { UIApplication.shared.isIdleTimerDisabled = mayShow }
-            if !mayShow {
-                isShown = false
-            } else if !isShown, Date().timeIntervalSince(lastInput) >= limit {
-                isShown = true
-            }
-            try? await Task.sleep(for: .seconds(min(5, limit)))
-        }
-    }
-}
-
-private struct CargoTVOSClockScreen: View {
-    let close: () -> Void
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            CargoTVOSAmbientView(scene: .sky, shade: 0.15)
-                .ignoresSafeArea()
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(context.date, format: Date.VerbatimFormatStyle(
-                        format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
-                        locale: Locale(identifier: "en_GB"), timeZone: .current, calendar: .current
-                    ))
-                    .font(.system(size: 170, weight: .thin))
-                    .monospacedDigit()
-                    Text(context.date, format: .iso8601.year().month().day().dateSeparator(.dash))
-                        .font(.title3)
-                        .opacity(0.8)
-                }
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.45), radius: 14, y: 2)
-                // The clock moves a little over minutes, so no pixel holds it all day.
-                .offset(
-                    x: 30 * sin(context.date.timeIntervalSinceReferenceDate / 240),
-                    y: 20 * cos(context.date.timeIntervalSinceReferenceDate / 310)
-                )
-            }
-            .padding(40)
-        }
-        .focusable()
-        .focused($isFocused)
-        .onAppear { isFocused = true }
-        .onTapGesture(perform: close)
-        .onMoveCommand { _ in close() }
-        .onExitCommand(perform: close)
-        .onPlayPauseCommand(perform: close)
-    }
-}
-
-/// Reports every remote press and touch in the window without taking it, so a person who reads or
-/// scrolls slowly counts as active.
-private struct CargoTVOSInputWatcher: UIViewRepresentable {
-    let onInput: () -> Void
-
-    final class Recognizer: UIGestureRecognizer {
-        var onInput: (() -> Void)?
-
-        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-            onInput?()
-            state = .failed
-        }
-
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            onInput?()
-            state = .failed
-        }
-    }
-
-    final class Host: UIView {
-        let recognizer = Recognizer()
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            recognizer.view?.removeGestureRecognizer(recognizer)
-            window?.addGestureRecognizer(recognizer)
-        }
-    }
-
-    func makeUIView(context: Context) -> Host {
-        let host = Host()
-        host.recognizer.cancelsTouchesInView = false
-        host.recognizer.delaysTouchesEnded = false
-        host.recognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
-        host.recognizer.onInput = onInput
-        return host
-    }
-
-    func updateUIView(_ uiView: Host, context: Context) {
-        uiView.recognizer.onInput = onInput
     }
 }
