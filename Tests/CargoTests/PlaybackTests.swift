@@ -166,6 +166,46 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(saved[regularID]?.positionSeconds, 7.25)
     }
 
+    func testAConversionWithNoRequestsStopsAndGoesOnAtTheNextOne() async throws {
+        guard let ffmpeg = TheaterMediaEngine.ffmpegPath() else {
+            throw XCTSkip("FFmpeg is required for the conversion fixture.")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CargoIdleConversionTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        func run(_ arguments: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: ffmpeg)
+            process.arguments = ["-hide_banner", "-loglevel", "error"] + arguments
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+
+        // A looped clip is long enough that the conversion still runs when the limit passes.
+        let clip = directory.appendingPathComponent("Clip.mkv")
+        let movie = directory.appendingPathComponent("Long.mkv")
+        try run(["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=4", "-c:v", "mpeg4", clip.path])
+        try run(["-stream_loop", "149", "-i", clip.path, "-c", "copy", movie.path])
+
+        let engine = TheaterMediaEngine(cacheRoot: directory.appendingPathComponent("cache"), idleLimit: .seconds(1))
+        let output = await engine.ensureHLSSession(token: "idle", videoURL: movie)
+        XCTAssertNotNil(output)
+        try await Task.sleep(for: .seconds(2))
+        let idle = await engine.conversionState(token: "idle")
+        XCTAssertEqual(idle, .suspended)
+
+        _ = await engine.hlsFileURL(token: "idle", name: "playlist.m3u8")
+        let asked = await engine.conversionState(token: "idle")
+        XCTAssertEqual(asked, .running)
+
+        await engine.cleanupSession(token: "idle")
+        let ended = await engine.conversionState(token: "idle")
+        XCTAssertEqual(ended, .none)
+    }
+
     @MainActor
     func testNativeHLSAdvertisesAPlayableSubtitleRendition() async throws {
         guard let ffmpeg = TheaterMediaEngine.ffmpegPath() else {

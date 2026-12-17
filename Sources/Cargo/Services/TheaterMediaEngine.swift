@@ -96,7 +96,8 @@ actor TheaterMediaEngine {
         /// Index of the first segment this ffmpeg run writes.
         let startSegment: Int
         let usesHardwareEncoder: Bool
-        var lastTouched: Date
+        private(set) var lastTouched: Date
+        private(set) var isSuspended = false
         var finished: Bool = false
 
         init(token: String, directory: URL, process: Process, startSegment: Int, usesHardwareEncoder: Bool) {
@@ -106,6 +107,29 @@ actor TheaterMediaEngine {
             self.startSegment = startSegment
             self.usesHardwareEncoder = usesHardwareEncoder
             self.lastTouched = Date()
+        }
+
+        /// A screen asked for this stream: a suspended run goes on.
+        func touch() {
+            lastTouched = Date()
+            resume()
+        }
+
+        /// The run keeps its place and uses no CPU until the next `touch`.
+        func suspend() -> Bool {
+            guard !isSuspended, process.isRunning, process.suspend() else { return false }
+            isSuspended = true
+            return true
+        }
+
+        /// A suspended process does not handle `terminate`, so it resumes first.
+        func stop() {
+            resume()
+            if process.isRunning { process.terminate() }
+        }
+
+        private func resume() {
+            if isSuspended, process.resume() { isSuspended = false }
         }
     }
 
@@ -124,14 +148,19 @@ actor TheaterMediaEngine {
 
     private var probeCache: [String: CachedProbe] = [:]
     private var hlsSessions: [String: ActiveHLSSession] = [:]
+    /// How long a run goes on after the last request. A player that died without
+    /// closing would leave ffmpeg converting to the end of the file.
+    private let idleLimit: Duration
+    private var idleWatch: Task<Void, Never>?
     /// A fixed cache folder (tests). Nil in the app: the cache follows the library root.
     private let fixedCacheRoot: URL?
     /// The library root that the coordinator set last.
     private var libraryRoot: URL?
     private var lastUnavailableReason: String?
 
-    init(cacheRoot: URL? = nil) {
+    init(cacheRoot: URL? = nil, idleLimit: Duration = .seconds(60)) {
         self.fixedCacheRoot = cacheRoot
+        self.idleLimit = idleLimit
     }
 
     // MARK: - Cache location
@@ -883,7 +912,7 @@ actor TheaterMediaEngine {
         let playlist = dir.appendingPathComponent("playlist.m3u8")
 
         if let existing = hlsSessions[sessionKey] {
-            existing.lastTouched = Date()
+            existing.touch()
             if FileManager.default.fileExists(atPath: playlist.path) {
                 return dir
             }
@@ -950,9 +979,7 @@ actor TheaterMediaEngine {
             return nil
         }
         let sessionKey = "\(token):\(itemIndex)"
-        if let session = hlsSessions[sessionKey] {
-            session.lastTouched = Date()
-        }
+        hlsSessions[sessionKey]?.touch()
         guard let fileURL = cacheDirectory(for: token)?
             .appendingPathComponent("hls-\(itemIndex)", isDirectory: true)
             .appendingPathComponent(name) else { return nil }
@@ -982,9 +1009,7 @@ actor TheaterMediaEngine {
             .appendingPathComponent("hls-\(itemIndex)", isDirectory: true) else { return nil }
 
         func restart(useHardwareEncoder: Bool) -> Bool {
-            if let old = hlsSessions.removeValue(forKey: key), old.process.isRunning {
-                old.process.terminate()
-            }
+            hlsSessions.removeValue(forKey: key)?.stop()
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             return startFFmpegHLS(
                 ffmpeg: ffmpeg,
@@ -1051,9 +1076,7 @@ actor TheaterMediaEngine {
     func cleanupSession(token: String) {
         let prefix = "\(token):"
         for key in Array(hlsSessions.keys) where key == token || key.hasPrefix(prefix) {
-            if let session = hlsSessions.removeValue(forKey: key), session.process.isRunning {
-                session.process.terminate()
-            }
+            hlsSessions.removeValue(forKey: key)?.stop()
         }
         // An unmounted volume keeps the folder. The next clean-up pass removes it.
         if let dir = cacheDirectory(for: token) {
@@ -1062,11 +1085,7 @@ actor TheaterMediaEngine {
     }
 
     func stopAll() {
-        for (_, session) in hlsSessions {
-            if session.process.isRunning {
-                session.process.terminate()
-            }
-        }
+        for session in hlsSessions.values { session.stop() }
         hlsSessions.removeAll()
         // Keep `streams/`: the shared MP4 copies outlive the app for active shares.
         guard let cacheRoot = currentCacheRoot() else { return }
@@ -1076,14 +1095,55 @@ actor TheaterMediaEngine {
         }
     }
 
+    /// A finished run leaves the list after 30 minutes. A suspended run stays for as long
+    /// as a playback session can live, then stops and takes its files with it, so no screen
+    /// gets a playlist that ends in the middle.
     private func pruneIdleSessions() {
-        let cutoff = Date().addingTimeInterval(-30 * 60)
-        for (token, session) in hlsSessions where session.lastTouched < cutoff {
+        let finishedCutoff = Date().addingTimeInterval(-30 * 60)
+        let abandonedCutoff = Date().addingTimeInterval(-CargoPlaybackSessionStore.sessionLifetime)
+        for (key, session) in hlsSessions {
             if session.process.isRunning {
-                session.process.terminate()
+                guard session.lastTouched < abandonedCutoff else { continue }
+                session.stop()
+                try? FileManager.default.removeItem(at: session.directory)
+            } else if session.lastTouched >= finishedCutoff {
+                continue
             }
-            hlsSessions.removeValue(forKey: token)
+            hlsSessions.removeValue(forKey: key)
         }
+    }
+
+    /// The state of one ffmpeg run, for the tests.
+    enum ConversionState: Equatable { case none, running, suspended, finished }
+
+    func conversionState(token: String, itemIndex: Int = 0) -> ConversionState {
+        guard let session = hlsSessions["\(token):\(itemIndex)"] else { return .none }
+        if !session.process.isRunning { return .finished }
+        return session.isSuspended ? .suspended : .running
+    }
+
+    private func watchIdleRuns() {
+        guard idleWatch == nil else { return }
+        let interval = min(Duration.seconds(10), idleLimit / 2)
+        idleWatch = Task { [weak self] in
+            while await self?.suspendIdleRuns() == true {
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    /// False: no ffmpeg run is left, so the watch ends.
+    private func suspendIdleRuns() -> Bool {
+        let now = Date()
+        var isRunning = false
+        for session in hlsSessions.values where session.process.isRunning {
+            isRunning = true
+            if Duration.seconds(now.timeIntervalSince(session.lastTouched)) >= idleLimit, session.suspend() {
+                logger.info("suspended HLS ffmpeg for token \(session.token.prefix(6), privacy: .public): no request")
+            }
+        }
+        if !isRunning { idleWatch = nil }
+        return isRunning
     }
 
     private func startFFmpegHLS(
@@ -1181,6 +1241,7 @@ actor TheaterMediaEngine {
         do {
             try process.run()
             hlsSessions[sessionKey] = session
+            watchIdleRuns()
             logger.info("started HLS ffmpeg for token \(token.prefix(6), privacy: .public) (copyVideo=\(probe.canCopyVideoIntoHLS, privacy: .public))")
             return true
         } catch {
