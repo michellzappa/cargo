@@ -6,4 +6,4 @@ platforms: [mac, ios, tv]
 refs: []
 ---
 
-**Choose which rows appear on Apple TV Home.** Hide, show, or reorder Home rows (Continue Watching, Following, On Your Watchlist, Leaving Soon, Recently Added, Pinned Discover Views, YouTube) from iPhone, Mac, Apple TV, or `cargoctl home`. The layout is saved on the resident and syncs live to every paired Apple TV.
+**Choose which rows appear on Apple TV Home.** Show, hide, or reorder Home rows (Continue Watching, Following, On Your Watchlist, Leaving Soon, Recently Added, Movies, TV Shows, custom Library shelves, Pinned Discover Views, and YouTube) from iPhone, Mac, Apple TV, or `cargoctl home`. The layout is saved on the resident and syncs live to every paired Apple TV.

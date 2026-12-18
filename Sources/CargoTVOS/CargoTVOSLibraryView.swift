@@ -16,7 +16,7 @@ struct CargoTVOSShelvesView: View {
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
                     }
-                    ForEach(model.tvHomeLayout.visibleRows) { row in
+                    ForEach(model.tvHomeLayout.visibleRows(shelves: model.shelves)) { row in
                         homeRow(row)
                     }
                 }
@@ -65,6 +65,10 @@ struct CargoTVOSShelvesView: View {
             shelf(row.title, items: model.leavingSoon)
         case .recentlyAdded:
             shelf(row.title, items: model.recentlyAddedForHome(), showsSeriesYear: true)
+        case .movies:
+            shelf(row.title, items: model.moviesForHome())
+        case .shows:
+            shelf(row.title, items: model.showsForHome())
         case .pinnedViews:
             ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
                 CargoTVOSDiscoverRow(
@@ -84,6 +88,22 @@ struct CargoTVOSShelvesView: View {
                 CargoTVOSShelf(title: row.title, firstID: videos.first?.id) {
                     ForEach(videos) { item in
                         CargoTVOSVideoCard(item: item, video: describe?(item))
+                    }
+                }
+            }
+        case .shelf(let id):
+            if let customShelf = model.shelves.first(where: { $0.id == id }) {
+                let items = model.shelfItemsForHome(shelfID: id)
+                if !items.isEmpty {
+                    if customShelf.media == .video || items.allSatisfy({ $0.kind == .video }) {
+                        let describe = model.snapshot?.videoShelfDescriber()
+                        CargoTVOSShelf(title: customShelf.name, firstID: items.first?.id) {
+                            ForEach(items) { item in
+                                CargoTVOSVideoCard(item: item, video: describe?(item))
+                            }
+                        }
+                    } else {
+                        shelf(customShelf.name, items: items, showsSeriesYear: customShelf.media == .both)
                     }
                 }
             }

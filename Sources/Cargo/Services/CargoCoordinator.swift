@@ -636,6 +636,11 @@ final class CargoCoordinator {
         return state.tvHomeLayout
     }
 
+    var currentShelves: [CargoShelf] {
+        if isRemoteClientMode { return remoteClientSession.snapshot?.shelves ?? [] }
+        return state.settings.shelves
+    }
+
     func setLocalTVHomeLayout(_ layout: CargoTVHomeLayout) throws {
         let normalized = layout.normalized()
         guard normalized != state.tvHomeLayout else { return }

@@ -157,8 +157,9 @@ struct CargoTVOSSettingsView: View {
                     NavigationLink {
                         CargoTVOSHomeRowsSettingsView()
                     } label: {
-                        let hiddenCount = model.tvHomeLayout.hidden.count
-                        LabeledContent("Home Rows", value: hiddenCount == 0 ? "All shown" : "\(hiddenCount) hidden")
+                        let allRows = model.tvHomeLayout.normalizedOrder(shelves: model.shelves)
+                        let shownCount = allRows.filter { model.tvHomeLayout.isShown($0) }.count
+                        LabeledContent("Home Rows", value: "\(shownCount) of \(allRows.count) shown")
                     }
                     .disabled(!model.isConnected)
                 } header: {
@@ -218,14 +219,15 @@ private struct CargoTVOSHomeRowsSettingsView: View {
     @Environment(CargoTVOSClientModel.self) private var model
 
     private var layout: CargoTVHomeLayout { model.tvHomeLayout }
+    private var shelves: [CargoShelf] { model.shelves }
 
     var body: some View {
-        let order = layout.normalizedOrder
+        let order = layout.normalizedOrder(shelves: shelves)
         List {
             Section {
                 ForEach(Array(order.enumerated()), id: \.element.id) { index, row in
                     Toggle(isOn: binding(for: row)) {
-                        Label(row.title, systemImage: row.symbolName)
+                        Label(row.title(shelves: shelves), systemImage: row.symbolName(shelves: shelves))
                     }
                     .disabled(!model.isConnected)
                     .contextMenu {
@@ -245,7 +247,7 @@ private struct CargoTVOSHomeRowsSettingsView: View {
                 Button("Reset to Default") {
                     Task { await model.setTVHomeLayout(.default) }
                 }
-                .disabled(!model.isConnected || layout.normalized() == .default)
+                .disabled(!model.isConnected || layout.isDefault(shelves: shelves))
             }
         }
         .navigationTitle("Home Rows")
@@ -257,7 +259,7 @@ private struct CargoTVOSHomeRowsSettingsView: View {
             get: { layout.isShown(row) },
             set: { shown in
                 var next = layout
-                next.setShown(row, shown)
+                next.setShown(row, shown, shelves: shelves)
                 Task { await model.setTVHomeLayout(next) }
             }
         )
@@ -265,7 +267,7 @@ private struct CargoTVOSHomeRowsSettingsView: View {
 
     private func move(_ row: CargoTVHomeRow, by delta: Int) {
         var next = layout
-        next.move(row, by: delta)
+        next.move(row, by: delta, shelves: shelves)
         Task { await model.setTVHomeLayout(next) }
     }
 }

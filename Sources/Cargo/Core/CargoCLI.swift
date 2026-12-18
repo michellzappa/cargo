@@ -67,7 +67,7 @@ enum CargoCLI {
                                Cargo never overwrites. It never moves a title a Theater link uses.
       home                     Apple TV Home rows in order, with shown/hidden state (shared across screens)
       home show | hide <row>   show or hide one Apple TV Home row (continue-watching, following, watchlist,
-                               leaving-soon, recently-added, pinned-views, youtube)
+                               leaving-soon, recently-added, movies, shows, pinned-views, youtube, or shelf:<id>)
       home order <r1,r2,...>   set the Apple TV Home row order (comma-separated row names)
       home reset               restore the default Apple TV Home row order and visibility
       disk                     library volume: free and total space, size per shelf, a forecast ("full in about N
@@ -2958,24 +2958,30 @@ enum CargoCLI {
 
     private static func handleHome(_ arguments: [String]) async throws -> Any {
         let snapshot = try await residentSnapshot()
+        let shelves = try decodeShelves(snapshot["shelves"])
         var layout = try decodeTVHomeLayout(snapshot["tvHomeLayout"])
         func summary(_ layout: CargoTVHomeLayout) -> [String: Any] {
-            let rows = layout.normalizedOrder.map { row -> [String: Any] in
-                ["id": row.rawValue, "name": row.cliName, "title": row.title, "shown": layout.isShown(row)]
+            let rows = layout.normalizedOrder(shelves: shelves).map { row -> [String: Any] in
+                [
+                    "id": row.rawKey,
+                    "name": row.cliName,
+                    "title": row.title(shelves: shelves),
+                    "shown": layout.isShown(row)
+                ]
             }
             return ["rows": rows]
         }
+        let validNames = CargoTVHomeRow.defaultOrder(shelves: shelves).map(\.cliName).joined(separator: ", ")
         guard let action = arguments.first else {
             return summary(layout)
         }
         let rest = Array(arguments.dropFirst())
         switch action {
         case "show", "hide":
-            guard rest.count == 1, let row = CargoTVHomeRow(cliName: rest[0]) else {
-                let valid = CargoTVHomeRow.allCases.map(\.cliName).joined(separator: ", ")
-                throw Failure(message: "Use home \(action) <row>. Rows: \(valid).")
+            guard rest.count == 1, let row = CargoTVHomeRow(cliName: rest[0], shelves: shelves) else {
+                throw Failure(message: "Use home \(action) <row>. Rows: \(validNames).")
             }
-            layout.setShown(row, action == "show")
+            layout.setShown(row, action == "show", shelves: shelves)
             _ = try await sendCommand(.setTVHomeLayout(layout))
             return summary(layout)
         case "order":
@@ -2985,13 +2991,12 @@ enum CargoCLI {
             let names = rest[0].split(separator: ",").map(String.init)
             var parsed: [CargoTVHomeRow] = []
             for name in names {
-                guard let row = CargoTVHomeRow(cliName: name) else {
-                    let valid = CargoTVHomeRow.allCases.map(\.cliName).joined(separator: ", ")
-                    throw Failure(message: "Unknown row \(name). Rows: \(valid).")
+                guard let row = CargoTVHomeRow(cliName: name, shelves: shelves) else {
+                    throw Failure(message: "Unknown row \(name). Rows: \(validNames).")
                 }
                 parsed.append(row)
             }
-            layout.order = parsed + layout.normalizedOrder
+            layout.order = parsed + layout.normalizedOrder(shelves: shelves)
             layout = layout.normalized()
             _ = try await sendCommand(.setTVHomeLayout(layout))
             return summary(layout)

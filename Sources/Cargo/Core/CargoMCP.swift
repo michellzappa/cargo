@@ -700,11 +700,11 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_home",
-            description: "Inspect or update the resident-synced Apple TV Home row visibility and order (shared across all paired Apple TVs).",
+            description: "Inspect or update the resident-synced Apple TV Home row visibility and order (shared across all paired Apple TVs). Built-in rows: continue-watching, following, watchlist, leaving-soon, recently-added, movies, shows, pinned-views, youtube. Custom Library shelves use shelf:<id> or the shelf ID.",
             properties: [
                 "action": ["type": "string", "enum": ["list", "show", "hide", "order", "reset"]],
-                "row": ["type": "string", "enum": CargoTVHomeRow.allCases.map(\.cliName), "description": "Row name for show or hide."],
-                "rows": ["type": "array", "items": ["type": "string", "enum": CargoTVHomeRow.allCases.map(\.cliName)], "description": "Ordered row names for order."]
+                "row": ["type": "string", "description": "Row name for show or hide (e.g. movies, shows, youtube, or shelf:<id>)."],
+                "rows": ["type": "array", "items": ["type": "string"], "description": "Ordered row names for order."]
             ],
             required: ["action"],
             arguments: { input in

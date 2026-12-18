@@ -163,61 +163,63 @@ private final class CargoGeneralControls: NSObject {
             view.removeFromSuperview()
         }
         let layout = coordinator.currentTVHomeLayout
-        let order = layout.normalizedOrder
+        let shelves = coordinator.currentShelves
+        let order = layout.normalizedOrder(shelves: shelves)
         for (index, row) in order.enumerated() {
+            let title = row.title(shelves: shelves)
             let line = NSStackView()
             line.orientation = .horizontal
             line.alignment = .centerY
             line.spacing = 6
 
-            let check = NSButton(checkboxWithTitle: row.title, target: self, action: #selector(toggleHomeRow(_:)))
+            let check = NSButton(checkboxWithTitle: title, target: self, action: #selector(toggleHomeRow(_:)))
             check.controlSize = .small
             check.state = layout.isShown(row) ? .on : .off
-            check.identifier = NSUserInterfaceItemIdentifier(row.rawValue)
+            check.identifier = NSUserInterfaceItemIdentifier(row.rawKey)
             check.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
             let up = NSButton(title: "", target: self, action: #selector(moveHomeRowUp(_:)))
-            up.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "Move \(row.title) Up")
+            up.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "Move \(title) Up")
             up.bezelStyle = .inline
             up.isBordered = false
             up.isEnabled = index > 0
-            up.identifier = NSUserInterfaceItemIdentifier(row.rawValue)
+            up.identifier = NSUserInterfaceItemIdentifier(row.rawKey)
 
             let down = NSButton(title: "", target: self, action: #selector(moveHomeRowDown(_:)))
-            down.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Move \(row.title) Down")
+            down.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Move \(title) Down")
             down.bezelStyle = .inline
             down.isBordered = false
             down.isEnabled = index < order.count - 1
-            down.identifier = NSUserInterfaceItemIdentifier(row.rawValue)
+            down.identifier = NSUserInterfaceItemIdentifier(row.rawKey)
 
             line.addArrangedSubview(check)
             line.addArrangedSubview(up)
             line.addArrangedSubview(down)
             homeRowsStack.addArrangedSubview(line)
         }
-        resetHomeButton.isEnabled = layout.normalized() != .default
+        resetHomeButton.isEnabled = !layout.isDefault(shelves: shelves)
     }
 
     @objc private func toggleHomeRow(_ sender: NSButton) {
-        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawValue: raw) else { return }
+        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawKey: raw) else { return }
         var layout = coordinator.currentTVHomeLayout
-        layout.setShown(row, sender.state == .on)
+        layout.setShown(row, sender.state == .on, shelves: coordinator.currentShelves)
         coordinator.updateTVHomeLayout(layout)
         rebuildHomeRows()
     }
 
     @objc private func moveHomeRowUp(_ sender: NSButton) {
-        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawValue: raw) else { return }
+        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawKey: raw) else { return }
         var layout = coordinator.currentTVHomeLayout
-        layout.move(row, by: -1)
+        layout.move(row, by: -1, shelves: coordinator.currentShelves)
         coordinator.updateTVHomeLayout(layout)
         rebuildHomeRows()
     }
 
     @objc private func moveHomeRowDown(_ sender: NSButton) {
-        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawValue: raw) else { return }
+        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawKey: raw) else { return }
         var layout = coordinator.currentTVHomeLayout
-        layout.move(row, by: 1)
+        layout.move(row, by: 1, shelves: coordinator.currentShelves)
         coordinator.updateTVHomeLayout(layout)
         rebuildHomeRows()
     }

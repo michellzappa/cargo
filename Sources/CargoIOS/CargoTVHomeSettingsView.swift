@@ -19,9 +19,9 @@ struct CargoTVHomeSettingsView: View {
     var body: some View {
         List {
             Section {
-                ForEach(layout.normalizedOrder) { row in
+                ForEach(layout.normalizedOrder(shelves: shelves)) { row in
                     Toggle(isOn: rowBinding(row)) {
-                        Label(row.title, systemImage: row.symbolName)
+                        Label(row.title(shelves: shelves), systemImage: row.symbolName(shelves: shelves))
                     }
                     .disabled(!model.isConnected)
                 }
@@ -29,7 +29,7 @@ struct CargoTVHomeSettingsView: View {
             } header: {
                 Text("Home Rows")
             } footer: {
-                Text("Changes apply on every Apple TV connected to this Mac. Tap Edit to reorder rows.")
+                Text("Turn on Movies, TV Shows, or custom shelves to give them their own rows on Apple TV Home. Tap Edit to reorder. Changes apply across every Apple TV.")
             }
 
             if !savedViews.isEmpty {
@@ -54,7 +54,7 @@ struct CargoTVHomeSettingsView: View {
                         .disabled(!model.isConnected)
                     }
                 } header: {
-                    Text("Library Shelves on Home")
+                    Text("Include Shelf Titles in Combined Rows")
                 } footer: {
                     Text("Off keeps a shelf's titles out of On Your Watchlist, Recently Added, and the iPhone All scope.")
                 }
@@ -72,7 +72,7 @@ struct CargoTVHomeSettingsView: View {
                 Button("Reset Home Rows to Default") {
                     apply(.default)
                 }
-                .disabled(!model.isConnected || layout.normalized() == .default)
+                .disabled(!model.isConnected || layout.isDefault(shelves: shelves))
             }
         }
         .navigationTitle("Apple TV Home")
@@ -93,7 +93,7 @@ struct CargoTVHomeSettingsView: View {
             get: { layout.isShown(row) },
             set: { shown in
                 var next = layout
-                next.setShown(row, shown)
+                next.setShown(row, shown, shelves: shelves)
                 apply(next)
             }
         )
@@ -101,7 +101,7 @@ struct CargoTVHomeSettingsView: View {
 
     private func moveRows(from offsets: IndexSet, to destination: Int) {
         var next = layout
-        next.move(fromOffsets: offsets, toOffset: destination)
+        next.move(fromOffsets: offsets, toOffset: destination, shelves: shelves)
         apply(next)
     }
 

@@ -178,6 +178,32 @@ final class CargoTVOSClientModel {
         }.prefix(limit))
     }
 
+    /// Built-in Library movies for the opt-in Movies row on Home, newest added first.
+    func moviesForHome(limit: Int = 25) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        return Array(recentlyAdded.lazy.filter { $0.kind == .movie && $0.shelfID == nil }.prefix(limit))
+    }
+
+    /// Built-in Library TV shows for the opt-in TV Shows row on Home, newest added first.
+    func showsForHome(limit: Int = 25) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        return Array(recentlyAdded.lazy.filter { $0.kind == .show && $0.shelfID == nil }.prefix(limit))
+    }
+
+    /// Titles of one custom Library shelf for its opt-in Home row, using the shelf's sort when set
+    /// and newest added first otherwise.
+    func shelfItemsForHome(shelfID: String, limit: Int = 25) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        let items = recentlyAdded.filter { $0.shelfID == shelfID }
+        if let shelfSort = CargoShelf.sort(shelfID: shelfID, shelves: shelves) {
+            return Array(
+                shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
+                    .prefix(limit)
+            )
+        }
+        return Array(items.prefix(limit))
+    }
+
     /// False for a title on a shelf with Show in All and Home off, such as Practice.
     func showsInHome(_ item: CargoRemoteLibraryItem) -> Bool {
         CargoShelf.showsInHome(shelfID: item.shelfID, shelves: shelves)
