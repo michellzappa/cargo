@@ -961,18 +961,36 @@ struct CargoTVOSTrashButton: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
     let entry: CargoTitleMenuItem
-    /// Runs after the title enters the undo queue, for example to close its page.
-    var onQueued: (() -> Void)?
+    /// Closes the enclosing title page after the title enters the undo queue.
+    /// Reads `@Environment(\.dismiss)` in a leaf view rather than on `CargoTVOSTitleDetailView`:
+    /// on tvOS 26 inside `TabView(.sidebarAdaptable)`, a view that reads `\.dismiss` and also
+    /// presents a `.navigationDestination(item:)` enters an infinite SwiftUI render loop.
+    var dismissesPage = false
 
     var body: some View {
         if let request = model.pendingTrash(for: item) {
             Button("Cancel Trash Request", systemImage: "xmark.circle") {
                 Task { await model.cancelTrash(request) }
             }
+        } else if dismissesPage {
+            CargoTVOSDismissingTrashButton(item: item, entry: entry)
         } else {
             Button(entry.title, systemImage: entry.symbolName, role: .destructive) {
-                if model.trashWithUndo(item) { onQueued?() }
+                _ = model.trashWithUndo(item)
             }
+        }
+    }
+}
+
+private struct CargoTVOSDismissingTrashButton: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let item: CargoRemoteLibraryItem
+    let entry: CargoTitleMenuItem
+
+    var body: some View {
+        Button(entry.title, systemImage: entry.symbolName, role: .destructive) {
+            if model.trashWithUndo(item) { dismiss() }
         }
     }
 }

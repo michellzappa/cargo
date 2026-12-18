@@ -44,8 +44,8 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     let fallbackPrimary: CargoTitleMenuItem
     /// Nil hides Start Over.
     var startOver: (() -> Void)?
-    /// The Library item that Trash moves, and what the page does once it is queued. Nil hides Trash.
-    var trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)?
+    /// The Library item that Trash moves, and whether queueing it closes the page. Nil hides Trash.
+    var trash: (item: CargoRemoteLibraryItem, dismissesPage: Bool)?
     /// The page draws the main button from the item `CargoTitleMenu.pageRow` names.
     let primary: (CargoTitleMenuItem) -> Primary
     let extra: Extra
@@ -55,7 +55,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
         playingOn: CargoRemotePlayerState? = nil,
         fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
-        trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
+        trash: (item: CargoRemoteLibraryItem, dismissesPage: Bool)? = nil,
         @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary, @ViewBuilder extra: () -> Extra
     ) {
         self.personal = personal
@@ -170,7 +170,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                 }
             case .trash:
                 if let trash {
-                    CargoTVOSTrashButton(item: trash.item, entry: entry, onQueued: trash.onQueued)
+                    CargoTVOSTrashButton(item: trash.item, entry: entry, dismissesPage: trash.dismissesPage)
                 }
             case .extensionAction:
                 if let action = entry.extensionAction {
@@ -190,7 +190,7 @@ extension CargoTVOSTitleActionRow where Extra == EmptyView {
         watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
         playingOn: CargoRemotePlayerState? = nil,
         fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
-        trash: (item: CargoRemoteLibraryItem, onQueued: () -> Void)? = nil,
+        trash: (item: CargoRemoteLibraryItem, dismissesPage: Bool)? = nil,
         @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary
     ) {
         self.init(
