@@ -793,7 +793,15 @@ struct CargoTitleDetailView: View {
                             personalTitle: personalTitle,
                             isOpeningPlayback: openingPlayback != nil,
                             onPlay: { openingPlayback = $0 },
-                            onAction: performAction
+                            onAction: { action in
+                                // Episode release search opens inside the title page, like Find Releases in the header,
+                                // so sheets whose caller ignores `.searchReleases` (Library, Transfers, Diary) do not dismiss.
+                                if case .searchReleases(let query) = action, model.isConnected {
+                                    releaseSearchQuery = query
+                                } else {
+                                    performAction(action)
+                                }
+                            }
                         )
                     }
 
