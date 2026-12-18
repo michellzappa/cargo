@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 /// MCP server for local agents: `Cargo --mcp`, installed as `cargo-mcp`. It
@@ -694,6 +695,37 @@ enum CargoMCP {
                     return ["ledger", "set", imdbID, String(season), String(episode), state]
                 default:
                     throw InvalidArguments(message: "Unknown ledger action \(action).")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_home",
+            description: "Inspect or update the resident-synced Apple TV Home row visibility and order (shared across all paired Apple TVs).",
+            properties: [
+                "action": ["type": "string", "enum": ["list", "show", "hide", "order", "reset"]],
+                "row": ["type": "string", "enum": CargoTVHomeRow.allCases.map(\.cliName), "description": "Row name for show or hide."],
+                "rows": ["type": "array", "items": ["type": "string", "enum": CargoTVHomeRow.allCases.map(\.cliName)], "description": "Ordered row names for order."]
+            ],
+            required: ["action"],
+            arguments: { input in
+                guard let action = input["action"] as? String else {
+                    throw InvalidArguments(message: "action is required.")
+                }
+                switch action {
+                case "list":
+                    return ["home"]
+                case "show", "hide":
+                    guard let row = input["row"] as? String else { throw InvalidArguments(message: "\(action) requires row.") }
+                    return ["home", action, row]
+                case "order":
+                    guard let rows = input["rows"] as? [String], !rows.isEmpty else {
+                        throw InvalidArguments(message: "order requires a non-empty rows list.")
+                    }
+                    return ["home", "order", rows.joined(separator: ",")]
+                case "reset":
+                    return ["home", "reset"]
+                default:
+                    throw InvalidArguments(message: "Unknown home action \(action).")
                 }
             }
         ),

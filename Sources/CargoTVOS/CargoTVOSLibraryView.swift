@@ -16,47 +16,8 @@ struct CargoTVOSShelvesView: View {
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
                     }
-                    let continueItems = model.continueWatching
-                    if !continueItems.isEmpty {
-                        CargoTVOSShelf(title: "Continue Watching", firstID: continueItems.first?.id) {
-                            ForEach(continueItems) { entry in
-                                CargoTVOSContinueCard(entry: entry)
-                            }
-                        }
-                    }
-                    let following = CargoHomeFollowing.titles(
-                        subscriptions: model.snapshot?.subscriptions ?? [],
-                        schedule: model.snapshot?.subscriptionSchedule ?? []
-                    )
-                    if !following.isEmpty {
-                        CargoTVOSShelf(title: CargoStatusLabel.following.text, firstID: following.first?.hit.rowKey) {
-                            ForEach(following) { title in
-                                CargoTVOSHitPoster(hit: title.hit, caption: title.line)
-                            }
-                        }
-                    }
-                    shelf("On Your Watchlist", items: model.watchlistLibraryItems.filter { model.showsInHome($0) })
-                    shelf("Leaving Soon", items: model.leavingSoon)
-                    shelf("Recently Added", items: model.recentlyAddedForHome(), showsSeriesYear: true)
-                    ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
-                        CargoTVOSDiscoverRow(
-                            title: view.name,
-                            kind: view.query.kind,
-                            source: view.query.source,
-                            filters: view.query.filters,
-                            searchText: view.query.searchText,
-                            seeAllTitle: view.name
-                        )
-                        .id("home-saved|\(view.id)|\(view.query)")
-                    }
-                    let videos = model.recentVideos()
-                    if !videos.isEmpty {
-                        let describe = model.snapshot?.videoShelfDescriber()
-                        CargoTVOSShelf(title: "YouTube", firstID: videos.first?.id) {
-                            ForEach(videos) { item in
-                                CargoTVOSVideoCard(item: item, video: describe?(item))
-                            }
-                        }
+                    ForEach(model.tvHomeLayout.visibleRows) { row in
+                        homeRow(row)
                     }
                 }
                 .padding(.bottom, 60)
@@ -71,6 +32,61 @@ struct CargoTVOSShelvesView: View {
             model.pendingTitleID = nil
             path = NavigationPath()
             path.append(CargoTVOSTitleRoute(itemID: id))
+        }
+    }
+
+    @ViewBuilder
+    private func homeRow(_ row: CargoTVHomeRow) -> some View {
+        switch row {
+        case .continueWatching:
+            let continueItems = model.continueWatching
+            if !continueItems.isEmpty {
+                CargoTVOSShelf(title: row.title, firstID: continueItems.first?.id) {
+                    ForEach(continueItems) { entry in
+                        CargoTVOSContinueCard(entry: entry)
+                    }
+                }
+            }
+        case .following:
+            let following = CargoHomeFollowing.titles(
+                subscriptions: model.snapshot?.subscriptions ?? [],
+                schedule: model.snapshot?.subscriptionSchedule ?? []
+            )
+            if !following.isEmpty {
+                CargoTVOSShelf(title: row.title, firstID: following.first?.hit.rowKey) {
+                    ForEach(following) { title in
+                        CargoTVOSHitPoster(hit: title.hit, caption: title.line)
+                    }
+                }
+            }
+        case .watchlist:
+            shelf(row.title, items: model.watchlistLibraryItems.filter { model.showsInHome($0) })
+        case .leavingSoon:
+            shelf(row.title, items: model.leavingSoon)
+        case .recentlyAdded:
+            shelf(row.title, items: model.recentlyAddedForHome(), showsSeriesYear: true)
+        case .pinnedViews:
+            ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
+                CargoTVOSDiscoverRow(
+                    title: view.name,
+                    kind: view.query.kind,
+                    source: view.query.source,
+                    filters: view.query.filters,
+                    searchText: view.query.searchText,
+                    seeAllTitle: view.name
+                )
+                .id("home-saved|\(view.id)|\(view.query)")
+            }
+        case .youtube:
+            let videos = model.recentVideos()
+            if !videos.isEmpty {
+                let describe = model.snapshot?.videoShelfDescriber()
+                CargoTVOSShelf(title: row.title, firstID: videos.first?.id) {
+                    ForEach(videos) { item in
+                        CargoTVOSVideoCard(item: item, video: describe?(item))
+                    }
+                }
+            }
         }
     }
 

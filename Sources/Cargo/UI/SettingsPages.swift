@@ -109,6 +109,8 @@ private final class CargoGeneralControls: NSObject {
     private let coordinator: CargoCoordinator
     private let startPagePopup = SettingsForm.popup()
     private let appearancePopup = SettingsForm.popup()
+    private let homeRowsStack = NSStackView()
+    private lazy var resetHomeButton = SettingsForm.button("Reset to Default", target: self, action: #selector(resetHomeRows))
 
     init(coordinator: CargoCoordinator) {
         self.coordinator = coordinator
@@ -125,6 +127,9 @@ private final class CargoGeneralControls: NSObject {
         }
         appearancePopup.target = self
         appearancePopup.action = #selector(appearanceChanged(_:))
+        homeRowsStack.orientation = .vertical
+        homeRowsStack.alignment = .leading
+        homeRowsStack.spacing = 6
     }
 
     func add(to form: SettingsForm) {
@@ -133,6 +138,10 @@ private final class CargoGeneralControls: NSObject {
         form.section("Dashboard")
         form.row("Start in", startPagePopup)
         form.info("Choose the page Cargo opens when the main window appears.")
+        form.section("Apple TV Home")
+        form.row(nil, homeRowsStack)
+        form.row(nil, resetHomeButton)
+        form.info("Choose which rows show on Apple TV Home and in what order. Changes sync to every paired Apple TV.")
         refresh()
     }
 
@@ -145,6 +154,77 @@ private final class CargoGeneralControls: NSObject {
         if let index = startPagePopup.itemArray.firstIndex(where: { ($0.representedObject as? CargoStartPage) == page }) {
             startPagePopup.selectItem(at: index)
         }
+        rebuildHomeRows()
+    }
+
+    private func rebuildHomeRows() {
+        for view in homeRowsStack.arrangedSubviews {
+            homeRowsStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        let layout = coordinator.currentTVHomeLayout
+        let order = layout.normalizedOrder
+        for (index, row) in order.enumerated() {
+            let line = NSStackView()
+            line.orientation = .horizontal
+            line.alignment = .centerY
+            line.spacing = 6
+
+            let check = NSButton(checkboxWithTitle: row.title, target: self, action: #selector(toggleHomeRow(_:)))
+            check.controlSize = .small
+            check.state = layout.isShown(row) ? .on : .off
+            check.identifier = NSUserInterfaceItemIdentifier(row.rawValue)
+            check.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+            let up = NSButton(title: "", target: self, action: #selector(moveHomeRowUp(_:)))
+            up.image = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "Move \(row.title) Up")
+            up.bezelStyle = .inline
+            up.isBordered = false
+            up.isEnabled = index > 0
+            up.identifier = NSUserInterfaceItemIdentifier(row.rawValue)
+
+            let down = NSButton(title: "", target: self, action: #selector(moveHomeRowDown(_:)))
+            down.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Move \(row.title) Down")
+            down.bezelStyle = .inline
+            down.isBordered = false
+            down.isEnabled = index < order.count - 1
+            down.identifier = NSUserInterfaceItemIdentifier(row.rawValue)
+
+            line.addArrangedSubview(check)
+            line.addArrangedSubview(up)
+            line.addArrangedSubview(down)
+            homeRowsStack.addArrangedSubview(line)
+        }
+        resetHomeButton.isEnabled = layout.normalized() != .default
+    }
+
+    @objc private func toggleHomeRow(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawValue: raw) else { return }
+        var layout = coordinator.currentTVHomeLayout
+        layout.setShown(row, sender.state == .on)
+        coordinator.updateTVHomeLayout(layout)
+        rebuildHomeRows()
+    }
+
+    @objc private func moveHomeRowUp(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawValue: raw) else { return }
+        var layout = coordinator.currentTVHomeLayout
+        layout.move(row, by: -1)
+        coordinator.updateTVHomeLayout(layout)
+        rebuildHomeRows()
+    }
+
+    @objc private func moveHomeRowDown(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, let row = CargoTVHomeRow(rawValue: raw) else { return }
+        var layout = coordinator.currentTVHomeLayout
+        layout.move(row, by: 1)
+        coordinator.updateTVHomeLayout(layout)
+        rebuildHomeRows()
+    }
+
+    @objc private func resetHomeRows() {
+        coordinator.updateTVHomeLayout(.default)
+        rebuildHomeRows()
     }
 
     @objc private func startPageChanged(_ sender: NSPopUpButton) {

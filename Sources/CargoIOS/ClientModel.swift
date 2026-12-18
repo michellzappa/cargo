@@ -411,6 +411,14 @@ final class CargoClientModel {
         }
     }
 
+    var tvHomeLayout: CargoTVHomeLayout {
+        snapshot?.tvHomeLayout ?? .default
+    }
+
+    func setTVHomeLayout(_ layout: CargoTVHomeLayout) async {
+        await execute(.setTVHomeLayout(layout.normalized()))
+    }
+
     func executeWithUndo(_ action: CargoUndoAction, command: CargoRemoteCommand) {
         enqueueWithUndo(action) { await $0.execute(command) }
     }

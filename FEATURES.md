@@ -104,6 +104,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Create and edit shelves and genre routing | ✓ | – | – | ✓ |  |
 | Move a title to a shelf | ✓ | – | – | ✓ | A downloaded video moves too, to another video shelf, with its sidecar. A video has no built-in folder to move back to. |
 | Per-shelf sort order | ✓ | ✓ | ✓ | ✓ | A resident setting per custom shelf. The Mac sets it in Settings, Library and in the Library sort menu, the iPhone in the Library sort menu. Apple TV uses it. Movies and TV Shows keep each app's own sort. |
+| Apple TV Home row visibility and order (resident-synced) | ✓ | ✓ | ✓ | ✓ | Stored on the resident so changes from iPhone (Settings > Apple TV Home), Mac (Settings > General), Apple TV (Settings > Home Rows), cargoctl home or MCP apply across every paired Apple TV. |
 | Per-shelf options: Show in All and Home, Keep Titles | ✓ | ✓ | ✓ | ✓ | The Mac and cargoctl set them. Show in All and Home off hides the shelf in the iPhone All scope and in the Apple TV Home rows On Your Watchlist and Recently Added and the Top Shelf. The Mac Library has no All list or Home rows. Keep Titles exempts the shelf from watched clean-up on the resident. |
 | Per-shelf metadata source | ○ | – | – | ○ | cargo#117 |
 | Smart shelves: tags and rule-based collections | ○ | ○ | ○ | ○ | cargo#116 |

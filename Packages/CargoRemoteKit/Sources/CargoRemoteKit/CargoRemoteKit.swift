@@ -1733,6 +1733,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var savedDiscoverViews: [CargoSavedDiscoverView]?
     /// User-added TMDB TV networks stored on the resident. Nil on older residents.
     public var customTVNetworks: [CargoTVNetwork]?
+    /// Apple TV Home row visibility and order, stored on the resident. Nil on older residents.
+    public var tvHomeLayout: CargoTVHomeLayout?
 
     public init(
         generatedAt: Date,
@@ -1810,7 +1812,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, upcomingEpisodes, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink, commandResult
-        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks
+        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks, tvHomeLayout
     }
 
     public init(from decoder: Decoder) throws {
@@ -1865,6 +1867,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         inboxItems = try c.decodeIfPresent([CargoRemoteInboxItem].self, forKey: .inboxItems)
         savedDiscoverViews = try c.decodeIfPresent([CargoSavedDiscoverView].self, forKey: .savedDiscoverViews)
         customTVNetworks = try c.decodeIfPresent([CargoTVNetwork].self, forKey: .customTVNetworks)
+        tvHomeLayout = try c.decodeIfPresent(CargoTVHomeLayout.self, forKey: .tvHomeLayout)
     }
 
     /// The state of one title. The resident's value when it serves one, else the same rules run here.
@@ -2119,6 +2122,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     case youtubeFollow(channel: String)
     /// Stops following a channel. Videos already downloaded stay.
     case youtubeUnfollow(channelID: String)
+    /// Updates the Apple TV Home row visibility and order on the resident so every paired screen stays in sync.
+    case setTVHomeLayout(CargoTVHomeLayout)
 
     private enum CodingKeys: String, CodingKey {
         case change
@@ -2126,7 +2131,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case imdbID, tmdbID, year, keywords, unwantedKeywords, backfill, paused, state, onlyIfMissing
         case subscriptionID, profile
         case libraryItemID, idOrToken, expiresAfterDays, maxFullViews, maxUniqueViewers, allowDownload
-        case filePath, shelf, shelfID, videoID, channel, channelID, mediaType
+        case filePath, shelf, shelfID, videoID, channel, channelID, mediaType, layout
     }
     private enum Kind: String, Codable {
         case editPersonalCatalog, prepareLibraryTrash, confirmLibraryTrash, cancelLibraryTrash, runLibraryCleanup, fetchLibrarySubtitles
@@ -2137,7 +2142,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case checkSubscriptions, getSeason, setSubscriptionQuality
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, matchTheaterShare, refreshTheaterExposure
         case saveShelf, removeShelf, moveToShelf, setLibraryMatch, clearLibraryMatch
-        case youtubeGet, youtubeFollow, youtubeUnfollow
+        case youtubeGet, youtubeFollow, youtubeUnfollow, setTVHomeLayout
     }
 
     public init(from decoder: Decoder) throws {
@@ -2187,6 +2192,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             self = .youtubeFollow(channel: try values.decode(String.self, forKey: .channel))
         case .youtubeUnfollow:
             self = .youtubeUnfollow(channelID: try values.decode(String.self, forKey: .channelID))
+        case .setTVHomeLayout:
+            self = .setTVHomeLayout(try values.decode(CargoTVHomeLayout.self, forKey: .layout))
         case .saveShelf:
             self = .saveShelf(try values.decode(CargoShelf.self, forKey: .shelf))
         case .removeShelf:
@@ -2337,6 +2344,9 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case .youtubeUnfollow(let channelID):
             try type(.youtubeUnfollow)
             try values.encode(channelID, forKey: .channelID)
+        case .setTVHomeLayout(let layout):
+            try type(.setTVHomeLayout)
+            try values.encode(layout, forKey: .layout)
         case .saveShelf(let shelf):
             try type(.saveShelf)
             try values.encode(shelf, forKey: .shelf)

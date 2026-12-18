@@ -211,6 +211,20 @@ final class CargoTVOSClientModel {
         }
     }
 
+    /// Apple TV Home row visibility and order, synced from the resident.
+    var tvHomeLayout: CargoTVHomeLayout {
+        snapshot?.tvHomeLayout ?? .default
+    }
+
+    func setTVHomeLayout(_ layout: CargoTVHomeLayout) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.setTVHomeLayout(layout.normalized()))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
     // MARK: Library Trash (the undo queue of Mac and iPhone)
 
     /// True while a Trash waits in the undo queue or runs. Lists hide the title at once.
