@@ -2218,6 +2218,12 @@ struct CargoSettingsView: View {
                     LabeledContent("My Services", value: "")
                 }
                 NavigationLink {
+                    CargoTVHomeSettingsView()
+                } label: {
+                    let hiddenCount = model.tvHomeLayout.hidden.count
+                    LabeledContent("Apple TV Home", value: hiddenCount == 0 ? "" : "\(hiddenCount) hidden")
+                }
+                NavigationLink {
                     CargoDevicesView()
                 } label: {
                     LabeledContent("Devices", value: model.deviceList.isEmpty ? "" : "\(model.deviceList.filter(\.isOnline).count) online")

@@ -631,6 +631,32 @@ final class CargoCoordinator {
         try persist()
     }
 
+    var currentTVHomeLayout: CargoTVHomeLayout {
+        if isRemoteClientMode { return remoteClientSession.snapshot?.tvHomeLayout ?? .default }
+        return state.tvHomeLayout
+    }
+
+    var currentShelves: [CargoShelf] {
+        if isRemoteClientMode { return remoteClientSession.snapshot?.shelves ?? [] }
+        return state.settings.shelves
+    }
+
+    func setLocalTVHomeLayout(_ layout: CargoTVHomeLayout) throws {
+        let normalized = layout.normalized()
+        guard normalized != state.tvHomeLayout else { return }
+        state.tvHomeLayout = normalized
+        try persist()
+    }
+
+    func updateTVHomeLayout(_ layout: CargoTVHomeLayout) {
+        let normalized = layout.normalized()
+        if isRemoteClientMode {
+            Task { _ = try? await remoteClientSession.execute(.setTVHomeLayout(normalized)) }
+        } else {
+            try? setLocalTVHomeLayout(normalized)
+        }
+    }
+
     func clearLibraryRoot() throws {
         state.settings.libraryRootBookmark = nil
         state.settings.libraryRootPath = nil

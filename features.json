@@ -710,6 +710,19 @@
       "notes": "A resident setting per custom shelf. The Mac sets it in Settings, Library and in the Library sort menu, the iPhone in the Library sort menu. Apple TV uses it. Movies and TV Shows keep each app's own sort."
     },
     {
+      "id": "tv-home-rows",
+      "name": "Apple TV Home row visibility and order (resident-synced)",
+      "area": "Library and shelves",
+      "owner": "CargoTVHomeLayout (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Stored on the resident so changes from iPhone (Settings > Apple TV Home), Mac (Settings > General), Apple TV (Settings > Home Rows), cargoctl home or MCP apply across every paired Apple TV."
+    },
+    {
       "id": "shelves-options",
       "name": "Per-shelf options: Show in All and Home, Keep Titles",
       "area": "Library and shelves",

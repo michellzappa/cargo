@@ -154,6 +154,20 @@ struct CargoTVOSSettingsView: View {
                     Text("Controllers show the screen name. The moving background follows your local weather, from Open-Meteo.com.")
                 }
                 Section {
+                    NavigationLink {
+                        CargoTVOSHomeRowsSettingsView()
+                    } label: {
+                        let allRows = model.tvHomeLayout.normalizedOrder(shelves: model.shelves)
+                        let shownCount = allRows.filter { model.tvHomeLayout.isShown($0) }.count
+                        LabeledContent("Home Rows", value: "\(shownCount) of \(allRows.count) shown")
+                    }
+                    .disabled(!model.isConnected)
+                } header: {
+                    Text("Home")
+                } footer: {
+                    Text("Choose which rows appear on Home and their order. Synced with \(model.residentName ?? "your Mac") across every Apple TV.")
+                }
+                Section {
                     Picker("Skip Intro", selection: $skipIntro) {
                         ForEach(CargoSkipMode.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
@@ -196,5 +210,64 @@ struct CargoTVOSSettingsView: View {
                 Text("Cargo will remove the saved token from this Apple TV.")
             }
         }
+    }
+}
+
+/// Settings > Home Rows: show, hide or reorder Apple TV Home rows. Stored on the resident so
+/// changes sync across every paired Apple TV and iPhone.
+private struct CargoTVOSHomeRowsSettingsView: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+
+    private var layout: CargoTVHomeLayout { model.tvHomeLayout }
+    private var shelves: [CargoShelf] { model.shelves }
+
+    var body: some View {
+        let order = layout.normalizedOrder(shelves: shelves)
+        List {
+            Section {
+                ForEach(Array(order.enumerated()), id: \.element.id) { index, row in
+                    Toggle(isOn: binding(for: row)) {
+                        Label(row.title(shelves: shelves), systemImage: row.symbolName(shelves: shelves))
+                    }
+                    .disabled(!model.isConnected)
+                    .contextMenu {
+                        if index > 0 {
+                            Button("Move Up", systemImage: "arrow.up") { move(row, by: -1) }
+                        }
+                        if index < order.count - 1 {
+                            Button("Move Down", systemImage: "arrow.down") { move(row, by: 1) }
+                        }
+                    }
+                }
+            } footer: {
+                Text("Long press a row to move it up or down. Changes sync across every Apple TV connected to \(model.residentName ?? "your Mac").")
+            }
+
+            Section {
+                Button("Reset to Default") {
+                    Task { await model.setTVHomeLayout(.default) }
+                }
+                .disabled(!model.isConnected || layout.isDefault(shelves: shelves))
+            }
+        }
+        .navigationTitle("Home Rows")
+        .cargoScreenBackground()
+    }
+
+    private func binding(for row: CargoTVHomeRow) -> Binding<Bool> {
+        Binding(
+            get: { layout.isShown(row) },
+            set: { shown in
+                var next = layout
+                next.setShown(row, shown, shelves: shelves)
+                Task { await model.setTVHomeLayout(next) }
+            }
+        )
+    }
+
+    private func move(_ row: CargoTVHomeRow, by delta: Int) {
+        var next = layout
+        next.move(row, by: delta, shelves: shelves)
+        Task { await model.setTVHomeLayout(next) }
     }
 }
