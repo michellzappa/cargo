@@ -9,7 +9,6 @@ import SwiftUI
 /// the episode row are separate focus sections.
 struct CargoTVOSTitleDetailView: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     let item: CargoRemoteLibraryItem
 
     @State private var chosenSeason: Int?
@@ -354,7 +353,7 @@ struct CargoTVOSTitleDetailView: View {
             fallbackPrimary: CargoTitleMenu.play,
             startOver: startOver,
             // The title hides in every list at once, so its page closes too.
-            trash: (item: item, onQueued: { dismiss() })
+            trash: (item: item, dismissesPage: true)
         ) { primary in
             Button {
                 let startAt = playing.map { CargoHandoff.estimatedPosition(of: $0, at: Date()) }
