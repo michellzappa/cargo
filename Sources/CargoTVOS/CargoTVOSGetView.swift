@@ -574,6 +574,7 @@ struct CargoTVOSReleaseListView: View {
             } label: {
                 Label("Sort: \(releaseSort.title)", systemImage: "arrow.up.arrow.down")
             }
+            .cargoSecondaryButtonStyle()
         }
         .focusSection()
     }
@@ -593,13 +594,14 @@ struct CargoTVOSReleaseListView: View {
 
     private func releaseButton(_ release: CargoRemoteSearchResult) -> some View {
         let state = sendState(release)
+        let isFocused = focusedID == release.id
         return Button {
             guard state == .ready else { return }
             Task { await send(release) }
         } label: {
-            CargoTVOSReleaseRow(release: release, state: state)
+            CargoTVOSReleaseRow(release: release, state: state, isFocused: isFocused)
         }
-        .buttonStyle(.card)
+        .cargoFocusTileButtonStyle()
         .focused($focusedID, equals: release.id)
         // Only a release that can never be sent is disabled. A row that waits or sends stays
         // enabled, so the focus stays on it while Cargo sends.
@@ -678,14 +680,18 @@ private struct CargoTVOSReleaseRow: View {
     let release: CargoRemoteSearchResult
     /// The words and symbols come from `CargoReleaseSendState`, as on the iPhone.
     let state: CargoReleaseSendState
+    let isFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if typeSize.isAccessibilitySize {
-            stackedRow
-        } else {
-            columnRow
+        Group {
+            if typeSize.isAccessibilitySize {
+                stackedRow
+            } else {
+                columnRow
+            }
         }
+        .background(Color.black.opacity(isFocused ? 0.62 : 0.42), in: CargoTVOSTheme.artworkShape)
     }
 
     /// At accessibility text sizes the columns do not fit. The row stacks:
