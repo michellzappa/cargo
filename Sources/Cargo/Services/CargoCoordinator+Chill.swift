@@ -1,3 +1,4 @@
+import CargoRemoteKit
 import Foundation
 
 // Chill Institute: token, search, handoff to Put.io.
