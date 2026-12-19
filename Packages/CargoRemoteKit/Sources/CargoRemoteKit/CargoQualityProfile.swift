@@ -196,4 +196,26 @@ public enum CargoQualityScorer {
         guard isAllowed(candidate, profile: profile) else { return false }
         return score(candidate, profile: profile) > score(current, profile: profile)
     }
+
+    /// Picks the highest-scoring allowed upgrade from `candidates`, or nil when none beats `current`
+    /// or an active Theater share holds the title.
+    public static func bestUpgrade<Candidate>(
+        over current: CargoReleaseQualitySignal,
+        from candidates: [(item: Candidate, signal: CargoReleaseQualitySignal)],
+        profile: CargoHardwareQualityProfile,
+        hasActiveTheaterShare: Bool = false
+    ) -> Candidate? {
+        guard !hasActiveTheaterShare else { return nil }
+        let baseline = score(current, profile: profile)
+        var best: (item: Candidate, score: Int)?
+        for entry in candidates {
+            guard isAllowed(entry.signal, profile: profile) else { continue }
+            let s = score(entry.signal, profile: profile)
+            guard s > baseline else { continue }
+            if best == nil || s > best!.score {
+                best = (entry.item, s)
+            }
+        }
+        return best?.item
+    }
 }

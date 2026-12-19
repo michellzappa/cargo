@@ -49,5 +49,12 @@ final class CargoQualityProfileTests: XCTestCase {
         XCTAssertTrue(CargoQualityScorer.isUpgrade(candidate: better, over: current, profile: profile))
         XCTAssertFalse(CargoQualityScorer.isUpgrade(candidate: better, over: current, profile: profile, hasActiveTheaterShare: true))
         XCTAssertFalse(CargoQualityScorer.isUpgrade(candidate: dubbed, over: current, profile: profile))
+
+        let pick = CargoQualityScorer.bestUpgrade(
+            over: current,
+            from: [("dub", dubbed), ("dv", better)],
+            profile: profile
+        )
+        XCTAssertEqual(pick, "dv")
     }
 }

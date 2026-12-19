@@ -330,6 +330,8 @@ struct CargoSettings: Codable, Equatable, Sendable {
     var startPage: CargoStartPage
     /// Global quality profile for automatic episode downloads.
     var qualityProfile: QualityProfile
+    /// Hardware-matched quality profile for release scoring and quiet upgrades (cargo#103).
+    var hardwareQualityProfile: CargoHardwareQualityProfile = .appleTV4K
     /// Whether the isolated Theater streaming server runs on this Mac.
     var theaterEnabled: Bool
     /// Dedicated port for Theater screening links (isolated from the Control API).
@@ -456,6 +458,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         case remoteServerURL
         case startPage
         case qualityProfile
+        case hardwareQualityProfile
         case theaterEnabled
         case theaterPort
         case theaterBindAllInterfaces
@@ -508,6 +511,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         remoteServerURL = try container.decodeIfPresent(String.self, forKey: .remoteServerURL) ?? ""
         startPage = try container.decodeIfPresent(CargoStartPage.self, forKey: .startPage) ?? .transfers
         qualityProfile = try container.decodeIfPresent(QualityProfile.self, forKey: .qualityProfile) ?? .default
+        hardwareQualityProfile = try container.decodeIfPresent(CargoHardwareQualityProfile.self, forKey: .hardwareQualityProfile) ?? .appleTV4K
         theaterEnabled = try container.decodeIfPresent(Bool.self, forKey: .theaterEnabled) ?? true
         theaterPort = try container.decodeIfPresent(Int.self, forKey: .theaterPort) ?? TheaterHTTPServer.Configuration.defaultPort
         theaterBindAllInterfaces = try container.decodeIfPresent(Bool.self, forKey: .theaterBindAllInterfaces) ?? false
