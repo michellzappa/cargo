@@ -1737,6 +1737,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var followedListSources: [CargoFollowedListSource]?
     /// Hardware-matched quality profile for release scoring and quiet upgrades (cargo#103). Nil on older residents.
     public var hardwareQualityProfile: CargoHardwareQualityProfile?
+    /// Library movies whose file is below the quality profile, for the Better Version filter (cargo#103). Nil when none, and on older residents.
+    public var qualityUpgradeIDs: [String]?
 
     public init(
         generatedAt: Date,
@@ -1814,7 +1816,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, upcomingEpisodes, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink, commandResult
-        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks, followedListSources, hardwareQualityProfile
+        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks, followedListSources, hardwareQualityProfile, qualityUpgradeIDs
     }
 
     public init(from decoder: Decoder) throws {
@@ -1871,6 +1873,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         customTVNetworks = try c.decodeIfPresent([CargoTVNetwork].self, forKey: .customTVNetworks)
         followedListSources = try c.decodeIfPresent([CargoFollowedListSource].self, forKey: .followedListSources)
         hardwareQualityProfile = try c.decodeIfPresent(CargoHardwareQualityProfile.self, forKey: .hardwareQualityProfile)
+        qualityUpgradeIDs = try c.decodeIfPresent([String].self, forKey: .qualityUpgradeIDs)
     }
 
     /// The state of one title. The resident's value when it serves one, else the same rules run here.

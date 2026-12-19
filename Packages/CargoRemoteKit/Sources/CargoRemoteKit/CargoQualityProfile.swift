@@ -32,6 +32,17 @@ public struct CargoHardwareQualityProfile: Codable, Equatable, Sendable {
         self.bannedReleaseGroups = bannedReleaseGroups
     }
 
+    /// The resolutions a profile can name, best first. Every screen and the resident use this list.
+    public static let resolutions = ["2160p", "1080p", "720p"]
+
+    /// Banned release groups from one line of text: split on comma, trimmed, no empty name, no repeat.
+    public static func groups(from text: String) -> [String] {
+        var seen = Set<String>()
+        return text.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
     /// Sensible default for an Apple TV 4K + Dolby Vision / Atmos setup.
     public static let appleTV4K = CargoHardwareQualityProfile(
         preferredResolution: "2160p",

@@ -289,6 +289,9 @@ final class CargoRowRegistryTests: XCTestCase {
         XCTAssertFalse(CargoLibraryCheck.unmatched.matches(localVideo, leavingSoonIDs: [], health: nil))
         XCTAssertTrue(CargoLibraryCheck.leavingSoon.matches(unmatched, leavingSoonIDs: ["movie"], health: nil))
         XCTAssertFalse(CargoLibraryCheck.health.matches(unmatched, leavingSoonIDs: [], health: nil))
+        XCTAssertTrue(CargoLibraryCheck.betterVersion.matches(unmatched, leavingSoonIDs: [], health: nil, betterVersionIDs: ["movie"]))
+        XCTAssertFalse(CargoLibraryCheck.betterVersion.matches(unmatched, leavingSoonIDs: [], health: nil))
+        XCTAssertEqual(CargoLibraryCheck.betterVersion.title, "Better Version")
 
         let hidden = CargoLibraryFilter(hideWatched: true)
         XCTAssertFalse(hidden.includes(unmatched, leavingSoonIDs: [], health: nil) { false })
@@ -299,7 +302,7 @@ final class CargoRowRegistryTests: XCTestCase {
         XCTAssertFalse(CargoLibraryFilter().isActive)
         XCTAssertEqual(CargoLibraryFilter().summary, "None")
         XCTAssertEqual(hidden.summary, CargoLibraryFilter.hideWatchedTitle)
-        XCTAssertEqual(CargoLibraryCheck.allCases.map(\.title), ["Incomplete", "Unmatched", "Leaving Soon", "Health"])
+        XCTAssertEqual(CargoLibraryCheck.allCases.map(\.title), ["Incomplete", "Unmatched", "Leaving Soon", "Health", "Better Version"])
     }
 
     // MARK: Theater

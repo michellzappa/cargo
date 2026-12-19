@@ -2384,6 +2384,7 @@ final class LibraryPageViewController: PageViewController {
         let health = coordinator.dashboardFileHealth
         let leaving = coordinator.dashboardLibraryCleanup?.leavingSoon(at: now) ?? []
         let leavingIDs = Set(leaving.map(\.id))
+        let betterIDs = libraryFilter.check == .betterVersion ? coordinator.dashboardQualityUpgradeIDs : []
         let pending = coordinator.dashboardPendingLibraryTrash
         return state.libraryItems.filter { item in
             guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
@@ -2398,7 +2399,7 @@ final class LibraryPageViewController: PageViewController {
             guard inScope else { return false }
             guard libraryFilter.isActive else { return true }
             let wire = CargoRemoteLibraryItem(item, metadata: state.metadata[item.id])
-            return libraryFilter.includes(wire, leavingSoonIDs: leavingIDs, health: health) {
+            return libraryFilter.includes(wire, leavingSoonIDs: leavingIDs, health: health, betterVersionIDs: betterIDs) {
                 CargoTitleVisibility.showsWhenHidingWatched(
                     wire, state: coordinator.titleState(for: wire.personalTitle), catalog: state.personalCatalog
                 )

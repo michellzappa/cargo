@@ -2115,6 +2115,10 @@ final class PlaybackPage: CargoPage {
 final class AutomationPage: CargoPage, NSTextFieldDelegate {
     private var checkboxes: [(NSButton, WritableKeyPath<CargoSettings, Bool>)] = []
     private let cleanupDaysField = SettingsForm.textField(placeholder: "30", width: 70)
+    private let resolutionPopup = SettingsForm.popup()
+    private let sizeCapField = SettingsForm.textField(placeholder: "None", width: 70)
+    private let bannedGroupsField = SettingsForm.textField(placeholder: "Group, group", width: 220)
+    private var qualityChecks: [(NSButton, WritableKeyPath<CargoHardwareQualityProfile, Bool>)] = []
 
     override func build() {
         addResidentNotice()
@@ -2146,6 +2150,31 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
         row("Wait (days)", cleanupDaysField)
         info("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline.")
 
+        section("Quality profile")
+        for resolution in CargoHardwareQualityProfile.resolutions {
+            resolutionPopup.addItem(withTitle: resolution)
+        }
+        resolutionPopup.target = self
+        resolutionPopup.action = #selector(resolutionChanged)
+        row("Preferred resolution", resolutionPopup)
+        let preferences: [(String, WritableKeyPath<CargoHardwareQualityProfile, Bool>)] = [
+            ("Prefer Dolby Vision", \.preferDolbyVision),
+            ("Prefer HDR10", \.preferHDR10),
+            ("Prefer Atmos", \.preferAtmos),
+            ("Prefer original audio", \.preferOriginalAudio)
+        ]
+        for (title, keyPath) in preferences {
+            let control = checkbox(title, isOn: coordinator.state.settings.hardwareQualityProfile[keyPath: keyPath]) { [weak self] value in
+                self?.save { $0.hardwareQualityProfile[keyPath: keyPath] = value }
+            }
+            qualityChecks.append((control, keyPath))
+        }
+        sizeCapField.delegate = self
+        row("Size cap (MB per minute)", sizeCapField)
+        bannedGroupsField.delegate = self
+        row("Banned release groups", bannedGroupsField)
+        info("The profile ranks releases in every search and decides which Library movies show under Show Only, Better Version. Cargo never replaces a file by itself: Find Better Release in the More menu of a movie lists only releases that beat your file, and an Inbox file that beats it offers Replace.")
+
         section("Notifications")
         let notifications = checkbox("Send notifications", isOn: coordinator.state.settings.notificationsEnabled) { [weak self] value in
             self?.save { $0.notificationsEnabled = value }
@@ -2154,18 +2183,40 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
         row(nil, statusLabel)
     }
 
+    @objc private func resolutionChanged() {
+        guard let resolution = resolutionPopup.titleOfSelectedItem else { return }
+        save { $0.hardwareQualityProfile.preferredResolution = resolution }
+    }
+
     override func refresh() {
         let settings = coordinator.state.settings
         for (control, keyPath) in checkboxes {
             control.state = settings[keyPath: keyPath] ? .on : .off
         }
         if !isEditing(cleanupDaysField) { cleanupDaysField.stringValue = String(settings.libraryCleanup.waitDays) }
+        let profile = settings.hardwareQualityProfile
+        for (control, keyPath) in qualityChecks {
+            control.state = profile[keyPath: keyPath] ? .on : .off
+        }
+        resolutionPopup.selectItem(withTitle: profile.preferredResolution)
+        if !isEditing(sizeCapField) { sizeCapField.stringValue = profile.maxMegabytesPerMinute.map { String(Int($0.rounded())) } ?? "" }
+        if !isEditing(bannedGroupsField) { bannedGroupsField.stringValue = profile.bannedReleaseGroups.joined(separator: ", ") }
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
-        guard (notification.object as? NSTextField) === cleanupDaysField else { return }
-        let value = Int(cleanupDaysField.stringValue.trimmingCharacters(in: .whitespaces)) ?? CargoCleanupSettings.defaultWaitDays
-        save { $0.libraryCleanup.waitDays = CargoCleanupSettings.clamped(value) }
+        switch notification.object as? NSTextField {
+        case cleanupDaysField:
+            let value = Int(cleanupDaysField.stringValue.trimmingCharacters(in: .whitespaces)) ?? CargoCleanupSettings.defaultWaitDays
+            save { $0.libraryCleanup.waitDays = CargoCleanupSettings.clamped(value) }
+        case sizeCapField:
+            let cap = Double(sizeCapField.stringValue.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+            save { $0.hardwareQualityProfile.maxMegabytesPerMinute = cap }
+        case bannedGroupsField:
+            let groups = CargoHardwareQualityProfile.groups(from: bannedGroupsField.stringValue)
+            save { $0.hardwareQualityProfile.bannedReleaseGroups = groups }
+        default:
+            return
+        }
         refresh()
     }
 }

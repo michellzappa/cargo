@@ -301,8 +301,7 @@ extension CargoRemoteController {
     }
 
     func setHardwareQualityProfile(_ profile: CargoHardwareQualityProfile) throws -> CargoHardwareQualityProfile {
-        let validResolutions = ["2160p", "1080p", "720p"]
-        guard validResolutions.contains(profile.preferredResolution.lowercased()) else {
+        guard CargoHardwareQualityProfile.resolutions.contains(profile.preferredResolution.lowercased()) else {
             throw CargoRemoteAPIError.badRequest("preferredResolution must be 2160p, 1080p, or 720p.")
         }
         if let cap = profile.maxMegabytesPerMinute, (!cap.isFinite || cap <= 0) {
@@ -326,36 +325,6 @@ extension CargoRemoteController {
     }
 
     func qualityUpgradeCandidates() -> [CargoQualityUpgradeCandidate] {
-        let profile = coordinator.state.settings.hardwareQualityProfile
-        let ideal = CargoQualityScorer.idealScore(for: profile)
-        let targetHeight = CargoQualityScorer.targetHeight(for: profile.preferredResolution)
-        let now = Date()
-        let heldItemIDs = Set(
-            coordinator.state.theaterShares
-                .filter { $0.revokedAt == nil && ($0.expiresAt == nil || $0.expiresAt! > now) }
-                .compactMap(\.libraryItemID)
-        )
-        let root = coordinator.libraryRootURL()
-        return coordinator.state.libraryItems.compactMap { item -> CargoQualityUpgradeCandidate? in
-            guard item.kind == .movie, let root,
-                  let format = coordinator.mediaFormat(of: root.appendingPathComponent(item.relativePath), root: root)
-            else { return nil }
-            let signal = CargoReleaseQualitySignal(format: format, sizeBytes: item.sizeBytes)
-            let held = heldItemIDs.contains(item.id)
-            guard CargoQualityScorer.isBelowCutoff(signal, profile: profile, hasActiveTheaterShare: held) else {
-                return nil
-            }
-            return CargoQualityUpgradeCandidate(
-                id: item.id,
-                title: item.title,
-                year: item.year,
-                currentScore: CargoQualityScorer.score(signal, profile: profile),
-                idealScore: ideal,
-                currentHeight: signal.resolutionHeight,
-                targetHeight: targetHeight,
-                currentDynamicRange: format.dynamicRange?.rawValue
-            )
-        }
-        .sorted { $0.currentScore != $1.currentScore ? $0.currentScore < $1.currentScore : $0.title < $1.title }
+        coordinator.qualityUpgradeCandidates()
     }
 }

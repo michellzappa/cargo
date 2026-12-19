@@ -642,7 +642,7 @@ public enum CargoReleaseSort: String, CaseIterable, Identifiable, Sendable {
 
 /// A narrower look inside a Library tab or shelf: the "Show Only" choice on Mac and iPhone.
 public enum CargoLibraryCheck: String, CaseIterable, Identifiable, Sendable {
-    case incomplete, unmatched, leavingSoon, health
+    case incomplete, unmatched, leavingSoon, health, betterVersion
 
     public var id: String { rawValue }
 
@@ -652,19 +652,23 @@ public enum CargoLibraryCheck: String, CaseIterable, Identifiable, Sendable {
         case .unmatched: CargoStatusLabel.unmatched.text
         case .leavingSoon: "Leaving Soon"
         case .health: "Health"
+        case .betterVersion: "Better Version"
         }
     }
 
     /// Incomplete: a show that lacks episodes TMDB lists. Unmatched: a title with no TMDB match (a video
-    /// never has one, so it never shows). Leaving Soon: the clean-up window. Health: a file finding.
+    /// never has one, so it never shows). Leaving Soon: the clean-up window. Health: a file finding. Better Version:
+    /// the file is below the hardware quality profile (cargo#103, `CargoQualityUpgradeCandidate`).
     public func matches(
-        _ item: CargoRemoteLibraryItem, leavingSoonIDs: Set<String>, health: CargoFileHealthReport?
+        _ item: CargoRemoteLibraryItem, leavingSoonIDs: Set<String>, health: CargoFileHealthReport?,
+        betterVersionIDs: Set<String> = []
     ) -> Bool {
         switch self {
         case .incomplete: item.isIncomplete
         case .unmatched: item.kind != .video && item.metadata == nil
         case .leavingSoon: leavingSoonIDs.contains(item.id)
         case .health: health?.findings(forLibraryItem: item.id).isEmpty == false
+        case .betterVersion: betterVersionIDs.contains(item.id)
         }
     }
 }
@@ -705,10 +709,10 @@ public struct CargoLibraryFilter: Equatable, Sendable {
     /// `showsWhenHidingWatched` runs only while Hide Watched is on.
     public func includes(
         _ item: CargoRemoteLibraryItem, leavingSoonIDs: Set<String>, health: CargoFileHealthReport?,
-        showsWhenHidingWatched: () -> Bool
+        betterVersionIDs: Set<String> = [], showsWhenHidingWatched: () -> Bool
     ) -> Bool {
         if hideWatched, check != .leavingSoon, !showsWhenHidingWatched() { return false }
-        return check?.matches(item, leavingSoonIDs: leavingSoonIDs, health: health) ?? true
+        return check?.matches(item, leavingSoonIDs: leavingSoonIDs, health: health, betterVersionIDs: betterVersionIDs) ?? true
     }
 }
 

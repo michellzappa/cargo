@@ -692,6 +692,7 @@ struct CargoLibraryView: View {
         guard let snapshot = model.snapshot else { return [] }
         let leaving = snapshot.libraryCleanup?.leavingSoon(at: Date()) ?? []
         let leavingIDs = Set(leaving.map(\.id))
+        let betterIDs = Set(snapshot.qualityUpgradeIDs ?? [])
         // Hide Watched and the Show Only check are the shared Library filter (`CargoLibraryFilter`), as on the Mac.
         let filter = CargoLibraryFilter(hideWatched: hideWatched, check: check)
         let items = snapshot.visibleLibrary.filter { item in
@@ -704,7 +705,7 @@ struct CargoLibraryView: View {
             case .shelf(let id): item.shelfID == id
             }
             guard inScope else { return false }
-            return filter.includes(item, leavingSoonIDs: leavingIDs, health: snapshot.fileHealth) {
+            return filter.includes(item, leavingSoonIDs: leavingIDs, health: snapshot.fileHealth, betterVersionIDs: betterIDs) {
                 CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot)
             }
         }

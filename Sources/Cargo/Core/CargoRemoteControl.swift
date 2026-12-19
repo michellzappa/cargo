@@ -507,6 +507,8 @@ final class CargoRemoteController: CargoRemoteControlling {
         snapshot.customTVNetworks = state.customTVNetworks.isEmpty ? nil : state.customTVNetworks
         snapshot.followedListSources = state.followedListSources.isEmpty ? nil : state.followedListSources
         snapshot.hardwareQualityProfile = state.settings.hardwareQualityProfile
+        let upgrades = coordinator.qualityUpgradeCandidates().map(\.id)
+        snapshot.qualityUpgradeIDs = upgrades.isEmpty ? nil : upgrades
         snapshot.titleStates = snapshot.makeTitleStates(seriesMetadata: state.seriesStatusMetadata)
         return snapshot
     }

@@ -177,4 +177,10 @@ final class CargoQualityProfileTests: XCTestCase {
         state.libraryItemIDs = []
         XCTAssertTrue(CargoTitleMenu.pageActions(for: state, supported: [.findBetter]).more.isEmpty)
     }
+
+    func testBannedGroupsComeFromOneLineOfText() {
+        XCTAssertEqual(CargoHardwareQualityProfile.groups(from: " YIFY, , rarbg ,yify"), ["YIFY", "rarbg"])
+        XCTAssertEqual(CargoHardwareQualityProfile.groups(from: ""), [])
+        XCTAssertEqual(CargoHardwareQualityProfile.resolutions, ["2160p", "1080p", "720p"])
+    }
 }

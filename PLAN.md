@@ -209,7 +209,7 @@ list holds the reason.
 
 | Difference | Surfaces | Reason |
 |---|---|---|
-| Resident settings (Put.io, shelves, clean-up rules, services and prices, Theater, YouTube key, pairing tokens, extensions) change only on the Mac and through `cargoctl`. | Mac, cli; not iPhone, Apple TV | The settings change what the resident does on its own. The Mac runs the resident. |
+| Resident settings (Put.io, shelves, clean-up rules, the quality profile, services and prices, Theater, YouTube key, pairing tokens, extensions) change only on the Mac and through `cargoctl`. | Mac, cli; not iPhone, Apple TV | The settings change what the resident does on its own. The Mac runs the resident. |
 | Only the Apple TV has a moving background. | Apple TV | The TV stays on in the room all day. A phone or a Mac does not. |
 | Apple TV Settings has no Devices list, no Refresh Library and no YouTube Discover Seeds editor. It holds Screen Name, Start On, Background, Skip Intro, Skip Credits, Subtitles, the resident name and Forget Resident. The Apple TV still adds a seed from a channel page or a search. | Apple TV | The first three change what the resident does or belong to every device, and a remote is slow for typing a topic. Changes arrive at once (cargo#474), and the connection toast has Try Again. Revoke is local to the Mac. Curation is the iPhone job. |
 | The Apple TV title menu has no Follow, and the Apple TV has no Watchlist list, only the Watchlist menu action. | Apple TV | The Apple TV job is to watch. Curation is the iPhone job, and the Apple TV client model has no subscription command. |
