@@ -3628,7 +3628,10 @@ enum CargoCLI {
             path: "/v1/discover/search", method: "POST", body: try encodedBody(CargoAPISearchRequest(query: query)), timeout: 180
         )
         let searchState = try decoded(CargoRemoteSearchState.self, from: search)
-        let ranked = CargoReleaseRanking.ranked(searchState.results, imdbID: title.imdbID)
+        let hwProfile = (try? await residentData(path: "/v1/quality/profile", method: "GET"))
+            .flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+            .flatMap { try? JSONDecoder().decode(CargoHardwareQualityProfile.self, from: $0) }
+        let ranked = CargoReleaseRanking.ranked(searchState.results, imdbID: title.imdbID, hardwareProfile: hwProfile)
         let releases = ranked.prefix(8).enumerated().map { index, release -> [String: Any] in
             ["pick": index + 1, "name": release.title, "summary": CargoReleaseRanking.summary(release), "seeders": release.seeders]
         }

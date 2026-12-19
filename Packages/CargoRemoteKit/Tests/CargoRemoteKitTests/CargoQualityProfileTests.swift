@@ -82,4 +82,25 @@ final class CargoQualityProfileTests: XCTestCase {
         )
         XCTAssertEqual(picked?.id, "3")
     }
+
+    func testReleaseRankingHonorsHardwareProfileAndBannedGroups() {
+        var hw = CargoHardwareQualityProfile.appleTV4K
+        hw.bannedReleaseGroups = ["BADGRP"]
+        let results = [
+            CargoRemoteSearchResult(
+                id: "1", title: "Movie.2024.2160p.WEB-DL-BADGRP", indexer: "x", link: "magnet:?1",
+                imdbID: "tt1", peers: 10, seeders: 200, size: 8_000_000_000, source: "x", uploadedAt: "", releaseInfo: nil
+            ),
+            CargoRemoteSearchResult(
+                id: "2", title: "Movie.2024.1080p.WEB-DL-NTb", indexer: "x", link: "magnet:?2",
+                imdbID: "tt1", peers: 10, seeders: 150, size: 4_000_000_000, source: "x", uploadedAt: "", releaseInfo: nil
+            ),
+            CargoRemoteSearchResult(
+                id: "3", title: "Movie.2024.2160p.WEB-DL.DV.Atmos-FLUX", indexer: "x", link: "magnet:?3",
+                imdbID: "tt1", peers: 10, seeders: 80, size: 12_000_000_000, source: "x", uploadedAt: "", releaseInfo: nil
+            )
+        ]
+        let ranked = CargoReleaseRanking.ranked(results, imdbID: "tt1", hardwareProfile: hw)
+        XCTAssertEqual(ranked.map(\.id), ["3", "2"])
+    }
 }

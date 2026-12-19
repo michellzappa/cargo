@@ -22,15 +22,36 @@ public enum CargoReleaseRanking {
     /// Best first. A 2160p or 1080p release of a sane size comes first, then a 2160p or 1080p
     /// release of any size, then the rest. Inside a tier, more seeders win, then the smaller file.
     /// A release with another title's IMDb ID is dropped when `imdbID` is given.
-    public static func ranked(_ results: [CargoRemoteSearchResult], imdbID: String? = nil) -> [CargoRemoteSearchResult] {
+    public static func ranked(
+        _ results: [CargoRemoteSearchResult],
+        imdbID: String? = nil,
+        hardwareProfile: CargoHardwareQualityProfile? = nil
+    ) -> [CargoRemoteSearchResult] {
         let wanted = imdbID?.lowercased()
         let candidates = results.filter { result in
-            guard let wanted, !wanted.isEmpty, let other = result.imdbID?.lowercased(), !other.isEmpty else { return true }
-            return other == wanted
+            if let wanted, !wanted.isEmpty, let other = result.imdbID?.lowercased(), !other.isEmpty, other != wanted {
+                return false
+            }
+            if let hardwareProfile {
+                let signal = CargoReleaseQualitySignal.parse(title: result.title, sizeBytes: result.size)
+                guard CargoQualityScorer.isAllowed(signal, profile: hardwareProfile) else { return false }
+            }
+            return true
         }
         return candidates.enumerated().sorted { left, right in
             let a = key(left.element), b = key(right.element)
             if a.tier != b.tier { return a.tier < b.tier }
+            if let hardwareProfile {
+                let ls = CargoQualityScorer.score(
+                    CargoReleaseQualitySignal.parse(title: left.element.title, sizeBytes: left.element.size),
+                    profile: hardwareProfile
+                )
+                let rs = CargoQualityScorer.score(
+                    CargoReleaseQualitySignal.parse(title: right.element.title, sizeBytes: right.element.size),
+                    profile: hardwareProfile
+                )
+                if ls != rs { return ls > rs }
+            }
             if a.seeders != b.seeders { return a.seeders > b.seeders }
             if a.size != b.size { return a.size < b.size }
             return left.offset < right.offset
