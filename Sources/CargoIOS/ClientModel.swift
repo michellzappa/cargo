@@ -956,6 +956,10 @@ final class CargoClientModel {
             cancel: { [weak self] id in
                 guard let self, let api = self.api else { return }
                 try await api.listImportCancel(id: id)
+            },
+            follow: { [weak self] request in
+                guard let self, let api = try self.client() else { throw CargoRemoteAPIClient.ClientError.invalidRequest }
+                return try await api.followListSource(request)
             }
         )
     }

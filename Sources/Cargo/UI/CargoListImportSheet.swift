@@ -10,7 +10,8 @@ enum CargoListImportSheet {
             extract: { try await coordinator.listImportExtract($0) },
             confirm: { try await coordinator.listImportConfirm($0) },
             progress: { try await coordinator.listImportProgress(id: $0) },
-            cancel: { try await coordinator.listImportCancel(id: $0) }
+            cancel: { try await coordinator.listImportCancel(id: $0) },
+            follow: { try CargoRemoteController(coordinator: coordinator).followListSource($0) }
         )
         let close: () -> Void = { [weak sheet, weak parent] in
             guard let sheet else { return }

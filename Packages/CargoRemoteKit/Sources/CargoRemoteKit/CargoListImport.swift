@@ -315,4 +315,8 @@ extension CargoRemoteAPIClient {
         }
         return try await post("v1/list-import/confirm", body: request)
     }
+
+    public func followListSource(_ request: CargoFollowedListFollowRequest) async throws -> CargoFollowedListSource {
+        try await post("v1/list-sources/follow", body: request)
+    }
 }

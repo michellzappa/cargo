@@ -11,6 +11,8 @@ struct CargoListImportService {
     var progress: ((String) async throws -> CargoListImportProgress?)? = nil
     /// Stops a read on the resident.
     var cancel: ((String) async throws -> Void)? = nil
+    /// Follows the list URL on a schedule so new titles surface automatically (cargo#114).
+    var follow: ((CargoFollowedListFollowRequest) async throws -> CargoFollowedListSource)? = nil
 }
 
 /// Paste a link, read the page, review the titles, add the ones you pick.
@@ -41,6 +43,7 @@ struct CargoListImportView: View {
     /// The last milestone the resident reported for the read in progress.
     @State private var progress: CargoListImportProgress?
     @State private var progressID: String?
+    @State private var followWeekly = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -161,6 +164,11 @@ struct CargoListImportView: View {
                 }
             } header: {
                 Text(summary(review))
+            }
+            if service.follow != nil {
+                Section {
+                    Toggle("Follow this list weekly for new titles", isOn: $followWeekly)
+                }
             }
             if !review.unmatched.isEmpty {
                 Section("Not found (\(review.unmatched.count))") {
@@ -322,6 +330,10 @@ struct CargoListImportView: View {
                 var parts = ["Added \(result.added) \(result.added == 1 ? "title" : "titles")."]
                 if result.alreadySaved > 0 { parts.append("\(result.alreadySaved) already saved.") }
                 if result.skippedWatched > 0 { parts.append("\(result.skippedWatched) skipped as watched.") }
+                if followWeekly, let follow = service.follow {
+                    _ = try? await follow(CargoFollowedListFollowRequest(url: review.sourceURL, name: review.sourceName, interval: .weekly))
+                    parts.append("Following weekly.")
+                }
                 phase = .done(parts.joined(separator: " "))
                 if initialLink != nil {
                     try? await Task.sleep(for: .seconds(2))
