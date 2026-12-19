@@ -1158,6 +1158,8 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
     public let titleActions: [CargoExtensionTitleAction]
     public let supportsJobs: Bool
     public let hooks: [CargoExtensionHookEvent]
+    /// Sanitized setup progress when the manifest declares `setup` (ADR 0005). Never carries values, secrets, or URLs.
+    public let setupStatus: CargoExtensionSetupStatus?
 
     public init(
         id: String,
@@ -1173,7 +1175,8 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         destinations: [CargoExtensionDestination] = [],
         titleActions: [CargoExtensionTitleAction] = [],
         supportsJobs: Bool = false,
-        hooks: [CargoExtensionHookEvent] = []
+        hooks: [CargoExtensionHookEvent] = [],
+        setupStatus: CargoExtensionSetupStatus? = nil
     ) {
         self.id = id
         self.name = name
@@ -1189,11 +1192,12 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         self.titleActions = titleActions
         self.supportsJobs = supportsJobs
         self.hooks = hooks
+        self.setupStatus = setupStatus
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, version, description, enabled, online, lastCheckedAt, lastError
-        case catalogs, videoSources, destinations, titleActions, supportsJobs, hooks
+        case catalogs, videoSources, destinations, titleActions, supportsJobs, hooks, setupStatus
     }
 
     public init(from decoder: Decoder) throws {
@@ -1212,6 +1216,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         titleActions = try c.decodeIfPresent([CargoExtensionTitleAction].self, forKey: .titleActions) ?? []
         supportsJobs = try c.decodeIfPresent(Bool.self, forKey: .supportsJobs) ?? false
         hooks = try c.decodeIfPresent([CargoExtensionHookEvent].self, forKey: .hooks) ?? []
+        setupStatus = try c.decodeIfPresent(CargoExtensionSetupStatus.self, forKey: .setupStatus)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1230,6 +1235,7 @@ public struct CargoRemoteExtensionSummary: Codable, Equatable, Identifiable, Sen
         try c.encode(titleActions, forKey: .titleActions)
         try c.encode(supportsJobs, forKey: .supportsJobs)
         try c.encode(hooks, forKey: .hooks)
+        try c.encodeIfPresent(setupStatus, forKey: .setupStatus)
     }
 }
 
