@@ -2450,6 +2450,9 @@ final class ExtensionsPage: CargoPage {
             offers.append("Title actions: " + summary.titleActions.map(\.label).joined(separator: ", "))
         }
         if summary.supportsJobs { offers.append("Jobs") }
+        if let setup = summary.setupStatus {
+            offers.append("Setup: \(setup.label.text) (\(setup.completedSteps)/\(setup.totalSteps))")
+        }
         return [name, state] + offers
     }
 
