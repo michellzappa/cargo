@@ -247,7 +247,8 @@ extension CargoCoordinator {
                 )
             }
             guard let picked = CargoEpisodeFetch.pick(
-                candidates, season: entry.season, episode: entry.episode, imdbID: subscription.imdbID, profile: profile
+                candidates, season: entry.season, episode: entry.episode, imdbID: subscription.imdbID,
+                profile: profile, hardwareProfile: state.settings.hardwareQualityProfile
             ), let index = Int(picked.id), results.indices.contains(index) else {
                 noteNoRelease(entry, title: subscription.title, now: now)
                 continue

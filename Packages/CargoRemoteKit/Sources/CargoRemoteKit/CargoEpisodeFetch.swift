@@ -217,7 +217,8 @@ public enum CargoEpisodeFetch {
         season: Int,
         episode: Int,
         imdbID: String?,
-        profile: CargoRemoteQualityProfile
+        profile: CargoRemoteQualityProfile,
+        hardwareProfile: CargoHardwareQualityProfile? = nil
     ) -> CargoRemoteSearchResult? {
         let wantedIMDb = imdbID?.lowercased()
         var candidates = results.filter { result in
@@ -226,6 +227,10 @@ public enum CargoEpisodeFetch {
             if profile.maxSizeBytes > 0, result.size > profile.maxSizeBytes { return false }
             if let wantedIMDb, !wantedIMDb.isEmpty, let other = result.imdbID?.lowercased(), !other.isEmpty, other != wantedIMDb {
                 return false
+            }
+            if let hardwareProfile {
+                let signal = CargoReleaseQualitySignal.parse(title: result.title, sizeBytes: result.size)
+                guard CargoQualityScorer.isAllowed(signal, profile: hardwareProfile) else { return false }
             }
             return true
         }
@@ -242,6 +247,20 @@ public enum CargoEpisodeFetch {
             .sorted { $0.element.seeders != $1.element.seeders ? $0.element.seeders > $1.element.seeders : $0.offset < $1.offset }
             .prefix(max(profile.topSeedersPoolSize, 1))
             .map(\.element)
+        if let hardwareProfile {
+            return pool.enumerated().max { left, right in
+                let ls = CargoQualityScorer.score(
+                    CargoReleaseQualitySignal.parse(title: left.element.title, sizeBytes: left.element.size),
+                    profile: hardwareProfile
+                )
+                let rs = CargoQualityScorer.score(
+                    CargoReleaseQualitySignal.parse(title: right.element.title, sizeBytes: right.element.size),
+                    profile: hardwareProfile
+                )
+                if ls != rs { return ls < rs }
+                return left.element.size != right.element.size ? left.element.size > right.element.size : left.offset > right.offset
+            }?.element
+        }
         return pool.enumerated().min { left, right in
             left.element.size != right.element.size ? left.element.size < right.element.size : left.offset < right.offset
         }?.element

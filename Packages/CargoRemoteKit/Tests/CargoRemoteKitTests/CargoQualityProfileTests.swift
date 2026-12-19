@@ -57,4 +57,29 @@ final class CargoQualityProfileTests: XCTestCase {
         )
         XCTAssertEqual(pick, "dv")
     }
+
+    func testEpisodeFetchHonorsHardwareProfileAndBannedGroups() {
+        var hw = CargoHardwareQualityProfile.appleTV4K
+        hw.bannedReleaseGroups = ["BADGRP"]
+        let results = [
+            CargoRemoteSearchResult(
+                id: "1", title: "Show.S01E02.1080p.WEB-DL-BADGRP", indexer: "x", link: "magnet:?1",
+                imdbID: "tt1", peers: 10, seeders: 100, size: 1_000_000_000, source: "x", uploadedAt: "", releaseInfo: nil
+            ),
+            CargoRemoteSearchResult(
+                id: "2", title: "Show.S01E02.1080p.WEB-DL-NTb", indexer: "x", link: "magnet:?2",
+                imdbID: "tt1", peers: 10, seeders: 80, size: 1_000_000_000, source: "x", uploadedAt: "", releaseInfo: nil
+            ),
+            CargoRemoteSearchResult(
+                id: "3", title: "Show.S01E02.1080p.WEB-DL.DV.Atmos-FLUX", indexer: "x", link: "magnet:?3",
+                imdbID: "tt1", peers: 10, seeders: 50, size: 1_500_000_000, source: "x", uploadedAt: "", releaseInfo: nil
+            )
+        ]
+        let picked = CargoEpisodeFetch.pick(
+            results, season: 1, episode: 2, imdbID: "tt1",
+            profile: CargoRemoteQualityProfile(preferredResolution: "1080p"),
+            hardwareProfile: hw
+        )
+        XCTAssertEqual(picked?.id, "3")
+    }
 }
