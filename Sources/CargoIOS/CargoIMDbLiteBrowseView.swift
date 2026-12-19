@@ -81,6 +81,11 @@ struct CargoIMDbLiteBrowseView: View {
             if !ready, scope == .youtube { changeScope(.titles) }
         }
         .toolbar {
+            if mode == .browse {
+                ToolbarItem(placement: .topBarLeading) {
+                    CargoMoreToolbarButton()
+                }
+            }
             if scope == .titles {
                 ToolbarItem(placement: .topBarTrailing) {
                     let nextMode: CargoMediaViewMode = viewMode == .posters ? .list : .posters

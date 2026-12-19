@@ -105,7 +105,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
         macSidebarSections(showsActivity: false).flatMap(\.items)
     }
 
-    /// Primary tabs rendered directly in the iPhone tab bar (plus a 4th More hub tab).
+    /// Primary tabs rendered directly in the iPhone tab bar (More opens from the top-left button on each root page).
     static var compactPrimary: [Self] { primaryDestinations }
 
     /// Grouped sections rendered inside the iPhone More hub.
