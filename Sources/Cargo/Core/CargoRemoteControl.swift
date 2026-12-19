@@ -242,6 +242,7 @@ extension CargoRemoteSnapshot {
         state.youtubeFollows = youtubeFollows ?? []
         state.savedDiscoverViews = savedDiscoverViews ?? []
         state.customTVNetworks = customTVNetworks ?? []
+        state.followedListSources = followedListSources ?? []
         state.imdbWatchlistItems = watchlist.map {
             IMDbWatchlistItem(id: $0.id, title: $0.title, year: $0.year, titleType: $0.titleType, addedAt: $0.addedAt)
         }
@@ -357,7 +358,28 @@ protocol CargoRemoteControlling: AnyObject {
     func listImportProgress(id: String, clientID: UUID?) -> CargoListImportProgress?
     func listImportCancel(id: String, clientID: UUID?)
     func listImportConfirm(_ request: CargoListImportConfirmRequest, clientID: UUID?) throws -> CargoListImportResult
+    func followedListSources() -> [CargoFollowedListSource]
+    func followListSource(_ request: CargoFollowedListFollowRequest) throws -> CargoFollowedListSource
+    func unfollowListSource(_ request: CargoFollowedListUnfollowRequest) throws -> CargoFollowedListUnfollowResponse
+    func setListSourcePaused(_ request: CargoFollowedListPauseRequest) throws -> CargoFollowedListSource
+    func checkFollowedListSources(_ request: CargoFollowedListCheckRequest) async throws -> [CargoFollowedListSource]
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
+}
+
+extension CargoRemoteControlling {
+    func followedListSources() -> [CargoFollowedListSource] { [] }
+    func followListSource(_ request: CargoFollowedListFollowRequest) throws -> CargoFollowedListSource {
+        throw CargoRemoteAPIError.commandFailed("Not implemented.")
+    }
+    func unfollowListSource(_ request: CargoFollowedListUnfollowRequest) throws -> CargoFollowedListUnfollowResponse {
+        CargoFollowedListUnfollowResponse(removed: false)
+    }
+    func setListSourcePaused(_ request: CargoFollowedListPauseRequest) throws -> CargoFollowedListSource {
+        throw CargoRemoteAPIError.notFound
+    }
+    func checkFollowedListSources(_ request: CargoFollowedListCheckRequest) async throws -> [CargoFollowedListSource] {
+        []
+    }
 }
 
 /// The single application-facing boundary for future resident API transports.
@@ -475,6 +497,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         snapshot.upcomingEpisodes = coordinator.upcomingSubscriptionEpisodes()
         snapshot.savedDiscoverViews = state.savedDiscoverViews.isEmpty ? nil : state.savedDiscoverViews
         snapshot.customTVNetworks = state.customTVNetworks.isEmpty ? nil : state.customTVNetworks
+        snapshot.followedListSources = state.followedListSources.isEmpty ? nil : state.followedListSources
         snapshot.titleStates = snapshot.makeTitleStates(seriesMetadata: state.seriesStatusMetadata)
         return snapshot
     }

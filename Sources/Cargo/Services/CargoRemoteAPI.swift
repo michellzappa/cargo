@@ -859,6 +859,21 @@ final class CargoRemoteAPIRouter {
         case "/v1/list-import/confirm":
             let payload = try imdbLiteRequest(CargoListImportConfirmRequest.self, from: request, maxBytes: 32_768)
             return success(try controller.listImportConfirm(payload, clientID: clientID), requestID: requestID)
+        case "/v1/list-sources":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(controller.followedListSources(), requestID: requestID)
+        case "/v1/list-sources/follow":
+            let payload = try imdbLiteRequest(CargoFollowedListFollowRequest.self, from: request, maxBytes: 8_192)
+            return success(try controller.followListSource(payload), requestID: requestID)
+        case "/v1/list-sources/unfollow":
+            let payload = try imdbLiteRequest(CargoFollowedListUnfollowRequest.self, from: request, maxBytes: 1_024)
+            return success(try controller.unfollowListSource(payload), requestID: requestID)
+        case "/v1/list-sources/pause":
+            let payload = try imdbLiteRequest(CargoFollowedListPauseRequest.self, from: request, maxBytes: 1_024)
+            return success(try controller.setListSourcePaused(payload), requestID: requestID)
+        case "/v1/list-sources/check":
+            let payload = try imdbLiteRequest(CargoFollowedListCheckRequest.self, from: request, maxBytes: 1_024)
+            return success(try await controller.checkFollowedListSources(payload), requestID: requestID)
         case "/v1/extensions":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(try extensionsProvider().listExtensions(), requestID: requestID)

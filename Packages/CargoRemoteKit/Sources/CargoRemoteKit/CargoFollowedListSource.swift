@@ -140,3 +140,43 @@ public struct CargoFollowedListSource: Codable, Equatable, Identifiable, Sendabl
         return next
     }
 }
+
+public struct CargoFollowedListFollowRequest: Codable, Equatable, Sendable {
+    public let url: String
+    public let name: String?
+    public let interval: CargoFollowedListInterval?
+
+    public init(url: String, name: String? = nil, interval: CargoFollowedListInterval? = nil) {
+        self.url = url
+        self.name = name
+        self.interval = interval
+    }
+}
+
+public struct CargoFollowedListUnfollowRequest: Codable, Equatable, Sendable {
+    public let id: UUID
+    public init(id: UUID) { self.id = id }
+}
+
+public struct CargoFollowedListUnfollowResponse: Codable, Equatable, Sendable {
+    public let removed: Bool
+    public init(removed: Bool) { self.removed = removed }
+}
+
+public struct CargoFollowedListPauseRequest: Codable, Equatable, Sendable {
+    public let id: UUID
+    public let paused: Bool
+    public init(id: UUID, paused: Bool) {
+        self.id = id
+        self.paused = paused
+    }
+}
+
+public struct CargoFollowedListCheckRequest: Codable, Equatable, Sendable {
+    public let id: UUID?
+    public let force: Bool
+    public init(id: UUID? = nil, force: Bool = false) {
+        self.id = id
+        self.force = force
+    }
+}

@@ -1733,6 +1733,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var savedDiscoverViews: [CargoSavedDiscoverView]?
     /// User-added TMDB TV networks stored on the resident. Nil on older residents.
     public var customTVNetworks: [CargoTVNetwork]?
+    /// Followed web list sources that re-import on a schedule (cargo#114). Nil on older residents.
+    public var followedListSources: [CargoFollowedListSource]?
 
     public init(
         generatedAt: Date,
@@ -1810,7 +1812,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, upcomingEpisodes, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink, commandResult
-        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks
+        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks, followedListSources
     }
 
     public init(from decoder: Decoder) throws {
@@ -1865,6 +1867,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         inboxItems = try c.decodeIfPresent([CargoRemoteInboxItem].self, forKey: .inboxItems)
         savedDiscoverViews = try c.decodeIfPresent([CargoSavedDiscoverView].self, forKey: .savedDiscoverViews)
         customTVNetworks = try c.decodeIfPresent([CargoTVNetwork].self, forKey: .customTVNetworks)
+        followedListSources = try c.decodeIfPresent([CargoFollowedListSource].self, forKey: .followedListSources)
     }
 
     /// The state of one title. The resident's value when it serves one, else the same rules run here.
