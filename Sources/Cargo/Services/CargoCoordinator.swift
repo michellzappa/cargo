@@ -988,6 +988,7 @@ final class CargoCoordinator {
         await scanLibrary()
         await enrichMetadata()
         await checkYouTubeFollows()
+        await checkFollowedListSourcesIfNeeded()
         await checkWatchlistReleasesIfNeeded()
         await fetchFollowedEpisodes()
         noticeNewSeasons()
@@ -1215,4 +1216,11 @@ final class CargoCoordinator {
         files.filter { $0.isFolder || $0.isMediaFile || $0.isArchive }
     }
 
+    /// Re-imports any due followed list sources (cargo#114) during the background cycle.
+    func checkFollowedListSourcesIfNeeded(now: Date = Date()) async {
+        guard state.followedListSources.contains(where: { $0.isDue(now: now) }) else { return }
+        _ = try? await CargoRemoteController(coordinator: self).checkFollowedListSources(
+            CargoFollowedListCheckRequest(id: nil, force: false)
+        )
+    }
 }
