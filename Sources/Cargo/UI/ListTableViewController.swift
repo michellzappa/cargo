@@ -617,7 +617,7 @@ private final class ListCellView: NSTableCellView {
         thumbnailView.load(row.thumbnail, asPoster: row.reservesPosterSlot || row.isWideThumbnail)
         thumbnailView.showsMarkIcons = row.isWideThumbnail || row.showsMarks
         thumbnailView.marks = row.marks
-        titleLabel.stringValue = row.title
+        titleLabel.stringValue = CargoNeutralizer.shown(row.title)
         titleLabel.textColor = row.titleColor ?? Theme.LabelStyle.rowTitle.color
         badgeView.badge = row.badge
 
@@ -627,7 +627,7 @@ private final class ListCellView: NSTableCellView {
 
         for (index, label) in detailLabels.enumerated() {
             if row.details.indices.contains(index) {
-                label.stringValue = row.details[index]
+                label.stringValue = CargoNeutralizer.shown(row.details[index])
                 label.isHidden = false
             } else {
                 label.isHidden = true
@@ -635,7 +635,7 @@ private final class ListCellView: NSTableCellView {
         }
 
         if let summary = row.summary, !summary.isEmpty {
-            summaryLabel.stringValue = summary
+            summaryLabel.stringValue = CargoNeutralizer.shown(summary)
             summaryLabel.isHidden = false
         } else {
             summaryLabel.stringValue = ""

@@ -473,7 +473,7 @@ final class DiscoverDetailViewController: NSViewController {
 
     private func apply(seed: DiscoverTitle, metadata: TMDBMetadata?) {
         let title = metadata?.title.isEmpty == false ? metadata!.title : seed.title
-        titleLabel.stringValue = title
+        titleLabel.stringValue = CargoNeutralizer.shown(title)
         contextLabel.stringValue = seed.releaseReference != nil && seed.releaseReference?.mediaType == nil
             ? CargoIMDbLiteMediaType.all.noun : (seed.kind == .series ? CargoIMDbLiteMediaType.tv : .movie).noun
         var facts: [String] = []
@@ -869,7 +869,7 @@ final class DiscoverDetailViewController: NSViewController {
 
     private func applyIMDbLitePresentation(_ loaded: CargoIMDbLiteTitle) {
         let presentation = CargoTitlePresentation(title: loaded)
-        titleLabel.stringValue = loaded.title
+        titleLabel.stringValue = CargoNeutralizer.shown(loaded.title)
         contextLabel.stringValue = (isSeries ? CargoIMDbLiteMediaType.tv : .movie).noun
         applyLogo(loaded.logoURL.flatMap(URL.init(string:)), title: loaded.title)
 

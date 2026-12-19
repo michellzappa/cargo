@@ -151,7 +151,7 @@ struct CargoTVOSGetTitleView: View {
                     maxHeight: 160,
                     onDarkBackground: true
                 ) {
-                    Text(hit.title)
+                    Text(CargoNeutralizer.shown(hit.title))
                         .font(.cargoHero)
                         .lineLimit(2)
                 }

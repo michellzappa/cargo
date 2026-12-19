@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
+import CargoRemoteKit
 
 /// Decoded artwork, kept in memory for the iPhone and the Apple TV (#232). A poster that
 /// scrolls back shows at once, and no image decode runs on the main thread. The URL cache of
@@ -17,10 +18,24 @@ final class CargoArtworkStore: Sendable {
         memory.totalCostLimit = 160 << 20
     }
 
-    func cached(_ url: URL) -> UIImage? { memory.object(forKey: url as NSURL) }
+    func cached(_ url: URL) -> UIImage? {
+        CargoNeutralizer.isOn ? Self.blob : memory.object(forKey: url as NSURL)
+    }
+
+    /// The neutral poster of the title neutralizer (cargo#240): a soft blob on flat grey.
+    private static let blob: UIImage = {
+        let size = CGSize(width: 200, height: 300)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            UIColor(white: 0.18, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor(white: 0.30, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 40, y: 90, width: 120, height: 120))
+        }
+    }()
 
     /// Nil when the server or the file fails. A failure is not kept, so the next look tries again.
     func image(for url: URL) async -> UIImage? {
+        if CargoNeutralizer.isOn { return Self.blob }
         if let image = cached(url) { return image }
         let image = await loads.value(for: url)
         if let image {

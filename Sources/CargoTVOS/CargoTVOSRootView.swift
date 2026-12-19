@@ -125,6 +125,7 @@ struct CargoTVOSSettingsView: View {
     @AppStorage(CargoTVOSStartOn.storageKey) private var startOn = CargoTVOSStartOn.home
     @AppStorage(CargoTVOSFocusStyle.storageKey) private var focusStyle = CargoTVOSFocusStyle.both
     @AppStorage(CargoTVOSAmbientSettings.movingKey) private var movingBackground = true
+    @AppStorage(CargoNeutralizer.defaultsKey) private var neutralizer = false
     @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
     @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
@@ -147,6 +148,10 @@ struct CargoTVOSSettingsView: View {
                     Picker("Background", selection: $movingBackground) {
                         Text("Moving").tag(true)
                         Text("Plain").tag(false)
+                    }
+                    Picker("Titles and Posters", selection: $neutralizer) {
+                        Text("Shown").tag(false)
+                        Text("Hidden").tag(true)
                     }
                 } header: {
                     Text("This Apple TV")

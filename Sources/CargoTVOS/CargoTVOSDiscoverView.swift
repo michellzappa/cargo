@@ -339,7 +339,7 @@ struct CargoTVOSTile: View {
                 } else if let symbol {
                     Image(systemName: symbol).font(.title.weight(.light))
                 }
-                Text(title)
+                Text(CargoNeutralizer.shown(title))
                     .font(.cargoTileTitle)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -501,7 +501,7 @@ struct CargoTVOSHitPoster: View {
             .overlay(alignment: .bottomLeading) { badge }
             .cargoFocusedArtwork()
             VStack(alignment: .leading, spacing: 4) {
-                Text(hit.title)
+                Text(CargoNeutralizer.shown(hit.title))
                     .font(.cargoTileTitle)
                     .cargoTitleLines()
                 let line = caption

@@ -1215,8 +1215,20 @@ final class PosterCache {
     }()
 
     func cachedImage(for url: URL) -> NSImage? {
-        memory[url]
+        CargoNeutralizer.isOn ? Self.blob : memory[url]
     }
+
+    /// The neutral poster of the title neutralizer (cargo#240): a soft blob on flat grey.
+    private static let blob: NSImage = {
+        let size = NSSize(width: 200, height: 300)
+        return NSImage(size: size, flipped: false) { rect in
+            NSColor(white: 0.18, alpha: 1).setFill()
+            rect.fill()
+            NSColor(white: 0.30, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 40, y: 90, width: 120, height: 120)).fill()
+            return true
+        }
+    }()
 
     nonisolated static func fileName(for url: URL) -> String {
         let digest = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -1225,6 +1237,7 @@ final class PosterCache {
     }
 
     func image(for url: URL) async -> NSImage? {
+        if CargoNeutralizer.isOn { return Self.blob }
         if let cached = memory[url] { return cached }
         // The file name is a hash of the whole URL. Every YouTube thumbnail ends in hqdefault.jpg, so
         // the last path component made every video show the first image that was saved.

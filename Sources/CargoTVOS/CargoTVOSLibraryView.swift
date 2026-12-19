@@ -852,7 +852,7 @@ struct CargoTVOSPosterButton: View {
                     .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title)
+                    Text(CargoNeutralizer.shown(item.title))
                         .font(.cargoTileTitle)
                         .cargoTitleLines()
                     if let leaving = model.leavingBadge(item) {
@@ -1043,7 +1043,7 @@ private struct CargoTVOSContinueCard: View {
                     }
                     .cargoFocusedArtwork()
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title)
+                    Text(CargoNeutralizer.shown(item.title))
                         .font(.cargoTileTitle)
                         .cargoTitleLines()
                     Text(detail)

@@ -313,12 +313,12 @@ struct CargoTVOSDestinationPageView: View {
                     VStack(spacing: 12) {
                         Image(systemName: tile.symbol ?? "square.stack")
                             .font(.title.weight(.light))
-                        Text(tile.title)
+                        Text(CargoNeutralizer.shown(tile.title))
                             .font(.cargoTileTitle)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                         if let subtitle = tile.subtitle {
-                            Text(subtitle)
+                            Text(CargoNeutralizer.shown(subtitle))
                                 .font(.cargoTileMeta)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -376,7 +376,7 @@ struct CargoTVOSDestinationPageView: View {
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                         if let subtitle = channel.subtitle {
-                            Text(subtitle)
+                            Text(CargoNeutralizer.shown(subtitle))
                                 .font(.cargoTileMeta)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -460,11 +460,11 @@ struct CargoTVOSDestinationPageView: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         if item.isLive { CargoLiveBadge() }
-                        Text(item.title)
+                        Text(CargoNeutralizer.shown(item.title))
                             .font(.cargoTileTitle)
                             .lineLimit(2)
                         if let subtitle = item.subtitle, !subtitle.isEmpty {
-                            Text(subtitle)
+                            Text(CargoNeutralizer.shown(subtitle))
                                 .font(.cargoTileMeta)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)

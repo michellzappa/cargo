@@ -72,6 +72,10 @@ Under **Settings → Network and access → Calendar feed** (or `cargoctl calend
 
 ---
 
+### Screenshots without real titles (optional)
+
+Turn on **Hide titles and posters** to make a screenshot of Cargo that shows no real title. Each title becomes blocks and each poster becomes a blob. The switch is in Mac Settings under General, in iPhone Settings under This Device (**Hide Titles and Posters**) and in Apple TV Settings (**Titles and Posters**). It changes nothing on the resident, and each screen redraws when you open it. Overview text, search fields and some Discover screens still show real text, so check the picture before you share it.
+
 ## 3. Optional upgrades
 
 Add only the pieces you actually use:

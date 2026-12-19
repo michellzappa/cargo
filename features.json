@@ -1918,6 +1918,21 @@
         "cli": "ships"
       },
       "notes": "App Intents on iPhone: Play Title, Resume, Pause, What to Watch Tonight and Add to Watchlist, with one App Shortcuts provider for Siri. Each intent runs without opening Cargo, reads the saved pairing, and calls the resident like the iPhone remote does. Title and Screen are entities (Library titles, connected screens). Play uses CargoPlayTitle, the same rule as cargoctl player play. The CLI verbs exist: player play|pause|resume, tonight and the Watchlist change. The Mac has cargoctl and cargo-mcp, and the Apple TV has no Shortcuts app."
+    },
+    {
+      "id": "title-neutralizer",
+      "name": "Title neutralizer for screenshots",
+      "area": "Settings and pairing",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "A per-device switch (Mac Settings > General > Screenshots, iPhone Settings > This Device, Apple TV Settings > Titles and Posters). Posters and thumbnails turn into a neutral blob in the image stores of each app (PosterCache, CargoArtworkStore). Titles turn into blocks (CargoNeutralizer in CargoRemoteKit) in the poster tiles, rows, lists and title pages of each app. Overviews, search fields and some Discover screens still show real text, so check a screenshot before you share it. It changes nothing on the resident (cargo#240).",
+      "refs": [
+        "cargo#240"
+      ]
     }
   ]
 }

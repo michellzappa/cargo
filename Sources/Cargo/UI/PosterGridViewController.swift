@@ -378,10 +378,10 @@ private final class PosterGridItem: NSCollectionViewItem, NSMenuDelegate {
         posterView.marks = row.marks
         action = row.primaryAction
         menuActions = row.menuActions
-        titleLabel.stringValue = row.title
-        detailLabel.stringValue = row.details.first ?? ""
+        titleLabel.stringValue = CargoNeutralizer.shown(row.title)
+        detailLabel.stringValue = CargoNeutralizer.shown(row.details.first) ?? ""
         detailLabel.isHidden = row.details.first == nil
-        view.setAccessibilityLabel(row.title)
+        view.setAccessibilityLabel(CargoNeutralizer.shown(row.title))
         installMenu()
 
     }

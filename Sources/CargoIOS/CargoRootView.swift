@@ -2147,7 +2147,7 @@ struct CargoInboxView: View {
                             destination: nil, canOrganize: item.canOrganize, reason: nil, isTracked: item.jobID != nil
                         )
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title)
+                            Text(CargoNeutralizer.shown(item.title))
                             ForEach(line.lines, id: \.self) { text in
                                 Text(text).font(.caption).foregroundStyle(.secondary)
                             }
@@ -2243,6 +2243,7 @@ struct CargoSettingsView: View {
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
     @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
     @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
+    @AppStorage(CargoNeutralizer.defaultsKey) private var neutralizer = false
     @State private var watchlistURL = ""
 
     var body: some View {
@@ -2286,6 +2287,7 @@ struct CargoSettingsView: View {
                 Text("An Apple TV that shows a QR code can join through this iPhone.")
             }
             Section("This Device") {
+                Toggle("Hide Titles and Posters", isOn: $neutralizer)
                 Picker(
                     "Start in",
                     selection: Binding(
@@ -2745,7 +2747,7 @@ private struct CargoSubscriptionScheduleRow: View {
                 .frame(width: 54)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(row.title)
+                    Text(CargoNeutralizer.shown(row.title))
                         .font(.headline)
                     Spacer(minLength: 8)
                     Text(row.badge.text)
@@ -2777,7 +2779,7 @@ private struct CargoFollowingCalendarEpisodeRow: View {
                 .frame(width: 40)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(row.presentation.title)
+                    Text(CargoNeutralizer.shown(row.presentation.title))
                         .font(.headline)
                     Spacer(minLength: 8)
                     Text(row.presentation.badge.text)
@@ -2803,7 +2805,7 @@ private struct CargoSubscriptionRow: View {
         let row = CargoSubscriptionRowPresentation(subscription, ledger: ledger)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(row.title)
+                Text(CargoNeutralizer.shown(row.title))
                     .font(.headline)
                 Spacer()
                 Text(row.badge.text)
@@ -2908,7 +2910,7 @@ struct CargoHistoryView: View {
                         title: entry.title, detail: entry.detail, date: entry.date, kind: entry.kind
                     )
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.title).font(.headline)
+                        Text(CargoNeutralizer.shown(entry.title)).font(.headline)
                             .foregroundStyle(line.titleTone?.color ?? .primary)
                         Text("\(Text(line.date, style: .relative))\(line.detail.isEmpty ? "" : CargoTitleLine.separator + line.detail)")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(3)

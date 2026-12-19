@@ -130,6 +130,14 @@ private final class CargoGeneralControls: NSObject {
     func add(to form: SettingsForm) {
         form.section("Appearance")
         form.row("Theme", appearancePopup)
+        form.section("Screenshots")
+        let neutralizer = SettingsCheckbox(title: "Hide titles and posters") { value in
+            UserDefaults.standard.set(value, forKey: CargoNeutralizer.defaultsKey)
+        }
+        neutralizer.controlSize = .small
+        neutralizer.state = CargoNeutralizer.isOn ? .on : .off
+        form.row(nil, neutralizer)
+        form.info("Shows each title as blocks and each poster as a blob, so a screenshot carries no real title. It changes nothing on the resident. Each screen redraws when you open it.")
         form.section("Dashboard")
         form.row("Start in", startPagePopup)
         form.info("Choose the page Cargo opens when the main window appears.")

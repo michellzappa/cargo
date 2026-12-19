@@ -115,12 +115,12 @@ struct CargoPosterCard: View {
                 }
             }
 
-            Text(title)
+            Text(CargoNeutralizer.shown(title))
                 .font(.headline)
                 .lineLimit(2)
 
             if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
+                Text(CargoNeutralizer.shown(subtitle))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -285,12 +285,12 @@ struct CargoMediaLine: View {
                 .accessibilityValue(marks.map(\.label).joined(separator: ", "))
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(title)
+                Text(CargoNeutralizer.shown(title))
                     .font(.headline)
                     .lineLimit(2)
 
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
+                    Text(CargoNeutralizer.shown(subtitle))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -674,7 +674,7 @@ struct CargoTitleDetailView: View {
                             maxWidth: 280,
                             maxHeight: 64
                         ) {
-                            Text(enrichment?.title ?? detail.title)
+                            Text(CargoNeutralizer.shown(enrichment?.title ?? detail.title))
                                 .font(.title2.weight(.bold))
                         }
                         if let originalTitle = presentation?.displayOriginalTitle,
@@ -684,12 +684,12 @@ struct CargoTitleDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if let tagline = presentation?.tagline {
-                            Text(tagline)
+                            Text(CargoNeutralizer.shown(tagline))
                                 .font(.subheadline.italic())
                                 .foregroundStyle(.secondary)
                         }
                         if presentation == nil || (presentation?.factPills.isEmpty ?? true) {
-                            Text(detail.subtitle)
+                            Text(CargoNeutralizer.shown(detail.subtitle))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
