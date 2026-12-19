@@ -64,6 +64,7 @@ final class CargoExtensionRegistry {
         var lastError: String?
         var jobs: [CargoExtensionJob] = []
         var lastJobsPolledAt: Date?
+        var setupStatus: CargoExtensionSetupStatus?
     }
 
     private struct ReadyContext {
@@ -530,6 +531,23 @@ final class CargoExtensionRegistry {
                 next.jobs = []
                 next.lastJobsPolledAt = nil
             }
+            if let setup = manifest.setup {
+                if let reply = try? await client.fetchSetupStatus(baseURL: baseURL, token: token) {
+                    next.setupStatus = CargoExtensionSetupStatus(
+                        completedSteps: reply.completedSteps,
+                        totalSteps: setup.steps.count,
+                        testFailed: reply.testFailed
+                    )
+                } else if next.setupStatus == nil {
+                    next.setupStatus = CargoExtensionSetupStatus(
+                        completedSteps: 0,
+                        totalSteps: setup.steps.count,
+                        testFailed: false
+                    )
+                }
+            } else {
+                next.setupStatus = nil
+            }
         } catch {
             next.online = false
             next.lastError = Self.publicMessage(error)
@@ -561,7 +579,8 @@ final class CargoExtensionRegistry {
         guard readRegistered().contains(where: { $0.id == id }) else { return }
         runtime[id] = next
         if previous?.manifest != next.manifest || previous?.online != next.online
-            || previous?.lastError != next.lastError || previous?.jobs != next.jobs {
+            || previous?.lastError != next.lastError || previous?.jobs != next.jobs
+            || previous?.setupStatus != next.setupStatus {
             onChange?()
         }
     }
@@ -583,7 +602,8 @@ final class CargoExtensionRegistry {
             destinations: manifest?.capabilities.destinations ?? [],
             titleActions: manifest?.capabilities.titleActions ?? [],
             supportsJobs: manifest?.capabilities.jobs?.enabled ?? false,
-            hooks: manifest?.capabilities.hooks ?? []
+            hooks: manifest?.capabilities.hooks ?? [],
+            setupStatus: state?.setupStatus
         )
     }
 }
