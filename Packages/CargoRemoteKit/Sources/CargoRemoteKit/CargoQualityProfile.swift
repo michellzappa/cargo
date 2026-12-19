@@ -1,0 +1,199 @@
+import Foundation
+
+// MARK: - Hardware-Matched Quality Profile & Upgrade Scoring (cargo#103)
+
+/// Hardware-matched release preferences for scoring and quiet upgrades (cargo#103).
+public struct CargoHardwareQualityProfile: Codable, Equatable, Sendable {
+    public var preferredResolution: String
+    public var preferDolbyVision: Bool
+    public var preferHDR10: Bool
+    public var preferAtmos: Bool
+    public var preferOriginalAudio: Bool
+    /// Optional size cap per minute of runtime (in MB/min). Nil disables the cap.
+    public var maxMegabytesPerMinute: Double?
+    /// Release group names (case-insensitive) to never pick or upgrade to.
+    public var bannedReleaseGroups: [String]
+
+    public init(
+        preferredResolution: String = "2160p",
+        preferDolbyVision: Bool = true,
+        preferHDR10: Bool = true,
+        preferAtmos: Bool = true,
+        preferOriginalAudio: Bool = true,
+        maxMegabytesPerMinute: Double? = nil,
+        bannedReleaseGroups: [String] = []
+    ) {
+        self.preferredResolution = preferredResolution
+        self.preferDolbyVision = preferDolbyVision
+        self.preferHDR10 = preferHDR10
+        self.preferAtmos = preferAtmos
+        self.preferOriginalAudio = preferOriginalAudio
+        self.maxMegabytesPerMinute = maxMegabytesPerMinute
+        self.bannedReleaseGroups = bannedReleaseGroups
+    }
+
+    /// Sensible default for an Apple TV 4K + Dolby Vision / Atmos setup.
+    public static let appleTV4K = CargoHardwareQualityProfile(
+        preferredResolution: "2160p",
+        preferDolbyVision: true,
+        preferHDR10: true,
+        preferAtmos: true,
+        preferOriginalAudio: true,
+        maxMegabytesPerMinute: 180,
+        bannedReleaseGroups: []
+    )
+}
+
+/// Parsed quality signals of a release title or local file.
+public struct CargoReleaseQualitySignal: Equatable, Sendable {
+    public let resolutionHeight: Int
+    public let isDolbyVision: Bool
+    public let isHDR10: Bool
+    public let isAtmos: Bool
+    public let isDubbed: Bool
+    public let releaseGroup: String?
+    public let sizeBytes: Int64?
+    public let runtimeMinutes: Int?
+
+    public init(
+        resolutionHeight: Int,
+        isDolbyVision: Bool = false,
+        isHDR10: Bool = false,
+        isAtmos: Bool = false,
+        isDubbed: Bool = false,
+        releaseGroup: String? = nil,
+        sizeBytes: Int64? = nil,
+        runtimeMinutes: Int? = nil
+    ) {
+        self.resolutionHeight = resolutionHeight
+        self.isDolbyVision = isDolbyVision
+        self.isHDR10 = isHDR10
+        self.isAtmos = isAtmos
+        self.isDubbed = isDubbed
+        self.releaseGroup = releaseGroup
+        self.sizeBytes = sizeBytes
+        self.runtimeMinutes = runtimeMinutes
+    }
+
+    public var megabytesPerMinute: Double? {
+        guard let sizeBytes, sizeBytes > 0, let runtimeMinutes, runtimeMinutes > 0 else { return nil }
+        return (Double(sizeBytes) / 1_000_000.0) / Double(runtimeMinutes)
+    }
+
+    /// Parses resolution, HDR/DV, Atmos, dubbed markers, and trailing release group from a release name.
+    public static func parse(
+        title: String,
+        sizeBytes: Int64? = nil,
+        runtimeMinutes: Int? = nil
+    ) -> CargoReleaseQualitySignal {
+        let lower = title.lowercased()
+        let tokens = lower.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let tokenSet = Set(tokens)
+
+        let height: Int
+        if tokenSet.contains("2160p") || tokenSet.contains("4k") || tokenSet.contains("uhd") {
+            height = 2160
+        } else if tokenSet.contains("1080p") {
+            height = 1080
+        } else if tokenSet.contains("720p") {
+            height = 720
+        } else if tokenSet.contains("480p") {
+            height = 480
+        } else {
+            height = 0
+        }
+
+        let isDV = tokenSet.contains("dv") || tokenSet.contains("dovi") || lower.contains("dolby vision") || lower.contains("dolby.vision")
+        let isHDR10 = tokenSet.contains("hdr10") || tokenSet.contains("hdr10plus") || tokenSet.contains("hdr")
+        let isAtmos = tokenSet.contains("atmos")
+        let isDubbed = tokenSet.contains("dubbed") || tokenSet.contains("dub")
+
+        let group = parseReleaseGroup(from: title)
+        return CargoReleaseQualitySignal(
+            resolutionHeight: height,
+            isDolbyVision: isDV,
+            isHDR10: isHDR10,
+            isAtmos: isAtmos,
+            isDubbed: isDubbed,
+            releaseGroup: group,
+            sizeBytes: sizeBytes,
+            runtimeMinutes: runtimeMinutes
+        )
+    }
+
+    private static func parseReleaseGroup(from title: String) -> String? {
+        var trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        for ext in [".mkv", ".mp4", ".avi", ".mov"] where trimmed.lowercased().hasSuffix(ext) {
+            trimmed = String(trimmed.dropLast(ext.count))
+        }
+        guard let dash = trimmed.lastIndex(of: "-") else { return nil }
+        let candidate = trimmed[trimmed.index(after: dash)...]
+            .trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard !candidate.isEmpty, candidate.count <= 24 else { return nil }
+        return candidate
+    }
+}
+
+/// Pure scoring and upgrade rules for hardware-matched quality profiles (cargo#103).
+public enum CargoQualityScorer {
+    public static func targetHeight(for resolution: String) -> Int {
+        switch resolution.lowercased() {
+        case "2160p", "4k": 2160
+        case "1080p": 1080
+        case "720p": 720
+        default: 1080
+        }
+    }
+
+    public static func isAllowed(
+        _ candidate: CargoReleaseQualitySignal,
+        profile: CargoHardwareQualityProfile
+    ) -> Bool {
+        if let group = candidate.releaseGroup?.lowercased(), !group.isEmpty {
+            let banned = Set(profile.bannedReleaseGroups.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+            if banned.contains(group) { return false }
+        }
+        if let cap = profile.maxMegabytesPerMinute, cap > 0,
+           let mbPerMin = candidate.megabytesPerMinute,
+           mbPerMin > cap {
+            return false
+        }
+        return true
+    }
+
+    /// Higher is better. Matches hardware preferences without rewarding formats the user didn't ask for.
+    public static func score(
+        _ candidate: CargoReleaseQualitySignal,
+        profile: CargoHardwareQualityProfile
+    ) -> Int {
+        var total = 0
+        let target = targetHeight(for: profile.preferredResolution)
+        if candidate.resolutionHeight == target {
+            total += 40
+        } else if candidate.resolutionHeight > 0 && candidate.resolutionHeight < target {
+            total += candidate.resolutionHeight == 1080 ? 25 : 10
+        } else if candidate.resolutionHeight > target {
+            // Higher than preferred hardware resolution gets less than exact match.
+            total += 20
+        }
+        if profile.preferDolbyVision && candidate.isDolbyVision { total += 20 }
+        if profile.preferHDR10 && candidate.isHDR10 { total += 10 }
+        if profile.preferAtmos && candidate.isAtmos { total += 15 }
+        if profile.preferOriginalAudio {
+            total += candidate.isDubbed ? -30 : 10
+        }
+        return total
+    }
+
+    /// True when `candidate` is allowed, strictly beats `current` under `profile`, and no active Theater share holds the file.
+    public static func isUpgrade(
+        candidate: CargoReleaseQualitySignal,
+        over current: CargoReleaseQualitySignal,
+        profile: CargoHardwareQualityProfile,
+        hasActiveTheaterShare: Bool = false
+    ) -> Bool {
+        guard !hasActiveTheaterShare else { return false }
+        guard isAllowed(candidate, profile: profile) else { return false }
+        return score(candidate, profile: profile) > score(current, profile: profile)
+    }
+}
