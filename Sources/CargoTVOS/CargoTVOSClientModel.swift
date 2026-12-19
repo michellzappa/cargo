@@ -178,6 +178,32 @@ final class CargoTVOSClientModel {
         }.prefix(limit))
     }
 
+    /// Built-in Library movies for the opt-in Movies row on Home, newest added first.
+    func moviesForHome(limit: Int = 25) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        return Array(recentlyAdded.lazy.filter { $0.kind == .movie && $0.shelfID == nil }.prefix(limit))
+    }
+
+    /// Built-in Library TV shows for the opt-in TV Shows row on Home, newest added first.
+    func showsForHome(limit: Int = 25) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        return Array(recentlyAdded.lazy.filter { $0.kind == .show && $0.shelfID == nil }.prefix(limit))
+    }
+
+    /// Titles of one custom Library shelf for its opt-in Home row, using the shelf's sort when set
+    /// and newest added first otherwise.
+    func shelfItemsForHome(shelfID: String, limit: Int = 25) -> [CargoRemoteLibraryItem] {
+        guard limit > 0 else { return [] }
+        let items = recentlyAdded.filter { $0.shelfID == shelfID }
+        if let shelfSort = CargoShelf.sort(shelfID: shelfID, shelves: shelves) {
+            return Array(
+                shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
+                    .prefix(limit)
+            )
+        }
+        return Array(items.prefix(limit))
+    }
+
     /// False for a title on a shelf with Show in All and Home off, such as Practice.
     func showsInHome(_ item: CargoRemoteLibraryItem) -> Bool {
         CargoShelf.showsInHome(shelfID: item.shelfID, shelves: shelves)
@@ -206,6 +232,20 @@ final class CargoTVOSClientModel {
         guard let api, isConnected else { return }
         do {
             snapshot = try await api.execute(.editPersonalCatalog(.setKeepForever(title: title, keep: keep)))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Apple TV Home row visibility and order, synced from the resident.
+    var tvHomeLayout: CargoTVHomeLayout {
+        snapshot?.tvHomeLayout ?? .default
+    }
+
+    func setTVHomeLayout(_ layout: CargoTVHomeLayout) async {
+        guard let api, isConnected else { return }
+        do {
+            snapshot = try await api.execute(.setTVHomeLayout(layout.normalized()))
         } catch {
             actionError = error.localizedDescription
         }
@@ -1235,10 +1275,12 @@ final class CargoTVOSClientModel {
         try await connectedAPI().search(query: query)
     }
 
-    /// Sends one release to Put.io. With an IMDb ID Cargo tracks it under the title, like the iPhone does.
+    /// Sends one release to Put.io. Uses `.sendWatchlistRelease` when the title is on the
+    /// watchlist so Cargo tracks the acquisition under it, and `.sendChillRelease` otherwise.
     func sendRelease(_ release: CargoRemoteSearchResult, imdbID: String?, requestID: UUID) async throws {
         let api = try connectedAPI()
-        if let imdbID, !imdbID.isEmpty {
+        if let imdbID, !imdbID.isEmpty,
+           snapshot?.watchlist.contains(where: { $0.id == imdbID }) == true {
             snapshot = try await api.execute(.sendWatchlistRelease(
                 imdbID: imdbID, url: release.link, title: release.title, requestID: requestID
             ))

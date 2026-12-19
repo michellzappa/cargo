@@ -171,14 +171,54 @@ struct CargoConnectView: View {
 
 private enum CargoCompactRootTab: Hashable {
     case primary(CargoNavigationDestination)
-    case more
     /// The iOS 26 search tab (#486): one search for titles, people, companies and YouTube.
     case search
+}
+
+struct CargoOpenMoreAction: Sendable {
+    let badgeCount: Int
+    let open: @MainActor @Sendable () -> Void
+}
+
+private struct CargoOpenMoreActionKey: EnvironmentKey {
+    static let defaultValue: CargoOpenMoreAction? = nil
+}
+
+extension EnvironmentValues {
+    var cargoOpenMore: CargoOpenMoreAction? {
+        get { self[CargoOpenMoreActionKey.self] }
+        set { self[CargoOpenMoreActionKey.self] = newValue }
+    }
+}
+
+/// Standalone top-left icon button on the iPhone root pages (Discover, Watchlist, Library)
+/// that opens the More hub (Following, Transfers, Inbox, Put.io Files, Theater, History, Settings).
+struct CargoMoreToolbarButton: View {
+    @Environment(\.cargoOpenMore) private var openMore
+
+    var body: some View {
+        if let openMore {
+            Button(action: openMore.open) {
+                Image(systemName: "ellipsis")
+                    .overlay(alignment: .topTrailing) {
+                        if openMore.badgeCount > 0 {
+                            Circle()
+                                .fill(Color.cargoAccent)
+                                .frame(width: 8, height: 8)
+                                .offset(x: 4, y: -4)
+                        }
+                    }
+            }
+            .accessibilityLabel("More and Settings")
+            .accessibilityValue(openMore.badgeCount > 0 ? "\(openMore.badgeCount) active" : "")
+        }
+    }
 }
 
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
     @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
+    @State private var showMore = false
     @State private var morePath: [CargoNavigationDestination] = []
     @State private var discoverGenre: CargoIMDbLiteGenre?
     @State private var showRemote = false
@@ -193,6 +233,13 @@ struct CargoDashboardView: View {
         return activeTransfers + reviewJobs + attentionJobs
     }
 
+    private var openMoreAction: CargoOpenMoreAction {
+        CargoOpenMoreAction(badgeCount: moreBadgeCount) {
+            morePath = []
+            showMore = true
+        }
+    }
+
     var body: some View {
         TabView(selection: $selectedTab) {
             ForEach(CargoNavigationDestination.compactPrimary) { destination in
@@ -202,16 +249,6 @@ struct CargoDashboardView: View {
                 }
             }
 
-            Tab("More", systemImage: "ellipsis.circle", value: CargoCompactRootTab.more) {
-                NavigationStack(path: $morePath) {
-                    CargoMoreHubView()
-                        .navigationDestination(for: CargoNavigationDestination.self) { destination in
-                            secondaryDestinationView(destination)
-                        }
-                }
-            }
-            .badge(moreBadgeCount)
-
             Tab(value: CargoCompactRootTab.search, role: .search) {
                 NavigationStack {
                     CargoIMDbLiteBrowseView(mode: .search, requestedGenre: .constant(nil))
@@ -219,6 +256,8 @@ struct CargoDashboardView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .tabViewSearchActivation(.searchTabSelection)
+        .environment(\.cargoOpenMore, openMoreAction)
         .cargoPlayback(Binding(
             get: { model.requestedLocalPlayback },
             set: { model.requestedLocalPlayback = $0 }
@@ -237,6 +276,19 @@ struct CargoDashboardView: View {
         ))
         .animation(.default, value: model.featuredPlayer?.screenID)
         .animation(.default, value: model.frontTargetScreen?.screenID)
+        .sheet(isPresented: $showMore, onDismiss: { morePath = [] }) {
+            NavigationStack(path: $morePath) {
+                CargoMoreHubView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showMore = false }
+                        }
+                    }
+                    .navigationDestination(for: CargoNavigationDestination.self) { destination in
+                        secondaryDestinationView(destination)
+                    }
+            }
+        }
         .sheet(item: Binding(
             get: { model.extensionActionRequest },
             set: { model.extensionActionRequest = $0 }
@@ -266,6 +318,7 @@ struct CargoDashboardView: View {
         .onChange(of: model.requestedDiscoverGenre) { _, genre in
             guard let genre else { return }
             showRemote = false
+            showMore = false
             selectedTab = .primary(.discover)
             discoverGenre = genre
             model.requestedDiscoverGenre = nil
@@ -273,12 +326,14 @@ struct CargoDashboardView: View {
         .onChange(of: model.requestedDiscoverSource) { _, source in
             if source != nil {
                 showRemote = false
+                showMore = false
                 selectedTab = .primary(.discover)
             }
         }
         .onChange(of: model.requestedLibraryItem?.id) { _, id in
             if id != nil {
                 showRemote = false
+                showMore = false
                 selectedTab = .primary(.library)
             }
         }
@@ -288,8 +343,9 @@ struct CargoDashboardView: View {
         if destination.section == .primary {
             selectedTab = .primary(destination)
         } else {
-            selectedTab = .more
+            selectedTab = .primary(.defaultDestination)
             morePath = [destination]
+            showMore = true
         }
     }
 
@@ -838,6 +894,10 @@ struct CargoLibraryView: View {
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    CargoMoreToolbarButton()
+                }
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Toggle(CargoLibraryFilter.hideWatchedTitle, isOn: $hideWatched)
@@ -1579,6 +1639,10 @@ struct CargoWatchlistView: View {
             .navigationTitle("My Watchlist")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    CargoMoreToolbarButton()
+                }
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
+                ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Picker("Filter", selection: $filter) {
                             ForEach(CargoWatchlistFilter.allCases) { option in
@@ -2216,6 +2280,12 @@ struct CargoSettingsView: View {
                     CargoServicesView()
                 } label: {
                     LabeledContent("My Services", value: "")
+                }
+                NavigationLink {
+                    CargoTVHomeSettingsView()
+                } label: {
+                    let hiddenCount = model.tvHomeLayout.hidden.count
+                    LabeledContent("Apple TV Home", value: hiddenCount == 0 ? "" : "\(hiddenCount) hidden")
                 }
                 NavigationLink {
                     CargoDevicesView()
