@@ -554,9 +554,12 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_quality",
-            description: "Inspect or update the resident's hardware-matched quality profile (preferred resolution, Dolby Vision, HDR10, Atmos, original audio, MB/min size cap, banned release groups).",
+            description: "Inspect or update the resident's hardware-matched quality profile (preferred resolution, Dolby Vision, HDR10, Atmos, original audio, MB/min size cap, banned release groups). upgrades lists library movies below the profile. upgrade previews the releases that beat one file (id), and with confirm sends one; it never removes the old file.",
             properties: [
-                "action": ["type": "string", "enum": ["show", "set", "upgrades"]],
+                "action": ["type": "string", "enum": ["show", "set", "upgrades", "upgrade"]],
+                "id": ["type": "string"],
+                "pick": ["type": "number"],
+                "confirm": ["type": "boolean"],
                 "resolution": ["type": "string", "enum": ["2160p", "1080p", "720p"]],
                 "dv": ["type": "boolean"],
                 "hdr10": ["type": "boolean"],
@@ -570,7 +573,14 @@ enum CargoMCP {
                 let action = (input["action"] as? String) ?? "show"
                 if action == "show" { return ["quality", "show"] }
                 if action == "upgrades" { return ["quality", "upgrades"] }
-                guard action == "set" else { throw InvalidArguments(message: "Choose show, set, or upgrades.") }
+                if action == "upgrade" {
+                    guard let id = input["id"] as? String, !id.isEmpty else { throw InvalidArguments(message: "upgrade needs the library id.") }
+                    var args = ["quality", "upgrade", id]
+                    if let pick = input["pick"] as? Double { args += ["--pick", String(Int(pick))] }
+                    if (input["confirm"] as? Bool) == true { args.append("--confirm") }
+                    return args
+                }
+                guard action == "set" else { throw InvalidArguments(message: "Choose show, set, upgrades, or upgrade.") }
                 var args = ["quality", "set"]
                 if let res = input["resolution"] as? String { args += ["--resolution", res] }
                 if let v = input["dv"] as? Bool { args += ["--dv", v ? "on" : "off"] }

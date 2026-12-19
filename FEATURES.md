@@ -109,7 +109,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Smart shelves: tags and rule-based collections | ○ | ○ | ○ | ○ | cargo#116 |
 | File health checks and fixes | ✓ | ✓ | ✓ | ✓ | Apple TV shows one line for an unreadable file. |
 | Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ | cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index), the seek previews (seek-previews) and the local video art (local-video-art) in the same folder. |
-| Quality profiles and quiet upgrades | ○ | – | – | ○ | cargo#103 |
+| Quality profiles and quiet upgrades | ○ | – | – | ◐ | The hardware quality profile (resolution, Dolby Vision, HDR10, Atmos, original audio, MB per minute cap, banned groups) is set with cargoctl quality set and ranks releases in cargoctl get, the episode fetch and the iPhone and Apple TV release lists. cargoctl quality upgrades lists library movies below the profile (a title that a Theater link holds is left out). cargoctl quality upgrade <id> previews the releases that beat the file and, with --confirm, sends one. Cargo never replaces or trashes a file on its own: mz trashes the old file after the new one lands. No app screen sets the profile or shows the upgrade list yet. cargo#103 |
 
 ## Playback
 

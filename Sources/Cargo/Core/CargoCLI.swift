@@ -1056,6 +1056,84 @@ enum CargoCLI {
         }
     }
 
+    /// `quality upgrade <library-id> [--pick n] [--confirm]`. Searches releases for one title on the
+    /// upgrade list and keeps only those that beat the current file under the hardware profile. A preview
+    /// unless `--confirm`. It sends the release and never removes the old file: the person trashes it
+    /// with `cargoctl trash` after the new file lands. A title that a Theater link holds is not on the list.
+    private static func qualityUpgrade(_ arguments: [String]) async throws -> Any {
+        let usage = "Use cargoctl quality upgrade <library-id> [--pick <n>] [--confirm]. IDs come from cargoctl quality upgrades."
+        var rest = arguments[...]
+        guard let itemID = rest.popFirst(), !itemID.hasPrefix("--") else { throw Failure(message: usage) }
+        var pick = 1
+        var confirm = false
+        while let flag = rest.popFirst() {
+            switch flag {
+            case "--pick":
+                guard let value = rest.popFirst().flatMap(Int.init), value > 0 else { throw Failure(message: "--pick needs a number from the preview.") }
+                pick = value
+            case "--confirm": confirm = true
+            default: throw Failure(message: "Unknown quality upgrade option \(flag).")
+            }
+        }
+        let upgrades = try await residentData(path: "/v1/quality/upgrades", method: "GET") as? [[String: Any]] ?? []
+        guard upgrades.contains(where: { $0["id"] as? String == itemID }) else {
+            throw Failure(message: "That title is not on the upgrade list. It meets the profile, is held by a Theater link, or is not a movie. Run cargoctl quality upgrades.")
+        }
+        let library = try await residentSnapshot()["library"] as? [[String: Any]] ?? []
+        guard let item = library.first(where: { $0["id"] as? String == itemID }),
+              let title = item["title"] as? String else {
+            throw Failure(message: "No library title has that ID.")
+        }
+        let year = item["year"] as? Int
+        let profileRaw = try await residentData(path: "/v1/quality/profile", method: "GET")
+        let profile = try JSONDecoder().decode(
+            CargoHardwareQualityProfile.self, from: JSONSerialization.data(withJSONObject: profileRaw)
+        )
+        let current = CargoReleaseQualitySignal.parse(
+            title: item["relativePath"] as? String ?? title,
+            sizeBytes: (item["sizeBytes"] as? NSNumber)?.int64Value
+        )
+        let currentScore = CargoQualityScorer.score(current, profile: profile)
+        let query = CargoReleaseRanking.query(title: title, year: year, season: nil, episode: nil)
+        let search = try await residentData(
+            path: "/v1/discover/search", method: "POST", body: try encodedBody(CargoAPISearchRequest(query: query)), timeout: 180
+        )
+        let searchState = try decoded(CargoRemoteSearchState.self, from: search)
+        let imdbID = (item["metadata"] as? [String: Any])?["imdbID"] as? String
+        let better = CargoReleaseRanking.ranked(searchState.results, imdbID: imdbID, hardwareProfile: profile).filter {
+            CargoQualityScorer.isUpgrade(
+                candidate: CargoReleaseQualitySignal.parse(title: $0.title, sizeBytes: $0.size),
+                over: current,
+                profile: profile
+            )
+        }
+        var result: [String: Any] = [
+            "id": itemID, "title": title, "year": year as Any, "query": query,
+            "currentScore": currentScore, "searchStatus": searchState.status,
+            "releases": better.prefix(8).enumerated().map { index, release -> [String: Any] in
+                [
+                    "pick": index + 1, "name": release.title, "summary": CargoReleaseRanking.summary(release),
+                    "score": CargoQualityScorer.score(
+                        CargoReleaseQualitySignal.parse(title: release.title, sizeBytes: release.size), profile: profile
+                    )
+                ]
+            }
+        ]
+        guard confirm else {
+            result["next"] = better.isEmpty
+                ? "No release beats the current file. Nothing to send."
+                : "Run again with --confirm to send pick 1, or --pick <n> --confirm for another release."
+            return result
+        }
+        guard pick <= better.count else { throw Failure(message: "No release with pick \(pick). The search found \(better.count) upgrades.") }
+        let release = better[pick - 1]
+        _ = try await sendCommand(.sendChillRelease(url: release.link, title: release.title))
+        result["sent"] = ["name": release.title, "summary": CargoReleaseRanking.summary(release)]
+        result["next"] = "Follow it with cargoctl transfers. Cargo keeps the old file. After the new file lands, run cargoctl trash \(itemID) to remove the old one."
+        result.removeValue(forKey: "releases")
+        return result
+    }
+
     private static func qualityProfile(_ arguments: [String]) async throws -> Any {
         if arguments.isEmpty || arguments == ["show"] {
             return try await residentData(path: "/v1/quality/profile", method: "GET")
@@ -1063,8 +1141,11 @@ enum CargoCLI {
         if arguments == ["upgrades"] {
             return try await residentData(path: "/v1/quality/upgrades", method: "GET")
         }
+        if arguments.first == "upgrade" {
+            return try await qualityUpgrade(Array(arguments.dropFirst()))
+        }
         guard arguments.first == "set" else {
-            throw Failure(message: "Use cargoctl quality [show] or cargoctl quality set [--resolution 2160p|1080p|720p] [--dv on|off] [--hdr10 on|off] [--atmos on|off] [--original-audio on|off] [--max-mb-per-min <n>|off] [--ban <group,...>].")
+            throw Failure(message: "Use cargoctl quality [show], quality upgrades, quality upgrade <library-id> [--pick n] [--confirm], or cargoctl quality set [--resolution 2160p|1080p|720p] [--dv on|off] [--hdr10 on|off] [--atmos on|off] [--original-audio on|off] [--max-mb-per-min <n>|off] [--ban <group,...>].")
         }
         let currentRaw = try await residentData(path: "/v1/quality/profile", method: "GET")
         let currentData = try JSONSerialization.data(withJSONObject: currentRaw)
