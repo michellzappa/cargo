@@ -614,7 +614,9 @@ struct CargoTVOSReleaseListView: View {
         do {
             let state = try await model.releaseSearch(query: request.query)
             guard !Task.isCancelled else { return }
-            let ranked = CargoReleaseRanking.ranked(state.results, imdbID: hit.imdbID)
+            let ranked = CargoReleaseRanking.ranked(
+                state.results, imdbID: hit.imdbID, hardwareProfile: model.snapshot?.hardwareQualityProfile
+            )
             releases = ranked
             focusedID = ranked.first?.id
         } catch {

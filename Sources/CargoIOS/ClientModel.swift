@@ -1009,7 +1009,10 @@ final class CargoClientModel {
     func releaseSearch(query: String) async throws -> CargoRemoteSearchState {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         let state = try await api.search(query: query)
-        return CargoRemoteSearchState(query: state.query, status: state.status, results: CargoReleaseRanking.ranked(state.results))
+        return CargoRemoteSearchState(
+            query: state.query, status: state.status,
+            results: CargoReleaseRanking.ranked(state.results, hardwareProfile: snapshot?.hardwareQualityProfile)
+        )
     }
 
     func submitWatchlistRelease(_ release: CargoRemoteSearchResult, imdbID: String, requestID: UUID) async throws {
