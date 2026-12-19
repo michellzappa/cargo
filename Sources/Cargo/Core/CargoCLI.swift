@@ -144,6 +144,7 @@ enum CargoCLI {
       list-import follow <url> [--name <name>] [--interval daily|weekly|monthly]   follow a list source
       list-import unfollow|pause|resume <id> manage a followed list source
       list-import check [<id>] [--force]     re-import due followed list sources
+      quality [show|set ...]                 inspect or update the hardware quality profile
       youtube status           the YouTube setup: whether the API key is set, and whether yt-dlp, deno and ffmpeg are
                                found (with the yt-dlp version). Says what is missing and how to fix it.
       youtube search <query>   search YouTube (or read one YouTube link): title, channel, duration, upload date, video ID.
@@ -563,6 +564,8 @@ enum CargoCLI {
             return try await imdbLite(Array(arguments.dropFirst()))
         case "list-import":
             return try await listImport(Array(arguments.dropFirst()))
+        case "quality":
+            return try await qualityProfile(Array(arguments.dropFirst()))
         case "search-releases":
             let query = arguments.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { throw Failure(message: "Use cargoctl search-releases <query>.") }
@@ -1051,6 +1054,56 @@ enum CargoCLI {
         default:
             throw Failure(message: usage)
         }
+    }
+
+    private static func qualityProfile(_ arguments: [String]) async throws -> Any {
+        if arguments.isEmpty || arguments == ["show"] {
+            return try await residentData(path: "/v1/quality/profile", method: "GET")
+        }
+        guard arguments.first == "set" else {
+            throw Failure(message: "Use cargoctl quality [show] or cargoctl quality set [--resolution 2160p|1080p|720p] [--dv on|off] [--hdr10 on|off] [--atmos on|off] [--original-audio on|off] [--max-mb-per-min <n>|off] [--ban <group,...>].")
+        }
+        let currentRaw = try await residentData(path: "/v1/quality/profile", method: "GET")
+        let currentData = try JSONSerialization.data(withJSONObject: currentRaw)
+        var profile = try JSONDecoder().decode(CargoHardwareQualityProfile.self, from: currentData)
+
+        func parseToggle(_ value: String) throws -> Bool {
+            switch value.lowercased() {
+            case "on", "true", "1", "yes": return true
+            case "off", "false", "0", "no": return false
+            default: throw Failure(message: "Expected on or off, got \(value).")
+            }
+        }
+
+        var i = 1
+        while i < arguments.count {
+            guard i + 1 < arguments.count else {
+                throw Failure(message: "Missing value for \(arguments[i]).")
+            }
+            let flag = arguments[i], val = arguments[i + 1]
+            switch flag {
+            case "--resolution": profile.preferredResolution = val.lowercased()
+            case "--dv": profile.preferDolbyVision = try parseToggle(val)
+            case "--hdr10": profile.preferHDR10 = try parseToggle(val)
+            case "--atmos": profile.preferAtmos = try parseToggle(val)
+            case "--original-audio": profile.preferOriginalAudio = try parseToggle(val)
+            case "--max-mb-per-min":
+                if val.lowercased() == "off" || val.lowercased() == "none" {
+                    profile.maxMegabytesPerMinute = nil
+                } else if let n = Double(val), n > 0 {
+                    profile.maxMegabytesPerMinute = n
+                } else {
+                    throw Failure(message: "--max-mb-per-min must be a positive number or off.")
+                }
+            case "--ban":
+                profile.bannedReleaseGroups = val.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            default:
+                throw Failure(message: "Unknown flag: \(flag).")
+            }
+            i += 2
+        }
+        let body = try JSONEncoder().encode(profile)
+        return try await residentData(path: "/v1/quality/profile", method: "POST", body: body)
     }
 
     /// `services`, `services set <id>` and `services remove <id>`.

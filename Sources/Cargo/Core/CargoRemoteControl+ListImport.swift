@@ -293,4 +293,35 @@ extension CargoRemoteController {
         }
         return coordinator.state.followedListSources
     }
+
+    // MARK: - Hardware quality profile (cargo#103)
+
+    func hardwareQualityProfile() -> CargoHardwareQualityProfile {
+        coordinator.state.settings.hardwareQualityProfile
+    }
+
+    func setHardwareQualityProfile(_ profile: CargoHardwareQualityProfile) throws -> CargoHardwareQualityProfile {
+        let validResolutions = ["2160p", "1080p", "720p"]
+        guard validResolutions.contains(profile.preferredResolution.lowercased()) else {
+            throw CargoRemoteAPIError.badRequest("preferredResolution must be 2160p, 1080p, or 720p.")
+        }
+        if let cap = profile.maxMegabytesPerMinute, (!cap.isFinite || cap <= 0) {
+            throw CargoRemoteAPIError.badRequest("maxMegabytesPerMinute must be positive.")
+        }
+        var clean = profile
+        clean.preferredResolution = profile.preferredResolution.lowercased()
+        clean.bannedReleaseGroups = profile.bannedReleaseGroups
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var nextState = coordinator.state
+        nextState.settings.hardwareQualityProfile = clean
+        nextState.lastUpdated = Date()
+        do {
+            try coordinator.store.replace(with: nextState)
+        } catch {
+            throw CargoRemoteAPIError.commandFailed("Cargo could not save the hardware quality profile.")
+        }
+        coordinator.state = nextState
+        return clean
+    }
 }

@@ -363,6 +363,8 @@ protocol CargoRemoteControlling: AnyObject {
     func unfollowListSource(_ request: CargoFollowedListUnfollowRequest) throws -> CargoFollowedListUnfollowResponse
     func setListSourcePaused(_ request: CargoFollowedListPauseRequest) throws -> CargoFollowedListSource
     func checkFollowedListSources(_ request: CargoFollowedListCheckRequest) async throws -> [CargoFollowedListSource]
+    func hardwareQualityProfile() -> CargoHardwareQualityProfile
+    func setHardwareQualityProfile(_ profile: CargoHardwareQualityProfile) throws -> CargoHardwareQualityProfile
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }
 
@@ -379,6 +381,10 @@ extension CargoRemoteControlling {
     }
     func checkFollowedListSources(_ request: CargoFollowedListCheckRequest) async throws -> [CargoFollowedListSource] {
         []
+    }
+    func hardwareQualityProfile() -> CargoHardwareQualityProfile { .appleTV4K }
+    func setHardwareQualityProfile(_ profile: CargoHardwareQualityProfile) throws -> CargoHardwareQualityProfile {
+        profile
     }
 }
 
