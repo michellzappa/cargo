@@ -116,7 +116,7 @@ struct CargoTVOSShelf<Content: View>: View {
 // MARK: Library
 
 private enum CargoTVOSLibrarySort: String, CaseIterable, Identifiable {
-    case title, added
+    case added, title
     var id: String { rawValue }
     var label: String { self == .title ? "Title" : "Date Added" }
 }
@@ -131,7 +131,7 @@ enum CargoTVOSLibraryScope: Hashable {
 struct CargoTVOSLibraryGridView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let scope: CargoTVOSLibraryScope
-    @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .title
+    @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .added
 
     private var items: [CargoRemoteLibraryItem] {
         let source = sort == .title ? model.libraryItems : model.recentlyAdded
@@ -271,7 +271,7 @@ struct CargoTVOSFolderGrid: View {
 struct CargoTVOSShelfFolderView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let route: CargoTVOSShelfFolderRoute
-    @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .title
+    @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .added
 
     private var listing: CargoShelfFolders.Listing<CargoRemoteLibraryItem> {
         let source = sort == .title ? model.libraryItems : model.recentlyAdded
