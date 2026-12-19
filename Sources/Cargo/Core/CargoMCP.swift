@@ -519,6 +519,69 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_list_sources",
+            description: "Manage followed web list sources that re-import on a schedule (cargo#114). sources lists all followed sources; follow adds or updates a source URL; unfollow/pause/resume manage one by UUID; check re-imports due sources (or a specific ID, with optional force).",
+            properties: [
+                "action": ["type": "string", "enum": ["sources", "follow", "unfollow", "pause", "resume", "check"]],
+                "url": ["type": "string", "description": "List URL (required for follow)."],
+                "name": ["type": "string", "description": "Optional display name for follow."],
+                "interval": ["type": "string", "enum": ["daily", "weekly", "monthly"], "description": "Schedule interval for follow."],
+                "id": ["type": "string", "description": "Source UUID (required for unfollow, pause, resume; optional for check)."],
+                "force": ["type": "boolean", "description": "For check: run even when not yet due."]
+            ],
+            required: ["action"],
+            arguments: { input in
+                switch input["action"] as? String {
+                case "sources": return ["list-import", "sources"]
+                case "follow":
+                    guard let url = input["url"] as? String, !url.isEmpty else { throw InvalidArguments(message: "url is required for follow.") }
+                    var args = ["list-import", "follow", url]
+                    if let name = input["name"] as? String, !name.isEmpty { args += ["--name", name] }
+                    if let interval = input["interval"] as? String, !interval.isEmpty { args += ["--interval", interval] }
+                    return args
+                case "unfollow", "pause", "resume":
+                    let action = input["action"] as! String
+                    guard let id = input["id"] as? String, !id.isEmpty else { throw InvalidArguments(message: "id is required for \(action).") }
+                    return ["list-import", action, id]
+                case "check":
+                    var args = ["list-import", "check"]
+                    if let id = input["id"] as? String, !id.isEmpty { args.append(id) }
+                    if (input["force"] as? Bool) == true { args.append("--force") }
+                    return args
+                default: throw InvalidArguments(message: "Choose sources, follow, unfollow, pause, resume, or check.")
+                }
+            }
+        ),
+        Tool(
+            name: "cargo_quality",
+            description: "Inspect or update the resident's hardware-matched quality profile (preferred resolution, Dolby Vision, HDR10, Atmos, original audio, MB/min size cap, banned release groups).",
+            properties: [
+                "action": ["type": "string", "enum": ["show", "set"]],
+                "resolution": ["type": "string", "enum": ["2160p", "1080p", "720p"]],
+                "dv": ["type": "boolean"],
+                "hdr10": ["type": "boolean"],
+                "atmos": ["type": "boolean"],
+                "originalAudio": ["type": "boolean"],
+                "maxMegabytesPerMinute": ["type": "number"],
+                "bannedReleaseGroups": ["type": "array", "items": ["type": "string"]]
+            ],
+            required: [],
+            arguments: { input in
+                let action = (input["action"] as? String) ?? "show"
+                if action == "show" { return ["quality", "show"] }
+                guard action == "set" else { throw InvalidArguments(message: "Choose show or set.") }
+                var args = ["quality", "set"]
+                if let res = input["resolution"] as? String { args += ["--resolution", res] }
+                if let v = input["dv"] as? Bool { args += ["--dv", v ? "on" : "off"] }
+                if let v = input["hdr10"] as? Bool { args += ["--hdr10", v ? "on" : "off"] }
+                if let v = input["atmos"] as? Bool { args += ["--atmos", v ? "on" : "off"] }
+                if let v = input["originalAudio"] as? Bool { args += ["--original-audio", v ? "on" : "off"] }
+                if let cap = input["maxMegabytesPerMinute"] as? Double { args += ["--max-mb-per-min", String(cap)] }
+                if let groups = input["bannedReleaseGroups"] as? [String] { args += ["--ban", groups.joined(separator: ",")] }
+                return args
+            }
+        ),
+        Tool(
             name: "cargo_list",
             description: "One list from the running resident's snapshot. media is the downloadable video on Put.io; jobs are local downloads; library is the organized local library; subscriptions are followed series and feeds; ledger is the episode ledger.",
             properties: listOptions.merging([
