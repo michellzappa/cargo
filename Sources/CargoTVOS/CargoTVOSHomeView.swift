@@ -10,13 +10,12 @@ struct CargoTVOSHomeView: View {
     @State private var tab: CargoTVOSTab?
     @Environment(\.scenePhase) private var scenePhase
     @State private var wasInBackground = false
-    /// The page, not the sidebar, takes the first focus of a launch.
-    @Namespace private var pageFocus
 
     /// The Start On setting ("home" or "library") picks the tab of a launch.
     init() {
         let startOn = UserDefaults.standard.string(forKey: CargoTVOSStartOn.storageKey)
         _tab = State(initialValue: startOn == CargoTVOSStartOn.library ? .movies : .home)
+        CargoTVOSPageFocus.hideSidebarAtLaunch()
     }
 
     private enum CargoTVOSTab: Hashable {
@@ -43,7 +42,6 @@ struct CargoTVOSHomeView: View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house.fill", value: .home) {
                 CargoTVOSShelvesView()
-                    .prefersDefaultFocus(in: pageFocus)
             }
             Tab("Discover", systemImage: "sparkles.tv.fill", value: .discover) {
                 CargoTVOSDiscoverView()
@@ -88,7 +86,6 @@ struct CargoTVOSHomeView: View {
             TabSection("Library") {
                 Tab("Movies", systemImage: "film.fill", value: CargoTVOSTab.movies) {
                     CargoTVOSLibraryGridView(scope: .movies)
-                        .prefersDefaultFocus(in: pageFocus)
                 }
                 Tab("TV Shows", systemImage: "tv.fill", value: CargoTVOSTab.shows) {
                     CargoTVOSLibraryGridView(scope: .shows)
@@ -102,7 +99,6 @@ struct CargoTVOSHomeView: View {
             settingsSection
         }
         .tabViewStyle(.sidebarAdaptable)
-        .focusScope(pageFocus)
         .modifier(CargoTVOSSidebarHeader())
         // Cargo opens on the page, never on the sidebar: at launch, and on a return to the app
         // that was left with the sidebar open (Back goes through the sidebar).

@@ -507,7 +507,7 @@ struct CargoTVOSHitPoster: View {
 }
 
 /// The label of a hit poster. In a row it widens into the backdrop of the title while it has the focus:
-/// the same height, 16:9, the title on the art, the facts and the overview below.
+/// the same height, 16:9, the title and the facts on the art, the overview below.
 private struct CargoTVOSHitTile: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @Environment(\.isFocused) private var isFocused
@@ -535,34 +535,34 @@ private struct CargoTVOSHitTile: View {
         )
     }
 
+    /// The title and the caption under the poster.
+    private var posterText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(CargoNeutralizer.shown(hit.title))
+                .font(.cargoTileTitle)
+                .cargoTitleLines()
+            let line = caption
+                ?? [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
+            if !line.isEmpty {
+                Text(line)
+                    .font(.cargoTileMeta)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if isWide {
                 CargoTVOSArtwork(url: backdropURL, symbol: hit.mediaType == .movie ? "film" : "tv")
                     .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
                     .overlay(alignment: .bottomLeading) {
-                        Text(CargoNeutralizer.shown(hit.title))
-                            .font(.cargoTileTitle)
-                            .lineLimit(2)
-                            .padding(20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.linearGradient(
-                                colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom
-                            ))
+                        CargoTVOSWideCaption(title: hit.title, facts: factsLine)
                     }
                     .cargoFocusedArtwork()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(CargoNeutralizer.shown(factsLine))
-                        .font(.cargoTileMeta)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if let overview = hit.overview ?? details?.overview, !overview.isEmpty {
-                        Text(CargoNeutralizer.shown(overview))
-                            .font(.cargoTileMeta)
-                            .lineLimit(3)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                posterText
+                    .cargoWideTextSpace(overview: hit.overview ?? details?.overview)
             } else {
                 CargoTVOSArtwork(
                     url: CargoTVOSTheme.imageURL(hit.stillURL ?? hit.posterURL, width: "w500"),
@@ -571,24 +571,12 @@ private struct CargoTVOSHitTile: View {
                 .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
                 .overlay(alignment: .bottomLeading) { badge }
                 .cargoFocusedArtwork()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(CargoNeutralizer.shown(hit.title))
-                        .font(.cargoTileTitle)
-                        .cargoTitleLines()
-                    let line = caption
-                        ?? [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
-                    if !line.isEmpty {
-                        Text(line)
-                            .font(.cargoTileMeta)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                posterText
             }
         }
         .cargoColumnWidth(.poster, scale: isWide ? CargoTVOSTheme.wideScale : 1)
         .animation(.smooth(duration: 0.25), value: isWide)
-        .task(id: hit.id) { if widens { await model.loadDetails(forHit: hit) } }
+        .task(id: "\(hit.id)|\(model.isConnected)") { if widens { await model.loadDetails(forHit: hit) } }
     }
 
     @ViewBuilder

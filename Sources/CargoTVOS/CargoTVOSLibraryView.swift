@@ -987,7 +987,7 @@ extension CargoTVOSClientModel {
 }
 
 /// The label of a poster button. A poster in a row widens into its backdrop while it has the focus: the
-/// same height, 16:9, with the title on the art and the facts and the overview below. The other tiles
+/// same height, 16:9, with the title and the facts on the art and the overview below. The other tiles
 /// stay posters. A title with no backdrop yet, or the setting Poster, keeps the poster.
 private struct CargoTVOSPosterTile: View {
     @Environment(CargoTVOSClientModel.self) private var model
@@ -1016,58 +1016,46 @@ private struct CargoTVOSPosterTile: View {
         )
     }
 
+    /// The title and the year or the Leaving Soon line under the poster.
+    private var posterText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(CargoNeutralizer.shown(item.title))
+                .font(.cargoTileTitle)
+                .cargoTitleLines()
+            if let leaving = model.leavingBadge(item) {
+                Text(leaving.text)
+                    .font(.cargoTileMeta)
+                    .foregroundStyle(leaving.tone.color)
+            } else if let year = displayYear {
+                Text(String(year))
+                    .font(.cargoTileMeta)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if isWide {
                 CargoTVOSArtwork(url: backdropURL, symbol: item.fallbackSymbol)
                     .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
                     .overlay(alignment: .bottomLeading) {
-                        Text(CargoNeutralizer.shown(item.title))
-                            .font(.cargoTileTitle)
-                            .lineLimit(2)
-                            .padding(20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.linearGradient(
-                                colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom
-                            ))
+                        CargoTVOSWideCaption(title: item.title, facts: factsLine)
                     }
                     .cargoFocusedArtwork()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(CargoNeutralizer.shown(factsLine))
-                        .font(.cargoTileMeta)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if let overview = item.metadata?.overview, !overview.isEmpty {
-                        Text(CargoNeutralizer.shown(overview))
-                            .font(.cargoTileMeta)
-                            .lineLimit(3)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                posterText
+                    .cargoWideTextSpace(overview: item.metadata?.overview)
             } else {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
                     .cargoFocusedArtwork()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(CargoNeutralizer.shown(item.title))
-                        .font(.cargoTileTitle)
-                        .cargoTitleLines()
-                    if let leaving = model.leavingBadge(item) {
-                        Text(leaving.text)
-                            .font(.cargoTileMeta)
-                            .foregroundStyle(leaving.tone.color)
-                    } else if let year = displayYear {
-                        Text(String(year))
-                            .font(.cargoTileMeta)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                posterText
             }
         }
         .cargoColumnWidth(.poster, scale: isWide ? CargoTVOSTheme.wideScale : 1)
         .animation(.smooth(duration: 0.25), value: isWide)
-        .task(id: item.id) { if widens { await model.loadDetails(for: item) } }
+        .task(id: "\(item.id)|\(model.isConnected)") { if widens { await model.loadDetails(for: item) } }
     }
 }
 
@@ -1126,7 +1114,7 @@ private struct CargoTVOSContinueCard: View {
         .cargoFocusItem(item.id)
         .onPlayPauseCommand { Task { await model.play(item, episode: entry.nextUp.episode) } }
         .contextMenu { CargoTVOSTitleActions(item: item) }
-        .task(id: item.id) { await model.loadDetails(for: item) }
+        .task(id: "\(item.id)|\(model.isConnected)") { await model.loadDetails(for: item) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Continue watching \(item.title), \(detail)")
     }
@@ -1146,5 +1134,46 @@ private struct CargoTVOSSearchScopes: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The title and the facts line on the art of a wide tile.
+struct CargoTVOSWideCaption: View {
+    let title: String
+    let facts: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(CargoNeutralizer.shown(title))
+                .font(.cargoTileTitle)
+                .lineLimit(2)
+            Text(CargoNeutralizer.shown(facts))
+                .font(.cargoTileMeta)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.linearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+    }
+}
+
+extension View {
+    /// The text space of a wide tile. The poster text, invisible and at the poster width, keeps the height of the
+    /// tile, so the row and the rows below do not move when the tile widens. The overview fills it, two lines.
+    func cargoWideTextSpace(overview: String?) -> some View {
+        self
+            .cargoColumnWidth(.poster)
+            .hidden()
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                if let overview, !overview.isEmpty {
+                    Text(CargoNeutralizer.shown(overview))
+                        .font(.cargoTileMeta)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
     }
 }

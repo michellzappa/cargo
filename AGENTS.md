@@ -284,7 +284,13 @@ mz runs the release cut. Agents never run it, never tag and never change
   (first pairing, tvOS purged Caches) the launch falls back to the reconnect
   screen. The launch screen and `CargoTVOSTheme.background` share the color
   asset `CargoTVBackground` in `Theme.xcassets` (`render-icons` rewrites
-  `TVAssets.xcassets`, so the color cannot live there).
+  `TVAssets.xcassets`, so the color cannot live there). The `sidebarAdaptable` sidebar is drawn open until the page has the focus, and tvOS gives the
+  first focus of a launch to the sidebar list. `prefersDefaultFocus`, `focusScope` and taking the focus
+  back afterwards do not stop the open-then-close at launch (traced on the device, 2026-12-19).
+  `CargoTVOSPageFocus` hides the list and the SwiftUI layers under it (dim, shadow, glass, panel) from
+  the first frame, with a run loop observer before the frame commit, moves the focus to the page, and
+  shows them again once the sidebar has closed. A hidden list is the only thing that keeps the focus
+  off it: `isUserInteractionEnabled = false` does not.
 - The Mac Now Playing widget (`CargoMacWidget`, #125) is a sandboxed WidgetKit extension. It reads
   `now-playing.json` from the App Group `$(CARGO_APP_GROUP)` (`992N457T8D.app.cargo.shared`, set in `project.yml`) and holds no token and
   makes no request. The Mac app stays unsandboxed. The rows, the stale limit and the write rules are

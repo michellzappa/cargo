@@ -6,4 +6,4 @@ platforms: [tv]
 refs: []
 ---
 
-**Wide focus.** In a row on Home, Discover or a title page, the focused poster widens into its backdrop. The title sits on the art, and the facts and the overview show below. Settings, Focused Tile, turns it off.
+**Wide focus.** In a row on Home, Discover or a title page, the focused poster widens into its backdrop. The title and the facts sit on the art, the overview shows below, and the tile keeps its height, so the rows do not move. Settings, Focused Tile, turns it off.

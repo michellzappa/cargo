@@ -6,4 +6,4 @@ platforms: [tv]
 refs: []
 ---
 
-**Launch focus.** Cargo asks tvOS to give the first focus to the page, not the sidebar, and takes it off the sidebar sooner when tvOS gives it there anyway.
+**Launch focus.** Cargo opens on the page with the sidebar closed. The sidebar no longer opens and closes at launch.
