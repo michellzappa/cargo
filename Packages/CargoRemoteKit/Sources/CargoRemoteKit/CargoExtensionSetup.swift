@@ -245,3 +245,63 @@ public struct CargoExtensionSetupStatus: Codable, Equatable, Sendable {
         return completedSteps == 0 ? .notSetUp : .needsAttention
     }
 }
+
+/// Wire reply of `GET /v1/setup/status` and `POST /v1/setup/configure` on a `cargo.ext.v1` extension.
+/// `fieldValues` carries non-secret values only (never secrets) and stays on the resident Mac.
+public struct CargoExtensionSetupStatusResponse: Codable, Equatable, Sendable {
+    public let completedSteps: Int
+    public let testFailed: Bool
+    public let fieldValues: [String: String]
+
+    public init(completedSteps: Int, testFailed: Bool = false, fieldValues: [String: String] = [:]) {
+        self.completedSteps = max(completedSteps, 0)
+        self.testFailed = testFailed
+        self.fieldValues = fieldValues
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case completedSteps, testFailed, fieldValues
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        completedSteps = max(try c.decodeIfPresent(Int.self, forKey: .completedSteps) ?? 0, 0)
+        testFailed = try c.decodeIfPresent(Bool.self, forKey: .testFailed) ?? false
+        fieldValues = try c.decodeIfPresent([String: String].self, forKey: .fieldValues) ?? [:]
+    }
+}
+
+/// Wire request of `POST /v1/setup/configure` on a `cargo.ext.v1` extension.
+public struct CargoExtensionSetupConfigureRequest: Codable, Equatable, Sendable {
+    public let stepId: String
+    public let values: [String: String]
+
+    public init(stepId: String, values: [String: String]) {
+        self.stepId = stepId
+        self.values = values
+    }
+}
+
+/// Wire reply of `POST /v1/setup/test` on a `cargo.ext.v1` extension.
+public struct CargoExtensionSetupTestResponse: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let message: String?
+    public let completedSteps: Int
+
+    public init(ok: Bool, message: String? = nil, completedSteps: Int) {
+        self.ok = ok
+        self.message = message
+        self.completedSteps = max(completedSteps, 0)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, message, completedSteps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decode(Bool.self, forKey: .ok)
+        message = CargoExtensionProtocol.sanitizeText(try c.decodeIfPresent(String.self, forKey: .message), maxLength: 240)
+        completedSteps = max(try c.decodeIfPresent(Int.self, forKey: .completedSteps) ?? 0, 0)
+    }
+}

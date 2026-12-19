@@ -273,6 +273,32 @@ final class CargoExtensionClient: Sendable {
         return response.sanitized().jobs
     }
 
+    func fetchSetupStatus(baseURL: URL, token: String?) async throws -> CargoExtensionSetupStatusResponse {
+        try await send(
+            baseURL: baseURL, path: ["setup", "status"], method: "GET", token: token, body: nil,
+            timeout: CargoExtensionProtocol.defaultTimeoutSeconds
+        )
+    }
+
+    func configureSetup(
+        baseURL: URL, token: String?, request: CargoExtensionSetupConfigureRequest
+    ) async throws -> CargoExtensionSetupStatusResponse {
+        guard CargoExtensionProtocol.isValidIdentifier(request.stepId) else {
+            throw CargoExtensionClientError.invalidIdentifier(request.stepId)
+        }
+        return try await send(
+            baseURL: baseURL, path: ["setup", "configure"], method: "POST", token: token,
+            body: try Self.encoder().encode(request), timeout: CargoExtensionProtocol.actionTimeoutSeconds
+        )
+    }
+
+    func testSetup(baseURL: URL, token: String?) async throws -> CargoExtensionSetupTestResponse {
+        try await send(
+            baseURL: baseURL, path: ["setup", "test"], method: "POST", token: token,
+            body: Data("{}".utf8), timeout: CargoExtensionProtocol.actionTimeoutSeconds
+        )
+    }
+
     func performJobAction(
         baseURL: URL, token: String?, jobID: String, action: CargoExtensionJobAction
     ) async throws -> CargoExtensionJobActionResponse {
