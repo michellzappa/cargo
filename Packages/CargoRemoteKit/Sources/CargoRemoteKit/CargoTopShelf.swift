@@ -44,15 +44,15 @@ public struct CargoNextUp: Equatable, Sendable {
 public enum CargoContinueWatching {
     /// A shorter start does not put a title on the list.
     public static let minimumSeconds: Double = 30
-    /// The most that may remain in a title that counts as finished.
-    public static let endSeconds: Double = 120
+    /// The share of a title that counts as finished, matching the watched mark.
+    public static let endFraction: Double = 0.9
     /// A title nobody touched for longer leaves the list.
     public static let idleWindow: TimeInterval = 7 * 86_400
 
-    /// Two minutes or less remain, or a tenth of a short video.
+    /// At or past the last tenth of the title.
     public static func isAtEnd(position: Double, duration: Double?) -> Bool {
         guard let duration, duration > 0 else { return false }
-        return duration - position <= min(endSeconds, duration * 0.1)
+        return position >= duration * endFraction
     }
 
     public static func isIdle(since date: Date, now: Date) -> Bool {

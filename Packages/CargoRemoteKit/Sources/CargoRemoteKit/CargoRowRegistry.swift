@@ -108,52 +108,51 @@ public enum CargoFollowingList {
     }
 }
 
-/// One title of the Following row on the Apple TV Home.
+/// One title of the Upcoming TV row on the Apple TV Home.
 public struct CargoHomeFollowingTitle: Identifiable, Equatable, Sendable {
     public let hit: CargoIMDbLiteSearchHit
-    /// "S1 E5 · Sun", "S2 E9 · 14 Jan", "Ended" or the code of the last known episode. Nil with no schedule.
+    /// "S1 E5 · Sun", "S2 E9 · 14 Jan", or the episode code when the date cannot be parsed.
     public let line: String?
     public var id: String { hit.id }
 }
 
-/// The Following row on the Apple TV Home: the followed series as titles. A series with an episode today or later
-/// comes first, soonest first. The others follow, the latest air date first. A paused series and a feed are not
-/// in the row.
+/// The Upcoming TV row on the Apple TV Home: followed series with an episode today or later,
+/// soonest first. Series with no future episode listed, paused series and feeds stay out.
 public enum CargoHomeFollowing {
     public static func titles(
         subscriptions: [CargoRemoteSubscription], schedule: [CargoRemoteSubscriptionSchedule],
         now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
     ) -> [CargoHomeFollowingTitle] {
         let entries = Dictionary(schedule.map { ($0.subscriptionID, $0) }, uniquingKeysWith: { first, _ in first })
-        let rows = subscriptions.compactMap { subscription -> (title: CargoHomeFollowingTitle, soon: Bool, day: String)? in
+        let rows = subscriptions.compactMap { subscription -> (title: CargoHomeFollowingTitle, day: String)? in
             guard !subscription.paused,
-                  case .series(let imdbID, let tmdbID, let name, let year) = subscription.kind else { return nil }
-            let entry = entries[subscription.id]
-            let soon = entry?.isUpcoming(now: now) ?? false
+                  case .series(let imdbID, let tmdbID, let name, let year) = subscription.kind,
+                  let entry = entries[subscription.id],
+                  entry.isUpcoming(now: now),
+                  let airDate = entry.airDate else { return nil }
             let hit = CargoIMDbLiteSearchHit(
                 tmdbID: tmdbID, imdbID: imdbID, mediaType: .tv, title: name, year: year, overview: nil,
-                posterURL: entry?.posterURL, tmdbRating: nil, libraryItemID: nil, isWatchlisted: false
+                posterURL: entry.posterURL, tmdbRating: nil, libraryItemID: nil, isWatchlisted: false
             )
-            let line = entry.flatMap { line($0, soon: soon, now: now, calendar: calendar, locale: locale) }
-            return (CargoHomeFollowingTitle(hit: hit, line: line), soon, entry?.airDate ?? "")
+            let line = line(entry, now: now, calendar: calendar, locale: locale)
+            return (CargoHomeFollowingTitle(hit: hit, line: line), airDate)
         }
         return rows.sorted { lhs, rhs in
-            if lhs.soon != rhs.soon { return lhs.soon }
-            if lhs.day != rhs.day { return lhs.soon ? lhs.day < rhs.day : lhs.day > rhs.day }
+            if lhs.day != rhs.day { return lhs.day < rhs.day }
             return lhs.title.hit.title.localizedCaseInsensitiveCompare(rhs.title.hit.title) == .orderedAscending
         }
         .map(\.title)
     }
 
     private static func line(
-        _ entry: CargoRemoteSubscriptionSchedule, soon: Bool, now: Date, calendar: Calendar, locale: Locale
+        _ entry: CargoRemoteSubscriptionSchedule, now: Date, calendar: Calendar, locale: Locale
     ) -> String? {
         let code = entry.season.flatMap { season in
             entry.episode.map { CargoEpisodeCode.text(season: season, episode: $0) }
         }
-        guard soon, let code, let airDate = entry.airDate,
+        guard let code, let airDate = entry.airDate,
               let date = CargoFollowingCalendar.date(airDate, calendar: calendar) else {
-            return entry.showHasEnded ? CargoStatusLabel.ended.text : code
+            return code
         }
         return code + CargoTitleLine.separator + shortDay(date, now: now, calendar: calendar, locale: locale)
     }

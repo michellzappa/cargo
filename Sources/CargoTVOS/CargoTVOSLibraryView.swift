@@ -29,7 +29,7 @@ struct CargoTVOSShelvesView: View {
                         schedule: model.snapshot?.subscriptionSchedule ?? []
                     )
                     if !following.isEmpty {
-                        CargoTVOSShelf(title: CargoStatusLabel.following.text, firstID: following.first?.hit.rowKey) {
+                        CargoTVOSShelf(title: "Upcoming TV", firstID: following.first?.hit.rowKey) {
                             ForEach(following) { title in
                                 CargoTVOSHitPoster(hit: title.hit, caption: title.line)
                             }
