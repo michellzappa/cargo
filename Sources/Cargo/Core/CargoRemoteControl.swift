@@ -1254,7 +1254,7 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
         var nextState = coordinator.state
         let progress: CargoRemotePlaybackProgress?
         // Mark watched once, when playback first passes the end mark.
-        let endMark = 0.9
+        let endMark = CargoContinueWatching.endFraction
         let wasPastEnd = duration.map { total in
             (nextState.playbackProgress[session.progressID]?.positionSeconds ?? 0) >= total * endMark
         } ?? false

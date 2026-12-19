@@ -561,7 +561,7 @@ final class CargoHomeFollowingTests: XCTestCase {
         )
     }
 
-    func testUpcomingFirstThenLatestAiredAndNoPausedSeries() {
+    func testOnlyUpcomingUnpausedSeriesAppearSoonestFirst() {
         let later = series("Later"), soon = series("Soon"), old = series("Old"), recent = series("Recent")
         let paused = series("Paused", paused: true)
         let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 12))!
@@ -574,7 +574,7 @@ final class CargoHomeFollowingTests: XCTestCase {
             ],
             now: now, calendar: calendar, locale: Locale(identifier: "en_GB")
         )
-        XCTAssertEqual(titles.map(\.hit.title), ["Soon", "Later", "Recent", "Old"])
-        XCTAssertEqual(titles.map(\.line), ["S1 E5 · Tomorrow", "S1 E5 · 14 Jan", "S1 E5", "Ended"])
+        XCTAssertEqual(titles.map(\.hit.title), ["Soon", "Later"])
+        XCTAssertEqual(titles.map(\.line), ["S1 E5 · Tomorrow", "S1 E5 · 14 Jan"])
     }
 }

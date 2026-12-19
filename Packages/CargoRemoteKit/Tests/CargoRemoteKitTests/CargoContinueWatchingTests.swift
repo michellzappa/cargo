@@ -45,10 +45,10 @@ final class CargoContinueWatchingTests: XCTestCase {
         XCTAssertEqual(snapshot(movie, position: 30).continueWatching(now: now).count, 1)
     }
 
-    func testTwoMinutesFromTheEndIsFinished() {
-        XCTAssertEqual(snapshot(movie, position: 5_879).continueWatching(now: now).count, 1)
-        XCTAssertTrue(snapshot(movie, position: 5_880).continueWatching(now: now).isEmpty)
-        XCTAssertTrue(snapshot(movie, position: 5_880).activeProgress(itemID: movie.id).isEmpty)
+    func testLastTenthIsFinished() {
+        XCTAssertEqual(snapshot(movie, position: 5_399).continueWatching(now: now).count, 1)
+        XCTAssertTrue(snapshot(movie, position: 5_400).continueWatching(now: now).isEmpty)
+        XCTAssertTrue(snapshot(movie, position: 5_400).activeProgress(itemID: movie.id).isEmpty)
     }
 
     func testAShortVideoEndsAtItsLastTenth() {
