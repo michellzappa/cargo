@@ -756,8 +756,10 @@ One title logic serves every surface. It lives in `CargoRemoteKit`:
   stage). The Watch Status button is a bookmark (`bookmark.fill` when the title is on the
   Watchlist, watched or Not Interested, `CargoTitleMenu.watchStatusSymbol`) whose menu holds
   every watch action (`CargoTitlePageRow.watchStatus`). The More menu holds no watch action and
-  lists the page extras (Start Over, Find Releases) first. A page hides the More button when its
-  menu has no item. Never add a flat button or a "+" for
+  lists the page extras (Start Over, Find Releases, Find Better Release) first. A page hides the More button when its
+  menu has no item. Find Better Release (`CargoBetterRelease`, CargoRemoteKit) is a page extra that a page
+  supplies only for a Library movie whose file format the resident has read (`CargoLibraryFiles`). The release
+  list of each platform filters through `CargoBetterRelease.filter`: it never sends or removes anything. Never add a flat button or a "+" for
   a title action to a page. The one exception is the Keep button on the
   Leaving Soon line (see Watched clean-up).
   While another screen holds a Library title (`CargoScreenList.playingScreen`), the primary button reads

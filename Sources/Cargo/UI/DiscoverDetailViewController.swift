@@ -970,6 +970,10 @@ final class DiscoverDetailViewController: NSViewController {
         var handlers: [CargoTitleAction: @MainActor () -> Void] = [
             .findReleases: { [weak self] in self?.searchReleases() }
         ]
+        if let libraryItem, libraryItem.kind == .movie,
+           let better = CargoBetterRelease(files: coordinator.libraryFiles(itemID: libraryItem.id)) {
+            handlers[.findBetter] = { [weak self] in self?.openReleaseSearch(better: better) }
+        }
         if onShareInTheater != nil { handlers[.shareInTheater] = { [weak self] in self?.shareInTheater() } }
         if isSeries, subscriptionIsAvailable {
             handlers[.follow] = { [weak self] in self?.toggleSubscription() }
@@ -1170,11 +1174,14 @@ final class DiscoverDetailViewController: NSViewController {
 
     /// Opens Find Releases in its own window. The page stays open, so its primary button follows the
     /// release through Put.io and the copy, and turns into Play.
-    @objc private func searchReleases() {
+    @objc private func searchReleases() { openReleaseSearch(better: nil) }
+
+    /// Find Better Release is the same window, narrowed to releases that beat the file in the Library.
+    private func openReleaseSearch(better: CargoBetterRelease?) {
         let query = imdbLiteTitle.map { title in
             title.year.map { "\(title.title) \($0)" } ?? title.title
         } ?? seed.searchQuery
-        coordinator.requestChillSearch(query: query)
+        coordinator.requestChillSearch(query: query, better: better)
     }
 
     @objc private func sendToPutIO() { onSend?() }

@@ -202,6 +202,8 @@ final class CargoCoordinator {
     /// Posts a notification (title, body) when a YouTube job needs the person, such as an old yt-dlp.
     var onYouTubeNotice: (@MainActor (String, String) -> Void)?
     var chillSearchQuery = ""
+    /// Set by Find Better Release: the release window lists only releases that beat this file.
+    var chillSearchBetter: CargoBetterRelease?
     var chillSearchResults: [ChillSearchResult] = [] {
         didSet { scheduleChangeNotification() }
     }

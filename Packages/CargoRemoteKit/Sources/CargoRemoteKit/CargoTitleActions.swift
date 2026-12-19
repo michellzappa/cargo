@@ -22,6 +22,8 @@ public enum CargoTitleAction: String, CaseIterable, Codable, Sendable {
     case extensionAction
     /// Page extras. `CargoTitleMenu.sections` never lists them. Only `pageActions` does.
     case findReleases
+    /// Page extra of a Library movie: the release list narrowed to releases that beat the file (`CargoBetterRelease`).
+    case findBetter
     /// The trailer. No menu lists it: the title artwork plays it on every platform
     /// (`CargoTrailerPlay`). The case names the artwork button.
     case watchTrailer
@@ -127,6 +129,9 @@ public enum CargoTitleMenu {
     public static let findReleases = CargoTitleMenuItem(
         action: .findReleases, title: "Find Releases", symbolName: "magnifyingglass", isDestructive: false
     )
+    public static let findBetter = CargoTitleMenuItem(
+        action: .findBetter, title: "Find Better Release", symbolName: "arrow.up.circle", isDestructive: false
+    )
     public static let watchTrailer = CargoTitleMenuItem(
         action: .watchTrailer, title: "Watch Trailer", symbolName: "play.rectangle", isDestructive: false
     )
@@ -140,6 +145,7 @@ public enum CargoTitleMenu {
     ///
     /// - Start Over: when `supported` has it and the title has progress.
     /// - Find Releases: when `supported` has it and the title is in the Library.
+    /// - Find Better Release: the same, and a page supports it only for a movie whose file has a measured format.
     /// - Watch Trailer is never listed. The title artwork plays the trailer.
     public static func pageActions(
         for state: CargoTitleState, supported: Set<CargoTitleAction>,
@@ -163,6 +169,7 @@ public enum CargoTitleMenu {
         var extras: [CargoTitleMenuItem] = []
         if supported.contains(.startOver), state.canResume { extras.append(startOver) }
         if supported.contains(.findReleases), state.isInLibrary { extras.append(findReleases) }
+        if supported.contains(.findBetter), state.isInLibrary { extras.append(findBetter) }
         if !extras.isEmpty {
             sections.insert(CargoTitleMenuSection(kind: .page, title: nil, symbolName: nil, items: extras), at: 0)
         }

@@ -373,6 +373,8 @@ struct CargoIMDbLiteChillSearchResultsView: View {
 
     let query: String
     var returnTitle: String? = "Back to Filmography"
+    /// Find Better Release: only releases that beat the movie file on disk.
+    var betterThan: CargoBetterRelease? = nil
     let onReturn: () -> Void
     /// Runs after a release goes to Put.io, for example to go back to the title page.
     var onSent: (() -> Void)? = nil
@@ -387,7 +389,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Releases for \(query)")
+                    Text(betterThan?.headline ?? "Releases for \(query)")
                         .font(.title3.weight(.semibold))
                     Spacer()
                     if let results, !results.results.isEmpty {
@@ -407,7 +409,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                     }
                 } else if let results {
                     if results.results.isEmpty {
-                        ContentUnavailableView(CargoEmptyState.make(.releases).title, systemImage: CargoEmptyState.make(.releases).symbol, description: Text(query))
+                        ContentUnavailableView(CargoEmptyState.make(.releases).title, systemImage: CargoEmptyState.make(.releases).symbol, description: Text(betterThan == nil ? query : "Nothing beats your file"))
                     } else {
                         ForEach(CargoReleaseListMenu.shown(results.results, filter: releaseFilter, sort: releaseSort)) { result in
                             CargoReleaseRowView(release: result, state: sendState(result)) { send(result) }
@@ -421,7 +423,7 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                 }
         }
         .padding()
-        .navigationTitle(CargoTitleMenu.findReleases.title)
+        .navigationTitle(betterThan == nil ? CargoTitleMenu.findReleases.title : CargoTitleMenu.findBetter.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let returnTitle {
@@ -439,7 +441,15 @@ struct CargoIMDbLiteChillSearchResultsView: View {
         do {
             let loaded = try await model.releaseSearch(query: query)
             guard !Task.isCancelled else { return }
-            results = loaded
+            if let betterThan {
+                // The same state with only the releases that beat the file.
+                results = CargoRemoteSearchState(
+                    query: loaded.query, status: loaded.status,
+                    results: betterThan.filter(loaded.results, profile: model.snapshot?.hardwareQualityProfile)
+                )
+            } else {
+                results = loaded
+            }
         } catch {
             guard !Task.isCancelled else { return }
             self.error = error.localizedDescription

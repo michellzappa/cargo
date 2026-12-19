@@ -426,6 +426,10 @@ struct CargoTitleDetailView: View {
     @State private var availability: CargoTitleAvailability?
     @State private var finishedEnrichmentID: String?
     @State private var releaseSearchQuery: String?
+    /// Set by Find Better Release: the release list then shows only releases that beat the file.
+    @State private var releaseSearchBetter: CargoBetterRelease?
+    /// The measured movie file of this page. Nil until the resident has read its format.
+    @State private var betterRelease: CargoBetterRelease?
     @State private var showingTrailer = false
     @State private var openingPlayback: CargoPlaybackRequest?
     @State private var theaterSelection: CargoTheaterShareSelection?
@@ -615,6 +619,7 @@ struct CargoTitleDetailView: View {
             guard model.isConnected, let item = resolvedLibraryItem, item.kind == .movie,
                   let files = try? await model.libraryFiles(libraryItemID: item.id), !Task.isCancelled else { return }
             titleFormatLine = files.titleFormatLine
+            betterRelease = CargoBetterRelease(files: files)
         }
         .cargoPlayback($openingPlayback)
         .sheet(item: $theaterSelection) { CargoTheaterShareSheet(selection: $0) }
@@ -964,12 +969,13 @@ struct CargoTitleDetailView: View {
                 ScrollView {
                     // After a send the page comes back, and its primary button shows the transfer.
                     CargoIMDbLiteChillSearchResultsView(
-                        query: query, returnTitle: nil, onReturn: { releaseSearchQuery = nil },
-                        onSent: { releaseSearchQuery = nil }
+                        query: query, returnTitle: nil, betterThan: releaseSearchBetter,
+                        onReturn: { releaseSearchQuery = nil; releaseSearchBetter = nil },
+                        onSent: { releaseSearchQuery = nil; releaseSearchBetter = nil }
                     )
                 }
                 .cargoReleaseSendFailureHost()
-                .navigationTitle(CargoTitleMenu.findReleases.title)
+                .navigationTitle(releaseSearchBetter == nil ? CargoTitleMenu.findReleases.title : CargoTitleMenu.findBetter.title)
             }
             .toolbar {
                 if embedsNavigationStack {
@@ -1119,6 +1125,12 @@ struct CargoTitleDetailView: View {
     private func pageHandlers(canFindReleases: Bool) -> [CargoTitleAction: () -> Void] {
         var handlers: [CargoTitleAction: () -> Void] = [:]
         if canFindReleases { handlers[.findReleases] = findReleases }
+        if canFindReleases, model.isConnected, let betterRelease {
+            handlers[.findBetter] = {
+                releaseSearchBetter = betterRelease
+                releaseSearchQuery = releaseQuery
+            }
+        }
         // The artwork button plays the trailer. No menu lists it.
         return handlers
     }
@@ -1129,6 +1141,7 @@ struct CargoTitleDetailView: View {
         if !model.isConnected, let action = detail.action, hasReleaseAction {
             performAction(action)
         } else {
+            releaseSearchBetter = nil
             releaseSearchQuery = releaseQuery
         }
     }

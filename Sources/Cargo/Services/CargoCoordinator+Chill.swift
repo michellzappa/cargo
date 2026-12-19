@@ -86,7 +86,8 @@ extension CargoCoordinator {
             }
     }
 
-    func requestChillSearch(query: String) {
+    func requestChillSearch(query: String, better: CargoBetterRelease? = nil) {
+        chillSearchBetter = better
         chillSearchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         chillSearchResults = []
         chillSearchStatus = chillSearchQuery.isEmpty ? "Enter a title, show, or release" : "Ready to search"

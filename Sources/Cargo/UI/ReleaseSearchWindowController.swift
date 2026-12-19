@@ -72,7 +72,10 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
         return popup
     }()
 
-    override var subtitle: String { coordinator.dashboardChillSearchStatus }
+    override var subtitle: String {
+        [coordinator.chillSearchBetter?.headline, coordinator.dashboardChillSearchStatus]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: CargoTitleLine.separator)
+    }
 
     override var emptyState: EmptyState {
         if !coordinator.dashboardIsChillConnected {
@@ -155,7 +158,11 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
     }
 
     override func sections() -> [ListSection] {
-        let results = coordinator.dashboardChillSearchResults
+        var results = coordinator.dashboardChillSearchResults
+        if let better = coordinator.chillSearchBetter {
+            let profile = coordinator.state.settings.hardwareQualityProfile
+            results = results.filter { better.accepts(title: $0.title, size: $0.size, profile: profile) }
+        }
         availableFilters = CargoReleaseFilter.available(in: results, resolution: { $0.releaseInfo?.resolution ?? "" })
         // A new search can drop the chosen resolution. Fall back to All.
         if !availableFilters.contains(releaseFilter) { releaseFilter = .all }
@@ -229,6 +236,8 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
     }
 
     @objc private func search() {
+        // A typed search is a new question: it leaves Find Better Release.
+        coordinator.chillSearchBetter = nil
         Task { await coordinator.searchChill(query: searchField.stringValue) }
     }
 }

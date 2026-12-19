@@ -4,6 +4,8 @@ import SwiftUI
 /// What the release list searches for: a title, or one season of a series.
 struct CargoTVOSReleaseRequest: Hashable {
     let query: String
+    /// Find Better Release: only releases that beat the movie file on disk.
+    var better: CargoBetterRelease?
 }
 
 /// The title page of a title that is not in the Library. The main button is
@@ -580,7 +582,7 @@ struct CargoTVOSReleaseListView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Releases for \(request.query)").font(.cargoHero)
+            Text(request.better?.headline ?? "Releases for \(request.query)").font(.cargoHero)
         }
     }
 
@@ -617,8 +619,8 @@ struct CargoTVOSReleaseListView: View {
             let ranked = CargoReleaseRanking.ranked(
                 state.results, imdbID: hit.imdbID, hardwareProfile: model.snapshot?.hardwareQualityProfile
             )
-            releases = ranked
-            focusedID = ranked.first?.id
+            releases = request.better.map { $0.filter(ranked, profile: model.snapshot?.hardwareQualityProfile) } ?? ranked
+            focusedID = releases?.first?.id
         } catch {
             guard !Task.isCancelled else { return }
             self.error = error.localizedDescription

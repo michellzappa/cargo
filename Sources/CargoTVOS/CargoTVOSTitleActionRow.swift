@@ -44,6 +44,8 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     let fallbackPrimary: CargoTitleMenuItem
     /// Nil hides Start Over.
     var startOver: (() -> Void)?
+    /// Opens the release list narrowed to releases that beat the movie file. Nil hides Find Better Release.
+    var findBetter: (() -> Void)?
     /// The Library item that Trash moves, and whether queueing it closes the page. Nil hides Trash.
     var trash: (item: CargoRemoteLibraryItem, dismissesPage: Bool)?
     /// The page draws the main button from the item `CargoTitleMenu.pageRow` names.
@@ -54,10 +56,11 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
         playingOn: CargoRemotePlayerState? = nil,
-        fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
+        fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil, findBetter: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, dismissesPage: Bool)? = nil,
         @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary, @ViewBuilder extra: () -> Extra
     ) {
+        self.findBetter = findBetter
         self.personal = personal
         self.state = state
         self.watchlist = watchlist
@@ -77,6 +80,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
         ]
         if watchlist != nil { supported.insert(.watchlist) }
         if startOver != nil { supported.insert(.startOver) }
+        if findBetter != nil { supported.insert(.findBetter) }
         if trash != nil { supported.insert(.trash) }
         return supported
     }
@@ -144,6 +148,10 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
                 if let startOver {
                     Button(entry.title, systemImage: entry.symbolName, action: startOver)
                 }
+            case .findBetter:
+                if let findBetter {
+                    Button(entry.title, systemImage: entry.symbolName, action: findBetter)
+                }
             case .watchlist:
                 if let watchlist {
                     Button(entry.title, systemImage: entry.symbolName) { watchlist(!state.savedInCargo) }
@@ -189,13 +197,13 @@ extension CargoTVOSTitleActionRow where Extra == EmptyView {
         personal: CargoPersonalTitle?, state: CargoTitleState?,
         watchlist: ((_ saved: Bool) -> Void)? = nil, playTitle: String? = nil,
         playingOn: CargoRemotePlayerState? = nil,
-        fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil,
+        fallbackPrimary: CargoTitleMenuItem, startOver: (() -> Void)? = nil, findBetter: (() -> Void)? = nil,
         trash: (item: CargoRemoteLibraryItem, dismissesPage: Bool)? = nil,
         @ViewBuilder primary: @escaping (CargoTitleMenuItem) -> Primary
     ) {
         self.init(
             personal: personal, state: state, watchlist: watchlist, playTitle: playTitle, playingOn: playingOn,
-            fallbackPrimary: fallbackPrimary, startOver: startOver, trash: trash,
+            fallbackPrimary: fallbackPrimary, startOver: startOver, findBetter: findBetter, trash: trash,
             primary: primary, extra: { EmptyView() }
         )
     }

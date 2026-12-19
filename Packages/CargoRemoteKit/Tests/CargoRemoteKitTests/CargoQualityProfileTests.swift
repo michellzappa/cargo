@@ -131,4 +131,49 @@ final class CargoQualityProfileTests: XCTestCase {
         XCTAssertFalse(CargoQualityScorer.isMeasuredUpgrade(candidate: sameHeightAtmos, over: current, profile: profile))
         XCTAssertTrue(CargoQualityScorer.isMeasuredUpgrade(candidate: sameHeightHDR, over: current, profile: profile))
     }
+
+    func testBetterReleaseReadsTheMovieFileAndFiltersTheList() {
+        let profile = CargoHardwareQualityProfile.appleTV4K
+        let files = CargoLibraryFiles(libraryItemID: "m", files: [
+            CargoLibraryFile(fileName: "Movie.mkv", format: CargoMediaFormat(width: 1920, height: 1080, dynamicRange: .sdr))
+        ])
+        let better = CargoBetterRelease(files: files)
+        XCTAssertEqual(better?.headline, "Better than your 1080p file")
+        XCTAssertNil(CargoBetterRelease(files: nil))
+        XCTAssertNil(CargoBetterRelease(files: CargoLibraryFiles(libraryItemID: "m", files: [
+            CargoLibraryFile(fileName: "Movie.mkv")
+        ])), "a file with no format read yet has no Find Better Release")
+        let episodes = CargoLibraryFiles(libraryItemID: "s", files: [
+            CargoLibraryFile(season: 1, episode: 1, fileName: "S01E01.mkv", format: CargoMediaFormat(width: 1920, height: 1080))
+        ])
+        XCTAssertNil(CargoBetterRelease(files: episodes), "a series has none")
+
+        func release(_ id: String, _ title: String) -> CargoRemoteSearchResult {
+            CargoRemoteSearchResult(
+                id: id, title: title, indexer: "x", link: "magnet:?\(id)", imdbID: "tt1", peers: 1, seeders: 10,
+                size: 8_000_000_000, source: "x", uploadedAt: "", releaseInfo: nil
+            )
+        }
+        let kept = better?.filter([
+            release("a", "Movie.2024.2160p.WEB-DL.DV-FLUX"),
+            release("b", "Movie.2024.1080p.WEB-DL-NTb"),
+            release("c", "Movie.2024.1080p.WEB-DL.Atmos-NTb")
+        ], profile: profile)
+        XCTAssertEqual(kept?.map(\.id), ["a"])
+
+        let hdr = CargoBetterRelease(height: 2160, dynamicRange: .dolbyVision)
+        XCTAssertEqual(hdr.headline, "Better than your 4K Dolby Vision file")
+    }
+
+    func testPageRowListsFindBetterOnlyWhenSupportedAndInTheLibrary() throws {
+        let ref = try XCTUnwrap(CargoTitleRef(mediaType: .movie, tmdbID: 389, imdbID: "tt0050083"))
+        var state = CargoTitleState(ref: ref)
+        state.libraryItemIDs = ["movie:12 Angry Men (1957)"]
+        let with = CargoTitleMenu.pageActions(for: state, supported: [.play, .findReleases, .findBetter])
+        XCTAssertEqual(with.more.first?.items.map(\.title), ["Find Releases", "Find Better Release"])
+        let without = CargoTitleMenu.pageActions(for: state, supported: [.play, .findReleases])
+        XCTAssertEqual(without.more.first?.items.map(\.title), ["Find Releases"])
+        state.libraryItemIDs = []
+        XCTAssertTrue(CargoTitleMenu.pageActions(for: state, supported: [.findBetter]).more.isEmpty)
+    }
 }

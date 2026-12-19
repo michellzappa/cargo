@@ -779,15 +779,15 @@
       "name": "Quality profiles and quiet upgrades",
       "area": "Library and shelves",
       "surfaces": {
-        "mac": "planned",
-        "ios": "no",
-        "tv": "no",
+        "mac": "partial",
+        "ios": "partial",
+        "tv": "partial",
         "cli": "partial"
       },
       "refs": [
         "cargo#103"
       ],
-      "notes": "The hardware quality profile (resolution, Dolby Vision, HDR10, Atmos, original audio, MB per minute cap, banned groups) is set with cargoctl quality set and ranks releases in cargoctl get, the episode fetch and the iPhone and Apple TV release lists. cargoctl quality upgrades lists library movies whose probed format is below the profile resolution, or SDR when the profile asks for Dolby Vision or HDR10 (a title that a Theater link holds, or that has no probed format yet, is left out). cargoctl quality upgrade <id> previews the releases that beat the file and, with --confirm, sends one. Cargo never replaces or trashes a file on its own: mz trashes the old file after the new one lands. No app screen sets the profile or shows the upgrade list yet."
+      "notes": "The hardware quality profile (resolution, Dolby Vision, HDR10, Atmos, original audio, MB per minute cap, banned groups) is set with cargoctl quality set and ranks releases in cargoctl get, the episode fetch and the iPhone and Apple TV release lists. cargoctl quality upgrades lists library movies whose probed format is below the profile resolution, or SDR when the profile asks for Dolby Vision or HDR10 (a title that a Theater link holds, or that has no probed format yet, is left out). cargoctl quality upgrade <id> previews the releases that beat the file and, with --confirm, sends one. Cargo never replaces or trashes a file on its own: mz trashes the old file after the new one lands. Mac, iPhone and Apple TV: Find Better Release in the More menu of a Library movie (the file format must be read) opens the release list narrowed to releases that beat the file. No app screen sets the profile or shows the upgrade list yet."
     },
     {
       "id": "play-here",

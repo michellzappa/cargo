@@ -344,6 +344,15 @@ struct CargoTVOSTitleDetailView: View {
         let startOver: (() -> Void)? = next.progress == nil ? nil : {
             Task { await model.play(item, episode: next.episode, startAt: 0) }
         }
+        // Find Better Release: a movie whose file the resident has measured, and a TMDB ID for the list.
+        let findBetter: (() -> Void)? = {
+            guard item.kind == .movie, releaseHit != nil, let better = CargoBetterRelease(files: libraryFiles) else { return nil }
+            return {
+                releaseRequest = CargoTVOSReleaseRequest(
+                    query: CargoReleaseRanking.query(title: item.title, year: item.year), better: better
+                )
+            }
+        }()
         return CargoTVOSTitleActionRow(
             personal: item.personalTitle,
             state: libraryState,
@@ -352,6 +361,7 @@ struct CargoTVOSTitleDetailView: View {
             playingOn: playing,
             fallbackPrimary: CargoTitleMenu.play,
             startOver: startOver,
+            findBetter: findBetter,
             // The title hides in every list at once, so its page closes too.
             trash: (item: item, dismissesPage: true)
         ) { primary in
