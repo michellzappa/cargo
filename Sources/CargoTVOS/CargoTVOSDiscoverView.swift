@@ -507,7 +507,7 @@ struct CargoTVOSHitPoster: View {
 }
 
 /// The label of a hit poster. In a row it widens into the backdrop of the title while it has the focus:
-/// the same height, 16:9, the title and the facts on the art, the overview below.
+/// the same height, 16:9. The text under it stays the same.
 private struct CargoTVOSHitTile: View {
     @Environment(CargoTVOSClientModel.self) private var model
     @Environment(\.isFocused) private var isFocused
@@ -525,17 +525,7 @@ private struct CargoTVOSHitTile: View {
 
     private var isWide: Bool { widens && wideFocus && isFocused && backdropURL != nil }
 
-    /// The caption of the row (such as "S2 E9 · Tue"), else kind, year, runtime and the first genre.
-    private var factsLine: String {
-        if let caption, !caption.isEmpty { return caption }
-        let minutes = hit.runtimeMinutes ?? details?.runtimeMinutes
-        return CargoTitleLine.metadata(
-            noun: hit.mediaType.noun, year: hit.year,
-            extras: [minutes.flatMap { $0 > 0 ? CargoTitleFacts.runtime(minutes: $0) : nil }, details?.genres?.first]
-        )
-    }
-
-    /// The title and the caption under the poster.
+    /// The title and the caption under the poster, and under the backdrop of a wide tile.
     private var posterText: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(CargoNeutralizer.shown(hit.title))
@@ -549,6 +539,8 @@ private struct CargoTVOSHitTile: View {
                     .foregroundStyle(.secondary)
             }
         }
+        // The poster width also under a wide tile, so the text wraps the same and nothing moves.
+        .cargoColumnWidth(.poster)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -557,12 +549,8 @@ private struct CargoTVOSHitTile: View {
             if isWide {
                 CargoTVOSArtwork(url: backdropURL, symbol: hit.mediaType == .movie ? "film" : "tv")
                     .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                    .overlay(alignment: .bottomLeading) {
-                        CargoTVOSWideCaption(title: hit.title, facts: factsLine)
-                    }
+                    .overlay(alignment: .bottomLeading) { badge }
                     .cargoFocusedArtwork()
-                posterText
-                    .cargoWideTextSpace(overview: hit.overview ?? details?.overview)
             } else {
                 CargoTVOSArtwork(
                     url: CargoTVOSTheme.imageURL(hit.stillURL ?? hit.posterURL, width: "w500"),
@@ -571,8 +559,8 @@ private struct CargoTVOSHitTile: View {
                 .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
                 .overlay(alignment: .bottomLeading) { badge }
                 .cargoFocusedArtwork()
-                posterText
             }
+            posterText
         }
         .cargoColumnWidth(.poster, scale: isWide ? CargoTVOSTheme.wideScale : 1)
         .animation(.smooth(duration: 0.25), value: isWide)
