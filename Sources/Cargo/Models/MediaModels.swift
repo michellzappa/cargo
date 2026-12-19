@@ -561,6 +561,8 @@ struct CargoState: Codable, Sendable {
     var savedDiscoverViews: [CargoSavedDiscoverView] = []
     /// User-added TMDB TV networks beyond the default list.
     var customTVNetworks: [CargoTVNetwork] = []
+    /// Followed web list sources that re-import on a schedule (cargo#114).
+    var followedListSources: [CargoFollowedListSource] = []
     /// Used bytes of the library volume, one sample per day, newest last. Capped at 180 days.
     var diskHistory: [CargoDiskSample] = []
     /// True while a disk warning is out. It stops a second notification until the warning clears.
@@ -709,6 +711,7 @@ struct CargoState: Codable, Sendable {
         myServices = try container.decodeIfPresent([CargoMyService].self, forKey: .myServices) ?? []
         savedDiscoverViews = try container.decodeIfPresent([CargoSavedDiscoverView].self, forKey: .savedDiscoverViews) ?? []
         customTVNetworks = try container.decodeIfPresent([CargoTVNetwork].self, forKey: .customTVNetworks) ?? []
+        followedListSources = try container.decodeIfPresent([CargoFollowedListSource].self, forKey: .followedListSources) ?? []
         diskHistory = try container.decodeIfPresent([CargoDiskSample].self, forKey: .diskHistory) ?? []
         diskWarningActive = try container.decodeIfPresent(Bool.self, forKey: .diskWarningActive) ?? false
         lastCleanupRunAt = try container.decodeIfPresent(Date.self, forKey: .lastCleanupRunAt)
@@ -781,6 +784,7 @@ struct CargoState: Codable, Sendable {
         case myServices
         case savedDiscoverViews
         case customTVNetworks
+        case followedListSources
         case diskHistory
         case diskWarningActive
         case lastCleanupRunAt

@@ -148,7 +148,11 @@ extension CargoRemoteController {
                 added += 1
             }
         }
-        if nextState.imdbLiteBookmarks != coordinator.state.imdbLiteBookmarks {
+        if let sourceIndex = nextState.followedListSources.firstIndex(where: { $0.url == review.sourceURL }) {
+            nextState.followedListSources[sourceIndex] = nextState.followedListSources[sourceIndex].markingReviewed(keys: keys)
+        }
+        if nextState.imdbLiteBookmarks != coordinator.state.imdbLiteBookmarks
+            || nextState.followedListSources != coordinator.state.followedListSources {
             nextState.lastUpdated = now
             do {
                 try coordinator.store.replace(with: nextState)
@@ -158,5 +162,135 @@ extension CargoRemoteController {
             coordinator.state = nextState
         }
         return CargoListImportResult(added: added, alreadySaved: alreadySaved, skippedWatched: skippedWatched)
+    }
+
+    // MARK: - Followed list sources (cargo#114)
+
+    func followedListSources() -> [CargoFollowedListSource] {
+        coordinator.state.followedListSources
+    }
+
+    func followListSource(_ request: CargoFollowedListFollowRequest) throws -> CargoFollowedListSource {
+        let trimmed = request.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = URL(string: trimmed),
+              let scheme = parsed.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              parsed.host?.isEmpty == false else {
+            throw CargoRemoteAPIError.badRequest("Provide a valid http or https list URL.")
+        }
+        let normalized = parsed.absoluteString
+        let fallbackName = parsed.host ?? normalized
+        let cleanName = request.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = Date()
+        var nextState = coordinator.state
+        let result: CargoFollowedListSource
+        if let index = nextState.followedListSources.firstIndex(where: { $0.url == normalized }) {
+            var existing = nextState.followedListSources[index]
+            if let cleanName, !cleanName.isEmpty { existing.name = cleanName }
+            if let interval = request.interval { existing.interval = interval }
+            existing.paused = false
+            nextState.followedListSources[index] = existing
+            result = existing
+        } else {
+            let created = CargoFollowedListSource(
+                url: normalized,
+                name: (cleanName?.isEmpty == false ? cleanName! : fallbackName),
+                interval: request.interval ?? .weekly,
+                createdAt: now
+            )
+            nextState.followedListSources.insert(created, at: 0)
+            result = created
+        }
+        nextState.lastUpdated = now
+        do {
+            try coordinator.store.replace(with: nextState)
+        } catch {
+            throw CargoRemoteAPIError.commandFailed("Cargo could not save the followed list source.")
+        }
+        coordinator.state = nextState
+        return result
+    }
+
+    func unfollowListSource(_ request: CargoFollowedListUnfollowRequest) throws -> CargoFollowedListUnfollowResponse {
+        var nextState = coordinator.state
+        let before = nextState.followedListSources.count
+        nextState.followedListSources.removeAll { $0.id == request.id }
+        let removed = nextState.followedListSources.count != before
+        if removed {
+            nextState.lastUpdated = Date()
+            do {
+                try coordinator.store.replace(with: nextState)
+            } catch {
+                throw CargoRemoteAPIError.commandFailed("Cargo could not remove the followed list source.")
+            }
+            coordinator.state = nextState
+        }
+        return CargoFollowedListUnfollowResponse(removed: removed)
+    }
+
+    func setListSourcePaused(_ request: CargoFollowedListPauseRequest) throws -> CargoFollowedListSource {
+        var nextState = coordinator.state
+        guard let index = nextState.followedListSources.firstIndex(where: { $0.id == request.id }) else {
+            throw CargoRemoteAPIError.notFound
+        }
+        nextState.followedListSources[index].paused = request.paused
+        let updated = nextState.followedListSources[index]
+        nextState.lastUpdated = Date()
+        do {
+            try coordinator.store.replace(with: nextState)
+        } catch {
+            throw CargoRemoteAPIError.commandFailed("Cargo could not update the followed list source.")
+        }
+        coordinator.state = nextState
+        return updated
+    }
+
+    func checkFollowedListSources(_ request: CargoFollowedListCheckRequest) async throws -> [CargoFollowedListSource] {
+        let now = Date()
+        let targets: [CargoFollowedListSource]
+        if let id = request.id {
+            guard let source = coordinator.state.followedListSources.first(where: { $0.id == id }) else {
+                throw CargoRemoteAPIError.notFound
+            }
+            targets = (request.force || source.isDue(now: now)) ? [source] : []
+        } else {
+            targets = coordinator.state.followedListSources.filter { request.force ? !$0.paused : $0.isDue(now: now) }
+        }
+
+        for target in targets {
+            let checkTime = Date()
+            do {
+                let review = try await listImportExtract(CargoListImportExtractRequest(url: target.url), clientID: nil)
+                var nextState = coordinator.state
+                guard let index = nextState.followedListSources.firstIndex(where: { $0.id == target.id }) else { continue }
+                let (updated, newMatches) = nextState.followedListSources[index].recordingCheck(review: review, now: checkTime)
+                nextState.followedListSources[index] = updated
+                nextState.lastUpdated = checkTime
+                try coordinator.store.replace(with: nextState)
+                coordinator.state = nextState
+                if !newMatches.isEmpty {
+                    let filtered = CargoListImportReview(
+                        sourceURL: review.sourceURL,
+                        sourceName: review.sourceName,
+                        pageTitle: review.pageTitle,
+                        method: review.method,
+                        matches: newMatches,
+                        unmatched: [],
+                        truncated: review.truncated
+                    )
+                    coordinator.listImportReviews.store(filtered, requestedURL: target.url)
+                }
+            } catch {
+                var nextState = coordinator.state
+                guard let index = nextState.followedListSources.firstIndex(where: { $0.id == target.id }) else { continue }
+                nextState.followedListSources[index] = nextState.followedListSources[index].recordingFailure(
+                    error.localizedDescription, now: checkTime
+                )
+                nextState.lastUpdated = checkTime
+                try? coordinator.store.replace(with: nextState)
+                coordinator.state = nextState
+            }
+        }
+        return coordinator.state.followedListSources
     }
 }

@@ -140,6 +140,10 @@ enum CargoCLI {
       imdb-lite bookmarks | save <typed-tmdb-key> | remove <typed-tmdb-key>
       list-import extract <url>              read a list page, match titles, change nothing
       list-import confirm <url> <typed-tmdb-key>...   add reviewed titles to the watchlist
+      list-import sources                    list followed list sources
+      list-import follow <url> [--name <name>] [--interval daily|weekly|monthly]   follow a list source
+      list-import unfollow|pause|resume <id> manage a followed list source
+      list-import check [<id>] [--force]     re-import due followed list sources
       youtube status           the YouTube setup: whether the API key is set, and whether yt-dlp, deno and ffmpeg are
                                found (with the yt-dlp version). Says what is missing and how to fix it.
       youtube search <query>   search YouTube (or read one YouTube link): title, channel, duration, upload date, video ID.
@@ -985,8 +989,9 @@ enum CargoCLI {
 
     private static func listImport(_ arguments: [String]) async throws -> Any {
         let encoder = JSONEncoder()
-        guard arguments.count >= 2, let action = arguments.first else {
-            throw Failure(message: "Use cargoctl list-import extract <url> or list-import confirm <url> <typed TMDB key>....")
+        let usage = "Use cargoctl list-import extract|confirm|sources|follow|unfollow|pause|resume|check."
+        guard let action = arguments.first else {
+            throw Failure(message: usage)
         }
         switch action {
         case "extract" where arguments.count == 2:
@@ -995,8 +1000,56 @@ enum CargoCLI {
         case "confirm" where arguments.count >= 3:
             let body = try encoder.encode(CargoListImportConfirmRequest(sourceURL: arguments[1], keys: Array(arguments.dropFirst(2))))
             return try await residentData(path: "/v1/list-import/confirm", method: "POST", body: body)
+        case "sources" where arguments.count == 1:
+            return try await residentData(path: "/v1/list-sources", method: "GET")
+        case "follow" where arguments.count >= 2:
+            let url = arguments[1]
+            var name: String?
+            var interval: CargoFollowedListInterval?
+            var i = 2
+            while i < arguments.count {
+                switch arguments[i] {
+                case "--name" where i + 1 < arguments.count:
+                    name = arguments[i + 1]; i += 2
+                case "--interval" where i + 1 < arguments.count:
+                    guard let parsed = CargoFollowedListInterval(rawValue: arguments[i + 1].lowercased()) else {
+                        throw Failure(message: "--interval must be daily, weekly, or monthly.")
+                    }
+                    interval = parsed; i += 2
+                default:
+                    throw Failure(message: usage)
+                }
+            }
+            let body = try encoder.encode(CargoFollowedListFollowRequest(url: url, name: name, interval: interval))
+            return try await residentData(path: "/v1/list-sources/follow", method: "POST", body: body)
+        case "unfollow" where arguments.count == 2:
+            guard let id = UUID(uuidString: arguments[1]) else {
+                throw Failure(message: "Provide a valid source UUID.")
+            }
+            let body = try encoder.encode(CargoFollowedListUnfollowRequest(id: id))
+            return try await residentData(path: "/v1/list-sources/unfollow", method: "POST", body: body)
+        case "pause", "resume":
+            guard arguments.count == 2, let id = UUID(uuidString: arguments[1]) else {
+                throw Failure(message: "Provide a valid source UUID.")
+            }
+            let body = try encoder.encode(CargoFollowedListPauseRequest(id: id, paused: action == "pause"))
+            return try await residentData(path: "/v1/list-sources/pause", method: "POST", body: body)
+        case "check":
+            var id: UUID?
+            var force = false
+            for arg in arguments.dropFirst() {
+                if arg == "--force" {
+                    force = true
+                } else if id == nil, let parsed = UUID(uuidString: arg) {
+                    id = parsed
+                } else {
+                    throw Failure(message: usage)
+                }
+            }
+            let body = try encoder.encode(CargoFollowedListCheckRequest(id: id, force: force))
+            return try await residentData(path: "/v1/list-sources/check", method: "POST", body: body, timeout: 300)
         default:
-            throw Failure(message: "Use cargoctl list-import extract <url> or list-import confirm <url> <typed TMDB key>....")
+            throw Failure(message: usage)
         }
     }
 
