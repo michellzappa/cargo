@@ -218,4 +218,50 @@ public enum CargoQualityScorer {
         }
         return best?.item
     }
+
+    /// The maximum score a release can achieve for `profile` (exact resolution + all enabled preferences).
+    public static func idealScore(for profile: CargoHardwareQualityProfile) -> Int {
+        var total = 40
+        if profile.preferDolbyVision { total += 20 }
+        if profile.preferHDR10 { total += 10 }
+        if profile.preferAtmos { total += 15 }
+        if profile.preferOriginalAudio { total += 10 }
+        return total
+    }
+
+    /// True when `current` is strictly below the profile's target resolution or ideal score
+    /// and is not held by an active Theater share.
+    public static func isBelowCutoff(
+        _ current: CargoReleaseQualitySignal,
+        profile: CargoHardwareQualityProfile,
+        hasActiveTheaterShare: Bool = false
+    ) -> Bool {
+        guard !hasActiveTheaterShare else { return false }
+        let target = targetHeight(for: profile.preferredResolution)
+        if current.resolutionHeight > 0 && current.resolutionHeight < target { return true }
+        return score(current, profile: profile) < idealScore(for: profile)
+    }
+}
+
+/// One library item that falls below the current `CargoHardwareQualityProfile` cutoff.
+public struct CargoQualityUpgradeCandidate: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let year: Int?
+    public let currentScore: Int
+    public let idealScore: Int
+    public let currentHeight: Int
+    public let targetHeight: Int
+
+    public init(
+        id: String, title: String, year: Int?, currentScore: Int, idealScore: Int, currentHeight: Int, targetHeight: Int
+    ) {
+        self.id = id
+        self.title = title
+        self.year = year
+        self.currentScore = currentScore
+        self.idealScore = idealScore
+        self.currentHeight = currentHeight
+        self.targetHeight = targetHeight
+    }
 }

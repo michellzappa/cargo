@@ -1060,6 +1060,9 @@ enum CargoCLI {
         if arguments.isEmpty || arguments == ["show"] {
             return try await residentData(path: "/v1/quality/profile", method: "GET")
         }
+        if arguments == ["upgrades"] {
+            return try await residentData(path: "/v1/quality/upgrades", method: "GET")
+        }
         guard arguments.first == "set" else {
             throw Failure(message: "Use cargoctl quality [show] or cargoctl quality set [--resolution 2160p|1080p|720p] [--dv on|off] [--hdr10 on|off] [--atmos on|off] [--original-audio on|off] [--max-mb-per-min <n>|off] [--ban <group,...>].")
         }

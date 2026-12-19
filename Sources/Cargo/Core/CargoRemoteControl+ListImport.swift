@@ -324,4 +324,37 @@ extension CargoRemoteController {
         coordinator.state = nextState
         return clean
     }
+
+    func qualityUpgradeCandidates() -> [CargoQualityUpgradeCandidate] {
+        let profile = coordinator.state.settings.hardwareQualityProfile
+        let ideal = CargoQualityScorer.idealScore(for: profile)
+        let targetHeight = CargoQualityScorer.targetHeight(for: profile.preferredResolution)
+        let now = Date()
+        let heldItemIDs = Set(
+            coordinator.state.theaterShares
+                .filter { $0.revokedAt == nil && ($0.expiresAt == nil || $0.expiresAt! > now) }
+                .compactMap(\.libraryItemID)
+        )
+        return coordinator.state.libraryItems.compactMap { item -> CargoQualityUpgradeCandidate? in
+            guard item.kind == .movie else { return nil }
+            let signal = CargoReleaseQualitySignal.parse(
+                title: item.relativePath,
+                sizeBytes: item.sizeBytes
+            )
+            let held = heldItemIDs.contains(item.id)
+            guard CargoQualityScorer.isBelowCutoff(signal, profile: profile, hasActiveTheaterShare: held) else {
+                return nil
+            }
+            return CargoQualityUpgradeCandidate(
+                id: item.id,
+                title: item.title,
+                year: item.year,
+                currentScore: CargoQualityScorer.score(signal, profile: profile),
+                idealScore: ideal,
+                currentHeight: signal.resolutionHeight,
+                targetHeight: targetHeight
+            )
+        }
+        .sorted { $0.currentScore != $1.currentScore ? $0.currentScore < $1.currentScore : $0.title < $1.title }
+    }
 }

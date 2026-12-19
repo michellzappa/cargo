@@ -139,6 +139,7 @@ final class RemoteRouteContractTests: XCTestCase {
         Row("/v1/list-sources/pause"),
         Row("/v1/list-sources/check"),
         Row("/v1/quality/profile"),
+        Row("/v1/quality/upgrades"),
         Row("/v1/extensions"),
         Row("/v1/extensions/jobs"),
         Row("/v1/extensions/demo/catalogs/main", source: "/v1/extensions/"),

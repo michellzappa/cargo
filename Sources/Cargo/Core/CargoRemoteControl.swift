@@ -365,6 +365,7 @@ protocol CargoRemoteControlling: AnyObject {
     func checkFollowedListSources(_ request: CargoFollowedListCheckRequest) async throws -> [CargoFollowedListSource]
     func hardwareQualityProfile() -> CargoHardwareQualityProfile
     func setHardwareQualityProfile(_ profile: CargoHardwareQualityProfile) throws -> CargoHardwareQualityProfile
+    func qualityUpgradeCandidates() -> [CargoQualityUpgradeCandidate]
     func execute(_ command: CargoRemoteCommand, clientID: UUID?) async throws -> CargoRemoteSnapshot
 }
 
@@ -386,6 +387,7 @@ extension CargoRemoteControlling {
     func setHardwareQualityProfile(_ profile: CargoHardwareQualityProfile) throws -> CargoHardwareQualityProfile {
         profile
     }
+    func qualityUpgradeCandidates() -> [CargoQualityUpgradeCandidate] { [] }
 }
 
 /// The single application-facing boundary for future resident API transports.

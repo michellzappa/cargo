@@ -103,4 +103,14 @@ final class CargoQualityProfileTests: XCTestCase {
         let ranked = CargoReleaseRanking.ranked(results, imdbID: "tt1", hardwareProfile: hw)
         XCTAssertEqual(ranked.map(\.id), ["3", "2"])
     }
+
+    func testCutoffUnmetDetectsLowerQualityAndSkipsTheaterHold() {
+        let profile = CargoHardwareQualityProfile.appleTV4K
+        let low = CargoReleaseQualitySignal.parse(title: "Movie.2024.1080p.WEB-DL-NTb")
+        let ideal = CargoReleaseQualitySignal.parse(title: "Movie.2024.2160p.WEB-DL.DV.HDR.Atmos-FLUX")
+
+        XCTAssertTrue(CargoQualityScorer.isBelowCutoff(low, profile: profile))
+        XCTAssertFalse(CargoQualityScorer.isBelowCutoff(low, profile: profile, hasActiveTheaterShare: true))
+        XCTAssertFalse(CargoQualityScorer.isBelowCutoff(ideal, profile: profile))
+    }
 }

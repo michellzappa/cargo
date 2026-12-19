@@ -556,7 +556,7 @@ enum CargoMCP {
             name: "cargo_quality",
             description: "Inspect or update the resident's hardware-matched quality profile (preferred resolution, Dolby Vision, HDR10, Atmos, original audio, MB/min size cap, banned release groups).",
             properties: [
-                "action": ["type": "string", "enum": ["show", "set"]],
+                "action": ["type": "string", "enum": ["show", "set", "upgrades"]],
                 "resolution": ["type": "string", "enum": ["2160p", "1080p", "720p"]],
                 "dv": ["type": "boolean"],
                 "hdr10": ["type": "boolean"],
@@ -569,7 +569,8 @@ enum CargoMCP {
             arguments: { input in
                 let action = (input["action"] as? String) ?? "show"
                 if action == "show" { return ["quality", "show"] }
-                guard action == "set" else { throw InvalidArguments(message: "Choose show or set.") }
+                if action == "upgrades" { return ["quality", "upgrades"] }
+                guard action == "set" else { throw InvalidArguments(message: "Choose show, set, or upgrades.") }
                 var args = ["quality", "set"]
                 if let res = input["resolution"] as? String { args += ["--resolution", res] }
                 if let v = input["dv"] as? Bool { args += ["--dv", v ? "on" : "off"] }

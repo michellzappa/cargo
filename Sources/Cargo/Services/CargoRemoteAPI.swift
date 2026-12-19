@@ -880,6 +880,9 @@ final class CargoRemoteAPIRouter {
             }
             let payload = try imdbLiteRequest(CargoHardwareQualityProfile.self, from: request, maxBytes: 8_192)
             return success(try controller.setHardwareQualityProfile(payload), requestID: requestID)
+        case "/v1/quality/upgrades":
+            guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return success(controller.qualityUpgradeCandidates(), requestID: requestID)
         case "/v1/extensions":
             guard request.method == "GET" else { throw CargoRemoteAPIError.methodNotAllowed }
             return success(try extensionsProvider().listExtensions(), requestID: requestID)
