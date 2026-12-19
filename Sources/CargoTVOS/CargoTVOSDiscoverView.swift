@@ -148,7 +148,7 @@ struct CargoTVOSDiscoverView: View {
                     ForEach(recommendationSections) { section in
                         CargoTVOSShelf(title: section.title, firstID: section.items.first?.id) {
                             ForEach(section.items.prefix(20)) { hit in
-                                CargoTVOSHitPoster(hit: hit)
+                                CargoTVOSHitPoster(hit: hit, widens: true)
                             }
                         }
                     }
@@ -273,7 +273,7 @@ struct CargoTVOSDiscoverRow: View {
             case .content:
                 CargoTVOSShelf(title: title, firstID: hits.first?.id) {
                     ForEach(hits.prefix(20)) { hit in
-                        CargoTVOSHitPoster(hit: hit)
+                        CargoTVOSHitPoster(hit: hit, widens: true)
                     }
                     CargoTVOSTile(
                         title: "See All", symbol: "square.grid.2x2.fill",
@@ -479,11 +479,15 @@ struct CargoTVOSHitPoster: View {
     let hit: CargoIMDbLiteSearchHit
     /// Replaces the year and episode line, for a row that says something else under the title.
     var caption: String?
+    /// A poster in a row widens into its backdrop while it has the focus, as a Library tile does.
+    var widens = false
 
     private var stage: CargoTitleStage { model.stage(for: hit) }
 
     var body: some View {
-        NavigationLink(value: CargoTVOSTitleRoute(hit: hit)) { content }
+        NavigationLink(value: CargoTVOSTitleRoute(hit: hit)) {
+            CargoTVOSHitTile(hit: hit, caption: caption, widens: widens)
+        }
         .buttonStyle(.borderless)
         .cargoFocusItem(hit.rowKey)
         .contextMenu { CargoTVOSHitActions(hit: hit) }
@@ -491,30 +495,100 @@ struct CargoTVOSHitPoster: View {
         .accessibilityLabel(accessibilityText)
     }
 
-    private var content: some View {
+    private var accessibilityText: String {
+        var parts = [hit.title]
+        if let year = hit.year { parts.append(String(year)) }
+        parts.append(hit.mediaType.noun)
+        if let label = hit.episodeLabel { parts.append(label) }
+        if let label = hit.newSeasonLabel { parts.append(label) }
+        if let badge = stage.badge { parts.append(badge.text) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The label of a hit poster. In a row it widens into the backdrop of the title while it has the focus:
+/// the same height, 16:9, the title on the art, the facts and the overview below.
+private struct CargoTVOSHitTile: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    @Environment(\.isFocused) private var isFocused
+    @AppStorage(CargoTVOSWideFocus.storageKey) private var wideFocus = true
+    let hit: CargoIMDbLiteSearchHit
+    let caption: String?
+    let widens: Bool
+
+    private var stage: CargoTitleStage { model.stage(for: hit) }
+    private var details: CargoIMDbLiteTitle? { model.details(forHit: hit) }
+
+    private var backdropURL: URL? {
+        CargoTVOSTheme.imageURL(details?.backdropURL, width: "w780")
+    }
+
+    private var isWide: Bool { widens && wideFocus && isFocused && backdropURL != nil }
+
+    /// The caption of the row (such as "S2 E9 · Tue"), else kind, year, runtime and the first genre.
+    private var factsLine: String {
+        if let caption, !caption.isEmpty { return caption }
+        let minutes = hit.runtimeMinutes ?? details?.runtimeMinutes
+        return CargoTitleLine.metadata(
+            noun: hit.mediaType.noun, year: hit.year,
+            extras: [minutes.flatMap { $0 > 0 ? CargoTitleFacts.runtime(minutes: $0) : nil }, details?.genres?.first]
+        )
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            CargoTVOSArtwork(
-                url: CargoTVOSTheme.imageURL(hit.stillURL ?? hit.posterURL, width: "w500"),
-                symbol: hit.mediaType == .movie ? "film" : "tv"
-            )
-            .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-            .overlay(alignment: .bottomLeading) { badge }
-            .cargoFocusedArtwork()
-            VStack(alignment: .leading, spacing: 4) {
-                Text(CargoNeutralizer.shown(hit.title))
-                    .font(.cargoTileTitle)
-                    .cargoTitleLines()
-                let line = caption
-                    ?? [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
-                if !line.isEmpty {
-                    Text(line)
+            if isWide {
+                CargoTVOSArtwork(url: backdropURL, symbol: hit.mediaType == .movie ? "film" : "tv")
+                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                    .overlay(alignment: .bottomLeading) {
+                        Text(CargoNeutralizer.shown(hit.title))
+                            .font(.cargoTileTitle)
+                            .lineLimit(2)
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.linearGradient(
+                                colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom
+                            ))
+                    }
+                    .cargoFocusedArtwork()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(CargoNeutralizer.shown(factsLine))
                         .font(.cargoTileMeta)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let overview = hit.overview ?? details?.overview, !overview.isEmpty {
+                        Text(CargoNeutralizer.shown(overview))
+                            .font(.cargoTileMeta)
+                            .lineLimit(3)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                CargoTVOSArtwork(
+                    url: CargoTVOSTheme.imageURL(hit.stillURL ?? hit.posterURL, width: "w500"),
+                    symbol: hit.mediaType == .movie ? "film" : "tv"
+                )
+                .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
+                .overlay(alignment: .bottomLeading) { badge }
+                .cargoFocusedArtwork()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(CargoNeutralizer.shown(hit.title))
+                        .font(.cargoTileTitle)
+                        .cargoTitleLines()
+                    let line = caption
+                        ?? [hit.year.map(String.init), hit.episodeLabel, hit.newSeasonLabel].compactMap { $0 }.joined(separator: " · ")
+                    if !line.isEmpty {
+                        Text(line)
+                            .font(.cargoTileMeta)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .cargoColumnWidth(.poster)
+        .cargoColumnWidth(.poster, scale: isWide ? CargoTVOSTheme.wideScale : 1)
+        .animation(.smooth(duration: 0.25), value: isWide)
+        .task(id: hit.id) { if widens { await model.loadDetails(forHit: hit) } }
     }
 
     @ViewBuilder
@@ -530,16 +604,6 @@ struct CargoTVOSHitPoster: View {
                 .background(.black.opacity(0.78), in: Capsule())
                 .padding(12)
         }
-    }
-
-    private var accessibilityText: String {
-        var parts = [hit.title]
-        if let year = hit.year { parts.append(String(year)) }
-        parts.append(hit.mediaType.noun)
-        if let label = hit.episodeLabel { parts.append(label) }
-        if let label = hit.newSeasonLabel { parts.append(label) }
-        if let badge = stage.badge { parts.append(badge.text) }
-        return parts.joined(separator: ", ")
     }
 }
 

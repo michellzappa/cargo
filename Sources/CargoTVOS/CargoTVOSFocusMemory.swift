@@ -68,17 +68,22 @@ enum CargoTVOSPageFocus {
         regions[ObjectIdentifier(region)] = nil
     }
 
-    /// Watches for three seconds, because the sidebar takes the focus a moment after the launch.
+    /// Watches for three seconds, because the sidebar takes the focus a moment after the launch. It looks every
+    /// 20 ms for the first second, so the sidebar shows for as short a time as the system allows, then every 100 ms.
     static func take() async {
-        for _ in 0..<30 {
-            try? await Task.sleep(for: .milliseconds(100))
+        for step in 0..<100 {
+            try? await Task.sleep(for: .milliseconds(step < 50 ? 20 : 100))
             guard !Task.isCancelled else { return }
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
             guard let window = windows.first(where: \.isKeyWindow),
                   let focused = UIFocusSystem.focusSystem(for: window)?.focusedItem else { continue }
             // SwiftUI draws the sidebar as a list on the left edge and has no call to close it.
             guard let row = focused as? UICollectionViewCell,
-                  row.convert(row.bounds, to: nil).maxX < window.bounds.width / 3 else { return }
+                  row.convert(row.bounds, to: nil).maxX < window.bounds.width / 3 else {
+                // The page holds the focus. The sidebar may still take it in the first second, so keep looking.
+                if step < 50 { continue }
+                return
+            }
             let used = regions.values.filter { $0.focusedAt != nil }
                 .max { ($0.focusedAt ?? .distantPast) < ($1.focusedAt ?? .distantPast) }
             (used ?? regions.values.min { $0.top < $1.top })?.focus()

@@ -305,6 +305,18 @@ final class CargoTVOSClientModel {
         titleDetails[key] = result
     }
 
+    func details(forHit hit: CargoIMDbLiteSearchHit) -> CargoIMDbLiteTitle? {
+        titleDetails[hit.id]
+    }
+
+    /// Backdrop, runtime and genres of a Discover or Upcoming title, once per title.
+    func loadDetails(forHit hit: CargoIMDbLiteSearchHit) async {
+        guard titleDetails[hit.id] == nil, let api, isConnected,
+              let result = try? await api.imdbLiteTitle(key: hit.id),
+              result.tmdbID == hit.tmdbID else { return }
+        titleDetails[hit.id] = result
+    }
+
     /// The shared state of a title: the same value the Mac and iPhone read.
     func titleState(for item: CargoRemoteLibraryItem) -> CargoTitleState? {
         snapshot?.titleState(for: item.personalTitle)

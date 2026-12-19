@@ -427,7 +427,7 @@ struct CargoTVOSGetTitleView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
                     ForEach(hits) { hit in
-                        CargoTVOSHitPoster(hit: hit)
+                        CargoTVOSHitPoster(hit: hit, widens: true)
                     }
                 }
             }

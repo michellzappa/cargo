@@ -1944,7 +1944,7 @@
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "Apple TV only: a focused poster in a Home or Library row widens to a 16:9 backdrop, with facts and overview below (Settings > Focused Tile). Mac and iPhone have no focus state."
+      "notes": "Apple TV only: a focused poster in a row (Home, Library, Upcoming TV, Discover, More Like This) widens to a 16:9 backdrop, with facts and overview below (Settings > Focused Tile). Mac and iPhone have no focus state."
     }
   ]
 }

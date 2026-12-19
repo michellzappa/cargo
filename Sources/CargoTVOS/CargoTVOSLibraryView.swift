@@ -31,7 +31,7 @@ struct CargoTVOSShelvesView: View {
                     if !following.isEmpty {
                         CargoTVOSShelf(title: "Upcoming TV", firstID: following.first?.hit.rowKey) {
                             ForEach(following) { title in
-                                CargoTVOSHitPoster(hit: title.hit, caption: title.line)
+                                CargoTVOSHitPoster(hit: title.hit, caption: title.line, widens: true)
                             }
                         }
                     }
@@ -678,7 +678,7 @@ struct CargoTVOSSearchView: View {
             if !trending.isEmpty {
                 CargoTVOSShelf(title: "Trending") {
                     ForEach(trending.filter { model.isVisibleInDiscover($0, showWatched: false) }.prefix(20)) { hit in
-                        CargoTVOSHitPoster(hit: hit)
+                        CargoTVOSHitPoster(hit: hit, widens: true)
                     }
                 }
             }
