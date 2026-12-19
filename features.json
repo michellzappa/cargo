@@ -587,14 +587,15 @@
       "name": "Followed list sources that import again on a schedule",
       "area": "Import from Link",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "ships",
+        "ios": "ships",
         "tv": "no",
-        "cli": "planned"
+        "cli": "ships"
       },
       "refs": [
         "cargo#114"
-      ]
+      ],
+      "notes": "Follow a list from Import from Link (weekly toggle on Mac and iPhone). The resident re-imports it in the background cycle and shows only new titles for review. cargoctl list-import and cargo_list_sources manage the sources."
     },
     {
       "id": "library-browse",
@@ -727,14 +728,15 @@
       "name": "Per-shelf metadata source",
       "area": "Library and shelves",
       "surfaces": {
-        "mac": "planned",
+        "mac": "no",
         "ios": "no",
         "tv": "no",
-        "cli": "planned"
+        "cli": "no"
       },
       "refs": [
         "cargo#117"
-      ]
+      ],
+      "notes": "Not planned (cargo#117): every shelf keeps TMDB, and extensions cover other sources."
     },
     {
       "id": "shelves-smart",
@@ -791,12 +793,12 @@
       "name": "Play on this device",
       "area": "Playback",
       "surfaces": {
-        "mac": "partial",
+        "mac": "no",
         "ios": "ships",
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "The Mac opens the file in the default app.",
+      "notes": "The Mac opens the file in the default app. Not planned (cargo#126): the Mac has no in-app player.",
       "refs": [
         "cargo#126"
       ]
@@ -817,12 +819,12 @@
       "name": "Pick the subtitle and audio track in the player",
       "area": "Playback",
       "surfaces": {
-        "mac": "partial",
+        "mac": "no",
         "ios": "ships",
         "tv": "ships",
         "cli": "no"
       },
-      "notes": "A file with more than one audio track has an Audio menu (Apple TV transport bar, iPhone More menu). The HLS stream carries one track, so the player opens a new session at the same position; a direct file uses the tracks AVPlayer reads. Apple TV hides the system Subtitles button: All Subtitles replaces it.",
+      "notes": "A file with more than one audio track has an Audio menu (Apple TV transport bar, iPhone More menu). The HLS stream carries one track, so the player opens a new session at the same position; a direct file uses the tracks AVPlayer reads. Apple TV hides the system Subtitles button: All Subtitles replaces it. Not planned (cargo#126): the Mac has no in-app player.",
       "refs": [
         "cargo#126"
       ]
@@ -871,14 +873,15 @@
       "name": "Correct subtitle sync automatically",
       "area": "Playback",
       "surfaces": {
-        "mac": "planned",
+        "mac": "no",
         "ios": "no",
         "tv": "no",
-        "cli": "planned"
+        "cli": "no"
       },
       "refs": [
         "cargo#158"
-      ]
+      ],
+      "notes": "Not planned (cargo#158): fetch another subtitle or release instead."
     },
     {
       "id": "play-skip",
@@ -977,13 +980,14 @@
       "area": "Playback",
       "surfaces": {
         "mac": "no",
-        "ios": "planned",
+        "ios": "no",
         "tv": "no",
         "cli": "no"
       },
       "refs": [
         "cargo#124"
-      ]
+      ],
+      "notes": "Not planned (cargo#124): the lock screen controls work for playback on the iPhone. A Live Activity for a remote screen needs a push sender."
     },
     {
       "id": "play-widget",
@@ -1131,12 +1135,13 @@
       "surfaces": {
         "mac": "no",
         "ios": "no",
-        "tv": "planned",
+        "tv": "no",
         "cli": "no"
       },
       "refs": [
         "cargo#175"
-      ]
+      ],
+      "notes": "Not planned (cargo#175): one household. tvOS profiles have no effect."
     },
     {
       "id": "tv-focus",
@@ -1441,14 +1446,15 @@
       "name": "Leaving-soon alerts for streaming services",
       "area": "My services",
       "surfaces": {
-        "mac": "planned",
-        "ios": "planned",
+        "mac": "no",
+        "ios": "no",
         "tv": "no",
-        "cli": "planned"
+        "cli": "no"
       },
       "refs": [
         "cargo#110"
-      ]
+      ],
+      "notes": "Not planned (cargo#110): TMDB has no leaving-soon data, and the other sources cost money or need scraping."
     },
     {
       "id": "theater-share",

@@ -89,7 +89,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Import from Link: read a web page, match titles, add to the Watchlist | ✓ | ✓ | – | ✓ | iPhone also has a Share extension. From Safari it sends the page as you see it, so a signed-in list imports. The review shows read progress and ticks only sure matches. |
-| Followed list sources that import again on a schedule | ○ | ○ | – | ○ | cargo#114 |
+| Followed list sources that import again on a schedule | ✓ | ✓ | – | ✓ | Follow a list from Import from Link (weekly toggle on Mac and iPhone). The resident re-imports it in the background cycle and shows only new titles for review. cargoctl list-import and cargo_list_sources manage the sources. cargo#114 |
 
 ## Library and shelves
 
@@ -105,7 +105,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Move a title to a shelf | ✓ | – | – | ✓ | A downloaded video moves too, to another video shelf, with its sidecar. A video has no built-in folder to move back to. |
 | Per-shelf sort order | ✓ | ✓ | ✓ | ✓ | A resident setting per custom shelf. The Mac sets it in Settings, Library and in the Library sort menu, the iPhone in the Library sort menu. Apple TV uses it. Movies and TV Shows keep each app's own sort. |
 | Per-shelf options: Show in All and Home, Keep Titles | ✓ | ✓ | ✓ | ✓ | The Mac and cargoctl set them. Show in All and Home off hides the shelf in the iPhone All scope and in the Apple TV Home rows On Your Watchlist and Recently Added and the Top Shelf. The Mac Library has no All list or Home rows. Keep Titles exempts the shelf from watched clean-up on the resident. |
-| Per-shelf metadata source | ○ | – | – | ○ | cargo#117 |
+| Per-shelf metadata source | – | – | – | – | Not planned (cargo#117): every shelf keeps TMDB, and extensions cover other sources. cargo#117 |
 | Smart shelves: tags and rule-based collections | ○ | ○ | ○ | ○ | cargo#116 |
 | File health checks and fixes | ✓ | ✓ | ✓ | ✓ | Apple TV shows one line for an unreadable file. |
 | Disk space, forecast and largest titles | ✓ | ✓ | – | ✓ | cargoctl disk and cargo_disk also show the path and size of the Theater and playback cache, which lives in <library>/.cargo-cache/theater on the library volume. It also shows the key-frame index (vod-index), the seek previews (seek-previews) and the local video art (local-video-art) in the same folder. |
@@ -115,13 +115,13 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
-| Play on this device | ◐ | ✓ | ✓ | – | The Mac opens the file in the default app. cargo#126 |
+| Play on this device | – | ✓ | ✓ | – | The Mac opens the file in the default app. Not planned (cargo#126): the Mac has no in-app player. cargo#126 |
 | Resume from where you stopped, on any screen | ✓ | ✓ | ✓ | – |  |
-| Pick the subtitle and audio track in the player | ◐ | ✓ | ✓ | – | A file with more than one audio track has an Audio menu (Apple TV transport bar, iPhone More menu). The HLS stream carries one track, so the player opens a new session at the same position; a direct file uses the tracks AVPlayer reads. Apple TV hides the system Subtitles button: All Subtitles replaces it. cargo#126 |
+| Pick the subtitle and audio track in the player | – | ✓ | ✓ | – | A file with more than one audio track has an Audio menu (Apple TV transport bar, iPhone More menu). The HLS stream carries one track, so the player opens a new session at the same position; a direct file uses the tracks AVPlayer reads. Apple TV hides the system Subtitles button: All Subtitles replaces it. Not planned (cargo#126): the Mac has no in-app player. cargo#126 |
 | Start with subtitles on and remember the choice | – | ✓ | ✓ | – | cargo#212 |
 | Fetch subtitles from OpenSubtitles | ✓ | – | – | ✓ | The resident gets a subtitle after it organizes a download or an _Inbox file, when Fetch subtitles after organizing is on. Once a day it searches OpenSubtitles again for up to 10 movie and episode files added in the last 14 days that have no subtitle. History says when OpenSubtitles is not set up. |
 | Search and get a subtitle from the player | – | ✓ | ✓ | ✓ | All Subtitles in the iPhone player Subtitles menu and the Apple TV transport bar lists Off and every subtitle of the title by name (each file beside the video or in a Subs folder, and each track in the video), then the OpenSubtitles downloads. Search Subtitles in the iPhone remote downloads only. The system owns its Subtitles menu, which shows languages only. The resident searches OpenSubtitles (hash match first, then name) in the subtitle setting language or another one, and saves the pick next to the media file as <name>.<code>.<release>.srt. The player opens a new session at the same position with that language selected. The iPhone remote searches the Library file a screen plays and sends useSubtitle, so the screen does the same (cargo#523). cargoctl subtitles search\|get\|best (best: the first result in one step, cargo#525), cargoctl player <screen> use-subtitle <code>, cargo_subtitles and cargo_player do the same. The Mac has no in-app player (cargo#126). |
-| Correct subtitle sync automatically | ○ | – | – | ○ | cargo#158 |
+| Correct subtitle sync automatically | – | – | – | – | Not planned (cargo#158): fetch another subtitle or release instead. cargo#158 |
 | Skip Intro and Skip Credits | – | ✓ | ✓ | – | cargo#208 |
 | Sleep timer | – | ✓ | ✓ | ✓ | No app has a button for it. cargoctl player <screen> sleep sets it, and the iPhone and Apple TV screens run it. |
 | Playback recovers after the resident restarts | – | ✓ | ✓ | – | cargo#195 |
@@ -129,7 +129,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | First play is seekable without a wait for key frames | – | ✓ | ✓ | ✓ | The resident scans key frames in the background after each library scan. cargoctl status shows the progress under keyframeScan. The index lives in <library>/.cargo-cache/vod-index. With the library volume unmounted there is no index. |
 | Preview frames while seeking, made on demand | – | ✓ | ✓ | ✓ | The first play of a file through HLS queues it, and cargoctl previews make (cargo_playback action previews) queues one movie or episode. The job runs only when no stream plays and stops when one starts. It makes one H.264 key frame every 10 s, 320 px wide, in <library>/.cargo-cache/seek-previews. The master playlist then names an I-frame playlist and the system scrubber shows the frames. No player code: the Mac has no player, and direct play has no master playlist, so it gets no previews. |
 | Remux and transcode with FFmpeg | ✓ | – | – | ✓ | The resident does the work. Clients only play. iPhone and Apple TV send what they decode with the playback request: the resident then copies HEVC and Dolby Vision into fragmented MP4 HLS and lets AC3 and EAC3 in MP4 play direct. The master playlist names the codecs and the dynamic range. An older client gets H.264 copy only. |
-| Live Activity and lock-screen controls | – | ○ | – | – | cargo#124 |
+| Live Activity and lock-screen controls | – | – | – | – | Not planned (cargo#124): the lock screen controls work for playback on the iPhone. A Live Activity for a remote screen needs a push sender. cargo#124 |
 | Mac widget for Now Playing | ✓ | – | – | – |  |
 | Skip Intro and Skip Credits | – | ✓ | ✓ | ✓ | As Infuse does it. The resident asks TheIntroDB.org (v4 /media, TMDB or IMDb ID, season and episode) and IntroDB.app (/segments, IMDb ID) when a playback session starts, keeps each answer 30 days per movie or episode, and asks again at the next play while a title has none. TheIntroDB wins per kind. Chapters named Intro, Opening, Credits or Ending win over both. A segment that ends after the file is dropped. The session carries them as skipSegments (intro, recap, credits, preview, with source). iPhone and Apple TV show Skip Intro, Skip Recap, Skip Preview, Next Episode (an episode with a next episode on the SSD) or Skip Credits, or skip with a notice in Auto. Settings, Playback holds Skip Intro and Skip Credits (Off, Button, Auto) per device. cargoctl markers and cargo_markers show each source. The Mac has no in-app player and no setting: its Playback page says where to set them. |
 | Siri and Shortcuts | – | ✓ | – | ✓ | App Intents on iPhone: Play Title, Resume, Pause, What to Watch Tonight and Add to Watchlist, with one App Shortcuts provider for Siri. Each intent runs without opening Cargo, reads the saved pairing, and calls the resident like the iPhone remote does. Title and Screen are entities (Library titles, connected screens). Play uses CargoPlayTitle, the same rule as cargoctl player play. The CLI verbs exist: player play\|pause\|resume, tonight and the Watchlist change. The Mac has cargoctl and cargo-mcp, and the Apple TV has no Shortcuts app. |
@@ -148,7 +148,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |
 | Tell the controller when a command is not picked up | ✓ | ✓ | – | ✓ | The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts. |
 | iPhone as a screen that others control | ✓ | ✓ | – | ✓ | cargo#65 |
-| Profiles on Apple TV | – | – | ○ | – | cargo#175 |
+| Profiles on Apple TV | – | – | – | – | Not planned (cargo#175): one household. tvOS profiles have no effect. cargo#175 |
 | Soft gold focus glow behind the active title | – | – | ✓ | – | cargo#268 |
 | Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ✓ | – | Continue Watching lists a title after 30 seconds of play, drops it 2 minutes from the end or after 7 idle days, and brings a show back with a new episode (CargoContinueWatching). cargo#209, cargo#201, cargo#291 |
 
@@ -198,7 +198,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | My services: the streaming services you have | ✓ | ✓ | – | ✓ |  |
 | Watchlist status: on my services, not on them, or not streaming | ✓ | ✓ | – | ✓ |  |
-| Leaving-soon alerts for streaming services | ○ | ○ | – | ○ | cargo#110 |
+| Leaving-soon alerts for streaming services | – | – | – | – | Not planned (cargo#110): TMDB has no leaving-soon data, and the other sources cost money or need scraping. cargo#110 |
 
 ## Theater
 
