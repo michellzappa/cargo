@@ -958,7 +958,7 @@ final class CargoClientModel {
                 try await api.listImportCancel(id: id)
             },
             follow: { [weak self] request in
-                guard let self, let api = try self.client() else { throw CargoRemoteAPIClient.ClientError.invalidRequest }
+                guard let self, let api = self.api, self.isConnected else { throw WatchlistConnectionError.offline }
                 return try await api.followListSource(request)
             }
         )
