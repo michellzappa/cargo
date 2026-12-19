@@ -1251,7 +1251,7 @@
         "tv": "no",
         "cli": "ships"
       },
-      "notes": "Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). A file that no job covers shows under Other Files on iPhone and on a Mac in remote client mode, with Organize and Skip (organizeInboxItem, skipInboxItem; the resident resolves the ID inside _Inbox). cargoctl inbox lists, organizes, skips and clears failed entries; cargoctl inbox files lists the files with no job. cargoctl inbox scan (and cargo_inbox scan, POST /v1/inbox/scan) looks at the Inbox now. Subtitle files beside a video (.srt, .vtt) move with it and take its new name."
+      "notes": "Organize or Skip a waiting file. Skip moves the file to the macOS Trash on the resident and removes its entry (skipInboxJob). A file that no job covers shows under Other Files on iPhone and on a Mac in remote client mode, with Organize and Skip (organizeInboxItem, skipInboxItem; the resident resolves the ID inside _Inbox). cargoctl inbox lists, organizes, skips and clears failed entries; cargoctl inbox files lists the files with no job. cargoctl inbox scan (and cargo_inbox scan, POST /v1/inbox/scan) looks at the Inbox now. Subtitle files beside a video (.srt, .vtt) move with it and take its new name. Replace (replaceInboxItem, cargoctl inbox replace): an Inbox movie that beats the Library file of the same title (CargoBetterRelease) shows \"Replaces your 1080p file\" and a Replace button on Mac and iPhone; the old video and its subtitles go to the macOS Trash, with Undo, and the new file is organized into the place (cargo#103)."
     },
     {
       "id": "organize-auto",

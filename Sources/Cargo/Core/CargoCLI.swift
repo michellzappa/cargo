@@ -301,6 +301,8 @@ enum CargoCLI {
       inbox files              the files in _Inbox that no job covers, such as a file an extension put there
       inbox organize <id>      organize one waiting file into the library (its shelf, Movies or TV Shows).
                                The ID is a job UUID, or the id of a file from inbox files
+      inbox replace <id>       a waiting file that is a better release of a movie in the library: the old file
+                               goes to the macOS Trash, this one takes its place (same IDs)
       inbox skip <id>          move one waiting file to the macOS Trash and remove its entry (same IDs)
       inbox clear-failed       remove the failed entries
       inbox scan               look at the Inbox now and organize what the settings allow
@@ -2089,7 +2091,8 @@ enum CargoCLI {
 
     /// `inbox` lists the files that wait for organization or that failed. `inbox files` lists the files
     /// in `_Inbox` that no job covers (an extension put them there). `inbox organize <id>` organizes one
-    /// into the library. `inbox skip <id>` moves its file to the macOS Trash. The ID is a job UUID, or the
+    /// into the library. `inbox replace <id>` does the same for a better release of a movie that the Library
+    /// holds, and puts the old file in the macOS Trash. `inbox skip <id>` moves its file to the macOS Trash. The ID is a job UUID, or the
     /// ID of a file with no job, as `inbox files` shows it. `inbox clear-failed` drops the failed
     /// entries. `inbox scan` looks at the Inbox now.
     private static func handleInbox(_ arguments: [String], options: ListOptions) async throws -> Any? {
@@ -2100,6 +2103,25 @@ enum CargoCLI {
         let snapshot = try await residentSnapshot()
         let jobs = snapshot["syncJobs"] as? [[String: Any]] ?? []
         let otherFiles = (snapshot["inboxItems"] as? [[String: Any]] ?? []).filter { $0["jobID"] == nil }
+        if arguments.first == "replace", arguments.count == 2 {
+            // The file is a better release of a movie in the Library. The resident puts the old file in the
+            // macOS Trash, then organizes this one in its place. The ID is a job UUID or an item ID.
+            let wanted = arguments[1].lowercased()
+            let items = snapshot["inboxItems"] as? [[String: Any]] ?? []
+            guard let item = items.first(where: {
+                ($0["id"] as? String)?.lowercased() == wanted || ($0["jobID"] as? String)?.lowercased() == wanted
+            }) else {
+                throw Failure(message: "No Inbox entry has the ID \(arguments[1]). Run cargoctl inbox or cargoctl inbox files.")
+            }
+            guard let id = item["id"] as? String, let replaces = item["replaces"] as? [String: Any] else {
+                throw Failure(message: "\(item["name"] as? String ?? "That file") does not replace a movie in the Library. It must be a better release of a movie that Cargo has read. Use inbox organize instead.")
+            }
+            _ = try await sendCommand(.replaceInboxItem(id: id))
+            return [
+                "replaced": replaces["libraryItemID"] ?? NSNull(), "with": item["name"] ?? NSNull(),
+                "next": "The old file is in the macOS Trash on the resident. Run cargoctl library show to see the new one."
+            ] as [String: Any]
+        }
         switch (arguments.first, arguments.count) {
         case (nil, _):
             return filtered(jobs.filter { $0["status"] as? String != CargoRemoteLocalSyncStatus.completed.rawValue }, options: options)
@@ -2136,7 +2158,7 @@ enum CargoCLI {
         case ("clear-failed", 1):
             return try await sendCommand(.clearFailedJobs)
         default:
-            throw Failure(message: "Use cargoctl inbox, inbox files, inbox scan, inbox organize <id>, inbox skip <id> or inbox clear-failed.")
+            throw Failure(message: "Use cargoctl inbox, inbox files, inbox scan, inbox organize <id>, inbox replace <id>, inbox skip <id> or inbox clear-failed.")
         }
     }
 

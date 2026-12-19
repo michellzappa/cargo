@@ -80,6 +80,7 @@ final class CargoRemoteWireFormatTests: XCTestCase {
             ("skipInboxJob", .skipInboxJob(id: id)),
             ("organizeInboxItem", .organizeInboxItem(id: "Show/Show.S01E02.mkv")),
             ("skipInboxItem", .skipInboxItem(id: "Show/Show.S01E02.mkv")),
+            ("replaceInboxItem", .replaceInboxItem(id: "Movie.2024.2160p.mkv")),
             ("setSubscriptionPaused", .setSubscriptionPaused(id: id, paused: true)),
             ("refreshSubscriptionSchedule_default", .refreshSubscriptionSchedule()),
             ("checkSubscriptions", .checkSubscriptions(id: id)),

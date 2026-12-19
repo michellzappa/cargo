@@ -411,8 +411,8 @@ final class CargoClientModel {
         }
     }
 
-    func executeWithUndo(_ action: CargoUndoAction, command: CargoRemoteCommand) {
-        enqueueWithUndo(action) { await $0.execute(command) }
+    func executeWithUndo(_ action: CargoUndoAction, command: CargoRemoteCommand, message: String? = nil) {
+        enqueueWithUndo(action, message: message) { await $0.execute(command) }
     }
 
     /// Prepares the plan after the undo delay, so the title hides at once.
@@ -423,12 +423,14 @@ final class CargoClientModel {
         }
     }
 
-    private func enqueueWithUndo(_ action: CargoUndoAction, perform: @escaping @MainActor (CargoClientModel) async -> Void) {
+    private func enqueueWithUndo(
+        _ action: CargoUndoAction, message: String? = nil, perform: @escaping @MainActor (CargoClientModel) async -> Void
+    ) {
         guard let api, isConnected else {
             actionError = "Connect to Cargo and try again."
             return
         }
-        undoQueue.enqueue(action) { [weak self] in
+        undoQueue.enqueue(action, message: message) { [weak self] in
             guard let self else { return }
             guard self.api === api, self.isConnected else {
                 self.actionError = "Action canceled because the Cargo connection changed."

@@ -70,6 +70,8 @@ Any program can hand a video to Cargo through `_Inbox`:
 
 If a file waiting in `_Inbox` is unwanted or cannot be matched, you can **Skip** it in Mac, iPhone, or via `cargoctl inbox skip <id>`, which moves the waiting file to macOS Trash and removes its Inbox entry. When the file is already gone, Skip removes the entry alone. A file that no job covers (for example one an extension wrote) shows under **Other Files** on the iPhone and on a Mac in remote client mode. Both clients can **Organize** it (when Cargo can name it) and **Skip** it. The resident resolves the file from its ID and refuses any ID that is not in its listing or that resolves outside `_Inbox`.
 
+**Replace.** An Inbox movie that beats the file of the same title in the Library (more resolution, or Dolby Vision or HDR10 over SDR, by the probed format and your hardware quality profile) shows the line "Replaces your 1080p file" and a **Replace** button on Mac and iPhone, and `cargoctl inbox replace <id>`. Replace moves the old video and its subtitle files to the macOS Trash, organizes the new file into the same place, and fetches subtitles again. Undo within 6 seconds cancels it, and the old file stays in the Trash until you empty it. Cargo never replaces a file by itself. It refuses while a screen plays the old file, a Theater link holds it, or it waits in the Trash queue.
+
 ## The automation dial
 
 **Settings → Automation → Background cycle** lets you enable or pause each Put.io pipeline stage individually:

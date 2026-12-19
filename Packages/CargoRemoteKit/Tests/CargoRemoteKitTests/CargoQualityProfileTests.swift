@@ -139,6 +139,7 @@ final class CargoQualityProfileTests: XCTestCase {
         ])
         let better = CargoBetterRelease(files: files)
         XCTAssertEqual(better?.headline, "Better than your 1080p file")
+        XCTAssertEqual(better?.replacesLine, "Replaces your 1080p file")
         XCTAssertNil(CargoBetterRelease(files: nil))
         XCTAssertNil(CargoBetterRelease(files: CargoLibraryFiles(libraryItemID: "m", files: [
             CargoLibraryFile(fileName: "Movie.mkv")

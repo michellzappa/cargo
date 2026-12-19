@@ -2106,6 +2106,10 @@ struct CargoInboxView: View {
                         error: line.error
                     )
                     if job.status == .needsReview {
+                        if let replacement = replacement(for: job) {
+                            Text(replacement.line).font(.caption).foregroundStyle(.secondary)
+                            replaceButton(replacement.item, hidingKey: job.id.uuidString)
+                        }
                         Button("Organize") {
                             Task { await model.execute(.organizeLocalJob(id: job.id)) }
                         }
@@ -2114,6 +2118,9 @@ struct CargoInboxView: View {
                 }
                 .contextMenu {
                     if job.status == .needsReview {
+                        if let replacement = replacement(for: job) {
+                            replaceButton(replacement.item, hidingKey: job.id.uuidString, isMenu: true)
+                        }
                         Button("Organize", systemImage: "folder") {
                             Task { await model.execute(.organizeLocalJob(id: job.id)) }
                         }
@@ -2150,6 +2157,10 @@ struct CargoInboxView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                            if let replaces = item.replaces {
+                                Text(replaces.line).font(.caption).foregroundStyle(.secondary)
+                                replaceButton(item, hidingKey: item.id)
+                            }
                             if item.canOrganize {
                                 Button("Organize") {
                                     Task { await model.execute(.organizeInboxItem(id: item.id)) }
@@ -2159,6 +2170,9 @@ struct CargoInboxView: View {
                             }
                         }
                         .contextMenu {
+                            if item.replaces != nil {
+                                replaceButton(item, hidingKey: item.id, isMenu: true)
+                            }
                             if item.canOrganize {
                                 Button("Organize", systemImage: "folder") {
                                     Task { await model.execute(.organizeInboxItem(id: item.id)) }
@@ -2178,6 +2192,32 @@ struct CargoInboxView: View {
             .refreshable { await model.refresh() }
             .navigationTitle("Inbox")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { CargoSortMenu(selection: $sort) } }
+    }
+
+    /// The Inbox file of a waiting job, when it is a better release of a movie in the Library.
+    private func replacement(for job: CargoRemoteSyncJob) -> (item: CargoRemoteInboxItem, line: String)? {
+        guard let item = model.snapshot?.inboxItems?.first(where: { $0.jobID == job.id }),
+              let replaces = item.replaces else { return nil }
+        return (item, replaces.line)
+    }
+
+    /// Replace waits the undo delay, then the resident puts the old file in the macOS Trash and organizes
+    /// this one in its place.
+    @ViewBuilder
+    private func replaceButton(_ item: CargoRemoteInboxItem, hidingKey: String, isMenu: Bool = false) -> some View {
+        let action = {
+            model.executeWithUndo(
+                .inboxFile(hidingKey), command: .replaceInboxItem(id: item.id), message: "Replacing \(item.title)…"
+            )
+        }
+        if isMenu {
+            Button("Replace", systemImage: "arrow.triangle.2.circlepath", action: action)
+                .disabled(!model.isConnected)
+        } else {
+            Button("Replace", action: action)
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.isConnected)
+        }
     }
 
     /// Skip for a file with no job: the resident resolves the ID to the file and moves it to the Trash.

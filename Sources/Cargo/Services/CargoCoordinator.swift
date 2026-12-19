@@ -74,6 +74,8 @@ final class CargoCoordinator {
         case remoteSizeUnknown
         case inboxFileMissing
         case ambiguousMedia
+        case nothingToReplace
+        case replaceBlocked
         case destinationAlreadyExists
         case unableToCreateDestination
         case unableToMoveFile
@@ -105,6 +107,10 @@ final class CargoCoordinator {
                 "The downloaded file is no longer in the Cargo inbox."
             case .ambiguousMedia:
                 "Cargo could not tell whether this is a movie or a TV episode. Rename it with SxxEyy or the year, then organize it."
+            case .nothingToReplace:
+                "This file does not replace a movie in your Library."
+            case .replaceBlocked:
+                "Cargo did not replace the movie. A screen plays it, a Theater link holds it, or it waits in the Trash queue."
             case .destinationAlreadyExists:
                 "A file already exists at the proposed library destination."
             case .unableToCreateDestination:

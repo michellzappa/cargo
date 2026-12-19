@@ -202,7 +202,7 @@ extension CargoCoordinator {
         )
     }
 
-    private func withTrashTarget<T>(relativePath: String, _ action: (URL, URL) throws -> T) throws -> T {
+    func withTrashTarget<T>(relativePath: String, _ action: (URL, URL) throws -> T) throws -> T {
         guard let configuredRoot = libraryRootURL() else { throw CargoLibraryTrashError.unavailable }
         let accessing = configuredRoot.startAccessingSecurityScopedResource()
         defer { if accessing { configuredRoot.stopAccessingSecurityScopedResource() } }

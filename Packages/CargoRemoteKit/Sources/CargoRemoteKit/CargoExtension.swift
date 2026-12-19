@@ -1330,12 +1330,31 @@ public struct CargoRemoteInboxItem: Codable, Equatable, Identifiable, Sendable {
     public let jobID: UUID?
     /// True when Cargo can name the file and organize it without a review.
     public let canOrganize: Bool
+    /// Set when the file is a better release of a movie that the Library already holds. The row then offers
+    /// Replace (`replaceInboxItem`). Nil for every other file, and from an older resident.
+    public let replaces: CargoInboxReplacement?
 
-    public init(id: String, name: String, title: String, jobID: UUID? = nil, canOrganize: Bool) {
+    public init(
+        id: String, name: String, title: String, jobID: UUID? = nil, canOrganize: Bool,
+        replaces: CargoInboxReplacement? = nil
+    ) {
         self.id = id
         self.name = name
         self.title = title
         self.jobID = jobID
         self.canOrganize = canOrganize
+        self.replaces = replaces
+    }
+}
+
+/// What an Inbox file replaces: the Library movie and a line for the row ("Replaces your 1080p file").
+/// The wire holds no path.
+public struct CargoInboxReplacement: Codable, Equatable, Sendable {
+    public let libraryItemID: String
+    public let line: String
+
+    public init(libraryItemID: String, line: String) {
+        self.libraryItemID = libraryItemID
+        self.line = line
     }
 }

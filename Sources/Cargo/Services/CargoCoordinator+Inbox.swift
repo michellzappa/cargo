@@ -255,7 +255,8 @@ extension CargoCoordinator {
                 name: name,
                 title: LibraryOrganizer.displayTitle(for: name),
                 jobID: jobs[url.path] ?? jobs[path],
-                canOrganize: LibraryOrganizer.preview(for: name, settings: state.settings).relativePath != nil
+                canOrganize: LibraryOrganizer.preview(for: name, settings: state.settings).relativePath != nil,
+                replaces: inboxReplacement(forFileNamed: name)?.replacement
             )
         }
     }

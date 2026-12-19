@@ -617,13 +617,13 @@ class PageViewController: NSViewController {
     }
 
     func runWithUndo(
-        _ action: CargoUndoAction,
+        _ action: CargoUndoAction, message: String? = nil,
         _ operation: @escaping @MainActor (CargoCoordinator) async throws -> Void
     ) {
         let remoteMode = coordinator.isRemoteClientMode
         let client = coordinator.remoteClientSession.client
         let putIOGeneration = coordinator.putIOConnectionGeneration
-        coordinator.undoQueue.enqueue(action) { [weak coordinator] in
+        coordinator.undoQueue.enqueue(action, message: message) { [weak coordinator] in
             guard let coordinator else { return }
             guard coordinator.isRemoteClientMode == remoteMode,
                   coordinator.remoteClientSession.client === client,
@@ -1050,44 +1050,10 @@ final class InboxPageViewController: PageViewController {
     override func sections() -> [ListSection] {
         let state = coordinator.dashboardState
 
-        let downloading = state.localJobs
+        let downloading: [ListRow] = state.localJobs
             .filter { coordinator.isRemoteClientMode ? $0.status != .completed : [.queued, .downloading, .importing, .failed].contains($0.status) }
             .filter { !coordinator.undoQueue.hides(.inboxFile($0.id.uuidString)) }
-            .map { job in
-                let displayName = LibraryOrganizer.displayTitle(for: job.name)
-                // Only a remote client lists waiting jobs here. The resident skips the file.
-                let skip: [RowAction] = job.status == .needsReview ? [
-                    RowAction(title: "Skip", isDestructive: true, isSeparatorBefore: true) { [weak self] in
-                        self?.runWithUndo(.inboxFile(job.id.uuidString)) { coordinator in
-                            try await coordinator.skipInboxJobRouted(jobID: job.id)
-                        }
-                    }
-                ] : []
-                let organize: RowAction? = coordinator.isRemoteClientMode && job.status == .needsReview
-                    ? RowAction(title: "Organize") { [weak self] in
-                        self?.run { [weak self] in
-                            guard let self else { return }
-                            _ = try await coordinator.organizeLocalJobRouted(jobID: job.id)
-                        }
-                    }
-                    : nil
-                let line = CargoInboxRowPresentation.job(
-                    destination: job.destination, libraryRoot: state.settings.libraryRootPath,
-                    errorMessage: job.errorMessage, badge: job.status.badge
-                )
-                return ListRow(
-                    id: job.id.uuidString,
-                    title: displayName,
-                    details: line.lines + [line.error].compactMap { $0 },
-                    badge: line.badge,
-                    progress: job.status == .downloading ? job.progress : nil,
-                    thumbnail: job.posterURL.flatMap(URL.init(string:))
-                        ?? LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata),
-                    primaryAction: organize,
-                    menuActions: [organize].compactMap { $0 }
-                        + [copyAction("Copy Name", displayName), revealAction(job.destination)] + skip
-                )
-            }
+            .map { jobRow($0, state: state) }
 
         if coordinator.isRemoteClientMode {
             // Files in the resident's Inbox with no job. The resident resolves the ID to the file.
@@ -1111,13 +1077,22 @@ final class InboxPageViewController: PageViewController {
                             try await coordinator.skipInboxItemRouted(id: item.id)
                         }
                     }
+                    var replace: RowAction?
+                    if item.replaces != nil { replace = self.replaceAction(for: item, hidingKey: item.id) }
+                    var details: [String] = line.lines
+                    if let note = item.replaces?.line { details.append(note) }
+                    details.append(item.name)
+                    var menu: [RowAction] = []
+                    if let replace { menu.append(replace) }
+                    if let organize { menu.append(organize) }
+                    menu.append(contentsOf: [copyAction("Copy Name", item.name), skip])
                     return ListRow(
                         id: "inbox-item-\(item.id)",
                         title: item.title,
-                        details: line.lines + [item.name],
+                        details: details,
                         badge: line.badge,
-                        primaryAction: organize,
-                        menuActions: [organize].compactMap { $0 } + [copyAction("Copy Name", item.name), skip]
+                        primaryAction: replace ?? organize,
+                        menuActions: menu
                     )
                 }
             return [
@@ -1148,23 +1123,37 @@ final class InboxPageViewController: PageViewController {
                 let organize = RowAction(title: "Organize", isEnabled: exists && destination != nil) { [weak self] in
                     self?.organize(entry: entry)
                 }
+                var replacement: CargoInboxReplacement?
+                var replace: RowAction?
+                if exists, let match = coordinator.inboxReplacement(forFileNamed: entry.name) {
+                    replacement = match.replacement
+                    replace = RowAction(title: "Replace") { [weak self] in
+                        self?.runWithUndo(.inboxFile(entry.sourceURL.path), message: Self.replaceMessage(entry.name)) { coordinator in
+                            _ = try await coordinator.replaceInboxFile(at: entry.sourceURL, jobID: entry.job?.id)
+                        }
+                    }
+                }
                 let line = CargoInboxRowPresentation.waiting(
                     destination: destination, libraryRoot: state.settings.libraryRootPath,
                     canOrganize: destination != nil, reason: preview.explanation,
                     isTracked: entry.job != nil, exists: exists
                 )
+                var localDetails: [String] = line.lines
+                if let replacement { localDetails.append(replacement.line) }
+                var localMenu: [RowAction] = []
+                if let replace { localMenu.append(replace) }
                 return ListRow(
                     id: entry.sourceURL.path,
                     title: LibraryOrganizer.displayTitle(for: entry.name),
-                    details: line.lines,
+                    details: localDetails,
                     badge: line.badge,
                     thumbnail: LibraryOrganizer.posterURL(
                         for: entry.name,
                         library: state.libraryItems,
                         metadata: state.metadata
                     ),
-                    primaryAction: organize,
-                    menuActions: [
+                    primaryAction: replace ?? organize,
+                    menuActions: localMenu + [
                         organize,
                         revealAction(entry.sourceURL.path),
                         copyAction("Copy Path", entry.sourceURL.path),
@@ -1209,6 +1198,76 @@ final class InboxPageViewController: PageViewController {
             ListSection(title: inbox.isEmpty ? nil : "Waiting for organization", rows: inbox),
             ListSection(title: "Recently organized", rows: Array(organized))
         ]
+    }
+
+    private func jobRow(_ job: LocalSyncJob, state: CargoState) -> ListRow {
+        let displayName = LibraryOrganizer.displayTitle(for: job.name)
+        // Only a remote client lists waiting jobs here. The resident skips the file.
+        let skip: [RowAction] = job.status == .needsReview ? [
+            RowAction(title: "Skip", isDestructive: true, isSeparatorBefore: true) { [weak self] in
+                self?.runWithUndo(.inboxFile(job.id.uuidString)) { coordinator in
+                    try await coordinator.skipInboxJobRouted(jobID: job.id)
+                }
+            }
+        ] : []
+        let organize: RowAction? = coordinator.isRemoteClientMode && job.status == .needsReview
+            ? RowAction(title: "Organize") { [weak self] in
+                self?.run { [weak self] in
+                    guard let self else { return }
+                    _ = try await coordinator.organizeLocalJobRouted(jobID: job.id)
+                }
+            }
+            : nil
+        let line = CargoInboxRowPresentation.job(
+            destination: job.destination, libraryRoot: state.settings.libraryRootPath,
+            errorMessage: job.errorMessage, badge: job.status.badge
+        )
+        var replaceItem: CargoRemoteInboxItem?
+        if coordinator.isRemoteClientMode, job.status == .needsReview {
+            replaceItem = coordinator.remoteClientSession.snapshot?.inboxItems?.first(where: {
+                $0.jobID == job.id && $0.replaces != nil
+            })
+        }
+        var replace: RowAction?
+        if let replaceItem { replace = replaceAction(for: replaceItem, hidingKey: job.id.uuidString) }
+        var jobDetails: [String] = line.lines
+        if let note = replaceItem?.replaces?.line { jobDetails.append(note) }
+        if let error = line.error { jobDetails.append(error) }
+        var jobMenu: [RowAction] = []
+        if let replace { jobMenu.append(replace) }
+        if let organize { jobMenu.append(organize) }
+        jobMenu.append(copyAction("Copy Name", displayName))
+        jobMenu.append(revealAction(job.destination))
+        jobMenu.append(contentsOf: skip)
+        var jobThumbnail: URL? = job.posterURL.flatMap(URL.init(string:))
+        if jobThumbnail == nil {
+            jobThumbnail = LibraryOrganizer.posterURL(for: job.name, library: state.libraryItems, metadata: state.metadata)
+        }
+        return ListRow(
+            id: job.id.uuidString,
+            title: displayName,
+            details: jobDetails,
+            badge: line.badge,
+            progress: job.status == .downloading ? job.progress : nil,
+            thumbnail: jobThumbnail,
+            primaryAction: replace ?? organize,
+            menuActions: jobMenu
+        )
+    }
+
+    /// The undo toast of Replace names the file, as the Skip toast names none.
+    private static func replaceMessage(_ name: String) -> String {
+        "Replacing \(LibraryOrganizer.displayTitle(for: name))…"
+    }
+
+    /// Replace for a file of the resident's Inbox that a remote client lists. It waits the undo delay, then
+    /// the resident puts the old file in the macOS Trash and organizes this one.
+    private func replaceAction(for item: CargoRemoteInboxItem, hidingKey: String) -> RowAction {
+        RowAction(title: "Replace") { [weak self] in
+            self?.runWithUndo(.inboxFile(hidingKey), message: Self.replaceMessage(item.name)) { coordinator in
+                _ = try await coordinator.replaceInboxItemRouted(id: item.id)
+            }
+        }
     }
 
     private func organize(entry: InboxEntry) {

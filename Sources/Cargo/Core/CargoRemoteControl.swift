@@ -910,6 +910,8 @@ final class CargoRemoteController: CargoRemoteControlling {
             await coordinator.scanLibrary()
         case .skipInboxItem(let id):
             try await coordinator.skipInboxItemRouted(id: id)
+        case .replaceInboxItem(let id):
+            _ = try await coordinator.replaceInboxItemRouted(id: id)
         case .saveShelf(let shelf):
             try coordinator.saveShelf(shelf)
         case .removeShelf(let id):

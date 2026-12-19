@@ -1437,6 +1437,7 @@ final class CargoTests: XCTestCase {
             .skipInboxJob(id: UUID()),
             .organizeInboxItem(id: "Show/Show.S01E02.mkv"),
             .skipInboxItem(id: "Show/Show.S01E02.mkv"),
+            .replaceInboxItem(id: "Movie.2024.2160p.mkv"),
             .refreshWatchlist,
             .refreshPersonalWatchlist(url: "https://www.imdb.com/user/ur123/watchlist/"),
             .clearFailedJobs,

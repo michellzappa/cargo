@@ -1303,7 +1303,7 @@ enum CargoMCP {
             refresh, searchChill {query}, sendChillResult {id},
             sendChillRelease {url, title?}, addTransfer {url}, cancelTransfer {id: int}, retryTransfer {id: int},
             cleanFinishedTransfers, requestExtraction {remoteFileID}, deleteRemoteFile {remoteFileID},
-            enqueueLocalSync {remoteFileID}, organizeLocalJob {id: uuid}, skipInboxJob {id: uuid}, organizeInboxItem {id: path inside _Inbox, from cargo_inbox files}, skipInboxItem {id}, refreshWatchlist,
+            enqueueLocalSync {remoteFileID}, organizeLocalJob {id: uuid}, skipInboxJob {id: uuid}, organizeInboxItem {id: path inside _Inbox, from cargo_inbox files}, skipInboxItem {id}, replaceInboxItem {id: as organizeInboxItem; the old movie file goes to the macOS Trash}, refreshWatchlist,
             refreshPersonalWatchlist {url?}, clearFailedJobs, clearHistory,
             refreshSubscriptionSchedule,
             addSeriesSubscription {imdbID?, tmdbID?, title, year?, backfill?} (at least one title ID),
@@ -1659,8 +1659,8 @@ enum CargoMCP {
             name: "cargo_inbox",
             description: "The Inbox on the resident: downloaded files that wait for organization, that download or that failed. files lists the files in _Inbox that no job covers, such as a file an extension put there. organize moves one waiting file into the library (its shelf, Movies or TV Shows). skip moves one waiting file to the macOS Trash and removes its entry (no undo from here). organize and skip take a job UUID from list, or the id of a file from files. clear_failed removes the failed entries. scan looks at the Inbox now, organizes what the settings allow and returns what it organized, what waits and what failed.",
             properties: listOptions.merging([
-                "action": ["type": "string", "enum": ["list", "files", "scan", "organize", "skip", "clear_failed"]],
-                "id": ["type": "string", "description": "Inbox entry UUID from list, or the id of an other file from files. Required for organize and skip."]
+                "action": ["type": "string", "enum": ["list", "files", "scan", "organize", "replace", "skip", "clear_failed"]],
+                "id": ["type": "string", "description": "Inbox entry UUID from list, or the id of an other file from files. Required for organize, replace and skip."]
             ]) { $1 },
             required: [],
             arguments: { input in
@@ -1675,6 +1675,9 @@ enum CargoMCP {
                 case "organize":
                     guard let id = input["id"] as? String else { throw InvalidArguments(message: "organize requires id.") }
                     return ["inbox", "organize", id]
+                case "replace":
+                    guard let id = input["id"] as? String else { throw InvalidArguments(message: "replace requires id.") }
+                    return ["inbox", "replace", id]
                 case "skip":
                     guard let id = input["id"] as? String else { throw InvalidArguments(message: "skip requires id.") }
                     return ["inbox", "skip", id]

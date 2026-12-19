@@ -37,6 +37,9 @@ public struct CargoBetterRelease: Hashable, Sendable {
     /// The line above the list: "Better than your 1080p file".
     public var headline: String { "Better than your \(fileLabel) file" }
 
+    /// The line of an Inbox row that replaces the file: "Replaces your 1080p file".
+    public var replacesLine: String { "Replaces your \(fileLabel) file" }
+
     /// True when a release with this name and size beats the file.
     public func accepts(title: String, size: Int64?, profile: CargoHardwareQualityProfile) -> Bool {
         CargoQualityScorer.isMeasuredUpgrade(
