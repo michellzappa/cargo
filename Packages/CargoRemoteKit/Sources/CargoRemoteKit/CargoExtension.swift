@@ -485,6 +485,7 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
     public let version: String
     public let description: String?
     public let capabilities: CargoExtensionCapabilities
+    public let setup: CargoExtensionSetup?
 
     public init(
         protocolVersion: Int = CargoExtensionProtocol.version,
@@ -492,7 +493,8 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
         name: String,
         version: String,
         description: String? = nil,
-        capabilities: CargoExtensionCapabilities = CargoExtensionCapabilities()
+        capabilities: CargoExtensionCapabilities = CargoExtensionCapabilities(),
+        setup: CargoExtensionSetup? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.id = id
@@ -500,10 +502,11 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
         self.version = version
         self.description = description
         self.capabilities = capabilities
+        self.setup = setup
     }
 
     private enum CodingKeys: String, CodingKey {
-        case protocolVersion, id, name, version, description, capabilities
+        case protocolVersion, id, name, version, description, capabilities, setup
     }
 
     public init(from decoder: Decoder) throws {
@@ -515,6 +518,7 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
         description = try c.decodeIfPresent(String.self, forKey: .description)
         capabilities = try c.decodeIfPresent(CargoExtensionCapabilities.self, forKey: .capabilities)
             ?? CargoExtensionCapabilities()
+        setup = try c.decodeIfPresent(CargoExtensionSetup.self, forKey: .setup)
     }
 
     public func validated() -> CargoExtensionManifest? {
@@ -616,7 +620,8 @@ public struct CargoExtensionManifest: Codable, Equatable, Identifiable, Sendable
                 titleActions: validActions,
                 jobs: validJobs,
                 hooks: capabilities.hooks
-            )
+            ),
+            setup: setup?.validated()
         )
     }
 }
