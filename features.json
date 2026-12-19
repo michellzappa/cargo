@@ -1933,6 +1933,18 @@
       "refs": [
         "cargo#240"
       ]
+    },
+    {
+      "id": "tv-wide-focus",
+      "name": "Focused tile widens into its backdrop in a row",
+      "area": "Library",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "Apple TV only: a focused poster in a Home or Library row widens to a 16:9 backdrop, with facts and overview below (Settings > Focused Tile). Mac and iPhone have no focus state."
     }
   ]
 }

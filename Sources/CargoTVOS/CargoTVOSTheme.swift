@@ -41,6 +41,8 @@ enum CargoTVOSTheme {
     /// Posters are 2:3. Stills and Continue Watching cards are 16:9.
     static let posterAspect: CGFloat = 2.0 / 3.0
     static let landscapeAspect: CGFloat = 16.0 / 9.0
+    /// A focused tile in a row widens from a 2:3 poster to a 16:9 backdrop of the same height.
+    static let wideScale: CGFloat = landscapeAspect / posterAspect
 
     /// The kinds of item that a row or grid sizes by column count.
     enum ColumnKind { case poster, card, still, tile }
@@ -91,13 +93,15 @@ extension Font {
 private struct CargoTVOSColumnWidth: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
     let kind: CargoTVOSTheme.ColumnKind
+    var scale: CGFloat = 1
 
     func body(content: Content) -> some View {
-        content.containerRelativeFrame(
-            .horizontal,
-            count: CargoTVOSTheme.columns(kind, for: typeSize),
-            spacing: CargoTVOSTheme.itemSpacing
-        )
+        let count = CargoTVOSTheme.columns(kind, for: typeSize)
+        // The same column width as `containerRelativeFrame(count:)`, times `scale` for a widened tile.
+        content.containerRelativeFrame(.horizontal) { length, _ in
+            let gaps = CGFloat(count - 1) * CargoTVOSTheme.itemSpacing
+            return (length - gaps) / CGFloat(count) * scale
+        }
     }
 }
 
@@ -128,8 +132,8 @@ private struct CargoTVOSPanel<S: InsettableShape>: ViewModifier {
 
 extension View {
     /// Sizes the item as one of N columns across its container.
-    func cargoColumnWidth(_ kind: CargoTVOSTheme.ColumnKind) -> some View {
-        modifier(CargoTVOSColumnWidth(kind: kind))
+    func cargoColumnWidth(_ kind: CargoTVOSTheme.ColumnKind, scale: CGFloat = 1) -> some View {
+        modifier(CargoTVOSColumnWidth(kind: kind, scale: scale))
     }
 
     /// One title line, two at accessibility text sizes.
@@ -205,6 +209,11 @@ struct CargoTVOSArtwork: View {
 }
 
 /// What marks the focused tile. A setting of this Apple TV.
+/// Whether the focused tile of a row widens into its backdrop (cargo wide focus). On by default.
+enum CargoTVOSWideFocus {
+    static let storageKey = "wideFocus"
+}
+
 enum CargoTVOSFocusStyle: String, CaseIterable {
     case outline, glow, both
 

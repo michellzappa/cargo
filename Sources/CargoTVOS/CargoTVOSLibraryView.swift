@@ -81,7 +81,7 @@ struct CargoTVOSShelvesView: View {
         if !items.isEmpty {
             CargoTVOSShelf(title: title, firstID: items.first?.id) {
                 ForEach(items) { item in
-                    CargoTVOSPosterButton(item: item, showsSeriesYear: showsSeriesYear)
+                    CargoTVOSPosterButton(item: item, showsSeriesYear: showsSeriesYear, widens: true)
                 }
             }
         }
@@ -839,6 +839,8 @@ struct CargoTVOSPosterButton: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
     var showsSeriesYear = false
+    /// A tile in a row widens into its backdrop while it has the focus (cargo wide focus). A grid keeps posters.
+    var widens = false
 
     private var displayYear: Int? {
         if item.kind != .show { return item.year }
@@ -847,27 +849,7 @@ struct CargoTVOSPosterButton: View {
 
     var body: some View {
         NavigationLink(value: CargoTVOSTitleRoute(itemID: item.id)) {
-            VStack(alignment: .leading, spacing: 16) {
-                CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
-                    .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-                    .cargoFocusedArtwork()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(CargoNeutralizer.shown(item.title))
-                        .font(.cargoTileTitle)
-                        .cargoTitleLines()
-                    if let leaving = model.leavingBadge(item) {
-                        Text(leaving.text)
-                            .font(.cargoTileMeta)
-                            .foregroundStyle(leaving.tone.color)
-                    } else if let year = displayYear {
-                        Text(String(year))
-                            .font(.cargoTileMeta)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .cargoColumnWidth(.poster)
+            CargoTVOSPosterTile(item: item, displayYear: displayYear, widens: widens)
         }
         .buttonStyle(.borderless)
         .cargoFocusItem(item.id)
@@ -1001,6 +983,91 @@ extension CargoTVOSClientModel {
         let next = nextUp(for: item)
         if item.kind == .show, next.episode == nil { return }
         await play(item, episode: next.episode)
+    }
+}
+
+/// The label of a poster button. A poster in a row widens into its backdrop while it has the focus: the
+/// same height, 16:9, with the title on the art and the facts and the overview below. The other tiles
+/// stay posters. A title with no backdrop yet, or the setting Poster, keeps the poster.
+private struct CargoTVOSPosterTile: View {
+    @Environment(CargoTVOSClientModel.self) private var model
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(CargoTVOSWideFocus.storageKey) private var wideFocus = true
+    let item: CargoRemoteLibraryItem
+    let displayYear: Int?
+    let widens: Bool
+
+    private var backdropURL: URL? {
+        CargoTVOSTheme.imageURL(model.details(for: item)?.backdropURL, width: "w780")
+    }
+
+    private var isWide: Bool { widens && wideFocus && isFocused && backdropURL != nil }
+
+    /// Kind, year, runtime and the first genre, as the title page shows them.
+    private var factsLine: String {
+        let details = model.details(for: item)
+        return CargoTitleLine.metadata(
+            noun: item.kind.noun, year: item.year ?? item.metadata?.year,
+            extras: [
+                (details?.runtimeMinutes).flatMap { $0 > 0 ? CargoTitleFacts.runtime(minutes: $0) : nil },
+                details?.genres?.first
+            ]
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if isWide {
+                CargoTVOSArtwork(url: backdropURL, symbol: item.fallbackSymbol)
+                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
+                    .overlay(alignment: .bottomLeading) {
+                        Text(CargoNeutralizer.shown(item.title))
+                            .font(.cargoTileTitle)
+                            .lineLimit(2)
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.linearGradient(
+                                colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom
+                            ))
+                    }
+                    .cargoFocusedArtwork()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(CargoNeutralizer.shown(factsLine))
+                        .font(.cargoTileMeta)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let overview = item.metadata?.overview, !overview.isEmpty {
+                        Text(CargoNeutralizer.shown(overview))
+                            .font(.cargoTileMeta)
+                            .lineLimit(3)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
+                    .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
+                    .cargoFocusedArtwork()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(CargoNeutralizer.shown(item.title))
+                        .font(.cargoTileTitle)
+                        .cargoTitleLines()
+                    if let leaving = model.leavingBadge(item) {
+                        Text(leaving.text)
+                            .font(.cargoTileMeta)
+                            .foregroundStyle(leaving.tone.color)
+                    } else if let year = displayYear {
+                        Text(String(year))
+                            .font(.cargoTileMeta)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .cargoColumnWidth(.poster, scale: isWide ? CargoTVOSTheme.wideScale : 1)
+        .animation(.smooth(duration: 0.25), value: isWide)
+        .task(id: item.id) { if widens { await model.loadDetails(for: item) } }
     }
 }
 

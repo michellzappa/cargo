@@ -71,6 +71,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | Fix Match for a wrongly matched or unmatched Library title | ✓ | ✓ | – | ✓ | A sheet searches TMDB by the file title, or takes a pasted IMDb or TMDB ID or link. The resident keeps the pick across rescans and relaunches. Reset Match goes back to the automatic lookup. Apple TV has none: see PLAN.md Deliberate differences. |
+| Focused tile widens into its backdrop in a row | – | – | ✓ | – | Apple TV only: a focused poster in a Home or Library row widens to a 16:9 backdrop, with facts and overview below (Settings > Focused Tile). Mac and iPhone have no focus state. |
 
 ## Watchlist
 
