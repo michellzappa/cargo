@@ -1075,25 +1075,28 @@ enum CargoCLI {
             default: throw Failure(message: "Unknown quality upgrade option \(flag).")
             }
         }
-        let upgrades = try await residentData(path: "/v1/quality/upgrades", method: "GET") as? [[String: Any]] ?? []
-        guard upgrades.contains(where: { $0["id"] as? String == itemID }) else {
-            throw Failure(message: "That title is not on the upgrade list. It meets the profile, is held by a Theater link, or is not a movie. Run cargoctl quality upgrades.")
+        let upgradesRaw = try await residentData(path: "/v1/quality/upgrades", method: "GET")
+        let upgrades = try decoded([CargoQualityUpgradeCandidate].self, from: upgradesRaw)
+        guard let candidate = upgrades.first(where: { $0.id == itemID }) else {
+            throw Failure(message: "That title is not on the upgrade list. It meets the profile, is held by a Theater link, has no format read yet, or is not a movie. Run cargoctl quality upgrades.")
         }
         let library = try await residentSnapshot()["library"] as? [[String: Any]] ?? []
-        guard let item = library.first(where: { $0["id"] as? String == itemID }),
-              let title = item["title"] as? String else {
+        guard let item = library.first(where: { $0["id"] as? String == itemID }) else {
             throw Failure(message: "No library title has that ID.")
         }
-        let year = item["year"] as? Int
+        let title = candidate.title
+        let year = candidate.year
         let profileRaw = try await residentData(path: "/v1/quality/profile", method: "GET")
         let profile = try JSONDecoder().decode(
             CargoHardwareQualityProfile.self, from: JSONSerialization.data(withJSONObject: profileRaw)
         )
-        let current = CargoReleaseQualitySignal.parse(
-            title: item["relativePath"] as? String ?? title,
-            sizeBytes: (item["sizeBytes"] as? NSNumber)?.int64Value
+        let range = candidate.currentDynamicRange.flatMap(CargoDynamicRange.init(rawValue:))
+        let current = CargoReleaseQualitySignal(
+            resolutionHeight: candidate.currentHeight,
+            isDolbyVision: range == .dolbyVision,
+            isHDR10: range == .hdr10
         )
-        let currentScore = CargoQualityScorer.score(current, profile: profile)
+        let currentScore = candidate.currentScore
         let query = CargoReleaseRanking.query(title: title, year: year, season: nil, episode: nil)
         let search = try await residentData(
             path: "/v1/discover/search", method: "POST", body: try encodedBody(CargoAPISearchRequest(query: query)), timeout: 180
@@ -1101,7 +1104,7 @@ enum CargoCLI {
         let searchState = try decoded(CargoRemoteSearchState.self, from: search)
         let imdbID = (item["metadata"] as? [String: Any])?["imdbID"] as? String
         let better = CargoReleaseRanking.ranked(searchState.results, imdbID: imdbID, hardwareProfile: profile).filter {
-            CargoQualityScorer.isUpgrade(
+            CargoQualityScorer.isMeasuredUpgrade(
                 candidate: CargoReleaseQualitySignal.parse(title: $0.title, sizeBytes: $0.size),
                 over: current,
                 profile: profile

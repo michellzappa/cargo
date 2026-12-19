@@ -335,12 +335,12 @@ extension CargoRemoteController {
                 .filter { $0.revokedAt == nil && ($0.expiresAt == nil || $0.expiresAt! > now) }
                 .compactMap(\.libraryItemID)
         )
+        let root = coordinator.libraryRootURL()
         return coordinator.state.libraryItems.compactMap { item -> CargoQualityUpgradeCandidate? in
-            guard item.kind == .movie else { return nil }
-            let signal = CargoReleaseQualitySignal.parse(
-                title: item.relativePath,
-                sizeBytes: item.sizeBytes
-            )
+            guard item.kind == .movie, let root,
+                  let format = coordinator.mediaFormat(of: root.appendingPathComponent(item.relativePath), root: root)
+            else { return nil }
+            let signal = CargoReleaseQualitySignal(format: format, sizeBytes: item.sizeBytes)
             let held = heldItemIDs.contains(item.id)
             guard CargoQualityScorer.isBelowCutoff(signal, profile: profile, hasActiveTheaterShare: held) else {
                 return nil
@@ -352,7 +352,8 @@ extension CargoRemoteController {
                 currentScore: CargoQualityScorer.score(signal, profile: profile),
                 idealScore: ideal,
                 currentHeight: signal.resolutionHeight,
-                targetHeight: targetHeight
+                targetHeight: targetHeight,
+                currentDynamicRange: format.dynamicRange?.rawValue
             )
         }
         .sorted { $0.currentScore != $1.currentScore ? $0.currentScore < $1.currentScore : $0.title < $1.title }

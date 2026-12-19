@@ -104,13 +104,31 @@ final class CargoQualityProfileTests: XCTestCase {
         XCTAssertEqual(ranked.map(\.id), ["3", "2"])
     }
 
-    func testCutoffUnmetDetectsLowerQualityAndSkipsTheaterHold() {
+    func testCutoffUsesTheMeasuredFormat() {
         let profile = CargoHardwareQualityProfile.appleTV4K
-        let low = CargoReleaseQualitySignal.parse(title: "Movie.2024.1080p.WEB-DL-NTb")
-        let ideal = CargoReleaseQualitySignal.parse(title: "Movie.2024.2160p.WEB-DL.DV.HDR.Atmos-FLUX")
+        let hd = CargoReleaseQualitySignal(format: CargoMediaFormat(width: 1920, height: 800, dynamicRange: .sdr))
+        let uhdSDR = CargoReleaseQualitySignal(format: CargoMediaFormat(width: 3840, height: 1600, dynamicRange: .sdr))
+        let uhdDV = CargoReleaseQualitySignal(format: CargoMediaFormat(width: 3840, height: 2160, dynamicRange: .dolbyVision))
+        let unknown = CargoReleaseQualitySignal(format: CargoMediaFormat())
 
-        XCTAssertTrue(CargoQualityScorer.isBelowCutoff(low, profile: profile))
-        XCTAssertFalse(CargoQualityScorer.isBelowCutoff(low, profile: profile, hasActiveTheaterShare: true))
-        XCTAssertFalse(CargoQualityScorer.isBelowCutoff(ideal, profile: profile))
+        XCTAssertEqual(hd.resolutionHeight, 1080)
+        XCTAssertEqual(uhdSDR.resolutionHeight, 2160)
+        XCTAssertTrue(CargoQualityScorer.isBelowCutoff(hd, profile: profile))
+        XCTAssertFalse(CargoQualityScorer.isBelowCutoff(hd, profile: profile, hasActiveTheaterShare: true))
+        XCTAssertTrue(CargoQualityScorer.isBelowCutoff(uhdSDR, profile: profile))
+        XCTAssertFalse(CargoQualityScorer.isBelowCutoff(uhdDV, profile: profile))
+        XCTAssertFalse(CargoQualityScorer.isBelowCutoff(unknown, profile: profile))
+    }
+
+    func testMeasuredUpgradeNeedsMoreResolutionOrDynamicRange() {
+        let profile = CargoHardwareQualityProfile.appleTV4K
+        let current = CargoReleaseQualitySignal(format: CargoMediaFormat(width: 1920, height: 1080, dynamicRange: .sdr))
+        let uhd = CargoReleaseQualitySignal.parse(title: "Movie.2024.2160p.WEB-DL.DV-FLUX")
+        let sameHeightAtmos = CargoReleaseQualitySignal.parse(title: "Movie.2024.1080p.WEB-DL.Atmos-NTb")
+        let sameHeightHDR = CargoReleaseQualitySignal.parse(title: "Movie.2024.1080p.WEB-DL.HDR10-NTb")
+
+        XCTAssertTrue(CargoQualityScorer.isMeasuredUpgrade(candidate: uhd, over: current, profile: profile))
+        XCTAssertFalse(CargoQualityScorer.isMeasuredUpgrade(candidate: sameHeightAtmos, over: current, profile: profile))
+        XCTAssertTrue(CargoQualityScorer.isMeasuredUpgrade(candidate: sameHeightHDR, over: current, profile: profile))
     }
 }

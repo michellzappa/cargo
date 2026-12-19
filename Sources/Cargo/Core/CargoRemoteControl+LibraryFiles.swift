@@ -35,7 +35,7 @@ extension CargoCoordinator {
 
     /// The format of one file from the file health cache (#531). It runs no probe. Only the format leaves the
     /// resident, never the path that keys the cache.
-    private func mediaFormat(of url: URL, root: URL) -> CargoMediaFormat? {
+    func mediaFormat(of url: URL, root: URL) -> CargoMediaFormat? {
         guard let key = Self.fileHealthKey(of: url, root: root) else { return nil }
         return state.fileHealth[key]?.probe.format
     }

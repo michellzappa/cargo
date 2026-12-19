@@ -75,6 +75,29 @@ public struct CargoReleaseQualitySignal: Equatable, Sendable {
         self.runtimeMinutes = runtimeMinutes
     }
 
+    /// The signal of a measured file: height and dynamic range from its probed format. Atmos and dubbing
+    /// are not measured, so both stay false.
+    public init(format: CargoMediaFormat, sizeBytes: Int64? = nil, runtimeMinutes: Int? = nil) {
+        self.init(
+            resolutionHeight: Self.height(of: format),
+            isDolbyVision: format.dynamicRange == .dolbyVision,
+            isHDR10: format.dynamicRange == .hdr10,
+            sizeBytes: sizeBytes,
+            runtimeMinutes: runtimeMinutes
+        )
+    }
+
+    /// A wide 4K frame can be 2160 px tall only when it is not cropped, so a width of 3200 or more counts as 2160.
+    /// The same holds for 1920 and 1080, and 1280 and 720.
+    static func height(of format: CargoMediaFormat) -> Int {
+        let height = format.height ?? 0
+        let width = format.width ?? 0
+        if width >= 3200 { return max(height, 2160) }
+        if width >= 1900 { return max(height, 1080) }
+        if width >= 1260 { return max(height, 720) }
+        return height
+    }
+
     public var megabytesPerMinute: Double? {
         guard let sizeBytes, sizeBytes > 0, let runtimeMinutes, runtimeMinutes > 0 else { return nil }
         return (Double(sizeBytes) / 1_000_000.0) / Double(runtimeMinutes)
@@ -229,17 +252,32 @@ public enum CargoQualityScorer {
         return total
     }
 
-    /// True when `current` is strictly below the profile's target resolution or ideal score
-    /// and is not held by an active Theater share.
+    /// True when the measured `current` file is below the profile's target resolution, or is SDR while the
+    /// profile asks for Dolby Vision or HDR10, and no active Theater share holds it. A file with no
+    /// measured height is never below: a file name says nothing about the picture, and the format cache
+    /// has not read the file yet. Atmos is not measured, so it never puts a file below the cutoff.
     public static func isBelowCutoff(
         _ current: CargoReleaseQualitySignal,
         profile: CargoHardwareQualityProfile,
         hasActiveTheaterShare: Bool = false
     ) -> Bool {
-        guard !hasActiveTheaterShare else { return false }
-        let target = targetHeight(for: profile.preferredResolution)
-        if current.resolutionHeight > 0 && current.resolutionHeight < target { return true }
-        return score(current, profile: profile) < idealScore(for: profile)
+        guard !hasActiveTheaterShare, current.resolutionHeight > 0 else { return false }
+        if current.resolutionHeight < targetHeight(for: profile.preferredResolution) { return true }
+        return (profile.preferDolbyVision || profile.preferHDR10) && !current.isDolbyVision && !current.isHDR10
+    }
+
+    /// True when `candidate` is an allowed release that beats the measured `current` file on resolution or
+    /// on dynamic range (Dolby Vision or HDR10 over SDR), and also scores higher. A release that only adds
+    /// a sound format is not an upgrade, because the format cache cannot tell whether the file has it.
+    public static func isMeasuredUpgrade(
+        candidate: CargoReleaseQualitySignal,
+        over current: CargoReleaseQualitySignal,
+        profile: CargoHardwareQualityProfile
+    ) -> Bool {
+        guard isUpgrade(candidate: candidate, over: current, profile: profile) else { return false }
+        if candidate.resolutionHeight > current.resolutionHeight { return true }
+        let currentHDR = current.isDolbyVision || current.isHDR10
+        return !currentHDR && (candidate.isDolbyVision || candidate.isHDR10)
     }
 }
 
@@ -252,10 +290,14 @@ public struct CargoQualityUpgradeCandidate: Codable, Equatable, Identifiable, Se
     public let idealScore: Int
     public let currentHeight: Int
     public let targetHeight: Int
+    /// `sdr`, `hdr10`, `hlg` or `dolbyVision`, from the probed format.
+    public let currentDynamicRange: String?
 
     public init(
-        id: String, title: String, year: Int?, currentScore: Int, idealScore: Int, currentHeight: Int, targetHeight: Int
+        id: String, title: String, year: Int?, currentScore: Int, idealScore: Int, currentHeight: Int, targetHeight: Int,
+        currentDynamicRange: String? = nil
     ) {
+        self.currentDynamicRange = currentDynamicRange
         self.id = id
         self.title = title
         self.year = year

@@ -554,7 +554,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_quality",
-            description: "Inspect or update the resident's hardware-matched quality profile (preferred resolution, Dolby Vision, HDR10, Atmos, original audio, MB/min size cap, banned release groups). upgrades lists library movies below the profile. upgrade previews the releases that beat one file (id), and with confirm sends one; it never removes the old file.",
+            description: "Inspect or update the resident's hardware-matched quality profile (preferred resolution, Dolby Vision, HDR10, Atmos, original audio, MB/min size cap, banned release groups). upgrades lists library movies whose probed format is below the profile. upgrade previews the releases that beat one file (id), and with confirm sends one; it never removes the old file.",
             properties: [
                 "action": ["type": "string", "enum": ["show", "set", "upgrades", "upgrade"]],
                 "id": ["type": "string"],
