@@ -152,20 +152,36 @@ struct RenderIcons {
         }
     }
 
+    // The Top Shelf image shows while the app has no titles to offer. It sits on the near-black
+    // of every Apple TV screen, with a low gold horizon (the colours of the moving background at
+    // dusk), a small gold play mark and the name in white.
     private static func drawTopShelf(in context: CGContext, width: CGFloat, height: CGFloat) {
-        drawPlate(in: context, width: width, height: height)
-        let diameter = height * 0.5
-        let center = CGPoint(x: width / 6 + height * 0.1, y: height / 2)
-        CargoBrand.drawPlayMark(in: context, rect: discRect(center: center, diameter: diameter),
-                                color: circle, playColor: play, playScale: 0.63 / 0.78)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor {
+            CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1)
+        }
+        let stops = [rgb(9, 9, 9), rgb(27, 20, 9), rgb(93, 63, 18), rgb(201, 141, 44)]
+        if let gradient = CGGradient(colorsSpace: space, colors: stops as CFArray, locations: [0, 0.55, 0.88, 1]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: height), end: CGPoint(x: 0, y: 0), options: [])
+        }
 
-        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, height * 0.26, nil)
-            ?? CTFontCreateWithName("HelveticaNeue-Bold" as CFString, height * 0.26, nil)
-        let attributes: [CFString: Any] = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: play]
+        let diameter = height * 0.2
+        let center = CGPoint(x: width / 6 + height * 0.05, y: height * 0.5)
+        context.saveGState()
+        context.setShadow(offset: CGSize(width: 0, height: -height * 0.02), blur: height * 0.12,
+                          color: CGColor(srgbRed: 245 / 255, green: 185 / 255, blue: 66 / 255, alpha: 0.5))
+        CargoBrand.drawPlayMark(in: context, rect: discRect(center: center, diameter: diameter),
+                                color: CargoBrand.yellow, playColor: play, playScale: 0.63 / 0.78)
+        context.restoreGState()
+
+        let size = height * 0.14
+        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)
+            ?? CTFontCreateWithName("HelveticaNeue-Bold" as CFString, size, nil)
+        let attributes: [CFString: Any] = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: circle]
         guard let text = CFAttributedStringCreate(nil, "Cargo" as CFString, attributes as CFDictionary) else { return }
         let line = CTLineCreateWithAttributedString(text)
         let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-        context.textPosition = CGPoint(x: center.x + height * 0.4, y: height / 2 - bounds.midY)
+        context.textPosition = CGPoint(x: center.x + diameter * 0.5 + height * 0.06, y: center.y - bounds.midY)
         CTLineDraw(line, context)
     }
 
