@@ -25,7 +25,7 @@ final class CargoTVOSClientModel {
     var playbackError: String?
     var playbackSession: CargoRemotePlaybackSession?
     var playbackStartPosition: Double?
-    var playerController: CargoTVOSPlayerController?
+    var playerController: CargoPlayerCore?
     var screenName: String
     /// Library item the Top Shelf asked to open. The Library tab consumes it.
     var pendingTitleID: String?
@@ -281,8 +281,8 @@ final class CargoTVOSClientModel {
     }
 
     /// The episode after the one that plays now, when it is on the SSD.
-    func nextEpisode(after controller: CargoTVOSPlayerController) -> CargoEpisodeKey? {
-        snapshot?.nextLibraryEpisode(itemID: controller.itemID, season: controller.session.season, episode: controller.session.episode)
+    func nextEpisode(after controller: CargoPlayerCore) -> CargoEpisodeKey? {
+        controller.itemID.flatMap { itemID in snapshot?.nextLibraryEpisode(itemID: itemID, season: controller.session.season, episode: controller.session.episode) }
     }
 
     func libraryItem(id: String) -> CargoRemoteLibraryItem? {
@@ -710,7 +710,7 @@ final class CargoTVOSClientModel {
             playbackConnections[session.id] = PlaybackConnection(api: api, itemID: itemID, season: season, episode: episode)
             let position = startAt ?? playbackPosition(itemID: itemID, season: season, episode: episode)
             playbackStartPosition = (position ?? 0) > 0 ? position : nil
-            let controller = CargoTVOSPlayerController(session: session, itemID: itemID)
+            let controller = CargoPlayerCore(session: session, itemID: itemID, platform: "tvOS")
             controller.onFailure = { report in
                 Task { try? await api.reportPlaybackError(report) }
             }
@@ -766,7 +766,7 @@ final class CargoTVOSClientModel {
     /// so only the player view inside it changes. Returns false when the
     /// resident refuses a new session. The old player then shows its failure.
     /// The subtitle search of the open player (cargo#481), on the resident of the session.
-    func subtitleSearchService(for controller: CargoTVOSPlayerController) -> CargoSubtitleSearchService {
+    func subtitleSearchService(for controller: CargoPlayerCore) -> CargoSubtitleSearchService {
         let sessionID = controller.session.id
         let target = CargoSubtitleTarget(playbackSessionID: sessionID)
         return CargoSubtitleSearchService(
@@ -787,11 +787,11 @@ final class CargoTVOSClientModel {
 
     /// A new session at `position` for a subtitle the resident just saved (cargo#481) or
     /// another audio track. A running HLS stream cannot change its tracks. This is not a recovery.
-    func reloadPlayback(from old: CargoTVOSPlayerController, at position: Double, message: String) async -> Bool {
+    func reloadPlayback(from old: CargoPlayerCore, at position: Double, message: String) async -> Bool {
         await recoverPlayback(from: old, at: position, reloadMessage: message)
     }
 
-    func recoverPlayback(from old: CargoTVOSPlayerController, at position: Double, reloadMessage: String? = nil) async -> Bool {
+    func recoverPlayback(from old: CargoPlayerCore, at position: Double, reloadMessage: String? = nil) async -> Bool {
         guard let api, let connection = playbackConnections[old.session.id],
               playerController === old else { return false }
         guard let session = try? await api.createPlaybackSession(
@@ -802,7 +802,7 @@ final class CargoTVOSClientModel {
         playbackConnections[session.id] = PlaybackConnection(
             api: api, itemID: connection.itemID, season: connection.season, episode: connection.episode
         )
-        let controller = CargoTVOSPlayerController(session: session, itemID: old.itemID)
+        let controller = CargoPlayerCore(session: session, itemID: old.itemID ?? connection.itemID, platform: "tvOS")
         controller.onFailure = old.onFailure
         controller.onHealth = old.onHealth
         controller.sleepTimer = old.sleepTimer

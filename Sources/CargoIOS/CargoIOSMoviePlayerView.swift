@@ -169,39 +169,17 @@ struct CargoIOSMoviePlayerView: View {
 
     @Environment(CargoClientModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var sleepTimer: CargoSleepTimer?
-    /// Kept here so a new session of the same player stays muted.
-    @State private var isMuted = false
-    @State private var player: AVPlayer?
-    @State private var healthMonitor: CargoPlaybackHealthMonitor?
-    @State private var skipPlayback = CargoSkipPlayback()
-    @State private var subtitleGroup: AVMediaSelectionGroup?
-    /// The names of the subtitle group, in its order.
-    @State private var subtitleNames: [String] = []
-    /// The selected subtitle, `sub-<index>`, or nil when subtitles are off.
-    @State private var selectedSubtitle: String?
-    @State private var audioGroup: AVMediaSelectionGroup?
-    @State private var selectedAudio: AVMediaSelectionOption?
-    @State private var ready = false
-    @State private var itemReady = false
-    @State private var resumeAttempt = 0
-    @State private var resumeFailed = false
-    @State private var startOver = false
-    @State private var completed = false
-    @State private var lastSavedPosition: Double?
+    /// The playback logic this screen shares with the Apple TV player.
+    @State private var core: CargoPlayerCore
     /// Held by the view: a timer made in `body` restarts with every redraw and never fires.
     @State private var checkpointClock = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
     @State private var secondClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    @State private var failure: String?
     @State private var controlsVisible = false
     @State private var controlActivity = 0
     @State private var isPlaying = false
     @State private var isScrubbing = false
     @State private var playhead = 0.0
     @State private var playbackSpeed: Float = 1
-    @State private var reconnecting = false
-    @State private var stallStartedAt: Date?
-    @State private var recoveryTask: Task<Void, Never>?
     @State private var showsSubtitleSearch = false
     @State private var resumesAfterSearch = false
     /// True from a saved subtitle until the new session replaces this player.
@@ -213,6 +191,55 @@ struct CargoIOSMoviePlayerView: View {
 
     private var subtitlePreference: CargoPlaybackSubtitlePreference {
         CargoPlaybackSubtitlePreference(storageValue: subtitlePreferenceValue)
+    }
+
+    init(
+        session: CargoRemotePlaybackSession,
+        startPosition: Double?,
+        request: CargoPlaybackRequest? = nil,
+        recoveries: Int = 0,
+        reloadMessage: String? = nil,
+        onCheckpoint: @escaping (Double, Bool) async -> Bool,
+        onRecover: @escaping (Double) async -> Bool,
+        onReload: @escaping (Double, String) async -> Bool = { _, _ in false },
+        onFinish: @escaping () async -> Void,
+        onClose: @escaping () -> Void,
+        onPlayNext: (() -> Void)? = nil,
+        onReplace: @escaping (CargoPlaybackRequest) async -> Bool = { _ in false }
+    ) {
+        self.session = session
+        self.startPosition = startPosition
+        self.request = request
+        self.recoveries = recoveries
+        self.reloadMessage = reloadMessage
+        self.onCheckpoint = onCheckpoint
+        self.onRecover = onRecover
+        self.onReload = onReload
+        self.onFinish = onFinish
+        self.onClose = onClose
+        self.onPlayNext = onPlayNext
+        self.onReplace = onReplace
+        let core = CargoPlayerCore(session: session, itemID: request?.itemID, platform: "iOS")
+        core.recoveries = recoveries
+        _core = State(initialValue: core)
+    }
+
+    private var player: AVPlayer? { core.player }
+    private var skipPlayback: CargoSkipPlayback { core.skipPlayback }
+    private var subtitleGroup: AVMediaSelectionGroup? { core.subtitleGroup }
+    private var subtitleNames: [String] { core.subtitleNames }
+    private var audioGroup: AVMediaSelectionGroup? { core.audioGroup }
+    private var ready: Bool { core.isReady }
+    private var failure: String? { core.failure }
+    private var reconnecting: Bool { core.isReconnecting }
+    private var isMuted: Bool { core.isMuted }
+    private var completed: Bool {
+        get { core.completed }
+        nonmutating set { core.completed = newValue }
+    }
+    private var sleepTimer: CargoSleepTimer? {
+        get { core.sleepTimer }
+        nonmutating set { core.sleepTimer = newValue }
     }
 
     private var controlsDismissal: Int? {
@@ -243,7 +270,7 @@ struct CargoIOSMoviePlayerView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
-                        if status == .readyToPlay { itemReady = true }
+                        if status == .readyToPlay { core.itemReady = true }
                         if status == .failed { handleTrouble(.itemFailed) }
                     }
                     .onReceive(player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)) {
@@ -271,25 +298,18 @@ struct CargoIOSMoviePlayerView: View {
                         sleepTimer = nil
                         controlsVisible = true
                         refreshPlayhead()
-                        checkpoint()
+                        core.checkpoint()
                     }
             }
             if let failure {
                 ContentUnavailableView(CargoErrorCopy.cantStartPlayback, systemImage: "exclamationmark.triangle", description: Text(failure))
                     .background(Color.black)
-            } else if resumeFailed {
+            } else if core.resumeFailed {
                 VStack(spacing: 12) {
                     Text("The saved position is still buffering.")
-                    Button("Try Resume Again") {
-                        resumeFailed = false
-                        resumeAttempt += 1
-                    }
+                    Button("Try Resume Again") { core.retryStart(fromStart: false) }
                     .buttonStyle(.bordered)
-                    Button("Start from Beginning") {
-                        resumeFailed = false
-                        startOver = true
-                        resumeAttempt += 1
-                    }
+                    Button("Start from Beginning") { core.retryStart(fromStart: true) }
                     .buttonStyle(.bordered)
                 }
                 .padding()
@@ -305,7 +325,7 @@ struct CargoIOSMoviePlayerView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                     .allowsHitTesting(false)
             } else if !ready {
-                ProgressView(startPosition == nil || startPosition == 0 || startOver
+                ProgressView(startPosition == nil || startPosition == 0 || core.startOver
                     ? "Opening Player…" : "Preparing to Resume…")
                     .padding()
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -354,10 +374,10 @@ struct CargoIOSMoviePlayerView: View {
             CargoSubtitleSearchView(
                 choices: CargoSubtitleChoice.make(
                     names: subtitleNames,
-                    selectedID: CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: player?.currentItem)
+                    selectedID: core.selectedSubtitleID
                 ),
                 onChoose: { trackID in
-                    selectSubtitle(trackID: trackID)
+                    core.selectSubtitle(trackID: trackID)
                     showsSubtitleSearch = false
                 },
                 service: canSearchSubtitles ? model.subtitleSearchService(for: session) : nil,
@@ -375,78 +395,47 @@ struct CargoIOSMoviePlayerView: View {
             controlsVisible = false
         }
         .task {
-            guard player == nil else { return }
-            guard let url = URL(string: session.playbackURL), url.host != nil else {
-                fail("The resident returned an invalid playback address.")
-                return
-            }
-            let asset = AVURLAsset(url: url)
-            let item = AVPlayerItem(asset: asset)
-            applySubtitleStyle(to: item)
-            let newPlayer = AVPlayer(playerItem: item)
-            newPlayer.allowsExternalPlayback = false
-            newPlayer.isMuted = isMuted
-            // A saved choice must be in place before playback begins.
-            if subtitlePreference != .system, !UIAccessibility.isClosedCaptioningEnabled {
-                await loadSubtitles(from: asset, for: item)
-            }
-            guard !Task.isCancelled else { return }
-            player = newPlayer
-            let monitor = CargoPlaybackHealthMonitor(sessionID: session.id, platform: "iOS") { [model] report in
-                model.reportPlaybackHealth(report)
-            }
-            monitor.attach(newPlayer)
-            healthMonitor = monitor
-            skipPlayback.attach(to: newPlayer, segments: session.skipSegments, onNextEpisode: onPlayNext)
+            core.onFailure = { [model] report in model.reportPlaybackError(report) }
+            core.onHealth = { [model] report in model.reportPlaybackHealth(report) }
+            core.onCheckpoint = onCheckpoint
+            core.onRecover = onRecover
+            core.onUseSubtitle = { useSubtitle(language: $0) }
+            core.onUseAudio = { useAudio(track: $0) }
+            await core.preparePlayer(nextEpisode: onPlayNext, prepareItem: { applySubtitleStyle(to: $0) })
         }
-        .task(id: player?.currentItem) {
-            guard let item = player?.currentItem, let asset = item.asset as? AVURLAsset else { return }
-            if subtitleGroup == nil { await loadSubtitles(from: asset, for: item) }
-            let group = try? await asset.loadMediaSelectionGroup(for: .audible)
-            guard !Task.isCancelled, player?.currentItem === item else { return }
-            audioGroup = group
-            selectedAudio = group.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
-        }
-        .task(id: itemReady ? resumeAttempt : nil) {
-            if itemReady, !ready, failure == nil { await seekToStartPosition() }
+        .task(id: player?.currentItem) { await core.loadAudio() }
+        .task(id: core.itemReady ? core.resumeAttempt : nil) {
+            if core.itemReady, !ready, failure == nil { await core.seekAndPlay(from: startPosition) }
         }
         .onReceive(checkpointClock) { _ in
-            if player?.timeControlStatus == .playing { checkpoint() }
+            if player?.timeControlStatus == .playing { core.checkpoint() }
         }
         .onReceive(secondClock) { now in
             if controlsVisible, !isScrubbing { refreshPlayhead() }
-            watchForStall(now: now)
+            core.watchForStall(now: now, residentName: model.residentDisplayName)
             // The sleep timer pauses this player. The position saves with the next checkpoint.
             if let sleepTimer, sleepTimer.isDue(at: now) {
                 self.sleepTimer = nil
                 player?.pause()
-                checkpoint()
+                core.checkpoint()
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { checkpoint() }
+            if phase == .background { core.checkpoint() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.closedCaptioningStatusDidChangeNotification)) { _ in
             if let item = player?.currentItem {
                 applySubtitleStyle(to: item)
-                if UIAccessibility.isClosedCaptioningEnabled, let subtitleGroup {
-                    item.selectMediaOptionAutomatically(in: subtitleGroup)
-                }
+                core.applySubtitlePick()
             }
         }
         .onAppear(perform: connectScreen)
         .onDisappear {
             model.detachScreenPlayer(screenPlayer)
             screenPlayer.clear()
-            recoveryTask?.cancel()
-            let report = checkpointPosition()
-            let didComplete = completed
-            healthMonitor?.stop()
-            skipPlayback.detach()
-            player?.pause()
-            player?.replaceCurrentItem(with: nil)
+            let report = core.close()
             Task {
-                if let report { _ = await onCheckpoint(report, didComplete) }
+                if let report { _ = await onCheckpoint(report.position, report.completed) }
                 await onFinish()
             }
         }
@@ -486,7 +475,7 @@ struct CargoIOSMoviePlayerView: View {
                     Button(
                         isMuted ? CargoSoundText.unmute : CargoSoundText.mute,
                         systemImage: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"
-                    ) { setMuted(!isMuted) }
+                    ) { core.setMuted(!isMuted) }
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
@@ -532,15 +521,15 @@ struct CargoIOSMoviePlayerView: View {
         Menu {
             if let group {
                 CargoMenuChoice(title: "System default", isSelected: subtitlePreference == .system) {
-                    chooseSubtitlePreference(.system)
+                    core.choose(.system)
                 }
-                CargoMenuChoice(title: "Off", isSelected: subtitlePreference == .off) { chooseSubtitlePreference(.off) }
+                CargoMenuChoice(title: "Off", isSelected: subtitlePreference == .off) { core.choose(.off) }
                     .disabled(!group.allowsEmptySelection)
-                ForEach(CargoSubtitleChoice.make(names: subtitleNames, selectedID: selectedSubtitle)) { choice in
+                ForEach(CargoSubtitleChoice.make(names: subtitleNames, selectedID: core.selectedSubtitleID)) { choice in
                     CargoMenuChoice(
                         title: [choice.title, choice.detail].compactMap { $0 }.joined(separator: CargoSubtitleFiles.nameSeparator),
                         isSelected: choice.isSelected && subtitlePreference != .system
-                    ) { selectSubtitle(trackID: choice.id) }
+                    ) { core.selectSubtitle(trackID: choice.id) }
                 }
             }
             if canSearchSubtitles {
@@ -573,11 +562,7 @@ struct CargoIOSMoviePlayerView: View {
     /// The one copy of the reload for a new subtitle: the search sheet and the
     /// remote `useSubtitle` command (cargo#523) both call it.
     private func useSubtitle(language: String) {
-        if let code = CargoPlaybackSubtitlePreference.languageCode(from: language) {
-            subtitlePreferenceValue = CargoPlaybackSubtitlePreference.language(code).storageValue
-            // A new download comes first in its language. An earlier pick must not win over it.
-            CargoSubtitleChoiceMemory.remember(nil, for: subtitleChoiceKey)
-        }
+        core.preferSubtitleLanguage(language)
         showsSubtitleSearch = false
         reload(CargoSubtitleSearch.adding)
     }
@@ -585,7 +570,7 @@ struct CargoIOSMoviePlayerView: View {
     /// Streams another audio track of the file. The pick holds for this title.
     private func useAudio(track: Int) {
         guard reloadingWith == nil, track != session.audioTrack else { return }
-        CargoSessionAudio.remember(track, for: subtitleChoiceKey)
+        CargoSessionAudio.remember(track, for: core.choiceKey)
         reload(CargoAudioTracks.switching)
     }
 
@@ -615,10 +600,9 @@ struct CargoIOSMoviePlayerView: View {
                 }
             } else if let audioGroup, audioGroup.options.count > 1 {
                 Menu(CargoAudioTracks.menuTitle, systemImage: CargoAudioTracks.symbol) {
-                    ForEach(audioGroup.options, id: \.self) { option in
-                        CargoMenuChoice(title: option.displayName, isSelected: selectedAudio == option) {
-                            player?.currentItem?.select(option, in: audioGroup)
-                            selectedAudio = option
+                    ForEach(core.audioTracks) { track in
+                        CargoMenuChoice(title: track.label, isSelected: core.selectedAudioID == track.id) {
+                            core.selectAudio(trackID: track.id)
                             controlActivity += 1
                         }
                     }
@@ -665,7 +649,7 @@ struct CargoIOSMoviePlayerView: View {
         controlActivity += 1
         if player.timeControlStatus != .paused {
             player.pause()
-            checkpoint()
+            core.checkpoint()
         } else if completed {
             completed = false
             seek(to: 0)
@@ -708,57 +692,19 @@ struct CargoIOSMoviePlayerView: View {
     /// commands while it is open and the app runs in front.
     private func connectScreen() {
         let bridge = screenPlayer
-        bridge.report = { currentScreenReport() }
+        bridge.report = { core.screenReport }
         bridge.onPause = { remotePause() }
         bridge.onResume = { remoteResume() }
         bridge.onSeek = { seconds in if ready { seek(to: seconds) } }
-        bridge.onSubtitle = { trackID in selectSubtitle(trackID: trackID) }
-        bridge.onAudio = { trackID in selectAudio(trackID: trackID) }
+        bridge.onSubtitle = { trackID in core.selectSubtitle(trackID: trackID) }
+        bridge.onAudio = { trackID in core.selectAudio(trackID: trackID) }
         bridge.onSleepTimer = { setting in sleepTimer = CargoSleepTimer(setting, now: Date()) }
         bridge.onStepVolume = { step in stepVolume(step) }
-        bridge.onMuted = { muted in setMuted(muted) }
+        bridge.onMuted = { muted in core.setMuted(muted) }
         bridge.onUseSubtitle = { language in useSubtitle(language: language) }
         bridge.onPlay = { next in await onReplace(next) }
         bridge.onClose = { onClose() }
         model.attachScreenPlayer(bridge)
-    }
-
-    private func currentScreenReport() -> CargoScreenPlayerReport {
-        let item = player?.currentItem
-        let status: CargoRemotePlayerStatus
-        if failure != nil {
-            status = .failed
-        } else if completed {
-            status = .ended
-        } else if !ready || reconnecting {
-            status = .loading
-        } else {
-            status = player?.timeControlStatus == .paused ? .paused : .playing
-        }
-        var position = 0.0
-        if let seconds = player?.currentTime().seconds, seconds.isFinite, seconds >= 0 { position = seconds }
-        return CargoScreenPlayerReport(
-            status: status,
-            libraryItemID: request?.itemID ?? model.libraryItemID(forPlayback: session),
-            title: session.title,
-            season: session.season,
-            episode: session.episode,
-            positionSeconds: position,
-            durationSeconds: duration,
-            subtitleTrackID: CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: item),
-            audioTrackID: CargoSessionAudio.selectedID(of: session)
-                ?? CargoScreenTracks.selectedAudioID(in: audioGroup, item: item),
-            subtitleTracks: CargoScreenTracks.subtitleTracks(in: subtitleGroup, names: subtitleNames),
-            audioTracks: CargoSessionAudio.playerTracks(of: session) ?? CargoScreenTracks.audioTracks(in: audioGroup),
-            failure: failure,
-            sleepTimer: sleepTimer,
-            isMuted: isMuted
-        )
-    }
-
-    private func setMuted(_ muted: Bool) {
-        isMuted = muted
-        player?.isMuted = muted
     }
 
     /// A remote volume step changes the level of this player, not of the iPhone.
@@ -770,49 +716,12 @@ struct CargoIOSMoviePlayerView: View {
     private func remotePause() {
         guard let player, player.timeControlStatus != .paused else { return }
         player.pause()
-        checkpoint()
+        core.checkpoint()
     }
 
     private func remoteResume() {
         guard let player, ready, failure == nil, player.timeControlStatus == .paused else { return }
         togglePlayback()
-    }
-
-    /// Selects the exact track a remote names and keeps its language as the
-    /// subtitle choice, as the Subtitles menu does. Nil turns subtitles off.
-    private func selectSubtitle(trackID: String?) {
-        guard let item = player?.currentItem, let group = subtitleGroup else { return }
-        guard let trackID else {
-            chooseSubtitlePreference(.off)
-            return
-        }
-        guard let option = CargoScreenTracks.subtitleOption(trackID, in: group) else { return }
-        item.select(option, in: group)
-        let preference = CargoPlaybackSubtitlePreference.languageCode(from: option.extendedLanguageTag)
-            .map(CargoPlaybackSubtitlePreference.language) ?? .system
-        subtitlePreferenceValue = preference.storageValue
-        selectedSubtitle = trackID
-        if let index = group.options.firstIndex(of: option), subtitleNames.indices.contains(index) {
-            CargoSubtitleChoiceMemory.remember(subtitleNames[index], for: subtitleChoiceKey)
-        }
-    }
-
-    private var subtitleChoiceKey: String {
-        CargoSubtitleChoiceMemory.key(
-            itemID: request?.itemID ?? model.libraryItemID(forPlayback: session) ?? session.title,
-            season: session.season, episode: session.episode
-        )
-    }
-
-    private func selectAudio(trackID: String) {
-        if session.audioTracks != nil {
-            if let track = CargoSessionAudio.track(trackID, in: session) { useAudio(track: track) }
-            return
-        }
-        guard let item = player?.currentItem, let group = audioGroup,
-              let option = CargoScreenTracks.audioOption(trackID, in: group) else { return }
-        item.select(option, in: group)
-        selectedAudio = option
     }
 
     /// Moves playback to a screen at the current position. This player closes
@@ -830,66 +739,6 @@ struct CargoIOSMoviePlayerView: View {
         }
     }
 
-    private func seekToStartPosition() async {
-        guard let player, let item = player.currentItem, !Task.isCancelled else { return }
-        if let position = startOver ? 0 : startPosition, startOver || position != 0 {
-            let didSeek = await CargoPlaybackStart.seek(player: player, item: item, position: position, mode: session.mode)
-            guard !Task.isCancelled, player.currentItem === item, failure == nil else { return }
-            guard didSeek else {
-                if startOver {
-                    fail("The stream could not seek to its beginning.")
-                } else {
-                    resumeFailed = true
-                }
-                return
-            }
-        }
-        ready = true
-        player.play()
-    }
-
-    private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
-        let group = try? await asset.loadMediaSelectionGroup(for: .legible)
-        var names: [String] = []
-        if let group { names = await CargoScreenTracks.names(of: group) }
-        guard !Task.isCancelled else { return }
-        subtitleGroup = group
-        subtitleNames = names
-        if subtitlePreference != .system, let group {
-            applySubtitlePreference(subtitlePreference, to: item, in: group, allowAccessibilityOverride: false)
-            // The exact pick for this title wins over the first track of the language.
-            if subtitlePreference != .off, !UIAccessibility.isClosedCaptioningEnabled,
-               let name = CargoSubtitleChoiceMemory.name(for: subtitleChoiceKey),
-               let index = names.firstIndex(of: name), group.options.indices.contains(index) {
-                item.select(group.options[index], in: group)
-            }
-        }
-        selectedSubtitle = CargoScreenTracks.selectedSubtitleID(in: group, item: item)
-    }
-
-    private func checkpointPosition() -> Double? {
-        if completed { return 0 }
-        guard ready, let position = player?.currentTime().seconds,
-              position.isFinite, position >= 0 else { return nil }
-        if let lastSavedPosition {
-            guard abs(position - lastSavedPosition) >= 1 else { return nil }
-        } else if position < 3 {
-            // Opening a movie and backing out leaves its earlier position intact.
-            return nil
-        }
-        return position
-    }
-
-    private func checkpoint() {
-        guard let position = checkpointPosition() else { return }
-        let didComplete = completed
-        Task {
-            if await onCheckpoint(position, didComplete) {
-                lastSavedPosition = position
-            }
-        }
-    }
-
     private func applySubtitleStyle(to item: AVPlayerItem) {
         // AVKit uses these defaults for WebVTT tracks. Keep the system style
         // for viewers who enabled closed-caption accessibility.
@@ -902,135 +751,8 @@ struct CargoIOSMoviePlayerView: View {
             ], textSelector: "::cue").map { [$0] }
     }
 
-    private func chooseSubtitlePreference(_ preference: CargoPlaybackSubtitlePreference) {
-        // AVPlayerItem.mediaSelectionDidChangeNotification reports a selection
-        // change but not its source. Persist only this explicit menu action.
-        subtitlePreferenceValue = preference.storageValue
-        CargoSubtitleChoiceMemory.remember(nil, for: subtitleChoiceKey)
-        guard let item = player?.currentItem, let subtitleGroup else { return }
-        applySubtitlePreference(
-            preference,
-            to: item,
-            in: subtitleGroup,
-            allowAccessibilityOverride: true
-        )
-        selectedSubtitle = CargoScreenTracks.selectedSubtitleID(in: subtitleGroup, item: item)
-    }
-
-    private func applySubtitlePreference(
-        _ preference: CargoPlaybackSubtitlePreference,
-        to item: AVPlayerItem,
-        in group: AVMediaSelectionGroup,
-        allowAccessibilityOverride: Bool
-    ) {
-        guard allowAccessibilityOverride || !UIAccessibility.isClosedCaptioningEnabled else { return }
-
-        let resolved = preference.resolved(for: group.options.map(\.extendedLanguageTag))
-        switch resolved {
-        case .system:
-            item.selectMediaOptionAutomatically(in: group)
-        case .off:
-            if group.allowsEmptySelection {
-                item.select(nil, in: group)
-            } else {
-                item.selectMediaOptionAutomatically(in: group)
-            }
-        case let .language(languageCode):
-            guard let option = group.options.first(where: {
-                CargoPlaybackSubtitlePreference.languageCode(from: $0.extendedLanguageTag) == languageCode
-            }) else {
-                item.selectMediaOptionAutomatically(in: group)
-                return
-            }
-            item.select(option, in: group)
-        }
-    }
-
-    /// A long stall can mean the resident restarted. Check the stream then.
-    private func watchForStall(now: Date) {
-        guard ready, failure == nil, !completed, let player,
-              player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
-            stallStartedAt = nil
-            return
-        }
-        let since = stallStartedAt ?? now
-        stallStartedAt = since
-        if now.timeIntervalSince(since) >= CargoPlaybackRecovery.stallSeconds {
-            handleTrouble(.stalled)
-        }
-    }
-
-    /// Checks the stream after a failure, a 410 or a long stall (#195). A gone
-    /// session gets a new one at the current position, with no tap. A resident
-    /// that does not answer gets `giveUpSeconds`, then the failure names it.
     private func handleTrouble(_ trigger: CargoPlaybackRecovery.Trigger) {
-        guard recoveryTask == nil, failure == nil, !completed else { return }
-        guard let url = URL(string: session.playbackURL) else {
-            showFailure()
-            return
-        }
-        var position = startPosition ?? 0
-        if ready, let seconds = player?.currentTime().seconds, seconds.isFinite, seconds > 0 { position = seconds }
-        let resumeAt = position
-        recoveryTask = Task {
-            var sawOutage = false
-            let action = await CargoPlaybackRecovery.decide(
-                trigger: trigger,
-                recoveries: recoveries,
-                check: { await CargoPlaybackRecovery.check(url) },
-                onWaiting: {
-                    sawOutage = true
-                    reconnecting = true
-                }
-            )
-            guard !Task.isCancelled else { return }
-            switch action {
-            case .recreate:
-                reconnecting = true
-                player?.pause()
-                // On success the presentation swaps in a new player view.
-                if await onRecover(resumeAt) { return }
-                reconnecting = false
-                fail("Cargo could not restart this stream. Open the title again.")
-            case .keepPlaying:
-                reconnecting = false
-                stallStartedAt = nil
-                // The item can fail during the check. That failure fired while the check ran.
-                if player?.currentItem?.status == .failed {
-                    recoveryTask = nil
-                    showFailure()
-                    return
-                }
-            case .fail, .wait:
-                reconnecting = false
-                if sawOutage {
-                    fail(CargoErrorCopy.cantReachWithHint(model.residentDisplayName))
-                } else {
-                    showFailure()
-                }
-            }
-            recoveryTask = nil
-        }
-    }
-
-    private func showFailure() {
-        fail(session.expiresAt <= Date()
-            ? "Playback expired. Close the player and open the title again."
-            : "Check the connection to your Cargo Mac, then open the title again.")
-    }
-
-    /// Shows the failure and sends it to the resident with its error code.
-    private func fail(_ message: String) {
-        player?.pause()
-        guard failure == nil else { return }
-        failure = message
-        model.reportPlaybackError(CargoPlaybackErrorReport.make(
-            session: session,
-            libraryItemID: request?.itemID ?? model.libraryItemID(forPlayback: session),
-            platform: "iOS",
-            item: player?.currentItem,
-            message: message
-        ))
+        core.handleTrouble(trigger, startPosition: startPosition, residentName: model.residentDisplayName)
     }
 }
 

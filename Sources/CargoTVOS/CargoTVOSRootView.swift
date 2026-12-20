@@ -76,7 +76,7 @@ private struct CargoTVOSPlayerCover: View {
     var body: some View {
         if let session = model.playbackSession,
            let controller = model.playerController, controller.session.id == session.id {
-            let item = model.libraryItem(id: controller.itemID)
+            let item = controller.itemID.flatMap { model.libraryItem(id: $0) }
             CargoTVOSPlayerView(
                 controller: controller,
                 startPosition: model.playbackStartPosition,
@@ -103,7 +103,7 @@ private struct CargoTVOSPlayerCover: View {
                 },
                 onPlayNext: { Task { await model.playNextEpisode() } },
                 onRecover: { position in await model.recoverPlayback(from: controller, at: position) },
-                subtitleSearch: CargoSubtitleSearch.canSearch(libraryItemID: controller.itemID) && !session.isLiveStream
+                subtitleSearch: controller.itemID.map { CargoSubtitleSearch.canSearch(libraryItemID: $0) } == true && !session.isLiveStream
                     ? model.subtitleSearchService(for: controller) : nil,
                 onReload: { position, message in
                     await model.reloadPlayback(from: controller, at: position, message: message)

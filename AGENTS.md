@@ -353,6 +353,10 @@ live stream has a send rate. `cargoctl streams` and the `cargo_streams` MCP tool
 `/v1/diagnostics/streams`. Theater streams (`TheaterHTTPServer`) are not
 tracked.
 
+The iPhone and Apple TV players share one core, `CargoPlayerCore` (CargoShared): the AVPlayer, the
+subtitle and audio tracks, the start seek, checkpoints, stall checks, recovery and the screen report. Each app keeps
+only its screen (`CargoIOSMoviePlayerView`, `CargoTVOSPlayerView`). Put new playback logic in the core, never in a screen.
+
 Both players save the position every 15 s from a timer held in `@State`. Never write
 `.onReceive(Timer.publish(...))` inline: each redraw makes a new timer, so one longer than the redraw
 interval never fires, and the position was saved only on close.
@@ -616,7 +620,7 @@ running HLS session cannot add a rendition, so the player saves the language as 
 opens a new session at the same position through the recovery path (`onReload`, not counted in
 `maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts All Subtitles in
 the transport bar and hides the system Subtitles button with `allowedSubtitleOptionLanguages = ["zxx"]`
-(a filter no track passes: tvOS has no switch for the button). The Apple TV player sets `appliesMediaSelectionCriteriaAutomatically = false`: with it on, AVPlayer
+(a filter no track passes: tvOS has no switch for the button). The players set `appliesMediaSelectionCriteriaAutomatically = false`: with it on, AVPlayer
 applied its criteria again about 1 s after play and cleared the subtitle the player had picked (traced 2026-12-20). `cargoctl subtitles search|get` and MCP
 `cargo_subtitles` read the same routes. The iPhone remote searches by the Library ID, season and episode of
 the screen's player state and sends the player command `useSubtitle(language)`; the screen saves the language
@@ -633,7 +637,10 @@ AVFoundation's `displayName` and the system Subtitles menu show the language onl
 CHARACTERISTICS and FORCED), never NAME: checked on 2026-12-16. So the players read NAME from
 `commonMetadata` (`CargoScreenTracks.names`) and show their own list, `CargoSubtitleSearchView`: Off and every
 track, then the downloads. A new label rule needs no player change. The exact pick per title is
-`CargoSubtitleChoiceMemory`; a download forgets it, and the newest file wins its language. Theater viewers get
+`CargoSubtitleChoiceMemory`; a download forgets it, and the newest file wins its language. Which track a new
+player selects is one rule, `CargoSubtitlePick` (CargoShared, tested in `PlaybackSubtitlePreferenceTests`): closed
+captions on in Accessibility or no saved language leave it to the system, then a saved Off, the exact pick, the first
+full track of the saved language. Theater viewers get
 `label` only, never `detail`, which holds a file name.
 
 ## Digest and tonight

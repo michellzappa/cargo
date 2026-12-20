@@ -16,7 +16,7 @@ import UIKit
 /// URL. A gone session gets a new one at the same position, with a short
 /// "Reconnecting" state. A control outage alone never covers the video (#202).
 struct CargoTVOSPlayerView: View {
-    let controller: CargoTVOSPlayerController
+    let controller: CargoPlayerCore
     let startPosition: Double?
     let residentName: String?
     let artworkURL: URL?
@@ -43,11 +43,6 @@ struct CargoTVOSPlayerView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var season: CargoIMDbLiteSeason?
-    @State private var itemReady = false
-    @State private var resumeAttempt = 0
-    @State private var resumeFailed = false
-    @State private var startOver = false
-    @State private var lastSavedPosition: Double?
     /// Held by the view: a timer made in `body` restarts with every redraw and never fires.
     @State private var checkpointClock = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
     @State private var secondClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -55,8 +50,6 @@ struct CargoTVOSPlayerView: View {
     @State private var autoplayStarted = false
     @State private var autoplayCountdown: Int?
     @State private var showsOpening = false
-    @State private var stallStartedAt: Date?
-    @State private var recoveryTask: Task<Void, Never>?
     /// The open subtitle download, and the line over the video while it works.
     @State private var subtitleDownload: Task<Void, Never>?
     @State private var subtitleProgress: String?
@@ -69,7 +62,6 @@ struct CargoTVOSPlayerView: View {
 
     private var session: CargoRemotePlaybackSession { controller.session }
     private var player: AVPlayer? { controller.player }
-    private var subtitleGroup: AVMediaSelectionGroup? { controller.subtitleGroup }
     private var isReady: Bool {
         get { controller.isReady }
         nonmutating set { controller.isReady = newValue }
@@ -148,8 +140,8 @@ struct CargoTVOSPlayerView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .onReceive(item.publisher(for: \.status).receive(on: DispatchQueue.main)) { status in
-                        if status == .readyToPlay { itemReady = true }
-                        if status == .failed { handleTrouble(.itemFailed, item: item) }
+                        if status == .readyToPlay { controller.itemReady = true }
+                        if status == .failed { handleTrouble(.itemFailed) }
                     }
                     .onReceive(NotificationCenter.default.publisher(
                         for: AVPlayerItem.didPlayToEndTimeNotification,
@@ -159,7 +151,7 @@ struct CargoTVOSPlayerView: View {
                         let stopsAtEnd = controller.sleepTimer?.atEndOfItem == true
                         // The sleep timer for "End of this episode" is done: the player closes next.
                         controller.sleepTimer = nil
-                        checkpoint()
+                        controller.checkpoint()
                         if nextEpisode != nil, !stopsAtEnd {
                             // Up Next: the countdown task plays the next episode.
                             autoplayStarted = true
@@ -175,7 +167,7 @@ struct CargoTVOSPlayerView: View {
                         for: AVPlayerItem.failedToPlayToEndTimeNotification,
                         object: item
                     )) { _ in
-                        handleTrouble(.itemFailed, item: item)
+                        handleTrouble(.itemFailed)
                     }
                     .onReceive(NotificationCenter.default.publisher(
                         for: AVPlayerItem.newErrorLogEntryNotification,
@@ -183,7 +175,7 @@ struct CargoTVOSPlayerView: View {
                     ).receive(on: DispatchQueue.main)) { _ in
                         guard let event = item.errorLog()?.events.last,
                               CargoPlaybackRecovery.isSessionGone(statusCode: event.errorStatusCode) else { return }
-                        handleTrouble(.sessionGone, item: item)
+                        handleTrouble(.sessionGone)
                     }
             }
 
@@ -259,21 +251,14 @@ struct CargoTVOSPlayerView: View {
                 }
                 .padding(56)
                 .cargoPanel(in: RoundedRectangle(cornerRadius: 40, style: .continuous))
-            } else if resumeFailed {
+            } else if controller.resumeFailed {
                 VStack(spacing: 20) {
                     Text("The saved position is still buffering.")
                         .font(.cargoSection)
                     HStack(spacing: 28) {
-                        Button("Try Resume Again") {
-                            resumeFailed = false
-                            resumeAttempt += 1
-                        }
+                        Button("Try Resume Again") { controller.retryStart(fromStart: false) }
                         .cargoPrimaryButtonStyle()
-                        Button(CargoTitleMenu.startOver.title) {
-                            resumeFailed = false
-                            startOver = true
-                            resumeAttempt += 1
-                        }
+                        Button(CargoTitleMenu.startOver.title) { controller.retryStart(fromStart: true) }
                         .cargoSecondaryButtonStyle()
                     }
                 }
@@ -303,7 +288,7 @@ struct CargoTVOSPlayerView: View {
             } else if !isReady, showsOpening {
                 VStack(spacing: 24) {
                     ProgressView()
-                    Text(startPosition == nil || startPosition == 0 || startOver
+                    Text(startPosition == nil || startPosition == 0 || controller.startOver
                         ? "Opening \(session.title)…" : "Preparing to Resume…")
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
@@ -313,7 +298,9 @@ struct CargoTVOSPlayerView: View {
         .task(id: session.id) {
             controller.onUseSubtitle = { useSubtitle(language: $0) }
             controller.onUseAudio = { useAudio(track: $0) }
-            await preparePlayer()
+            controller.onCheckpoint = onCheckpoint
+            controller.onRecover = onRecover
+            await controller.preparePlayer(nextEpisode: nextEpisode == nil ? nil : onPlayNext)
         }
         .task(id: session.id) {
             try? await Task.sleep(for: Self.openingDelay)
@@ -334,41 +321,27 @@ struct CargoTVOSPlayerView: View {
             guard let item = player?.currentItem else { return }
             await applyExternalMetadata(to: item)
         }
-        .task(id: player?.currentItem) {
-            guard let item = player?.currentItem, let asset = item.asset as? AVURLAsset else { return }
-            await loadAudio(from: asset)
-        }
-        .task(id: player?.currentItem) {
-            guard let item = player?.currentItem, subtitleGroup == nil,
-                  let asset = item.asset as? AVURLAsset else { return }
-            await loadSubtitles(from: asset, for: item)
-        }
-        .task(id: itemReady ? resumeAttempt : nil) {
-            if itemReady, !isReady, failure == nil { await seekAndPlay() }
+        .task(id: player?.currentItem) { await controller.loadAudio() }
+        .task(id: controller.itemReady ? controller.resumeAttempt : nil) {
+            if controller.itemReady, !isReady, failure == nil { await controller.seekAndPlay(from: startPosition) }
         }
         .onReceive(checkpointClock) { _ in
-            if player?.timeControlStatus == .playing { checkpoint() }
+            if player?.timeControlStatus == .playing { controller.checkpoint() }
         }
         // The Home button leaves the player on screen: save before the system can end the app.
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { checkpoint() }
+            if phase != .active { controller.checkpoint() }
         }
         .onReceive(secondClock) { now in
             updateUpNext()
-            watchForStall(now: now)
+            controller.watchForStall(now: now, residentName: residentName ?? "your Mac")
         }
         .onDisappear {
-            recoveryTask?.cancel()
             subtitleDownload?.cancel()
             controller.onUseSubtitle = nil
-            let report = checkpointPosition()
-            let didComplete = completed
-            controller.stopHealthMonitor()
-            controller.skipPlayback.detach()
-            player?.pause()
-            player?.replaceCurrentItem(with: nil)
+            let report = controller.close()
             Task {
-                if let report { _ = await onCheckpoint(report, didComplete) }
+                if let report { _ = await onCheckpoint(report.position, report.completed) }
                 await onFinish()
             }
         }
@@ -486,152 +459,9 @@ struct CargoTVOSPlayerView: View {
         let hasEpisode: Bool
     }
 
-    private func preparePlayer() async {
-        guard player == nil else { return }
-        guard let url = URL(string: session.playbackURL), url.host != nil else {
-            controller.fail("The resident returned an invalid playback address.", item: nil)
-            return
-        }
-        let asset = AVURLAsset(url: url)
-        let item = AVPlayerItem(asset: asset)
-        let newPlayer = AVPlayer(playerItem: item)
-        newPlayer.allowsExternalPlayback = false
-        // With automatic criteria on, AVPlayer applied them again about 1 s after play and cleared the
-        // subtitle that `configureSubtitles` picked (traced on the device, 2026-12-20).
-        newPlayer.appliesMediaSelectionCriteriaAutomatically = false
-        await loadSubtitles(from: asset, for: item)
-        guard !Task.isCancelled else { return }
-        controller.player = newPlayer
-        controller.monitorHealth()
-        controller.skipPlayback.attach(
-            to: newPlayer, segments: session.skipSegments, onNextEpisode: nextEpisode == nil ? nil : onPlayNext
-        )
+    private func handleTrouble(_ trigger: CargoPlaybackRecovery.Trigger) {
+        controller.handleTrouble(trigger, startPosition: startPosition, residentName: residentName ?? "your Mac")
     }
-
-    private func loadAudio(from asset: AVURLAsset) async {
-        let group = try? await asset.loadMediaSelectionGroup(for: .audible)
-        guard !Task.isCancelled else { return }
-        controller.audioGroup = group
-    }
-
-    private func loadSubtitles(from asset: AVURLAsset, for item: AVPlayerItem) async {
-        guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return }
-        let names = await CargoScreenTracks.names(of: group)
-        guard !Task.isCancelled else { return }
-        controller.configureSubtitles(group, names: names, for: item)
-    }
-
-    private func seekAndPlay() async {
-        guard let player, let item = player.currentItem, !Task.isCancelled else { return }
-        if let position = startOver ? 0 : startPosition, startOver || position != 0 {
-            let didSeek = await CargoPlaybackStart.seek(player: player, item: item, position: position, mode: session.mode)
-            guard !Task.isCancelled, player.currentItem === item, failure == nil else { return }
-            guard didSeek else {
-                if startOver {
-                    controller.fail("The stream could not seek to its beginning.", item: item)
-                } else {
-                    resumeFailed = true
-                }
-                return
-            }
-        }
-        isReady = true
-        controller.isReconnecting = false
-        controller.reloadMessage = nil
-        player.play()
-    }
-
-    /// A long stall can mean the resident restarted. Check the stream then.
-    private func watchForStall(now: Date) {
-        guard isReady, failure == nil, !completed, let player, let item = player.currentItem,
-              player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
-            stallStartedAt = nil
-            return
-        }
-        let since = stallStartedAt ?? now
-        stallStartedAt = since
-        if now.timeIntervalSince(since) >= CargoPlaybackRecovery.stallSeconds {
-            handleTrouble(.stalled, item: item)
-        }
-    }
-
-    /// Checks the stream after a failure, a 410 or a long stall. A gone
-    /// session gets a new one at the current position. A resident that does
-    /// not answer gets `giveUpSeconds`, then the failure panel names it.
-    private func handleTrouble(_ trigger: CargoPlaybackRecovery.Trigger, item: AVPlayerItem) {
-        guard recoveryTask == nil, failure == nil, !completed else { return }
-        guard let url = URL(string: session.playbackURL) else {
-            showFailure(for: item)
-            return
-        }
-        let position = isReady ? controller.positionSeconds : (startPosition ?? 0)
-        let recoveries = controller.recoveries
-        recoveryTask = Task {
-            var sawOutage = false
-            let action = await CargoPlaybackRecovery.decide(
-                trigger: trigger,
-                recoveries: recoveries,
-                check: { await CargoPlaybackRecovery.check(url) },
-                onWaiting: {
-                    sawOutage = true
-                    controller.isReconnecting = true
-                }
-            )
-            guard !Task.isCancelled else { return }
-            switch action {
-            case .recreate:
-                controller.isReconnecting = true
-                player?.pause()
-                // On success the model swaps in a new player view.
-                if await onRecover(position) { return }
-                controller.isReconnecting = false
-                controller.fail("Cargo could not restart this stream. Open the title again.", item: item)
-            case .keepPlaying:
-                controller.isReconnecting = false
-                stallStartedAt = nil
-                // The item can fail during the check. That failure fired while the check ran.
-                if item.status == .failed {
-                    recoveryTask = nil
-                    showFailure(for: item)
-                    return
-                }
-            case .fail, .wait:
-                controller.isReconnecting = false
-                if sawOutage {
-                    let name = residentName ?? "your Mac"
-                    controller.fail(CargoErrorCopy.cantReachWithHint(name), item: item)
-                } else {
-                    showFailure(for: item)
-                }
-            }
-            recoveryTask = nil
-        }
-    }
-
-    private func showFailure(for item: AVPlayerItem) {
-        controller.fail(item.error?.localizedDescription ?? "The video could not be played.", item: item)
-    }
-
-    private func checkpointPosition() -> Double? {
-        if completed { return 0 }
-        guard isReady, let position = player?.currentTime().seconds,
-              position.isFinite, position >= 0 else { return nil }
-        if let lastSavedPosition {
-            guard abs(position - lastSavedPosition) >= 1 else { return nil }
-        } else if position < 3 {
-            return nil
-        }
-        return position
-    }
-
-    private func checkpoint() {
-        guard let position = checkpointPosition() else { return }
-        let didComplete = completed
-        Task {
-            if await onCheckpoint(position, didComplete) { lastSavedPosition = position }
-        }
-    }
-
 }
 
 /// `AVPlayerViewController` with no Cargo controls drawn over it. Next
@@ -640,7 +470,7 @@ struct CargoTVOSPlayerView: View {
 /// the info panel.
 private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
-    let playback: CargoTVOSPlayerController
+    let playback: CargoPlayerCore
     let nextEpisodeTitle: String?
     /// The Skip Intro, Skip Credits or Next Episode button of the markers (#334), or nil.
     let skipButtonTitle: String?
@@ -661,13 +491,13 @@ private struct CargoTVOSSystemPlayer: UIViewControllerRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, @MainActor AVPlayerViewControllerDelegate {
-        var playback: CargoTVOSPlayerController
+        var playback: CargoPlayerCore
         /// What the transport bar menus show now. A new menu would close an open one.
         var menuState: [String] = []
         var episodesTab: UIHostingController<CargoTVOSEpisodesTab>?
         var shownEpisodes: [CargoIMDbLiteEpisode] = []
 
-        init(playback: CargoTVOSPlayerController) {
+        init(playback: CargoPlayerCore) {
             self.playback = playback
         }
 
