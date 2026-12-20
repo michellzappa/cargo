@@ -22,7 +22,9 @@ enum CargoNowPlayingFormat {
     static func title(of screen: CargoRemotePlayerState) -> String {
         var title = screen.title ?? "Now Playing"
         if let season = screen.season, let episode = screen.episode {
-            title += " · " + CargoEpisodeCode.text(season: season, episode: episode)
+            // A session title can already end with the code ("The Bear · S4 E7").
+            let code = CargoEpisodeCode.text(season: season, episode: episode)
+            if !title.hasSuffix(code) { title += " · " + code }
         }
         return title
     }
@@ -69,6 +71,11 @@ final class CargoNowPlayingView: NSStackView {
         alignment = .leading
         spacing = 4
         translatesAutoresizingMaskIntoConstraints = false
+        // A card on the sidebar material, so the controls read as one unit.
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.cornerCurve = .continuous
+        edgeInsets = NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
 
         titleLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         chevronView.image = Theme.symbol("chevron.right", pointSize: 10, weight: .semibold)
@@ -112,13 +119,23 @@ final class CargoNowPlayingView: NSStackView {
 
         for view in [headerView, progressBar, buttons] { addArrangedSubview(view) }
         for view in [headerView, progressBar, buttons] {
-            view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+            view.widthAnchor.constraint(equalTo: widthAnchor, constant: -2 * Self.inset).isActive = true
         }
         refresh()
     }
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
+
+    private static let inset: CGFloat = 10
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.quaternarySystemFill.cgColor
+        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.borderWidth = 1
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
