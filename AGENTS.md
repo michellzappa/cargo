@@ -616,7 +616,8 @@ running HLS session cannot add a rendition, so the player saves the language as 
 opens a new session at the same position through the recovery path (`onReload`, not counted in
 `maxRecoveries`). The sheet is `CargoSubtitleSearchView` (CargoShared). Apple TV puts All Subtitles in
 the transport bar and hides the system Subtitles button with `allowedSubtitleOptionLanguages = ["zxx"]`
-(a filter no track passes: tvOS has no switch for the button). `cargoctl subtitles search|get` and MCP
+(a filter no track passes: tvOS has no switch for the button). The Apple TV player sets `appliesMediaSelectionCriteriaAutomatically = false`: with it on, AVPlayer
+applied its criteria again about 1 s after play and cleared the subtitle the player had picked (traced 2026-12-20). `cargoctl subtitles search|get` and MCP
 `cargo_subtitles` read the same routes. The iPhone remote searches by the Library ID, season and episode of
 the screen's player state and sends the player command `useSubtitle(language)`; the screen saves the language
 and reloads through the same path (#523, `cargoctl player <screen> use-subtitle <code>`).

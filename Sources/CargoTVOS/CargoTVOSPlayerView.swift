@@ -496,6 +496,9 @@ struct CargoTVOSPlayerView: View {
         let item = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.allowsExternalPlayback = false
+        // With automatic criteria on, AVPlayer applied them again about 1 s after play and cleared the
+        // subtitle that `configureSubtitles` picked (traced on the device, 2026-12-20).
+        newPlayer.appliesMediaSelectionCriteriaAutomatically = false
         await loadSubtitles(from: asset, for: item)
         guard !Task.isCancelled else { return }
         controller.player = newPlayer
