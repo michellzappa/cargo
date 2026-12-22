@@ -65,6 +65,20 @@ final class CargoExtensionRegistry {
         var jobs: [CargoExtensionJob] = []
         var lastJobsPolledAt: Date?
         var setupStatus: CargoExtensionSetupStatus?
+        /// Non-secret field values the extension reported. They stay in memory on the resident.
+        var setupFieldValues: [String: String] = [:]
+        /// The line under the Test step: the extension's answer to the last test.
+        var setupResultLine = ""
+    }
+
+    /// What the Settings card needs of one extension setup: the steps and the progress. It holds no secret.
+    struct SetupCardState: Equatable {
+        let setup: CargoExtensionSetup
+        let name: String
+        let completedSteps: Int
+        let testFailed: Bool
+        let fieldValues: [String: String]
+        let resultLine: String
     }
 
     private struct ReadyContext {
@@ -406,6 +420,74 @@ final class CargoExtensionRegistry {
         return result
     }
 
+    // MARK: - Setup (ADR 0005)
+
+    /// The setup card state of an enabled extension that declares `setup`, else nil.
+    func setupCard(for id: String) -> SetupCardState? {
+        guard let entry = readRegistered().first(where: { $0.id == id }), entry.enabled,
+              let state = runtime[id], let setup = state.manifest?.setup else { return nil }
+        return SetupCardState(
+            setup: setup,
+            name: state.manifest?.name ?? entry.name,
+            completedSteps: state.setupStatus?.completedSteps ?? 0,
+            testFailed: state.setupStatus?.testFailed ?? false,
+            fieldValues: state.setupFieldValues,
+            resultLine: state.setupResultLine
+        )
+    }
+
+    /// Sends the values of one `enter` step to the extension. Cargo keeps no value: the extension stores
+    /// them, and its reply gives the progress and the non-secret values.
+    func configureSetup(extensionID: String, stepID: String, values: [String: String]) async throws {
+        let context = try await readyExtension(id: extensionID)
+        guard let setup = context.manifest.setup,
+              let step = setup.steps.first(where: { $0.id == stepID }), step.kind == .enter else {
+            throw CargoExtensionRegistryError.invalidRequest("\(context.manifest.name) has no setup step \(stepID) to fill in.")
+        }
+        let allowed = Set(step.fields.map(\.id))
+        let sent = values.filter { allowed.contains($0.key) }
+        if let missing = step.fields.first(where: { $0.required && (sent[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            throw CargoExtensionRegistryError.invalidRequest("Enter \(missing.label).")
+        }
+        let reply = try await client.configureSetup(
+            baseURL: context.baseURL, token: context.token,
+            request: CargoExtensionSetupConfigureRequest(stepId: stepID, values: sent)
+        )
+        applySetupReply(
+            id: context.entry.id, totalSteps: setup.steps.count, completedSteps: reply.completedSteps,
+            testFailed: reply.testFailed, fieldValues: reply.fieldValues, resultLine: ""
+        )
+    }
+
+    /// Asks the extension to run its one real check and returns its answer line.
+    @discardableResult
+    func testSetup(extensionID: String) async throws -> CargoExtensionSetupTestResponse {
+        let context = try await readyExtension(id: extensionID)
+        guard let setup = context.manifest.setup else {
+            throw CargoExtensionRegistryError.capabilityUnsupported("\(context.manifest.name) has no setup.")
+        }
+        let reply = try await client.testSetup(baseURL: context.baseURL, token: context.token)
+        applySetupReply(
+            id: context.entry.id, totalSteps: setup.steps.count, completedSteps: reply.completedSteps,
+            testFailed: !reply.ok, fieldValues: nil, resultLine: reply.message ?? ""
+        )
+        return reply
+    }
+
+    private func applySetupReply(
+        id: String, totalSteps: Int, completedSteps: Int, testFailed: Bool,
+        fieldValues: [String: String]?, resultLine: String
+    ) {
+        let previous = runtime[id]
+        var next = previous ?? RuntimeState()
+        next.setupStatus = CargoExtensionSetupStatus(
+            completedSteps: completedSteps, totalSteps: totalSteps, testFailed: testFailed
+        )
+        if let fieldValues { next.setupFieldValues = fieldValues }
+        next.setupResultLine = resultLine
+        store(next, for: id, previous: previous)
+    }
+
     // MARK: - Hooks
 
     /// Sends one event to every enabled extension that declares it, in the background.
@@ -533,6 +615,7 @@ final class CargoExtensionRegistry {
             }
             if let setup = manifest.setup {
                 if let reply = try? await client.fetchSetupStatus(baseURL: baseURL, token: token) {
+                    next.setupFieldValues = reply.fieldValues
                     next.setupStatus = CargoExtensionSetupStatus(
                         completedSteps: reply.completedSteps,
                         totalSteps: setup.steps.count,
@@ -580,7 +663,8 @@ final class CargoExtensionRegistry {
         runtime[id] = next
         if previous?.manifest != next.manifest || previous?.online != next.online
             || previous?.lastError != next.lastError || previous?.jobs != next.jobs
-            || previous?.setupStatus != next.setupStatus {
+            || previous?.setupStatus != next.setupStatus || previous?.setupFieldValues != next.setupFieldValues
+            || previous?.setupResultLine != next.setupResultLine {
             onChange?()
         }
     }

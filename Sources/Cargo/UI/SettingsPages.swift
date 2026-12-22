@@ -2460,7 +2460,13 @@ final class ExtensionsPage: CargoPage {
         allowRemoteCheckbox?.isEnabled = !isClient
         let summaries = coordinator.dashboardExtensions
         let lines = summaries.map(Self.lines(for:))
-        let signature = "\(isClient)|" + zip(summaries, lines).map { "\($0.id)|\($1.joined(separator: "|"))" }.joined(separator: "\n")
+        // The resident draws a setup card per extension that declares setup. A client Mac shows the status line only.
+        let cards = Dictionary(uniqueKeysWithValues: summaries.compactMap { summary in
+            isClient ? nil : coordinator.extensionRegistry.setupCard(for: summary.id).map { (summary.id, $0) }
+        })
+        let signature = "\(isClient)|" + zip(summaries, lines).map {
+            "\($0.id)|\($1.joined(separator: "|"))|\(cards[$0.id].map { String(describing: $0) } ?? "")"
+        }.joined(separator: "\n")
         guard signature != listSignature || listStack.arrangedSubviews.isEmpty else { return }
         listSignature = signature
         for view in listStack.arrangedSubviews {
@@ -2483,10 +2489,59 @@ final class ExtensionsPage: CargoPage {
             details.spacing = 2
             let name = SettingsForm.label(text[0])
             let column = NSStackView(views: [name, details])
+            if let state = cards[summary.id] {
+                column.addArrangedSubview(makeSetupCard(extensionID: summary.id, state: state))
+            }
             column.orientation = .vertical
             column.alignment = .leading
             column.spacing = 2
             listStack.addArrangedSubview(NSStackView(views: isClient ? [column] : [column, check, remove]))
+        }
+    }
+
+    /// The setup card of one extension (ADR 0005). The extension keeps every value. Cargo sends a value
+    /// once, keeps none, and the card clears a secret field after Save.
+    private func makeSetupCard(extensionID: String, state: CargoExtensionRegistry.SetupCardState) -> CargoServiceCardView {
+        let card = CargoServiceCardView(setup: state.setup.toServiceSetup(id: extensionID, name: state.name))
+        card.update(CargoServiceCardView.Status(
+            completed: min(state.completedSteps, state.setup.steps.count),
+            testFailed: state.testFailed,
+            resultLine: state.resultLine,
+            canRemove: false,
+            isEditable: true,
+            fieldValues: state.fieldValues
+        ))
+        let urls = Dictionary(uniqueKeysWithValues: state.setup.steps.compactMap { step in
+            step.url.map { (step.id, $0) }
+        })
+        card.onAction = { [weak self] step, values in
+            guard let self else { return }
+            switch step.kind {
+            case .get, .signIn:
+                if let raw = urls[step.id], let url = URL(string: raw), url.scheme == "https" {
+                    NSWorkspace.shared.open(url)
+                }
+            case .enter:
+                run { try await self.coordinator.extensionRegistry.configureSetup(
+                    extensionID: extensionID, stepID: step.id, values: values
+                ) }
+            case .test:
+                run { try await self.coordinator.extensionRegistry.testSetup(extensionID: extensionID) }
+            }
+        }
+        return card
+    }
+
+    private func run<T>(_ work: @escaping @MainActor () async throws -> T) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await work()
+                statusLabel.stringValue = ""
+            } catch {
+                statusLabel.stringValue = error.localizedDescription
+            }
+            refresh()
         }
     }
 

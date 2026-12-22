@@ -5,7 +5,7 @@ import Foundation
 /// The token travels in it, so only the CLI token on this Mac opens the route.
 struct CargoLocalExtensionsRequest: Codable, Equatable, Sendable {
     enum Action: String, Codable, Sendable {
-        case add, remove, refresh
+        case add, remove, refresh, setupSave, setupTest
     }
 
     var action: Action
@@ -13,6 +13,9 @@ struct CargoLocalExtensionsRequest: Codable, Equatable, Sendable {
     var token: String?
     var allowNonLoopback: Bool?
     var id: String?
+    /// `setupSave` only: the step and its field values. They go to the extension and nowhere else.
+    var stepID: String?
+    var values: [String: String]?
 }
 
 /// The extension routes of the resident API (ADR 0004). Clients list, run and act. Only the
@@ -76,6 +79,16 @@ extension CargoRemoteController: CargoRemoteExtensionsProviding {
                 return [try registry.remove(id: id)]
             case .refresh:
                 return try await registry.refresh(id: request.id)
+            case .setupSave:
+                guard let id = request.id, let stepID = request.stepID, let values = request.values else {
+                    throw CargoRemoteAPIError.badRequest("Give the extension ID, the step ID and the values.")
+                }
+                try await registry.configureSetup(extensionID: id, stepID: stepID, values: values)
+                return try await registry.refresh(id: id)
+            case .setupTest:
+                guard let id = request.id else { throw CargoRemoteAPIError.badRequest("Give the extension ID.") }
+                try await registry.testSetup(extensionID: id)
+                return try await registry.refresh(id: id)
             }
         }
     }

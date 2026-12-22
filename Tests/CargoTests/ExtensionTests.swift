@@ -341,6 +341,9 @@ final class ExtensionTests: XCTestCase {
     func testCLIParsesExtensionCommands() throws {
         XCTAssertEqual(try CargoCLI.parseExtensionCommand([]), .list)
         XCTAssertEqual(try CargoCLI.parseExtensionCommand(["list"]), .list)
+        XCTAssertEqual(try CargoCLI.parseExtensionCommand(["setup-save", "demo", "enter-key"]), .setupSave(id: "demo", stepID: "enter-key"))
+        XCTAssertEqual(try CargoCLI.parseExtensionCommand(["setup-test", "demo"]), .setupTest(id: "demo"))
+        XCTAssertThrowsError(try CargoCLI.parseExtensionCommand(["setup-save", "demo"]))
         XCTAssertEqual(
             try CargoCLI.parseExtensionCommand(["add", "http://127.0.0.1:41200", "--token"]),
             .add(url: "http://127.0.0.1:41200", readsToken: true, allowNonLoopback: false)
