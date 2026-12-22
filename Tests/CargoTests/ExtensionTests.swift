@@ -277,6 +277,63 @@ final class ExtensionTests: XCTestCase {
         }
     }
 
+    func testRegistrySetupSendsOnlyDeclaredFieldsAndKeepsNoSecret() async throws {
+        let manifest = #"""
+        {"protocolVersion":1,"id":"org.example.setup","name":"Setup Demo","version":"1.0.0","capabilities":{},
+         "setup":{"steps":[
+           {"id":"enter-key","kind":"enter","title":"Paste the key","fields":[
+             {"id":"username","label":"Username","kind":"text","required":true},
+             {"id":"apiKey","label":"API key","kind":"secret","required":true}]},
+           {"id":"test","kind":"test","title":"Test"}]}}
+        """#
+        let stub = StubExtension(respond: { request in
+            switch request.path {
+            case "/manifest": return StubExtension.json(200, manifest)
+            case "/setup/status": return StubExtension.json(200, #"{"completedSteps":0}"#)
+            case "/setup/configure":
+                return StubExtension.json(200, #"{"completedSteps":1,"fieldValues":{"username":"mz00"}}"#)
+            case "/setup/test": return StubExtension.json(200, #"{"ok":false,"message":"Key refused.","completedSteps":1}"#)
+            default: return nil
+            }
+        })
+        let (server, base) = try startStub(stub)
+        defer { server.stop() }
+        let (registry, _, _) = makeRegistry()
+        _ = try await registry.register(urlString: base, token: nil, allowNonLoopback: false)
+        let id = "org.example.setup"
+
+        // A required field must be filled, a step must be an enter step, and a field that the step does not declare never leaves.
+        do {
+            try await registry.configureSetup(extensionID: id, stepID: "enter-key", values: ["username": "mz00"])
+            XCTFail("A missing required field must fail.")
+        } catch {
+            XCTAssertEqual(error as? CargoExtensionRegistryError, .invalidRequest("Enter API key."))
+        }
+        do {
+            try await registry.configureSetup(extensionID: id, stepID: "test", values: [:])
+            XCTFail("A test step takes no values.")
+        } catch {
+            XCTAssertTrue(error is CargoExtensionRegistryError)
+        }
+        try await registry.configureSetup(
+            extensionID: id, stepID: "enter-key", values: ["username": "mz00", "apiKey": "k-123", "extra": "x"]
+        )
+        let sent = try XCTUnwrap(stub.requests.last { $0.path == "/setup/configure" })
+        let body = String(decoding: sent.body, as: UTF8.self)
+        XCTAssertTrue(body.contains("apiKey") && !body.contains("extra"))
+
+        var card = try XCTUnwrap(registry.setupCard(for: id))
+        XCTAssertEqual(card.completedSteps, 1)
+        XCTAssertEqual(card.fieldValues, ["username": "mz00"])
+        XCTAssertFalse(String(describing: card).contains("k-123"))
+
+        let reply = try await registry.testSetup(extensionID: id)
+        XCTAssertFalse(reply.ok)
+        card = try XCTUnwrap(registry.setupCard(for: id))
+        XCTAssertTrue(card.testFailed)
+        XCTAssertEqual(card.resultLine, "Key refused.")
+    }
+
     func testRegistryMarksAnExtensionOfflineAndKeepsItsJobs() async throws {
         let stub = StubExtension()
         let (server, base) = try startStub(stub)
