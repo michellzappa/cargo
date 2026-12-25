@@ -13,19 +13,114 @@ public enum CargoChipStyle: Sendable {
 /// iPhone and Apple TV draw the same chips.
 public struct CargoRatingChipsView: View {
     let ratings: [CargoRating]
+    let histogram: CargoRatingHistogram?
+    let assessments: [CargoTitleAssessment]
     let style: CargoChipStyle
 
-    public init(ratings: [CargoRating], style: CargoChipStyle = .standard) {
+    public init(
+        ratings: [CargoRating],
+        histogram: CargoRatingHistogram? = nil,
+        assessments: [CargoTitleAssessment] = [],
+        style: CargoChipStyle = .standard
+    ) {
         self.ratings = ratings
+        self.histogram = histogram
+        self.assessments = assessments
         self.style = style
     }
 
     public var body: some View {
         CargoFlowLayout(spacing: style.spacing) {
+            // The histogram belongs to the IMDb score, so it follows that chip.
+            if let histogram, !ratings.contains(where: { $0.source == .imdb }) {
+                CargoRatingHistogramChip(histogram: histogram, style: style)
+            }
             ForEach(ratings) { rating in
                 CargoRatingChip(rating: rating, style: style)
+                if let histogram, rating.source == .imdb {
+                    CargoRatingHistogramChip(histogram: histogram, style: style)
+                }
+            }
+            ForEach(assessments) { assessment in
+                CargoAssessmentChip(assessment: assessment, style: style)
             }
         }
+    }
+}
+
+/// The IMDb votes per score, 1 on the left and 10 on the right. The numbers are in the
+/// tooltip (Mac) and in a popover on tap (iPhone).
+private struct CargoRatingHistogramChip: View {
+    let histogram: CargoRatingHistogram
+    let style: CargoChipStyle
+    #if os(iOS)
+    @State private var showsBreakdown = false
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        Button { showsBreakdown = true } label: { chip }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showsBreakdown) {
+                Text(histogram.helpText)
+                    .font(.callout.monospacedDigit())
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+            }
+        #else
+        chip
+        #endif
+    }
+
+    private var chip: some View {
+        let tv = style == .tv
+        return HStack(alignment: .bottom, spacing: tv ? 4 : 2) {
+            ForEach(Array(histogram.heights.enumerated()), id: \.offset) { index, height in
+                RoundedRectangle(cornerRadius: tv ? 1.5 : 0.75)
+                    .fill(index + 1 == histogram.peakScore ? Color.primary : Color.secondary)
+                    .frame(width: tv ? 7 : 3, height: max(tv ? 2 : 1, height * (tv ? 28 : 14)))
+            }
+        }
+        .frame(height: tv ? 28 : 14, alignment: .bottom)
+        .modifier(CargoSignalChipFrame(style: style))
+        .help(histogram.helpText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(histogram.accessibilityLabel)
+    }
+}
+
+private struct CargoAssessmentChip: View {
+    let assessment: CargoTitleAssessment
+    let style: CargoChipStyle
+
+    var body: some View {
+        HStack(spacing: style == .tv ? 10 : 5) {
+            Image(systemName: assessment.outcome.symbol)
+                .foregroundStyle(.secondary)
+            Text(assessment.kind.name)
+        }
+        .modifier(CargoSignalChipFrame(style: style))
+        .help(assessment.helpText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(assessment.accessibilityLabel)
+        #if os(iOS)
+        .contextMenu { Text(assessment.helpText) }
+        #endif
+    }
+}
+
+/// The capsule that a rating chip has.
+private struct CargoSignalChipFrame: ViewModifier {
+    let style: CargoChipStyle
+
+    func body(content: Content) -> some View {
+        let tv = style == .tv
+        content
+            .font(style.font)
+            .padding(.horizontal, tv ? 16 : 8)
+            .padding(.vertical, tv ? 8 : 4)
+            .background(Color.secondary.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
     }
 }
 

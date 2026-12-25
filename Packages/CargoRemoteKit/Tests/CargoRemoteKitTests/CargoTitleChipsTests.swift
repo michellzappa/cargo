@@ -163,3 +163,92 @@ final class CargoProviderChipsTests: XCTestCase {
         XCTAssertNil(decoded.link)
     }
 }
+
+final class CargoRatingHistogramTests: XCTestCase {
+    private let votes = [60, 10, 10, 20, 50, 100, 200, 240, 210, 100]
+
+    func testSummarisesTheVotes() throws {
+        let histogram = try XCTUnwrap(CargoRatingHistogram(votes: votes, rating: 7.4))
+        XCTAssertEqual(histogram.totalVotes, 1000)
+        XCTAssertEqual(histogram.peakScore, 8)
+        XCTAssertEqual(histogram.heights.max(), 1)
+        XCTAssertEqual(histogram.shareText(of: 8), "24%")
+        XCTAssertEqual(histogram.share(of: 11), 0)
+        XCTAssertEqual(histogram.breakdownLines.count, 10)
+        XCTAssertTrue(histogram.breakdownLines[0].hasPrefix("10: 10%"))
+        XCTAssertEqual(
+            histogram.accessibilityLabel,
+            "IMDb votes by score. Most voted 8, 24%. 9 or 10, 31%. 1 or 2, 7%."
+        )
+    }
+
+    func testAHigherScoreWinsATie() {
+        XCTAssertEqual(CargoRatingHistogram(votes: [5, 0, 0, 0, 0, 0, 0, 0, 0, 5], rating: nil)?.peakScore, 10)
+    }
+
+    func testRejectsBadCounts() {
+        XCTAssertNil(CargoRatingHistogram(votes: [1, 2], rating: nil))
+        XCTAssertNil(CargoRatingHistogram(votes: Array(repeating: 0, count: 10), rating: nil))
+        XCTAssertNil(CargoRatingHistogram(votes: [-1] + Array(repeating: 1, count: 9), rating: nil))
+        XCTAssertNil(CargoRatingHistogram(votes: Array(repeating: Int.max, count: 10), rating: nil))
+        XCTAssertNil(CargoRatingHistogram(votes: votes, rating: 42)?.rating)
+    }
+
+    func testPairsComeInAnyOrder() {
+        XCTAssertEqual(
+            CargoRatingHistogram(pairs: [(10, 3), (1, 2)], rating: nil)?.votes,
+            [2, 0, 0, 0, 0, 0, 0, 0, 0, 3]
+        )
+        XCTAssertNil(CargoRatingHistogram(pairs: [(11, 3)], rating: nil))
+        XCTAssertNil(CargoRatingHistogram(pairs: [(4, 3), (4, 1)], rating: nil))
+    }
+
+    func testDecodingValidates() {
+        XCTAssertThrowsError(try JSONDecoder().decode(CargoRatingHistogram.self, from: Data(#"{"votes":[1,2]}"#.utf8)))
+    }
+
+    func testReadsTheIMDbAnswer() throws {
+        let json = #"{"title":{"ratingsSummary":{"aggregateRating":8.7},"aggregateRatingsBreakdown":{"histogram":{"histogramValues":[{"rating":10,"voteCount":30},{"rating":9,"voteCount":70}]}}}}"#
+        let answer = try JSONDecoder().decode(CargoIMDbHistogramQuery.Answer.self, from: Data(json.utf8))
+        XCTAssertEqual(answer.histogram?.totalVotes, 100)
+        XCTAssertEqual(answer.histogram?.rating, 8.7)
+        let missing = try JSONDecoder().decode(CargoIMDbHistogramQuery.Answer.self, from: Data(#"{"title":null}"#.utf8))
+        XCTAssertNil(missing.histogram)
+    }
+}
+
+final class CargoTitleAssessmentTests: XCTestCase {
+    private func answer(_ rows: [(String, String)]) -> Data {
+        let bindings = rows.map {
+            #"{"assessment":{"value":"http://www.wikidata.org/entity/\#($0.0)"},"outcome":{"value":"http://www.wikidata.org/entity/\#($0.1)"}}"#
+        }
+        return Data(#"{"results":{"bindings":[\#(bindings.joined(separator: ","))]}}"#.utf8)
+    }
+
+    func testReadsKnownTestsInOrder() throws {
+        let result = try CargoWikidataAssessments.assessments(from: answer([
+            ("Q93605402", "Q105773155"), ("Q4165246", "Q105773168"),
+            ("Q1", "Q105773168"), ("Q85783379", "Q2"),
+        ]))
+        XCTAssertEqual(result.map(\.kind), [.bechdel, .vitoRusso])
+        XCTAssertEqual(result.map(\.outcome), [.passes, .fails])
+        XCTAssertTrue(result[0].helpText.hasPrefix("Passes the Bechdel test"))
+    }
+
+    func testDropsAContradiction() throws {
+        XCTAssertEqual(try CargoWikidataAssessments.assessments(from: answer([
+            ("Q4165246", "Q105773168"), ("Q4165246", "Q105773155"),
+        ])), [])
+    }
+
+    func testThrowsOnAnotherShape() {
+        XCTAssertThrowsError(try CargoWikidataAssessments.assessments(from: Data("{}".utf8)))
+    }
+
+    func testTheQueryTakesOnlyATitleID() {
+        XCTAssertEqual(CargoWikidataAssessments.query(imdbID: "tt0133093")?.contains("tt0133093"), true)
+        for bad in ["nm0000206", "tt1", "tt0133093\" }", "", "tt٠١٣٣٠٩٣"] {
+            XCTAssertNil(CargoWikidataAssessments.query(imdbID: bad), bad)
+        }
+    }
+}

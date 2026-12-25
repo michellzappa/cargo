@@ -408,6 +408,34 @@
       "refs": []
     },
     {
+      "id": "title-vote-histogram",
+      "name": "IMDb vote histogram",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoTitleEnrichment (CargoRemoteKit)",
+      "notes": "Ten bars, votes from 1 to 10, beside the IMDb rating chip. Data from IMDb GraphQL, cached 7 days.",
+      "refs": []
+    },
+    {
+      "id": "title-representation-tests",
+      "name": "Representation tests",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoTitleEnrichment (CargoRemoteKit)",
+      "notes": "Bechdel, Mako Mori and Vito Russo badges with pass or fail, only when Wikidata has the result. Cached 30 days.",
+      "refs": []
+    },
+    {
       "id": "title-where-to-watch",
       "name": "Where to watch: streaming availability in your region",
       "area": "Title page",

@@ -249,6 +249,7 @@ final class CargoCoordinator {
     }
     var discoverMetadata: [String: TMDBMetadata] = [:]
     let discoverRatingsCache = OMDBRatingsCache()
+    let titleEnrichment = TitleEnrichmentService()
     var diskUsage: PutIODiskUsage? {
         didSet { scheduleChangeNotification() }
     }

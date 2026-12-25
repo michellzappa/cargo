@@ -731,8 +731,13 @@ struct CargoTitleDetailView: View {
                         .accessibilityHidden(true)
                     }
 
-                    if !ratingChips.isEmpty {
-                        CargoRatingChipsView(ratings: ratingChips)
+                    if !ratingChips.isEmpty || presentation?.histogram != nil
+                        || presentation?.assessments.isEmpty == false {
+                        CargoRatingChipsView(
+                            ratings: ratingChips,
+                            histogram: presentation?.histogram,
+                            assessments: presentation?.assessments ?? []
+                        )
                     }
 
                     titleActions

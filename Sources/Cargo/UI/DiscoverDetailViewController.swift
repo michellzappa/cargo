@@ -518,8 +518,13 @@ final class DiscoverDetailViewController: NSViewController {
                 tmdbVotes: tmdbMetadata?.voteCount
             )
         }
-        ratingsView.rootView = CargoRatingChipsView(ratings: ratings)
-        ratingsView.isHidden = ratings.isEmpty
+        let enrichment = imdbLiteTitle?.enrichment
+        ratingsView.rootView = CargoRatingChipsView(
+            ratings: ratings,
+            histogram: enrichment?.histogram,
+            assessments: enrichment?.assessments ?? []
+        )
+        ratingsView.isHidden = ratings.isEmpty && (enrichment?.isEmpty ?? true)
     }
 
     private func rebuildDetailSections(metadata: TMDBMetadata?) {

@@ -251,8 +251,13 @@ struct CargoTVOSTitleDetailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                if !ratings.isEmpty {
-                    CargoRatingChipsView(ratings: ratings, style: .tv)
+                if !ratings.isEmpty || details?.enrichment?.isEmpty == false {
+                    CargoRatingChipsView(
+                        ratings: ratings,
+                        histogram: details?.enrichment?.histogram,
+                        assessments: details?.enrichment?.assessments ?? [],
+                        style: .tv
+                    )
                 }
                 // An owned Library title that Cargo can play skips availability.
                 if let availability, CargoTitleAvailability.showsOnTitlePage(state: model.titleState(for: item)) {

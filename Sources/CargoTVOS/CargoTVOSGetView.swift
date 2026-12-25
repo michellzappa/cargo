@@ -165,8 +165,13 @@ struct CargoTVOSGetTitleView: View {
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if !ratings.isEmpty {
-                    CargoRatingChipsView(ratings: ratings, style: .tv)
+                if !ratings.isEmpty || detail?.enrichment?.isEmpty == false {
+                    CargoRatingChipsView(
+                        ratings: ratings,
+                        histogram: detail?.enrichment?.histogram,
+                        assessments: detail?.enrichment?.assessments ?? [],
+                        style: .tv
+                    )
                 }
                 if let availability,
                    CargoTitleAvailability.showsOnTitlePage(state: model.snapshot?.titleState(for: hit.personalTitle)) {
