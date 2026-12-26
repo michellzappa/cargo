@@ -15,17 +15,20 @@ public struct CargoRatingChipsView: View {
     let ratings: [CargoRating]
     let histogram: CargoRatingHistogram?
     let assessments: [CargoTitleAssessment]
+    let awards: [CargoTitleAward]
     let style: CargoChipStyle
 
     public init(
         ratings: [CargoRating],
         histogram: CargoRatingHistogram? = nil,
         assessments: [CargoTitleAssessment] = [],
+        awards: [CargoTitleAward] = [],
         style: CargoChipStyle = .standard
     ) {
         self.ratings = ratings
         self.histogram = histogram
         self.assessments = assessments
+        self.awards = awards
         self.style = style
     }
 
@@ -43,6 +46,9 @@ public struct CargoRatingChipsView: View {
             }
             ForEach(assessments) { assessment in
                 CargoAssessmentChip(assessment: assessment, style: style)
+            }
+            if let summary = CargoTitleAward.summary(awards) {
+                CargoAwardsChip(summary: summary, style: style)
             }
         }
     }
@@ -115,6 +121,42 @@ private struct CargoAssessmentChip: View {
         #if os(iOS)
         .contextMenu { Text(assessment.helpText) }
         #endif
+    }
+}
+
+private struct CargoAwardsChip: View {
+    let summary: CargoTitleAward.Summary
+    let style: CargoChipStyle
+    #if os(iOS)
+    @State private var showsBreakdown = false
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        Button { showsBreakdown = true } label: { chip }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showsBreakdown) {
+                Text(summary.helpText)
+                    .font(.callout)
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+            }
+        #else
+        chip
+        #endif
+    }
+
+    private var chip: some View {
+        HStack(spacing: style == .tv ? 10 : 5) {
+            Image(systemName: "trophy.fill")
+                .foregroundStyle(.yellow)
+            Text(summary.label)
+                .font(style.font.weight(.semibold))
+        }
+        .modifier(CargoSignalChipFrame(style: style))
+        .help(summary.helpText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summary.accessibilityLabel)
     }
 }
 

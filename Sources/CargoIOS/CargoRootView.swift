@@ -996,18 +996,64 @@ struct CargoLibraryView: View {
                 } else if items.isEmpty {
                     if folders.isEmpty { libraryEmptyState }
                 } else {
-                    ForEach(items.filter { $0.kind != .video }) { item in
+                    let titles = items.filter { $0.kind != .video }
+                    if !titles.isEmpty {
+                        HStack(spacing: 8) {
+                            Text("Title")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("Year")
+                                .frame(width: 38, alignment: .trailing)
+                            Text("Score")
+                                .frame(width: 44, alignment: .trailing)
+                            Text("Size")
+                                .frame(width: 58, alignment: .trailing)
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    }
+                    ForEach(titles) { item in
                         Button {
                             selectedDetail = detail(for: item)
                         } label: {
-                            CargoMediaLine(
-                                title: item.title,
-                                subtitle: detail(for: item),
-                                details: row(for: item).notes,
-                                posterURL: item.metadata?.posterURL,
-                                badge: row(for: item).badge,
-                                marks: model.titleMarks(for: item.personalTitle)
-                            )
+                            HStack(spacing: 8) {
+                                CargoPosterImage(urlString: item.metadata?.posterURL, cornerRadius: 6, placeholderSize: 14)
+                                    .frame(width: 32, height: 48)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    if item.kind == .show, item.seasonCount > 0 {
+                                        Text(item.seasonCount == 1 ? "1 season" : "\(item.seasonCount) seasons")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Text((item.year ?? item.metadata?.year).map(String.init) ?? "-")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 38, alignment: .trailing)
+                                Group {
+                                    if let score = item.metadata?.rating, score > 0 {
+                                        Text(String(format: "%.1f", score))
+                                            .font(.caption.weight(.semibold).monospacedDigit())
+                                    } else {
+                                        Text("-")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(width: 44, alignment: .trailing)
+                                Text(item.sizeBytes > 0 ? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file) : "-")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .frame(width: 58, alignment: .trailing)
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .contextMenu { libraryMenu(item) }

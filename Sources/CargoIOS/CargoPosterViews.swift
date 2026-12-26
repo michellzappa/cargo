@@ -721,11 +721,13 @@ struct CargoTitleDetailView: View {
                     }
 
                     if !ratingChips.isEmpty || presentation?.histogram != nil
-                        || presentation?.assessments.isEmpty == false {
+                        || presentation?.assessments.isEmpty == false
+                        || presentation?.majorAwards.isEmpty == false {
                         CargoRatingChipsView(
                             ratings: ratingChips,
                             histogram: presentation?.histogram,
-                            assessments: presentation?.assessments ?? []
+                            assessments: presentation?.assessments ?? [],
+                            awards: presentation?.majorAwards ?? []
                         )
                     }
 

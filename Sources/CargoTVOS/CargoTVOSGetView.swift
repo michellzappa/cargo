@@ -170,6 +170,7 @@ struct CargoTVOSGetTitleView: View {
                         ratings: ratings,
                         histogram: detail?.enrichment?.histogram,
                         assessments: detail?.enrichment?.assessments ?? [],
+                        awards: detail?.enrichment?.awards ?? [],
                         style: .tv
                     )
                 }
@@ -192,10 +193,7 @@ struct CargoTVOSGetTitleView: View {
                         .lineLimit(1)
                 }
                 if let cast = detail?.cast, !cast.isEmpty {
-                    Text("With " + cast.prefix(5).map(\.name).joined(separator: ", "))
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    CargoTVOSCastStrip(members: Array(cast.prefix(6)))
                 }
                 actions
                     .padding(.top, 10)

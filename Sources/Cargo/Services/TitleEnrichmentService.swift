@@ -6,18 +6,28 @@ import Foundation
 /// next read, so it never blocks a title page.
 @MainActor
 final class TitleEnrichmentService {
+    private struct WikidataSignals: Codable, Sendable {
+        let assessments: [CargoTitleAssessment]
+        let awards: [CargoTitleAward]
+    }
+
     private let histograms = TitleEnrichmentCache<CargoRatingHistogram?>(
         fileName: "imdb-histograms.json", lifetime: 7 * 86_400
     )
-    private let assessments = TitleEnrichmentCache<[CargoTitleAssessment]>(
-        fileName: "wikidata-enrichment.json", lifetime: 30 * 86_400
+    private let wikidata = TitleEnrichmentCache<WikidataSignals>(
+        fileName: "wikidata-signals-v2.json", lifetime: 30 * 86_400
     )
 
     func enrichment(imdbID: String, timeout: TimeInterval) async -> CargoTitleEnrichment? {
         guard CargoWikidataAssessments.isIMDbTitleID(imdbID) else { return nil }
         async let histogram = histogram(imdbID: imdbID, timeout: timeout)
-        async let results = assessments(imdbID: imdbID, timeout: timeout)
-        let enrichment = CargoTitleEnrichment(histogram: await histogram, assessments: await results)
+        async let signals = wikidataSignals(imdbID: imdbID, timeout: timeout)
+        let fetched = await signals
+        let enrichment = CargoTitleEnrichment(
+            histogram: await histogram,
+            assessments: fetched?.assessments,
+            awards: fetched?.awards
+        )
         return enrichment.isEmpty ? nil : enrichment
     }
 
@@ -36,8 +46,8 @@ final class TitleEnrichmentService {
         }
     }
 
-    private func assessments(imdbID: String, timeout: TimeInterval) async -> [CargoTitleAssessment]? {
-        if let cached = assessments.value(for: imdbID) { return cached }
+    private func wikidataSignals(imdbID: String, timeout: TimeInterval) async -> WikidataSignals? {
+        if let cached = wikidata.value(for: imdbID) { return cached }
         guard let query = CargoWikidataAssessments.query(imdbID: imdbID),
               var components = URLComponents(string: "https://query.wikidata.org/sparql") else { return nil }
         components.queryItems = [URLQueryItem(name: "query", value: query)]
@@ -48,9 +58,10 @@ final class TitleEnrichmentService {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            let results = try CargoWikidataAssessments.assessments(from: data)
-            assessments.store(results, for: imdbID)
-            return results
+            let parsed = try CargoWikidataAssessments.signals(from: data)
+            let result = WikidataSignals(assessments: parsed.assessments, awards: parsed.awards)
+            wikidata.store(result, for: imdbID)
+            return result
         } catch {
             return nil
         }

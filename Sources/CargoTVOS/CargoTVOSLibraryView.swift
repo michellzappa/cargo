@@ -121,6 +121,12 @@ private enum CargoTVOSLibrarySort: String, CaseIterable, Identifiable {
     var label: String { self == .title ? "Title" : "Date Added" }
 }
 
+private enum CargoTVOSLibraryViewMode: String, CaseIterable, Identifiable {
+    case grid, list
+    var id: String { rawValue }
+    var label: String { self == .grid ? "Grid" : "List" }
+}
+
 /// Which part of the Library a tab shows. Movies and TV Shows are the built-in shelves.
 enum CargoTVOSLibraryScope: Hashable {
     case movies, shows
@@ -132,6 +138,7 @@ struct CargoTVOSLibraryGridView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let scope: CargoTVOSLibraryScope
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .added
+    @AppStorage("libraryViewMode") private var viewMode: CargoTVOSLibraryViewMode = .grid
 
     private var items: [CargoRemoteLibraryItem] {
         let source = sort == .title ? model.libraryItems : model.recentlyAdded
@@ -175,6 +182,13 @@ struct CargoTVOSLibraryGridView: View {
                         Spacer()
                         CargoTVOSRefreshButton()
                             .cargoSecondaryButtonStyle()
+                        if !isVideoShelf {
+                            Picker("View", selection: $viewMode) {
+                                ForEach(CargoTVOSLibraryViewMode.allCases) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 280)
+                        }
                         if isVideoShelf {
                             // A video shelf has its own sort bar above the video grid.
                             EmptyView()
@@ -187,7 +201,7 @@ struct CargoTVOSLibraryGridView: View {
                                 ForEach(CargoTVOSLibrarySort.allCases) { Text($0.label).tag($0) }
                             }
                             .pickerStyle(.segmented)
-                            .frame(maxWidth: 560)
+                            .frame(maxWidth: 440)
                         }
                     }
                     .focusSection()
@@ -203,8 +217,14 @@ struct CargoTVOSLibraryGridView: View {
                         let level = CargoShelfFolders.listing(items, at: "") { $0.shelfFolders }
                         CargoTVOSFolderGrid(shelfID: id, folders: level.folders)
                         if !level.items.isEmpty {
-                            CargoTVOSPosterGrid(items: level.items)
+                            if viewMode == .list {
+                                CargoTVOSLibraryList(items: level.items)
+                            } else {
+                                CargoTVOSPosterGrid(items: level.items)
+                            }
                         }
+                    } else if viewMode == .list && !isVideoShelf {
+                        CargoTVOSLibraryList(items: items)
                     } else {
                         CargoTVOSPosterGrid(items: items)
                     }
@@ -215,6 +235,108 @@ struct CargoTVOSLibraryGridView: View {
             .cargoScreenBackground()
             .cargoFocusMemory(firstID: items.first?.id)
             .cargoTitleDestination()
+        }
+    }
+}
+
+// MARK: Library list view
+
+/// Columned Library list view on Apple TV: mini poster + Title, Year, Rating, Size, and Added date.
+struct CargoTVOSLibraryList: View {
+    let items: [CargoRemoteLibraryItem]
+
+    private static let sizeFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowedUnits = [.useGB, .useMB]
+        return formatter
+    }()
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM yyyy"
+        return formatter
+    }()
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 24) {
+                Color.clear.frame(width: 48, height: 1)
+                Text("Title")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Year")
+                    .frame(width: 96, alignment: .trailing)
+                Text("Rating")
+                    .frame(width: 112, alignment: .trailing)
+                Text("Size")
+                    .frame(width: 140, alignment: .trailing)
+                Text("Added")
+                    .frame(width: 150, alignment: .trailing)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 24)
+
+            ForEach(items) { item in
+                NavigationLink(value: CargoTVOSTitleRoute(itemID: item.id)) {
+                    HStack(spacing: 24) {
+                        CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
+                            .frame(width: 48, height: 72)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                                .font(.callout.weight(.semibold))
+                                .lineLimit(1)
+                            if item.kind == .show, item.seasonCount > 0 {
+                                Text(item.seasonCount == 1 ? "1 season" : "\(item.seasonCount) seasons")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Text((item.year ?? item.metadata?.year).map(String.init) ?? "-")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 96, alignment: .trailing)
+
+                        ratingCell(item.metadata?.rating)
+                            .frame(width: 112, alignment: .trailing)
+
+                        Text(item.sizeBytes > 0 ? Self.sizeFormatter.string(fromByteCount: item.sizeBytes) : "-")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 140, alignment: .trailing)
+
+                        Text(Self.dateFormatter.string(from: item.addedAt))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 150, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.card)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ratingCell(_ rating: Double?) -> some View {
+        if let rating, rating > 0 {
+            HStack(spacing: 6) {
+                Image(systemName: "star.fill")
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
+                Text(String(format: "%.1f", rating))
+                    .font(.callout.weight(.semibold).monospacedDigit())
+            }
+        } else {
+            Text("-")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 }

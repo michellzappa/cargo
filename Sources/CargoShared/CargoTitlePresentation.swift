@@ -20,6 +20,7 @@ struct CargoTitlePresentation: Equatable, Sendable {
     let ratings: [CargoRating]
     let histogram: CargoRatingHistogram?
     let assessments: [CargoTitleAssessment]
+    let majorAwards: [CargoTitleAward]
     let awards: String?
     let genreOptions: [CargoIMDbLiteGenre]
     let creditSections: [CargoTitleCreditSection]
@@ -41,6 +42,7 @@ struct CargoTitlePresentation: Equatable, Sendable {
         self.ratings = CargoTitleRatings.ratings(for: title)
         self.histogram = title.enrichment?.histogram
         self.assessments = title.enrichment?.assessments ?? []
+        self.majorAwards = title.enrichment?.awards ?? []
         self.awards = Self.trimmedNonEmpty(title.awards)
         var genreIDs = Set<Int>()
         self.genreOptions = (title.genreOptions ?? []).filter { genreIDs.insert($0.id).inserted }

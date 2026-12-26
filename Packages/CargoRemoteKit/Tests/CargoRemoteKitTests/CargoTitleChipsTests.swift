@@ -251,4 +251,23 @@ final class CargoTitleAssessmentTests: XCTestCase {
             XCTAssertNil(CargoWikidataAssessments.query(imdbID: bad), bad)
         }
     }
+
+    func testReadsAwardsAndSummarises() throws {
+        let json = """
+        {"results":{"bindings":[
+          {"assessment":{"value":"http://www.wikidata.org/entity/Q4165246"},"outcome":{"value":"http://www.wikidata.org/entity/Q105773168"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q102427"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q103360"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q179808"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q999999"}}
+        ]}}
+        """
+        let signals = try CargoWikidataAssessments.signals(from: Data(json.utf8))
+        XCTAssertEqual(signals.assessments, [CargoTitleAssessment(kind: .bechdel, outcome: .passes)])
+        XCTAssertEqual(signals.awards.map(\.kind), [.oscarBestPicture, .oscarBestDirector, .palmeDor])
+        let summary = try XCTUnwrap(CargoTitleAward.summary(signals.awards))
+        XCTAssertEqual(summary.label, "2 Oscars · Palme d'Or")
+        XCTAssertTrue(summary.helpText.contains("Oscar: Best Picture"))
+        XCTAssertTrue(summary.helpText.contains("Palme d'Or"))
+    }
 }
