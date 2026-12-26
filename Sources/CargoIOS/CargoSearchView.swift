@@ -31,13 +31,13 @@ struct CargoSearchView: View {
     @State private var query = ""
     @State private var scope: Scope = .titles
     @State private var titleHits: [CargoIMDbLiteSearchHit] = []
-    @State private var peopleHits: [CargoIMDbLitePersonHit] = []
+    @State private var peopleHits: [CargoIMDbLitePersonSummary] = []
     @State private var companyHits: [CargoIMDbLiteCompany] = []
     @State private var youtubeHits: [CargoYouTubeResultRow] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var selectedDetail: CargoTitleDetail?
-    @State private var selectedVideo: CargoYouTubeResultRow?
+    @State private var selectedVideoID: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var recentQueries: [String] = UserDefaults.standard.stringArray(forKey: "cargo.ios.recentSearches") ?? []
 
@@ -91,7 +91,7 @@ struct CargoSearchView: View {
         }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: scope.prompt)
+        .searchable(text: $query, prompt: Text(scope.prompt))
         .onSubmit(of: .search) {
             recordRecent(trimmedQuery)
             runSearch(immediate: true)
@@ -119,22 +119,8 @@ struct CargoSearchView: View {
                 }
             }
         }
-        .navigationDestination(for: CargoIMDbLitePersonHit.self) { person in
-            CargoIMDbLitePersonView(personID: person.id, name: person.name)
-        }
-        .navigationDestination(for: CargoIMDbLiteCompany.self) { company in
-            CargoSearchCompanyTitlesView(company: company)
-        }
-        .navigationDestination(item: $selectedVideo) { video in
-            CargoYouTubeVideoPageView(
-                videoID: video.videoID,
-                title: video.title,
-                channel: video.channel,
-                channelID: video.channelID,
-                durationSeconds: video.durationSeconds,
-                publishedAt: video.publishedAt,
-                thumbnailURL: video.thumbnailURL
-            )
+        .navigationDestination(item: $selectedVideoID) { videoID in
+            CargoYouTubeVideoPage(videoID: videoID)
         }
     }
 
@@ -325,7 +311,9 @@ struct CargoSearchView: View {
         case .people:
             if !peopleHits.isEmpty {
                 ForEach(peopleHits) { person in
-                    NavigationLink(value: person) {
+                    NavigationLink {
+                        CargoIMDbLitePersonView(personID: person.id, name: person.name)
+                    } label: {
                         HStack(spacing: 12) {
                             CargoPosterImage(
                                 urlString: person.profileURL,
@@ -364,7 +352,9 @@ struct CargoSearchView: View {
         case .companies:
             if !companyHits.isEmpty {
                 ForEach(companyHits) { company in
-                    NavigationLink(value: company) {
+                    NavigationLink {
+                        CargoSearchCompanyTitlesView(company: company)
+                    } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "building.2")
                                 .foregroundStyle(.secondary)
@@ -398,11 +388,11 @@ struct CargoSearchView: View {
             if !youtubeHits.isEmpty {
                 ForEach(youtubeHits) { video in
                     Button {
-                        selectedVideo = video
+                        selectedVideoID = video.videoID
                     } label: {
                         HStack(spacing: 12) {
                             CargoPosterImage(
-                                urlString: video.thumbnailURL,
+                                urlString: video.thumbnailURL?.absoluteString,
                                 cornerRadius: 8,
                                 aspect: 16.0 / 9.0,
                                 placeholderSymbol: "play.rectangle",

@@ -176,11 +176,11 @@ private enum CargoCompactRootTab: Hashable {
 }
 
 private struct CargoOpenSettingsHubKey: EnvironmentKey {
-    static let defaultValue: () -> Void = {}
+    static let defaultValue: @MainActor @Sendable () -> Void = {}
 }
 
 extension EnvironmentValues {
-    var cargoOpenSettingsHub: () -> Void {
+    var cargoOpenSettingsHub: @MainActor @Sendable () -> Void {
         get { self[CargoOpenSettingsHubKey.self] }
         set { self[CargoOpenSettingsHubKey.self] = newValue }
     }
