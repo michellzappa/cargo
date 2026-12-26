@@ -206,8 +206,8 @@ private enum CargoTVOSLibrarySort: String, CaseIterable, Identifiable {
             return items
         case .rating:
             return items.sorted { a, b in
-                let ra = a.enrichment?.histogram?.rating ?? a.metadata?.rating ?? -1
-                let rb = b.enrichment?.histogram?.rating ?? b.metadata?.rating ?? -1
+                let ra = a.metadata?.enrichment?.histogram?.rating ?? a.metadata?.rating ?? -1
+                let rb = b.metadata?.enrichment?.histogram?.rating ?? b.metadata?.rating ?? -1
                 if ra != rb { return ra > rb }
                 return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
             }
