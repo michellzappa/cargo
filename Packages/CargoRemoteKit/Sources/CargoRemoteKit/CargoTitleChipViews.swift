@@ -570,6 +570,9 @@ public struct CargoEpisodeHeatmapView: View {
     let heatmap: CargoEpisodeHeatmap
     let seasonYears: [Int: String]
     let style: CargoChipStyle
+    #if os(iOS)
+    @State private var selectedEpisode: CargoEpisodeHeatmap.Episode?
+    #endif
 
     public init(
         heatmap: CargoEpisodeHeatmap,
@@ -634,11 +637,32 @@ public struct CargoEpisodeHeatmapView: View {
                                 .frame(width: labelW, alignment: .trailing)
                             ForEach(seasons, id: \.self) { season in
                                 if let item = lookup["\(season)-\(ep)"] {
+                                    #if os(iOS)
+                                    Button {
+                                        selectedEpisode = item
+                                    } label: {
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            .fill(background(for: item.band))
+                                            .frame(width: cellW, height: cellH)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .popover(isPresented: Binding(
+                                        get: { selectedEpisode?.id == item.id },
+                                        set: { if !$0 && selectedEpisode?.id == item.id { selectedEpisode = nil } }
+                                    )) {
+                                        Text(item.helpText)
+                                            .font(.callout)
+                                            .padding()
+                                            .presentationCompactAdaptation(.popover)
+                                    }
+                                    .accessibilityLabel(item.helpText)
+                                    #else
                                     RoundedRectangle(cornerRadius: tv ? 5 : 3, style: .continuous)
                                         .fill(background(for: item.band))
                                         .frame(width: cellW, height: cellH)
                                         .help(item.helpText)
                                         .accessibilityLabel(item.helpText)
+                                    #endif
                                 } else {
                                     Color.clear.frame(width: cellW, height: cellH)
                                 }

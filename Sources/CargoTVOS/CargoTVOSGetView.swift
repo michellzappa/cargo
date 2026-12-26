@@ -219,7 +219,10 @@ struct CargoTVOSGetTitleView: View {
         var parts: [String] = [hit.mediaType.noun]
         if let year = hit.year { parts.append(String(year)) }
         if hit.mediaType == .movie {
-            if let minutes = detail?.runtimeMinutes, minutes > 0 { parts.append(CargoTitleFacts.runtime(minutes: minutes)) }
+            if let minutes = detail?.runtimeMinutes, minutes > 0 {
+                parts.append(CargoTitleFacts.runtime(minutes: minutes))
+                if let ends = CargoTitleFacts.endsAt(minutes: minutes) { parts.append(ends) }
+            }
         } else {
             if let seasons = detail?.seasons, seasons > 1 { parts.append("\(seasons) seasons") }
             if let status = CargoSeriesStatus(tmdbStatus: detail?.status) { parts.append(status.label) }

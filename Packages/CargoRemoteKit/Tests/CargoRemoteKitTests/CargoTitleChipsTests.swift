@@ -347,4 +347,13 @@ final class CargoSeasonYearTests: XCTestCase {
         XCTAssertNil(summaries[2].airYear)
         XCTAssertEqual(CargoIMDbLiteSeasonSummary.seasonYears(from: summaries), [1: "2024", 2: "2026"])
     }
+
+    func testEndsAtFormatsFinishClockTime() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000) // 2023-11-14 22:13:20 UTC
+        let tz = TimeZone(secondsFromGMT: 0)!
+        let locale = Locale(identifier: "en_GB")
+        XCTAssertEqual(CargoTitleFacts.endsAt(minutes: 107, now: base, locale: locale, timeZone: tz), "Ends at 00:00")
+        XCTAssertEqual(CargoTitleFacts.endsAt(minutes: 107, remainingSeconds: 1800, now: base, locale: locale, timeZone: tz), "Ends at 22:43")
+        XCTAssertNil(CargoTitleFacts.endsAt(minutes: 0, now: base, locale: locale, timeZone: tz))
+    }
 }

@@ -738,8 +738,11 @@ struct CargoTitleDetailView: View {
                         }
 
                         if let factPills = presentation?.factPills, !factPills.isEmpty {
+                            let isMovie = enrichment?.mediaType.caseInsensitiveCompare("tv") != .orderedSame
+                            let ends = isMovie ? CargoTitleFacts.endsAt(minutes: enrichment?.runtimeMinutes) : nil
+                            let facts = (ends.map { factPills + [$0] } ?? factPills).joined(separator: " · ")
                             HStack(spacing: 8) {
-                                Text(factPills.joined(separator: " · "))
+                                Text(facts)
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)

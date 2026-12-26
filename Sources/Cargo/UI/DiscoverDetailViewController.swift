@@ -925,7 +925,9 @@ final class DiscoverDetailViewController: NSViewController {
         }
 
         if !presentation.factPills.isEmpty {
-            metadataLabel.stringValue = (presentation.factPills + [seed.context].compactMap { $0 })
+            let isMovie = loaded.mediaType.caseInsensitiveCompare("tv") != .orderedSame
+            let ends = isMovie ? CargoTitleFacts.endsAt(minutes: loaded.runtimeMinutes) : nil
+            metadataLabel.stringValue = (presentation.factPills + [ends, seed.context].compactMap { $0 })
                 .joined(separator: "  ·  ")
         }
 
