@@ -998,15 +998,15 @@ struct CargoLibraryView: View {
                 } else {
                     let titles = items.filter { $0.kind != .video }
                     if !titles.isEmpty {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             Text("Title")
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("Year")
-                                .frame(width: 38, alignment: .trailing)
-                            Text("Score")
-                                .frame(width: 44, alignment: .trailing)
-                            Text("Size")
-                                .frame(width: 58, alignment: .trailing)
+                            Text("Lang")
+                                .frame(width: 30, alignment: .center)
+                            Text("IMDb")
+                                .frame(width: 84, alignment: .leading)
+                            Text("Bechdel")
+                                .frame(width: 44, alignment: .center)
                         }
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -1016,42 +1016,54 @@ struct CargoLibraryView: View {
                         Button {
                             selectedDetail = detail(for: item)
                         } label: {
-                            HStack(spacing: 8) {
+                            HStack(spacing: 6) {
                                 CargoPosterImage(urlString: item.metadata?.posterURL, cornerRadius: 6, placeholderSize: 14)
-                                    .frame(width: 32, height: 48)
+                                    .frame(width: 30, height: 45)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.title)
                                         .font(.subheadline.weight(.medium))
                                         .lineLimit(1)
-                                    if item.kind == .show, item.seasonCount > 0 {
-                                        Text(item.seasonCount == 1 ? "1 season" : "\(item.seasonCount) seasons")
-                                            .font(.caption2)
+                                    if let year = item.year ?? item.metadata?.year {
+                                        Text(String(year))
+                                            .font(.caption2.monospacedDigit())
                                             .foregroundStyle(.secondary)
-                                            .lineLimit(1)
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Text((item.year ?? item.metadata?.year).map(String.init) ?? "-")
-                                    .font(.caption.monospacedDigit())
+                                Text(item.metadata?.originalLanguage?.uppercased() ?? "-")
+                                    .font(.caption2.weight(.medium))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 38, alignment: .trailing)
-                                Group {
-                                    if let score = item.metadata?.rating, score > 0 {
+                                    .frame(width: 30, alignment: .center)
+                                HStack(spacing: 4) {
+                                    let histogram = item.metadata?.enrichment?.histogram
+                                    let score = histogram?.rating ?? item.metadata?.rating
+                                    if let score, score > 0 {
                                         Text(String(format: "%.1f", score))
                                             .font(.caption.weight(.semibold).monospacedDigit())
+                                            .frame(width: 24, alignment: .leading)
+                                    } else {
+                                        Text("-")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 24, alignment: .leading)
+                                    }
+                                    if let histogram {
+                                        CargoHistogramBars(histogram: histogram, style: .standard)
+                                    }
+                                }
+                                .frame(width: 84, alignment: .leading)
+                                Group {
+                                    if let bechdel = item.metadata?.enrichment?.assessments?.first(where: { $0.kind == .bechdel }) {
+                                        Image(systemName: bechdel.outcome.symbol)
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(bechdel.outcome == .passes ? .green : .secondary)
                                     } else {
                                         Text("-")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                                .frame(width: 44, alignment: .trailing)
-                                Text(item.sizeBytes > 0 ? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file) : "-")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                    .frame(width: 58, alignment: .trailing)
+                                .frame(width: 44, alignment: .center)
                             }
                             .contentShape(Rectangle())
                         }

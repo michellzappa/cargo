@@ -6,4 +6,4 @@ platforms: [mac, ios, tv]
 refs: []
 ---
 
-**Major awards, Apple TV cast faces, and columned Library lists.** Title pages show a gold trophy pill for Oscars and major festival prizes from Wikidata. Apple TV title pages show circular cast portraits in place of a text list, and the Library on Apple TV and iPhone now offers a columned List view with Year, Score, Size, and Added date.
+**Major awards, Apple TV cast faces, and columned Library lists.** Title pages show a gold trophy pill for Oscars and major festival prizes from Wikidata. Apple TV title pages show circular cast portraits in place of a text list, and the Library on Apple TV and iPhone now offers a columned List view with Language, IMDb distribution, and Bechdel status.

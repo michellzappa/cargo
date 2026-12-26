@@ -27,6 +27,8 @@ struct TMDBMetadata: Codable, Sendable, Equatable {
     var lastEpisodeToAir: TMDBEpisodeSchedule? = nil
     /// TMDB genre IDs. Nil on copies saved before Cargo read them.
     var genreIDs: [Int]? = nil
+    /// ISO 639-1 original language code from TMDB (e.g. "en", "ja"). Nil on older cached copies.
+    var originalLanguage: String? = nil
     /// The episodes of the season of `nextEpisodeToAir`, from that episode on, for a followed series. The schedule
     /// refresh fills it; the Following calendar and the calendar feed read it. Nil when nothing is scheduled.
     var upcomingEpisodes: [TMDBEpisodeSchedule]? = nil
@@ -1000,6 +1002,7 @@ struct TMDBClient: Sendable {
             showStatus: show.status,
             nextEpisodeToAir: show.nextEpisodeToAir,
             lastEpisodeToAir: show.lastEpisodeToAir,
+            originalLanguage: show.originalLanguage,
             fetchedAt: Date()
         )
     }
@@ -1084,6 +1087,7 @@ struct TMDBClient: Sendable {
             nextEpisodeToAir: show?.nextEpisodeToAir,
             lastEpisodeToAir: show?.lastEpisodeToAir,
             genreIDs: result.genreIDs,
+            originalLanguage: result.originalLanguage ?? show?.originalLanguage,
             fetchedAt: Date()
         )
     }
@@ -1139,9 +1143,11 @@ struct TMDBClient: Sendable {
         let character: String?
         let job: String?
         let genreIDs: [Int]?
+        let originalLanguage: String?
         enum CodingKeys: String, CodingKey {
             case id, title, name, overview, adult, character, job
             case genreIDs = "genre_ids"
+            case originalLanguage = "original_language"
             case mediaType = "media_type"
             case originalTitle = "original_title"
             case originalName = "original_name"
@@ -1179,11 +1185,13 @@ struct TMDBClient: Sendable {
         let voteAverage: Double?
         let voteCount: Int?
         let status: String?
+        let originalLanguage: String?
         let seasons: [Season]
         let nextEpisodeToAir: TMDBEpisodeSchedule?
         let lastEpisodeToAir: TMDBEpisodeSchedule?
         enum CodingKeys: String, CodingKey {
             case name, overview, status, seasons
+            case originalLanguage = "original_language"
             case firstAirDate = "first_air_date"
             case posterPath = "poster_path"
             case voteAverage = "vote_average"

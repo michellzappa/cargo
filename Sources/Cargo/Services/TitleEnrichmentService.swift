@@ -18,6 +18,18 @@ final class TitleEnrichmentService {
         fileName: "wikidata-signals-v2.json", lifetime: 30 * 86_400
     )
 
+    func cachedEnrichment(imdbID: String) -> CargoTitleEnrichment? {
+        guard CargoWikidataAssessments.isIMDbTitleID(imdbID) else { return nil }
+        let cachedHistogram = histograms.value(for: imdbID) ?? nil
+        let cachedWikidata = wikidata.value(for: imdbID)
+        let enrichment = CargoTitleEnrichment(
+            histogram: cachedHistogram,
+            assessments: cachedWikidata?.assessments,
+            awards: cachedWikidata?.awards
+        )
+        return enrichment.isEmpty ? nil : enrichment
+    }
+
     func enrichment(imdbID: String, timeout: TimeInterval) async -> CargoTitleEnrichment? {
         guard CargoWikidataAssessments.isIMDbTitleID(imdbID) else { return nil }
         async let histogram = histogram(imdbID: imdbID, timeout: timeout)

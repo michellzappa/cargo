@@ -241,22 +241,9 @@ struct CargoTVOSLibraryGridView: View {
 
 // MARK: Library list view
 
-/// Columned Library list view on Apple TV: mini poster + Title, Year, Rating, Size, and Added date.
+/// Columned Library list view on Apple TV: mini poster + Title, Year, Language, IMDb distribution, and Bechdel.
 struct CargoTVOSLibraryList: View {
     let items: [CargoRemoteLibraryItem]
-
-    private static let sizeFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowedUnits = [.useGB, .useMB]
-        return formatter
-    }()
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM yyyy"
-        return formatter
-    }()
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
@@ -265,13 +252,13 @@ struct CargoTVOSLibraryList: View {
                 Text("Title")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("Year")
-                    .frame(width: 96, alignment: .trailing)
-                Text("Rating")
-                    .frame(width: 112, alignment: .trailing)
-                Text("Size")
-                    .frame(width: 140, alignment: .trailing)
-                Text("Added")
-                    .frame(width: 150, alignment: .trailing)
+                    .frame(width: 84, alignment: .trailing)
+                Text("Language")
+                    .frame(width: 150, alignment: .leading)
+                Text("IMDb")
+                    .frame(width: 210, alignment: .leading)
+                Text("Bechdel")
+                    .frame(width: 110, alignment: .center)
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -300,20 +287,19 @@ struct CargoTVOSLibraryList: View {
                         Text((item.year ?? item.metadata?.year).map(String.init) ?? "-")
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .frame(width: 96, alignment: .trailing)
+                            .frame(width: 84, alignment: .trailing)
 
-                        ratingCell(item.metadata?.rating)
-                            .frame(width: 112, alignment: .trailing)
-
-                        Text(item.sizeBytes > 0 ? Self.sizeFormatter.string(fromByteCount: item.sizeBytes) : "-")
-                            .font(.callout.monospacedDigit())
+                        Text(item.metadata?.originalLanguage.map(CargoTitleFacts.languageName) ?? "-")
+                            .font(.callout)
                             .foregroundStyle(.secondary)
-                            .frame(width: 140, alignment: .trailing)
+                            .lineLimit(1)
+                            .frame(width: 150, alignment: .leading)
 
-                        Text(Self.dateFormatter.string(from: item.addedAt))
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 150, alignment: .trailing)
+                        imdbCell(item)
+                            .frame(width: 210, alignment: .leading)
+
+                        bechdelCell(item)
+                            .frame(width: 110, alignment: .center)
                     }
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
@@ -324,15 +310,34 @@ struct CargoTVOSLibraryList: View {
     }
 
     @ViewBuilder
-    private func ratingCell(_ rating: Double?) -> some View {
-        if let rating, rating > 0 {
-            HStack(spacing: 6) {
-                Image(systemName: "star.fill")
-                    .font(.caption)
-                    .foregroundStyle(.yellow)
-                Text(String(format: "%.1f", rating))
-                    .font(.callout.weight(.semibold).monospacedDigit())
+    private func imdbCell(_ item: CargoRemoteLibraryItem) -> some View {
+        let histogram = item.metadata?.enrichment?.histogram
+        let score = histogram?.rating ?? item.metadata?.rating
+        if score != nil || histogram != nil {
+            HStack(spacing: 12) {
+                if let score, score > 0 {
+                    Text(String(format: "%.1f", score))
+                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .frame(width: 48, alignment: .leading)
+                }
+                if let histogram {
+                    CargoHistogramBars(histogram: histogram, style: .tv)
+                }
             }
+        } else {
+            Text("-")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func bechdelCell(_ item: CargoRemoteLibraryItem) -> some View {
+        if let bechdel = item.metadata?.enrichment?.assessments?.first(where: { $0.kind == .bechdel }) {
+            Image(systemName: bechdel.outcome.symbol)
+                .font(.callout.weight(.bold))
+                .foregroundStyle(bechdel.outcome == .passes ? .green : .secondary)
+                .accessibilityLabel(bechdel.accessibilityLabel)
         } else {
             Text("-")
                 .font(.callout)

@@ -446,9 +446,14 @@ final class CargoRemoteController: CargoRemoteControlling {
                     posterURL: presentation.posterURL
                 )
             },
-            library: state.libraryItems.map {
-                CargoRemoteLibraryItem(
-                    $0, metadata: state.metadata[$0.id], manualMatch: state.metadataOverrides[$0.id] != nil
+            library: state.libraryItems.map { item in
+                let meta = state.metadata[item.id]
+                let cached = meta?.imdbID.flatMap { coordinator.titleEnrichment.cachedEnrichment(imdbID: $0) }
+                return CargoRemoteLibraryItem(
+                    item,
+                    metadata: meta,
+                    enrichment: cached,
+                    manualMatch: state.metadataOverrides[item.id] != nil
                 )
             },
             shelves: state.settings.shelves,

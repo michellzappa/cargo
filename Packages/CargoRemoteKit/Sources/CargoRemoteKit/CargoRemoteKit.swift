@@ -314,6 +314,10 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
     public let episodeCounts: [Int: Int]
     /// TMDB's series status, such as "Returning Series" or "Ended". Nil for movies and older residents.
     public let showStatus: String?
+    /// ISO 639-1 original language code from TMDB, such as "en" or "ja". Nil on older snapshots.
+    public let originalLanguage: String?
+    /// Cached IMDb vote histogram, Bechdel result and major awards, when the resident has them.
+    public let enrichment: CargoTitleEnrichment?
 
     public init(
         tmdbID: Int,
@@ -325,9 +329,13 @@ public struct CargoRemoteTitleMetadata: Codable, Equatable, Sendable {
         rating: Double?,
         externalURL: String,
         episodeCounts: [Int: Int],
-        showStatus: String? = nil
+        showStatus: String? = nil,
+        originalLanguage: String? = nil,
+        enrichment: CargoTitleEnrichment? = nil
     ) {
         self.showStatus = showStatus
+        self.originalLanguage = originalLanguage
+        self.enrichment = enrichment
         self.tmdbID = tmdbID
         self.imdbID = imdbID
         self.mediaType = mediaType

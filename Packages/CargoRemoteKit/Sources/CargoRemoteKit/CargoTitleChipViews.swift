@@ -55,11 +55,16 @@ public struct CargoRatingChipsView: View {
 }
 
 /// The ten bars of an IMDb vote histogram, 1 on the left and 10 on the right.
-private struct CargoHistogramBars: View {
+public struct CargoHistogramBars: View {
     let histogram: CargoRatingHistogram
     let style: CargoChipStyle
 
-    var body: some View {
+    public init(histogram: CargoRatingHistogram, style: CargoChipStyle = .standard) {
+        self.histogram = histogram
+        self.style = style
+    }
+
+    public var body: some View {
         let tv = style == .tv
         HStack(alignment: .bottom, spacing: tv ? 4 : 2) {
             ForEach(Array(histogram.heights.enumerated()), id: \.offset) { index, height in
