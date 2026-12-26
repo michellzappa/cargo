@@ -79,6 +79,7 @@ final class DiscoverDetailViewController: NSViewController {
     private let metadataLabel = Theme.label(style: .body, color: .secondaryLabelColor, wraps: true)
     /// One chip per rating source, from `CargoTitleRatings`.
     private let ratingsView = NSHostingView(rootView: CargoRatingChipsView(ratings: []))
+    private let heroHeatmapView = NSHostingView(rootView: AnyView(EmptyView()))
     private let genreLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
     private let overviewLabel = Theme.label(style: .body, wraps: true)
     private let awardsLabel = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
@@ -374,12 +375,24 @@ final class DiscoverDetailViewController: NSViewController {
         factsSkeleton.widthAnchor.constraint(equalTo: copyStack.widthAnchor).isActive = true
         synopsisSkeleton.widthAnchor.constraint(equalTo: copyStack.widthAnchor).isActive = true
 
-        heroCard.addSubview(copyStack)
+        heroHeatmapView.isHidden = true
+        heroHeatmapView.translatesAutoresizingMaskIntoConstraints = false
+        heroHeatmapView.setContentHuggingPriority(.required, for: .horizontal)
+        heroHeatmapView.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let heroSplit = NSStackView(views: [copyStack, heroHeatmapView])
+        heroSplit.orientation = .horizontal
+        heroSplit.alignment = .top
+        heroSplit.distribution = .fill
+        heroSplit.spacing = 16
+        heroSplit.translatesAutoresizingMaskIntoConstraints = false
+
+        heroCard.addSubview(heroSplit)
         NSLayoutConstraint.activate([
-            copyStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 16),
-            copyStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -16),
-            copyStack.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 14),
-            copyStack.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: -14)
+            heroSplit.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 16),
+            heroSplit.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -16),
+            heroSplit.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 14),
+            heroSplit.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: -14)
         ])
     }
 
@@ -449,7 +462,8 @@ final class DiscoverDetailViewController: NSViewController {
                 tmdbMetadata = metadata
                 apply(seed: seed, metadata: metadata)
                 loadRatings()
-                statusLabel.stringValue = "Metadata provided by TMDB."
+                statusLabel.stringValue = ""
+                statusLabel.isHidden = true
             } catch {
                 statusLabel.stringValue = "Showing Chill catalog data · TMDB lookup failed: \(error.localizedDescription)"
             }
@@ -545,21 +559,23 @@ final class DiscoverDetailViewController: NSViewController {
             sectionsStack.addArrangedSubview(chips)
         }
 
-        // A movie in the Library shows its file name and media format in one pill row (#275, #531).
+        // A movie in the Library shows quiet format tags here; the raw filename sits in Details below.
         let libraryItem = matchingLibraryItem(metadata: metadata)
         if let libraryItem, libraryItem.kind != .show,
-           let fileName = CargoLibraryFiles.fileName(ofPath: libraryItem.relativePath) {
-            let format = coordinator.libraryFiles(itemID: libraryItem.id)?.titleFormat
-            let chips = NSHostingView(rootView: CargoFileFormatChipsView(fileName: fileName, format: format))
-            sectionsStack.addArrangedSubview(chips)
-            chips.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
+           let format = coordinator.libraryFiles(itemID: libraryItem.id)?.titleFormat,
+           !format.badges.isEmpty {
+            let tags = NSHostingView(rootView: CargoFormatTagsView(format: format))
+            sectionsStack.addArrangedSubview(tags)
         }
 
         if isSeries {
             if let heatmap = imdbLiteTitle?.enrichment?.episodeHeatmap {
-                let heatmapView = NSHostingView(rootView: CargoEpisodeHeatmapView(heatmap: heatmap))
-                sectionsStack.addArrangedSubview(heatmapView)
-                heatmapView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+                let years = CargoIMDbLiteSeasonSummary.seasonYears(from: imdbLiteTitle?.seasonSummaries)
+                heroHeatmapView.rootView = AnyView(CargoHeroEpisodeHeatmapView(heatmap: heatmap, seasonYears: years))
+                heroHeatmapView.isHidden = false
+            } else {
+                heroHeatmapView.rootView = AnyView(EmptyView())
+                heroHeatmapView.isHidden = true
             }
             if let loaded = imdbLiteTitle,
                let summaries = loaded.seasonSummaries,
@@ -643,13 +659,21 @@ final class DiscoverDetailViewController: NSViewController {
                 sectionsStack.addArrangedSubview(stack)
             }
 
-            if !presentation.streamingProviders.isEmpty || !presentation.rentOrBuyProviders.isEmpty {
+            if !(availability != nil && showsAvailability),
+               !presentation.streamingProviders.isEmpty || !presentation.rentOrBuyProviders.isEmpty {
                 let watchSection = makeWhereToWatchSection(
                     streaming: presentation.streamingProviders,
                     rentOrBuy: presentation.rentOrBuyProviders
                 )
                 sectionsStack.addArrangedSubview(watchSection)
                 watchSection.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+            }
+
+            if let libraryItem, libraryItem.kind != .show,
+               let fileName = CargoLibraryFiles.fileName(ofPath: libraryItem.relativePath) {
+                let fileLabel = Theme.label("File: \(fileName)", style: .detail, color: .secondaryLabelColor, wraps: true)
+                fileLabel.isSelectable = true
+                sectionsStack.addArrangedSubview(fileLabel)
             }
 
             if let networks = imdbLiteTitle.networks, !networks.isEmpty {
@@ -920,7 +944,7 @@ final class DiscoverDetailViewController: NSViewController {
             overviewLabel.stringValue = loadedOverview
         }
 
-        if let awards = presentation.awards {
+        if let awards = presentation.awards, presentation.majorAwards.isEmpty {
             awardsLabel.stringValue = awards
             awardsLabel.isHidden = false
         } else {

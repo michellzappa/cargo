@@ -444,6 +444,7 @@ struct CargoTitleDetailView: View {
     @State private var episodeFormatLines: [String: String] = [:]
     /// The format line of a movie file (#531).
     @State private var titleFormat: CargoMediaFormat?
+    @State private var overviewExpanded = false
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -504,6 +505,61 @@ struct CargoTitleDetailView: View {
                 Text("\(findings.count - 5) more").font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+
+    @ViewBuilder
+    private var iosDetailsSection: some View {
+        let rows = iosDetailRows
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Details")
+                    .font(.headline)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(rows, id: \.0) { label, value in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(label)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 92, alignment: .leading)
+                            Text(value)
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var iosDetailRows: [(String, String)] {
+        var rows: [(String, String)] = []
+        if let originalTitle = presentation?.displayOriginalTitle,
+           originalTitle.caseInsensitiveCompare(detail.title) != .orderedSame {
+            rows.append(("Original Title", originalTitle))
+        }
+        if let tagline = presentation?.tagline {
+            rows.append(("Tagline", CargoNeutralizer.shown(tagline)))
+        }
+        if let assessments = presentation?.assessments, !assessments.isEmpty {
+            rows.append(("Tests", assessments.map { "\($0.kind.name): \($0.outcome.word)" }.joined(separator: " · ")))
+        }
+        if let advisory = presentation?.contentAdvisory {
+            rows.append(("Parents Guide", advisory.items.map { "\($0.kind.shortName): \($0.severity.label)" }.joined(separator: " · ")))
+        }
+        if let awards = presentation?.awards, presentation?.majorAwards.isEmpty ?? true {
+            rows.append(("Awards", awards))
+        }
+        if let fileName = resolvedLibraryItem.flatMap(CargoLibraryFiles.titleFileName(of:)) {
+            rows.append(("File", fileName))
+        }
+        if let format = titleFormat, !format.badges.isEmpty {
+            rows.append(("Format", format.badges.joined(separator: " · ")))
+        }
+        if let provenance = resolvedBookmarkHit.flatMap({ model.snapshot?.provenance(forKey: $0.id) }) {
+            rows.append(("Source", provenance.line))
+        }
+        return rows
     }
 
     private var resolvedLibraryItem: CargoRemoteLibraryItem? {
@@ -680,47 +736,34 @@ struct CargoTitleDetailView: View {
                             Text(CargoNeutralizer.shown(enrichment?.title ?? detail.title))
                                 .font(.title2.weight(.bold))
                         }
-                        if let originalTitle = presentation?.displayOriginalTitle,
-                           originalTitle.caseInsensitiveCompare(detail.title) != .orderedSame {
-                            Text(originalTitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let tagline = presentation?.tagline {
-                            Text(CargoNeutralizer.shown(tagline))
-                                .font(.subheadline.italic())
-                                .foregroundStyle(.secondary)
-                        }
-                        if presentation == nil || (presentation?.factPills.isEmpty ?? true) {
-                            Text(CargoNeutralizer.shown(detail.subtitle))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let metadataLine = detail.metadataLine, !metadataLine.isEmpty {
-                            Text(metadataLine)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let fileName = resolvedLibraryItem.flatMap(CargoLibraryFiles.titleFileName(of:)) {
-                            CargoFileFormatChipsView(fileName: fileName, format: titleFormat)
-                        }
-                    }
 
-                    if let factPills = presentation?.factPills, !factPills.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
+                        if let factPills = presentation?.factPills, !factPills.isEmpty {
                             HStack(spacing: 8) {
-                                ForEach(factPills, id: \.self) { pill in
-                                    capsuleChip(pill)
+                                Text(factPills.joined(separator: " · "))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                if let titleFormat {
+                                    CargoFormatTagsView(format: titleFormat)
+                                }
+                            }
+                        } else if isLoadingDetails {
+                            HStack(spacing: 8) {
+                                detailSkeleton(width: 56, height: 16)
+                                detailSkeleton(width: 64, height: 16)
+                                detailSkeleton(width: 47, height: 16)
+                            }
+                            .accessibilityHidden(true)
+                        } else {
+                            HStack(spacing: 8) {
+                                Text(CargoNeutralizer.shown(detail.subtitle))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                if let titleFormat {
+                                    CargoFormatTagsView(format: titleFormat)
                                 }
                             }
                         }
-                    } else if isLoadingDetails {
-                        HStack(spacing: 8) {
-                            detailSkeleton(width: 56, height: 22)
-                            detailSkeleton(width: 64, height: 22)
-                            detailSkeleton(width: 47, height: 22)
-                        }
-                        .accessibilityHidden(true)
                     }
 
                     if !ratingChips.isEmpty || presentation?.histogram != nil
@@ -760,16 +803,6 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
-                    if let awards = presentation?.awards {
-                        Label(awards, systemImage: "trophy")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if let provenance = resolvedBookmarkHit.flatMap({ model.snapshot?.provenance(forKey: $0.id) }) {
-                        CargoProvenanceLine(provenance: provenance)
-                    }
-
                     if let availability, showsAvailability {
                         CargoProviderChipsView(chips: availability.chips())
                     }
@@ -778,6 +811,8 @@ struct CargoTitleDetailView: View {
                         Text(overview)
                             .font(.body)
                             .foregroundStyle(.secondary)
+                            .lineLimit(overviewExpanded ? nil : 4)
+                            .onTapGesture { overviewExpanded.toggle() }
                     } else if isLoadingDetails {
                         VStack(alignment: .leading, spacing: 8) {
                             detailSkeleton(height: 12)
@@ -788,7 +823,10 @@ struct CargoTitleDetailView: View {
                     }
 
                     if let heatmap = presentation?.episodeHeatmap {
-                        CargoEpisodeHeatmapView(heatmap: heatmap)
+                        CargoEpisodeHeatmapView(
+                            heatmap: heatmap,
+                            seasonYears: CargoIMDbLiteSeasonSummary.seasonYears(from: enrichment?.seasonSummaries)
+                        )
                     }
 
                     let localEpisodes = libraryEpisodes
@@ -873,7 +911,8 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
-                    if let presentation,
+                    if availability == nil || !showsAvailability,
+                       let presentation,
                        !presentation.streamingProviders.isEmpty || !presentation.rentOrBuyProviders.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Where to Watch")
@@ -888,6 +927,8 @@ struct CargoTitleDetailView: View {
                             }
                         }
                     }
+
+                    iosDetailsSection
 
                     if let networks = enrichment?.networks, !networks.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {

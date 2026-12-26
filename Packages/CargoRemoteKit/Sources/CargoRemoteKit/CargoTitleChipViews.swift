@@ -9,8 +9,10 @@ public enum CargoChipStyle: Sendable {
     var logoSide: CGFloat { self == .tv ? 56 : 28 }
 }
 
-/// One rating chip per source, from `CargoTitleRatings`. Mac (in an `NSHostingView`),
-/// iPhone and Apple TV draw the same chips.
+/// Borderless Infuse-style ratings and high-signal highlights strip for title heroes.
+/// Primary ratings sit inline without heavy capsule borders; secondary signals (awards,
+/// post-credits, severe advisory) appear as quiet highlights; full Bechdel & advisory
+/// details belong in `CargoTitleSignalsDetailView` below the fold.
 public struct CargoRatingChipsView: View {
     let ratings: [CargoRating]
     let histogram: CargoRatingHistogram?
@@ -18,6 +20,7 @@ public struct CargoRatingChipsView: View {
     let awards: [CargoTitleAward]
     let contentAdvisory: CargoContentAdvisory?
     let postCreditsScene: CargoPostCreditsScene?
+    let includeDetailSignals: Bool
     let style: CargoChipStyle
 
     public init(
@@ -27,6 +30,7 @@ public struct CargoRatingChipsView: View {
         awards: [CargoTitleAward] = [],
         contentAdvisory: CargoContentAdvisory? = nil,
         postCreditsScene: CargoPostCreditsScene? = nil,
+        includeDetailSignals: Bool = false,
         style: CargoChipStyle = .standard
     ) {
         self.ratings = ratings
@@ -35,32 +39,84 @@ public struct CargoRatingChipsView: View {
         self.awards = awards
         self.contentAdvisory = contentAdvisory
         self.postCreditsScene = postCreditsScene
+        self.includeDetailSignals = includeDetailSignals
         self.style = style
     }
 
     public var body: some View {
-        CargoFlowLayout(spacing: style.spacing) {
-            if let histogram, !ratings.contains(where: { $0.source == .imdb }) {
-                CargoRatingHistogramChip(histogram: histogram, style: style)
+        let tv = style == .tv
+        VStack(alignment: .leading, spacing: tv ? 12 : 6) {
+            if !ratings.isEmpty || histogram != nil {
+                CargoFlowLayout(spacing: tv ? 24 : 12) {
+                    if let histogram, !ratings.contains(where: { $0.source == .imdb }) {
+                        CargoRatingHistogramChip(histogram: histogram, style: style)
+                    }
+                    ForEach(ratings) { rating in
+                        CargoRatingChip(
+                            rating: rating,
+                            histogram: rating.source == .imdb ? histogram : nil,
+                            style: style
+                        )
+                    }
+                }
             }
-            ForEach(ratings) { rating in
-                CargoRatingChip(
-                    rating: rating,
-                    histogram: rating.source == .imdb ? histogram : nil,
-                    style: style
-                )
+            if hasQuietHighlights {
+                CargoFlowLayout(spacing: tv ? 20 : 10) {
+                    if let summary = CargoTitleAward.summary(awards) {
+                        CargoAwardsChip(summary: summary, style: style)
+                    }
+                    if let postCreditsScene {
+                        CargoPostCreditsChip(scene: postCreditsScene, style: style)
+                    }
+                    if let contentAdvisory, contentAdvisory.pillLabel != nil,
+                       includeDetailSignals || contentAdvisory.highestSeverity == .severe {
+                        CargoContentAdvisoryChip(advisory: contentAdvisory, style: style)
+                    }
+                    if includeDetailSignals {
+                        ForEach(assessments) { assessment in
+                            CargoAssessmentChip(assessment: assessment, style: style)
+                        }
+                    }
+                }
             }
-            ForEach(assessments) { assessment in
-                CargoAssessmentChip(assessment: assessment, style: style)
-            }
-            if let summary = CargoTitleAward.summary(awards) {
-                CargoAwardsChip(summary: summary, style: style)
-            }
-            if let contentAdvisory, contentAdvisory.pillLabel != nil {
-                CargoContentAdvisoryChip(advisory: contentAdvisory, style: style)
-            }
-            if let postCreditsScene {
-                CargoPostCreditsChip(scene: postCreditsScene, style: style)
+        }
+    }
+
+    private var hasQuietHighlights: Bool {
+        CargoTitleAward.summary(awards) != nil
+            || postCreditsScene != nil
+            || (contentAdvisory?.pillLabel != nil && (includeDetailSignals || contentAdvisory?.highestSeverity == .severe))
+            || (includeDetailSignals && !assessments.isEmpty)
+    }
+}
+
+/// Infuse-style hairline technical format micro-tags (`4K`, `DV`, `HDR10`, `Atmos`, `5.1`)
+/// designed to sit inline beside the plain metadata line without heavy pills or raw filenames.
+public struct CargoFormatTagsView: View {
+    let format: CargoMediaFormat?
+    let style: CargoChipStyle
+
+    public init(format: CargoMediaFormat?, style: CargoChipStyle = .standard) {
+        self.format = format
+        self.style = style
+    }
+
+    public var body: some View {
+        let badges = format?.badges ?? []
+        let tv = style == .tv
+        if !badges.isEmpty {
+            HStack(spacing: tv ? 10 : 5) {
+                ForEach(badges, id: \.self) { badge in
+                    Text(badge)
+                        .font((tv ? Font.caption2 : Font.caption2).weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, tv ? 9 : 5)
+                        .padding(.vertical, tv ? 3 : 1.5)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: tv ? 5 : 3, style: .continuous)
+                                .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1)
+                        )
+                }
             }
         }
     }
@@ -114,7 +170,6 @@ private struct CargoRatingHistogramChip: View {
 
     private var chip: some View {
         CargoHistogramBars(histogram: histogram, style: style)
-            .modifier(CargoSignalChipFrame(style: style))
             .help(histogram.helpText)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(histogram.accessibilityLabel)
@@ -126,12 +181,13 @@ private struct CargoAssessmentChip: View {
     let style: CargoChipStyle
 
     var body: some View {
-        HStack(spacing: style == .tv ? 10 : 5) {
+        HStack(spacing: style == .tv ? 8 : 4) {
             Image(systemName: assessment.outcome.symbol)
                 .foregroundStyle(.secondary)
             Text(assessment.kind.name)
+                .foregroundStyle(.secondary)
         }
-        .modifier(CargoSignalChipFrame(style: style))
+        .font(style.font)
         .help(assessment.helpText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(assessment.accessibilityLabel)
@@ -164,13 +220,14 @@ private struct CargoAwardsChip: View {
     }
 
     private var chip: some View {
-        HStack(spacing: style == .tv ? 10 : 5) {
+        HStack(spacing: style == .tv ? 8 : 4) {
             Image(systemName: "trophy.fill")
                 .foregroundStyle(.yellow)
             Text(summary.label)
-                .font(style.font.weight(.semibold))
+                .font(style.font.weight(.medium))
+                .foregroundStyle(.secondary)
         }
-        .modifier(CargoSignalChipFrame(style: style))
+        .font(style.font)
         .help(summary.helpText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary.accessibilityLabel)
@@ -204,12 +261,13 @@ private struct CargoContentAdvisoryChip: View {
     }
 
     private var chip: some View {
-        HStack(spacing: style == .tv ? 10 : 5) {
+        HStack(spacing: style == .tv ? 8 : 4) {
             Image(systemName: "exclamationmark.shield.fill")
                 .foregroundStyle(tint)
             Text(advisory.pillLabel ?? "")
+                .foregroundStyle(.secondary)
         }
-        .modifier(CargoSignalChipFrame(style: style))
+        .font(style.font)
         .help(advisory.helpText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(advisory.accessibilityLabel)
@@ -221,12 +279,13 @@ private struct CargoPostCreditsChip: View {
     let style: CargoChipStyle
 
     var body: some View {
-        HStack(spacing: style == .tv ? 10 : 5) {
+        HStack(spacing: style == .tv ? 8 : 4) {
             Image(systemName: "forward.end.fill")
                 .foregroundStyle(.secondary)
             Text(scene.label)
+                .foregroundStyle(.secondary)
         }
-        .modifier(CargoSignalChipFrame(style: style))
+        .font(style.font)
         .help(scene.helpText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(scene.helpText)
@@ -340,14 +399,12 @@ private struct CargoRatingChip: View {
 
     private var chip: some View {
         let tv = style == .tv
-        return HStack(spacing: tv ? 10 : 5) {
+        return HStack(spacing: tv ? 8 : 4) {
             Text(rating.source.mark)
                 .font(style.font.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, tv ? 8 : 4)
-                .padding(.vertical, tv ? 2 : 1)
-                .overlay(RoundedRectangle(cornerRadius: tv ? 6 : 3).strokeBorder(Color.secondary.opacity(0.5), lineWidth: 1))
             Image(systemName: rating.band.symbol)
+                .font(tv ? .caption : .caption2)
                 .foregroundStyle(tint)
             Text(rating.value)
                 .font(style.font.weight(.bold).monospacedDigit())
@@ -361,10 +418,6 @@ private struct CargoRatingChip: View {
             }
         }
         .font(style.font)
-        .padding(.horizontal, tv ? 16 : 8)
-        .padding(.vertical, tv ? 8 : 4)
-        .background(Color.secondary.opacity(0.12), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
         .opacity(rating.isLowConfidence ? 0.6 : 1)
         .help(combinedHelpText)
         .accessibilityElement(children: .ignore)
@@ -515,10 +568,16 @@ public struct CargoEpisodeMicroHeatmap: View {
 /// Season-by-episode IMDb ratings heatmap for TV series pages. Columns are seasons, rows are episodes.
 public struct CargoEpisodeHeatmapView: View {
     let heatmap: CargoEpisodeHeatmap
+    let seasonYears: [Int: String]
     let style: CargoChipStyle
 
-    public init(heatmap: CargoEpisodeHeatmap, style: CargoChipStyle = .standard) {
+    public init(
+        heatmap: CargoEpisodeHeatmap,
+        seasonYears: [Int: String] = [:],
+        style: CargoChipStyle = .standard
+    ) {
         self.heatmap = heatmap
+        self.seasonYears = seasonYears
         self.style = style
     }
 
@@ -527,7 +586,7 @@ public struct CargoEpisodeHeatmapView: View {
         let seasons = heatmap.seasons
         let maxEp = heatmap.maxEpisodeNumber
         let lookup = heatmap.byCoordinate
-        let cellW: CGFloat = tv ? 36 : 22
+        let cellW: CGFloat = tv ? 38 : 26
         let cellH: CGFloat = tv ? 22 : 12
         let labelW: CGFloat = tv ? 46 : 24
         let gap: CGFloat = tv ? 6 : 3
@@ -548,14 +607,21 @@ public struct CargoEpisodeHeatmapView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: gap) {
-                    // Season column headers
-                    HStack(spacing: gap) {
+                    // Season column headers (with premiere year when available)
+                    HStack(alignment: .bottom, spacing: gap) {
                         Color.clear.frame(width: labelW, height: 1)
                         ForEach(seasons, id: \.self) { season in
-                            Text("S\(season)")
-                                .font((tv ? Font.caption : Font.caption2).weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(width: cellW)
+                            VStack(spacing: tv ? 2 : 1) {
+                                Text("S\(season)")
+                                    .font((tv ? Font.caption : Font.caption2).weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                if let year = seasonYears[season] {
+                                    Text(year)
+                                        .font(.system(size: tv ? 15 : 9).monospacedDigit())
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                            .frame(width: cellW)
                         }
                     }
 
@@ -618,6 +684,10 @@ public struct CargoEpisodeHeatmapView: View {
     }
 
     private func background(for band: CargoEpisodeHeatmap.Band) -> Color {
+        Self.color(for: band)
+    }
+
+    static func color(for band: CargoEpisodeHeatmap.Band) -> Color {
         switch band {
         case .awesome: Color(red: 0.08, green: 0.62, blue: 0.45)
         case .great: Color(red: 0.24, green: 0.72, blue: 0.34)
@@ -625,5 +695,109 @@ public struct CargoEpisodeHeatmapView: View {
         case .mixed: Color(red: 0.90, green: 0.48, blue: 0.18)
         case .poor: Color(red: 0.80, green: 0.24, blue: 0.24)
         }
+    }
+}
+
+/// Compact frosted episode-ratings heatmap designed for the top-right hero slot beside a TV title.
+/// Auto-scales to fit cleanly in a fixed footprint on Apple TV and wide Mac panes without legend clutter.
+public struct CargoHeroEpisodeHeatmapView: View {
+    let heatmap: CargoEpisodeHeatmap
+    let seasonYears: [Int: String]
+    let style: CargoChipStyle
+
+    public init(
+        heatmap: CargoEpisodeHeatmap,
+        seasonYears: [Int: String] = [:],
+        style: CargoChipStyle = .standard
+    ) {
+        self.heatmap = heatmap
+        self.seasonYears = seasonYears
+        self.style = style
+    }
+
+    public var body: some View {
+        let tv = style == .tv
+        let seasons = heatmap.seasons
+        let maxEp = max(1, heatmap.maxEpisodeNumber)
+        let lookup = heatmap.byCoordinate
+        let isDense = seasons.count > 8 || maxEp > 14
+        let cardWidth: CGFloat = tv ? 420 : 300
+        let gridHeight: CGFloat = tv
+            ? min(210, max(76, CGFloat(maxEp) * (isDense ? 11 : 18)))
+            : min(140, max(54, CGFloat(maxEp) * (isDense ? 7 : 11)))
+
+        VStack(alignment: .leading, spacing: tv ? 10 : 6) {
+            HStack(spacing: tv ? 8 : 5) {
+                Text("EPISODE RATINGS")
+                    .font((tv ? Font.caption2 : Font.system(size: 10)).weight(.semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text("IMDb")
+                    .font((tv ? Font.caption2 : Font.system(size: 10)).weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+
+            if !isDense {
+                HStack(spacing: tv ? 6 : 3) {
+                    ForEach(seasons, id: \.self) { season in
+                        VStack(spacing: 1) {
+                            Text("S\(season)")
+                                .font((tv ? Font.caption2 : Font.system(size: 10)).weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            if let year = seasonYears[season], seasons.count <= 6 {
+                                Text(year)
+                                    .font(.system(size: tv ? 13 : 8).monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+
+            Canvas { context, size in
+                guard !seasons.isEmpty else { return }
+                let colGap: CGFloat = seasons.count > 12 ? 2 : (tv ? 6 : 3)
+                let rowGap: CGFloat = maxEp > 16 ? 2 : (tv ? 5 : 2.5)
+                let totalColGaps = colGap * CGFloat(max(0, seasons.count - 1))
+                let colW = max(3, (size.width - totalColGaps) / CGFloat(seasons.count))
+                let totalRowGaps = rowGap * CGFloat(max(0, maxEp - 1))
+                let rowH = max(3, (size.height - totalRowGaps) / CGFloat(maxEp))
+                let radius = min(tv ? 5 : 3, min(colW, rowH) * 0.3)
+
+                for (sIdx, season) in seasons.enumerated() {
+                    let x = CGFloat(sIdx) * (colW + colGap)
+                    for ep in 1...maxEp {
+                        guard let item = lookup["\(season)-\(ep)"] else { continue }
+                        let y = CGFloat(ep - 1) * (rowH + rowGap)
+                        let rect = CGRect(x: x, y: y, width: colW, height: rowH)
+                        let path = Path(roundedRect: rect, cornerRadius: radius)
+                        context.fill(path, with: .color(CargoEpisodeHeatmapView.color(for: item.band)))
+                    }
+                }
+            }
+            .frame(height: gridHeight)
+
+            if !isDense {
+                HStack(spacing: tv ? 6 : 3) {
+                    ForEach(seasons, id: \.self) { season in
+                        Text(heatmap.seasonAverageText(season) ?? "-")
+                            .font((tv ? Font.caption2 : Font.system(size: 10)).weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .padding(tv ? 20 : 12)
+        .frame(width: cardWidth)
+        .background(Color.black.opacity(tv ? 0.34 : 0.22), in: RoundedRectangle(cornerRadius: tv ? 18 : 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: tv ? 18 : 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("IMDb episode ratings across \(seasons.count) \(seasons.count == 1 ? "season" : "seasons")")
     }
 }

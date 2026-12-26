@@ -89,22 +89,34 @@ struct CargoTVOSTitleDetailView: View {
         let retry: Int
     }
 
+    private var seasonYears: [Int: String] {
+        CargoIMDbLiteSeasonSummary.seasonYears(from: details?.seasonSummaries)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 56) {
                 hero
-                    .frame(maxWidth: .infinity, minHeight: 700, alignment: .bottomLeading)
+                    .frame(maxWidth: .infinity, minHeight: 680, alignment: .bottomLeading)
                 if item.kind == .show {
                     seasonsSection
-                    if let heatmap = details?.enrichment?.episodeHeatmap {
-                        CargoEpisodeHeatmapView(heatmap: heatmap, style: .tv)
-                    }
                 }
+                if let cast = details?.cast, !cast.isEmpty {
+                    castSection(cast)
+                }
+                detailsSection
                 CargoTVOSTitleSubpageRows(
                     imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID,
                     companies: details?.productionCompanies ?? [],
                     kind: item.kind == .show ? .tv : .movie
                 )
+                if let recommendations = details?.recommendations, !recommendations.isEmpty {
+                    CargoTVOSShelf(title: "More Like This", firstID: recommendations.first?.id) {
+                        ForEach(recommendations) { rec in
+                            CargoTVOSHitPoster(hit: rec)
+                        }
+                    }
+                }
             }
             .padding(.bottom, 60)
         }
@@ -191,14 +203,14 @@ struct CargoTVOSTitleDetailView: View {
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0),
-                    .init(color: CargoTVOSTheme.background.opacity(0.55), location: 0.35),
-                    .init(color: CargoTVOSTheme.background, location: 0.75)
+                    .init(color: CargoTVOSTheme.background.opacity(0.42), location: 0.44),
+                    .init(color: CargoTVOSTheme.background, location: 0.84)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
             LinearGradient(
-                colors: [CargoTVOSTheme.background.opacity(0.85), .clear],
+                colors: [CargoTVOSTheme.background.opacity(0.76), .clear],
                 startPoint: .leading,
                 endPoint: .trailing
             )
@@ -209,44 +221,33 @@ struct CargoTVOSTitleDetailView: View {
     // MARK: Hero
 
     private var hero: some View {
-        HStack(alignment: .bottom, spacing: 56) {
-            CargoTVOSTrailerArtwork(
-                play: playTrailer,
-                busy: model.trailerPlayID(details).map { model.pendingPlaybackKey == $0 } ?? false
-            ) {
+        let hasBackdrop = CargoTVOSTheme.imageURL(details?.backdropURL, width: "w1280") != nil
+        return HStack(alignment: .bottom, spacing: 56) {
+            if !hasBackdrop {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
             }
-            .focused($focus, equals: .trailer)
 
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 20) {
                 CargoTitleHeading(
                     logoURL: details?.logoURL,
                     title: item.title,
                     maxWidth: 720,
-                    maxHeight: 160,
+                    maxHeight: 150,
                     onDarkBackground: true
                 ) {
                     Text(item.title)
                         .font(.cargoHero)
                         .lineLimit(2)
                 }
-                if let tagline = details?.tagline, !tagline.isEmpty {
-                    Text(tagline)
-                        .font(.cargoBody.italic())
+                HStack(spacing: 18) {
+                    Text(metadataLine)
+                        .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                }
-                Text(metadataLine)
-                    .font(.cargoMetadata)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if let fileName = CargoLibraryFiles.titleFileName(of: item) {
-                    CargoFileFormatChipsView(
-                        fileName: fileName,
-                        format: item.kind == .movie ? libraryFiles?.titleFormat : nil,
-                        style: .tv
-                    )
+                    if item.kind == .movie {
+                        CargoFormatTagsView(format: libraryFiles?.titleFormat, style: .tv)
+                    }
                 }
                 if !ratings.isEmpty || details?.enrichment?.isEmpty == false {
                     CargoRatingChipsView(
@@ -268,18 +269,8 @@ struct CargoTVOSTitleDetailView: View {
                         .font(.cargoBody)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
-                        .frame(maxWidth: 1100, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let metadata = item.metadata,
-                   let provenance = model.snapshot?.provenance(forKey: "tmdb:\(metadata.mediaType):\(metadata.tmdbID)") {
-                    Text(provenance.line)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                if let cast = details?.cast, !cast.isEmpty {
-                    CargoTVOSCastStrip(members: Array(cast.prefix(6)))
+                        .lineLimit(3)
+                        .frame(maxWidth: 880, alignment: .leading)
                 }
                 if let cleanup = model.cleanupLine(item) {
                     HStack(spacing: 28) {
@@ -300,8 +291,29 @@ struct CargoTVOSTitleDetailView: View {
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                 }
-                actions
-                    .padding(.top, 10)
+                HStack(spacing: 20) {
+                    actions
+                    if let playTrailer {
+                        let busy = model.trailerPlayID(details).map { model.pendingPlaybackKey == $0 } ?? false
+                        Button(action: playTrailer) {
+                            if busy {
+                                ProgressView()
+                            } else {
+                                Label("Trailer", systemImage: "play.rectangle")
+                            }
+                        }
+                        .cargoSecondaryButtonStyle()
+                        .focused($focus, equals: .trailer)
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .frame(maxWidth: 1020, alignment: .leading)
+
+            Spacer(minLength: 20)
+
+            if item.kind == .show, let heatmap = details?.enrichment?.episodeHeatmap {
+                CargoHeroEpisodeHeatmapView(heatmap: heatmap, seasonYears: seasonYears, style: .tv)
             }
         }
     }
@@ -426,7 +438,11 @@ struct CargoTVOSTitleDetailView: View {
     }
 
     private func seasonName(_ season: Int) -> String {
-        CargoEpisodeCode.seasonName(season)
+        let base = CargoEpisodeCode.seasonName(season)
+        if let year = seasonYears[season] {
+            return "\(base) · \(year)"
+        }
+        return base
     }
 
     private var seasonPicker: some View {
@@ -465,7 +481,11 @@ struct CargoTVOSTitleDetailView: View {
             ?? details?.seasonSummaries?.first { $0.seasonNumber == season }?.episodeCount
             ?? item.metadata?.episodeCounts[season]
         var parts: [String] = []
-        if seasonNumbers.count > 1 || season == 0 { parts.append(seasonName(season)) }
+        if seasonNumbers.count > 1 || season == 0 {
+            parts.append(seasonName(season))
+        } else if let year = seasonYears[season] {
+            parts.append(year)
+        }
         if let total, total >= owned {
             parts.append(total == 1 ? "1 episode" : "\(total) episodes")
         }
@@ -514,7 +534,6 @@ struct CargoTVOSTitleDetailView: View {
         }
         let watched = model.isWatched(item, episode: key)
         let pending = model.pendingPlaybackKey == CargoTVOSClientModel.playbackKey(itemID: item.id, episode: key)
-        let fileName = available ? libraryFiles?.fileName(season: key.season, episode: key.episode) : nil
         let formatLine = available ? libraryFiles?.formatLine(season: key.season, episode: key.episode) : nil
         // The season line counts what the Library holds, so an episode names only what a press does.
         // The Watched icon on the still replaces a "Watched" line.
@@ -564,14 +583,6 @@ struct CargoTVOSTitleDetailView: View {
                         .font(.cargoTileMeta)
                         .foregroundStyle(.secondary)
                         .cargoTitleLines()
-                    if let fileName {
-                        Text(fileName)
-                            .font(.cargoTileMeta)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .accessibilityLabel(CargoLibraryFiles.line(fileName))
-                    }
                     if let formatLine {
                         Text(formatLine)
                             .font(.cargoTileMeta)
@@ -636,6 +647,103 @@ struct CargoTVOSTitleDetailView: View {
             guard !Task.isCancelled else { return }
             failedSeasons.insert(season)
         }
+    }
+
+    // MARK: Cast and Details
+
+    private func castSection(_ cast: [CargoIMDbLiteCastMember]) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("Cast").font(.cargoSection)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 32) {
+                    ForEach(cast.prefix(20)) { member in
+                        Button {} label: {
+                            VStack(spacing: 8) {
+                                CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
+                                    .frame(width: 130, height: 130)
+                                    .clipShape(Circle())
+                                    .cargoFocusGlow(Circle())
+                                    .hoverEffect(.highlight)
+                                Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
+                                if let role = member.role, !role.isEmpty {
+                                    Text(role).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .frame(width: 160)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+            .scrollClipDisabled()
+            .scrollIndicators(.hidden)
+        }
+        .focusSection()
+    }
+
+    @ViewBuilder
+    private var detailsSection: some View {
+        let rows = detailFacts
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Details").font(.cargoSection)
+                Button {} label: {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: 60, alignment: .topLeading),
+                                  GridItem(.flexible(), spacing: 60, alignment: .topLeading)],
+                        alignment: .leading, spacing: 18
+                    ) {
+                        ForEach(rows) { row in
+                            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                                Text(row.label)
+                                    .font(.cargoMetadata)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 190, alignment: .leading)
+                                Text(row.value)
+                                    .font(.cargoMetadata)
+                                    .lineLimit(3)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .padding(28)
+                }
+                .buttonStyle(.card)
+                .accessibilityElement(children: .combine)
+            }
+            .focusSection()
+        }
+    }
+
+    private var detailFacts: [CargoTitleFacts.Fact] {
+        var rows: [CargoTitleFacts.Fact] = []
+        if let details {
+            rows.append(contentsOf: CargoTitleFacts.facts(details))
+            if let tagline = details.tagline, !tagline.isEmpty {
+                rows.append(CargoTitleFacts.Fact(label: "Tagline", value: tagline))
+            }
+            if let assessments = details.enrichment?.assessments, !assessments.isEmpty {
+                let text = assessments.map { "\($0.kind.name): \($0.outcome.word)" }.joined(separator: " · ")
+                rows.append(CargoTitleFacts.Fact(label: "Tests", value: text))
+            }
+            if let advisory = details.enrichment?.contentAdvisory {
+                let text = advisory.items.map { "\($0.kind.shortName): \($0.severity.label)" }.joined(separator: " · ")
+                rows.append(CargoTitleFacts.Fact(label: "Parents Guide", value: text))
+            }
+        }
+        if let fileName = CargoLibraryFiles.titleFileName(of: item) {
+            rows.append(CargoTitleFacts.Fact(label: "File", value: fileName))
+        }
+        if let format = libraryFiles?.titleFormat, !format.badges.isEmpty {
+            rows.append(CargoTitleFacts.Fact(label: "Format", value: format.badges.joined(separator: " · ")))
+        }
+        if let metadata = item.metadata,
+           let provenance = model.snapshot?.provenance(forKey: "tmdb:\(metadata.mediaType):\(metadata.tmdbID)") {
+            rows.append(CargoTitleFacts.Fact(label: "Source", value: provenance.line))
+        }
+        return rows
     }
 }
 
