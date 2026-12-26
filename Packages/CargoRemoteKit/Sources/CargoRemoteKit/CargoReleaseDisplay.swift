@@ -132,6 +132,30 @@ public enum CargoTitleFacts {
         return rest == 0 ? "\(hours) hr" : "\(hours) hr \(rest) min"
     }
 
+    /// "Ends at 23:42" (or localized short time) for a movie's remaining or total duration.
+    public static func endsAt(
+        minutes: Int? = nil,
+        remainingSeconds: Double? = nil,
+        now: Date = Date(),
+        locale: Locale = .current,
+        timeZone: TimeZone = .current
+    ) -> String? {
+        let durationSeconds: TimeInterval
+        if let remainingSeconds, remainingSeconds > 60 {
+            durationSeconds = remainingSeconds
+        } else if let minutes, minutes > 0 {
+            durationSeconds = TimeInterval(minutes * 60)
+        } else {
+            return nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return "Ends at \(formatter.string(from: now.addingTimeInterval(durationSeconds)))"
+    }
+
     /// "en" becomes "English". Unknown codes stay as given.
     public static func languageName(_ code: String) -> String {
         if let name = Locale(identifier: "en_US").localizedString(forLanguageCode: code), !name.isEmpty { return name }

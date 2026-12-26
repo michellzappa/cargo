@@ -322,7 +322,16 @@ struct CargoTVOSTitleDetailView: View {
         var parts: [String] = []
         if let year = item.year { parts.append(String(year)) }
         if item.kind != .show {
-            if let minutes = details?.runtimeMinutes, minutes > 0 { parts.append(CargoTitleFacts.runtime(minutes: minutes)) }
+            if let minutes = details?.runtimeMinutes, minutes > 0 {
+                parts.append(CargoTitleFacts.runtime(minutes: minutes))
+                let remaining = model.nextUp(for: item).progress.flatMap { prog -> Double? in
+                    guard let duration = prog.durationSeconds, duration > prog.positionSeconds else { return nil }
+                    return duration - prog.positionSeconds
+                }
+                if let ends = CargoTitleFacts.endsAt(minutes: minutes, remainingSeconds: remaining) {
+                    parts.append(ends)
+                }
+            }
         } else {
             let seasons = seasonNumbers.filter { $0 > 0 }.count
             if seasons > 1 { parts.append("\(seasons) seasons") }

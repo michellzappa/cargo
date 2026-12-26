@@ -187,9 +187,39 @@ struct CargoTVOSShelf<Content: View>: View {
 // MARK: Library
 
 private enum CargoTVOSLibrarySort: String, CaseIterable, Identifiable {
-    case added, title
+    case added, title, rating, year
     var id: String { rawValue }
-    var label: String { self == .title ? "Title" : "Date Added" }
+    var label: String {
+        switch self {
+        case .added: "Date Added"
+        case .title: "Title"
+        case .rating: "IMDb Rating"
+        case .year: "Year"
+        }
+    }
+
+    func ordered(_ items: [CargoRemoteLibraryItem], recentlyAdded: [CargoRemoteLibraryItem]) -> [CargoRemoteLibraryItem] {
+        switch self {
+        case .added:
+            return recentlyAdded
+        case .title:
+            return items
+        case .rating:
+            return items.sorted { a, b in
+                let ra = a.metadata?.enrichment?.histogram?.rating ?? a.metadata?.rating ?? -1
+                let rb = b.metadata?.enrichment?.histogram?.rating ?? b.metadata?.rating ?? -1
+                if ra != rb { return ra > rb }
+                return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+            }
+        case .year:
+            return items.sorted { a, b in
+                let ya = a.year ?? a.metadata?.year ?? 0
+                let yb = b.year ?? b.metadata?.year ?? 0
+                if ya != yb { return ya > yb }
+                return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+            }
+        }
+    }
 }
 
 private enum CargoTVOSLibraryViewMode: String, CaseIterable, Identifiable {
@@ -212,7 +242,7 @@ struct CargoTVOSLibraryGridView: View {
     @AppStorage("libraryViewMode") private var viewMode: CargoTVOSLibraryViewMode = .grid
 
     private var items: [CargoRemoteLibraryItem] {
-        let source = sort == .title ? model.libraryItems : model.recentlyAdded
+        let source = sort.ordered(model.libraryItems, recentlyAdded: model.recentlyAdded)
         switch scope {
         case .movies: return source.filter { $0.kind == .movie && $0.shelfID == nil }
         case .shows: return source.filter { $0.kind == .show && $0.shelfID == nil }
@@ -479,7 +509,7 @@ struct CargoTVOSShelfFolderView: View {
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .added
 
     private var listing: CargoShelfFolders.Listing<CargoRemoteLibraryItem> {
-        let source = sort == .title ? model.libraryItems : model.recentlyAdded
+        let source = sort.ordered(model.libraryItems, recentlyAdded: model.recentlyAdded)
         var items = source.filter { $0.shelfID == route.shelfID }
         if let shelfSort = CargoShelf.sort(shelfID: route.shelfID, shelves: model.shelves) {
             items = shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
