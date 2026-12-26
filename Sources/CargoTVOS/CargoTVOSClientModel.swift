@@ -218,7 +218,7 @@ final class CargoTVOSClientModel {
         if let cached = leavingSoonCache, cached.generatedAt == generatedAt, cached.hidden == hidden {
             return cached.items
         }
-        let items = (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
+        let items: [CargoRemoteLibraryItem] = (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
             guard !isTrashQueued(title.id) else { return nil }
             return libraryItem(id: title.id)
         }
