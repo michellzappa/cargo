@@ -406,12 +406,12 @@ public struct CargoEpisodeHeatmapView: View {
         let seasons = heatmap.seasons
         let maxEp = heatmap.maxEpisodeNumber
         let lookup = heatmap.byCoordinate
-        let cellW: CGFloat = tv ? 66 : 38
-        let cellH: CGFloat = tv ? 38 : 24
-        let labelW: CGFloat = tv ? 52 : 28
-        let gap: CGFloat = tv ? 8 : 4
+        let cellW: CGFloat = tv ? 36 : 22
+        let cellH: CGFloat = tv ? 22 : 12
+        let labelW: CGFloat = tv ? 46 : 24
+        let gap: CGFloat = tv ? 6 : 3
 
-        VStack(alignment: .leading, spacing: tv ? 18 : 10) {
+        VStack(alignment: .leading, spacing: tv ? 16 : 8) {
             HStack(spacing: tv ? 16 : 8) {
                 Text("Episode Ratings")
                     .font(tv ? .headline : .subheadline.weight(.semibold))
@@ -442,16 +442,14 @@ public struct CargoEpisodeHeatmapView: View {
                     ForEach(1...maxEp, id: \.self) { ep in
                         HStack(spacing: gap) {
                             Text("E\(ep)")
-                                .font((tv ? Font.caption : Font.caption2).monospacedDigit())
+                                .font((tv ? Font.caption2 : Font.caption2).monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .frame(width: labelW, alignment: .trailing)
                             ForEach(seasons, id: \.self) { season in
                                 if let item = lookup["\(season)-\(ep)"] {
-                                    Text(item.ratingText)
-                                        .font((tv ? Font.callout : Font.caption2).weight(.bold).monospacedDigit())
-                                        .foregroundStyle(foreground(for: item.band))
+                                    RoundedRectangle(cornerRadius: tv ? 5 : 3, style: .continuous)
+                                        .fill(background(for: item.band))
                                         .frame(width: cellW, height: cellH)
-                                        .background(background(for: item.band), in: RoundedRectangle(cornerRadius: tv ? 8 : 5, style: .continuous))
                                         .help(item.helpText)
                                         .accessibilityLabel(item.helpText)
                                 } else {
@@ -464,12 +462,12 @@ public struct CargoEpisodeHeatmapView: View {
                     // Season averages row
                     HStack(spacing: gap) {
                         Text("Avg")
-                            .font((tv ? Font.caption : Font.caption2).weight(.semibold))
+                            .font((tv ? Font.caption2 : Font.caption2).weight(.semibold))
                             .foregroundStyle(.secondary)
                             .frame(width: labelW, alignment: .trailing)
                         ForEach(seasons, id: \.self) { season in
                             Text(heatmap.seasonAverageText(season) ?? "-")
-                                .font((tv ? Font.caption : Font.caption2).weight(.semibold).monospacedDigit())
+                                .font((tv ? Font.caption2 : Font.caption2).weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .frame(width: cellW)
                         }
@@ -505,13 +503,6 @@ public struct CargoEpisodeHeatmapView: View {
         case .good: Color(red: 0.88, green: 0.72, blue: 0.16)
         case .mixed: Color(red: 0.90, green: 0.48, blue: 0.18)
         case .poor: Color(red: 0.80, green: 0.24, blue: 0.24)
-        }
-    }
-
-    private func foreground(for band: CargoEpisodeHeatmap.Band) -> Color {
-        switch band {
-        case .good: .black.opacity(0.85)
-        case .awesome, .great, .mixed, .poor: .white
         }
     }
 }
