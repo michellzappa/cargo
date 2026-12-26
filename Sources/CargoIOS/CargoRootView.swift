@@ -171,14 +171,25 @@ struct CargoConnectView: View {
 
 private enum CargoCompactRootTab: Hashable {
     case primary(CargoNavigationDestination)
-    case more
-    /// The iOS 26 search tab (#486): one search for titles, people, companies and YouTube.
+    /// The separated iOS 26/27 search tab (#486): one search for Library, titles, people, companies and YouTube.
     case search
+}
+
+private struct CargoOpenSettingsHubKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var cargoOpenSettingsHub: () -> Void {
+        get { self[CargoOpenSettingsHubKey.self] }
+        set { self[CargoOpenSettingsHubKey.self] = newValue }
+    }
 }
 
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
     @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
+    @State private var showSettingsHub = false
     @State private var morePath: [CargoNavigationDestination] = []
     @State private var discoverGenre: CargoIMDbLiteGenre?
     @State private var showRemote = false
@@ -193,22 +204,30 @@ struct CargoDashboardView: View {
                 }
             }
 
-            Tab("Activity", systemImage: "tray.full", value: CargoCompactRootTab.more) {
-                NavigationStack(path: $morePath) {
-                    CargoMoreHubView()
-                        .navigationDestination(for: CargoNavigationDestination.self) { destination in
-                            secondaryDestinationView(destination)
-                        }
-                }
-            }
-
             Tab(value: CargoCompactRootTab.search, role: .search) {
                 NavigationStack {
-                    CargoIMDbLiteBrowseView(mode: .search, requestedGenre: .constant(nil))
+                    CargoSearchView()
                 }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .environment(\.cargoOpenSettingsHub) {
+            morePath = []
+            showSettingsHub = true
+        }
+        .sheet(isPresented: $showSettingsHub) {
+            NavigationStack(path: $morePath) {
+                CargoMoreHubView()
+                    .navigationDestination(for: CargoNavigationDestination.self) { destination in
+                        secondaryDestinationView(destination)
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { showSettingsHub = false }
+                        }
+                    }
+            }
+        }
         .cargoPlayback(Binding(
             get: { model.requestedLocalPlayback },
             set: { model.requestedLocalPlayback = $0 }
@@ -278,8 +297,8 @@ struct CargoDashboardView: View {
         if destination.section == .primary {
             selectedTab = .primary(destination)
         } else {
-            selectedTab = .more
             morePath = [destination]
+            showSettingsHub = true
         }
     }
 
@@ -384,7 +403,7 @@ private struct CargoMoreHubView: View {
             }
         }
         .refreshable { await model.refresh() }
-        .navigationTitle("Activity")
+        .navigationTitle("Settings & Activity")
     }
 
     private func badgeCount(for destination: CargoNavigationDestination) -> Int? {
@@ -637,6 +656,7 @@ private enum CargoLibraryScope: Hashable, Identifiable, RawRepresentable {
 
 struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
+    @Environment(\.cargoOpenSettingsHub) private var openSettingsHub
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
     @AppStorage("cargo.library.hideWatched") private var hideWatched = false
     @AppStorage("cargo.library.scope") private var scope: CargoLibraryScope = .all
@@ -832,20 +852,12 @@ struct CargoLibraryView: View {
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Toggle(CargoLibraryFilter.hideWatchedTitle, isOn: $hideWatched)
-                        Picker(CargoLibraryFilter.showOnlyTitle, selection: $check) {
-                            Text(CargoLibraryFilter.everythingTitle).tag(CargoLibraryCheck?.none)
-                            ForEach(CargoLibraryCheck.allCases) { option in
-                                Text(option.title).tag(Optional(option))
-                            }
-                        }
+                    Button {
+                        openSettingsHub()
                     } label: {
-                        Image(systemName: check == nil && !hideWatched
-                              ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                        Image(systemName: "gearshape")
                     }
-                    .accessibilityLabel("Filter")
-                    .accessibilityValue(CargoLibraryFilter(hideWatched: hideWatched, check: check).summary)
+                    .accessibilityLabel("Settings and Activity")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !pendingTrash.isEmpty {
@@ -864,6 +876,20 @@ struct CargoLibraryView: View {
                         }
                         .accessibilityLabel("Pending Trash")
                     }
+                    Menu {
+                        Toggle(CargoLibraryFilter.hideWatchedTitle, isOn: $hideWatched)
+                        Picker(CargoLibraryFilter.showOnlyTitle, selection: $check) {
+                            Text(CargoLibraryFilter.everythingTitle).tag(CargoLibraryCheck?.none)
+                            ForEach(CargoLibraryCheck.allCases) { option in
+                                Text(option.title).tag(Optional(option))
+                            }
+                        }
+                    } label: {
+                        Image(systemName: check == nil && !hideWatched
+                              ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityLabel("Filter")
+                    .accessibilityValue(CargoLibraryFilter(hideWatched: hideWatched, check: check).summary)
                     if let shelf = selectedShelf {
                         shelfSortMenu(shelf)
                     } else {
@@ -1516,6 +1542,7 @@ private struct CargoDiskStatusView: View {
 struct CargoWatchlistView: View {
     @State private var openingPlayback: CargoPlaybackRequest?
     @Environment(CargoClientModel.self) private var model
+    @Environment(\.cargoOpenSettingsHub) private var openSettingsHub
     // The sorts and the tabs come from `CargoWatchlistSort` and `CargoWatchlistFilter`, as on the Mac.
     @AppStorage("cargo.watchlist.sort") private var sort: CargoWatchlistSort = .added
     @AppStorage("cargo.watchlist.filter") private var filter: CargoWatchlistFilter = .all
@@ -1634,6 +1661,14 @@ struct CargoWatchlistView: View {
             .navigationTitle("My Watchlist")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        openSettingsHub()
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings and Activity")
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Picker("Filter", selection: $filter) {
                             ForEach(CargoWatchlistFilter.allCases) { option in
@@ -1645,8 +1680,6 @@ struct CargoWatchlistView: View {
                     }
                     .accessibilityLabel("Filter")
                     .accessibilityValue(filter.title)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort by", selection: $sort) {
                             ForEach(CargoWatchlistSort.allCases) { option in Text(option.title).tag(option) }

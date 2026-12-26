@@ -64,7 +64,7 @@ enum CargoNavigationDestination: String, CaseIterable, Hashable, Identifiable, S
 
     var symbolName: String {
         switch self {
-        case .discover: "sparkles"
+        case .discover: "safari"
         case .watchlist: "star"
         case .library: "film.stack"
         case .subscriptions: "dot.radiowaves.up.forward"
