@@ -126,7 +126,6 @@ struct CargoTVOSSettingsView: View {
     @AppStorage(CargoTVOSFocusStyle.storageKey) private var focusStyle = CargoTVOSFocusStyle.both
     @AppStorage(CargoTVOSAmbientSettings.movingKey) private var movingBackground = true
     @AppStorage(CargoNeutralizer.defaultsKey) private var neutralizer = false
-    @AppStorage(CargoTVOSWideFocus.storageKey) private var wideFocus = true
     @AppStorage(CargoSkipMode.introStorageKey) private var skipIntro = CargoSkipMode.button
     @AppStorage(CargoSkipMode.creditsStorageKey) private var skipCredits = CargoSkipMode.button
     @AppStorage(CargoPlaybackSubtitlePreference.storageKey) private var subtitlePreferenceValue = CargoPlaybackSubtitlePreference.system.storageValue
@@ -145,10 +144,6 @@ struct CargoTVOSSettingsView: View {
                     }
                     Picker("Focus Highlight", selection: $focusStyle) {
                         ForEach(CargoTVOSFocusStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    Picker("Focused Tile", selection: $wideFocus) {
-                        Text("Wide").tag(true)
-                        Text("Poster").tag(false)
                     }
                     Picker("Background", selection: $movingBackground) {
                         Text("Moving").tag(true)

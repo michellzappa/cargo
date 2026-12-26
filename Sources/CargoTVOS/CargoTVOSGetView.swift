@@ -113,7 +113,7 @@ struct CargoTVOSGetTitleView: View {
                 }
             } else if let poster = CargoTVOSTheme.imageURL(hit.posterURL, width: "w500") {
                 CargoArtworkImage(url: poster) { phase in
-                    if case .success(let image) = phase { image.resizable().scaledToFill().blur(radius: 60).opacity(0.5) }
+                    if case .success(let image) = phase { image.resizable().scaledToFill().blur(radius: 60).opacity(0.5).drawingGroup() }
                 }
             }
             LinearGradient(
@@ -434,7 +434,7 @@ struct CargoTVOSGetTitleView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
                     ForEach(hits) { hit in
-                        CargoTVOSHitPoster(hit: hit, widens: true)
+                        CargoTVOSHitPoster(hit: hit)
                     }
                 }
             }

@@ -184,7 +184,7 @@ struct CargoTVOSTitleDetailView: View {
             } else if let poster = item.posterImageURL {
                 CargoArtworkImage(url: poster) { phase in
                     if case .success(let image) = phase {
-                        image.resizable().scaledToFill().blur(radius: 60).opacity(0.5)
+                        image.resizable().scaledToFill().blur(radius: 60).opacity(0.5).drawingGroup()
                     }
                 }
             }

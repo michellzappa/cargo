@@ -7,12 +7,15 @@ import SwiftUI
 /// Library, and Recently Added. The sidebar reaches Movies, TV Shows and the custom shelves.
 struct CargoTVOSShelvesView: View {
     @Environment(CargoTVOSClientModel.self) private var model
+    var onSeeAllWatchlist: () -> Void = {}
+    var onSeeAllMovies: () -> Void = {}
+    var onSeeAllShows: () -> Void = {}
     @State private var path = NavigationPath()
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
+                LazyVStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
                     }
@@ -31,13 +34,41 @@ struct CargoTVOSShelvesView: View {
                     if !following.isEmpty {
                         CargoTVOSShelf(title: "Upcoming TV", firstID: following.first?.hit.rowKey) {
                             ForEach(following) { title in
-                                CargoTVOSHitPoster(hit: title.hit, caption: title.line, widens: true)
+                                CargoTVOSHitPoster(hit: title.hit, caption: title.line)
                             }
                         }
                     }
-                    shelf("On Your Watchlist", items: model.watchlistLibraryItems.filter { model.showsInHome($0) })
+                    let watchlistItems = model.watchlistLibraryItems.filter { model.showsInHome($0) }
+                    if !watchlistItems.isEmpty {
+                        let shown = Array(watchlistItems.prefix(12))
+                        CargoTVOSShelf(title: "On Your Watchlist", firstID: shown.first?.id) {
+                            ForEach(shown) { item in
+                                CargoTVOSPosterButton(item: item)
+                            }
+                            if model.watchlistHits.count > shown.count {
+                                seeAllTile(focusID: "watchlist-see-all", label: "See all on your Watchlist", action: onSeeAllWatchlist)
+                            }
+                        }
+                    }
                     shelf("Leaving Soon", items: model.leavingSoon)
-                    shelf("Recently Added", items: model.recentlyAddedForHome(), showsSeriesYear: true)
+                    let recentMovies = model.recentlyAddedForHome(kind: .movie, limit: 12)
+                    if !recentMovies.isEmpty {
+                        CargoTVOSShelf(title: "Recent Movies", firstID: recentMovies.first?.id) {
+                            ForEach(recentMovies) { item in
+                                CargoTVOSPosterButton(item: item)
+                            }
+                            seeAllTile(focusID: "recent-movies-see-all", label: "See all Movies", action: onSeeAllMovies)
+                        }
+                    }
+                    let recentShows = model.recentlyAddedForHome(kind: .show, limit: 12)
+                    if !recentShows.isEmpty {
+                        CargoTVOSShelf(title: "Recent TV Shows", firstID: recentShows.first?.id) {
+                            ForEach(recentShows) { item in
+                                CargoTVOSPosterButton(item: item, showsSeriesYear: true)
+                            }
+                            seeAllTile(focusID: "recent-shows-see-all", label: "See all TV Shows", action: onSeeAllShows)
+                        }
+                    }
                     ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
                         CargoTVOSDiscoverRow(
                             title: view.name,
@@ -81,10 +112,30 @@ struct CargoTVOSShelvesView: View {
         if !items.isEmpty {
             CargoTVOSShelf(title: title, firstID: items.first?.id) {
                 ForEach(items) { item in
-                    CargoTVOSPosterButton(item: item, showsSeriesYear: showsSeriesYear, widens: true)
+                    CargoTVOSPosterButton(item: item, showsSeriesYear: showsSeriesYear)
                 }
             }
         }
+    }
+
+    private func seeAllTile(focusID: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 12) {
+                Image(systemName: "square.grid.2x2.fill")
+                    .font(.title.weight(.light))
+                Text("See All")
+                    .font(.cargoTileTitle)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+            }
+            .padding(16)
+            .cargoColumnWidth(.poster)
+            .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
+            .cargoFocusGlow(CargoTVOSTheme.artworkShape)
+        }
+        .buttonStyle(.card)
+        .cargoFocusItem(focusID)
+        .accessibilityLabel(label)
     }
 }
 
@@ -174,6 +225,7 @@ struct CargoTVOSLibraryGridView: View {
     }
 
     var body: some View {
+        let gridItems = items
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
@@ -208,13 +260,13 @@ struct CargoTVOSLibraryGridView: View {
 
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
-                    } else if items.isEmpty {
+                    } else if gridItems.isEmpty {
                         CargoEmptyStateView(.library, CargoEmptyContext(isFiltered: true, isRemote: true))
                             .frame(maxWidth: .infinity, minHeight: 400)
                     } else if case .shelf(let id) = scope, let shelf = model.shelves.first(where: { $0.id == id }),
                               CargoShelfFolders.browses(shelf) {
                         // A shelf shows its real folders (#210). A folder opens its own page.
-                        let level = CargoShelfFolders.listing(items, at: "") { $0.shelfFolders }
+                        let level = CargoShelfFolders.listing(gridItems, at: "") { $0.shelfFolders }
                         CargoTVOSFolderGrid(shelfID: id, folders: level.folders)
                         if !level.items.isEmpty {
                             if viewMode == .list {
@@ -226,14 +278,14 @@ struct CargoTVOSLibraryGridView: View {
                     } else if viewMode == .list && !isVideoShelf {
                         CargoTVOSLibraryList(items: items)
                     } else {
-                        CargoTVOSPosterGrid(items: items)
+                        CargoTVOSPosterGrid(items: gridItems)
                     }
                 }
                 .padding(.bottom, 60)
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoFocusMemory(firstID: items.first?.id)
+            .cargoFocusMemory(firstID: gridItems.first?.id)
             .cargoTitleDestination()
         }
     }
@@ -441,16 +493,61 @@ struct CargoTVOSShelfFolderView: View {
 // MARK: Watchlist
 
 extension CargoTVOSClientModel {
-    /// The titles Cargo saved, newest first. The Watchlist hides watched titles and the titles the shared
-    /// visibility rule hides. The imported IMDb list is read only and stays out, like on the Mac Watchlist.
+    /// The full Watchlist: Cargo-saved titles plus the imported IMDb watchlist, deduplicated and
+    /// newest first. Hides watched titles and titles the shared visibility rule hides.
     var watchlistHits: [CargoIMDbLiteSearchHit] {
-        (snapshot?.imdbLiteBookmarks ?? [])
-            .sorted { $0.savedAt > $1.savedAt }
-            .map(\.title)
-            .filter { hit in
-                guard let state = snapshot?.titleState(for: hit.personalTitle) else { return true }
-                return !state.isWatched && CargoTitleVisibility.isVisible(state, in: .watchlist)
+        guard let snapshot else { return [] }
+        let bookmarks = snapshot.imdbLiteBookmarks
+        let watchlist = snapshot.watchlist
+        let catalog = snapshot.personalCatalog
+        if let cached = watchlistCache,
+           cached.bookmarks == bookmarks,
+           cached.watchlist == watchlist,
+           cached.catalog == catalog {
+            return cached.hits
+        }
+
+        var entries: [(hit: CargoIMDbLiteSearchHit, date: Date)] = []
+        var seen: Set<String> = []
+
+        for bookmark in bookmarks.sorted(by: { $0.savedAt > $1.savedAt }) {
+            let hit = bookmark.title
+            let key = hit.personalTitle.listKey
+            guard seen.insert(key).inserted else { continue }
+            if let state = snapshot.titleState(for: hit.personalTitle),
+               state.isWatched || !CargoTitleVisibility.isVisible(state, in: .watchlist) {
+                continue
             }
+            entries.append((hit, bookmark.savedAt))
+        }
+
+        for item in watchlist.sorted(by: { ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast) }) {
+            let ref = item.ref
+            let mediaType: CargoIMDbLiteMediaType = ref?.mediaType == .tv ? .tv : .movie
+            let hit = CargoIMDbLiteSearchHit(
+                tmdbID: item.metadata?.tmdbID ?? 0,
+                imdbID: item.id,
+                mediaType: mediaType,
+                title: item.title,
+                year: item.year ?? item.metadata?.year,
+                overview: item.metadata?.overview,
+                posterURL: item.metadata?.posterURL,
+                tmdbRating: item.metadata?.rating,
+                libraryItemID: nil,
+                isWatchlisted: true
+            )
+            let key = hit.personalTitle.listKey
+            guard seen.insert(key).inserted else { continue }
+            if let state = snapshot.titleState(for: hit.personalTitle),
+               state.isWatched || !CargoTitleVisibility.isVisible(state, in: .watchlist) {
+                continue
+            }
+            entries.append((hit, item.addedAt ?? .distantPast))
+        }
+
+        let hits = entries.sorted { $0.date > $1.date }.map(\.hit)
+        watchlistCache = (bookmarks, watchlist, catalog, hits)
+        return hits
     }
 
     /// Watchlist titles that are in the Library.
@@ -480,6 +577,8 @@ struct CargoTVOSWatchlistView: View {
     @Environment(CargoTVOSClientModel.self) private var model
 
     var body: some View {
+        let inLibrary = model.watchlistLibraryItems
+        let others = model.watchlistOtherHits
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 56) {
@@ -490,8 +589,6 @@ struct CargoTVOSWatchlistView: View {
                             .cargoSecondaryButtonStyle()
                     }
                     .focusSection()
-                    let inLibrary = model.watchlistLibraryItems
-                    let others = model.watchlistOtherHits
                     if inLibrary.isEmpty, others.isEmpty {
                         CargoEmptyStateView(.watchlist)
                         .frame(maxWidth: .infinity, minHeight: 400)
@@ -514,7 +611,7 @@ struct CargoTVOSWatchlistView: View {
             }
             .scrollIndicators(.hidden)
             .cargoScreenBackground()
-            .cargoFocusMemory(firstID: (model.watchlistLibraryItems.first?.id ?? model.watchlistOtherHits.first?.id))
+            .cargoFocusMemory(firstID: inLibrary.first?.id ?? others.first?.id)
             .cargoTitleDestination()
         }
     }
@@ -805,7 +902,7 @@ struct CargoTVOSSearchView: View {
             if !trending.isEmpty {
                 CargoTVOSShelf(title: "Trending") {
                     ForEach(trending.filter { model.isVisibleInDiscover($0, showWatched: false) }.prefix(20)) { hit in
-                        CargoTVOSHitPoster(hit: hit, widens: true)
+                        CargoTVOSHitPoster(hit: hit)
                     }
                 }
             }
@@ -966,8 +1063,6 @@ struct CargoTVOSPosterButton: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
     var showsSeriesYear = false
-    /// A tile in a row widens into its backdrop while it has the focus (cargo wide focus). A grid keeps posters.
-    var widens = false
 
     private var displayYear: Int? {
         if item.kind != .show { return item.year }
@@ -976,7 +1071,7 @@ struct CargoTVOSPosterButton: View {
 
     var body: some View {
         NavigationLink(value: CargoTVOSTitleRoute(itemID: item.id)) {
-            CargoTVOSPosterTile(item: item, displayYear: displayYear, widens: widens)
+            CargoTVOSPosterTile(item: item, displayYear: displayYear)
         }
         .buttonStyle(.borderless)
         .cargoFocusItem(item.id)
@@ -1113,25 +1208,13 @@ extension CargoTVOSClientModel {
     }
 }
 
-/// The label of a poster button. A poster in a row widens into its backdrop while it has the focus: the
-/// same height, 16:9. The text under it stays the same. The other tiles
-/// stay posters. A title with no backdrop yet, or the setting Poster, keeps the poster.
+/// The label of a poster button.
 private struct CargoTVOSPosterTile: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    @Environment(\.isFocused) private var isFocused
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage(CargoTVOSWideFocus.storageKey) private var wideFocus = true
     let item: CargoRemoteLibraryItem
     let displayYear: Int?
-    let widens: Bool
 
-    private var backdropURL: URL? {
-        CargoTVOSTheme.imageURL(model.details(for: item)?.backdropURL, width: "w780")
-    }
-
-    private var isWide: Bool { widens && wideFocus && isFocused && backdropURL != nil }
-
-    /// The title and the year or the Leaving Soon line under the poster, and under the backdrop of a wide tile.
+    /// The title and the year or the Leaving Soon line under the poster.
     private var posterText: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(CargoNeutralizer.shown(item.title))
@@ -1147,27 +1230,17 @@ private struct CargoTVOSPosterTile: View {
                     .foregroundStyle(.secondary)
             }
         }
-        // The poster width also under a wide tile, so the text wraps the same and nothing moves.
-        .cargoColumnWidth(.poster)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if isWide {
-                CargoTVOSArtwork(url: backdropURL, symbol: item.fallbackSymbol)
-                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                    .cargoFocusedArtwork()
-            } else {
-                CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
-                    .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-                    .cargoFocusedArtwork()
-            }
+            CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
+                .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
+                .cargoFocusedArtwork()
             posterText
         }
-        .cargoColumnWidth(.poster, scale: isWide ? CargoTVOSTheme.wideScale : 1)
-        .animation(.smooth(duration: 0.25), value: isWide)
-        .task(id: "\(item.id)|\(model.isConnected)") { if widens { await model.loadDetails(for: item) } }
+        .cargoColumnWidth(.poster)
     }
 }
 
