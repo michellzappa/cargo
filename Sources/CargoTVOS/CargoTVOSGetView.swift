@@ -320,32 +320,37 @@ struct CargoTVOSGetTitleView: View {
         return order.prefix(6).map { CargoTitleFacts.Fact(label: $0, value: names[$0, default: []].prefix(3).joined(separator: ", ")) }
     }
 
+    private func detailRows(for detail: CargoIMDbLiteTitle) -> [CargoTitleFacts.Fact] {
+        var rows = CargoTitleFacts.facts(detail) + crewFacts(detail)
+        if let next = CargoTitleFacts.episodeText(detail.nextEpisodeToAir) {
+            rows.append(CargoTitleFacts.Fact(label: "Next episode", value: next))
+        }
+        if let last = CargoTitleFacts.episodeText(detail.lastEpisodeToAir) {
+            rows.append(CargoTitleFacts.Fact(label: "Last episode", value: last))
+        }
+        if let tagline = detail.tagline, !tagline.isEmpty {
+            rows.append(CargoTitleFacts.Fact(label: "Tagline", value: tagline))
+        }
+        if let assessments = detail.enrichment?.assessments, !assessments.isEmpty {
+            let text = assessments.map { "\($0.kind.name): \($0.outcome.word)" }.joined(separator: " · ")
+            rows.append(CargoTitleFacts.Fact(label: "Tests", value: text))
+        }
+        if let advisory = detail.enrichment?.contentAdvisory {
+            let text = advisory.items.map { "\($0.kind.shortName): \($0.severity.label)" }.joined(separator: " · ")
+            rows.append(CargoTitleFacts.Fact(label: "Parents Guide", value: text))
+        }
+        if let provenance = model.snapshot?.provenance(forKey: hit.id) {
+            rows.append(CargoTitleFacts.Fact(label: "Source", value: provenance.line))
+        }
+        return rows
+    }
+
     @ViewBuilder
     private func detailSections(_ detail: CargoIMDbLiteTitle) -> some View {
         if !detail.cast.isEmpty {
             castRow(detail.cast)
         }
-        let facts = CargoTitleFacts.facts(detail) + crewFacts(detail)
-        let episodes = [
-            ("Next episode", CargoTitleFacts.episodeText(detail.nextEpisodeToAir)),
-            ("Last episode", CargoTitleFacts.episodeText(detail.lastEpisodeToAir))
-        ].compactMap { label, text in text.map { CargoTitleFacts.Fact(label: label, value: $0) } }
-        var extra: [CargoTitleFacts.Fact] = []
-        if let tagline = detail.tagline, !tagline.isEmpty {
-            extra.append(CargoTitleFacts.Fact(label: "Tagline", value: tagline))
-        }
-        if let assessments = detail.enrichment?.assessments, !assessments.isEmpty {
-            let text = assessments.map { "\($0.kind.name): \($0.outcome.word)" }.joined(separator: " · ")
-            extra.append(CargoTitleFacts.Fact(label: "Tests", value: text))
-        }
-        if let advisory = detail.enrichment?.contentAdvisory {
-            let text = advisory.items.map { "\($0.kind.shortName): \($0.severity.label)" }.joined(separator: " · ")
-            extra.append(CargoTitleFacts.Fact(label: "Parents Guide", value: text))
-        }
-        if let provenance = model.snapshot?.provenance(forKey: hit.id) {
-            extra.append(CargoTitleFacts.Fact(label: "Source", value: provenance.line))
-        }
-        let rows = facts + episodes + extra
+        let rows = detailRows(for: detail)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Details").font(.cargoSection)
