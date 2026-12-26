@@ -96,6 +96,8 @@ Extensions are local HTTP services that add Discover catalogs, title actions, jo
 - `cargoctl extensions add <url> [--token] [--allow-remote]`: read the manifest at the URL and register the extension. `--token` reads the bearer token from a hidden prompt or from stdin, never from an argument. A host that is not this Mac needs `--allow-remote`. The same manifest ID again replaces the registration
 - `cargoctl extensions remove <id>`: remove the extension and delete its token
 - `cargoctl extensions refresh [id]`: read the manifest and the jobs again
+- `cargoctl extensions setup-save <id> <stepID>`: send the field values of one setup step to the extension ([ADR 0005](adr/0005-extension-setup-steps.md)). The values are one JSON object of strings from a hidden prompt or from stdin, never from an argument. `cargo-mcp` cannot do this. The extension stores the values: Cargo keeps none
+- `cargoctl extensions setup-test <id>`: ask the extension to run its setup check. `extensions` shows the progress as `setupStatus`
 - `cargoctl extensions jobs`: the jobs the extensions report, active first. `cargoctl jobs` stays the Put.io download list
 - `cargoctl extensions job <extID>:<jobID> retry|cancel|remove`: send one job action to its extension
 - `cargoctl status` counts `extensions`, `externalJobs` and `inboxItems`

@@ -314,6 +314,11 @@ enum CargoCLI {
                                argument, and saves it in the Keychain. A host that is not this Mac needs --allow-remote.
       extensions remove <id>   remove an extension and delete its token
       extensions refresh [id]  read the manifest and the jobs again, of one extension or of all
+      extensions setup-save <id> <stepID>
+                               send the field values of one setup step to the extension: one JSON object of
+                               strings from a hidden prompt or from stdin, never from an argument
+      extensions setup-test <id>
+                               ask the extension to run its setup check
       extensions jobs          the jobs the extensions report, active first
       extensions job <extID>:<jobID> retry|cancel|remove
                                send one job action to its extension
@@ -2169,6 +2174,8 @@ enum CargoCLI {
         case add(url: String, readsToken: Bool, allowNonLoopback: Bool)
         case remove(id: String)
         case refresh(id: String?)
+        case setupSave(id: String, stepID: String)
+        case setupTest(id: String)
         case jobs
         case jobAction(extensionID: String, jobID: String, action: CargoExtensionJobAction)
         case catalog(extensionID: String, catalogID: String, kind: CargoIMDbLiteMediaType, page: Int)
@@ -2287,6 +2294,16 @@ enum CargoCLI {
                 throw Failure(message: "Use cargoctl extensions refresh [id].")
             }
             return .refresh(id: rest.first)
+        case "setup-save":
+            guard rest.count == 2, rest.allSatisfy(CargoExtensionProtocol.isValidIdentifier) else {
+                throw Failure(message: "Use cargoctl extensions setup-save <id> <stepID>, with a JSON object of field values on stdin.")
+            }
+            return .setupSave(id: rest[0], stepID: rest[1])
+        case "setup-test":
+            guard rest.count == 1, CargoExtensionProtocol.isValidIdentifier(rest[0]) else {
+                throw Failure(message: "Use cargoctl extensions setup-test <id>.")
+            }
+            return .setupTest(id: rest[0])
         case "jobs" where rest.isEmpty:
             return .jobs
         case "job":
@@ -2412,7 +2429,7 @@ enum CargoCLI {
             let parsed = try parseExtensionTitle(Array(rest.dropFirst()), allowsOption: true, usage: usage)
             return .run(extensionID: extensionID, actionID: actionID, title: parsed.title, optionID: parsed.optionID)
         default:
-            throw Failure(message: "Use cargoctl extensions, extensions add, remove, refresh, jobs, job, catalog, video-feed, video-search, video-channel, options or run. Run cargoctl help.")
+            throw Failure(message: "Use cargoctl extensions, extensions add, remove, refresh, setup-save, setup-test, jobs, job, catalog, video-feed, video-search, video-channel, options or run. Run cargoctl help.")
         }
     }
 
@@ -2443,6 +2460,20 @@ enum CargoCLI {
             return try await manage(CargoLocalExtensionsRequest(action: .remove, id: id))
         case .refresh(let id):
             return filtered(try await manage(CargoLocalExtensionsRequest(action: .refresh, id: id)), options: options)
+        case .setupSave(let id, let stepID):
+            guard !CargoMCP.isInvocation else {
+                throw Failure(message: "cargo-mcp cannot save extension setup values. Run cargoctl extensions setup-save in a terminal.")
+            }
+            // The values come from a hidden prompt or stdin as one JSON object, never from an argument.
+            let raw = try readSecret(prompt: "Field values as JSON: ")
+            guard let values = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: String] else {
+                throw Failure(message: "The values must be one JSON object of strings, such as {\"apiKey\": \"…\"}.")
+            }
+            return filtered(try await manage(CargoLocalExtensionsRequest(
+                action: .setupSave, id: id, stepID: stepID, values: values
+            )), options: options)
+        case .setupTest(let id):
+            return filtered(try await manage(CargoLocalExtensionsRequest(action: .setupTest, id: id)), options: options)
         case .jobs:
             return filtered(try await residentData(path: "/v1/extensions/jobs"), options: options)
         case .jobAction(let extensionID, let jobID, let action):
