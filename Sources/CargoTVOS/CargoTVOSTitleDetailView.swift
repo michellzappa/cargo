@@ -325,8 +325,8 @@ struct CargoTVOSTitleDetailView: View {
             if let minutes = details?.runtimeMinutes, minutes > 0 {
                 parts.append(CargoTitleFacts.runtime(minutes: minutes))
                 let remaining = model.nextUp(for: item).progress.flatMap { prog -> Double? in
-                    guard prog.durationSeconds > prog.positionSeconds else { return nil }
-                    return prog.durationSeconds - prog.positionSeconds
+                    guard let duration = prog.durationSeconds, duration > prog.positionSeconds else { return nil }
+                    return duration - prog.positionSeconds
                 }
                 if let ends = CargoTitleFacts.endsAt(minutes: minutes, remainingSeconds: remaining) {
                     parts.append(ends)
