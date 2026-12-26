@@ -11,21 +11,34 @@ public struct CargoTitleEnrichment: Codable, Equatable, Sendable {
     public let awards: [CargoTitleAward]?
     /// Per-episode IMDb ratings for a TV series, for the season/episode heatmap.
     public let episodeHeatmap: CargoEpisodeHeatmap?
+    /// IMDb Parents Guide severity breakdown (Violence, Nudity, Profanity, Alcohol, Intense).
+    public let contentAdvisory: CargoContentAdvisory?
+    /// Whether the film has a mid-credits or post-credits stinger (from TMDB keywords).
+    public let postCreditsScene: CargoPostCreditsScene?
 
     public init(
         histogram: CargoRatingHistogram? = nil,
         assessments: [CargoTitleAssessment]? = nil,
         awards: [CargoTitleAward]? = nil,
-        episodeHeatmap: CargoEpisodeHeatmap? = nil
+        episodeHeatmap: CargoEpisodeHeatmap? = nil,
+        contentAdvisory: CargoContentAdvisory? = nil,
+        postCreditsScene: CargoPostCreditsScene? = nil
     ) {
         self.histogram = histogram
         self.assessments = assessments
         self.awards = awards
         self.episodeHeatmap = episodeHeatmap
+        self.contentAdvisory = contentAdvisory
+        self.postCreditsScene = postCreditsScene
     }
 
     public var isEmpty: Bool {
-        histogram == nil && (assessments ?? []).isEmpty && (awards ?? []).isEmpty && episodeHeatmap == nil
+        histogram == nil
+            && (assessments ?? []).isEmpty
+            && (awards ?? []).isEmpty
+            && episodeHeatmap == nil
+            && contentAdvisory == nil
+            && postCreditsScene == nil
     }
 }
 
@@ -473,14 +486,142 @@ public enum CargoIMDbEpisodesQuery {
     }
 }
 
+// MARK: - Content advisory & post-credits
+
+/// IMDb Parents Guide severity levels for a title.
+public struct CargoContentAdvisory: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case violence, nudity, profanity, frightening, alcohol
+
+        public var shortName: String {
+            switch self {
+            case .violence: "Violence"
+            case .nudity: "Nudity"
+            case .profanity: "Profanity"
+            case .frightening: "Intense"
+            case .alcohol: "Alcohol"
+            }
+        }
+
+        public var fullName: String {
+            switch self {
+            case .violence: "Violence & Gore"
+            case .nudity: "Sex & Nudity"
+            case .profanity: "Profanity"
+            case .frightening: "Frightening & Intense"
+            case .alcohol: "Alcohol, Drugs & Smoking"
+            }
+        }
+    }
+
+    public enum Severity: Int, Codable, Comparable, Sendable {
+        case none = 0
+        case mild = 1
+        case moderate = 2
+        case severe = 3
+
+        public static func < (lhs: Severity, rhs: Severity) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+
+        public var label: String {
+            switch self {
+            case .none: "None"
+            case .mild: "Mild"
+            case .moderate: "Moderate"
+            case .severe: "Severe"
+            }
+        }
+    }
+
+    public struct Item: Codable, Equatable, Hashable, Identifiable, Sendable {
+        public let kind: Kind
+        public let severity: Severity
+        public var id: String { kind.rawValue }
+
+        public init(kind: Kind, severity: Severity) {
+            self.kind = kind
+            self.severity = severity
+        }
+    }
+
+    public let items: [Item]
+
+    public init?(items: [Item]) {
+        let map = Dictionary(items.map { ($0.kind, $0.severity) }, uniquingKeysWith: { max($0, $1) })
+        let ordered = Kind.allCases.compactMap { kind in map[kind].map { Item(kind: kind, severity: $0) } }
+        guard !ordered.isEmpty else { return nil }
+        self.items = ordered
+    }
+
+    /// Categories rated Moderate or Severe, ordered severest first.
+    public var notable: [Item] {
+        items
+            .filter { $0.severity >= .moderate }
+            .sorted { $0.severity == $1.severity ? false : $0.severity > $1.severity }
+    }
+
+    public var highestSeverity: Severity {
+        items.map(\.severity).max() ?? .none
+    }
+
+    /// Compact pill label listing up to two Moderate/Severe categories, or nil when mild/none.
+    public var pillLabel: String? {
+        let top = notable.prefix(2).map(\.kind.shortName)
+        return top.isEmpty ? nil : top.joined(separator: " · ")
+    }
+
+    public var helpText: String {
+        (["Parents Guide (IMDb)"] + items.map { "\($0.kind.fullName): \($0.severity.label)" }).joined(separator: "\n")
+    }
+
+    public var accessibilityLabel: String {
+        "Content advisory: " + items.map { "\($0.kind.fullName), \($0.severity.label)" }.joined(separator: ", ")
+    }
+}
+
+/// Whether a movie includes a mid-credits or post-credits scene (from TMDB keywords).
+public enum CargoPostCreditsScene: String, Codable, Equatable, Sendable {
+    case during, after, both
+
+    public var label: String {
+        switch self {
+        case .during: "Mid-credits scene"
+        case .after: "Post-credits scene"
+        case .both: "Mid & post-credits"
+        }
+    }
+
+    public var helpText: String {
+        switch self {
+        case .during: "Includes a scene during the credits."
+        case .after: "Includes a scene after the credits."
+        case .both: "Includes scenes both during and after the credits."
+        }
+    }
+
+    public static func from(keywords: [String]) -> CargoPostCreditsScene? {
+        let lower = Set(keywords.map { $0.lowercased() })
+        let hasDuring = lower.contains("duringcreditsstinger")
+        let hasAfter = lower.contains("aftercreditsstinger")
+        switch (hasDuring, hasAfter) {
+        case (true, true): return .both
+        case (true, false): return .during
+        case (false, true): return .after
+        case (false, false): return nil
+        }
+    }
+}
+
 // MARK: - Source answers
 
-/// The IMDb GraphQL query for the votes by score, and its answer.
+/// The IMDb GraphQL query for the votes by score and Parents Guide, and its answer.
 public enum CargoIMDbHistogramQuery {
     public static let text = """
     query Histogram($id: ID!) { title(id: $id) {
       ratingsSummary { aggregateRating }
       aggregateRatingsBreakdown { histogram { histogramValues { rating voteCount } } }
+      parentsGuide { categories { category { id } severity { id } } }
     } }
     """
 
@@ -498,8 +639,17 @@ public enum CargoIMDbHistogramQuery {
                 }
                 let histogram: Histogram?
             }
+            struct ParentsGuide: Decodable, Sendable {
+                struct CategoryEntry: Decodable, Sendable {
+                    struct Ref: Decodable, Sendable { let id: String? }
+                    let category: Ref?
+                    let severity: Ref?
+                }
+                let categories: [CategoryEntry]?
+            }
             let ratingsSummary: Summary?
             let aggregateRatingsBreakdown: Breakdown?
+            let parentsGuide: ParentsGuide?
         }
         let title: Title?
 
@@ -510,6 +660,33 @@ public enum CargoIMDbHistogramQuery {
                 rating: title?.ratingsSummary?.aggregateRating
             )
         }
+
+        public var contentAdvisory: CargoContentAdvisory? {
+            guard let entries = title?.parentsGuide?.categories else { return nil }
+            let items: [CargoContentAdvisory.Item] = entries.compactMap { entry in
+                guard let catID = entry.category?.id,
+                      let sevID = entry.severity?.id,
+                      let kind = Self.categoryMap[catID],
+                      let severity = Self.severityMap[sevID] else { return nil }
+                return CargoContentAdvisory.Item(kind: kind, severity: severity)
+            }
+            return CargoContentAdvisory(items: items)
+        }
+
+        private static let categoryMap: [String: CargoContentAdvisory.Kind] = [
+            "VIOLENCE": .violence,
+            "NUDITY": .nudity,
+            "PROFANITY": .profanity,
+            "FRIGHTENING": .frightening,
+            "ALCOHOL": .alcohol,
+        ]
+
+        private static let severityMap: [String: CargoContentAdvisory.Severity] = [
+            "noneVotes": .none,
+            "mildVotes": .mild,
+            "moderateVotes": .moderate,
+            "severeVotes": .severe,
+        ]
     }
 }
 

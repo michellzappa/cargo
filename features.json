@@ -436,6 +436,34 @@
       "refs": []
     },
     {
+      "id": "title-content-advisory",
+      "name": "Content advisory (Parents Guide)",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoTitleEnrichment (CargoRemoteKit)",
+      "notes": "IMDb Parents Guide pill for Moderate/Severe categories with 5-category breakdown on hover or tap. Fetched with the vote histogram, cached 7 days.",
+      "refs": []
+    },
+    {
+      "id": "title-post-credits",
+      "name": "Post-credits scene badge",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoTitleEnrichment (CargoRemoteKit)",
+      "notes": "Mid-credits or post-credits scene pill detected from TMDB keywords (duringcreditsstinger / aftercreditsstinger).",
+      "refs": []
+    },
+    {
       "id": "title-major-awards",
       "name": "Major awards",
       "area": "Title page",

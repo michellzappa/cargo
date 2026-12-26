@@ -21,6 +21,8 @@ struct CargoTitlePresentation: Equatable, Sendable {
     let histogram: CargoRatingHistogram?
     let assessments: [CargoTitleAssessment]
     let majorAwards: [CargoTitleAward]
+    let contentAdvisory: CargoContentAdvisory?
+    let postCreditsScene: CargoPostCreditsScene?
     let episodeHeatmap: CargoEpisodeHeatmap?
     let awards: String?
     let genreOptions: [CargoIMDbLiteGenre]
@@ -44,6 +46,8 @@ struct CargoTitlePresentation: Equatable, Sendable {
         self.histogram = title.enrichment?.histogram
         self.assessments = title.enrichment?.assessments ?? []
         self.majorAwards = title.enrichment?.awards ?? []
+        self.contentAdvisory = title.enrichment?.contentAdvisory
+        self.postCreditsScene = title.enrichment?.postCreditsScene
         self.episodeHeatmap = title.enrichment?.episodeHeatmap
         self.awards = Self.trimmedNonEmpty(title.awards)
         var genreIDs = Set<Int>()

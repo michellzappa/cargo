@@ -62,6 +62,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic | ✓ | ✓ | ✓ | ✓ | One chip per source (IMDb, Rotten Tomatoes, Metacritic, TMDB) with a band mark, from CargoTitleRatings. No combined score. |
 | IMDb vote histogram | ✓ | ✓ | ✓ | ✓ | Ten bars, votes from 1 to 10, inside the IMDb rating chip. Data from IMDb GraphQL, cached 7 days. |
 | Bechdel test | ✓ | ✓ | ✓ | ✓ | Bechdel badge with pass or fail, only when Wikidata has the result. Cached 30 days. |
+| Content advisory (Parents Guide) | ✓ | ✓ | ✓ | ✓ | IMDb Parents Guide pill for Moderate/Severe categories with 5-category breakdown on hover or tap. Fetched with the vote histogram, cached 7 days. |
+| Post-credits scene badge | ✓ | ✓ | ✓ | ✓ | Mid-credits or post-credits scene pill detected from TMDB keywords (duringcreditsstinger / aftercreditsstinger). |
 | Major awards | ✓ | ✓ | ✓ | ✓ | Gold trophy pill for Oscars and major festival prizes (Palme d'Or, Golden Lion, Golden Bear, BAFTA Best Film) from Wikidata P166. Cached 30 days. |
 | Episode ratings heatmap | ✓ | ✓ | ✓ | ✓ | Season-by-episode IMDb ratings grid with color-coded scores and season averages on TV series pages. Cached 7 days. |
 | Where to watch: streaming availability in your region | ✓ | ✓ | ✓ | ✓ | Provider logo chips with a check badge for your services. Mac and iPhone open the TMDB watch page; Apple TV is info only. An owned Library title skips it. |

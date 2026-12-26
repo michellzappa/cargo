@@ -1,6 +1,6 @@
 # Privacy and troubleshooting
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## Privacy policy
 
@@ -23,7 +23,7 @@ Cargo connects only to the services you configure in Settings or pass directly t
 - **SponsorBlock (`sponsor.ajay.app`), if enabled (on by default when YouTube is active):** Cargo sends only the first 4 characters of a hash of the YouTube video ID so the service never sees which exact video you watch. You can turn this off in **Settings → Accounts and sources → YouTube**.
 - **Open-Meteo (`api.open-meteo.com`), on Apple TV while the background is Moving:** With your permission, Cargo reads the location of the Apple TV, rounds it to about 10 km, keeps it on the Apple TV and sends it to Open-Meteo every 30 minutes to get the current weather. Nothing else reads it, and the resident Mac never gets it. Without permission Cargo asks for the weather in Amsterdam. Turn it off with **Settings → This Apple TV → Background → Plain**.
 - **TheIntroDB.org and IntroDB.app:** When playback starts on a movie or episode, Cargo checks these services by TMDB or IMDb ID (plus season and episode) for intro, recap, credits, and preview timestamps, and caches answers locally for 30 days.
-- **IMDb (`imdb.com` and `api.graphql.imdb.com`):** Title pages can load IMDb trivia through a local hidden web view on the resident (cached 7 days locally) without sending personal data. If you configure a public IMDb watchlist URL, Cargo reads that public list as read-only intake. For a title page, the resident asks IMDb for the votes by score. The request contains the IMDb ID of the title, and the answer is cached for 7 days.
+- **IMDb (`imdb.com` and `api.graphql.imdb.com`):** Title pages can load IMDb trivia through a local hidden web view on the resident (cached 7 days locally) without sending personal data. If you configure a public IMDb watchlist URL, Cargo reads that public list as read-only intake. For a title page, the resident asks IMDb for the votes by score and Parents Guide severity levels. The request contains the IMDb ID of the title, and the answer is cached for 7 days.
 - **Wikidata (`query.wikidata.org`):** For a title page, the resident asks whether the title passes the Bechdel test and which major awards it has won. The request contains the IMDb ID of the title, and the answer is cached for 30 days.
 - **Put.io (`api.put.io`), if you connect Put.io:** You sign in through Put.io in your browser (`cargo://oauth/callback`). Cargo reads your account, transfers, and files, submits transfers you request, downloads finished videos, and deletes verified copies if you turn on automatic remote cleanup.
 - **Chill (`api.chill.institute`), if you add a token:** Cargo sends release searches and reads movie charts. When you send a release to Put.io, Cargo sends that choice through Chill.
