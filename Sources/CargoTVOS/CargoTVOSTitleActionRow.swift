@@ -76,7 +76,7 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
     /// Open has no place on a title page. Watchlist is in the Watch Status menu when the page can run it.
     private var supported: Set<CargoTitleAction> {
         var supported: Set<CargoTitleAction> = [
-            .play, .get, .dismiss, .watched, .notInterested, .logAnotherWatch, .keep, .extensionAction,
+            .play, .get, .follow, .dismiss, .watched, .notInterested, .logAnotherWatch, .keep, .extensionAction,
         ]
         if watchlist != nil { supported.insert(.watchlist) }
         if startOver != nil { supported.insert(.startOver) }
@@ -155,6 +155,10 @@ struct CargoTVOSTitleActionRow<Primary: View, Extra: View>: View {
             case .watchlist:
                 if let watchlist {
                     Button(entry.title, systemImage: entry.symbolName) { watchlist(!state.savedInCargo) }
+                }
+            case .follow:
+                Button(entry.title, systemImage: entry.symbolName) {
+                    Task { await model.toggleFollow(personal) }
                 }
             case .dismiss:
                 Button(entry.title, systemImage: entry.symbolName) {

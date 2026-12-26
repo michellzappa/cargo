@@ -1370,10 +1370,10 @@
       "surfaces": {
         "mac": "ships",
         "ios": "ships",
-        "tv": "no",
+        "tv": "ships",
         "cli": "ships"
       },
-      "notes": "A followed series gets each aired episode with no step by mz: the background cycle adds it to the episode ledger, searches Chill 6 hours after it airs, picks a single-episode release with the quality profile (never a season pack) and sends it to Put.io once. No release: retry after 6 h, 12 h, 24 h, then daily, and stop after 7 days with a History warning. A paused series is skipped. Check Now runs the same fetch at once: Mac Following page (button and row menu), iPhone Following (toolbar and row menu), cargoctl subscriptions check, MCP cargo_subscriptions action check. Feeds are stored but not read yet (cargo#16)."
+      "notes": "A followed series gets each aired episode with no step by mz: the background cycle adds it to the episode ledger, searches Chill 6 hours after it airs, picks a single-episode release with the quality profile (never a season pack) and sends it to Put.io once. No release: retry after 6 h, 12 h, 24 h, then daily, and stop after 7 days with a History warning. A paused series is skipped. Check Now runs the same fetch at once: Mac Following page (button and row menu), iPhone Following (toolbar and row menu), cargoctl subscriptions check, MCP cargo_subscriptions action check. Apple TV: Follow and Unfollow in the title page More menu and poster long-press menus. Feeds are stored but not read yet (cargo#16)."
     },
     {
       "id": "subscriptions-actions",
@@ -1426,7 +1426,7 @@
         "tv": "no",
         "cli": "no"
       },
-      "notes": "Add Series opens a poster grid of TV series before you type: Trending, On the air, Premieres, New and Top rated, the Discover TV sources, on the same /v1/discover/query route. The search takes a series name, an IMDb ID or an IMDb link (the resident finds the one title), waits for a pause in typing and drops a reply that a newer search replaced. A poster opens the title page. Marks show In Library and Following apart. Follow and Unfollow are in the poster menu and the title page; Follow sends addSeriesSubscription with the default backfill, new episodes only. The first page of each source is kept while the picker is open, and the resident cache label shows. Mac: the Add Series button on the Following page opens it as a card. iPhone: the plus button on the Following screen opens a sheet. Premieres and On the air leave out series you already follow. Apple TV has no Follow. CLI: cargoctl discover already takes these sources.",
+      "notes": "Add Series opens a poster grid of TV series before you type: Trending, On the air, Premieres, New and Top rated, the Discover TV sources, on the same /v1/discover/query route. The search takes a series name, an IMDb ID or an IMDb link (the resident finds the one title), waits for a pause in typing and drops a reply that a newer search replaced. A poster opens the title page. Marks show In Library and Following apart. Follow and Unfollow are in the poster menu and the title page; Follow sends addSeriesSubscription with the default backfill, new episodes only. The first page of each source is kept while the picker is open, and the resident cache label shows. Mac: the Add Series button on the Following page opens it as a card. iPhone: the plus button on the Following screen opens a sheet. Premieres and On the air leave out series you already follow. Apple TV has no Add Series picker (Follow and Unfollow live on title pages and poster menus). CLI: cargoctl discover already takes these sources.",
       "refs": [
         "cargo#27"
       ]

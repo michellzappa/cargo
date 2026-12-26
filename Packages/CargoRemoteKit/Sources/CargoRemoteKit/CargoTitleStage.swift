@@ -155,7 +155,12 @@ struct CargoTitleStageLookup: Sendable {
             switch transfer.status {
             case .waiting, .unknown: return .sentToPutIO
             case .downloading: return .downloading(progress: transfer.progress)
-            case .seeding, .completed: return .copying(progress: nil)
+            case .seeding, .completed:
+                // Cargo already downloaded and filed this transfer (e.g. the title was later trashed).
+                if jobs.contains(where: { $0.status == .completed && $0.updatedAt >= transfer.updatedAt }) {
+                    break
+                }
+                return .copying(progress: nil)
             case .failed: return .failed(message: nil)
             case .cancelled: break
             }

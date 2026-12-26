@@ -1122,7 +1122,7 @@ struct CargoTVOSTitleActions: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
-    private static let supported: Set<CargoTitleAction> = [.play, .watchlist, .dismiss, .watched, .notInterested, .keep, .trash]
+    private static let supported: Set<CargoTitleAction> = [.play, .watchlist, .follow, .dismiss, .watched, .notInterested, .keep, .trash]
 
     /// The title is in the Library, so the menu offers Play even before the state lists the file.
     private var state: CargoTitleState? {
@@ -1144,6 +1144,10 @@ struct CargoTVOSTitleActions: View {
                         Button(entry.title, systemImage: entry.symbolName) {
                             Task { await model.setOnWatchlist(item, saved: !state.savedInCargo) }
                         }
+                    }
+                case .follow:
+                    Button(entry.title, systemImage: entry.symbolName) {
+                        Task { await model.toggleFollow(personal) }
                     }
                 case .dismiss:
                     Button(entry.title, systemImage: entry.symbolName) {

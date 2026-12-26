@@ -427,6 +427,68 @@ final class CargoTitleStateTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(CargoTitleStage.self, from: data), stage)
     }
 
+    func testCompletedTransferWithCompletedJobIsNotStuckCopyingAfterTrash() {
+        let transferTime = Date(timeIntervalSince1970: 1_766_469_638)
+        let jobTime = Date(timeIntervalSince1970: 1_766_469_664)
+        let transfer = CargoRemoteTransfer(
+            id: 110139626,
+            name: "Stick.S02E09.1080p.HEVC.x265-MeGusta.mkv",
+            displayName: "Stick · S02E09",
+            status: .completed,
+            statusLabel: "Completed",
+            progress: 1,
+            sizeBytes: 706_347_239,
+            updatedAt: transferTime
+        )
+        let job = CargoRemoteSyncJob(
+            id: UUID(),
+            remoteFileID: 1630843869,
+            name: "Stick.S02E09.1080p.HEVC.x265-MeGusta.mkv",
+            displayName: "Stick · S02E09",
+            status: .completed,
+            statusLabel: "Completed",
+            progress: 1,
+            hasError: false,
+            updatedAt: jobTime
+        )
+        let stage = CargoRemoteSnapshot.stage(
+            title: "Stick", year: 2025, imdbID: "tt31710249", mediaType: .tv,
+            library: [], syncJobs: [job], transfers: [transfer], watchlist: []
+        )
+        XCTAssertEqual(stage, CargoTitleStage.none)
+    }
+
+    func testCompletedTransferNewerThanOldCompletedJobShowsCopying() {
+        let oldJobTime = Date(timeIntervalSince1970: 1_765_864_846)
+        let newTransferTime = Date(timeIntervalSince1970: 1_766_469_638)
+        let oldJob = CargoRemoteSyncJob(
+            id: UUID(),
+            remoteFileID: 1629374880,
+            name: "Stick.S02E08.1080p.HEVC.x265-MeGusta.mkv",
+            displayName: "Stick · S02E08",
+            status: .completed,
+            statusLabel: "Completed",
+            progress: 1,
+            hasError: false,
+            updatedAt: oldJobTime
+        )
+        let newTransfer = CargoRemoteTransfer(
+            id: 110139626,
+            name: "Stick.S02E09.1080p.HEVC.x265-MeGusta.mkv",
+            displayName: "Stick · S02E09",
+            status: .completed,
+            statusLabel: "Completed",
+            progress: 1,
+            sizeBytes: 706_347_239,
+            updatedAt: newTransferTime
+        )
+        let stage = CargoRemoteSnapshot.stage(
+            title: "Stick", year: 2025, imdbID: "tt31710249", mediaType: .tv,
+            library: [], syncJobs: [oldJob], transfers: [newTransfer], watchlist: []
+        )
+        XCTAssertEqual(stage, CargoTitleStage.copying(progress: nil))
+    }
+
     // MARK: Library trash and the Watchlist
 
     private func trashIndex(
