@@ -304,7 +304,7 @@ struct CargoSearchView: View {
                     }
                 }
             } else if localLibraryMatches.isEmpty && localWatchlistMatches.isEmpty && trimmedQuery.count >= 2 {
-                CargoEmptyStateView(.search, CargoEmptyContext(query: trimmedQuery, isRemote: true))
+                CargoEmptyStateView(.search, CargoEmptyContext(isRemote: true, query: trimmedQuery))
                     .frame(maxWidth: .infinity, minHeight: 220)
             }
 
@@ -345,7 +345,7 @@ struct CargoSearchView: View {
                     .buttonStyle(.plain)
                 }
             } else if trimmedQuery.count >= 2 {
-                CargoEmptyStateView(.search, CargoEmptyContext(query: trimmedQuery, isRemote: true))
+                CargoEmptyStateView(.search, CargoEmptyContext(isRemote: true, query: trimmedQuery))
                     .frame(maxWidth: .infinity, minHeight: 220)
             }
 
@@ -380,7 +380,7 @@ struct CargoSearchView: View {
                     .buttonStyle(.plain)
                 }
             } else if trimmedQuery.count >= 2 {
-                CargoEmptyStateView(.search, CargoEmptyContext(query: trimmedQuery, isRemote: true))
+                CargoEmptyStateView(.search, CargoEmptyContext(isRemote: true, query: trimmedQuery))
                     .frame(maxWidth: .infinity, minHeight: 220)
             }
 
@@ -548,7 +548,8 @@ private struct CargoSearchCompanyTitlesView: View {
                         } label: {
                             CargoPosterCard(
                                 title: hit.title,
-                                subtitle: model.titleDetail(for: hit),
+                                subtitle: [hit.mediaType == .tv ? "TV Show" : "Movie", hit.year.map(String.init)]
+                                    .compactMap { $0 }.joined(separator: " · "),
                                 posterURL: hit.posterURL,
                                 badge: nil,
                                 marks: model.titleMarks(for: hit.personalTitle)
