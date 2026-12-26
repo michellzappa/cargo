@@ -184,15 +184,6 @@ struct CargoDashboardView: View {
     @State private var showRemote = false
     @State private var remoteInitialDestination: CargoNowPlayingDestination?
 
-    private var moreBadgeCount: Int {
-        guard let snapshot = model.snapshot else { return 0 }
-        let activeTransfers = snapshot.transfers.filter { $0.status != .completed }.count
-            + (snapshot.downloadJobs?.filter(\.isInProgress).count ?? 0)
-        let reviewJobs = snapshot.syncJobs.filter { $0.status == .needsReview }.count
-        let attentionJobs = snapshot.activityJobs.filter { $0.state == .attention || $0.state == .failed }.count
-        return activeTransfers + reviewJobs + attentionJobs
-    }
-
     var body: some View {
         TabView(selection: $selectedTab) {
             ForEach(CargoNavigationDestination.compactPrimary) { destination in
@@ -202,7 +193,7 @@ struct CargoDashboardView: View {
                 }
             }
 
-            Tab("More", systemImage: "ellipsis.circle", value: CargoCompactRootTab.more) {
+            Tab("Activity", systemImage: "tray.full", value: CargoCompactRootTab.more) {
                 NavigationStack(path: $morePath) {
                     CargoMoreHubView()
                         .navigationDestination(for: CargoNavigationDestination.self) { destination in
@@ -210,7 +201,6 @@ struct CargoDashboardView: View {
                         }
                 }
             }
-            .badge(moreBadgeCount)
 
             Tab(value: CargoCompactRootTab.search, role: .search) {
                 NavigationStack {
@@ -218,7 +208,7 @@ struct CargoDashboardView: View {
                 }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .tabBarMinimizeBehavior(.onScrollDown)
         .cargoPlayback(Binding(
             get: { model.requestedLocalPlayback },
             set: { model.requestedLocalPlayback = $0 }
@@ -394,7 +384,7 @@ private struct CargoMoreHubView: View {
             }
         }
         .refreshable { await model.refresh() }
-        .navigationTitle("More")
+        .navigationTitle("Activity")
     }
 
     private func badgeCount(for destination: CargoNavigationDestination) -> Int? {
@@ -833,8 +823,10 @@ struct CargoLibraryView: View {
 
     var body: some View {
         NavigationStack {
-            libraryContent
-            .safeAreaBar(edge: .top) { shelfBar }
+            VStack(spacing: 0) {
+                shelfBar
+                libraryContent
+            }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
@@ -878,11 +870,6 @@ struct CargoLibraryView: View {
                         CargoSortMenu(selection: $sort)
                     }
                     CargoMediaViewModeMenu(selection: $viewMode)
-                    Button {
-                        Task { await model.refresh() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
                 }
             }
             .onAppear {
@@ -1036,6 +1023,7 @@ struct CargoLibraryView: View {
                                     .frame(width: 30, alignment: .center)
                                 HStack(spacing: 4) {
                                     let histogram = item.metadata?.enrichment?.histogram
+                                    let heatmap = item.metadata?.enrichment?.episodeHeatmap
                                     let score = histogram?.rating ?? item.metadata?.rating
                                     if let score, score > 0 {
                                         Text(String(format: "%.1f", score))
@@ -1047,7 +1035,9 @@ struct CargoLibraryView: View {
                                             .foregroundStyle(.secondary)
                                             .frame(width: 24, alignment: .leading)
                                     }
-                                    if let histogram {
+                                    if item.kind == .show, let heatmap {
+                                        CargoEpisodeMicroHeatmap(heatmap: heatmap, style: .standard)
+                                    } else if item.kind != .show, let histogram {
                                         CargoHistogramBars(histogram: histogram, style: .standard)
                                     }
                                 }

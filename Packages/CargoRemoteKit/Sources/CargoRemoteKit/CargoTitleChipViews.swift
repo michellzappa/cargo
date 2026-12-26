@@ -391,6 +391,56 @@ private struct CargoProviderChipLabel: View {
     }
 }
 
+/// Compact monochrome season-by-episode micro-heatmap for TV series rows in Library tables.
+public struct CargoEpisodeMicroHeatmap: View {
+    let heatmap: CargoEpisodeHeatmap
+    let style: CargoChipStyle
+
+    public init(heatmap: CargoEpisodeHeatmap, style: CargoChipStyle = .standard) {
+        self.heatmap = heatmap
+        self.style = style
+    }
+
+    public var body: some View {
+        let tv = style == .tv
+        let width: CGFloat = tv ? 110 : 52
+        let height: CGFloat = tv ? 26 : 14
+        let seasons = heatmap.seasons
+        let lookup = heatmap.byCoordinate
+        let maxEp = max(1, heatmap.maxEpisodeNumber)
+
+        Canvas { context, size in
+            guard !seasons.isEmpty else { return }
+            let colGap: CGFloat = seasons.count > 10 ? 1 : (tv ? 2 : 1.5)
+            let rowGap: CGFloat = maxEp > 14 ? 0.5 : (tv ? 1.5 : 1)
+            let totalColGaps = colGap * CGFloat(max(0, seasons.count - 1))
+            let colW = max(1.5, (size.width - totalColGaps) / CGFloat(seasons.count))
+            let totalRowGaps = rowGap * CGFloat(max(0, maxEp - 1))
+            let rowH = max(1, (size.height - totalRowGaps) / CGFloat(maxEp))
+            let radius = min(colW, rowH) * 0.25
+
+            for (sIdx, season) in seasons.enumerated() {
+                let x = CGFloat(sIdx) * (colW + colGap)
+                for ep in 1...maxEp {
+                    guard let item = lookup["\(season)-\(ep)"] else { continue }
+                    let y = CGFloat(ep - 1) * (rowH + rowGap)
+                    let rect = CGRect(x: x, y: y, width: colW, height: rowH)
+                    let path = Path(roundedRect: rect, cornerRadius: radius)
+                    context.fill(path, with: .color(Color.primary.opacity(Self.opacity(for: item.rating))))
+                }
+            }
+        }
+        .frame(width: width, height: height)
+        .accessibilityLabel("Episode ratings across \(seasons.count) \(seasons.count == 1 ? "season" : "seasons")")
+    }
+
+    private static func opacity(for rating: Double) -> Double {
+        let clamped = min(10.0, max(5.0, rating))
+        // 5.0 -> 0.12, 7.5 -> 0.50, 9.0+ -> 0.85..1.0
+        return 0.12 + ((clamped - 5.0) / 5.0) * 0.88
+    }
+}
+
 /// Season-by-episode IMDb ratings heatmap for TV series pages. Columns are seasons, rows are episodes.
 public struct CargoEpisodeHeatmapView: View {
     let heatmap: CargoEpisodeHeatmap

@@ -25,10 +25,17 @@ final class TitleEnrichmentService {
         guard CargoWikidataAssessments.isIMDbTitleID(imdbID) else { return nil }
         let cachedHistogram = histograms.value(for: imdbID) ?? nil
         let cachedWikidata = wikidata.value(for: imdbID)
+        // Strip titles and vote counts so the snapshot stays lightweight while still driving the micro-heatmap.
+        let compactHeatmap: CargoEpisodeHeatmap? = (episodeHeatmaps.value(for: imdbID) ?? nil).flatMap { full in
+            CargoEpisodeHeatmap(episodes: full.episodes.map {
+                CargoEpisodeHeatmap.Episode(season: $0.season, episode: $0.episode, rating: $0.rating)
+            })
+        }
         let enrichment = CargoTitleEnrichment(
             histogram: cachedHistogram,
             assessments: cachedWikidata?.assessments,
-            awards: cachedWikidata?.awards
+            awards: cachedWikidata?.awards,
+            episodeHeatmap: compactHeatmap
         )
         return enrichment.isEmpty ? nil : enrichment
     }

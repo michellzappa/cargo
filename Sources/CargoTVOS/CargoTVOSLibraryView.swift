@@ -364,15 +364,18 @@ struct CargoTVOSLibraryList: View {
     @ViewBuilder
     private func imdbCell(_ item: CargoRemoteLibraryItem) -> some View {
         let histogram = item.metadata?.enrichment?.histogram
+        let heatmap = item.metadata?.enrichment?.episodeHeatmap
         let score = histogram?.rating ?? item.metadata?.rating
-        if score != nil || histogram != nil {
+        if score != nil || histogram != nil || heatmap != nil {
             HStack(spacing: 12) {
                 if let score, score > 0 {
                     Text(String(format: "%.1f", score))
                         .font(.callout.weight(.semibold).monospacedDigit())
                         .frame(width: 48, alignment: .leading)
                 }
-                if let histogram {
+                if item.kind == .show, let heatmap {
+                    CargoEpisodeMicroHeatmap(heatmap: heatmap, style: .tv)
+                } else if item.kind != .show, let histogram {
                     CargoHistogramBars(histogram: histogram, style: .tv)
                 }
             }
