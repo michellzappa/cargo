@@ -312,7 +312,7 @@ struct CargoSearchView: View {
             if !peopleHits.isEmpty {
                 ForEach(peopleHits) { person in
                     NavigationLink {
-                        CargoIMDbLitePersonView(personID: person.id, name: person.name)
+                        CargoIMDbLitePersonView(id: person.id, name: person.name, profileURL: person.profileURL)
                     } label: {
                         HStack(spacing: 12) {
                             CargoPosterImage(
