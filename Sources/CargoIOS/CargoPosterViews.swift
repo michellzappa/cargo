@@ -440,7 +440,7 @@ struct CargoTitleDetailView: View {
     /// Format lines of the episodes (#531), keyed by `CargoLibraryFiles.episodeKey`.
     @State private var episodeFormatLines: [String: String] = [:]
     /// The format line of a movie file (#531).
-    @State private var titleFormatLine: String?
+    @State private var titleFormat: CargoMediaFormat?
 
     let detail: CargoTitleDetail
     var dismissesAfterSearch = true
@@ -618,7 +618,7 @@ struct CargoTitleDetailView: View {
             // The format of a movie file (#531), from the resident's file health probe. A video has none.
             guard model.isConnected, let item = resolvedLibraryItem, item.kind == .movie,
                   let files = try? await model.libraryFiles(libraryItemID: item.id), !Task.isCancelled else { return }
-            titleFormatLine = files.titleFormatLine
+            titleFormat = files.titleFormat
             betterRelease = CargoBetterRelease(files: files)
         }
         .cargoPlayback($openingPlayback)
@@ -699,18 +699,7 @@ struct CargoTitleDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if let fileName = resolvedLibraryItem.flatMap(CargoLibraryFiles.titleFileName(of:)) {
-                            Text(CargoLibraryFiles.line(fileName))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                                .truncationMode(.middle)
-                                .textSelection(.enabled)
-                            if let titleFormatLine {
-                                Text(titleFormatLine)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
+                            CargoFileFormatChipsView(fileName: fileName, format: titleFormat)
                         }
                     }
 

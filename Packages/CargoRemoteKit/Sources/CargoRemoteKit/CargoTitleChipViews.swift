@@ -118,6 +118,48 @@ private struct CargoAssessmentChip: View {
     }
 }
 
+/// The file name and media format badges of a Library title in one pill row.
+public struct CargoFileFormatChipsView: View {
+    let fileName: String?
+    let format: CargoMediaFormat?
+    let style: CargoChipStyle
+
+    public init(fileName: String?, format: CargoMediaFormat?, style: CargoChipStyle = .standard) {
+        self.fileName = fileName
+        self.format = format
+        self.style = style
+    }
+
+    public var body: some View {
+        let badges = format?.badges ?? []
+        let tv = style == .tv
+        if !badges.isEmpty || fileName != nil {
+            CargoFlowLayout(spacing: style.spacing) {
+                ForEach(badges, id: \.self) { badge in
+                    Text(badge)
+                        .font(style.font.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .modifier(CargoSignalChipFrame(style: style))
+                }
+                if let fileName {
+                    HStack(spacing: tv ? 8 : 4) {
+                        Image(systemName: "film")
+                            .foregroundStyle(.secondary)
+                        Text(fileName)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .modifier(CargoSignalChipFrame(style: style))
+                    .help(fileName)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CargoLibraryFiles.line(fileName))
+                }
+            }
+        }
+    }
+}
+
 /// The capsule that a rating chip has.
 private struct CargoSignalChipFrame: ViewModifier {
     let style: CargoChipStyle

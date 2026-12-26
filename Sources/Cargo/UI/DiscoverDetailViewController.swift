@@ -542,27 +542,14 @@ final class DiscoverDetailViewController: NSViewController {
             sectionsStack.addArrangedSubview(chips)
         }
 
-        // A movie in the Library shows its file name. A series shows one per episode row (#275).
+        // A movie in the Library shows its file name and media format in one pill row (#275, #531).
         let libraryItem = matchingLibraryItem(metadata: metadata)
         if let libraryItem, libraryItem.kind != .show,
            let fileName = CargoLibraryFiles.fileName(ofPath: libraryItem.relativePath) {
-            let label = Theme.label(
-                CargoLibraryFiles.line(fileName), style: .detail, color: .secondaryLabelColor, lineBreak: .byTruncatingMiddle
-            )
-            label.isSelectable = true
-            label.toolTip = fileName
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            sectionsStack.addArrangedSubview(label)
-            label.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
-            // The format of the file (#531), from the file health probe. A video has none.
-            if let formatLine = coordinator.libraryFiles(itemID: libraryItem.id)?.titleFormatLine {
-                let formatLabel = Theme.label(
-                    formatLine, style: .detail, color: .secondaryLabelColor, lineBreak: .byTruncatingTail, wraps: false
-                )
-                formatLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-                sectionsStack.addArrangedSubview(formatLabel)
-                formatLabel.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
-            }
+            let format = coordinator.libraryFiles(itemID: libraryItem.id)?.titleFormat
+            let chips = NSHostingView(rootView: CargoFileFormatChipsView(fileName: fileName, format: format))
+            sectionsStack.addArrangedSubview(chips)
+            chips.widthAnchor.constraint(lessThanOrEqualTo: sectionsStack.widthAnchor).isActive = true
         }
 
         if isSeries {

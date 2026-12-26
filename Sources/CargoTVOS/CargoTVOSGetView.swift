@@ -218,6 +218,7 @@ struct CargoTVOSGetTitleView: View {
             if let status = CargoSeriesStatus(tmdbStatus: detail?.status) { parts.append(status.label) }
         }
         if let certification = detail?.certification, !certification.isEmpty { parts.append(certification) }
+        if let language = detail?.originalLanguage, !language.isEmpty { parts.append(CargoTitleFacts.languageName(language)) }
         if let genres = detail?.genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: ", ")) }
         return parts.joined(separator: "  ·  ")
     }

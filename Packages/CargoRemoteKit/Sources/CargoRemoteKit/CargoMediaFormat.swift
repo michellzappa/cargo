@@ -123,9 +123,8 @@ public struct CargoMediaFormat: Codable, Equatable, Sendable {
 
     public var resolutionLabel: String? { Self.resolutionLabel(width: width, height: height) }
 
-    /// The line a title page shows, such as "4K · HEVC · Dolby Vision · Dolby Digital Plus 5.1".
-    /// Nil when no part is known.
-    public var line: String? {
+    /// The format parts as individual badges, such as `["4K", "HEVC", "Dolby Vision", "Dolby Digital Plus 5.1"]`.
+    public var badges: [String] {
         var parts: [String] = []
         if let resolutionLabel { parts.append(resolutionLabel) }
         if let videoCodec, !videoCodec.isEmpty { parts.append(Self.videoCodecName(videoCodec)) }
@@ -134,6 +133,13 @@ public struct CargoMediaFormat: Codable, Equatable, Sendable {
             let name = Self.audioCodecName(audioCodec)
             parts.append(Self.channelLayout(audioChannels).map { "\(name) \($0)" } ?? name)
         }
+        return parts
+    }
+
+    /// The line a title page shows, such as "4K · HEVC · Dolby Vision · Dolby Digital Plus 5.1".
+    /// Nil when no part is known.
+    public var line: String? {
+        let parts = badges
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
