@@ -444,7 +444,7 @@ final class CargoRemoteKitTests: XCTestCase {
             "originalTitle", "originalLanguage", "originCountries", "certification",
             "voteCount", "rottenTomatoes", "metacritic", "awards",
             "networks", "crew", "trailerURL", "watchProviders",
-            "recommendations", "seasonSummaries", "nextEpisodeToAir", "lastEpisodeToAir", "logoURL"
+            "recommendations", "seasonSummaries", "nextEpisodeToAir", "lastEpisodeToAir", "logoURL", "enrichment"
         ] {
             legacyTitle.removeValue(forKey: optionalKey)
         }
@@ -474,6 +474,7 @@ final class CargoRemoteKitTests: XCTestCase {
         XCTAssertNil(legacyDecoded.nextEpisodeToAir)
         XCTAssertNil(legacyDecoded.lastEpisodeToAir)
         XCTAssertNil(legacyDecoded.logoURL)
+        XCTAssertNil(legacyDecoded.enrichment)
     }
 
     func testIMDbLiteSeasonPostFixtureAndClientValidation() async throws {

@@ -26,7 +26,7 @@ A screen learns of a change by long poll. It asks `GET /v1/events?since=<revisio
 ```text
            External services (only what you enable)
            TMDB · OMDb · OpenSubtitles · TheIntroDB / IntroDB
-           SponsorBlock · IMDb · YouTube Data API · Put.io · Chill
+           SponsorBlock · IMDb · Wikidata · YouTube Data API · Put.io · Chill
                                      |
                                      v
   +------------------------------------------------------------------------+

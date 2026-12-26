@@ -239,20 +239,19 @@ struct CargoTVOSTitleDetailView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if let fileName = CargoLibraryFiles.titleFileName(of: item) {
-                    Text(CargoLibraryFiles.line(fileName))
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    CargoFileFormatChipsView(
+                        fileName: fileName,
+                        format: item.kind == .movie ? libraryFiles?.titleFormat : nil,
+                        style: .tv
+                    )
                 }
-                if item.kind == .movie, let formatLine = libraryFiles?.titleFormatLine {
-                    Text(formatLine)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                if !ratings.isEmpty {
-                    CargoRatingChipsView(ratings: ratings, style: .tv)
+                if !ratings.isEmpty || details?.enrichment?.isEmpty == false {
+                    CargoRatingChipsView(
+                        ratings: ratings,
+                        histogram: details?.enrichment?.histogram,
+                        assessments: details?.enrichment?.assessments ?? [],
+                        style: .tv
+                    )
                 }
                 // An owned Library title that Cargo can play skips availability.
                 if let availability, CargoTitleAvailability.showsOnTitlePage(state: model.titleState(for: item)) {
@@ -317,6 +316,7 @@ struct CargoTVOSTitleDetailView: View {
             }
         }
         if let certification = details?.certification, !certification.isEmpty { parts.append(certification) }
+        if let language = details?.originalLanguage, !language.isEmpty { parts.append(CargoTitleFacts.languageName(language)) }
         if let genres = details?.genres, !genres.isEmpty { parts.append(genres.prefix(2).joined(separator: ", ")) }
         return parts.joined(separator: "  ·  ")
     }

@@ -139,7 +139,8 @@ public enum CargoTitleRatings {
     /// The chips for a loaded title. `voteCount` is the TMDB vote count.
     public static func ratings(for title: CargoIMDbLiteTitle) -> [CargoRating] {
         ratings(
-            imdb: title.imdbRating, rottenTomatoes: title.rottenTomatoes, metacritic: title.metacritic,
+            imdb: title.imdbRating, imdbVotes: title.enrichment?.histogram?.totalVotes,
+            rottenTomatoes: title.rottenTomatoes, metacritic: title.metacritic,
             tmdb: title.tmdbRating, tmdbVotes: title.voteCount
         )
     }

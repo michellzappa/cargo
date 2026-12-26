@@ -25,15 +25,6 @@ final class IMDbWatchlistService {
         }
     }
 
-    private struct GraphQLError: Decodable {
-        let message: String
-    }
-
-    private struct GraphQLResponse<Payload: Decodable>: Decodable {
-        let data: Payload?
-        let errors: [GraphQLError]?
-    }
-
     private struct ProfilePayload: Decodable {
         let userProfile: Profile?
     }
@@ -96,7 +87,6 @@ final class IMDbWatchlistService {
         let hasNextPage: Bool
     }
 
-    private static let endpoint = URL(string: "https://api.graphql.imdb.com/")!
     private static let profileQuery = """
     query ResolveProfile($profileID: ID) {
       userProfile(input: { profileId: $profileID }) {
@@ -173,7 +163,7 @@ final class IMDbWatchlistService {
         var after: String?
 
         while true {
-            var variables: [String: Any] = [
+            var variables: [String: any Sendable] = [
                 "listID": listID,
                 "first": 250
             ]
@@ -214,40 +204,12 @@ final class IMDbWatchlistService {
 
     private func request<Payload: Decodable>(
         query: String,
-        variables: [String: Any]
+        variables: [String: any Sendable]
     ) async throws -> Payload {
-        var request = URLRequest(url: Self.endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Cargo/0.3", forHTTPHeaderField: "User-Agent")
-        request.setValue("imdb-web-next", forHTTPHeaderField: "x-imdb-client-name")
-        request.setValue("https://www.imdb.com/", forHTTPHeaderField: "Origin")
-        request.httpBody = try JSONSerialization.data(
-            withJSONObject: [
-                "query": query,
-                "variables": variables
-            ],
-            options: []
-        )
-
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse,
-                  (200..<300).contains(httpResponse.statusCode) else {
-                throw ServiceError.requestFailed("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
-            }
-
-            let decoded = try JSONDecoder().decode(GraphQLResponse<Payload>.self, from: data)
-            if let message = decoded.errors?.first?.message {
-                throw ServiceError.requestFailed(message)
-            }
-            guard let payload = decoded.data else {
-                throw ServiceError.requestFailed("IMDb returned no data")
-            }
-            return payload
-        } catch let error as ServiceError {
-            throw error
+            return try await IMDbGraphQLClient.request(query: query, variables: variables)
+        } catch let error as IMDbGraphQLClient.ClientError {
+            throw ServiceError.requestFailed(error.message)
         } catch {
             throw ServiceError.requestFailed(error.localizedDescription)
         }

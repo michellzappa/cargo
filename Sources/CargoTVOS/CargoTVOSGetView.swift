@@ -165,8 +165,13 @@ struct CargoTVOSGetTitleView: View {
                     .font(.cargoMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if !ratings.isEmpty {
-                    CargoRatingChipsView(ratings: ratings, style: .tv)
+                if !ratings.isEmpty || detail?.enrichment?.isEmpty == false {
+                    CargoRatingChipsView(
+                        ratings: ratings,
+                        histogram: detail?.enrichment?.histogram,
+                        assessments: detail?.enrichment?.assessments ?? [],
+                        style: .tv
+                    )
                 }
                 if let availability,
                    CargoTitleAvailability.showsOnTitlePage(state: model.snapshot?.titleState(for: hit.personalTitle)) {
@@ -213,6 +218,7 @@ struct CargoTVOSGetTitleView: View {
             if let status = CargoSeriesStatus(tmdbStatus: detail?.status) { parts.append(status.label) }
         }
         if let certification = detail?.certification, !certification.isEmpty { parts.append(certification) }
+        if let language = detail?.originalLanguage, !language.isEmpty { parts.append(CargoTitleFacts.languageName(language)) }
         if let genres = detail?.genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: ", ")) }
         return parts.joined(separator: "  ·  ")
     }

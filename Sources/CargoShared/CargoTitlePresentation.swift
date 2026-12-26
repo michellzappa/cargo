@@ -18,6 +18,8 @@ struct CargoTitlePresentation: Equatable, Sendable {
     let factPills: [String]
     /// The rating chips, from `CargoTitleRatings`.
     let ratings: [CargoRating]
+    let histogram: CargoRatingHistogram?
+    let assessments: [CargoTitleAssessment]
     let awards: String?
     let genreOptions: [CargoIMDbLiteGenre]
     let creditSections: [CargoTitleCreditSection]
@@ -37,6 +39,8 @@ struct CargoTitlePresentation: Equatable, Sendable {
 
         self.factPills = Self.buildFactPills(for: title)
         self.ratings = CargoTitleRatings.ratings(for: title)
+        self.histogram = title.enrichment?.histogram
+        self.assessments = title.enrichment?.assessments ?? []
         self.awards = Self.trimmedNonEmpty(title.awards)
         var genreIDs = Set<Int>()
         self.genreOptions = (title.genreOptions ?? []).filter { genreIDs.insert($0.id).inserted }

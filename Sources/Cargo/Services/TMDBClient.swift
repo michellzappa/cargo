@@ -797,7 +797,8 @@ struct TMDBClient: Sendable {
 
         func remoteTitle(
             ratings: OMDBRatings?,
-            recommendations overrideRecommendations: [CargoIMDbLiteSearchHit]? = nil
+            recommendations overrideRecommendations: [CargoIMDbLiteSearchHit]? = nil,
+            enrichment: CargoTitleEnrichment? = nil
         ) -> CargoIMDbLiteTitle {
             let cast = Self.remoteCredits(aggregateCredits?.cast ?? credits?.cast ?? [])
             let creators = type == .tv ? createdBy ?? [] : credits?.crew?.filter { $0.job == "Director" } ?? []
@@ -823,7 +824,7 @@ struct TMDBClient: Sendable {
                 runtimeMinutes: runtime ?? episodeRunTime?.first,
                 seasons: numberOfSeasons,
                 tmdbRating: voteAverage,
-                imdbRating: ratings?.imdbRating,
+                imdbRating: ratings?.imdbRating ?? enrichment?.histogram?.rating,
                 cast: cast,
                 directorOrCreator: creators.map(\.name),
                 triviaURL: imdbURL.flatMap { URL(string: "\($0)/trivia/") },
@@ -857,7 +858,8 @@ struct TMDBClient: Sendable {
                 seasonSummaries: extractedSeasonSummaries,
                 nextEpisodeToAir: type == .tv ? nextEpisodeToAir?.remoteStub : nil,
                 lastEpisodeToAir: type == .tv ? lastEpisodeToAir?.remoteStub : nil,
-                logoURL: images?.logoURL
+                logoURL: images?.logoURL,
+                enrichment: enrichment
             )
         }
 

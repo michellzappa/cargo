@@ -13,25 +13,175 @@ public enum CargoChipStyle: Sendable {
 /// iPhone and Apple TV draw the same chips.
 public struct CargoRatingChipsView: View {
     let ratings: [CargoRating]
+    let histogram: CargoRatingHistogram?
+    let assessments: [CargoTitleAssessment]
     let style: CargoChipStyle
 
-    public init(ratings: [CargoRating], style: CargoChipStyle = .standard) {
+    public init(
+        ratings: [CargoRating],
+        histogram: CargoRatingHistogram? = nil,
+        assessments: [CargoTitleAssessment] = [],
+        style: CargoChipStyle = .standard
+    ) {
         self.ratings = ratings
+        self.histogram = histogram
+        self.assessments = assessments
         self.style = style
     }
 
     public var body: some View {
         CargoFlowLayout(spacing: style.spacing) {
+            if let histogram, !ratings.contains(where: { $0.source == .imdb }) {
+                CargoRatingHistogramChip(histogram: histogram, style: style)
+            }
             ForEach(ratings) { rating in
-                CargoRatingChip(rating: rating, style: style)
+                CargoRatingChip(
+                    rating: rating,
+                    histogram: rating.source == .imdb ? histogram : nil,
+                    style: style
+                )
+            }
+            ForEach(assessments) { assessment in
+                CargoAssessmentChip(assessment: assessment, style: style)
             }
         }
     }
 }
 
+/// The ten bars of an IMDb vote histogram, 1 on the left and 10 on the right.
+private struct CargoHistogramBars: View {
+    let histogram: CargoRatingHistogram
+    let style: CargoChipStyle
+
+    var body: some View {
+        let tv = style == .tv
+        HStack(alignment: .bottom, spacing: tv ? 4 : 2) {
+            ForEach(Array(histogram.heights.enumerated()), id: \.offset) { index, height in
+                RoundedRectangle(cornerRadius: tv ? 1.5 : 0.75)
+                    .fill(index + 1 == histogram.peakScore ? Color.primary : Color.secondary)
+                    .frame(width: tv ? 7 : 3, height: max(tv ? 2 : 1, height * (tv ? 28 : 14)))
+            }
+        }
+        .frame(height: tv ? 28 : 14, alignment: .bottom)
+    }
+}
+
+/// Standalone fallback when a title has an IMDb histogram without an IMDb rating chip.
+private struct CargoRatingHistogramChip: View {
+    let histogram: CargoRatingHistogram
+    let style: CargoChipStyle
+    #if os(iOS)
+    @State private var showsBreakdown = false
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        Button { showsBreakdown = true } label: { chip }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showsBreakdown) {
+                Text(histogram.helpText)
+                    .font(.callout.monospacedDigit())
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+            }
+        #else
+        chip
+        #endif
+    }
+
+    private var chip: some View {
+        CargoHistogramBars(histogram: histogram, style: style)
+            .modifier(CargoSignalChipFrame(style: style))
+            .help(histogram.helpText)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(histogram.accessibilityLabel)
+    }
+}
+
+private struct CargoAssessmentChip: View {
+    let assessment: CargoTitleAssessment
+    let style: CargoChipStyle
+
+    var body: some View {
+        HStack(spacing: style == .tv ? 10 : 5) {
+            Image(systemName: assessment.outcome.symbol)
+                .foregroundStyle(.secondary)
+            Text(assessment.kind.name)
+        }
+        .modifier(CargoSignalChipFrame(style: style))
+        .help(assessment.helpText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(assessment.accessibilityLabel)
+        #if os(iOS)
+        .contextMenu { Text(assessment.helpText) }
+        #endif
+    }
+}
+
+/// The file name and media format badges of a Library title in one pill row.
+public struct CargoFileFormatChipsView: View {
+    let fileName: String?
+    let format: CargoMediaFormat?
+    let style: CargoChipStyle
+
+    public init(fileName: String?, format: CargoMediaFormat?, style: CargoChipStyle = .standard) {
+        self.fileName = fileName
+        self.format = format
+        self.style = style
+    }
+
+    public var body: some View {
+        let badges = format?.badges ?? []
+        let tv = style == .tv
+        if !badges.isEmpty || fileName != nil {
+            CargoFlowLayout(spacing: style.spacing) {
+                ForEach(badges, id: \.self) { badge in
+                    Text(badge)
+                        .font(style.font.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .modifier(CargoSignalChipFrame(style: style))
+                }
+                if let fileName {
+                    HStack(spacing: tv ? 8 : 4) {
+                        Image(systemName: "film")
+                            .foregroundStyle(.secondary)
+                        Text(fileName)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .modifier(CargoSignalChipFrame(style: style))
+                    .help(fileName)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CargoLibraryFiles.line(fileName))
+                }
+            }
+        }
+    }
+}
+
+/// The capsule that a rating chip has.
+private struct CargoSignalChipFrame: ViewModifier {
+    let style: CargoChipStyle
+
+    func body(content: Content) -> some View {
+        let tv = style == .tv
+        content
+            .font(style.font)
+            .padding(.horizontal, tv ? 16 : 8)
+            .padding(.vertical, tv ? 8 : 4)
+            .background(Color.secondary.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+    }
+}
+
 private struct CargoRatingChip: View {
     let rating: CargoRating
+    let histogram: CargoRatingHistogram?
     let style: CargoChipStyle
+    #if os(iOS)
+    @State private var showsBreakdown = false
+    #endif
 
     private var tint: Color {
         switch rating.band {
@@ -41,9 +191,38 @@ private struct CargoRatingChip: View {
         }
     }
 
+    private var combinedHelpText: String {
+        guard let histogram else { return rating.helpText }
+        return "\(rating.helpText)\n\n\(histogram.helpText)"
+    }
+
+    private var combinedAccessibilityLabel: String {
+        guard let histogram else { return rating.accessibilityLabel }
+        return "\(rating.accessibilityLabel). \(histogram.accessibilityLabel)"
+    }
+
     var body: some View {
+        #if os(iOS)
+        if let histogram {
+            Button { showsBreakdown = true } label: { chip }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showsBreakdown) {
+                    Text(histogram.helpText)
+                        .font(.callout.monospacedDigit())
+                        .padding()
+                        .presentationCompactAdaptation(.popover)
+                }
+        } else {
+            chip
+        }
+        #else
+        chip
+        #endif
+    }
+
+    private var chip: some View {
         let tv = style == .tv
-        HStack(spacing: tv ? 10 : 5) {
+        return HStack(spacing: tv ? 10 : 5) {
             Text(rating.source.mark)
                 .font(style.font.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -58,6 +237,10 @@ private struct CargoRatingChip: View {
                 Text(votes)
                     .foregroundStyle(.secondary)
             }
+            if let histogram {
+                CargoHistogramBars(histogram: histogram, style: style)
+                    .padding(.leading, tv ? 4 : 2)
+            }
         }
         .font(style.font)
         .padding(.horizontal, tv ? 16 : 8)
@@ -65,9 +248,9 @@ private struct CargoRatingChip: View {
         .background(Color.secondary.opacity(0.12), in: Capsule())
         .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
         .opacity(rating.isLowConfidence ? 0.6 : 1)
-        .help(rating.helpText)
+        .help(combinedHelpText)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rating.accessibilityLabel)
+        .accessibilityLabel(combinedAccessibilityLabel)
     }
 }
 

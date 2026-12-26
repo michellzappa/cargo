@@ -43,6 +43,8 @@ While another screen plays a title in the Library, the primary button reads **Pl
 Title pages also show:
 
 - **Rating chips:** Separate chips per source (IMDb, Rotten Tomatoes, Metacritic, TMDB).
+- **Vote histogram:** Ten small bars inside the IMDb chip show how many people gave each score from 1 to 10. On the Mac, hold the pointer over the chip for the percentages. On iPhone, tap it.
+- **Bechdel test:** A badge with a check mark for a pass and a cross for a fail. The result comes from Wikidata, and a film with no result there has no badge.
 - **Streaming chips:** Regional provider logos (with check badges for your services) on titles not yet playable in your Library. Mac and iPhone link to the TMDB watch page; Apple TV is read-only.
 - **Trivia, Connections and Production Companies:** one row each, with a count (for example "Trivia · 42"), in the same place on Mac, iPhone, and Apple TV. A row with no items stays out of the page. Each row opens its own page:
   - **Trivia:** IMDb trivia, one section per category, then the spoilers, hidden until you show them one at a time or with **Show All Spoilers** (cached for 7 days on the resident).

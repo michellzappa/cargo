@@ -102,9 +102,14 @@ public struct CargoLibraryFiles: Codable, Equatable, Sendable {
         return result
     }
 
+    /// The format of a movie or a video: its first file. Nil when the resident sent no format.
+    public var titleFormat: CargoMediaFormat? {
+        files.first { $0.season == nil }?.format
+    }
+
     /// The format line of a movie or a video: its first file. Nil when the resident sent no format.
     public var titleFormatLine: String? {
-        files.first { $0.season == nil }?.format?.line
+        titleFormat?.line
     }
 
     /// Episode format lines (`CargoMediaFormat.line`) keyed by `episodeKey(season:episode:)`. The first file of an

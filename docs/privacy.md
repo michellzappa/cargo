@@ -1,6 +1,6 @@
 # Privacy and troubleshooting
 
-Last updated: 7 December 2026
+Last updated: 2026-12-25
 
 ## Privacy policy
 
@@ -23,7 +23,8 @@ Cargo connects only to the services you configure in Settings or pass directly t
 - **SponsorBlock (`sponsor.ajay.app`), if enabled (on by default when YouTube is active):** Cargo sends only the first 4 characters of a hash of the YouTube video ID so the service never sees which exact video you watch. You can turn this off in **Settings → Accounts and sources → YouTube**.
 - **Open-Meteo (`api.open-meteo.com`), on Apple TV while the background is Moving:** With your permission, Cargo reads the location of the Apple TV, rounds it to about 10 km, keeps it on the Apple TV and sends it to Open-Meteo every 30 minutes to get the current weather. Nothing else reads it, and the resident Mac never gets it. Without permission Cargo asks for the weather in Amsterdam. Turn it off with **Settings → This Apple TV → Background → Plain**.
 - **TheIntroDB.org and IntroDB.app:** When playback starts on a movie or episode, Cargo checks these services by TMDB or IMDb ID (plus season and episode) for intro, recap, credits, and preview timestamps, and caches answers locally for 30 days.
-- **IMDb (`imdb.com` and `api.graphql.imdb.com`):** Title pages can load IMDb trivia through a local hidden web view on the resident (cached 7 days locally) without sending personal data. If you configure a public IMDb watchlist URL, Cargo reads that public list as read-only intake.
+- **IMDb (`imdb.com` and `api.graphql.imdb.com`):** Title pages can load IMDb trivia through a local hidden web view on the resident (cached 7 days locally) without sending personal data. If you configure a public IMDb watchlist URL, Cargo reads that public list as read-only intake. For a title page, the resident asks IMDb for the votes by score. The request contains the IMDb ID of the title, and the answer is cached for 7 days.
+- **Wikidata (`query.wikidata.org`):** For a title page, the resident asks whether the title passes the Bechdel test. The request contains the IMDb ID of the title, and the answer is cached for 30 days.
 - **Put.io (`api.put.io`), if you connect Put.io:** You sign in through Put.io in your browser (`cargo://oauth/callback`). Cargo reads your account, transfers, and files, submits transfers you request, downloads finished videos, and deletes verified copies if you turn on automatic remote cleanup.
 - **Chill (`api.chill.institute`), if you add a token:** Cargo sends release searches and reads movie charts. When you send a release to Put.io, Cargo sends that choice through Chill.
 - **Import from Link:** When you submit a web link, the resident fetches that public `http` or `https` page directly (up to 2 MB, 20-second timeout; localhost and private network addresses are blocked). On iPhone, the Safari Share extension can send main page content (`pageHTML`, up to 150 KB) to the resident. Extraction uses JSON-LD or Apple's on-device language model on your Mac.
@@ -35,7 +36,7 @@ Cargo connects only to the services you configure in Settings or pass directly t
 
 - **macOS Keychain (`app.cargo.Cargo`):** Stores your Put.io access token, Chill token, YouTube Data API v3 key, TMDB API key, OMDb API key, OpenSubtitles password, resident shared API token, local CLI token, client token, calendar feed token, and Apple TV Companion pairing credentials. Credentials are never written to JSON state files or logs.
 - **Apple TV Top Shelf:** The `CargoTVOSTopShelf` extension reads only a local JSON poster cache (`topshelf.json`) written inside the App Group container (`group.app.cargo.CargoTVOS`) and stores credentials in its shared Keychain access group (`$(AppIdentifierPrefix)app.cargo.CargoTVOS.shared`). The Top Shelf extension makes no network calls.
-- **Application Support & Caches:** Cargo's library index, settings, history, personal catalog, YouTube Discover signals (`youtube-discover.json`), playback session metrics (`playback-sessions.json`), IMDb trivia cache, Theater OG poster cache, local video thumbnails (`LocalVideoArt`), and key-frame cache live locally on your resident Mac. Theater MP4 copies and HLS/YouTube playback segments live on your library drive under `<libraryRoot>/.cargo-cache/theater` with no internal-disk fallback (legacy internal Theater caches are removed on startup).
+- **Application Support & Caches:** Cargo's library index, settings, history, personal catalog, YouTube Discover signals (`youtube-discover.json`), playback session metrics (`playback-sessions.json`), IMDb trivia cache, IMDb vote histogram cache, Wikidata test results cache, Theater OG poster cache, local video thumbnails (`LocalVideoArt`), and key-frame cache live locally on your resident Mac. Theater MP4 copies and HLS/YouTube playback segments live on your library drive under `<libraryRoot>/.cargo-cache/theater` with no internal-disk fallback (legacy internal Theater caches are removed on startup).
 - **Pairing links:** A `cargo://pair` link grants device pairing access to your resident. Share it only with your own trusted devices, and revoke individual devices or rotate tokens in **Settings → Devices** if exposed (after rotating the shared token, check Paired devices and revoke any unfamiliar device).
 
 ### Contact
