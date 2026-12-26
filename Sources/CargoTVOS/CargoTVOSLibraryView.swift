@@ -150,9 +150,10 @@ struct CargoTVOSShelvesView: View {
             .padding(16)
             .cargoColumnWidth(.poster)
             .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-            .cargoFocusGlow(CargoTVOSTheme.artworkShape)
+            .background(Color.white.opacity(0.06), in: CargoTVOSTheme.artworkShape)
+            .cargoFocusedArtwork()
         }
-        .buttonStyle(.card)
+        .buttonStyle(.borderless)
         .cargoFocusItem(focusID)
         .accessibilityLabel(label)
     }

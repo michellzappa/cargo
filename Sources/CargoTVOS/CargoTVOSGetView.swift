@@ -375,7 +375,7 @@ struct CargoTVOSGetTitleView: View {
                     }
                     .padding(28)
                 }
-                .buttonStyle(.card)
+                .cargoFocusTileButtonStyle()
                 .accessibilityElement(children: .combine)
             }
             .focusSection()
@@ -393,8 +393,7 @@ struct CargoTVOSGetTitleView: View {
                                 CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
                                     .frame(width: 130, height: 130)
                                     .clipShape(Circle())
-                                    .cargoFocusGlow(Circle())
-                                    .hoverEffect(.highlight)
+                                    .cargoFocusedCircle()
                                 Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
                                 if let role = member.role, !role.isEmpty {
                                     Text(role).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
