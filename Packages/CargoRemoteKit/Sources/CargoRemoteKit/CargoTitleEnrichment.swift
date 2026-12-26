@@ -9,19 +9,23 @@ public struct CargoTitleEnrichment: Codable, Equatable, Sendable {
     public let assessments: [CargoTitleAssessment]?
     /// Major awards won, from Wikidata (P166), in display order.
     public let awards: [CargoTitleAward]?
+    /// Per-episode IMDb ratings for a TV series, for the season/episode heatmap.
+    public let episodeHeatmap: CargoEpisodeHeatmap?
 
     public init(
         histogram: CargoRatingHistogram? = nil,
         assessments: [CargoTitleAssessment]? = nil,
-        awards: [CargoTitleAward]? = nil
+        awards: [CargoTitleAward]? = nil,
+        episodeHeatmap: CargoEpisodeHeatmap? = nil
     ) {
         self.histogram = histogram
         self.assessments = assessments
         self.awards = awards
+        self.episodeHeatmap = episodeHeatmap
     }
 
     public var isEmpty: Bool {
-        histogram == nil && (assessments ?? []).isEmpty && (awards ?? []).isEmpty
+        histogram == nil && (assessments ?? []).isEmpty && (awards ?? []).isEmpty && episodeHeatmap == nil
     }
 }
 
@@ -297,6 +301,175 @@ public struct CargoTitleAward: Codable, Equatable, Hashable, Identifiable, Senda
         let helpText = (["Major awards"] + lines).joined(separator: "\n")
         let spoken = "Awards: " + lines.joined(separator: ", ")
         return Summary(label: label, helpText: helpText, accessibilityLabel: spoken)
+    }
+}
+
+// MARK: - Episode ratings heatmap
+
+/// Per-episode IMDb ratings for a TV series, displayed as a season-by-episode heatmap.
+public struct CargoEpisodeHeatmap: Codable, Equatable, Sendable {
+    public enum Band: String, Sendable {
+        case awesome, great, good, mixed, poor
+
+        public static func from(rating: Double) -> Band {
+            if rating >= 9.0 { return .awesome }
+            if rating >= 8.0 { return .great }
+            if rating >= 7.0 { return .good }
+            if rating >= 6.0 { return .mixed }
+            return .poor
+        }
+    }
+
+    public struct Episode: Codable, Equatable, Hashable, Identifiable, Sendable {
+        public let season: Int
+        public let episode: Int
+        public let title: String?
+        public let rating: Double
+        public let votes: Int?
+
+        public var id: String { "\(season)-\(episode)" }
+        public var band: Band { Band.from(rating: rating) }
+
+        public var ratingText: String {
+            String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rating)
+        }
+
+        public var helpText: String {
+            var parts = ["S\(season)E\(episode)"]
+            if let title, !title.isEmpty { parts.append(title) }
+            parts.append("IMDb \(ratingText)")
+            if let votes, votes > 0 { parts.append("\(CargoTitleRatings.compactCount(votes)) votes") }
+            return parts.joined(separator: " · ")
+        }
+
+        public init(season: Int, episode: Int, title: String? = nil, rating: Double, votes: Int? = nil) {
+            self.season = season
+            self.episode = episode
+            self.title = title
+            self.rating = rating
+            self.votes = votes
+        }
+    }
+
+    public let episodes: [Episode]
+
+    public init?(episodes: [Episode]) {
+        let valid = episodes.filter {
+            $0.season > 0 && $0.episode > 0 && $0.rating > 0 && $0.rating <= 10
+        }
+        guard !valid.isEmpty else { return nil }
+        self.episodes = valid.sorted {
+            $0.season == $1.season ? $0.episode < $1.episode : $0.season < $1.season
+        }
+    }
+
+    /// Sorted positive season numbers.
+    public var seasons: [Int] {
+        Array(Set(episodes.map(\.season))).sorted()
+    }
+
+    /// The highest episode number across all seasons.
+    public var maxEpisodeNumber: Int {
+        episodes.map(\.episode).max() ?? 0
+    }
+
+    /// Lookup map keyed by `"season-episode"`.
+    public var byCoordinate: [String: Episode] {
+        Dictionary(episodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Mean IMDb rating of one season, or nil if no episodes have ratings.
+    public func seasonAverage(_ season: Int) -> Double? {
+        let seasonEpisodes = episodes.filter { $0.season == season }
+        guard !seasonEpisodes.isEmpty else { return nil }
+        return seasonEpisodes.map(\.rating).reduce(0, +) / Double(seasonEpisodes.count)
+    }
+
+    public func seasonAverageText(_ season: Int) -> String? {
+        seasonAverage(season).map { String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), $0) }
+    }
+}
+
+/// The IMDb GraphQL query for per-episode ratings of a TV series, and its paginated answer.
+public enum CargoIMDbEpisodesQuery {
+    public static let text = """
+    query EpisodeRatings($id: ID!, $after: ID) {
+      title(id: $id) {
+        episodes {
+          episodes(first: 250, after: $after) {
+            edges {
+              node {
+                titleText { text }
+                series { episodeNumber { seasonNumber episodeNumber } }
+                ratingsSummary { aggregateRating voteCount }
+              }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    }
+    """
+
+    public struct Answer: Decodable, Sendable {
+        struct Title: Decodable, Sendable {
+            struct EpisodesContainer: Decodable, Sendable {
+                struct Connection: Decodable, Sendable {
+                    struct Edge: Decodable, Sendable {
+                        struct Node: Decodable, Sendable {
+                            struct TitleText: Decodable, Sendable { let text: String? }
+                            struct Series: Decodable, Sendable {
+                                struct EpNum: Decodable, Sendable {
+                                    let seasonNumber: Int?
+                                    let episodeNumber: Int?
+                                }
+                                let episodeNumber: EpNum?
+                            }
+                            struct Ratings: Decodable, Sendable {
+                                let aggregateRating: Double?
+                                let voteCount: Int?
+                            }
+                            let titleText: TitleText?
+                            let series: Series?
+                            let ratingsSummary: Ratings?
+                        }
+                        let node: Node?
+                    }
+                    struct PageInfo: Decodable, Sendable {
+                        let hasNextPage: Bool?
+                        let endCursor: String?
+                    }
+                    let edges: [Edge]?
+                    let pageInfo: PageInfo?
+                }
+                let episodes: Connection?
+            }
+            let episodes: EpisodesContainer?
+        }
+        let title: Title?
+
+        public var episodes: [CargoEpisodeHeatmap.Episode] {
+            (title?.episodes?.episodes?.edges ?? []).compactMap { edge in
+                guard let node = edge.node,
+                      let season = node.series?.episodeNumber?.seasonNumber, season > 0,
+                      let number = node.series?.episodeNumber?.episodeNumber, number > 0,
+                      let rating = node.ratingsSummary?.aggregateRating, rating > 0, rating <= 10 else {
+                    return nil
+                }
+                return CargoEpisodeHeatmap.Episode(
+                    season: season,
+                    episode: number,
+                    title: node.titleText?.text,
+                    rating: rating,
+                    votes: node.ratingsSummary?.voteCount
+                )
+            }
+        }
+
+        public var nextCursor: String? {
+            guard title?.episodes?.episodes?.pageInfo?.hasNextPage == true else { return nil }
+            return title?.episodes?.episodes?.pageInfo?.endCursor
+        }
     }
 }
 

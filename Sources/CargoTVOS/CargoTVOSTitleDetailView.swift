@@ -96,6 +96,9 @@ struct CargoTVOSTitleDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 700, alignment: .bottomLeading)
                 if item.kind == .show {
                     seasonsSection
+                    if let heatmap = details?.enrichment?.episodeHeatmap {
+                        CargoEpisodeHeatmapView(heatmap: heatmap, style: .tv)
+                    }
                 }
                 CargoTVOSTitleSubpageRows(
                     imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID,

@@ -270,4 +270,26 @@ final class CargoTitleAssessmentTests: XCTestCase {
         XCTAssertTrue(summary.helpText.contains("Oscar: Best Picture"))
         XCTAssertTrue(summary.helpText.contains("Palme d'Or"))
     }
+
+    func testEpisodeHeatmapParsesAndAverages() throws {
+        let json = """
+        {"title":{"episodes":{"episodes":{
+          "edges":[
+            {"node":{"titleText":{"text":"Pilot"},"series":{"episodeNumber":{"seasonNumber":1,"episodeNumber":1}},"ratingsSummary":{"aggregateRating":9.1,"voteCount":89000}}},
+            {"node":{"titleText":{"text":"Ep 2"},"series":{"episodeNumber":{"seasonNumber":1,"episodeNumber":2}},"ratingsSummary":{"aggregateRating":8.5,"voteCount":60000}}},
+            {"node":{"titleText":{"text":"Special"},"series":{"episodeNumber":{"seasonNumber":0,"episodeNumber":1}},"ratingsSummary":{"aggregateRating":7.0,"voteCount":100}}},
+            {"node":{"titleText":{"text":"S2E1"},"series":{"episodeNumber":{"seasonNumber":2,"episodeNumber":1}},"ratingsSummary":{"aggregateRating":7.4,"voteCount":50000}}}
+          ],
+          "pageInfo":{"hasNextPage":false,"endCursor":null}
+        }}}}
+        """
+        let answer = try JSONDecoder().decode(CargoIMDbEpisodesQuery.Answer.self, from: Data(json.utf8))
+        let heatmap = try XCTUnwrap(CargoEpisodeHeatmap(episodes: answer.episodes))
+        XCTAssertEqual(heatmap.seasons, [1, 2])
+        XCTAssertEqual(heatmap.maxEpisodeNumber, 2)
+        XCTAssertEqual(heatmap.seasonAverageText(1), "8.8")
+        XCTAssertEqual(heatmap.seasonAverageText(2), "7.4")
+        XCTAssertEqual(heatmap.byCoordinate["1-1"]?.band, .awesome)
+        XCTAssertEqual(heatmap.byCoordinate["2-1"]?.band, .good)
+    }
 }

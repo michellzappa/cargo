@@ -780,6 +780,10 @@ struct CargoTitleDetailView: View {
                         .accessibilityHidden(true)
                     }
 
+                    if let heatmap = presentation?.episodeHeatmap {
+                        CargoEpisodeHeatmapView(heatmap: heatmap)
+                    }
+
                     let localEpisodes = libraryEpisodes
                     if !localEpisodes.isEmpty || enrichment?.seasonSummaries?.isEmpty == false || enrichment?.nextEpisodeToAir != nil {
                         CargoSeasonsEpisodesView(

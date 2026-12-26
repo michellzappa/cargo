@@ -554,6 +554,11 @@ final class DiscoverDetailViewController: NSViewController {
         }
 
         if isSeries {
+            if let heatmap = imdbLiteTitle?.enrichment?.episodeHeatmap {
+                let heatmapView = NSHostingView(rootView: CargoEpisodeHeatmapView(heatmap: heatmap))
+                sectionsStack.addArrangedSubview(heatmapView)
+                heatmapView.widthAnchor.constraint(equalTo: sectionsStack.widthAnchor).isActive = true
+            }
             if let loaded = imdbLiteTitle,
                let summaries = loaded.seasonSummaries,
                !summaries.isEmpty {

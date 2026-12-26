@@ -545,7 +545,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         } catch {
             throw CargoRemoteAPIError.metadataUnavailable
         }
-        async let enrichmentRead = titleEnrichment(imdbID: details.imdbID)
+        async let enrichmentRead = titleEnrichment(imdbID: details.imdbID, isSeries: details.type == .tv)
         var ratings: OMDBRatings?
         if let imdbID = details.imdbID, coordinator.hasOMDBKey {
             ratings = try? await coordinator.fetchDiscoverRatings(imdbID: imdbID, timeout: 4)
@@ -561,9 +561,9 @@ final class CargoRemoteController: CargoRemoteControlling {
         )
     }
 
-    private func titleEnrichment(imdbID: String?) async -> CargoTitleEnrichment? {
+    private func titleEnrichment(imdbID: String?, isSeries: Bool) async -> CargoTitleEnrichment? {
         guard let imdbID else { return nil }
-        return await coordinator.titleEnrichment.enrichment(imdbID: imdbID, timeout: 4)
+        return await coordinator.titleEnrichment.enrichment(imdbID: imdbID, isSeries: isSeries, timeout: 5)
     }
 
     func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {

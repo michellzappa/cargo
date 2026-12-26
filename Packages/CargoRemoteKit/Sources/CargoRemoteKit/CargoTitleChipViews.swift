@@ -390,3 +390,128 @@ private struct CargoProviderChipLabel: View {
         .padding(.bottom, chip.isMine ? side * 0.15 : 0)
     }
 }
+
+/// Season-by-episode IMDb ratings heatmap for TV series pages. Columns are seasons, rows are episodes.
+public struct CargoEpisodeHeatmapView: View {
+    let heatmap: CargoEpisodeHeatmap
+    let style: CargoChipStyle
+
+    public init(heatmap: CargoEpisodeHeatmap, style: CargoChipStyle = .standard) {
+        self.heatmap = heatmap
+        self.style = style
+    }
+
+    public var body: some View {
+        let tv = style == .tv
+        let seasons = heatmap.seasons
+        let maxEp = heatmap.maxEpisodeNumber
+        let lookup = heatmap.byCoordinate
+        let cellW: CGFloat = tv ? 66 : 38
+        let cellH: CGFloat = tv ? 38 : 24
+        let labelW: CGFloat = tv ? 52 : 28
+        let gap: CGFloat = tv ? 8 : 4
+
+        VStack(alignment: .leading, spacing: tv ? 18 : 10) {
+            HStack(spacing: tv ? 16 : 8) {
+                Text("Episode Ratings")
+                    .font(tv ? .headline : .subheadline.weight(.semibold))
+                Text("IMDb")
+                    .font((tv ? Font.caption : Font.caption2).weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, tv ? 8 : 5)
+                    .padding(.vertical, tv ? 3 : 1)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.4), lineWidth: 1))
+                Spacer(minLength: 8)
+                legend(tv: tv)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: gap) {
+                    // Season column headers
+                    HStack(spacing: gap) {
+                        Color.clear.frame(width: labelW, height: 1)
+                        ForEach(seasons, id: \.self) { season in
+                            Text("S\(season)")
+                                .font((tv ? Font.caption : Font.caption2).weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: cellW)
+                        }
+                    }
+
+                    // Episode rows
+                    ForEach(1...maxEp, id: \.self) { ep in
+                        HStack(spacing: gap) {
+                            Text("E\(ep)")
+                                .font((tv ? Font.caption : Font.caption2).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: labelW, alignment: .trailing)
+                            ForEach(seasons, id: \.self) { season in
+                                if let item = lookup["\(season)-\(ep)"] {
+                                    Text(item.ratingText)
+                                        .font((tv ? Font.callout : Font.caption2).weight(.bold).monospacedDigit())
+                                        .foregroundStyle(foreground(for: item.band))
+                                        .frame(width: cellW, height: cellH)
+                                        .background(background(for: item.band), in: RoundedRectangle(cornerRadius: tv ? 8 : 5, style: .continuous))
+                                        .help(item.helpText)
+                                        .accessibilityLabel(item.helpText)
+                                } else {
+                                    Color.clear.frame(width: cellW, height: cellH)
+                                }
+                            }
+                        }
+                    }
+
+                    // Season averages row
+                    HStack(spacing: gap) {
+                        Text("Avg")
+                            .font((tv ? Font.caption : Font.caption2).weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: labelW, alignment: .trailing)
+                        ForEach(seasons, id: \.self) { season in
+                            Text(heatmap.seasonAverageText(season) ?? "-")
+                                .font((tv ? Font.caption : Font.caption2).weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: cellW)
+                        }
+                    }
+                    .padding(.top, tv ? 4 : 2)
+                }
+            }
+        }
+    }
+
+    private func legend(tv: Bool) -> some View {
+        let items: [(String, CargoEpisodeHeatmap.Band)] = [
+            ("9+", .awesome), ("8+", .great), ("7+", .good), ("6+", .mixed), ("<6", .poor),
+        ]
+        return HStack(spacing: tv ? 12 : 6) {
+            ForEach(items, id: \.0) { label, band in
+                HStack(spacing: tv ? 5 : 3) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(background(for: band))
+                        .frame(width: tv ? 12 : 8, height: tv ? 12 : 8)
+                    Text(label)
+                        .font((tv ? Font.caption : Font.caption2).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func background(for band: CargoEpisodeHeatmap.Band) -> Color {
+        switch band {
+        case .awesome: Color(red: 0.08, green: 0.62, blue: 0.45)
+        case .great: Color(red: 0.24, green: 0.72, blue: 0.34)
+        case .good: Color(red: 0.88, green: 0.72, blue: 0.16)
+        case .mixed: Color(red: 0.90, green: 0.48, blue: 0.18)
+        case .poor: Color(red: 0.80, green: 0.24, blue: 0.24)
+        }
+    }
+
+    private func foreground(for band: CargoEpisodeHeatmap.Band) -> Color {
+        switch band {
+        case .good: .black.opacity(0.85)
+        case .awesome, .great, .mixed, .poor: .white
+        }
+    }
+}

@@ -63,6 +63,9 @@ struct CargoTVOSGetTitleView: View {
                 if !seasonNumbers.isEmpty {
                     seasonsRow
                 }
+                if hit.mediaType == .tv, let heatmap = detail?.enrichment?.episodeHeatmap {
+                    CargoEpisodeHeatmapView(heatmap: heatmap, style: .tv)
+                }
                 CargoTVOSTitleSubpageRows(
                     imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID,
                     companies: detail?.productionCompanies ?? [],
