@@ -11,83 +11,18 @@ struct CargoTVOSShelvesView: View {
     var onSeeAllMovies: () -> Void = {}
     var onSeeAllShows: () -> Void = {}
     @State private var path = NavigationPath()
+    @AppStorage(CargoHomeLayout.storageKey) private var homeLayoutRaw = ""
 
     var body: some View {
+        let layout = CargoHomeLayout(storageValue: homeLayoutRaw)
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: CargoTVOSTheme.shelfSpacing) {
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()
                     }
-                    let continueItems = model.continueWatching
-                    if !continueItems.isEmpty {
-                        CargoTVOSShelf(title: "Continue Watching", firstID: continueItems.first?.id) {
-                            ForEach(continueItems) { entry in
-                                CargoTVOSContinueCard(entry: entry)
-                            }
-                        }
-                    }
-                    let following = CargoHomeFollowing.titles(
-                        subscriptions: model.snapshot?.subscriptions ?? [],
-                        schedule: model.snapshot?.subscriptionSchedule ?? []
-                    )
-                    if !following.isEmpty {
-                        CargoTVOSShelf(title: "Upcoming TV", firstID: following.first?.hit.rowKey) {
-                            ForEach(following) { title in
-                                CargoTVOSHitPoster(hit: title.hit, caption: title.line)
-                            }
-                        }
-                    }
-                    let watchlistItems = model.watchlistLibraryItems.filter { model.showsInHome($0) }
-                    if !watchlistItems.isEmpty {
-                        let shown = Array(watchlistItems.prefix(12))
-                        CargoTVOSShelf(title: "On Your Watchlist", firstID: shown.first?.id) {
-                            ForEach(shown) { item in
-                                CargoTVOSPosterButton(item: item)
-                            }
-                            if model.watchlistHits.count > shown.count {
-                                seeAllTile(focusID: "watchlist-see-all", label: "See all on your Watchlist", action: onSeeAllWatchlist)
-                            }
-                        }
-                    }
-                    shelf("Leaving Soon", items: model.leavingSoon)
-                    let recentMovies = model.recentlyAddedForHome(kind: .movie, limit: 12)
-                    if !recentMovies.isEmpty {
-                        CargoTVOSShelf(title: "Recent Movies", firstID: recentMovies.first?.id) {
-                            ForEach(recentMovies) { item in
-                                CargoTVOSPosterButton(item: item)
-                            }
-                            seeAllTile(focusID: "recent-movies-see-all", label: "See all Movies", action: onSeeAllMovies)
-                        }
-                    }
-                    let recentShows = model.recentlyAddedForHome(kind: .show, limit: 12)
-                    if !recentShows.isEmpty {
-                        CargoTVOSShelf(title: "Recent TV Shows", firstID: recentShows.first?.id) {
-                            ForEach(recentShows) { item in
-                                CargoTVOSPosterButton(item: item, showsSeriesYear: true)
-                            }
-                            seeAllTile(focusID: "recent-shows-see-all", label: "See all TV Shows", action: onSeeAllShows)
-                        }
-                    }
-                    ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
-                        CargoTVOSDiscoverRow(
-                            title: view.name,
-                            kind: view.query.kind,
-                            source: view.query.source,
-                            filters: view.query.filters,
-                            searchText: view.query.searchText,
-                            seeAllTitle: view.name
-                        )
-                        .id("home-saved|\(view.id)|\(view.query)")
-                    }
-                    let videos = model.recentVideos()
-                    if !videos.isEmpty {
-                        let describe = model.snapshot?.videoShelfDescriber()
-                        CargoTVOSShelf(title: "YouTube", firstID: videos.first?.id) {
-                            ForEach(videos) { item in
-                                CargoTVOSVideoCard(item: item, video: describe?(item))
-                            }
-                        }
+                    ForEach(layout.visibleSections) { section in
+                        homeSection(section)
                     }
                 }
                 .padding(.bottom, 60)
@@ -102,6 +37,90 @@ struct CargoTVOSShelvesView: View {
             model.pendingTitleID = nil
             path = NavigationPath()
             path.append(CargoTVOSTitleRoute(itemID: id))
+        }
+    }
+
+    @ViewBuilder
+    private func homeSection(_ section: CargoHomeSection) -> some View {
+        switch section {
+        case .continueWatching:
+            let continueItems = model.continueWatching
+            if !continueItems.isEmpty {
+                CargoTVOSShelf(title: "Continue Watching", firstID: continueItems.first?.id) {
+                    ForEach(continueItems) { entry in
+                        CargoTVOSContinueCard(entry: entry)
+                    }
+                }
+            }
+        case .upcomingTV:
+            let following = CargoHomeFollowing.titles(
+                subscriptions: model.snapshot?.subscriptions ?? [],
+                schedule: model.snapshot?.subscriptionSchedule ?? []
+            )
+            if !following.isEmpty {
+                CargoTVOSShelf(title: "Upcoming TV", firstID: following.first?.hit.rowKey) {
+                    ForEach(following) { title in
+                        CargoTVOSHitPoster(hit: title.hit, caption: title.line)
+                    }
+                }
+            }
+        case .watchlist:
+            let watchlistItems = model.watchlistLibraryItems.filter { model.showsInHome($0) }
+            if !watchlistItems.isEmpty {
+                let shown = Array(watchlistItems.prefix(12))
+                CargoTVOSShelf(title: "On Your Watchlist", firstID: shown.first?.id) {
+                    ForEach(shown) { item in
+                        CargoTVOSPosterButton(item: item)
+                    }
+                    if model.watchlistHits.count > shown.count {
+                        seeAllTile(focusID: "watchlist-see-all", label: "See all on your Watchlist", action: onSeeAllWatchlist)
+                    }
+                }
+            }
+        case .leavingSoon:
+            shelf("Leaving Soon", items: model.leavingSoon)
+        case .recentMovies:
+            let recentMovies = model.recentlyAddedForHome(kind: .movie, limit: 12)
+            if !recentMovies.isEmpty {
+                CargoTVOSShelf(title: "Recent Movies", firstID: recentMovies.first?.id) {
+                    ForEach(recentMovies) { item in
+                        CargoTVOSPosterButton(item: item)
+                    }
+                    seeAllTile(focusID: "recent-movies-see-all", label: "See all Movies", action: onSeeAllMovies)
+                }
+            }
+        case .recentShows:
+            let recentShows = model.recentlyAddedForHome(kind: .show, limit: 12)
+            if !recentShows.isEmpty {
+                CargoTVOSShelf(title: "Recent TV Shows", firstID: recentShows.first?.id) {
+                    ForEach(recentShows) { item in
+                        CargoTVOSPosterButton(item: item, showsSeriesYear: true)
+                    }
+                    seeAllTile(focusID: "recent-shows-see-all", label: "See all TV Shows", action: onSeeAllShows)
+                }
+            }
+        case .pinnedDiscover:
+            ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
+                CargoTVOSDiscoverRow(
+                    title: view.name,
+                    kind: view.query.kind,
+                    source: view.query.source,
+                    filters: view.query.filters,
+                    searchText: view.query.searchText,
+                    seeAllTitle: view.name
+                )
+                .id("home-saved|\(view.id)|\(view.query)")
+            }
+        case .youtube:
+            let videos = model.recentVideos()
+            if !videos.isEmpty {
+                let describe = model.snapshot?.videoShelfDescriber()
+                CargoTVOSShelf(title: "YouTube", firstID: videos.first?.id) {
+                    ForEach(videos) { item in
+                        CargoTVOSVideoCard(item: item, video: describe?(item))
+                    }
+                }
+            }
         }
     }
 

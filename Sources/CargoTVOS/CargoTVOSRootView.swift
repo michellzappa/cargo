@@ -123,6 +123,7 @@ struct CargoTVOSSettingsView: View {
     @State private var confirmForget = false
     @State private var screenNameDraft = ""
     @AppStorage(CargoTVOSStartOn.storageKey) private var startOn = CargoTVOSStartOn.home
+    @AppStorage(CargoHomeLayout.storageKey) private var homeLayoutRaw = ""
     @AppStorage(CargoTVOSFocusStyle.storageKey) private var focusStyle = CargoTVOSFocusStyle.both
     @AppStorage(CargoTVOSAmbientSettings.movingKey) private var movingBackground = true
     @AppStorage(CargoNeutralizer.defaultsKey) private var neutralizer = false
@@ -141,6 +142,11 @@ struct CargoTVOSSettingsView: View {
                     Picker("Start On", selection: $startOn) {
                         Text("Home").tag(CargoTVOSStartOn.home)
                         Text("Library").tag(CargoTVOSStartOn.library)
+                    }
+                    NavigationLink {
+                        CargoTVOSHomeLayoutView()
+                    } label: {
+                        LabeledContent("Home Sections", value: CargoHomeLayout(storageValue: homeLayoutRaw).summaryText)
                     }
                     Picker("Focus Highlight", selection: $focusStyle) {
                         ForEach(CargoTVOSFocusStyle.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -201,5 +207,72 @@ struct CargoTVOSSettingsView: View {
                 Text("Cargo will remove the saved token from this Apple TV.")
             }
         }
+    }
+}
+
+/// Picks which sections appear on Apple TV Home and in what order (cargo#611).
+private struct CargoTVOSHomeLayoutView: View {
+    @AppStorage(CargoHomeLayout.storageKey) private var homeLayoutRaw = ""
+
+    private var layout: CargoHomeLayout {
+        CargoHomeLayout(storageValue: homeLayoutRaw)
+    }
+
+    private func update(_ mutate: (inout CargoHomeLayout) -> Void) {
+        var next = layout
+        mutate(&next)
+        homeLayoutRaw = next.storageValue
+    }
+
+    var body: some View {
+        let current = layout
+        List {
+            Section {
+                ForEach(current.order) { section in
+                    let visible = current.isVisible(section)
+                    HStack(spacing: 16) {
+                        Button {
+                            update { $0.toggle(section) }
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: visible ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(visible ? Color.accentColor : Color.secondary)
+                                Text(section.title)
+                                    .foregroundStyle(visible ? .primary : .secondary)
+                                Spacer()
+                            }
+                        }
+                        Button {
+                            update { $0.moveUp(section) }
+                        } label: {
+                            Image(systemName: "arrow.up")
+                        }
+                        .disabled(!current.canMoveUp(section))
+                        .accessibilityLabel("Move \(section.title) up")
+
+                        Button {
+                            update { $0.moveDown(section) }
+                        } label: {
+                            Image(systemName: "arrow.down")
+                        }
+                        .disabled(!current.canMoveDown(section))
+                        .accessibilityLabel("Move \(section.title) down")
+                    }
+                }
+            } header: {
+                Text("Sections")
+            } footer: {
+                Text("Choose which shelves appear on Home and their order. Empty shelves stay hidden automatically.")
+            }
+
+            if current != .default {
+                Section {
+                    Button("Reset to Default") {
+                        update { $0.reset() }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Home Sections")
     }
 }

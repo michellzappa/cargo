@@ -1783,6 +1783,20 @@
       "notes": "Movies and shows show as posters. A YouTube video shows with its thumbnail in the 16:9 shape. A local video does not show."
     },
     {
+      "id": "tvos-home-layout",
+      "name": "Configurable Apple TV Home sections and order",
+      "area": "Home",
+      "owner": "CargoHomeLayout (CargoRemoteKit)",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "ships",
+        "cli": "no"
+      },
+      "notes": "Pick which shelves show on Apple TV Home (including Recent Movies and Recent TV Shows) and their order in Settings -> This Apple TV -> Home Sections. Mac and iPhone have no Home shelf feed.",
+      "refs": ["cargo#611"]
+    },
+    {
       "id": "mcp-tools",
       "name": "MCP tools for AI clients",
       "area": "cargo-mcp",
