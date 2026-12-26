@@ -420,6 +420,26 @@ final class CargoTVOSClientModel {
         }
     }
 
+    /// Follows or unfollows a series on the resident.
+    func toggleFollow(_ title: CargoPersonalTitle) async {
+        guard let api, isConnected, let ref = title.ref, title.mediaType == .tv else { return }
+        do {
+            if let existing = snapshot?.subscriptions.series(matching: ref) {
+                snapshot = try await api.execute(.removeSubscription(id: existing.id))
+            } else {
+                snapshot = try await api.execute(.addSeriesSubscription(
+                    imdbID: title.imdbID,
+                    tmdbID: title.tmdbID,
+                    title: title.title,
+                    year: title.year,
+                    backfill: .newOnly
+                ))
+            }
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
     // MARK: Connection
 
     /// Connects with the saved token. Pairing (Bonjour browsing and a pairing request) starts only
