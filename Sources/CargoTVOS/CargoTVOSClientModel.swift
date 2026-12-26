@@ -164,6 +164,8 @@ final class CargoTVOSClientModel {
     @ObservationIgnored private var titleOrder: (source: [CargoRemoteLibraryItem], sorted: [CargoRemoteLibraryItem])?
     @ObservationIgnored private var recentlyAddedOrder: (source: [CargoRemoteLibraryItem], sorted: [CargoRemoteLibraryItem])?
     @ObservationIgnored private var libraryIndex: (source: [CargoRemoteLibraryItem], byID: [String: CargoRemoteLibraryItem])?
+    @ObservationIgnored private var continueWatchingCache: (generatedAt: Date?, hidden: Set<CargoUndoTarget>, entries: [CargoContinueWatchingEntry])?
+    @ObservationIgnored private var leavingSoonCache: (generatedAt: Date?, hidden: Set<CargoUndoTarget>, items: [CargoRemoteLibraryItem])?
     @ObservationIgnored var watchlistCache: (
         bookmarks: [CargoIMDbLiteBookmark],
         watchlist: [CargoRemoteWatchlistItem],
@@ -211,10 +213,17 @@ final class CargoTVOSClientModel {
 
     /// The titles that leave the SSD in the next 7 days, the soonest first.
     var leavingSoon: [CargoRemoteLibraryItem] {
-        (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
+        let generatedAt = snapshot?.generatedAt
+        let hidden = undoQueue.hidden
+        if let cached = leavingSoonCache, cached.generatedAt == generatedAt, cached.hidden == hidden {
+            return cached.items
+        }
+        let items = (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
             guard !isTrashQueued(title.id) else { return nil }
             return libraryItem(id: title.id)
         }
+        leavingSoonCache = (generatedAt, hidden, items)
+        return items
     }
 
     /// "Leaves 12 Dec 2026" for a title in the window. Nil for any other title.
@@ -289,7 +298,14 @@ final class CargoTVOSClientModel {
     }
 
     var continueWatching: [CargoContinueWatchingEntry] {
-        (snapshot?.continueWatching ?? []).filter { !isTrashQueued($0.libraryItem.id) }
+        let generatedAt = snapshot?.generatedAt
+        let hidden = undoQueue.hidden
+        if let cached = continueWatchingCache, cached.generatedAt == generatedAt, cached.hidden == hidden {
+            return cached.entries
+        }
+        let entries = (snapshot?.continueWatching ?? []).filter { !isTrashQueued($0.libraryItem.id) }
+        continueWatchingCache = (generatedAt, hidden, entries)
+        return entries
     }
 
     // MARK: Episodes and next up (the rule lives in CargoRemoteKit)

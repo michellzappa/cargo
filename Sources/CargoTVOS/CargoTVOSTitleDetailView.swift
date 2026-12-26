@@ -181,8 +181,8 @@ struct CargoTVOSTitleDetailView: View {
                         image.resizable().scaledToFill()
                     }
                 }
-            } else if let poster = item.posterImageURL {
-                CargoArtworkImage(url: poster) { phase in
+            } else if let poster = CargoArtworkStore.tmdbURL(item.metadata?.posterURL, width: "w185") ?? item.posterImageURL {
+                CargoArtworkImage(url: poster, maxPixelSize: 280) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill().blur(radius: 60).opacity(0.5).drawingGroup()
                     }

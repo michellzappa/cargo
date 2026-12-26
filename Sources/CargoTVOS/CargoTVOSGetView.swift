@@ -111,8 +111,8 @@ struct CargoTVOSGetTitleView: View {
                 CargoArtworkImage(url: url) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFill() }
                 }
-            } else if let poster = CargoTVOSTheme.imageURL(hit.posterURL, width: "w500") {
-                CargoArtworkImage(url: poster) { phase in
+            } else if let poster = CargoTVOSTheme.imageURL(hit.posterURL, width: "w185") {
+                CargoArtworkImage(url: poster, maxPixelSize: 280) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFill().blur(radius: 60).opacity(0.5).drawingGroup() }
                 }
             }

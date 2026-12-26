@@ -319,7 +319,10 @@ struct CargoTVOSLibraryList: View {
             ForEach(items) { item in
                 NavigationLink(value: CargoTVOSTitleRoute(itemID: item.id)) {
                     HStack(spacing: 24) {
-                        CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
+                        CargoTVOSArtwork(
+                            url: CargoArtworkStore.tmdbURL(item.metadata?.posterURL, width: "w185") ?? item.posterImageURL,
+                            symbol: item.fallbackSymbol
+                        )
                             .frame(width: 48, height: 72)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 

@@ -1004,7 +1004,13 @@ struct CargoLibraryView: View {
                             selectedDetail = detail(for: item)
                         } label: {
                             HStack(spacing: 6) {
-                                CargoPosterImage(urlString: item.metadata?.posterURL, cornerRadius: 6, placeholderSize: 14)
+                                CargoPosterImage(
+                                    urlString: item.metadata?.posterURL,
+                                    cornerRadius: 6,
+                                    placeholderSize: 14,
+                                    tmdbWidth: "w185",
+                                    maxPixelSize: 160
+                                )
                                     .frame(width: 30, height: 45)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.title)
