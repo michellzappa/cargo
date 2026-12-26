@@ -28,7 +28,7 @@ struct CargoSearchView: View {
         }
     }
 
-    @State private var query = ""
+    @Binding var query: String
     @State private var scope: Scope = .titles
     @State private var titleHits: [CargoIMDbLiteSearchHit] = []
     @State private var peopleHits: [CargoIMDbLitePersonSummary] = []
@@ -91,7 +91,6 @@ struct CargoSearchView: View {
         }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: Text(scope.prompt))
         .onSubmit(of: .search) {
             recordRecent(trimmedQuery)
             runSearch(immediate: true)

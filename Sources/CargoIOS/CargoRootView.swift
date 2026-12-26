@@ -189,6 +189,7 @@ extension EnvironmentValues {
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
     @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
+    @State private var searchQuery = ""
     @State private var showSettingsHub = false
     @State private var morePath: [CargoNavigationDestination] = []
     @State private var discoverGenre: CargoIMDbLiteGenre?
@@ -206,10 +207,12 @@ struct CargoDashboardView: View {
 
             Tab(value: CargoCompactRootTab.search, role: .search) {
                 NavigationStack {
-                    CargoSearchView()
+                    CargoSearchView(query: $searchQuery)
                 }
             }
         }
+        .searchable(text: $searchQuery, prompt: Text("Movies, shows, people, or your library"))
+        .tabViewSearchActivation(.searchTabSelection)
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.cargoOpenSettingsHub) {
             morePath = []
