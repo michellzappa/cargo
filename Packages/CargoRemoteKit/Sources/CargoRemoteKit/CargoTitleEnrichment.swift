@@ -124,14 +124,10 @@ public struct CargoTitleAssessment: Codable, Equatable, Hashable, Identifiable, 
     /// The tests that Cargo shows, in display order.
     public enum Kind: String, Codable, CaseIterable, Sendable {
         case bechdel
-        case makoMori
-        case vitoRusso
 
         public var name: String {
             switch self {
             case .bechdel: "Bechdel"
-            case .makoMori: "Mako Mori"
-            case .vitoRusso: "Vito Russo"
             }
         }
 
@@ -139,8 +135,6 @@ public struct CargoTitleAssessment: Codable, Equatable, Hashable, Identifiable, 
         public var rule: String {
             switch self {
             case .bechdel: "Two women talk to each other about something other than a man."
-            case .makoMori: "A woman has her own story, and it does not exist to support a man’s."
-            case .vitoRusso: "An LGBTQ character matters to the plot and is more than their identity."
             }
         }
     }
@@ -256,7 +250,7 @@ public enum CargoWikidataAssessments {
     }
 
     private static let kinds: [String: CargoTitleAssessment.Kind] = [
-        "Q4165246": .bechdel, "Q85783379": .makoMori, "Q93605402": .vitoRusso,
+        "Q4165246": .bechdel,
     ]
     private static let outcomes: [String: CargoTitleAssessment.Outcome] = [
         "Q105773168": .passes, "Q105773155": .fails,

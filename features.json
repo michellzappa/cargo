@@ -418,12 +418,12 @@
         "cli": "ships"
       },
       "owner": "CargoTitleEnrichment (CargoRemoteKit)",
-      "notes": "Ten bars, votes from 1 to 10, beside the IMDb rating chip. Data from IMDb GraphQL, cached 7 days.",
+      "notes": "Ten bars, votes from 1 to 10, inside the IMDb rating chip. Data from IMDb GraphQL, cached 7 days.",
       "refs": []
     },
     {
       "id": "title-representation-tests",
-      "name": "Representation tests",
+      "name": "Bechdel test",
       "area": "Title page",
       "surfaces": {
         "mac": "ships",
@@ -432,7 +432,7 @@
         "cli": "ships"
       },
       "owner": "CargoTitleEnrichment (CargoRemoteKit)",
-      "notes": "Bechdel, Mako Mori and Vito Russo badges with pass or fail, only when Wikidata has the result. Cached 30 days.",
+      "notes": "Bechdel badge with pass or fail, only when Wikidata has the result. Cached 30 days.",
       "refs": []
     },
     {

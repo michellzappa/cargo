@@ -228,10 +228,10 @@ final class CargoTitleAssessmentTests: XCTestCase {
     func testReadsKnownTestsInOrder() throws {
         let result = try CargoWikidataAssessments.assessments(from: answer([
             ("Q93605402", "Q105773155"), ("Q4165246", "Q105773168"),
-            ("Q1", "Q105773168"), ("Q85783379", "Q2"),
+            ("Q1", "Q105773168"), ("Q85783379", "Q105773168"),
         ]))
-        XCTAssertEqual(result.map(\.kind), [.bechdel, .vitoRusso])
-        XCTAssertEqual(result.map(\.outcome), [.passes, .fails])
+        XCTAssertEqual(result.map(\.kind), [.bechdel])
+        XCTAssertEqual(result.map(\.outcome), [.passes])
         XCTAssertTrue(result[0].helpText.hasPrefix("Passes the Bechdel test"))
     }
 

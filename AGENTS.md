@@ -1113,8 +1113,9 @@ on an owned Library title that Cargo can play. Ratings work the same way:
 `CargoRatingChipsView`. The Mac hosts both views in an `NSHostingView`. No
 surface formats, orders or colours a rating or a provider itself.
 
-`CargoTitleEnrichment` (CargoRemoteKit) holds the IMDb vote histogram and the Bechdel, Mako Mori and
-Vito Russo results of a title. `CargoRatingChipsView` draws them on every platform. The resident fetches
+`CargoTitleEnrichment` (CargoRemoteKit) holds the IMDb vote histogram and the Bechdel test result of a
+title. `CargoRatingChipsView` draws the histogram inside the IMDb chip and the Bechdel badge on every
+platform. The resident fetches
 them in `TitleEnrichmentService`: the votes from IMDb GraphQL (`IMDbGraphQLClient`, shared with the
 Watchlist import, cached 7 days) and the tests from Wikidata P5021 (cached 30 days). A failed call shows
 nothing and is not cached. Do not use the Wikidata label service (`SERVICE wikibase:label`): it timed out.

@@ -60,8 +60,8 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Watch Trailer from the title artwork | ✓ | ✓ | ✓ | – | Every platform plays it from the title artwork, which carries a Watch Trailer capsule. No menu lists it. Apple TV streams it through the resident like Play now, so it shows only while YouTube is set up on the Mac. |
 | Clear logo in place of the title text | ✓ | ✓ | ✓ | – | The resident picks the TMDB logo (English, then no language, PNG only) and sends logoURL with the title. A page shows the text when the logo would not read on its background. |
 | Ratings from TMDB, IMDb, Rotten Tomatoes and Metacritic | ✓ | ✓ | ✓ | ✓ | One chip per source (IMDb, Rotten Tomatoes, Metacritic, TMDB) with a band mark, from CargoTitleRatings. No combined score. |
-| IMDb vote histogram | ✓ | ✓ | ✓ | ✓ | Ten bars, votes from 1 to 10, beside the IMDb rating chip. Data from IMDb GraphQL, cached 7 days. |
-| Representation tests | ✓ | ✓ | ✓ | ✓ | Bechdel, Mako Mori and Vito Russo badges with pass or fail, only when Wikidata has the result. Cached 30 days. |
+| IMDb vote histogram | ✓ | ✓ | ✓ | ✓ | Ten bars, votes from 1 to 10, inside the IMDb rating chip. Data from IMDb GraphQL, cached 7 days. |
+| Bechdel test | ✓ | ✓ | ✓ | ✓ | Bechdel badge with pass or fail, only when Wikidata has the result. Cached 30 days. |
 | Where to watch: streaming availability in your region | ✓ | ✓ | ✓ | ✓ | Provider logo chips with a check badge for your services. Mac and iPhone open the TMDB watch page; Apple TV is info only. An owned Library title skips it. |
 | Ended or returning state on a series page | ✓ | ✓ | ✓ | ✓ | Discover hides an ended series watched to the end. cargoctl title-state shows the status. |
 | One action row on every title page: Play or Get, Watch Status, More | ✓ | ✓ | ✓ | – | Play names the episode it starts. After Get the button shows the transfer until Play replaces it. Watch Status is one bookmark button (filled when the title has a watch state) whose menu holds every watch action; More holds no watch action. cargoctl has its own commands. |
