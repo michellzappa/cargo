@@ -437,6 +437,14 @@ struct CargoTVOSTitleDetailView: View {
         }
     }
 
+    private func seasonButtonLabel(_ season: Int, selected: Bool) -> String {
+        let base = season == 0 ? "Specials" : "\(season)"
+        if selected, let year = seasonYears[season] {
+            return "\(base) · \(year)"
+        }
+        return base
+    }
+
     private func seasonName(_ season: Int) -> String {
         let base = CargoEpisodeCode.seasonName(season)
         if let year = seasonYears[season] {
@@ -455,12 +463,13 @@ struct CargoTVOSTitleDetailView: View {
                             chosenSeason = season
                         } label: {
                             Label {
-                                Text(seasonName(season))
+                                Text(seasonButtonLabel(season, selected: selected))
                             } icon: {
                                 if selected { Image(systemName: "checkmark") }
                             }
                         }
                         .cargoSecondaryButtonStyle()
+                        .accessibilityLabel(seasonName(season))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(season)
                     }

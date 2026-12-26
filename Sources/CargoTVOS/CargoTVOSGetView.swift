@@ -296,12 +296,12 @@ struct CargoTVOSGetTitleView: View {
     }
 
     private func seasonLabel(_ season: Int) -> String {
-        var text = "Season \(season)"
+        var text = season == 0 ? "Specials" : "\(season)"
         if let summary = detail?.seasonSummaries?.first(where: { $0.seasonNumber == season }) {
             var parts: [String] = []
+            if let year = summary.airYear { parts.append(year) }
             if summary.episodeCount > 0 { parts.append(summary.episodeCount == 1 ? "1 ep" : "\(summary.episodeCount) eps") }
-            if let date = summary.airDate, date.count >= 4 { parts.append(String(date.prefix(4))) }
-            if !parts.isEmpty { text += "  ·  " + parts.joined(separator: "  ·  ") }
+            if !parts.isEmpty { text += " · " + parts.joined(separator: " · ") }
         }
         return text
     }
