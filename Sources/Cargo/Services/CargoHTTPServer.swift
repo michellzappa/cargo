@@ -1,5 +1,6 @@
 import Foundation
 import os
+import zlib
 @preconcurrency import NIOCore
 @preconcurrency import NIOHTTP1
 @preconcurrency import NIOPosix
@@ -176,8 +177,28 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
         for (name, value) in response.headers {
             headers.replaceOrAdd(name: name, value: value)
         }
+
+        // Gzip JSON payloads >= 1 KB when the client accepts gzip (e.g. /v1/snapshot over Tailscale).
+        var responseBody = response.body
+        let acceptsGzip = requestHead?.headers["Accept-Encoding"]
+            .joined(separator: ",")
+            .lowercased()
+            .contains("gzip") == true
+        if response.fileSlice == nil,
+           acceptsGzip,
+           responseBody.count >= 1024,
+           response.contentType.lowercased().hasPrefix("application/json"),
+           headers["Content-Encoding"].isEmpty,
+           let compressed = Self.gzipCompress(responseBody),
+           compressed.count < responseBody.count {
+            responseBody = compressed
+            headers.replaceOrAdd(name: "Content-Encoding", value: "gzip")
+            headers.replaceOrAdd(name: "Vary", value: "Accept-Encoding")
+            headers.replaceOrAdd(name: "Content-Length", value: String(responseBody.count))
+        }
+
         if headers["Content-Length"].isEmpty {
-            headers.add(name: "Content-Length", value: String(response.fileSlice?.length ?? Int64(response.body.count)))
+            headers.add(name: "Content-Length", value: String(response.fileSlice?.length ?? Int64(responseBody.count)))
         }
         headers.replaceOrAdd(name: "Cache-Control", value: "no-store")
         headers.replaceOrAdd(name: "Connection", value: "close")
@@ -227,9 +248,9 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
                 writer.close()
             }
         } else {
-            if !response.body.isEmpty {
-                var buffer = context.channel.allocator.buffer(capacity: response.body.count)
-                buffer.writeBytes(response.body)
+            if !responseBody.isEmpty {
+                var buffer = context.channel.allocator.buffer(capacity: responseBody.count)
+                buffer.writeBytes(responseBody)
                 // Live YouTube segments and HLS playlists come from memory.
                 // They count as stream bytes too, so a live stream has a rate.
                 var promise: EventLoopPromise<Void>?
@@ -237,7 +258,7 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
                     let stream = streamMetrics?.beginTransfer(
                         session: Self.sessionID(in: requestHead?.uri), remote: context.remoteAddress?.ipAddress
                     )
-                    let bytes = Int64(response.body.count)
+                    let bytes = Int64(responseBody.count)
                     promise = mediaWritePromise(
                         response: response, bytes: bytes, chunkBytes: bytes, isLast: true, stream: stream, context: context
                     )
@@ -324,6 +345,46 @@ private final class CargoHTTPHandler: ChannelInboundHandler, @unchecked Sendable
             result[header.name.lowercased()] = header.value
         }
         return result
+    }
+
+    private static func gzipCompress(_ data: Data) -> Data? {
+        guard !data.isEmpty else { return nil }
+        var stream = z_stream()
+        let initStatus = deflateInit2_(
+            &stream,
+            Z_DEFAULT_COMPRESSION,
+            Z_DEFLATED,
+            MAX_WBITS + 16,
+            8,
+            Z_DEFAULT_STRATEGY,
+            ZLIB_VERSION,
+            Int32(MemoryLayout<z_stream>.size)
+        )
+        guard initStatus == Z_OK else { return nil }
+        defer { deflateEnd(&stream) }
+
+        var output = Data(capacity: max(256, data.count / 3))
+        let chunkSize = 16_384
+        var chunk = [UInt8](repeating: 0, count: chunkSize)
+        var status: Int32 = Z_OK
+        data.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.bindMemory(to: Bytef.self).baseAddress else { return }
+            stream.next_in = UnsafeMutablePointer(mutating: base)
+            stream.avail_in = uInt(data.count)
+            repeat {
+                let written = chunk.withUnsafeMutableBytes { outBuffer -> Int in
+                    guard let outBase = outBuffer.bindMemory(to: Bytef.self).baseAddress else { return 0 }
+                    stream.next_out = outBase
+                    stream.avail_out = uInt(chunkSize)
+                    status = deflate(&stream, Z_FINISH)
+                    return chunkSize - Int(stream.avail_out)
+                }
+                if written > 0 {
+                    output.append(chunk, count: written)
+                }
+            } while status == Z_OK
+        }
+        return status == Z_STREAM_END ? output : nil
     }
 }
 

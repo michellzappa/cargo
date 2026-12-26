@@ -41,8 +41,6 @@ enum CargoTVOSTheme {
     /// Posters are 2:3. Stills and Continue Watching cards are 16:9.
     static let posterAspect: CGFloat = 2.0 / 3.0
     static let landscapeAspect: CGFloat = 16.0 / 9.0
-    /// A focused tile in a row widens from a 2:3 poster to a 16:9 backdrop of the same height.
-    static let wideScale: CGFloat = landscapeAspect / posterAspect
 
     /// The kinds of item that a row or grid sizes by column count.
     enum ColumnKind { case poster, card, still, tile }
@@ -63,15 +61,13 @@ enum CargoTVOSTheme {
     /// TMDB serves one image at many widths. The resident sends small
     /// posters; a TV needs larger ones.
     static func imageURL(_ value: String?, width: String) -> URL? {
-        guard let value, var components = URLComponents(string: value) else { return nil }
-        if components.host == "image.tmdb.org" {
-            var parts = components.path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-            if parts.count > 3, parts[1] == "t", parts[2] == "p" {
-                parts[3] = width
-                components.path = parts.joined(separator: "/")
-            }
+        guard let value else { return nil }
+        if let marker = value.range(of: "image.tmdb.org/t/p/"),
+           let slash = value[marker.upperBound...].firstIndex(of: "/") {
+            let rewritten = value[..<marker.upperBound] + width + value[slash...]
+            return URL(string: String(rewritten))
         }
-        return components.url
+        return URL(string: value)
     }
 }
 
@@ -209,11 +205,6 @@ struct CargoTVOSArtwork: View {
 }
 
 /// What marks the focused tile. A setting of this Apple TV.
-/// Whether the focused tile of a row widens into its backdrop (cargo wide focus). On by default.
-enum CargoTVOSWideFocus {
-    static let storageKey = "wideFocus"
-}
-
 enum CargoTVOSFocusStyle: String, CaseIterable {
     case outline, glow, both
 

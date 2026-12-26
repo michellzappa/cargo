@@ -171,27 +171,30 @@ struct CargoConnectView: View {
 
 private enum CargoCompactRootTab: Hashable {
     case primary(CargoNavigationDestination)
-    case more
-    /// The iOS 26 search tab (#486): one search for titles, people, companies and YouTube.
+    /// The separated iOS 26/27 search tab (#486): one search for Library, titles, people, companies and YouTube.
     case search
+}
+
+private struct CargoOpenSettingsHubKey: EnvironmentKey {
+    static let defaultValue: @MainActor @Sendable () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var cargoOpenSettingsHub: @MainActor @Sendable () -> Void {
+        get { self[CargoOpenSettingsHubKey.self] }
+        set { self[CargoOpenSettingsHubKey.self] = newValue }
+    }
 }
 
 struct CargoDashboardView: View {
     @Environment(CargoClientModel.self) private var model
     @State private var selectedTab: CargoCompactRootTab = .primary(.defaultDestination)
+    @State private var searchQuery = ""
+    @State private var showSettingsHub = false
     @State private var morePath: [CargoNavigationDestination] = []
     @State private var discoverGenre: CargoIMDbLiteGenre?
     @State private var showRemote = false
     @State private var remoteInitialDestination: CargoNowPlayingDestination?
-
-    private var moreBadgeCount: Int {
-        guard let snapshot = model.snapshot else { return 0 }
-        let activeTransfers = snapshot.transfers.filter { $0.status != .completed }.count
-            + (snapshot.downloadJobs?.filter(\.isInProgress).count ?? 0)
-        let reviewJobs = snapshot.syncJobs.filter { $0.status == .needsReview }.count
-        let attentionJobs = snapshot.activityJobs.filter { $0.state == .attention || $0.state == .failed }.count
-        return activeTransfers + reviewJobs + attentionJobs
-    }
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -202,23 +205,31 @@ struct CargoDashboardView: View {
                 }
             }
 
-            Tab("More", systemImage: "ellipsis.circle", value: CargoCompactRootTab.more) {
-                NavigationStack(path: $morePath) {
-                    CargoMoreHubView()
-                        .navigationDestination(for: CargoNavigationDestination.self) { destination in
-                            secondaryDestinationView(destination)
-                        }
-                }
-            }
-            .badge(moreBadgeCount)
-
             Tab(value: CargoCompactRootTab.search, role: .search) {
                 NavigationStack {
-                    CargoIMDbLiteBrowseView(mode: .search, requestedGenre: .constant(nil))
+                    CargoSearchView(query: $searchQuery)
                 }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .tabViewSearchActivation(.searchTabSelection)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .environment(\.cargoOpenSettingsHub) {
+            morePath = []
+            showSettingsHub = true
+        }
+        .sheet(isPresented: $showSettingsHub) {
+            NavigationStack(path: $morePath) {
+                CargoMoreHubView()
+                    .navigationDestination(for: CargoNavigationDestination.self) { destination in
+                        secondaryDestinationView(destination)
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { showSettingsHub = false }
+                        }
+                    }
+            }
+        }
         .cargoPlayback(Binding(
             get: { model.requestedLocalPlayback },
             set: { model.requestedLocalPlayback = $0 }
@@ -288,8 +299,8 @@ struct CargoDashboardView: View {
         if destination.section == .primary {
             selectedTab = .primary(destination)
         } else {
-            selectedTab = .more
             morePath = [destination]
+            showSettingsHub = true
         }
     }
 
@@ -394,7 +405,7 @@ private struct CargoMoreHubView: View {
             }
         }
         .refreshable { await model.refresh() }
-        .navigationTitle("More")
+        .navigationTitle("Settings & Activity")
     }
 
     private func badgeCount(for destination: CargoNavigationDestination) -> Int? {
@@ -647,6 +658,7 @@ private enum CargoLibraryScope: Hashable, Identifiable, RawRepresentable {
 
 struct CargoLibraryView: View {
     @Environment(CargoClientModel.self) private var model
+    @Environment(\.cargoOpenSettingsHub) private var openSettingsHub
     @AppStorage("cargo.sort.library") private var sort: CargoListSort = .newest
     @AppStorage("cargo.library.hideWatched") private var hideWatched = false
     @AppStorage("cargo.library.scope") private var scope: CargoLibraryScope = .all
@@ -834,55 +846,73 @@ struct CargoLibraryView: View {
     var body: some View {
         NavigationStack {
             libraryContent
-            .safeAreaBar(edge: .top) { shelfBar }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Toggle(CargoLibraryFilter.hideWatchedTitle, isOn: $hideWatched)
-                        Picker(CargoLibraryFilter.showOnlyTitle, selection: $check) {
-                            Text(CargoLibraryFilter.everythingTitle).tag(CargoLibraryCheck?.none)
-                            ForEach(CargoLibraryCheck.allCases) { option in
-                                Text(option.title).tag(Optional(option))
-                            }
-                        }
+                    Button {
+                        openSettingsHub()
                     } label: {
-                        Image(systemName: check == nil && !hideWatched
-                              ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                        Image(systemName: "gearshape")
                     }
-                    .accessibilityLabel("Filter")
-                    .accessibilityValue(CargoLibraryFilter(hideWatched: hideWatched, check: check).summary)
+                    .accessibilityLabel("Settings and Activity")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if !pendingTrash.isEmpty {
-                        Menu {
-                            ForEach(pendingTrash) { request in
-                                Section(request.title) {
-                                    Text(request.statusDetail)
-                                    Button("Cancel Trash Request") {
+                    let nextMode: CargoMediaViewMode = viewMode == .posters ? .list : .posters
+                    Button("Show \(nextMode.title)", systemImage: nextMode.symbolName) {
+                        viewMode = nextMode
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityValue(viewMode.title)
+
+                    let hasFilter = check != nil || hideWatched
+                    Menu {
+                        if let shelf = selectedShelf {
+                            Picker("Sort Shelf by", selection: Binding(
+                                get: { shelf.sort },
+                                set: { next in
+                                    var changed = shelf
+                                    changed.sort = next
+                                    Task { await model.execute(.saveShelf(changed)) }
+                                }
+                            )) {
+                                Text("Library Default").tag(CargoShelfSort?.none)
+                                ForEach(CargoShelfSort.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+                            }
+                            .disabled(!model.isConnected)
+                        } else {
+                            Picker("Sort by", selection: $sort) {
+                                ForEach(CargoListSort.allCases) { option in
+                                    Text(option.label).tag(option)
+                                }
+                            }
+                        }
+
+                        Section("Filter") {
+                            Toggle(CargoLibraryFilter.hideWatchedTitle, isOn: $hideWatched)
+                            Picker(CargoLibraryFilter.showOnlyTitle, selection: $check) {
+                                Text(CargoLibraryFilter.everythingTitle).tag(CargoLibraryCheck?.none)
+                                ForEach(CargoLibraryCheck.allCases) { option in
+                                    Text(option.title).tag(Optional(option))
+                                }
+                            }
+                        }
+
+                        if !pendingTrash.isEmpty {
+                            Section("Pending Trash") {
+                                ForEach(pendingTrash) { request in
+                                    Button("Cancel Trash: \(request.title)") {
                                         Task { await model.execute(.cancelLibraryTrash(id: request.id)) }
                                     }
                                     .disabled(!model.isConnected)
                                 }
                             }
-                        } label: {
-                            Image(systemName: "trash.circle")
                         }
-                        .accessibilityLabel("Pending Trash")
-                    }
-                    if let shelf = selectedShelf {
-                        shelfSortMenu(shelf)
-                    } else {
-                        CargoSortMenu(selection: $sort)
-                    }
-                    CargoMediaViewModeMenu(selection: $viewMode)
-                    Button {
-                        Task { await model.refresh() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        Image(systemName: hasFilter ? "ellipsis.circle.fill" : "ellipsis.circle")
                     }
+                    .accessibilityLabel("Library Options")
                 }
             }
             .onAppear {
@@ -954,6 +984,8 @@ struct CargoLibraryView: View {
         if viewMode == .posters {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    shelfBar
+                        .padding(.horizontal, -16)
                     leavingSection
                     VStack(alignment: .leading, spacing: 12) { folderRows }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -988,6 +1020,10 @@ struct CargoLibraryView: View {
             }
         } else {
             List {
+                shelfBar
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 leavingSection
                     .listRowSeparator(.hidden)
                 folderRows
@@ -996,18 +1032,85 @@ struct CargoLibraryView: View {
                 } else if items.isEmpty {
                     if folders.isEmpty { libraryEmptyState }
                 } else {
-                    ForEach(items.filter { $0.kind != .video }) { item in
+                    let titles = items.filter { $0.kind != .video }
+                    if !titles.isEmpty {
+                        HStack(spacing: 6) {
+                            Text("Title")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("Lang")
+                                .frame(width: 30, alignment: .center)
+                            Text("IMDb")
+                                .frame(width: 84, alignment: .leading)
+                            Text("Bechdel")
+                                .frame(width: 44, alignment: .center)
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    }
+                    ForEach(titles) { item in
                         Button {
                             selectedDetail = detail(for: item)
                         } label: {
-                            CargoMediaLine(
-                                title: item.title,
-                                subtitle: detail(for: item),
-                                details: row(for: item).notes,
-                                posterURL: item.metadata?.posterURL,
-                                badge: row(for: item).badge,
-                                marks: model.titleMarks(for: item.personalTitle)
-                            )
+                            HStack(spacing: 6) {
+                                CargoPosterImage(
+                                    urlString: item.metadata?.posterURL,
+                                    cornerRadius: 6,
+                                    placeholderSize: 14,
+                                    tmdbWidth: "w185",
+                                    maxPixelSize: 160
+                                )
+                                    .frame(width: 30, height: 45)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    if let year = item.year ?? item.metadata?.year {
+                                        Text(String(year))
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(item.metadata?.originalLanguage?.uppercased() ?? "-")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 30, alignment: .center)
+                                HStack(spacing: 4) {
+                                    let histogram = item.metadata?.enrichment?.histogram
+                                    let heatmap = item.metadata?.enrichment?.episodeHeatmap
+                                    let score = histogram?.rating ?? item.metadata?.rating
+                                    if let score, score > 0 {
+                                        Text(String(format: "%.1f", score))
+                                            .font(.caption.weight(.semibold).monospacedDigit())
+                                            .frame(width: 24, alignment: .leading)
+                                    } else {
+                                        Text("-")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 24, alignment: .leading)
+                                    }
+                                    if item.kind == .show, let heatmap {
+                                        CargoEpisodeMicroHeatmap(heatmap: heatmap, style: .standard)
+                                    } else if item.kind != .show, let histogram {
+                                        CargoHistogramBars(histogram: histogram, style: .standard)
+                                    }
+                                }
+                                .frame(width: 84, alignment: .leading)
+                                Group {
+                                    if let bechdel = item.metadata?.enrichment?.assessments?.first(where: { $0.kind == .bechdel }) {
+                                        Image(systemName: bechdel.outcome.symbol)
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(bechdel.outcome == .passes ? .green : .secondary)
+                                    } else {
+                                        Text("-")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(width: 44, alignment: .center)
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .contextMenu { libraryMenu(item) }
@@ -1462,6 +1565,7 @@ private struct CargoDiskStatusView: View {
 struct CargoWatchlistView: View {
     @State private var openingPlayback: CargoPlaybackRequest?
     @Environment(CargoClientModel.self) private var model
+    @Environment(\.cargoOpenSettingsHub) private var openSettingsHub
     // The sorts and the tabs come from `CargoWatchlistSort` and `CargoWatchlistFilter`, as on the Mac.
     @AppStorage("cargo.watchlist.sort") private var sort: CargoWatchlistSort = .added
     @AppStorage("cargo.watchlist.filter") private var filter: CargoWatchlistFilter = .all
@@ -1540,7 +1644,7 @@ struct CargoWatchlistView: View {
                 }
             }
             .animation(.easeOut(duration: 0.25), value: model.undoQueue.hidden)
-            .safeAreaBar(edge: .top) {
+            .safeAreaInset(edge: .top, spacing: 0) {
                 Picker("Show", selection: $segment) {
                     Text("To Watch").tag(WatchlistSegment.toWatch)
                     Text("Watched").tag(WatchlistSegment.watched)
@@ -1549,6 +1653,7 @@ struct CargoWatchlistView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 .padding(.vertical, 6)
+                .background(.bar)
             }
             .sheet(item: $selectedWatched) { detail in
                 CargoTitleDetailView(detail: detail, dismissesAfterSearch: false) { action in
@@ -1580,41 +1685,43 @@ struct CargoWatchlistView: View {
             .navigationTitle("My Watchlist")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        openSettingsHub()
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings and Activity")
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    let nextMode: CargoMediaViewMode = viewMode == .posters ? .list : .posters
+                    Button("Show \(nextMode.title)", systemImage: nextMode.symbolName) {
+                        viewMode = nextMode
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityValue(viewMode.title)
+
                     Menu {
+                        Picker("Sort by", selection: $sort) {
+                            ForEach(CargoWatchlistSort.allCases) { option in Text(option.title).tag(option) }
+                        }
                         Picker("Filter", selection: $filter) {
                             ForEach(CargoWatchlistFilter.allCases) { option in
                                 Text(option.title).tag(option)
                             }
                         }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                    }
-                    .accessibilityLabel("Filter")
-                    .accessibilityValue(filter.title)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Sort by", selection: $sort) {
-                            ForEach(CargoWatchlistSort.allCases) { option in Text(option.title).tag(option) }
+                        Section {
+                            Button("Import from Link", systemImage: "link.badge.plus") {
+                                showsListImport = true
+                            }
+                            .disabled(!model.isConnected)
+                            Button("Sync Watchlist", systemImage: "arrow.clockwise") {
+                                Task { await model.refreshWatchlist() }
+                            }
                         }
                     } label: {
-                        Image(systemName: "arrow.up.arrow.down")
+                        Image(systemName: filter == .all ? "ellipsis.circle" : "ellipsis.circle.fill")
                     }
-                    .accessibilityLabel("Sort by")
-                    .accessibilityValue(sort.title)
-                    CargoMediaViewModeMenu(selection: $viewMode)
-                    Button {
-                        showsListImport = true
-                    } label: {
-                        Image(systemName: "link.badge.plus")
-                    }
-                    .accessibilityLabel("Import from Link")
-                    .disabled(!model.isConnected)
-                    Button {
-                        Task { await model.refreshWatchlist() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
+                    .accessibilityLabel("Watchlist Options")
                 }
             }
             .sheet(isPresented: $showsListImport) {

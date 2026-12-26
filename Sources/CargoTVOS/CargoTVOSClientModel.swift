@@ -5,6 +5,14 @@ import Security
 import TVServices
 import UIKit
 
+/// One observable slot per title key, so loading details for one tile invalidates only the views
+/// that read that key instead of every tile on screen.
+@MainActor
+@Observable
+private final class CargoTitleDetailCell {
+    var value: CargoIMDbLiteTitle?
+}
+
 @MainActor
 @Observable
 final class CargoTVOSClientModel {
@@ -48,7 +56,9 @@ final class CargoTVOSClientModel {
     /// The resident's TMDB watch region, for example `GB`. Nil until the services load.
     private(set) var servicesRegion: String?
     /// Title details from the resident (backdrop, runtime, genres), by title key.
-    private(set) var titleDetails: [String: CargoIMDbLiteTitle] = [:]
+    /// Stored per-key in observable cells so one load does not invalidate every tile on screen.
+    @ObservationIgnored private var titleDetailCells: [String: CargoTitleDetailCell] = [:]
+    @ObservationIgnored private var titleDetailTasks: [String: Task<CargoIMDbLiteTitle?, Never>] = [:]
     let codePairing = CargoTVOSCodePairing()
 
     @ObservationIgnored private var isAppActive = true
@@ -152,6 +162,16 @@ final class CargoTVOSClientModel {
     /// The last title order. A view reads `libraryItems` many times in one pass, and the
     /// localized sort of the whole Library is slow on an Apple TV (#232).
     @ObservationIgnored private var titleOrder: (source: [CargoRemoteLibraryItem], sorted: [CargoRemoteLibraryItem])?
+    @ObservationIgnored private var recentlyAddedOrder: (source: [CargoRemoteLibraryItem], sorted: [CargoRemoteLibraryItem])?
+    @ObservationIgnored private var libraryIndex: (source: [CargoRemoteLibraryItem], byID: [String: CargoRemoteLibraryItem])?
+    @ObservationIgnored private var continueWatchingCache: (generatedAt: Date?, hidden: Set<CargoUndoAction>, entries: [CargoContinueWatchingEntry])?
+    @ObservationIgnored private var leavingSoonCache: (generatedAt: Date?, hidden: Set<CargoUndoAction>, items: [CargoRemoteLibraryItem])?
+    @ObservationIgnored var watchlistCache: (
+        bookmarks: [CargoIMDbLiteBookmark],
+        watchlist: [CargoRemoteWatchlistItem],
+        catalog: CargoPersonalCatalog,
+        hits: [CargoIMDbLiteSearchHit]
+    )?
 
     /// The shelves beside Movies and TV Shows. Empty on a resident that has none.
     var shelves: [CargoShelf] { snapshot?.shelves ?? [] }
@@ -163,15 +183,23 @@ final class CargoTVOSClientModel {
     }
 
     var recentlyAdded: [CargoRemoteLibraryItem] {
-        visibleLibrary.sorted { $0.addedAt > $1.addedAt }
+        let source = visibleLibrary
+        if let recentlyAddedOrder, recentlyAddedOrder.source == source { return recentlyAddedOrder.sorted }
+        let sorted = source.sorted { $0.addedAt > $1.addedAt }
+        recentlyAddedOrder = (source, sorted)
+        return sorted
     }
 
     /// Home hides completed titles, videos (they have their own row) and titles on a shelf with Show in
     /// All and Home off. Returns at most `limit` visible items. Filter before the limit, so a run of new
     /// videos cannot empty the row.
-    func recentlyAddedForHome(limit: Int = 20) -> [CargoRemoteLibraryItem] {
+    func recentlyAddedForHome(kind: CargoRemoteLibraryKind? = nil, limit: Int = 20) -> [CargoRemoteLibraryItem] {
         guard limit > 0 else { return [] }
-        let items = recentlyAdded.filter { $0.kind != .video && showsInHome($0) }
+        let items = recentlyAdded.filter { item in
+            guard item.kind != .video, showsInHome(item) else { return false }
+            if let kind { return item.kind == kind }
+            return true
+        }
         guard let snapshot else { return Array(items.prefix(limit)) }
         return Array(items.lazy.filter {
             CargoTitleVisibility.showsWhenHidingWatched($0, snapshot: snapshot)
@@ -185,10 +213,17 @@ final class CargoTVOSClientModel {
 
     /// The titles that leave the SSD in the next 7 days, the soonest first.
     var leavingSoon: [CargoRemoteLibraryItem] {
-        let library = visibleLibrary
-        return (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
-            library.first { $0.id == title.id }
+        let generatedAt = snapshot?.generatedAt
+        let hidden = undoQueue.hidden
+        if let cached = leavingSoonCache, cached.generatedAt == generatedAt, cached.hidden == hidden {
+            return cached.items
         }
+        let items: [CargoRemoteLibraryItem] = (snapshot?.libraryCleanup?.leavingSoon(at: Date()) ?? []).compactMap { title in
+            guard !isTrashQueued(title.id) else { return nil }
+            return libraryItem(id: title.id)
+        }
+        leavingSoonCache = (generatedAt, hidden, items)
+        return items
     }
 
     /// "Leaves 12 Dec 2026" for a title in the window. Nil for any other title.
@@ -263,7 +298,14 @@ final class CargoTVOSClientModel {
     }
 
     var continueWatching: [CargoContinueWatchingEntry] {
-        (snapshot?.continueWatching ?? []).filter { !isTrashQueued($0.libraryItem.id) }
+        let generatedAt = snapshot?.generatedAt
+        let hidden = undoQueue.hidden
+        if let cached = continueWatchingCache, cached.generatedAt == generatedAt, cached.hidden == hidden {
+            return cached.entries
+        }
+        let entries = (snapshot?.continueWatching ?? []).filter { !isTrashQueued($0.libraryItem.id) }
+        continueWatchingCache = (generatedAt, hidden, entries)
+        return entries
     }
 
     // MARK: Episodes and next up (the rule lives in CargoRemoteKit)
@@ -286,35 +328,62 @@ final class CargoTVOSClientModel {
     }
 
     func libraryItem(id: String) -> CargoRemoteLibraryItem? {
-        snapshot?.library.first { $0.id == id }
+        guard let library = snapshot?.library else { return nil }
+        if let libraryIndex, libraryIndex.source == library { return libraryIndex.byID[id] }
+        let byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        libraryIndex = (library, byID)
+        return byID[id]
     }
 
     // MARK: Title details and title state
 
+    private func detailCell(forKey key: String) -> CargoTitleDetailCell {
+        if let cell = titleDetailCells[key] { return cell }
+        let cell = CargoTitleDetailCell()
+        titleDetailCells[key] = cell
+        return cell
+    }
+
     func details(for item: CargoRemoteLibraryItem) -> CargoIMDbLiteTitle? {
-        item.personalTitle?.key.flatMap { titleDetails[$0] }
+        item.personalTitle?.key.flatMap { detailCell(forKey: $0).value }
     }
 
     /// Loads backdrop, runtime and genres once per title from the resident's
     /// title endpoint, the one the iPhone title page uses.
     func loadDetails(for item: CargoRemoteLibraryItem) async {
-        guard let key = item.personalTitle?.key, titleDetails[key] == nil,
-              let api, isConnected,
-              let result = try? await api.imdbLiteTitle(key: key),
-              result.tmdbID == item.metadata?.tmdbID else { return }
-        titleDetails[key] = result
+        guard let key = item.personalTitle?.key else { return }
+        await loadDetails(key: key, expectedTMDBID: item.metadata?.tmdbID)
     }
 
     func details(forHit hit: CargoIMDbLiteSearchHit) -> CargoIMDbLiteTitle? {
-        titleDetails[hit.id]
+        detailCell(forKey: hit.id).value
     }
 
     /// Backdrop, runtime and genres of a Discover or Upcoming title, once per title.
     func loadDetails(forHit hit: CargoIMDbLiteSearchHit) async {
-        guard titleDetails[hit.id] == nil, let api, isConnected,
-              let result = try? await api.imdbLiteTitle(key: hit.id),
-              result.tmdbID == hit.tmdbID else { return }
-        titleDetails[hit.id] = result
+        await loadDetails(key: hit.id, expectedTMDBID: hit.tmdbID)
+    }
+
+    private func loadDetails(key: String, expectedTMDBID: Int?) async {
+        if detailCell(forKey: key).value != nil { return }
+        if let running = titleDetailTasks[key] {
+            _ = await running.value
+            return
+        }
+        guard let api, isConnected else { return }
+        let task = Task<CargoIMDbLiteTitle?, Never> {
+            try? await api.imdbLiteTitle(key: key)
+        }
+        titleDetailTasks[key] = task
+        let result = await task.value
+        titleDetailTasks[key] = nil
+        guard let result, result.tmdbID == expectedTMDBID else { return }
+        detailCell(forKey: key).value = result
+        if let backdropURL = CargoTVOSTheme.imageURL(result.backdropURL, width: "w780") {
+            Task.detached(priority: .utility) {
+                _ = await CargoArtworkStore.shared.image(for: backdropURL)
+            }
+        }
     }
 
     /// The shared state of a title: the same value the Mac and iPhone read.
@@ -571,7 +640,10 @@ final class CargoTVOSClientModel {
         pairingInput = ""
         hasSavedResident = false
         lastRefreshAt = nil
-        titleDetails = [:]
+        titleDetailTasks.values.forEach { $0.cancel() }
+        titleDetailTasks.removeAll()
+        titleDetailCells.values.forEach { $0.value = nil }
+        titleDetailCells.removeAll()
         connectionError = nil
         UserDefaults.standard.removeObject(forKey: "residentAddress")
         UserDefaults.standard.removeObject(forKey: "residentName")
@@ -591,11 +663,12 @@ final class CargoTVOSClientModel {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
-            let newPresence = try await api.presence()
-            let newSnapshot = try await api.snapshot()
+            async let presenceRequest = api.presence()
+            async let snapshotRequest = api.snapshot()
+            let (newPresence, newSnapshot) = try await (presenceRequest, snapshotRequest)
             presence = newPresence
             residentName = newPresence.residentName
-            snapshot = newSnapshot
+            if snapshot != newSnapshot { snapshot = newSnapshot }
             eventRevision = nil
             lastRefreshAt = Date()
             connectionError = nil
@@ -1314,10 +1387,12 @@ final class CargoTVOSClientModel {
     /// Saves a fresh snapshot for the Top Shelf and for the next launch.
     private func persistSnapshot() {
         guard let snapshot, api != nil else { return }
-        if topShelfCache.write(CargoTopShelfCache(snapshot: snapshot)) {
-            TVTopShelfContentProvider.topShelfContentDidChange()
-        }
-        Task.detached(priority: .utility) { [savedSnapshot] in
+        Task.detached(priority: .utility) { [topShelfCache, savedSnapshot] in
+            if topShelfCache.write(CargoTopShelfCache(snapshot: snapshot)) {
+                await MainActor.run {
+                    TVTopShelfContentProvider.topShelfContentDidChange()
+                }
+            }
             savedSnapshot.write(snapshot)
         }
     }

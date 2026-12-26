@@ -76,6 +76,10 @@ extension CargoRemoteDiskUsage {
 
 extension CargoRemoteTitleMetadata {
     init(_ metadata: TMDBMetadata) {
+        self.init(metadata, enrichment: nil)
+    }
+
+    init(_ metadata: TMDBMetadata, enrichment: CargoTitleEnrichment?) {
         self.init(
             tmdbID: metadata.tmdbID,
             imdbID: metadata.imdbID,
@@ -86,14 +90,21 @@ extension CargoRemoteTitleMetadata {
             rating: metadata.voteAverage,
             externalURL: metadata.pageURL.absoluteString,
             episodeCounts: metadata.episodeCounts,
-            showStatus: metadata.mediaType == .tv ? metadata.showStatus : nil
+            showStatus: metadata.mediaType == .tv ? metadata.showStatus : nil,
+            originalLanguage: metadata.originalLanguage,
+            enrichment: enrichment
         )
     }
 }
 
 extension CargoRemoteLibraryItem {
     /// `manualMatch`: the person picked the match with Fix Match.
-    init(_ item: LibraryItem, metadata: TMDBMetadata? = nil, manualMatch: Bool = false) {
+    init(
+        _ item: LibraryItem,
+        metadata: TMDBMetadata? = nil,
+        enrichment: CargoTitleEnrichment? = nil,
+        manualMatch: Bool = false
+    ) {
         let localArt = item.kind == .video && item.videoID == nil
             ? CargoLocalVideoArt.shared.entry(forPath: item.relativePath) : nil
         self.init(
@@ -107,7 +118,7 @@ extension CargoRemoteLibraryItem {
             seasonCount: item.seasonCount,
             episodeCount: item.episodeCount,
             episodes: item.episodes,
-            metadata: metadata.map(CargoRemoteTitleMetadata.init),
+            metadata: metadata.map { CargoRemoteTitleMetadata($0, enrichment: enrichment) },
             shelfID: item.shelfID,
             videoID: item.videoID,
             channel: item.channel,

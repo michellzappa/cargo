@@ -10,13 +10,16 @@ struct CargoPosterImage: View {
     var aspect: CGFloat = 2.0 / 3.0
     var placeholderSymbol = "film.stack"
     var placeholderSize: CGFloat = 28
+    var tmdbWidth: String = "w342"
+    var maxPixelSize: Int? = 540
 
     var body: some View {
+        let resolvedURL = CargoArtworkStore.tmdbURL(urlString, width: tmdbWidth)
         RoundedRectangle(cornerRadius: cornerRadius)
             .fill(.quaternary)
             .aspectRatio(aspect, contentMode: .fit)
             .overlay {
-                CargoArtworkImage(url: urlString.flatMap(URL.init(string:))) { phase in
+                CargoArtworkImage(url: resolvedURL, maxPixelSize: maxPixelSize) { phase in
                     switch phase {
                     case .success(let image):
                         image.resizable().scaledToFill()
@@ -721,11 +724,13 @@ struct CargoTitleDetailView: View {
                     }
 
                     if !ratingChips.isEmpty || presentation?.histogram != nil
-                        || presentation?.assessments.isEmpty == false {
+                        || presentation?.assessments.isEmpty == false
+                        || presentation?.majorAwards.isEmpty == false {
                         CargoRatingChipsView(
                             ratings: ratingChips,
                             histogram: presentation?.histogram,
-                            assessments: presentation?.assessments ?? []
+                            assessments: presentation?.assessments ?? [],
+                            awards: presentation?.majorAwards ?? []
                         )
                     }
 
@@ -776,6 +781,10 @@ struct CargoTitleDetailView: View {
                             detailSkeleton(width: 144, height: 12)
                         }
                         .accessibilityHidden(true)
+                    }
+
+                    if let heatmap = presentation?.episodeHeatmap {
+                        CargoEpisodeHeatmapView(heatmap: heatmap)
                     }
 
                     let localEpisodes = libraryEpisodes

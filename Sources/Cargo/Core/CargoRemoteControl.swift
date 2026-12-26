@@ -446,9 +446,14 @@ final class CargoRemoteController: CargoRemoteControlling {
                     posterURL: presentation.posterURL
                 )
             },
-            library: state.libraryItems.map {
-                CargoRemoteLibraryItem(
-                    $0, metadata: state.metadata[$0.id], manualMatch: state.metadataOverrides[$0.id] != nil
+            library: state.libraryItems.map { item in
+                let meta = state.metadata[item.id]
+                let cached = meta?.imdbID.flatMap { coordinator.titleEnrichment.cachedEnrichment(imdbID: $0) }
+                return CargoRemoteLibraryItem(
+                    item,
+                    metadata: meta,
+                    enrichment: cached,
+                    manualMatch: state.metadataOverrides[item.id] != nil
                 )
             },
             shelves: state.settings.shelves,
@@ -540,7 +545,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         } catch {
             throw CargoRemoteAPIError.metadataUnavailable
         }
-        async let enrichmentRead = titleEnrichment(imdbID: details.imdbID)
+        async let enrichmentRead = titleEnrichment(imdbID: details.imdbID, isSeries: details.type == .tv)
         var ratings: OMDBRatings?
         if let imdbID = details.imdbID, coordinator.hasOMDBKey {
             ratings = try? await coordinator.fetchDiscoverRatings(imdbID: imdbID, timeout: 4)
@@ -556,9 +561,9 @@ final class CargoRemoteController: CargoRemoteControlling {
         )
     }
 
-    private func titleEnrichment(imdbID: String?) async -> CargoTitleEnrichment? {
+    private func titleEnrichment(imdbID: String?, isSeries: Bool) async -> CargoTitleEnrichment? {
         guard let imdbID else { return nil }
-        return await coordinator.titleEnrichment.enrichment(imdbID: imdbID, timeout: 4)
+        return await coordinator.titleEnrichment.enrichment(imdbID: imdbID, isSeries: isSeries, timeout: 5)
     }
 
     func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {

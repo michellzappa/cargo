@@ -9,6 +9,7 @@ struct CargoIMDbLiteBrowseView: View {
     enum Mode { case browse, search }
 
     @Environment(CargoClientModel.self) private var model
+    @Environment(\.cargoOpenSettingsHub) private var openSettingsHub
 
     var mode: Mode = .browse
 
@@ -81,6 +82,16 @@ struct CargoIMDbLiteBrowseView: View {
             if !ready, scope == .youtube { changeScope(.titles) }
         }
         .toolbar {
+            if mode == .browse {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        openSettingsHub()
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings and Activity")
+                }
+            }
             if scope == .titles {
                 ToolbarItem(placement: .topBarTrailing) {
                     let nextMode: CargoMediaViewMode = viewMode == .posters ? .list : .posters

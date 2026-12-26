@@ -148,7 +148,7 @@ struct CargoTVOSDiscoverView: View {
                     ForEach(recommendationSections) { section in
                         CargoTVOSShelf(title: section.title, firstID: section.items.first?.id) {
                             ForEach(section.items.prefix(20)) { hit in
-                                CargoTVOSHitPoster(hit: hit, widens: true)
+                                CargoTVOSHitPoster(hit: hit)
                             }
                         }
                     }
@@ -273,7 +273,7 @@ struct CargoTVOSDiscoverRow: View {
             case .content:
                 CargoTVOSShelf(title: title, firstID: hits.first?.id) {
                     ForEach(hits.prefix(20)) { hit in
-                        CargoTVOSHitPoster(hit: hit, widens: true)
+                        CargoTVOSHitPoster(hit: hit)
                     }
                     CargoTVOSTile(
                         title: "See All", symbol: "square.grid.2x2.fill",
@@ -479,14 +479,12 @@ struct CargoTVOSHitPoster: View {
     let hit: CargoIMDbLiteSearchHit
     /// Replaces the year and episode line, for a row that says something else under the title.
     var caption: String?
-    /// A poster in a row widens into its backdrop while it has the focus, as a Library tile does.
-    var widens = false
 
     private var stage: CargoTitleStage { model.stage(for: hit) }
 
     var body: some View {
         NavigationLink(value: CargoTVOSTitleRoute(hit: hit)) {
-            CargoTVOSHitTile(hit: hit, caption: caption, widens: widens)
+            CargoTVOSHitTile(hit: hit, caption: caption)
         }
         .buttonStyle(.borderless)
         .cargoFocusItem(hit.rowKey)
@@ -506,26 +504,15 @@ struct CargoTVOSHitPoster: View {
     }
 }
 
-/// The label of a hit poster. In a row it widens into the backdrop of the title while it has the focus:
-/// the same height, 16:9. The text under it stays the same.
+/// The label of a hit poster.
 private struct CargoTVOSHitTile: View {
     @Environment(CargoTVOSClientModel.self) private var model
-    @Environment(\.isFocused) private var isFocused
-    @AppStorage(CargoTVOSWideFocus.storageKey) private var wideFocus = true
     let hit: CargoIMDbLiteSearchHit
     let caption: String?
-    let widens: Bool
 
     private var stage: CargoTitleStage { model.stage(for: hit) }
-    private var details: CargoIMDbLiteTitle? { model.details(forHit: hit) }
 
-    private var backdropURL: URL? {
-        CargoTVOSTheme.imageURL(details?.backdropURL, width: "w780")
-    }
-
-    private var isWide: Bool { widens && wideFocus && isFocused && backdropURL != nil }
-
-    /// The title and the caption under the poster, and under the backdrop of a wide tile.
+    /// The title and the caption under the poster.
     private var posterText: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(CargoNeutralizer.shown(hit.title))
@@ -539,32 +526,21 @@ private struct CargoTVOSHitTile: View {
                     .foregroundStyle(.secondary)
             }
         }
-        // The poster width also under a wide tile, so the text wraps the same and nothing moves.
-        .cargoColumnWidth(.poster)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if isWide {
-                CargoTVOSArtwork(url: backdropURL, symbol: hit.mediaType == .movie ? "film" : "tv")
-                    .aspectRatio(CargoTVOSTheme.landscapeAspect, contentMode: .fit)
-                    .overlay(alignment: .bottomLeading) { badge }
-                    .cargoFocusedArtwork()
-            } else {
-                CargoTVOSArtwork(
-                    url: CargoTVOSTheme.imageURL(hit.stillURL ?? hit.posterURL, width: "w500"),
-                    symbol: hit.mediaType == .movie ? "film" : "tv"
-                )
-                .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
-                .overlay(alignment: .bottomLeading) { badge }
-                .cargoFocusedArtwork()
-            }
+            CargoTVOSArtwork(
+                url: CargoTVOSTheme.imageURL(hit.stillURL ?? hit.posterURL, width: "w500"),
+                symbol: hit.mediaType == .movie ? "film" : "tv"
+            )
+            .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
+            .overlay(alignment: .bottomLeading) { badge }
+            .cargoFocusedArtwork()
             posterText
         }
-        .cargoColumnWidth(.poster, scale: isWide ? CargoTVOSTheme.wideScale : 1)
-        .animation(.smooth(duration: 0.25), value: isWide)
-        .task(id: "\(hit.id)|\(model.isConnected)") { if widens { await model.loadDetails(forHit: hit) } }
+        .cargoColumnWidth(.poster)
     }
 
     @ViewBuilder

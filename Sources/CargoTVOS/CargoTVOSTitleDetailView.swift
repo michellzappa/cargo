@@ -96,6 +96,9 @@ struct CargoTVOSTitleDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 700, alignment: .bottomLeading)
                 if item.kind == .show {
                     seasonsSection
+                    if let heatmap = details?.enrichment?.episodeHeatmap {
+                        CargoEpisodeHeatmapView(heatmap: heatmap, style: .tv)
+                    }
                 }
                 CargoTVOSTitleSubpageRows(
                     imdbID: item.personalTitle?.ref?.imdbID ?? details?.imdbID,
@@ -178,10 +181,10 @@ struct CargoTVOSTitleDetailView: View {
                         image.resizable().scaledToFill()
                     }
                 }
-            } else if let poster = item.posterImageURL {
-                CargoArtworkImage(url: poster) { phase in
+            } else if let poster = CargoArtworkStore.tmdbURL(item.metadata?.posterURL, width: "w185") ?? item.posterImageURL {
+                CargoArtworkImage(url: poster, maxPixelSize: 280) { phase in
                     if case .success(let image) = phase {
-                        image.resizable().scaledToFill().blur(radius: 60).opacity(0.5)
+                        image.resizable().scaledToFill().blur(radius: 60).opacity(0.5).drawingGroup()
                     }
                 }
             }
@@ -250,6 +253,7 @@ struct CargoTVOSTitleDetailView: View {
                         ratings: ratings,
                         histogram: details?.enrichment?.histogram,
                         assessments: details?.enrichment?.assessments ?? [],
+                        awards: details?.enrichment?.awards ?? [],
                         style: .tv
                     )
                 }
@@ -273,10 +277,7 @@ struct CargoTVOSTitleDetailView: View {
                         .lineLimit(1)
                 }
                 if let cast = details?.cast, !cast.isEmpty {
-                    Text("With " + cast.prefix(5).map(\.name).joined(separator: ", "))
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    CargoTVOSCastStrip(members: Array(cast.prefix(6)))
                 }
                 if let cleanup = model.cleanupLine(item) {
                     HStack(spacing: 28) {
@@ -649,5 +650,51 @@ private struct CargoTVOSEpisodeGlyph: View {
             .frame(width: side, height: side)
             .background(.black.opacity(available ? 0.55 : 0.72), in: Circle())
             .accessibilityHidden(true)
+    }
+}
+
+/// A horizontal row of circular actor portraits and names for the Apple TV title hero.
+struct CargoTVOSCastStrip: View {
+    let members: [CargoIMDbLiteCastMember]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 24) {
+            ForEach(members) { member in
+                VStack(spacing: 8) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.secondary.opacity(0.22))
+                        Text(initials(for: member.name))
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        if let raw = member.profileURL,
+                           let url = CargoTVOSTheme.imageURL(raw, width: "w185") ?? URL(string: raw) {
+                            CargoArtworkImage(url: url) { phase in
+                                if case .success(let image) = phase {
+                                    image.resizable().scaledToFill()
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: 76, height: 76)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+
+                    Text(member.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .frame(width: 96)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(member.role.map { "\(member.name) as \($0)" } ?? member.name)
+            }
+        }
+    }
+
+    private func initials(for name: String) -> String {
+        let parts = name.split(separator: " ").prefix(2)
+        return parts.compactMap(\.first).map(String.init).joined().uppercased()
     }
 }

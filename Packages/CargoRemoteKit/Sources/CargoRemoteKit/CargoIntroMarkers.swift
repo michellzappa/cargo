@@ -30,9 +30,13 @@ public struct CargoSkipButton: Equatable, Sendable {
     /// True when the button plays the next episode instead of seeking to the end of the segment.
     public let playsNextEpisode: Bool
 
-    /// The button for this position, or nil. Intro, recap and preview follow the Skip Intro mode only
-    /// for intro and recap. Credits and preview follow the Skip Credits mode. A segment shows its button
-    /// from its start to its end, in Button mode only.
+    /// How long a skip button stays visible from the start of its segment, so a mistimed marker
+    /// does not linger over the picture.
+    public static let displayDuration: Double = 15
+
+    /// The button for this position, or nil. Intro and recap follow the Skip Intro mode; credits
+    /// and preview follow the Skip Credits mode. A segment shows its button for up to
+    /// `displayDuration` seconds from its start (and never past its end), in Button mode only.
     public static func current(
         at position: Double,
         segments: [CargoSkipSegment],
@@ -43,7 +47,8 @@ public struct CargoSkipButton: Equatable, Sendable {
         guard position.isFinite,
               let segment = segments.first(where: {
                   $0.isMarker && CargoIntroMarkers.mode(for: $0.category, intro: introMode, credits: creditsMode) == .button
-                      && position >= $0.start && position < $0.end - 0.5
+                      && position >= $0.start
+                      && position < min($0.end - 0.5, $0.start + displayDuration)
               }) else { return nil }
         switch segment.category {
         case "recap": return CargoSkipButton(segment: segment, label: "Skip Recap", playsNextEpisode: false)

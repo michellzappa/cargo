@@ -436,6 +436,34 @@
       "refs": []
     },
     {
+      "id": "title-major-awards",
+      "name": "Major awards",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoTitleEnrichment (CargoRemoteKit)",
+      "notes": "Gold trophy pill for Oscars and major festival prizes (Palme d'Or, Golden Lion, Golden Bear, BAFTA Best Film) from Wikidata P166. Cached 30 days.",
+      "refs": []
+    },
+    {
+      "id": "title-episode-heatmap",
+      "name": "Episode ratings heatmap",
+      "area": "Title page",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "owner": "CargoTitleEnrichment (CargoRemoteKit)",
+      "notes": "Season-by-episode IMDb ratings grid with color-coded scores and season averages on TV series pages. Cached 7 days.",
+      "refs": []
+    },
+    {
       "id": "title-where-to-watch",
       "name": "Where to watch: streaming availability in your region",
       "area": "Title page",

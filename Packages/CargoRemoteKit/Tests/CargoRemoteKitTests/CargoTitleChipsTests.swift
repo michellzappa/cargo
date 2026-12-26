@@ -251,4 +251,45 @@ final class CargoTitleAssessmentTests: XCTestCase {
             XCTAssertNil(CargoWikidataAssessments.query(imdbID: bad), bad)
         }
     }
+
+    func testReadsAwardsAndSummarises() throws {
+        let json = """
+        {"results":{"bindings":[
+          {"assessment":{"value":"http://www.wikidata.org/entity/Q4165246"},"outcome":{"value":"http://www.wikidata.org/entity/Q105773168"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q102427"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q103360"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q179808"}},
+          {"award":{"value":"http://www.wikidata.org/entity/Q999999"}}
+        ]}}
+        """
+        let signals = try CargoWikidataAssessments.signals(from: Data(json.utf8))
+        XCTAssertEqual(signals.assessments, [CargoTitleAssessment(kind: .bechdel, outcome: .passes)])
+        XCTAssertEqual(signals.awards.map(\.kind), [.oscarBestPicture, .oscarBestDirector, .palmeDor])
+        let summary = try XCTUnwrap(CargoTitleAward.summary(signals.awards))
+        XCTAssertEqual(summary.label, "2 Oscars · Palme d'Or")
+        XCTAssertTrue(summary.helpText.contains("Oscar: Best Picture"))
+        XCTAssertTrue(summary.helpText.contains("Palme d'Or"))
+    }
+
+    func testEpisodeHeatmapParsesAndAverages() throws {
+        let json = """
+        {"title":{"episodes":{"episodes":{
+          "edges":[
+            {"node":{"titleText":{"text":"Pilot"},"series":{"episodeNumber":{"seasonNumber":1,"episodeNumber":1}},"ratingsSummary":{"aggregateRating":9.1,"voteCount":89000}}},
+            {"node":{"titleText":{"text":"Ep 2"},"series":{"episodeNumber":{"seasonNumber":1,"episodeNumber":2}},"ratingsSummary":{"aggregateRating":8.5,"voteCount":60000}}},
+            {"node":{"titleText":{"text":"Special"},"series":{"episodeNumber":{"seasonNumber":0,"episodeNumber":1}},"ratingsSummary":{"aggregateRating":7.0,"voteCount":100}}},
+            {"node":{"titleText":{"text":"S2E1"},"series":{"episodeNumber":{"seasonNumber":2,"episodeNumber":1}},"ratingsSummary":{"aggregateRating":7.4,"voteCount":50000}}}
+          ],
+          "pageInfo":{"hasNextPage":false,"endCursor":null}
+        }}}}
+        """
+        let answer = try JSONDecoder().decode(CargoIMDbEpisodesQuery.Answer.self, from: Data(json.utf8))
+        let heatmap = try XCTUnwrap(CargoEpisodeHeatmap(episodes: answer.episodes))
+        XCTAssertEqual(heatmap.seasons, [1, 2])
+        XCTAssertEqual(heatmap.maxEpisodeNumber, 2)
+        XCTAssertEqual(heatmap.seasonAverageText(1), "8.8")
+        XCTAssertEqual(heatmap.seasonAverageText(2), "7.4")
+        XCTAssertEqual(heatmap.byCoordinate["1-1"]?.band, .awesome)
+        XCTAssertEqual(heatmap.byCoordinate["2-1"]?.band, .good)
+    }
 }

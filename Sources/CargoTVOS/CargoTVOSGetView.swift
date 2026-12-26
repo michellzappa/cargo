@@ -63,6 +63,9 @@ struct CargoTVOSGetTitleView: View {
                 if !seasonNumbers.isEmpty {
                     seasonsRow
                 }
+                if hit.mediaType == .tv, let heatmap = detail?.enrichment?.episodeHeatmap {
+                    CargoEpisodeHeatmapView(heatmap: heatmap, style: .tv)
+                }
                 CargoTVOSTitleSubpageRows(
                     imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID,
                     companies: detail?.productionCompanies ?? [],
@@ -108,9 +111,9 @@ struct CargoTVOSGetTitleView: View {
                 CargoArtworkImage(url: url) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFill() }
                 }
-            } else if let poster = CargoTVOSTheme.imageURL(hit.posterURL, width: "w500") {
-                CargoArtworkImage(url: poster) { phase in
-                    if case .success(let image) = phase { image.resizable().scaledToFill().blur(radius: 60).opacity(0.5) }
+            } else if let poster = CargoTVOSTheme.imageURL(hit.posterURL, width: "w185") {
+                CargoArtworkImage(url: poster, maxPixelSize: 280) { phase in
+                    if case .success(let image) = phase { image.resizable().scaledToFill().blur(radius: 60).opacity(0.5).drawingGroup() }
                 }
             }
             LinearGradient(
@@ -170,6 +173,7 @@ struct CargoTVOSGetTitleView: View {
                         ratings: ratings,
                         histogram: detail?.enrichment?.histogram,
                         assessments: detail?.enrichment?.assessments ?? [],
+                        awards: detail?.enrichment?.awards ?? [],
                         style: .tv
                     )
                 }
@@ -192,10 +196,7 @@ struct CargoTVOSGetTitleView: View {
                         .lineLimit(1)
                 }
                 if let cast = detail?.cast, !cast.isEmpty {
-                    Text("With " + cast.prefix(5).map(\.name).joined(separator: ", "))
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    CargoTVOSCastStrip(members: Array(cast.prefix(6)))
                 }
                 actions
                     .padding(.top, 10)
@@ -433,7 +434,7 @@ struct CargoTVOSGetTitleView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: CargoTVOSTheme.itemSpacing) {
                     ForEach(hits) { hit in
-                        CargoTVOSHitPoster(hit: hit, widens: true)
+                        CargoTVOSHitPoster(hit: hit)
                     }
                 }
             }
