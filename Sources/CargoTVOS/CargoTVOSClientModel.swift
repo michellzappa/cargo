@@ -164,8 +164,8 @@ final class CargoTVOSClientModel {
     @ObservationIgnored private var titleOrder: (source: [CargoRemoteLibraryItem], sorted: [CargoRemoteLibraryItem])?
     @ObservationIgnored private var recentlyAddedOrder: (source: [CargoRemoteLibraryItem], sorted: [CargoRemoteLibraryItem])?
     @ObservationIgnored private var libraryIndex: (source: [CargoRemoteLibraryItem], byID: [String: CargoRemoteLibraryItem])?
-    @ObservationIgnored private var continueWatchingCache: (generatedAt: Date?, hidden: Set<CargoUndoTarget>, entries: [CargoContinueWatchingEntry])?
-    @ObservationIgnored private var leavingSoonCache: (generatedAt: Date?, hidden: Set<CargoUndoTarget>, items: [CargoRemoteLibraryItem])?
+    @ObservationIgnored private var continueWatchingCache: (generatedAt: Date?, hidden: Set<CargoUndoAction>, entries: [CargoContinueWatchingEntry])?
+    @ObservationIgnored private var leavingSoonCache: (generatedAt: Date?, hidden: Set<CargoUndoAction>, items: [CargoRemoteLibraryItem])?
     @ObservationIgnored var watchlistCache: (
         bookmarks: [CargoIMDbLiteBookmark],
         watchlist: [CargoRemoteWatchlistItem],
