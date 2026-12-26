@@ -156,7 +156,7 @@ final class CargoSeasonsEpisodesView: NSView {
         pillsStack.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         for summary in seasons {
-            let title = Self.pillTitle(for: summary, ownedEpisodes: ownedEpisodesBySeason[summary.seasonNumber])
+            let title = Self.pillTitle(for: summary, ownedEpisodes: ownedEpisodesBySeason[summary.seasonNumber], isSelected: false)
             let pill = SeasonPillButton(
                 title: title,
                 seasonNumber: summary.seasonNumber,
@@ -180,10 +180,11 @@ final class CargoSeasonsEpisodesView: NSView {
 
     private static func pillTitle(
         for summary: CargoIMDbLiteSeasonSummary,
-        ownedEpisodes: Set<Int>?
+        ownedEpisodes: Set<Int>?,
+        isSelected: Bool
     ) -> String {
-        var base = CargoEpisodeCode.seasonName(summary.seasonNumber)
-        if let year = summary.airYear {
+        var base = summary.seasonNumber == 0 ? "Specials" : "\(summary.seasonNumber)"
+        if isSelected, let year = summary.airYear {
             base += " · \(year)"
         }
         if let ownership = episodeOwnership(for: summary, ownedEpisodes: ownedEpisodes) {
@@ -242,8 +243,15 @@ final class CargoSeasonsEpisodesView: NSView {
 
     private func selectSeason(_ seasonNumber: Int) {
         selectedSeasonNumber = seasonNumber
-        for (number, pill) in pillButtons {
-            pill.isPillSelected = number == seasonNumber
+        for summary in seasons {
+            guard let pill = pillButtons[summary.seasonNumber] else { continue }
+            let selected = summary.seasonNumber == seasonNumber
+            let title = Self.pillTitle(
+                for: summary,
+                ownedEpisodes: ownedEpisodesBySeason[summary.seasonNumber],
+                isSelected: selected
+            )
+            pill.update(title: title, isSelected: selected)
         }
 
         if seasonCache[seasonNumber] != nil {
@@ -543,6 +551,13 @@ private final class SeasonPillButton: NSButton {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateAppearance()
+    }
+
+    func update(title: String, isSelected: Bool) {
+        self.title = title
+        self.isPillSelected = isSelected
+        updateAppearance()
+        invalidateIntrinsicContentSize()
     }
 
     private func updateAppearance() {

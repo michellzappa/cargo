@@ -296,12 +296,12 @@ struct CargoTVOSGetTitleView: View {
     }
 
     private func seasonLabel(_ season: Int) -> String {
-        var text = "Season \(season)"
+        var text = season == 0 ? "Specials" : "\(season)"
         if let summary = detail?.seasonSummaries?.first(where: { $0.seasonNumber == season }) {
             var parts: [String] = []
+            if let year = summary.airYear { parts.append(year) }
             if summary.episodeCount > 0 { parts.append(summary.episodeCount == 1 ? "1 ep" : "\(summary.episodeCount) eps") }
-            if let date = summary.airDate, date.count >= 4 { parts.append(String(date.prefix(4))) }
-            if !parts.isEmpty { text += "  ·  " + parts.joined(separator: "  ·  ") }
+            if !parts.isEmpty { text += " · " + parts.joined(separator: " · ") }
         }
         return text
     }
@@ -375,7 +375,7 @@ struct CargoTVOSGetTitleView: View {
                     }
                     .padding(28)
                 }
-                .buttonStyle(.card)
+                .cargoFocusTileButtonStyle()
                 .accessibilityElement(children: .combine)
             }
             .focusSection()
@@ -393,8 +393,7 @@ struct CargoTVOSGetTitleView: View {
                                 CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
                                     .frame(width: 130, height: 130)
                                     .clipShape(Circle())
-                                    .cargoFocusGlow(Circle())
-                                    .hoverEffect(.highlight)
+                                    .cargoFocusedCircle()
                                 Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
                                 if let role = member.role, !role.isEmpty {
                                     Text(role).font(.caption2).foregroundStyle(.secondary).lineLimit(1)

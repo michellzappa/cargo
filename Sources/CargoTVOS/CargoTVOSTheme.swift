@@ -143,19 +143,14 @@ extension View {
         modifier(CargoTVOSPanel(shape: shape))
     }
 
-    /// The gold capsule for the one main action on a screen.
+    /// The gold capsule for the one main action on a screen, using the unified gold focus outline and halo.
     func cargoPrimaryButtonStyle() -> some View {
-        buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .tint(CargoTVOSTheme.accent)
+        buttonStyle(CargoTVOSCapsuleButtonStyle(isPrimary: true))
     }
 
-    /// The capsule for every other action. Uses a neutral tint so only the primary
-    /// button takes the app accent yellow.
+    /// The capsule for every other action, using the unified gold focus outline and halo.
     func cargoSecondaryButtonStyle() -> some View {
-        buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .tint(.primary)
+        buttonStyle(CargoTVOSCapsuleButtonStyle(isPrimary: false))
     }
 
     /// The background behind a whole screen: the moving one, or near-black.
@@ -272,6 +267,62 @@ private struct CargoTVOSFocusTileSurface: ViewModifier {
     }
 }
 
+private struct CargoTVOSCapsuleSurface: ViewModifier {
+    let isPrimary: Bool
+    let isPressed: Bool
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(CargoTVOSFocusStyle.storageKey) private var style = CargoTVOSFocusStyle.both
+
+    func body(content: Content) -> some View {
+        let lineWidth: CGFloat = contrast == .increased ? 7 : 5
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.18)
+        let showsOutline = isFocused && style != .glow
+        let fill: Color = isPrimary
+            ? CargoTVOSTheme.accent
+            : Color.white.opacity(isFocused ? 0.20 : 0.12)
+        let foreground: Color = isPrimary ? .black : .primary
+
+        content
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 16)
+            .background(fill, in: Capsule())
+            .overlay {
+                if isPrimary && showsOutline {
+                    Capsule()
+                        .strokeBorder(Color.black.opacity(0.65), lineWidth: 2)
+                        .padding(lineWidth)
+                        .allowsHitTesting(false)
+                }
+                Capsule()
+                    .strokeBorder(
+                        showsOutline ? CargoTVOSTheme.accent : Color.white.opacity(isPrimary ? 0 : 0.16),
+                        lineWidth: showsOutline ? lineWidth : 1
+                    )
+                    .allowsHitTesting(false)
+            }
+            .contentShape(.hoverEffect, Capsule())
+            .modifier(CargoTVOSFocusHalo())
+            .scaleEffect(isPressed ? 0.97 : (isFocused && !reduceMotion ? 1.04 : 1))
+            .opacity(isEnabled ? 1 : 0.45)
+            .animation(animation, value: isFocused)
+            .animation(animation, value: isPressed)
+    }
+}
+
+private struct CargoTVOSCapsuleButtonStyle: ButtonStyle {
+    let isPrimary: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(CargoTVOSCapsuleSurface(isPrimary: isPrimary, isPressed: configuration.isPressed))
+    }
+}
+
 private struct CargoTVOSFocusTileButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -287,6 +338,13 @@ extension View {
 
     func cargoFocusedArtwork() -> some View {
         modifier(CargoTVOSFocusGlow(artwork: CargoTVOSTheme.artworkShape))
+            .hoverEffect(.highlight)
+            .modifier(CargoTVOSFocusHalo())
+    }
+
+    /// Circular artwork (cast portraits) with the same unified gold outline and halo as posters.
+    func cargoFocusedCircle() -> some View {
+        modifier(CargoTVOSFocusGlow(artwork: Circle()))
             .hoverEffect(.highlight)
             .modifier(CargoTVOSFocusHalo())
     }

@@ -152,7 +152,7 @@ struct CargoSeasonsEpisodesView: View {
                         Button {
                             chosenSeason = season
                         } label: {
-                            Text(pillTitle(for: season))
+                            Text(pillTitle(for: season, isSelected: isSelected))
                                 .font(.subheadline.weight(isSelected ? .semibold : .medium))
                                 .foregroundStyle(isSelected ? Color.cargoAccent : Color.secondary)
                                 .padding(.horizontal, 12)
@@ -163,6 +163,7 @@ struct CargoSeasonsEpisodesView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(seasonName(season))
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .id(season)
                     }
@@ -248,9 +249,9 @@ struct CargoSeasonsEpisodesView: View {
         CargoEpisodeCode.seasonName(season)
     }
 
-    private func pillTitle(for season: Int) -> String {
-        var title = seasonName(season)
-        if let year = seasons.first(where: { $0.seasonNumber == season })?.airYear {
+    private func pillTitle(for season: Int, isSelected: Bool) -> String {
+        var title = season == 0 ? "Specials" : "\(season)"
+        if isSelected, let year = seasons.first(where: { $0.seasonNumber == season })?.airYear {
             title += " · \(year)"
         }
         if let ownership = episodeOwnership(for: season) {

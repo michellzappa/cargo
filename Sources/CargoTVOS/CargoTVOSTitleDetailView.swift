@@ -437,6 +437,14 @@ struct CargoTVOSTitleDetailView: View {
         }
     }
 
+    private func seasonButtonLabel(_ season: Int, selected: Bool) -> String {
+        let base = season == 0 ? "Specials" : "\(season)"
+        if selected, let year = seasonYears[season] {
+            return "\(base) · \(year)"
+        }
+        return base
+    }
+
     private func seasonName(_ season: Int) -> String {
         let base = CargoEpisodeCode.seasonName(season)
         if let year = seasonYears[season] {
@@ -455,12 +463,13 @@ struct CargoTVOSTitleDetailView: View {
                             chosenSeason = season
                         } label: {
                             Label {
-                                Text(seasonName(season))
+                                Text(seasonButtonLabel(season, selected: selected))
                             } icon: {
                                 if selected { Image(systemName: "checkmark") }
                             }
                         }
                         .cargoSecondaryButtonStyle()
+                        .accessibilityLabel(seasonName(season))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(season)
                     }
@@ -662,8 +671,7 @@ struct CargoTVOSTitleDetailView: View {
                                 CargoTVOSArtwork(url: CargoTVOSTheme.imageURL(member.profileURL, width: "w185"), symbol: "person.fill")
                                     .frame(width: 130, height: 130)
                                     .clipShape(Circle())
-                                    .cargoFocusGlow(Circle())
-                                    .hoverEffect(.highlight)
+                                    .cargoFocusedCircle()
                                 Text(member.name).font(.caption.weight(.semibold)).lineLimit(1)
                                 if let role = member.role, !role.isEmpty {
                                     Text(role).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -710,7 +718,7 @@ struct CargoTVOSTitleDetailView: View {
                     }
                     .padding(28)
                 }
-                .buttonStyle(.card)
+                .cargoFocusTileButtonStyle()
                 .accessibilityElement(children: .combine)
             }
             .focusSection()
