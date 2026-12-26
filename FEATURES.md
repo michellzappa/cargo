@@ -247,6 +247,12 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 |---|:-:|:-:|:-:|:-:|---|
 | Apple TV Top Shelf: what you watch and what is new | – | – | ✓ | – | Movies and shows show as posters. A YouTube video shows with its thumbnail in the 16:9 shape. A local video does not show. |
 
+## Home
+
+| Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
+|---|:-:|:-:|:-:|:-:|---|
+| Configurable Apple TV Home sections and order | – | – | ✓ | – | Pick which shelves show on Apple TV Home (including Recent Movies and Recent TV Shows) and their order in Settings -> This Apple TV -> Home Sections. Mac and iPhone have no Home shelf feed. cargo#611 |
+
 ## cargo-mcp
 
 | Feature | Mac | iPhone | Apple TV | cargoctl and cargo-mcp | Notes |
