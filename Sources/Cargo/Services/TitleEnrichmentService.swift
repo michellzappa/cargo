@@ -6,13 +6,18 @@ import Foundation
 /// next read, so it never blocks a title page.
 @MainActor
 final class TitleEnrichmentService {
+    private struct IMDbSignals: Codable, Sendable {
+        let histogram: CargoRatingHistogram?
+        let contentAdvisory: CargoContentAdvisory?
+    }
+
     private struct WikidataSignals: Codable, Sendable {
         let assessments: [CargoTitleAssessment]
         let awards: [CargoTitleAward]
     }
 
-    private let histograms = TitleEnrichmentCache<CargoRatingHistogram?>(
-        fileName: "imdb-histograms.json", lifetime: 7 * 86_400
+    private let imdbSignals = TitleEnrichmentCache<IMDbSignals>(
+        fileName: "imdb-signals-v2.json", lifetime: 7 * 86_400
     )
     private let wikidata = TitleEnrichmentCache<WikidataSignals>(
         fileName: "wikidata-signals-v2.json", lifetime: 30 * 86_400
@@ -23,7 +28,7 @@ final class TitleEnrichmentService {
 
     func cachedEnrichment(imdbID: String) -> CargoTitleEnrichment? {
         guard CargoWikidataAssessments.isIMDbTitleID(imdbID) else { return nil }
-        let cachedHistogram = histograms.value(for: imdbID) ?? nil
+        let cachedIMDb = imdbSignals.value(for: imdbID)
         let cachedWikidata = wikidata.value(for: imdbID)
         // Strip titles and vote counts so the snapshot stays lightweight while still driving the micro-heatmap.
         let compactHeatmap: CargoEpisodeHeatmap? = (episodeHeatmaps.value(for: imdbID) ?? nil).flatMap { full in
@@ -32,7 +37,7 @@ final class TitleEnrichmentService {
             })
         }
         let enrichment = CargoTitleEnrichment(
-            histogram: cachedHistogram,
+            histogram: cachedIMDb?.histogram,
             assessments: cachedWikidata?.assessments,
             awards: cachedWikidata?.awards,
             episodeHeatmap: compactHeatmap
@@ -42,17 +47,35 @@ final class TitleEnrichmentService {
 
     func enrichment(imdbID: String, isSeries: Bool = false, timeout: TimeInterval) async -> CargoTitleEnrichment? {
         guard CargoWikidataAssessments.isIMDbTitleID(imdbID) else { return nil }
-        async let histogram = histogram(imdbID: imdbID, timeout: timeout)
+        async let imdb = fetchIMDbSignals(imdbID: imdbID, timeout: timeout)
         async let signals = wikidataSignals(imdbID: imdbID, timeout: timeout)
         async let heatmap: CargoEpisodeHeatmap? = isSeries ? episodeHeatmap(imdbID: imdbID, timeout: timeout) : nil
+        let fetchedIMDb = await imdb
         let fetched = await signals
         let enrichment = CargoTitleEnrichment(
-            histogram: await histogram,
+            histogram: fetchedIMDb?.histogram,
             assessments: fetched?.assessments,
             awards: fetched?.awards,
-            episodeHeatmap: await heatmap
+            episodeHeatmap: await heatmap,
+            contentAdvisory: fetchedIMDb?.contentAdvisory
         )
         return enrichment.isEmpty ? nil : enrichment
+    }
+
+    private func fetchIMDbSignals(imdbID: String, timeout: TimeInterval) async -> IMDbSignals? {
+        if let cached = imdbSignals.value(for: imdbID) { return cached }
+        do {
+            let answer: CargoIMDbHistogramQuery.Answer = try await IMDbGraphQLClient.request(
+                query: CargoIMDbHistogramQuery.text,
+                variables: ["id": imdbID],
+                timeout: timeout
+            )
+            let result = IMDbSignals(histogram: answer.histogram, contentAdvisory: answer.contentAdvisory)
+            imdbSignals.store(result, for: imdbID)
+            return result
+        } catch {
+            return nil
+        }
     }
 
     private func episodeHeatmap(imdbID: String, timeout: TimeInterval) async -> CargoEpisodeHeatmap? {
@@ -75,21 +98,6 @@ final class TitleEnrichmentService {
             let heatmap = CargoEpisodeHeatmap(episodes: allEpisodes)
             episodeHeatmaps.store(heatmap, for: imdbID)
             return heatmap
-        } catch {
-            return nil
-        }
-    }
-
-    private func histogram(imdbID: String, timeout: TimeInterval) async -> CargoRatingHistogram? {
-        if let cached = histograms.value(for: imdbID) { return cached }
-        do {
-            let answer: CargoIMDbHistogramQuery.Answer = try await IMDbGraphQLClient.request(
-                query: CargoIMDbHistogramQuery.text,
-                variables: ["id": imdbID],
-                timeout: timeout
-            )
-            histograms.store(answer.histogram, for: imdbID)
-            return answer.histogram
         } catch {
             return nil
         }

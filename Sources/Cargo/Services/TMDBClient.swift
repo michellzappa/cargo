@@ -122,8 +122,8 @@ struct TMDBClient: Sendable {
         var details: IMDbLiteDetails = try await get(
             "\(type.rawValue)/\(id)",
             ["append_to_response": type == .tv
-                ? "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images"
-                : "credits,external_ids,release_dates,videos,watch/providers,recommendations,images",
+                ? "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images,keywords"
+                : "credits,external_ids,release_dates,videos,watch/providers,recommendations,images,keywords",
              "include_image_language": CargoTitleLogo.imageLanguages()]
         )
         guard id == details.id, details.title != nil || details.name != nil else {
@@ -570,11 +570,12 @@ struct TMDBClient: Sendable {
         let watchProviders: WatchProvidersEnvelope?
         let recommendations: IMDbLiteSearchEnvelope?
         let images: ImagesEnvelope?
+        let keywords: KeywordEnvelope?
         var type: TMDBMetadata.MediaType = .movie
         var imdbID: String?
 
         enum CodingKeys: String, CodingKey {
-            case id, title, name, overview, tagline, status, runtime, credits, genres, networks, seasons, videos, recommendations, images
+            case id, title, name, overview, tagline, status, runtime, credits, genres, networks, seasons, videos, recommendations, images, keywords
             case episodeRunTime = "episode_run_time"
             case numberOfSeasons = "number_of_seasons"
             case releaseDate = "release_date"
@@ -861,8 +862,23 @@ struct TMDBClient: Sendable {
                 nextEpisodeToAir: type == .tv ? nextEpisodeToAir?.remoteStub : nil,
                 lastEpisodeToAir: type == .tv ? lastEpisodeToAir?.remoteStub : nil,
                 logoURL: images?.logoURL,
-                enrichment: enrichment
+                enrichment: mergedEnrichment(enrichment)
             )
+        }
+
+        private func mergedEnrichment(_ base: CargoTitleEnrichment?) -> CargoTitleEnrichment? {
+            let keywordNames = (keywords?.keywords ?? keywords?.results ?? []).map(\.name)
+            let postCredits = CargoPostCreditsScene.from(keywords: keywordNames)
+            guard postCredits != nil else { return base }
+            let merged = CargoTitleEnrichment(
+                histogram: base?.histogram,
+                assessments: base?.assessments,
+                awards: base?.awards,
+                episodeHeatmap: base?.episodeHeatmap,
+                contentAdvisory: base?.contentAdvisory,
+                postCreditsScene: postCredits
+            )
+            return merged.isEmpty ? nil : merged
         }
 
         private var extractedCertification: String? {
@@ -1092,8 +1108,8 @@ struct TMDBClient: Sendable {
         )
     }
 
-    private struct KeywordEnvelope: Decodable {
-        struct Keyword: Decodable { let name: String }
+    struct KeywordEnvelope: Decodable, Sendable {
+        struct Keyword: Decodable, Sendable { let name: String }
         let keywords: [Keyword]?
         let results: [Keyword]?
     }

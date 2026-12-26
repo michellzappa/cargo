@@ -523,7 +523,9 @@ final class DiscoverDetailViewController: NSViewController {
             ratings: ratings,
             histogram: enrichment?.histogram,
             assessments: enrichment?.assessments ?? [],
-            awards: enrichment?.awards ?? []
+            awards: enrichment?.awards ?? [],
+            contentAdvisory: enrichment?.contentAdvisory,
+            postCreditsScene: enrichment?.postCreditsScene
         )
         ratingsView.isHidden = ratings.isEmpty && (enrichment?.isEmpty ?? true)
     }

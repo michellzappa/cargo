@@ -16,6 +16,8 @@ public struct CargoRatingChipsView: View {
     let histogram: CargoRatingHistogram?
     let assessments: [CargoTitleAssessment]
     let awards: [CargoTitleAward]
+    let contentAdvisory: CargoContentAdvisory?
+    let postCreditsScene: CargoPostCreditsScene?
     let style: CargoChipStyle
 
     public init(
@@ -23,12 +25,16 @@ public struct CargoRatingChipsView: View {
         histogram: CargoRatingHistogram? = nil,
         assessments: [CargoTitleAssessment] = [],
         awards: [CargoTitleAward] = [],
+        contentAdvisory: CargoContentAdvisory? = nil,
+        postCreditsScene: CargoPostCreditsScene? = nil,
         style: CargoChipStyle = .standard
     ) {
         self.ratings = ratings
         self.histogram = histogram
         self.assessments = assessments
         self.awards = awards
+        self.contentAdvisory = contentAdvisory
+        self.postCreditsScene = postCreditsScene
         self.style = style
     }
 
@@ -49,6 +55,12 @@ public struct CargoRatingChipsView: View {
             }
             if let summary = CargoTitleAward.summary(awards) {
                 CargoAwardsChip(summary: summary, style: style)
+            }
+            if let contentAdvisory, contentAdvisory.pillLabel != nil {
+                CargoContentAdvisoryChip(advisory: contentAdvisory, style: style)
+            }
+            if let postCreditsScene {
+                CargoPostCreditsChip(scene: postCreditsScene, style: style)
             }
         }
     }
@@ -162,6 +174,65 @@ private struct CargoAwardsChip: View {
         .help(summary.helpText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary.accessibilityLabel)
+    }
+}
+
+private struct CargoContentAdvisoryChip: View {
+    let advisory: CargoContentAdvisory
+    let style: CargoChipStyle
+    #if os(iOS)
+    @State private var showsBreakdown = false
+    #endif
+
+    private var tint: Color {
+        advisory.highestSeverity == .severe ? .red : .orange
+    }
+
+    var body: some View {
+        #if os(iOS)
+        Button { showsBreakdown = true } label: { chip }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showsBreakdown) {
+                Text(advisory.helpText)
+                    .font(.callout)
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+            }
+        #else
+        chip
+        #endif
+    }
+
+    private var chip: some View {
+        HStack(spacing: style == .tv ? 10 : 5) {
+            Image(systemName: "exclamationmark.shield.fill")
+                .foregroundStyle(tint)
+            Text(advisory.pillLabel ?? "")
+        }
+        .modifier(CargoSignalChipFrame(style: style))
+        .help(advisory.helpText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(advisory.accessibilityLabel)
+    }
+}
+
+private struct CargoPostCreditsChip: View {
+    let scene: CargoPostCreditsScene
+    let style: CargoChipStyle
+
+    var body: some View {
+        HStack(spacing: style == .tv ? 10 : 5) {
+            Image(systemName: "forward.end.fill")
+                .foregroundStyle(.secondary)
+            Text(scene.label)
+        }
+        .modifier(CargoSignalChipFrame(style: style))
+        .help(scene.helpText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(scene.helpText)
+        #if os(iOS)
+        .contextMenu { Text(scene.helpText) }
+        #endif
     }
 }
 

@@ -2863,7 +2863,7 @@ private final class IMDbLiteProviderFixtureProtocol: URLProtocol {
             json = #"{"total_pages":2,"results":[{"id":2,"title":"Ranked First"},{"id":1,"title":"Ranked Second"}]}"#
         case "/3/tv/25" where values.contains(URLQueryItem(
             name: "append_to_response",
-            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images"
+            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images,keywords"
         )):
             let cast = (1...13).map { id in
                 #"{"id":\#(id),"name":"Actor \#(id)","roles":[{"character":"Lead"},{"character":"Guest"}]}"#
@@ -2898,7 +2898,7 @@ private final class IMDbLiteEnrichedFixtureProtocol: URLProtocol {
         switch url.path {
         case "/3/movie/101" where values.contains(URLQueryItem(
             name: "append_to_response",
-            value: "credits,external_ids,release_dates,videos,watch/providers,recommendations,images"
+            value: "credits,external_ids,release_dates,videos,watch/providers,recommendations,images,keywords"
         )):
             json = #"""
             {
@@ -2967,7 +2967,7 @@ private final class IMDbLiteEnrichedFixtureProtocol: URLProtocol {
             """#
         case "/3/tv/202" where values.contains(URLQueryItem(
             name: "append_to_response",
-            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images"
+            value: "aggregate_credits,external_ids,content_ratings,videos,watch/providers,recommendations,images,keywords"
         )):
             json = #"""
             {

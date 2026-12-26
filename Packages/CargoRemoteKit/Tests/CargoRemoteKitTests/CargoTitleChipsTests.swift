@@ -293,3 +293,44 @@ final class CargoTitleAssessmentTests: XCTestCase {
         XCTAssertEqual(heatmap.byCoordinate["2-1"]?.band, .good)
     }
 }
+
+final class CargoContentAdvisoryTests: XCTestCase {
+    func testDecodesParentsGuideFromIMDbAnswer() throws {
+        let json = """
+        {"title":{
+          "parentsGuide":{"categories":[
+            {"category":{"id":"VIOLENCE"},"severity":{"id":"severeVotes"}},
+            {"category":{"id":"NUDITY"},"severity":{"id":"mildVotes"}},
+            {"category":{"id":"PROFANITY"},"severity":{"id":"moderateVotes"}},
+            {"category":{"id":"FRIGHTENING"},"severity":{"id":"moderateVotes"}},
+            {"category":{"id":"ALCOHOL"},"severity":{"id":"noneVotes"}}
+          ]}
+        }}
+        """
+        let answer = try JSONDecoder().decode(CargoIMDbHistogramQuery.Answer.self, from: Data(json.utf8))
+        let advisory = try XCTUnwrap(answer.contentAdvisory)
+        XCTAssertEqual(advisory.highestSeverity, .severe)
+        XCTAssertEqual(advisory.notable.map(\.kind), [.violence, .profanity, .frightening])
+        XCTAssertEqual(advisory.pillLabel, "Violence · Profanity")
+        XCTAssertTrue(advisory.helpText.contains("Violence & Gore: Severe"))
+        XCTAssertTrue(advisory.helpText.contains("Sex & Nudity: Mild"))
+    }
+
+    func testMildOnlyHasNoPillLabel() throws {
+        let advisory = try XCTUnwrap(CargoContentAdvisory(items: [
+            .init(kind: .violence, severity: .mild),
+            .init(kind: .alcohol, severity: .none),
+        ]))
+        XCTAssertNil(advisory.pillLabel)
+        XCTAssertEqual(advisory.highestSeverity, .mild)
+    }
+}
+
+final class CargoPostCreditsSceneTests: XCTestCase {
+    func testDetectsStingerKeywords() {
+        XCTAssertEqual(CargoPostCreditsScene.from(keywords: ["superhero", "duringcreditsstinger"]), .during)
+        XCTAssertEqual(CargoPostCreditsScene.from(keywords: ["aftercreditsstinger"]), .after)
+        XCTAssertEqual(CargoPostCreditsScene.from(keywords: ["AfterCreditsStinger", "duringcreditsstinger"]), .both)
+        XCTAssertNil(CargoPostCreditsScene.from(keywords: ["based on novel", "time travel"]))
+    }
+}

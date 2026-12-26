@@ -254,6 +254,8 @@ struct CargoTVOSTitleDetailView: View {
                         histogram: details?.enrichment?.histogram,
                         assessments: details?.enrichment?.assessments ?? [],
                         awards: details?.enrichment?.awards ?? [],
+                        contentAdvisory: details?.enrichment?.contentAdvisory,
+                        postCreditsScene: details?.enrichment?.postCreditsScene,
                         style: .tv
                     )
                 }
