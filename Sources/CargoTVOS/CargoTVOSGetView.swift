@@ -52,19 +52,20 @@ struct CargoTVOSGetTitleView: View {
         return Array(1...count)
     }
 
+    private var seasonYears: [Int: String] {
+        CargoIMDbLiteSeasonSummary.seasonYears(from: detail?.seasonSummaries)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 56) {
                 hero
-                    .frame(maxWidth: .infinity, minHeight: 700, alignment: .bottomLeading)
-                if let detail {
-                    detailSections(detail)
-                }
+                    .frame(maxWidth: .infinity, minHeight: 680, alignment: .bottomLeading)
                 if !seasonNumbers.isEmpty {
                     seasonsRow
                 }
-                if hit.mediaType == .tv, let heatmap = detail?.enrichment?.episodeHeatmap {
-                    CargoEpisodeHeatmapView(heatmap: heatmap, style: .tv)
+                if let detail {
+                    detailSections(detail)
                 }
                 CargoTVOSTitleSubpageRows(
                     imdbID: hit.personalTitle.ref?.imdbID ?? detail?.imdbID,
@@ -119,13 +120,13 @@ struct CargoTVOSGetTitleView: View {
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0),
-                    .init(color: CargoTVOSTheme.background.opacity(0.55), location: 0.35),
-                    .init(color: CargoTVOSTheme.background, location: 0.75)
+                    .init(color: CargoTVOSTheme.background.opacity(0.42), location: 0.44),
+                    .init(color: CargoTVOSTheme.background, location: 0.84)
                 ],
                 startPoint: .top, endPoint: .bottom
             )
             LinearGradient(
-                colors: [CargoTVOSTheme.background.opacity(0.85), .clear],
+                colors: [CargoTVOSTheme.background.opacity(0.76), .clear],
                 startPoint: .leading, endPoint: .trailing
             )
         }
@@ -133,36 +134,27 @@ struct CargoTVOSGetTitleView: View {
     }
 
     private var hero: some View {
-        HStack(alignment: .bottom, spacing: 56) {
-            CargoTVOSTrailerArtwork(
-                play: playTrailer,
-                busy: model.trailerPlayID(detail).map { model.pendingPlaybackKey == $0 } ?? false
-            ) {
+        let hasBackdrop = CargoTVOSTheme.imageURL(detail?.backdropURL, width: "w1280") != nil
+        return HStack(alignment: .bottom, spacing: 56) {
+            if !hasBackdrop {
                 CargoTVOSArtwork(
                     url: CargoTVOSTheme.imageURL(hit.posterURL, width: "w500"),
                     symbol: hit.mediaType == .movie ? "film" : "tv"
                 )
                 .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
             }
-            .focused($focus, equals: .trailer)
 
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 20) {
                 CargoTitleHeading(
                     logoURL: detail?.logoURL,
                     title: hit.title,
                     maxWidth: 720,
-                    maxHeight: 160,
+                    maxHeight: 150,
                     onDarkBackground: true
                 ) {
                     Text(CargoNeutralizer.shown(hit.title))
                         .font(.cargoHero)
                         .lineLimit(2)
-                }
-                if let tagline = detail?.tagline, !tagline.isEmpty {
-                    Text(tagline)
-                        .font(.cargoBody.italic())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
                 Text(metadataLine)
                     .font(.cargoMetadata)
@@ -188,25 +180,37 @@ struct CargoTVOSGetTitleView: View {
                         .font(.cargoBody)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
-                        .frame(maxWidth: 1100, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3)
+                        .frame(maxWidth: 880, alignment: .leading)
                 }
-                if let provenance = model.snapshot?.provenance(forKey: hit.id) {
-                    Text(provenance.line)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                HStack(spacing: 20) {
+                    actions
+                    if let playTrailer {
+                        let busy = model.trailerPlayID(detail).map { model.pendingPlaybackKey == $0 } ?? false
+                        Button(action: playTrailer) {
+                            if busy {
+                                ProgressView()
+                            } else {
+                                Label("Trailer", systemImage: "play.rectangle")
+                            }
+                        }
+                        .cargoSecondaryButtonStyle()
+                        .focused($focus, equals: .trailer)
+                    }
                 }
-                if let cast = detail?.cast, !cast.isEmpty {
-                    CargoTVOSCastStrip(members: Array(cast.prefix(6)))
-                }
-                actions
-                    .padding(.top, 10)
+                .padding(.top, 8)
                 if let line = stageLine {
                     Text(line)
                         .font(.cargoMetadata)
                         .foregroundStyle(.secondary)
                 }
+            }
+            .frame(maxWidth: 1020, alignment: .leading)
+
+            Spacer(minLength: 20)
+
+            if hit.mediaType == .tv, let heatmap = detail?.enrichment?.episodeHeatmap {
+                CargoHeroEpisodeHeatmapView(heatmap: heatmap, seasonYears: seasonYears, style: .tv)
             }
         }
     }
@@ -316,14 +320,37 @@ struct CargoTVOSGetTitleView: View {
         return order.prefix(6).map { CargoTitleFacts.Fact(label: $0, value: names[$0, default: []].prefix(3).joined(separator: ", ")) }
     }
 
+    private func detailRows(for detail: CargoIMDbLiteTitle) -> [CargoTitleFacts.Fact] {
+        var rows = CargoTitleFacts.facts(detail) + crewFacts(detail)
+        if let next = CargoTitleFacts.episodeText(detail.nextEpisodeToAir) {
+            rows.append(CargoTitleFacts.Fact(label: "Next episode", value: next))
+        }
+        if let last = CargoTitleFacts.episodeText(detail.lastEpisodeToAir) {
+            rows.append(CargoTitleFacts.Fact(label: "Last episode", value: last))
+        }
+        if let tagline = detail.tagline, !tagline.isEmpty {
+            rows.append(CargoTitleFacts.Fact(label: "Tagline", value: tagline))
+        }
+        if let assessments = detail.enrichment?.assessments, !assessments.isEmpty {
+            let text = assessments.map { "\($0.kind.name): \($0.outcome.word)" }.joined(separator: " · ")
+            rows.append(CargoTitleFacts.Fact(label: "Tests", value: text))
+        }
+        if let advisory = detail.enrichment?.contentAdvisory {
+            let text = advisory.items.map { "\($0.kind.shortName): \($0.severity.label)" }.joined(separator: " · ")
+            rows.append(CargoTitleFacts.Fact(label: "Parents Guide", value: text))
+        }
+        if let provenance = model.snapshot?.provenance(forKey: hit.id) {
+            rows.append(CargoTitleFacts.Fact(label: "Source", value: provenance.line))
+        }
+        return rows
+    }
+
     @ViewBuilder
     private func detailSections(_ detail: CargoIMDbLiteTitle) -> some View {
-        let facts = CargoTitleFacts.facts(detail) + crewFacts(detail)
-        let episodes = [
-            ("Next episode", CargoTitleFacts.episodeText(detail.nextEpisodeToAir)),
-            ("Last episode", CargoTitleFacts.episodeText(detail.lastEpisodeToAir))
-        ].compactMap { label, text in text.map { CargoTitleFacts.Fact(label: label, value: $0) } }
-        let rows = facts + episodes
+        if !detail.cast.isEmpty {
+            castRow(detail.cast)
+        }
+        let rows = detailRows(for: detail)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Details").font(.cargoSection)
@@ -352,12 +379,6 @@ struct CargoTVOSGetTitleView: View {
                 .accessibilityElement(children: .combine)
             }
             .focusSection()
-        }
-        if !detail.cast.isEmpty {
-            castRow(detail.cast)
-        }
-        if let providers = detail.watchProviders, !providers.isEmpty {
-            providersRow(providers)
         }
     }
 

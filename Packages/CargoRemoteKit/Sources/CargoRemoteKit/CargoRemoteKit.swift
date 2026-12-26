@@ -397,6 +397,26 @@ public struct CargoIMDbLiteSeasonSummary: Codable, Equatable, Identifiable, Send
 
     public var id: Int { seasonNumber }
 
+    /// The four-digit premiere year extracted from `airDate` (e.g. `"2024"`), when valid.
+    public var airYear: String? {
+        guard let trimmed = airDate?.trimmingCharacters(in: .whitespacesAndNewlines),
+              trimmed.count >= 4 else { return nil }
+        let prefix = String(trimmed.prefix(4))
+        return prefix.allSatisfy(\.isNumber) ? prefix : nil
+    }
+
+    /// Maps season numbers to their premiere year string.
+    public static func seasonYears(from summaries: [CargoIMDbLiteSeasonSummary]?) -> [Int: String] {
+        guard let summaries else { return [:] }
+        var map: [Int: String] = [:]
+        for summary in summaries {
+            if let year = summary.airYear {
+                map[summary.seasonNumber] = year
+            }
+        }
+        return map
+    }
+
     public init(
         seasonNumber: Int,
         name: String,

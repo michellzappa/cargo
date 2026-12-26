@@ -334,3 +334,17 @@ final class CargoPostCreditsSceneTests: XCTestCase {
         XCTAssertNil(CargoPostCreditsScene.from(keywords: ["based on novel", "time travel"]))
     }
 }
+
+final class CargoSeasonYearTests: XCTestCase {
+    func testExtractsPremiereYearsFromSeasonSummaries() {
+        let summaries = [
+            CargoIMDbLiteSeasonSummary(seasonNumber: 1, name: "Season 1", episodeCount: 6, airDate: "2024-09-25"),
+            CargoIMDbLiteSeasonSummary(seasonNumber: 2, name: "Season 2", episodeCount: 6, airDate: "2026-10-01"),
+            CargoIMDbLiteSeasonSummary(seasonNumber: 3, name: "Season 3", episodeCount: 0, airDate: "TBD"),
+        ]
+        XCTAssertEqual(summaries[0].airYear, "2024")
+        XCTAssertEqual(summaries[1].airYear, "2026")
+        XCTAssertNil(summaries[2].airYear)
+        XCTAssertEqual(CargoIMDbLiteSeasonSummary.seasonYears(from: summaries), [1: "2024", 2: "2026"])
+    }
+}

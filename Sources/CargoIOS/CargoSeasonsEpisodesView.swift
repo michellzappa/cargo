@@ -82,11 +82,11 @@ struct CargoSeasonsEpisodesView: View {
             if seasonNumbers.count > 1 {
                 seasonPickerPills
             } else if let season = selectedSeasonNumber {
-                if season == 0 {
-                    Text("Specials").font(.subheadline)
-                }
-                if let ownership = episodeOwnership(for: season) {
-                    Text("\(ownership) in Library")
+                let year = seasons.first(where: { $0.seasonNumber == season })?.airYear
+                let ownership = episodeOwnership(for: season).map { "\($0) in Library" }
+                let subtitle = [season == 0 ? "Specials" : nil, year, ownership].compactMap { $0 }.joined(separator: " · ")
+                if !subtitle.isEmpty {
+                    Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -249,10 +249,14 @@ struct CargoSeasonsEpisodesView: View {
     }
 
     private func pillTitle(for season: Int) -> String {
-        if let ownership = episodeOwnership(for: season) {
-            return "\(seasonName(season)) (\(ownership))"
+        var title = seasonName(season)
+        if let year = seasons.first(where: { $0.seasonNumber == season })?.airYear {
+            title += " · \(year)"
         }
-        return seasonName(season)
+        if let ownership = episodeOwnership(for: season) {
+            return "\(title) (\(ownership))"
+        }
+        return title
     }
 
     private func episodeOwnership(for season: Int) -> String? {

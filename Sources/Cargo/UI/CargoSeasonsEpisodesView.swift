@@ -121,11 +121,13 @@ final class CargoSeasonsEpisodesView: NSView {
                 pillsStack.heightAnchor.constraint(equalTo: pillsScrollView.contentView.heightAnchor)
             ])
         } else if let season = seasons.first {
-            if season.seasonNumber == 0 {
-                mainStack.addArrangedSubview(Theme.label("Specials", style: .detail))
-            }
-            if let ownership = Self.episodeOwnership(for: season, ownedEpisodes: ownedEpisodesBySeason[season.seasonNumber]) {
-                mainStack.addArrangedSubview(Theme.label("\(ownership) in Library", style: .detail))
+            let ownership = Self.episodeOwnership(for: season, ownedEpisodes: ownedEpisodesBySeason[season.seasonNumber])
+                .map { "\($0) in Library" }
+            let subtitle = [season.seasonNumber == 0 ? "Specials" : nil, season.airYear, ownership]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+            if !subtitle.isEmpty {
+                mainStack.addArrangedSubview(Theme.label(subtitle, style: .detail))
             }
         }
 
@@ -180,7 +182,10 @@ final class CargoSeasonsEpisodesView: NSView {
         for summary: CargoIMDbLiteSeasonSummary,
         ownedEpisodes: Set<Int>?
     ) -> String {
-        let base = CargoEpisodeCode.seasonName(summary.seasonNumber)
+        var base = CargoEpisodeCode.seasonName(summary.seasonNumber)
+        if let year = summary.airYear {
+            base += " · \(year)"
+        }
         if let ownership = episodeOwnership(for: summary, ownedEpisodes: ownedEpisodes) {
             return "\(base) (\(ownership))"
         }
