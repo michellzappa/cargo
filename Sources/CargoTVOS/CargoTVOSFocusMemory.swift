@@ -34,7 +34,6 @@ private struct CargoTVOSFocusMemory: ViewModifier {
                 }
             }
             .defaultFocus($focused, last ?? firstID, priority: .userInitiated)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { region.top = $0 }
             .onChange(of: firstID) { register() }
             .onAppear { register() }
             .onDisappear { CargoTVOSPageFocus.remove(region) }
@@ -49,9 +48,15 @@ private struct CargoTVOSFocusMemory: ViewModifier {
 /// One focus memory region on screen.
 @MainActor
 private final class CargoTVOSFocusRegion {
-    var top = CGFloat.greatestFiniteMagnitude
+    private static var nextOrder = 0
+    let order: Int
     var focusedAt: Date?
     var focus: () -> Void = {}
+
+    init() {
+        order = Self.nextOrder
+        Self.nextOrder += 1
+    }
 }
 
 /// Gives the focus back to the page when the sidebar holds it at launch or on a return to the app.
@@ -187,7 +192,7 @@ enum CargoTVOSPageFocus {
     private static func focusPage() {
         let used = regions.values.filter { $0.focusedAt != nil }
             .max { ($0.focusedAt ?? .distantPast) < ($1.focusedAt ?? .distantPast) }
-        (used ?? regions.values.min { $0.top < $1.top })?.focus()
+        (used ?? regions.values.min { $0.order < $1.order })?.focus()
     }
 
     /// The sidebar list: a collection view on the left third of the window, as tall as half the window or more.

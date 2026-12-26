@@ -102,12 +102,14 @@ import Testing
             CargoSkipButton.current(at: at, segments: segments, introMode: intro, creditsMode: credits, hasNextEpisode: next)
         }
         #expect(button(5) == nil)
-        #expect(button(30)?.label == "Skip Intro")
-        #expect(button(30, .off) == nil)
-        #expect(button(30, .auto) == nil)
-        #expect(button(1050)?.label == "Skip Credits")
-        #expect(button(1050, next: true)?.label == "Next Episode")
-        #expect(button(1050, next: true)?.playsNextEpisode == true)
+        #expect(button(15)?.label == "Skip Intro")
+        #expect(button(15, .off) == nil)
+        #expect(button(15, .auto) == nil)
+        #expect(button(10 + CargoSkipButton.displayDuration) == nil)
+        #expect(button(1005)?.label == "Skip Credits")
+        #expect(button(1005, next: true)?.label == "Next Episode")
+        #expect(button(1005, next: true)?.playsNextEpisode == true)
+        #expect(button(1000 + CargoSkipButton.displayDuration) == nil)
         #expect(button(60) == nil)
     }
 

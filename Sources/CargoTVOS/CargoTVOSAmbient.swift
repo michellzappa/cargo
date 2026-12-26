@@ -28,6 +28,8 @@ final class CargoTVOSAmbient {
     private var lastMove = CACurrentMediaTime()
     private let start = CACurrentMediaTime()
     private var tints: [URL: SIMD3<Float>] = [:]
+    private var pendingTints: Set<URL> = []
+    private var focusedURL: URL?
     private var phase = 40.0
     private var fetched: (weather: CargoAmbientWeather, date: Date)?
     private var nextFetch = Date.distantPast
@@ -105,12 +107,24 @@ final class CargoTVOSAmbient {
 
     /// The artwork in focus lends the flow its colour.
     func focus(_ url: URL?) {
+        focusedURL = url
         guard let url else { return }
         if let tint = tints[url] {
             tintTarget = tint
-        } else if let image = CargoArtworkStore.shared.cached(url)?.cgImage, let tint = Self.colour(of: image) {
-            tints[url] = tint
-            tintTarget = tint
+        } else if !pendingTints.contains(url), let image = CargoArtworkStore.shared.cached(url)?.cgImage {
+            pendingTints.insert(url)
+            Task.detached(priority: .utility) {
+                let tint = Self.colour(of: image)
+                await MainActor.run {
+                    let ambient = CargoTVOSAmbient.shared
+                    ambient.pendingTints.remove(url)
+                    guard let tint else { return }
+                    ambient.tints[url] = tint
+                    if ambient.focusedURL == url {
+                        ambient.tintTarget = tint
+                    }
+                }
+            }
         }
     }
 
@@ -127,7 +141,7 @@ final class CargoTVOSAmbient {
     }
 
     /// The average of a small copy of the image. Coloured pixels count more than grey ones.
-    private static func colour(of image: CGImage) -> SIMD3<Float>? {
+    nonisolated private static func colour(of image: CGImage) -> SIMD3<Float>? {
         let side = 16
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
         let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
@@ -217,6 +231,7 @@ private final class CargoTVOSAmbientRenderer {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
+    private var cachedScenery: (at: CFTimeInterval, place: CargoAmbientPlace, palette: [SIMD3<Float>], sun: CargoAmbientSun, spot: SIMD2<Float>)?
 
     private init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
@@ -244,10 +259,21 @@ private final class CargoTVOSAmbientRenderer {
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         let ambient = CargoTVOSAmbient.shared
         let place = ambient.place
-        let date = ambient.now
-        let palette = CargoAmbientScenery.palette(date, at: place)
-        let sun = CargoAmbientScenery.sun(date, at: place)
-        let spot = sun.screenPosition(at: place)
+        let nowTick = CACurrentMediaTime()
+        let scenery: (palette: [SIMD3<Float>], sun: CargoAmbientSun, spot: SIMD2<Float>)
+        if let cached = cachedScenery, cached.place == place, nowTick - cached.at < 10 {
+            scenery = (cached.palette, cached.sun, cached.spot)
+        } else {
+            let date = ambient.now
+            let palette = CargoAmbientScenery.palette(date, at: place)
+            let sun = CargoAmbientScenery.sun(date, at: place)
+            let spot = sun.screenPosition(at: place)
+            cachedScenery = (nowTick, place, palette, sun, spot)
+            scenery = (palette, sun, spot)
+        }
+        let palette = scenery.palette
+        let sun = scenery.sun
+        let spot = scenery.spot
         let weather = ambient.weather()
         let tint = ambient.tint()
         var values: [SIMD4<Float>] = palette.map { SIMD4($0.x, $0.y, $0.z, 1) }
@@ -365,9 +391,13 @@ private final class CargoTVOSAmbientRenderer {
 }
 
 /// A layer that draws the scene while it is on screen. A page that leaves the window draws nothing.
+/// Only the topmost visible layer draws, so stacked screens never run multiple Metal shaders at once.
 private final class CargoTVOSAmbientLayerView: UIView {
     override static var layerClass: AnyClass { CAMetalLayer.self }
     private var metalLayer: CAMetalLayer? { layer as? CAMetalLayer }
+
+    private struct WeakLayer { weak var view: CargoTVOSAmbientLayerView? }
+    private static var attached: [WeakLayer] = []
 
     private var link: CADisplayLink?
     var animates = true
@@ -388,12 +418,15 @@ private final class CargoTVOSAmbientLayerView: UIView {
         super.didMoveToWindow()
         link?.invalidate()
         link = nil
+        Self.attached.removeAll { $0.view == nil || $0.view === self }
         guard window != nil else { return }
+        Self.attached.append(WeakLayer(view: self))
         let link = CADisplayLink(target: self, selector: #selector(step))
         // The motion is slow. Reduce Motion keeps one still picture and follows the clock.
+        // Default run loop mode lets scrolling and focus animations take priority over background frames.
         let rate: Float = animates ? 20 : 1
         link.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
-        link.add(to: .main, forMode: .common)
+        link.add(to: .main, forMode: .default)
         self.link = link
     }
 
@@ -415,8 +448,16 @@ private final class CargoTVOSAmbientLayerView: UIView {
         return window.bounds.intersects(convert(bounds, to: window))
     }
 
+    private var isTopmostVisible: Bool {
+        for entry in Self.attached.reversed() {
+            guard let candidate = entry.view, !candidate.bounds.isEmpty, candidate.isOnScreen else { continue }
+            return candidate === self
+        }
+        return false
+    }
+
     @objc private func step() {
-        guard !bounds.isEmpty, !CargoTVOSAmbient.shared.isPlaying, isOnScreen,
+        guard !bounds.isEmpty, !CargoTVOSAmbient.shared.isPlaying, isTopmostVisible,
               let metalLayer, let renderer = CargoTVOSAmbientRenderer.shared else { return }
         renderer.draw(into: metalLayer)
     }

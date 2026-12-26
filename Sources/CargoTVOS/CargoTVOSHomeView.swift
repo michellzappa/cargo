@@ -41,7 +41,11 @@ struct CargoTVOSHomeView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house.fill", value: .home) {
-                CargoTVOSShelvesView()
+                CargoTVOSShelvesView(
+                    onSeeAllWatchlist: { tab = .watchlist },
+                    onSeeAllMovies: { tab = .movies },
+                    onSeeAllShows: { tab = .shows }
+                )
             }
             Tab("Discover", systemImage: "sparkles.tv.fill", value: .discover) {
                 CargoTVOSDiscoverView()
@@ -141,9 +145,10 @@ struct CargoTVOSHomeView: View {
         }
         .task(id: model.isConnected) {
             guard model.isConnected else { return }
-            await model.refresh()
-            await model.loadServices()
-            await model.loadDestinations()
+            async let refresh: Void = { _ = await model.refresh() }()
+            async let services: Void = model.loadServices()
+            async let destinations: Void = model.loadDestinations()
+            _ = await (refresh, services, destinations)
         }
     }
 }
