@@ -91,6 +91,7 @@ struct CargoSearchView: View {
         }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: Text(scope.prompt))
         .onSubmit(of: .search) {
             recordRecent(trimmedQuery)
             runSearch(immediate: true)
