@@ -296,11 +296,8 @@ struct CargoTVOSTitleDetailView: View {
                     if let playTrailer {
                         let busy = model.trailerPlayID(details).map { model.pendingPlaybackKey == $0 } ?? false
                         Button(action: playTrailer) {
-                            if busy {
-                                ProgressView()
-                            } else {
-                                Label("Trailer", systemImage: "play.rectangle")
-                            }
+                            Label("Trailer", systemImage: "play.rectangle")
+                                .cargoBusyLabel(busy)
                         }
                         .cargoSecondaryButtonStyle()
                         .focused($focus, equals: .trailer)
@@ -393,11 +390,8 @@ struct CargoTVOSTitleDetailView: View {
                 let startAt = playing.map { CargoHandoff.estimatedPosition(of: $0, at: Date()) }
                 Task { await model.play(item, episode: episode, startAt: startAt) }
             } label: {
-                if model.pendingPlaybackKey == key {
-                    ProgressView()
-                } else {
-                    Label(primary.title, systemImage: primary.symbolName)
-                }
+                Label(primary.title, systemImage: primary.symbolName)
+                    .cargoBusyLabel(model.pendingPlaybackKey == key)
             }
             .cargoPrimaryButtonStyle()
             .focused($focus, equals: .primary)

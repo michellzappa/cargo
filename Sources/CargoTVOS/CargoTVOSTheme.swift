@@ -356,6 +356,17 @@ extension View {
     }
 }
 
+extension View {
+    /// Shows a spinner over the label of a button while its action starts. The label stays in the
+    /// layout, so the button keeps its size.
+    func cargoBusyLabel(_ busy: Bool) -> some View {
+        opacity(busy ? 0 : 1)
+            .overlay {
+                if busy { ProgressView() }
+            }
+    }
+}
+
 struct CargoTVOSLoadingState: View {
     let title: String
     var minHeight: CGFloat = 300

@@ -188,11 +188,8 @@ struct CargoTVOSGetTitleView: View {
                     if let playTrailer {
                         let busy = model.trailerPlayID(detail).map { model.pendingPlaybackKey == $0 } ?? false
                         Button(action: playTrailer) {
-                            if busy {
-                                ProgressView()
-                            } else {
-                                Label("Trailer", systemImage: "play.rectangle")
-                            }
+                            Label("Trailer", systemImage: "play.rectangle")
+                                .cargoBusyLabel(busy)
                         }
                         .cargoSecondaryButtonStyle()
                         .focused($focus, equals: .trailer)

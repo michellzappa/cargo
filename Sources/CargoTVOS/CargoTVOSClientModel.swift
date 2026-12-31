@@ -47,8 +47,10 @@ final class CargoTVOSClientModel {
     private(set) var lastRefreshAt: Date?
     /// Last revision of the resident's event feed. Nil means unknown: the next poll asks without `since`.
     private var eventRevision: UInt64?
-    /// The title or episode whose playback start is in flight. A second click waits.
+    /// The title or episode whose playback start is in flight.
     private(set) var pendingPlaybackKey: String?
+    /// Counts playback starts. Only the newest one may open the player.
+    @ObservationIgnored private var playbackStartCount = 0
     /// My services from the resident, in the order mz set. The sidebar lists them first.
     private(set) var myServices: [CargoMyService] = []
     /// Declarative Discover and extension destinations for the Destinations sidebar and hub.
@@ -769,22 +771,36 @@ final class CargoTVOSClientModel {
         return CargoScreenList.playingScreen(for: state, among: snapshot?.players ?? [], excluding: clientID)
     }
 
-    /// Plays from a click on the TV. A second click while the first start
-    /// is in flight does nothing. `startAt: 0` starts over.
-    func play(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, startAt: Double? = nil) async {
-        guard pendingPlaybackKey == nil else { return }
-        pendingPlaybackKey = Self.playbackKey(itemID: item.id, episode: episode)
-        defer { pendingPlaybackKey = nil }
-        await startPlayback(itemID: item.id, season: episode?.season, episode: episode?.episode, startAt: startAt)
+    /// True while Play on the poster of this title starts.
+    func isStarting(_ item: CargoRemoteLibraryItem) -> Bool {
+        guard let pendingPlaybackKey else { return false }
+        return pendingPlaybackKey == Self.playbackKey(itemID: item.id, episode: nextUp(for: item).episode)
     }
 
+    /// Plays from a click on the TV. A second click on the same title while it
+    /// starts does nothing. A click on another title replaces the first start.
+    /// `startAt: 0` starts over.
+    func play(_ item: CargoRemoteLibraryItem, episode: CargoEpisodeKey? = nil, startAt: Double? = nil) async {
+        let key = Self.playbackKey(itemID: item.id, episode: episode)
+        guard pendingPlaybackKey != key else { return }
+        await startPlayback(
+            itemID: item.id, season: episode?.season, episode: episode?.episode, startAt: startAt, pendingKey: key
+        )
+    }
+
+    /// The newest start wins: an older one that the resident answers late never opens the player.
     func startPlayback(
         itemID: String,
         season: Int? = nil,
         episode: Int? = nil,
         startAt: Double? = nil,
-        issuedBy: String? = nil
+        issuedBy: String? = nil,
+        pendingKey: String? = nil
     ) async {
+        playbackStartCount += 1
+        let start = playbackStartCount
+        pendingPlaybackKey = pendingKey
+        defer { if start == playbackStartCount { pendingPlaybackKey = nil } }
         guard let api, isConnected else {
             playbackError = "Cargo cannot reach \(residentName ?? "your Mac"). Check that the Mac is awake and Cargo is open."
             return
@@ -796,7 +812,7 @@ final class CargoTVOSClientModel {
                     for: CargoSubtitleChoiceMemory.key(itemID: itemID, season: season, episode: episode)
                 )
             )
-            guard self.api === api, isConnected else {
+            guard self.api === api, isConnected, start == playbackStartCount else {
                 try? await api.revokePlaybackSession(id: session.id)
                 return
             }
@@ -818,6 +834,7 @@ final class CargoTVOSClientModel {
             playbackError = nil
             screen.report(force: true)
         } catch {
+            guard start == playbackStartCount else { return }
             playbackError = error.localizedDescription
             screen.reportError(error.localizedDescription)
             screen.report(force: true, pending: (itemID, season, episode))
@@ -1305,21 +1322,17 @@ final class CargoTVOSClientModel {
         }
     }
 
-    /// Play now: the play ID goes where a Library item ID goes. A second click while the start runs waits.
+    /// Play now: the play ID goes where a Library item ID goes. A second click on it while it starts does nothing.
     func playYouTube(_ row: CargoYouTubeResultRow) async {
-        guard pendingPlaybackKey == nil else { return }
-        pendingPlaybackKey = row.playID
-        defer { pendingPlaybackKey = nil }
-        await startPlayback(itemID: row.playID, startAt: 0)
+        guard pendingPlaybackKey != row.playID else { return }
+        await startPlayback(itemID: row.playID, startAt: 0, pendingKey: row.playID)
     }
 
     /// Plays a title trailer through the resident, like Play now (#265). The play ID comes from
-    /// `CargoTrailerPlay`. A second press while the start runs waits.
+    /// `CargoTrailerPlay`. A second press on it while it starts does nothing.
     func playTrailer(playID: String) async {
-        guard pendingPlaybackKey == nil else { return }
-        pendingPlaybackKey = playID
-        defer { pendingPlaybackKey = nil }
-        await startPlayback(itemID: playID, startAt: 0)
+        guard pendingPlaybackKey != playID else { return }
+        await startPlayback(itemID: playID, startAt: 0, pendingKey: playID)
     }
 
     /// The trailer play ID of a title, or nil when it has no YouTube trailer or the resident cannot stream YouTube.
