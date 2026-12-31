@@ -1297,6 +1297,7 @@ private struct CargoTVOSPosterTile: View {
         VStack(alignment: .leading, spacing: 16) {
             CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                 .aspectRatio(CargoTVOSTheme.posterAspect, contentMode: .fit)
+                .overlay { if model.isStarting(item) { ProgressView() } }
                 .cargoFocusedArtwork()
             posterText
         }
