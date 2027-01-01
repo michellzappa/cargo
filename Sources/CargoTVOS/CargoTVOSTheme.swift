@@ -275,6 +275,9 @@ private struct CargoTVOSCapsuleSurface: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(CargoTVOSFocusStyle.storageKey) private var style = CargoTVOSFocusStyle.both
+    /// Taller than any one-line label or symbol in `.callout`, so a short symbol such as the
+    /// ellipsis does not make a lower capsule than its neighbors. A two-line label still grows.
+    @ScaledMetric(relativeTo: .callout) private var contentHeight: CGFloat = 42
 
     func body(content: Content) -> some View {
         let lineWidth: CGFloat = contrast == .increased ? 7 : 5
@@ -288,6 +291,7 @@ private struct CargoTVOSCapsuleSurface: ViewModifier {
         content
             .font(.callout.weight(.semibold))
             .foregroundStyle(foreground)
+            .frame(minHeight: contentHeight)
             .padding(.horizontal, 28)
             .padding(.vertical, 16)
             .background(fill, in: Capsule())
