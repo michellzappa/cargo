@@ -2156,7 +2156,7 @@ final class AutomationPage: CargoPage, NSTextFieldDelegate {
         checkboxes.append((cleanup, \.libraryCleanup.enabled))
         cleanupDaysField.delegate = self
         row("Wait (days)", cleanupDaysField)
-        info("A title is done when everyone who started it has watched it to the end. A series is done when each of them has watched every episode on the SSD. After the wait, Cargo moves the title to the Trash. A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline.")
+        info("Off by default. When on, Cargo moves a watched title to the Trash after the wait (for a series, every episode on the SSD). A Theater link still protects it, and Keep Forever in the title menu stops it. Cargo does nothing while the SSD is offline.")
 
         section("Quality profile")
         for resolution in CargoHardwareQualityProfile.resolutions {

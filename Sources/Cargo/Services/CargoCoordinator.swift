@@ -351,6 +351,12 @@ final class CargoCoordinator {
             self.state.settings.stagingDirectoryName = "_Inbox"
             self.persistQuietly()
         }
+        if !self.state.settings.libraryCleanup.enabled,
+           !self.state.leavingNoticeIDs.isEmpty || self.state.lastLeavingNoticeAt != nil {
+            self.state.leavingNoticeIDs = []
+            self.state.lastLeavingNoticeAt = nil
+            self.persistQuietly()
+        }
         migrateLegacyLibraryRootErrors()
         requeueInterruptedJobs()
         failInterruptedYouTubeJobs()
@@ -667,6 +673,10 @@ final class CargoCoordinator {
         state.settings = settings
         if openSubtitlesChanged { forgetServiceCheck(CargoServiceSetup.openSubtitles.id) }
         state.settings.libraryCleanup.syncActiveSince(now: Date())
+        if !state.settings.libraryCleanup.enabled {
+            state.leavingNoticeIDs = []
+            state.lastLeavingNoticeAt = nil
+        }
         try persist()
     }
 

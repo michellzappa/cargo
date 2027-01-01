@@ -14,7 +14,7 @@ public struct CargoCleanupSettings: Codable, Equatable, Sendable {
     /// history cannot make the whole library due at once. Nil means not set yet: the rule then counts from now.
     public var cleanupActiveSince: Date?
 
-    public init(enabled: Bool = true, waitDays: Int = defaultWaitDays, cleanupActiveSince: Date? = nil) {
+    public init(enabled: Bool = false, waitDays: Int = defaultWaitDays, cleanupActiveSince: Date? = nil) {
         self.enabled = enabled
         self.waitDays = Self.clamped(waitDays)
         self.cleanupActiveSince = cleanupActiveSince
@@ -43,7 +43,7 @@ public struct CargoCleanupSettings: Codable, Equatable, Sendable {
     /// A field that is missing decodes as its default.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         waitDays = Self.clamped(try c.decodeIfPresent(Int.self, forKey: .waitDays) ?? Self.defaultWaitDays)
         cleanupActiveSince = try c.decodeIfPresent(Date.self, forKey: .cleanupActiveSince)
     }

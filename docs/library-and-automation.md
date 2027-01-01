@@ -91,7 +91,7 @@ When you delete a transfer, Put.io file, Inbox item, Library title (on Mac, iPho
 
 ## Watched clean-up, Leaving Soon, and Keep Forever
 
-Cargo can automatically reclaim SSD space once you finish watching a title. Configure it in **Settings → Automation → Library clean-up** (enabled by default, 30-day wait, configurable from `1` to `365` days).
+Cargo can automatically reclaim SSD space once you finish watching a title. Configure it in **Settings → Automation → Library clean-up** (off by default, 30-day wait, configurable from `1` to `365` days).
 
 How Cargo decides a title is due:
 

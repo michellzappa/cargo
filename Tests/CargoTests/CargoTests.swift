@@ -614,6 +614,76 @@ final class CargoTests: XCTestCase {
     }
 
     @MainActor
+    func testLibraryCleanupMigrationTurnsOffExistingScheduleOnce() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+
+        let oldSettingsJSON = #"{"libraryCleanup":{"enabled":true,"waitDays":14,"cleanupActiveSince":"2026-12-03T00:00:00Z"}}"#
+        let migrated = try decoder.decode(CargoSettings.self, from: Data(oldSettingsJSON.utf8))
+        XCTAssertFalse(migrated.libraryCleanup.enabled)
+        XCTAssertEqual(migrated.libraryCleanup.waitDays, 14)
+        XCTAssertNil(migrated.libraryCleanup.cleanupActiveSince)
+        XCTAssertTrue(migrated.libraryCleanupOffMigrated)
+
+        // Turning it back on after the migration stays on across saves.
+        var reenabled = migrated
+        reenabled.libraryCleanup.enabled = true
+        let reloaded = try decoder.decode(CargoSettings.self, from: try encoder.encode(reenabled))
+        XCTAssertTrue(reloaded.libraryCleanup.enabled)
+        XCTAssertEqual(reloaded.libraryCleanup.waitDays, 14)
+
+        // Loading an old state file clears the active schedule and notice history.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CargoCleanupOff-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let now = Date()
+        let item = LibraryItem(
+            id: "movie:Heat (1995)", kind: .movie, title: "Heat", year: 1995,
+            relativePath: "Movies/Heat (1995).mkv", sizeBytes: 5, addedAt: now, episodes: [:]
+        )
+        let title = CargoPersonalTitle(mediaType: .movie, tmdbID: 949, imdbID: "tt0113277", title: "Heat", year: 1995)
+        var state = CargoState.empty
+        state.settings.libraryRootPath = folder.path
+        state.settings.libraryCleanup = CargoCleanupSettings(
+            enabled: true, waitDays: 30, cleanupActiveSince: now.addingTimeInterval(-60 * 86_400)
+        )
+        state.libraryItems = [item]
+        state.metadata[item.id] = TMDBMetadata(
+            tmdbID: 949, mediaType: .movie, title: "Heat", year: 1995,
+            imdbID: "tt0113277", episodeCounts: [:], fetchedAt: now
+        )
+        state.personalCatalog.entries = [
+            CargoPersonalMediaEntry(title: title, episode: nil, isWatched: true, updatedAt: now.addingTimeInterval(-40 * 86_400))
+        ]
+        state.personalCatalog.viewingHistory = [
+            CargoViewingEvent(id: UUID(), title: title, episode: nil, watchedAt: now.addingTimeInterval(-40 * 86_400), source: .manual)
+        ]
+        state.leavingNoticeIDs = [item.id]
+        state.lastLeavingNoticeAt = now
+
+        let stateURL = folder.appendingPathComponent("state.json")
+        let encoded = try encoder.encode(state)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var settingsObject = try XCTUnwrap(object["settings"] as? [String: Any])
+        settingsObject.removeValue(forKey: "libraryCleanupOffMigrated")
+        object["settings"] = settingsObject
+        try JSONSerialization.data(withJSONObject: object).write(to: stateURL)
+
+        let store = CargoStore(stateURL: stateURL)
+        let coordinator = CargoCoordinator(store: store, client: StubPutIOClient())
+        XCTAssertFalse(coordinator.state.settings.libraryCleanup.enabled)
+        XCTAssertNil(coordinator.state.settings.libraryCleanup.cleanupActiveSince)
+        XCTAssertTrue(coordinator.state.leavingNoticeIDs.isEmpty)
+        XCTAssertNil(coordinator.state.lastLeavingNoticeAt)
+        XCTAssertTrue(coordinator.libraryCleanupReport(now: now).due(at: now).isEmpty)
+        XCTAssertTrue(coordinator.libraryCleanupReport(now: now).leavingSoon(at: now).isEmpty)
+        XCTAssertTrue(coordinator.runLibraryCleanup(now: now).isEmpty)
+    }
+
+    @MainActor
     func testMacLibraryUsesShelfPillsWithBlackTextOnSelectedYellowPill() throws {
         let defaults = UserDefaults.standard
         let oldTab = defaults.object(forKey: LibraryPageViewController.Tab.defaultsKey)
